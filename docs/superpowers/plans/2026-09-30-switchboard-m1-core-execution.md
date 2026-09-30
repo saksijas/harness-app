@@ -9,7 +9,7 @@ reviews found, and what is still open. Keep it up to date when M1 code changes.
 - Method: subagent-driven development. Each of the 12 tasks was implemented by a fresh agent
   (failure modes written first, tests before code, per `AGENTS.md`), reviewed for spec compliance
   and quality, fixed in review loops, and the whole branch got a final review plus one fix wave.
-- Result: 154 tests passing, 1 live test deselected (not yet run), `ruff check` clean, a
+- Result: 160 tests passing, 1 live test deselected (not yet run), `ruff check` clean, a
   deterministic end-to-end artifact at `switchboard/tests/e2e/artifacts/m1_flow.e2e.json`.
 
 ## What shipped
@@ -28,7 +28,7 @@ reviews found, and what is still open. Keep it up to date when M1 code changes.
 | 10 | JSON API | 1 fix round (async routes) |
 | 11 | phone web pages | 1 fix round (CSRF) |
 | 12 | app wiring, CLI, end-to-end test | 1 fix round (ticker, shutdown) |
-| final | whole-branch review | 1 fix wave (8 Important) + 1 residual regression open |
+| final | whole-branch review | 1 fix wave (8 Important), then 1 follow-up fix (stop race) |
 
 ## Decisions that deviate from or extend the plan
 
@@ -107,13 +107,14 @@ Each entry: what was decided, why, and what it costs if it turns out wrong.
 
 ## Open issues
 
-### Must fix before merge
+### Fixed after the final review
 
-- **Stop race with a queued permission request.** `stop()` awaits `runtime.close()` before setting
-  `stopped`; in that window a second permission request waiting on the per-run lock can raise a new
-  question on the stopping run. Answering that orphan resumes the stopped run. Fix: set `stopped`
-  before closing, re-check the run after taking the question lock, and refuse to resume `done` or
-  `stopped` runs in `answer()`.
+- **Stop race with a queued permission request** (introduced by the per-run question lock, found by
+  the final re-review, fixed in `8747516`). `stop()` used to await `runtime.close()` before setting
+  `stopped`, so a second permission request queued on the lock could raise a new question on the
+  stopping run, and answering that orphan resumed the stopped run. Now `stop()` sets `stopped` before
+  closing, `question()` re-checks the run after taking the lock, and `answer()` never resumes or
+  delivers to a `done` or `stopped` run. `failed()` was checked and does not have the same race.
 
 ### Must address before deploying (M2)
 
@@ -145,7 +146,7 @@ Each entry: what was decided, why, and what it costs if it turns out wrong.
 
 ```bash
 cd switchboard
-uv run pytest -q          # 154 passed, 1 deselected
+uv run pytest -q          # 160 passed, 1 deselected
 uv run ruff check .
 SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=~/.claude uv run pytest -m live -v   # spends Claude usage
 ```
