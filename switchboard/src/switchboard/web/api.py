@@ -42,14 +42,14 @@ def api_router(manager: RunManager) -> APIRouter:
             raise HTTPException(404, f"not found: {exc}") from exc
 
     @router.get("/inbox")
-    def inbox() -> dict[str, Any]:
+    async def inbox() -> dict[str, Any]:
         return {
             "questions": [asdict(q) for q in core.pending_questions()],
             "runs": [asdict(r) for r in core.list_runs()[:50]],
         }
 
     @router.get("/tasks")
-    def tasks() -> list[dict[str, Any]]:
+    async def tasks() -> list[dict[str, Any]]:
         return [asdict(t) for t in core.list_tasks()]
 
     @router.post("/tasks", status_code=201)
@@ -66,7 +66,7 @@ def api_router(manager: RunManager) -> APIRouter:
         return asdict(core.get_task(task.id))
 
     @router.get("/tasks/{task_id}")
-    def task(task_id: str) -> dict[str, Any]:
+    async def task(task_id: str) -> dict[str, Any]:
         t = found(core.get_task, task_id)
         return {
             **asdict(t),
@@ -80,7 +80,7 @@ def api_router(manager: RunManager) -> APIRouter:
         return asdict(await manager.close_task(task_id, body.status))
 
     @router.get("/questions/{question_id}")
-    def question(question_id: str) -> dict[str, Any]:
+    async def question(question_id: str) -> dict[str, Any]:
         return asdict(found(core.get_question, question_id))
 
     @router.post("/questions/{question_id}/answer")
@@ -100,7 +100,7 @@ def api_router(manager: RunManager) -> APIRouter:
         return asdict(q)
 
     @router.get("/runs/{run_id}")
-    def run(run_id: str) -> dict[str, Any]:
+    async def run(run_id: str) -> dict[str, Any]:
         r = found(core.get_run, run_id)
         return {**asdict(r), "events": core.events_for("run", run_id)[-50:]}
 

@@ -1,3 +1,5 @@
+import inspect
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -124,3 +126,13 @@ def test_inbox_run_detail_send_and_close(env):
     assert [t["id"] for t in client.get("/api/tasks", headers=H).json()] == [tid]
     closed = client.post(f"/api/tasks/{tid}/close", headers=H, json={"status": "done"})
     assert closed.status_code == 200 and closed.json()["status"] == "done"
+
+
+def test_every_route_is_async(env):
+    # Sync routes run in threadpool workers and would touch the shared sqlite
+    # connection concurrently with event-loop transactions.
+    client, *_ = env
+    routes = [r for r in client.app.routes if r.path.startswith("/api")]
+    assert routes
+    for route in routes:
+        assert inspect.iscoroutinefunction(route.endpoint), route.path
