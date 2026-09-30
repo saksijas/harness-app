@@ -1,0 +1,63 @@
+import sqlite3
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+  repo TEXT NOT NULL, linear_id TEXT, parent_id TEXT REFERENCES tasks(id),
+  status TEXT NOT NULL, queue_pos INTEGER, phase TEXT NOT NULL,
+  default_runtime TEXT NOT NULL, worktree TEXT, branch TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),
+  runtime TEXT NOT NULL, role TEXT NOT NULL, account TEXT, worktree TEXT,
+  branch TEXT, session_id TEXT, status TEXT NOT NULL,
+  last_activity_at TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS questions (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
+  kind TEXT NOT NULL, body_json TEXT NOT NULL, status TEXT NOT NULL,
+  answer_json TEXT, answered_by TEXT, answered_via TEXT, answered_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_pending_question_per_run
+  ON questions(run_id) WHERE status = 'pending';
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY, direction TEXT NOT NULL, channel TEXT NOT NULL,
+  text TEXT NOT NULL, question_id TEXT, external_id TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS accounts (
+  alias TEXT PRIMARY KEY, provider TEXT NOT NULL, config_dir TEXT NOT NULL,
+  max_runs INTEGER NOT NULL, cooldown_until TEXT, usable INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+  subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,
+  kind TEXT NOT NULL, data_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_subject ON events(subject_type, subject_id, id);
+"""
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def iso(dt: datetime) -> str:
+    return dt.isoformat(timespec="seconds")
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def connect(path: Path | str) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.executescript(SCHEMA)
+    return conn
