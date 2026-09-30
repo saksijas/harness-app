@@ -149,7 +149,9 @@ def pages_router(manager: RunManager) -> APIRouter:
             manager.config.repo(repo)
         except KeyError as exc:
             raise HTTPException(422, "unknown repo") from exc
-        task = core.create_task(title, repo, body=body)
+        if reason := manager.unavailable_reason("claude"):
+            raise HTTPException(422, reason)
+        task = core.create_task(title, repo, body=body, runtime="claude")
         if start:
             await manager.start_task(task.id)
         return RedirectResponse(f"/task/{task.id}", status_code=303)

@@ -373,3 +373,32 @@ async def test_send_without_session_id_restates_the_task(env):
     await manager.send(run.id, "try again please")
     prompt = fake.resumed[-1][1]
     assert prompt.startswith("# Task: T") and prompt.endswith("try again please")
+
+
+async def test_task_without_runtime_or_account_is_parked_not_blocking(env):
+    core, manager, _, _ = env
+    seen = []
+
+    async def listener(kind, data):
+        seen.append((kind, data))
+
+    manager.listeners.append(listener)
+    codex = core.create_task("Codex", "app", runtime="codex", queued=True)
+    good = core.create_task("Good", "app", queued=True)
+    started = await manager.pump_queue()
+    assert [r.task_id for r in started] == [good.id]
+    assert core.get_task(codex.id).status == "draft"
+    assert core.get_task(good.id).status == "active"
+    events = core.events_for("task", codex.id)
+    assert any(e["kind"] == "task.start_failed" and "codex" in e["error"]
+               for e in events)
+    assert [d["task_id"] for k, d in seen if k == "task_start_failed"] == [codex.id]
+
+
+async def test_capacity_shortage_still_keeps_fifo(env):
+    core, manager, _, _ = env
+    manager.config.settings.max_concurrent_runs = 1
+    await manager.start_task(core.create_task("A", "app").id)
+    b = core.create_task("B", "app", queued=True)
+    assert await manager.pump_queue() == []
+    assert core.get_task(b.id).status == "queued"

@@ -63,6 +63,8 @@ def api_router(manager: RunManager) -> APIRouter:
             manager.config.repo(body.repo)
         except KeyError as exc:
             raise HTTPException(422, f"unknown repo {body.repo}") from exc
+        if reason := manager.unavailable_reason(body.runtime):
+            raise HTTPException(422, reason)
         task = core.create_task(
             body.title, body.repo, body=body.body, runtime=body.runtime
         )

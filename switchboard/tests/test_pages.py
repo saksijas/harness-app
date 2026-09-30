@@ -279,3 +279,11 @@ def test_retry_with_failing_runtime_redirects_and_raises_failure(env):
     assert r.status_code == 303
     failure = core.pending_question_for(run.id)
     assert failure.id != q.id and "connect refused" in failure.body["detail"]
+
+
+def test_new_task_without_account_is_422(env):
+    client, core, manager = env
+    manager.config.accounts.clear()
+    r = client.post("/new", headers=H, data={"title": "t", "repo": "app"})
+    assert r.status_code == 422
+    assert core.list_tasks() == []

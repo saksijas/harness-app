@@ -184,3 +184,15 @@ def test_send_with_failing_runtime_is_accepted_and_raises_failure(env):
     assert r.status_code == 200
     q = core.pending_question_for(run_id)
     assert q.kind == "failure" and "connect refused" in q.body["detail"]
+
+
+def test_task_for_unavailable_runtime_is_422(env):
+    client, core, manager, _ = env
+    r = client.post(
+        "/api/tasks", headers=H, json={"title": "T", "repo": "app", "runtime": "codex"}
+    )
+    assert r.status_code == 422 and "codex" in r.text
+    manager.config.accounts.clear()  # runtime present, but no claude account
+    r = client.post("/api/tasks", headers=H, json={"title": "T", "repo": "app"})
+    assert r.status_code == 422
+    assert core.list_tasks() == []

@@ -158,24 +158,33 @@ class RunManager:
             await self.failed(run.id, "crash", str(exc))
         return self.core.get_run(run.id)
 
+    def unavailable_reason(self, runtime: str) -> str | None:
+        """Why tasks for `runtime` can never start with this config, or None."""
+        if runtime not in self.runtimes:
+            return f"runtime {runtime!r} is not available"
+        if not any(a.provider == runtime for a in self.config.accounts):
+            return f"no account configured for runtime {runtime!r}"
+        return None
+
+    async def _park(self, task_id: str, error: str) -> None:
+        """Take a task that cannot start off the queue so it cannot block it."""
+        self.core.set_task_status(task_id, "draft")
+        self.core.record_task_event(task_id, "task.start_failed", error=error)
+        await self._notify("task_start_failed", {"task_id": task_id, "error": error})
+
     async def pump_queue(self) -> list[Run]:
         started: list[Run] = []
         async with self._pump_lock:
             while (task := capacity.next_queued_task(self.core)) is not None:
+                if reason := self.unavailable_reason(task.default_runtime):
+                    await self._park(task.id, reason)
+                    continue
                 try:
                     run = await self.start_task(task.id)
                 except worktrees.WorktreeError as exc:
-                    # Take the broken task off the queue so it cannot block it.
-                    self.core.set_task_status(task.id, "draft")
-                    self.core.record_task_event(
-                        task.id, "task.start_failed", error=str(exc)
-                    )
-                    await self._notify(
-                        "task_start_failed",
-                        {"task_id": task.id, "error": str(exc)},
-                    )
+                    await self._park(task.id, str(exc))
                     continue
-                if run is None:
+                if run is None:  # no capacity right now: keep FIFO order
                     break
                 started.append(run)
         return started
