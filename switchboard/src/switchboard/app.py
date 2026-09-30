@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -14,6 +15,7 @@ from switchboard.web.api import api_router
 from switchboard.web.pages import pages_router
 
 TICK_SECONDS = 10
+log = logging.getLogger(__name__)
 
 
 def build(
@@ -33,8 +35,21 @@ def build(
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)
-            await manager.pump_queue()
-            await manager.check_stalls()
+            try:
+                await manager.pump_queue()
+                await manager.check_stalls()
+            except Exception:
+                log.exception("switchboard tick failed; will retry")
+
+    async def close_live_sessions() -> None:
+        # Leave DB statuses alone so recover() resumes these runs on next boot.
+        for run in core.list_runs(statuses=("running", "waiting", "idle")):
+            runtime = runtimes.get(run.runtime)
+            try:
+                if runtime is not None and runtime.has_session(run.id):
+                    await runtime.close(run.id)
+            except Exception:
+                log.exception("closing session of run %s failed", run.id)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -45,6 +60,9 @@ def build(
             yield
         finally:
             ticker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await ticker
+            await close_live_sessions()
 
     app = FastAPI(title="Switchboard", lifespan=lifespan)
     app.include_router(api_router(manager), prefix="/api")
