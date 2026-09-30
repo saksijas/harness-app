@@ -11,11 +11,18 @@ import httpx
 
 from switchboard.channels.render import (
     Rendered,
+    answered_text,
+    callback_to_answer,
+    parse_callback,
     question_link,
     render_question,
+    text_reply_to_answer,
 )
 from switchboard.channels.telegram_api import Buttons, TelegramApi, TelegramError
-from switchboard.core.runs import RunManager
+from switchboard.core.models import Message, Question
+from switchboard.core.runs import RunClosed, RunManager
+from switchboard.core.service import AlreadyAnswered, NotFound
+from switchboard.core.snapshot import format_status, status_snapshot
 from switchboard.text import truncate
 
 log = logging.getLogger(__name__)
@@ -24,6 +31,22 @@ MAX_BACKOFF = 60.0
 DEFAULT_RETRY_AFTER = 5.0
 MAX_RETRY_AFTER = 3600
 UserText = Callable[[str], Awaitable[None]]
+
+OFFSET_KEY = "telegram.offset"
+HELP = (
+    "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
+    "/stop <run_id>. Answer a question with its buttons or by replying to it."
+)
+ORCHESTRATOR_OFF = (
+    "The orchestrator is off. Use /status, /inbox, /stop <run_id> or the web page."
+)
+INVALID_BUTTON = "That button is no longer valid."
+
+
+def already_answered_text(q: Question) -> str:
+    if q.status == "cancelled":
+        return "This question was cancelled."
+    return f"Already answered by {q.answered_by} via {q.answered_via}."
 
 
 def retry_delay(value: Any) -> float:
@@ -69,6 +92,7 @@ class TelegramChannel:
         self._monotonic = monotonic
         self._outbox: asyncio.Queue[Outgoing] = asyncio.Queue()
         self._last_sent = float("-inf")
+        self._queued: set[str] = set()  # messages rows waiting in the outbox
 
     # --- outgoing ------------------------------------------------------
 
@@ -80,6 +104,8 @@ class TelegramChannel:
         message_id: str | None = None,
         reply_to: int | None = None,
     ) -> None:
+        if message_id is not None:
+            self._queued.add(message_id)
         self._outbox.put_nowait(Outgoing(text, buttons, message_id, reply_to))
 
     async def send_to_user(self, text: str) -> None:
@@ -97,7 +123,23 @@ class TelegramChannel:
             log.exception("could not queue question %s for Telegram", data)
 
     def post_question(self, question_id: str) -> None:
-        q = self.core.get_question(question_id)
+        self._queue_question(self.core.get_question(question_id), None)
+
+    def resend_undelivered(self) -> None:
+        """Channel start step: the phone must get every pending question.
+
+        The outbox is in memory, so a restart loses what was queued. Re-queue
+        each pending question whose latest telegram row was never stamped with
+        a Telegram message id; post the ones with no telegram row at all.
+        """
+        for q in self.core.pending_questions():
+            row = self.core.question_message(q.id, "telegram")
+            if row is None:
+                self._queue_question(q, None)
+            elif row.external_id is None and row.id not in self._queued:
+                self._queue_question(q, row)
+
+    def _queue_question(self, q: Question, row: Message | None) -> None:
         try:
             run = self.core.get_run(q.run_id)
             task = self.core.get_task(run.task_id)
@@ -106,13 +148,33 @@ class TelegramChannel:
             log.exception("could not render question %s", q.id)
             link = question_link(self.base_url, q.id)
             rendered = Rendered(f"New {q.kind} question: {link}", None)
-        row = self.core.record_message(
-            "core_to_user", "telegram", rendered.text, question_id=q.id
+        if row is None:
+            try:
+                row = self.core.record_message(
+                    "core_to_user", "telegram", rendered.text, question_id=q.id
+                )
+            except Exception:
+                # Still send: the phone must get the question even unrecorded.
+                log.exception("could not record the message for question %s", q.id)
+        self.post(
+            rendered.text,
+            buttons=rendered.buttons,
+            message_id=row.id if row is not None else None,
         )
-        self.post(rendered.text, buttons=rendered.buttons, message_id=row.id)
 
     async def send_one(self, item: Outgoing) -> None:
-        """Send with at most one message per min_interval; retry transient errors."""
+        try:
+            await self._send(item)
+        finally:
+            if item.message_id is not None:
+                self._queued.discard(item.message_id)
+
+    async def _send(self, item: Outgoing) -> None:
+        """Send with at most one message per min_interval; retry transient errors.
+
+        A timeout may mean Telegram got the message after all, so a retry can
+        duplicate it. That is acceptable: answers are compare-and-set.
+        """
         delay = 1.0
         while True:
             wait = self._last_sent + self.min_interval - self._monotonic()
@@ -138,12 +200,23 @@ class TelegramChannel:
                 await self._sleep(delay)
             else:
                 self._last_sent = self._monotonic()
-                if item.message_id is not None:
-                    self.core.set_message_external_id(
-                        item.message_id, str(result["message_id"])
-                    )
+                self._stamp(item, result)
                 return
             delay = min(delay * 2, MAX_BACKOFF)
+
+    def _stamp(self, item: Outgoing, result: dict[str, Any]) -> None:
+        if item.message_id is None:
+            return
+        try:
+            self.core.set_message_external_id(
+                item.message_id, str(result["message_id"])
+            )
+        except Exception:
+            log.exception(
+                "message %s was sent but could not record its Telegram id; "
+                "a restart may send it again",
+                item.message_id,
+            )
 
     async def send_loop(self) -> None:
         while True:
@@ -157,3 +230,186 @@ class TelegramChannel:
         """Send everything queued right now, in order (tests)."""
         while not self._outbox.empty():
             await self.send_one(self._outbox.get_nowait())
+
+    # --- incoming ------------------------------------------------------
+
+    async def poll_once(self) -> int:
+        stored = self.core.get_kv(OFFSET_KEY)
+        updates = await self.api.get_updates(int(stored) if stored else None)
+        for update in updates:
+            try:
+                await self.handle_update(update)
+            except Exception:
+                log.exception(
+                    "Telegram update %s failed; skipping it", update.get("update_id")
+                )
+            # Persist after each update: a restart must not replay handled ones.
+            self.core.set_kv(OFFSET_KEY, str(int(update["update_id"]) + 1))
+        return len(updates)
+
+    async def poll_loop(self) -> None:
+        delay = 1.0
+        while True:
+            try:
+                await self.poll_once()
+            except Exception as exc:
+                log.warning("Telegram poll failed, retrying in %.0fs: %r", delay, exc)
+                await self._sleep(delay)
+                delay = min(delay * 2, MAX_BACKOFF)
+            else:
+                delay = 1.0
+
+    async def handle_update(self, update: dict[str, Any]) -> None:
+        # The gate is the chat (message.chat.id), not the sender: in a group the
+        # chat id is what the operator configured. Content is never logged.
+        if (callback := update.get("callback_query")) is not None:
+            chat = ((callback.get("message") or {}).get("chat") or {}).get("id")
+            if chat != self.chat_id:
+                log.warning("ignored a Telegram button press from chat %s", chat)
+                return
+            await self._on_callback(callback)
+        elif (message := update.get("message")) is not None:
+            chat = (message.get("chat") or {}).get("id")
+            if chat != self.chat_id:
+                log.warning("ignored a Telegram message from chat %s", chat)
+                return
+            await self._on_message(message)
+
+    def _web_hint(self, q: Question) -> str:
+        return f"answer on the web page: {question_link(self.base_url, q.id)}"
+
+    async def _on_callback(self, callback: dict[str, Any]) -> None:
+        callback_id = str(callback.get("id", ""))
+        try:
+            question_id, token = parse_callback(str(callback.get("data", "")))
+            q = self.core.get_question(question_id)
+        except (ValueError, NotFound):
+            await self._ack(callback_id, INVALID_BUTTON)
+            return
+        try:
+            answer, choice = callback_to_answer(q, token)
+        except ValueError:
+            malformed = False
+            try:
+                text_reply_to_answer(q, "x")
+            except ValueError:
+                malformed = True  # the agent's body is unusable: web page only
+            await self._ack(
+                callback_id, self._web_hint(q) if malformed else INVALID_BUTTON
+            )
+            return
+        note = await self._answer(q, answer, choice, callback.get("message"))
+        await self._ack(callback_id, note)
+
+    async def _on_message(self, message: dict[str, Any]) -> None:
+        text = str(message.get("text") or "").strip()
+        if not text:
+            return
+        reply = message.get("reply_to_message")
+        if reply is not None:
+            row = self.core.message_by_external_id(
+                "telegram", str(reply.get("message_id"))
+            )
+            if row is not None and row.question_id is not None:
+                q = self.core.get_question(row.question_id)
+                await self._on_reply(q, text, reply, int(message["message_id"]))
+                return
+        if text.startswith("/"):
+            await self._command(text)
+            return
+        self.core.record_message("user_to_orch", "telegram", text)
+        if self.on_user_text is None:
+            self.post(ORCHESTRATOR_OFF)
+            return
+        await self.on_user_text(text)
+
+    async def _on_reply(
+        self, q: Question, text: str, question_message: dict[str, Any], reply_id: int
+    ) -> None:
+        if q.status != "pending":
+            self.post(already_answered_text(q), reply_to=reply_id)
+            return
+        try:
+            answer = text_reply_to_answer(q, text)
+        except ValueError:
+            self.post(self._web_hint(q), reply_to=reply_id)
+            return
+        if answer is None:
+            link = question_link(self.base_url, q.id)
+            self.post(
+                f"Use the buttons or the web page to answer this one: {link}",
+                reply_to=reply_id,
+            )
+            return
+        note = await self._answer(q, answer, text, question_message)
+        if not note.startswith("✓"):
+            self.post(note, reply_to=reply_id)
+
+    async def _answer(
+        self,
+        q: Question,
+        answer: dict[str, Any],
+        choice: str,
+        question_message: dict[str, Any] | None,
+    ) -> str:
+        """Answer through core (compare-and-set); return the note for the user."""
+        try:
+            await self.manager.answer(q.id, answer, via="telegram")
+        except AlreadyAnswered as exc:
+            return already_answered_text(exc.question)
+        except ValueError as exc:
+            return f"Invalid answer: {exc}"
+        except (NotFound, RunClosed):
+            return INVALID_BUTTON
+        if question_message is not None:
+            await self._mark_answered(int(question_message["message_id"]), q.id, choice)
+        return f"✓ {choice}"
+
+    async def _mark_answered(
+        self, telegram_message_id: int, question_id: str, choice: str
+    ) -> None:
+        row = self.core.question_message(question_id, "telegram")
+        original = row.text if row is not None else ""
+        try:
+            await self.api.edit_message_text(
+                self.chat_id, telegram_message_id, answered_text(original, choice)
+            )
+        except (TelegramError, httpx.TransportError) as exc:
+            log.warning("could not mark %s answered in Telegram: %r", question_id, exc)
+
+    async def _ack(self, callback_id: str, text: str) -> None:
+        try:
+            await self.api.answer_callback_query(callback_id, text)
+        except (TelegramError, httpx.TransportError) as exc:
+            log.warning("could not answer a Telegram button press: %r", exc)
+
+    async def _command(self, text: str) -> None:
+        name, _, arg = text.partition(" ")
+        name = name.split("@", 1)[0].lower()
+        arg = arg.strip()
+        if name == "/status":
+            reply = format_status(status_snapshot(self.core))
+        elif name == "/inbox":
+            reply = self._inbox_text()
+        elif name == "/stop" and arg:
+            try:
+                run = await self.manager.stop(arg)
+            except NotFound:
+                reply = f"No run {arg}."
+            else:
+                reply = f"Stopped {run.id}."
+        else:
+            reply = HELP
+        self.post(truncate(reply, f"{self.base_url}/"))
+
+    def _inbox_text(self) -> str:
+        pending = self.core.pending_questions()
+        if not pending:
+            return "No pending questions."
+        lines = [f"{len(pending)} pending:"]
+        for q in pending[:20]:
+            run = self.core.get_run(q.run_id)
+            task = self.core.get_task(run.task_id)
+            link = question_link(self.base_url, q.id)
+            lines.append(f"• {q.kind} — {task.title}: {link}")
+        return "\n".join(lines)
