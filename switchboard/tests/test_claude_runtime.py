@@ -319,3 +319,34 @@ async def test_every_stream_message_counts_as_activity(tmp_path):
     assert rec.activity_count == 3
     assert not [e for e in rec.events if e[0] == "message"]  # no text: no message
     await rt.close("r_1")
+
+
+async def test_close_cancels_pump_even_if_disconnect_raises(tmp_path):
+    rt, _rec, client = await start(tmp_path)
+    pump = rt._sessions["r_1"].pump
+
+    async def broken_disconnect():
+        raise RuntimeError("transport gone")
+
+    client.disconnect = broken_disconnect
+    with contextlib.suppress(RuntimeError):
+        await rt.close("r_1")
+    await asyncio.sleep(0)
+    assert pump.cancelled()
+    assert not rt.has_session("r_1")
+
+
+async def test_stream_end_drops_only_its_own_session(tmp_path):
+    rt, _rec, old = await start(tmp_path)
+    await old.inbox.put(None)  # CLI exited: stream ends without an error
+    await asyncio.sleep(0.01)
+    assert not rt.has_session("r_1")
+
+    rt2, _rec2, stale = await start(tmp_path)
+    del rt2._sessions["r_1"]  # stale pump still running, session replaced
+    await rt2.resume(spec(tmp_path, session_id="s-1"), "again")
+    await stale.inbox.put(None)
+    await asyncio.sleep(0.01)
+    assert rt2.has_session("r_1")
+    assert rt2._sessions["r_1"].client is FakeClient.instances[-1]
+    await rt2.close("r_1")

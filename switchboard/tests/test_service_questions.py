@@ -107,3 +107,17 @@ def test_list_runs_filters_and_run_events(core, run):
     kinds = [e["kind"] for e in core.events_for("run", run.id)]
     assert kinds == ["run.created", "run.session", "run.message"]
     core.touch_run(run.id)
+
+
+def test_list_runs_newest_first_within_the_same_second(tmp_path):
+    from datetime import UTC, datetime
+
+    fixed = datetime(2026, 9, 30, 12, 0, 0, tzinfo=UTC)
+    core = Core(connect(tmp_path / "fixed.sqlite"), clock=lambda: fixed)
+    task = core.create_task("T", "app")
+    ids = [
+        core.create_run(task.id, "claude", "build", "claude-a", "/wt", "b").id
+        for _ in range(3)
+    ]
+    assert [r.id for r in core.list_runs()] == ids[::-1]
+    assert [r.id for r in core.list_runs(task_id=task.id)] == ids[::-1]

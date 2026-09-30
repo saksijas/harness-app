@@ -238,7 +238,9 @@ class Core:
         if statuses:
             sql += f" AND status IN ({','.join('?' * len(statuses))})"
             args.extend(statuses)
-        rows = self.conn.execute(sql + " ORDER BY created_at DESC", args)
+        rows = self.conn.execute(
+            sql + " ORDER BY created_at DESC, rowid DESC", args
+        )
         return [Run.from_row(r) for r in rows]
 
     def set_run_status(self, run_id: str, status: str, **data: Any) -> Run:

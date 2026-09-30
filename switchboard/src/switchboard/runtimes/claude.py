@@ -72,12 +72,20 @@ class ClaudeRuntime:
         session = self._sessions.pop(run_id, None)
         if session is None:
             return
-        await session.client.disconnect()
-        # close() can be reached from inside the pump (pump -> failed -> close);
-        # disconnecting ends the stream, and cancelling ourselves would abort
-        # the failure handling mid-way.
-        if session.pump is not asyncio.current_task():
-            session.pump.cancel()
+        try:
+            await session.client.disconnect()
+        finally:
+            # close() can be reached from inside the pump (pump -> failed ->
+            # close); disconnecting ends the stream, and cancelling ourselves
+            # would abort the failure handling mid-way.
+            if session.pump is not asyncio.current_task():
+                session.pump.cancel()
+
+    def _drop(self, run_id: str, client: Any) -> None:
+        """Forget the session only if it is still this client's (not a newer one)."""
+        session = self._sessions.get(run_id)
+        if session is not None and session.client is client:
+            del self._sessions[run_id]
 
     async def _open(self, spec: RunSpec, resume: str | None) -> None:
         if spec.run_id in self._sessions:
@@ -121,10 +129,13 @@ class ClaudeRuntime:
                         await cb.failed(run_id, _error_kind(msg), msg.result or "")
                     else:
                         await cb.turn_finished(run_id, msg.result or "")
+            # The stream ended (CLI exited): the session is gone; the next
+            # send reopens it by session id.
+            self._drop(run_id, client)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            self._sessions.pop(run_id, None)
+            self._drop(run_id, client)
             with contextlib.suppress(Exception):
                 await client.disconnect()
             await cb.failed(run_id, "crash", repr(exc))

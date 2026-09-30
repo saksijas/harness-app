@@ -287,3 +287,13 @@ def test_new_task_without_account_is_422(env):
     r = client.post("/new", headers=H, data={"title": "t", "repo": "app"})
     assert r.status_code == 422
     assert core.list_tasks() == []
+
+
+def test_permission_without_input_or_title_renders(env):
+    client, core, _ = env
+    run = make_run(core)
+    q = core.raise_question(run.id, "permission", {"tool": "WebFetch"})
+    page = client.get(f"/q/{q.id}", headers=H)
+    assert page.status_code == 200 and "WebFetch" in page.text
+    inbox = client.get("/", headers=H).text
+    assert f'href="/q/{q.id}"' in inbox and "WebFetch" in inbox

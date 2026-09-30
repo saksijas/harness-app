@@ -5,7 +5,7 @@
 <div class="card">
   <div class="muted">{{ q.kind }} · {{ q.created_at }}</div>
   <a href="/q/{{ q.id }}">
-    {{ q.body.title or q.body.get('error_kind') or (q.body.questions[0].question if q.body.questions else q.id) }}
+    {{ q.body.title or q.body.get('tool') or q.body.get('error_kind') or (q.body.questions[0].question if q.body.questions else q.id) }}
   </a>
 </div>
 {% else %}<p class="muted">Nothing waiting.</p>{% endfor %}
