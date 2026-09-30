@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
-from switchboard.web.auth import require_login
+from switchboard.web.auth import require_login, require_same_origin
 
 
 class NewTask(BaseModel):
@@ -33,7 +33,12 @@ class CloseBody(BaseModel):
 
 def api_router(manager: RunManager) -> APIRouter:
     core = manager.core
-    router = APIRouter(dependencies=[Depends(require_login(manager.config.settings))])
+    router = APIRouter(
+        dependencies=[
+            Depends(require_login(manager.config.settings)),
+            Depends(require_same_origin),
+        ]
+    )
 
     def found(fn: Callable[..., Any], *args: Any) -> Any:
         try:

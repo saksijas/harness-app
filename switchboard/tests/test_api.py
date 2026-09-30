@@ -136,3 +136,14 @@ def test_every_route_is_async(env):
     assert routes
     for route in routes:
         assert inspect.iscoroutinefunction(route.endpoint), route.path
+
+
+def test_api_rejects_cross_site_posts(env):
+    client, core, *_ = env
+    body = {"title": "T", "repo": "app", "start": True}
+    cross = {**H, "Sec-Fetch-Site": "cross-site"}
+    assert client.post("/api/tasks", headers=cross, json=body).status_code == 403
+    null = {**H, "Origin": "null"}
+    assert client.post("/api/tasks", headers=null, json=body).status_code == 403
+    assert core.list_tasks() == []
+    assert client.post("/api/tasks", headers=H, json=body).status_code == 201

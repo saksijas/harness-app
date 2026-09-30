@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.web.answers import form_to_answer
-from switchboard.web.auth import require_login
+from switchboard.web.auth import require_login, require_same_origin
 
 # Jinja2Templates autoescapes .html templates; agent text is untrusted, so
 # templates must never use |safe.
@@ -18,7 +18,12 @@ TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 def pages_router(manager: RunManager) -> APIRouter:
     core = manager.core
-    router = APIRouter(dependencies=[Depends(require_login(manager.config.settings))])
+    router = APIRouter(
+        dependencies=[
+            Depends(require_login(manager.config.settings)),
+            Depends(require_same_origin),
+        ]
+    )
 
     def found(fn: Callable[..., Any], *args: Any) -> Any:
         try:

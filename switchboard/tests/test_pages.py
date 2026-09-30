@@ -200,3 +200,34 @@ def test_new_form_lists_repos(env):
         'value="app"' in client.get("/new", headers=H).text
         or ">app<" in client.get("/new", headers=H).text
     )
+
+
+def test_csrf_cross_site_posts_rejected(env):
+    client, core, _ = env
+    data = {"title": "x", "repo": "app", "start": "on"}
+    r = client.post("/new", headers={**H, "Sec-Fetch-Site": "cross-site"}, data=data)
+    assert r.status_code == 403
+    r = client.post("/new", headers={**H, "Sec-Fetch-Site": "same-site"}, data=data)
+    assert r.status_code == 403
+    r = client.post("/new", headers={**H, "Origin": "https://evil.example"}, data=data)
+    assert r.status_code == 403
+    r = client.post("/new", headers={**H, "Origin": "null"}, data=data)
+    assert r.status_code == 403
+    assert core.list_tasks() == []
+
+
+def test_csrf_same_origin_and_headerless_allowed(env):
+    client, core, _ = env
+    data = {"title": "x", "repo": "app"}
+    same = {**H, "Origin": "http://TESTSERVER", "Sec-Fetch-Site": "same-origin"}
+    assert client.post("/new", headers=same, data=data).status_code == 303
+    assert client.post("/new", headers=H, data=data).status_code == 303
+    none = {**H, "Sec-Fetch-Site": "none"}
+    assert client.post("/new", headers=none, data=data).status_code == 303
+    assert len(core.list_tasks()) == 3
+
+
+def test_csrf_does_not_block_get(env):
+    client, _, _ = env
+    r = client.get("/", headers={**H, "Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 200
