@@ -231,3 +231,15 @@ def test_csrf_does_not_block_get(env):
     client, _, _ = env
     r = client.get("/", headers={**H, "Sec-Fetch-Site": "cross-site"})
     assert r.status_code == 200
+
+
+def test_csrf_sec_fetch_site_decides_alone(env):
+    client, core, _ = env
+    data = {"title": "x", "repo": "app"}
+    proxied = {
+        **H,
+        "Sec-Fetch-Site": "same-origin",
+        "Origin": "https://box.tailnet.ts.net",
+    }
+    assert client.post("/new", headers=proxied, data=data).status_code == 303
+    assert len(core.list_tasks()) == 1

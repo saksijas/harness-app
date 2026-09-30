@@ -29,8 +29,10 @@ def require_same_origin(request: Request) -> None:
     if request.method in SAFE_METHODS:
         return
     site = request.headers.get("sec-fetch-site")
-    if site is not None and site not in ("same-origin", "none"):
-        raise HTTPException(status_code=403, detail="cross-site request rejected")
+    if site is not None:  # the browser-set header decides alone
+        if site not in ("same-origin", "none"):
+            raise HTTPException(status_code=403, detail="cross-site request rejected")
+        return
     origin = request.headers.get("origin")
     if origin is not None:
         host = request.headers.get("host", "")
