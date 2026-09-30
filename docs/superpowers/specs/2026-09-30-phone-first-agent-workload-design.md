@@ -1,6 +1,7 @@
 # Switchboard: phone-first agent orchestration (design)
 
-Status: approved design, ready for implementation planning (2026-09-30).
+Status: approved design (2026-09-30). M1 implemented on branch `switchboard-m1` (PR #1); see
+"As built" at the end and the [M1 execution record](../plans/2026-09-30-switchboard-m1-core-execution.md).
 Supersedes the 2026-09-30 "phone-first agent workload" draft.
 
 Switchboard is a separate, small system. It borrows ideas from Harness (stored decisions that
@@ -338,3 +339,30 @@ Secrets (Telegram bot token, Linear API key) come from environment variables, ne
 | M4 | Linear integration, default recipe with approval gates, Codex review run, PR creation | Task to reviewed PR from the phone |
 
 Each milestone gets its own implementation plan.
+
+## As built (M1)
+
+M1 follows this design with these refinements, decided during implementation. Details and reasons
+are in the [M1 execution record](../plans/2026-09-30-switchboard-m1-core-execution.md).
+
+- **Run statuses.** A failed run waits on its `failure` question (status `waiting`) until I choose
+  retry, requeue or stop; stop and done are final, and late runtime events for them are ignored.
+- **Unstartable tasks.** A task whose worktree cannot be created, or whose runtime has no configured
+  account, returns to `draft` with a `task.start_failed` event instead of blocking the queue.
+- **Queue ordering** accepts a partial list: listed tasks first, the rest keep their order.
+- **Answers are validated** against the question kind (and a failure answer against the question's
+  listed actions) before they are recorded; invalid answers get HTTP 422.
+- **Runtime interface** gained `activity(run_id)`, called for every agent message, so stall
+  detection measures real silence rather than time since the last text.
+- **Parallel permission requests** from one run are asked one at a time.
+- **Accounts.** Aliases removed from `accounts.yaml` become unusable; `switchboard account enable`
+  re-enables an account after re-login.
+- **Auto-allow policy** additionally never auto-allows `~` paths, anything under `.claude/` or
+  `.git` (case-insensitive), or search patterns that are absolute or contain `..`.
+- **Web.** All routes are asynchronous; state-changing requests from another origin are rejected
+  (`Sec-Fetch-Site`, falling back to `Origin` vs `Host`).
+- **Threat model.** Auto-allowed commands that run repo code, combined with auto-allowed edits,
+  let an agent run arbitrary code as the daemon's user and reach the local API. M2 must isolate
+  workers (separate OS user or the Claude Code bash sandbox) before deploying to Hetzner.
+- **Testing** follows the repository's `AGENTS.md`: an end-to-end test drives the whole app and
+  writes the deterministic artifact `switchboard/tests/e2e/artifacts/m1_flow.e2e.json`.
