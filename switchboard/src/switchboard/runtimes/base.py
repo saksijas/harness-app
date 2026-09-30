@@ -14,6 +14,10 @@ class RunSpec:
 
 
 class RuntimeCallbacks(Protocol):
+    async def activity(self, run_id: str) -> None:
+        """The session produced something (any stream message): not stalled."""
+        ...
+
     async def session_started(self, run_id: str, session_id: str) -> None: ...
     async def message(self, run_id: str, text: str) -> None: ...
     async def question(

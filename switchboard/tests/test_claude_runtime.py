@@ -11,6 +11,7 @@ from claude_agent_sdk import (
     SystemMessage,
     TextBlock,
     ToolPermissionContext,
+    ToolUseBlock,
 )
 
 from switchboard.core.runs import RunClosed
@@ -54,6 +55,10 @@ class Recorder:
         self.events = []
         self.answer = {}
         self.raises: BaseException | None = None
+        self.activity_count = 0
+
+    async def activity(self, run_id):
+        self.activity_count += 1
 
     async def session_started(self, run_id, session_id):
         self.events.append(("session", session_id))
@@ -299,3 +304,18 @@ async def test_send_queue_mode_does_not_interrupt(tmp_path):
     rt, _rec, client = await start(tmp_path)
     await rt.send("r_1", "later", "queue")
     assert not client.interrupted and client.queries[-1] == "later"
+
+
+async def test_every_stream_message_counts_as_activity(tmp_path):
+    rt, rec, client = await start(tmp_path)
+    tool_only = AssistantMessage(
+        content=[ToolUseBlock(id="tu_1", name="Bash", input={"command": "ls"})],
+        model="m",
+    )
+    await client.inbox.put(SystemMessage(subtype="init", data={"session_id": "s-1"}))
+    await client.inbox.put(tool_only)
+    await client.inbox.put(tool_only)
+    await asyncio.sleep(0.01)
+    assert rec.activity_count == 3
+    assert not [e for e in rec.events if e[0] == "message"]  # no text: no message
+    await rt.close("r_1")

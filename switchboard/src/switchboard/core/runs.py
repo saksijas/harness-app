@@ -191,6 +191,11 @@ class RunManager:
 
     # --- RuntimeCallbacks ------------------------------------------------
 
+    async def activity(self, run_id: str) -> None:
+        if self._closed(run_id):
+            return
+        self.core.touch_run(run_id)
+
     async def session_started(self, run_id: str, session_id: str) -> None:
         if self._closed(run_id):
             return

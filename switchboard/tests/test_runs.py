@@ -402,3 +402,24 @@ async def test_capacity_shortage_still_keeps_fifo(env):
     b = core.create_task("B", "app", queued=True)
     assert await manager.pump_queue() == []
     assert core.get_task(b.id).status == "queued"
+
+
+async def test_runtime_activity_keeps_run_from_stalling(env):
+    core, manager, _, clock = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    clock.t += timedelta(minutes=15)
+    await manager.activity(run.id)  # e.g. a tool-only turn
+    clock.t += timedelta(minutes=15)
+    assert await manager.check_stalls() == []
+    clock.t += timedelta(minutes=6)
+    assert await manager.check_stalls() == [run.id]
+
+
+async def test_activity_after_stop_is_ignored(env):
+    core, manager, _, clock = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    await manager.stop(run.id)
+    before = core.get_run(run.id).last_activity_at
+    clock.t += timedelta(minutes=5)
+    await manager.activity(run.id)
+    assert core.get_run(run.id).last_activity_at == before

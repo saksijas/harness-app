@@ -104,6 +104,8 @@ class ClaudeRuntime:
         cb = self.callbacks
         try:
             async for msg in client.receive_messages():
+                # Tool-only turns carry no text; any message proves liveness.
+                await cb.activity(run_id)
                 if isinstance(msg, SystemMessage) and msg.subtype == "init":
                     if sid := msg.data.get("session_id"):
                         await cb.session_started(run_id, sid)
