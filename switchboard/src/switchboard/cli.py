@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from switchboard.config import load_config
+from switchboard.core import capacity
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 
@@ -19,6 +20,12 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("--title", required=True)
     add.add_argument("--body", default="")
     add.add_argument("--queue", action="store_true")
+    account = sub.add_parser("account").add_subparsers(
+        dest="account_command", required=True
+    )
+    enable = account.add_parser("enable", help="make an unusable account usable")
+    enable.add_argument("alias")
+    enable.add_argument("--config", type=Path, required=True)
     args = parser.parse_args(argv)
     config = load_config(args.config)
 
@@ -29,6 +36,17 @@ def main(argv: list[str] | None = None) -> int:
 
         app, _ = build(config)
         uvicorn.run(app, host=config.settings.bind_host, port=config.settings.bind_port)
+        return 0
+
+    if args.command == "account":
+        if args.alias not in {a.alias for a in config.accounts}:
+            print(f"unknown account: {args.alias}", file=sys.stderr)
+            return 2
+        config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+        core = Core(connect(config.settings.db_path))
+        capacity.sync_accounts(core, config.accounts)
+        capacity.enable_account(core, args.alias)
+        print(f"enabled {args.alias}")
         return 0
 
     try:

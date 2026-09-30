@@ -9,6 +9,13 @@ _ACTIVE = ",".join(f"'{s}'" for s in ACTIVE_RUN_STATUSES)
 
 
 def sync_accounts(core: Core, accounts: list[AccountConfig]) -> None:
+    """Upsert configured accounts; keep usable/cooldown; disable removed ones.
+
+    An account removed from accounts.yaml must not be picked again (its
+    config_dir is unknown). Re-adding it later needs `switchboard account
+    enable`, like any other unusable account.
+    """
+    aliases = [a.alias for a in accounts]
     with core.tx():
         for a in accounts:
             core.conn.execute(
@@ -17,6 +24,18 @@ def sync_accounts(core: Core, accounts: list[AccountConfig]) -> None:
                 " provider = excluded.provider, config_dir = excluded.config_dir,"
                 " max_runs = excluded.max_runs",
                 (a.alias, a.provider, str(a.config_dir), a.max_runs),
+            )
+        marks = ",".join("?" for _ in aliases)
+        gone = core.conn.execute(
+            f"SELECT alias FROM accounts WHERE usable = 1 AND alias NOT IN ({marks})",
+            aliases,
+        ).fetchall()
+        for row in gone:
+            core.conn.execute(
+                "UPDATE accounts SET usable = 0 WHERE alias = ?", (row["alias"],)
+            )
+            core._event(
+                "account", row["alias"], "account.unusable", reason="not in config"
             )
 
 
@@ -60,3 +79,15 @@ def mark_unusable(core: Core, alias: str) -> None:
     with core.tx():
         core.conn.execute("UPDATE accounts SET usable = 0 WHERE alias = ?", (alias,))
         core._event("account", alias, "account.unusable")
+
+
+def enable_account(core: Core, alias: str) -> None:
+    """Operator reset: make the account pickable again (usable, no cooldown)."""
+    with core.tx():
+        cur = core.conn.execute(
+            "UPDATE accounts SET usable = 1, cooldown_until = NULL WHERE alias = ?",
+            (alias,),
+        )
+        if cur.rowcount != 1:
+            raise KeyError(alias)
+        core._event("account", alias, "account.enabled")

@@ -62,3 +62,17 @@ def test_task_add_without_queue_stays_inbox_and_daemon_ignores_it(
     task = Core(connect(tmp_path / "sb.db")).get_task(task_id)
     assert task.status != "active" and task.body == "details"
     assert fake.started == []
+
+
+def test_account_enable_resets_unusable_account(tmp_path, capsys):
+    from switchboard.core import capacity
+
+    cfg_dir = write_config(tmp_path)
+    core = Core(connect(tmp_path / "sb.db"))
+    capacity.sync_accounts(core, load_config(cfg_dir).accounts)
+    capacity.mark_unusable(core, "claude-a")
+    assert capacity.pick_account(core, "claude") is None
+    assert main(["account", "enable", "claude-a", "--config", str(cfg_dir)]) == 0
+    assert capacity.pick_account(core, "claude") == "claude-a"
+    assert main(["account", "enable", "nope", "--config", str(cfg_dir)]) == 2
+    assert "unknown account: nope" in capsys.readouterr().err

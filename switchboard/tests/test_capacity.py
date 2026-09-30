@@ -80,3 +80,29 @@ def test_next_queued_by_position(core):
     b = core.create_task("B", "app", queued=True)
     core.reorder_queue([b.id, a.id])
     assert capacity.next_queued_task(core).id == b.id
+
+
+def test_enable_account_clears_unusable_and_cooldown(core):
+    capacity.mark_unusable(core, "claude-a")
+    capacity.set_cooldown(core, "claude-b", core.clock() + timedelta(minutes=5))
+    assert capacity.pick_account(core, "claude") is None
+    capacity.enable_account(core, "claude-b")
+    assert capacity.pick_account(core, "claude") == "claude-b"
+    capacity.enable_account(core, "claude-a")
+    assert capacity.pick_account(core, "claude") == "claude-a"
+    kinds = [e["kind"] for e in core.events_for("account", "claude-a")]
+    assert kinds[-1] == "account.enabled"
+    with pytest.raises(KeyError):
+        capacity.enable_account(core, "nope")
+
+
+def test_sync_disables_aliases_removed_from_config(core, config):
+    kept = [a for a in config.accounts if a.alias != "claude-a"]
+    capacity.sync_accounts(core, kept)
+    capacity.sync_accounts(core, kept)  # idempotent: one event, not two
+    assert capacity.pick_account(core, "claude") == "claude-b"
+    busy(core, "claude-b")
+    assert capacity.pick_account(core, "claude") is None
+    events = core.events_for("account", "claude-a")
+    assert [e["kind"] for e in events] == ["account.unusable"]
+    assert events[0]["reason"] == "not in config"
