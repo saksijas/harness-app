@@ -67,3 +67,44 @@ def test_transaction_rolls_back_task_and_event(core):
     assert core.conn.execute(
         "SELECT 1 FROM tasks WHERE id = 't_rollback'"
     ).fetchone() is None
+
+
+def _queue(core):
+    return [(t.id, t.queue_pos) for t in core.list_tasks(("queued",))]
+
+
+def test_reorder_partial_list_keeps_unlisted_after_listed(core):
+    a, b, c, d = (core.create_task(n, "app", queued=True) for n in "ABCD")
+    core.reorder_queue([c.id, a.id])
+    assert _queue(core) == [(c.id, 1), (a.id, 2), (b.id, 3), (d.id, 4)]
+    event = core.events_for("queue", "queue")[-1]
+    assert event["kind"] == "queue.reordered"
+    assert event["order"] == [c.id, a.id, b.id, d.id]
+
+
+def test_reorder_unknown_id_raises_and_changes_nothing(core):
+    a = core.create_task("A", "app", queued=True)
+    b = core.create_task("B", "app", queued=True)
+    with pytest.raises(NotFound):
+        core.reorder_queue([b.id, "t_nope"])
+    assert _queue(core) == [(a.id, 1), (b.id, 2)]
+    assert core.events_for("queue", "queue") == []
+
+
+def test_reorder_non_queued_id_raises_and_changes_nothing(core):
+    a = core.create_task("A", "app", queued=True)
+    b = core.create_task("B", "app", queued=True)
+    draft = core.create_task("D", "app")
+    with pytest.raises(ValueError):
+        core.reorder_queue([b.id, draft.id])
+    assert _queue(core) == [(a.id, 1), (b.id, 2)]
+    assert core.events_for("queue", "queue") == []
+
+
+def test_reorder_duplicate_id_raises_and_changes_nothing(core):
+    a = core.create_task("A", "app", queued=True)
+    b = core.create_task("B", "app", queued=True)
+    with pytest.raises(ValueError):
+        core.reorder_queue([b.id, b.id])
+    assert _queue(core) == [(a.id, 1), (b.id, 2)]
+    assert core.events_for("queue", "queue") == []

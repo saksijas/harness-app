@@ -125,12 +125,26 @@ class Core:
 
     def reorder_queue(self, task_ids: list[str]) -> None:
         with self.tx():
-            for pos, task_id in enumerate(task_ids, start=1):
-                self.conn.execute(
-                    "UPDATE tasks SET queue_pos = ? WHERE id = ? AND status = 'queued'",
-                    (pos, task_id),
+            if len(set(task_ids)) != len(task_ids):
+                raise ValueError("duplicate task id in reorder list")
+            queued = [
+                r["id"]
+                for r in self.conn.execute(
+                    "SELECT id FROM tasks WHERE status = 'queued' "
+                    "ORDER BY queue_pos, created_at"
                 )
-            self._event("queue", "queue", "queue.reordered", order=task_ids)
+            ]
+            for task_id in task_ids:
+                if task_id not in queued:
+                    self.get_task(task_id)  # raises NotFound if missing
+                    raise ValueError(f"task {task_id} is not queued")
+            listed = set(task_ids)
+            order = task_ids + [t for t in queued if t not in listed]
+            for pos, task_id in enumerate(order, start=1):
+                self.conn.execute(
+                    "UPDATE tasks SET queue_pos = ? WHERE id = ?", (pos, task_id)
+                )
+            self._event("queue", "queue", "queue.reordered", order=order)
 
     def set_task_status(self, task_id: str, status: str) -> Task:
         self.get_task(task_id)
