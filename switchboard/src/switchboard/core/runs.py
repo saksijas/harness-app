@@ -44,6 +44,9 @@ class RunManager:
         self.listeners: list[Listener] = []
         self._waiters: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._pump_lock = asyncio.Lock()
+        # A run has at most one pending question; parallel tool-permission
+        # requests from one session queue here instead of hitting that index.
+        self._question_locks: dict[str, asyncio.Lock] = {}
 
     # --- helpers ---------------------------------------------------------
 
@@ -210,18 +213,22 @@ class RunManager:
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
     ) -> dict[str, Any]:
-        if self._closed(run_id):
-            raise RunClosed(run_id)
-        q = self.core.raise_question(run_id, kind, body)
-        future: asyncio.Future[dict[str, Any]] = (
-            asyncio.get_running_loop().create_future()
-        )
-        self._waiters[q.id] = future
-        await self._notify("question", {"question_id": q.id})
-        try:
-            return await future
-        finally:
-            self._waiters.pop(q.id, None)
+        lock = self._question_locks.setdefault(run_id, asyncio.Lock())
+        async with lock:
+            # Re-checked after waiting: the run may have stopped, or failed and
+            # now carry a failure question, while an earlier question was open.
+            if self._closed(run_id) or self.core.pending_question_for(run_id):
+                raise RunClosed(run_id)
+            q = self.core.raise_question(run_id, kind, body)
+            future: asyncio.Future[dict[str, Any]] = (
+                asyncio.get_running_loop().create_future()
+            )
+            self._waiters[q.id] = future
+            await self._notify("question", {"question_id": q.id})
+            try:
+                return await future
+            finally:
+                self._waiters.pop(q.id, None)
 
     async def turn_finished(self, run_id: str, summary: str) -> None:
         if self._closed(run_id):

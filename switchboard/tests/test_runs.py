@@ -423,3 +423,39 @@ async def test_activity_after_stop_is_ignored(env):
     clock.t += timedelta(minutes=5)
     await manager.activity(run.id)
     assert core.get_run(run.id).last_activity_at == before
+
+
+async def test_parallel_questions_on_one_run_are_serialized(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    first = fake.ask(run.id, "permission", {"tool": "Bash", "input": {"n": 1}})
+    second = fake.ask(run.id, "permission", {"tool": "Bash", "input": {"n": 2}})
+    await asyncio.sleep(0.01)
+    [q1] = core.pending_questions()
+    assert q1.body["input"] == {"n": 1} and not second.done()
+    await manager.answer(q1.id, {"allow": True}, via="web")
+    assert await asyncio.wait_for(first, 1) == {"allow": True}
+    await asyncio.sleep(0.01)
+    [q2] = core.pending_questions()
+    assert q2.body["input"] == {"n": 2}
+    await manager.answer(q2.id, {"allow": False}, via="web")
+    assert await asyncio.wait_for(second, 1) == {"allow": False}
+
+
+@pytest.mark.parametrize("end", ["failed", "stop"])
+async def test_queued_question_gives_up_when_run_fails_or_stops(env, end):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    first = fake.ask(run.id, "permission", {"tool": "Bash", "input": {}})
+    second = fake.ask(run.id, "permission", {"tool": "Bash", "input": {}})
+    await asyncio.sleep(0.01)
+    if end == "failed":
+        await manager.failed(run.id, "crash", "boom")
+    else:
+        await manager.stop(run.id)
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(first, 1)
+    with pytest.raises(RunClosed):
+        await asyncio.wait_for(second, 1)
+    pending = core.pending_questions()
+    assert [q.kind for q in pending] == (["failure"] if end == "failed" else [])
