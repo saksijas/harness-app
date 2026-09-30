@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -9,6 +10,8 @@ from switchboard.core import capacity, worktrees
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.service import Core
 from switchboard.runtimes.base import RunSpec, WorkerRuntime
+
+log = logging.getLogger(__name__)
 
 Listener = Callable[[str, dict[str, Any]], Awaitable[None]]
 
@@ -50,7 +53,11 @@ class RunManager:
 
     def _spec(self, run: Run) -> RunSpec:
         task = self.core.get_task(run.task_id)
-        account = next(a for a in self.config.accounts if a.alias == run.account)
+        account = next(
+            (a for a in self.config.accounts if a.alias == run.account), None
+        )
+        if account is None:
+            raise KeyError(f"account {run.account!r} not in config")
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
@@ -78,12 +85,19 @@ class RunManager:
 
     async def recover(self) -> None:
         for run in self.core.list_runs(statuses=("starting", "running")):
-            if run.session_id:
-                await self._resume(run, self.RESTART_PROMPT)
-            else:
-                await self.failed(
-                    run.id, "crash", "daemon restarted before the session started"
-                )
+            try:
+                if run.session_id:
+                    await self._resume(run, self.RESTART_PROMPT)
+                else:
+                    await self.failed(
+                        run.id, "crash", "daemon restarted before the session started"
+                    )
+            except Exception as exc:
+                log.exception("recovery of run %s failed", run.id)
+                try:
+                    await self.failed(run.id, "crash", f"recovery failed: {exc}")
+                except Exception:
+                    log.exception("could not mark run %s failed", run.id)
 
     # --- starting --------------------------------------------------------
 

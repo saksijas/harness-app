@@ -74,3 +74,34 @@ async def test_idle_and_finished_runs_untouched_on_boot(db_path, config):
     assert fake2.resumed == []
     assert core2.get_run(idle.id).status == "idle"
     assert core2.get_run(stopped.id).status == "stopped"
+
+
+async def test_one_failing_resume_does_not_strand_other_runs(db_path, config):
+    core, manager, _ = boot(db_path, config)
+    a = await manager.start_task(core.create_task("A", "app").id)
+    b = await manager.start_task(core.create_task("B", "app").id)
+    core2, manager2, fake2 = boot(db_path, config)
+    original = fake2.resume
+
+    async def flaky(spec, prompt):
+        if spec.run_id == a.id:
+            raise RuntimeError("cannot reopen")
+        await original(spec, prompt)
+
+    fake2.resume = flaky
+    await manager2.recover()
+    assert [spec.run_id for spec, _ in fake2.resumed] == [b.id]
+    q = core2.pending_question_for(a.id)
+    assert q.kind == "failure" and q.body["detail"].startswith("recovery failed")
+
+
+async def test_run_with_unknown_account_becomes_failure_question(db_path, config):
+    core, _, _ = boot(db_path, config)
+    task = core.create_task("T", "app")
+    run = core.create_run(task.id, "claude", "build", "removed-acct", "/wt", "b")
+    core.set_session(run.id, "sess-x")
+    core2, manager2, fake2 = boot(db_path, config)
+    await manager2.recover()  # must not raise
+    assert fake2.resumed == []
+    q = core2.pending_question_for(run.id)
+    assert q.kind == "failure" and "removed-acct" in q.body["detail"]
