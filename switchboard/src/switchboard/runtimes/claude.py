@@ -1,0 +1,173 @@
+import asyncio
+import contextlib
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+from typing import Any, Literal
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    ResultMessage,
+    SystemMessage,
+    TextBlock,
+    ToolPermissionContext,
+)
+
+from switchboard.core.runs import RunClosed
+from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
+from switchboard.runtimes.policy import is_auto_allowed
+
+
+@dataclass
+class _Session:
+    client: Any
+    pump: asyncio.Task[None]
+
+
+def _error_kind(msg: ResultMessage) -> str:
+    if msg.api_error_status == 429:
+        return "rate_limit"
+    if msg.api_error_status in (401, 403):
+        return "auth"
+    return "crash"
+
+
+def _stopped() -> PermissionResultDeny:
+    return PermissionResultDeny(message="Run was stopped", interrupt=True)
+
+
+class ClaudeRuntime:
+    def __init__(self, client_factory: Callable[..., Any] = ClaudeSDKClient) -> None:
+        self.client_factory = client_factory
+        self.callbacks: RuntimeCallbacks | None = None
+        self._sessions: dict[str, _Session] = {}
+
+    def has_session(self, run_id: str) -> bool:
+        return run_id in self._sessions
+
+    async def start(self, spec: RunSpec, prompt: str) -> None:
+        await self._open(spec, resume=None)
+        await self._sessions[spec.run_id].client.query(prompt)
+
+    async def resume(self, spec: RunSpec, prompt: str) -> None:
+        await self._open(spec, resume=spec.session_id)
+        await self._sessions[spec.run_id].client.query(prompt)
+
+    async def send(
+        self, run_id: str, text: str, mode: Literal["queue", "interrupt"]
+    ) -> None:
+        client = self._sessions[run_id].client
+        if mode == "interrupt":
+            await client.interrupt()
+        await client.query(text)
+
+    async def interrupt(self, run_id: str) -> None:
+        await self._sessions[run_id].client.interrupt()
+
+    async def close(self, run_id: str) -> None:
+        session = self._sessions.pop(run_id, None)
+        if session is None:
+            return
+        await session.client.disconnect()
+        # close() can be reached from inside the pump (pump -> failed -> close);
+        # disconnecting ends the stream, and cancelling ourselves would abort
+        # the failure handling mid-way.
+        if session.pump is not asyncio.current_task():
+            session.pump.cancel()
+
+    async def _open(self, spec: RunSpec, resume: str | None) -> None:
+        if spec.run_id in self._sessions:
+            return
+        options = ClaudeAgentOptions(
+            cwd=spec.cwd,
+            env={"CLAUDE_CONFIG_DIR": str(spec.config_dir)},
+            model=spec.model,
+            resume=resume,
+            permission_mode="default",
+            setting_sources=["project"],
+            can_use_tool=partial(self._can_use_tool, spec),
+        )
+        client = self.client_factory(options=options)
+        await client.connect()
+        pump = asyncio.create_task(self._pump(spec.run_id, client))
+        self._sessions[spec.run_id] = _Session(client=client, pump=pump)
+
+    async def _pump(self, run_id: str, client: Any) -> None:
+        assert self.callbacks
+        cb = self.callbacks
+        try:
+            async for msg in client.receive_messages():
+                if isinstance(msg, SystemMessage) and msg.subtype == "init":
+                    if sid := msg.data.get("session_id"):
+                        await cb.session_started(run_id, sid)
+                elif isinstance(msg, AssistantMessage):
+                    text = "".join(
+                        b.text for b in msg.content if isinstance(b, TextBlock)
+                    )
+                    if text:
+                        await cb.message(run_id, text)
+                elif isinstance(msg, ResultMessage):
+                    await cb.session_started(run_id, msg.session_id)
+                    if msg.is_error:
+                        await cb.failed(run_id, _error_kind(msg), msg.result or "")
+                    else:
+                        await cb.turn_finished(run_id, msg.result or "")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._sessions.pop(run_id, None)
+            with contextlib.suppress(Exception):
+                await client.disconnect()
+            await cb.failed(run_id, "crash", repr(exc))
+
+    async def _ask(
+        self, spec: RunSpec, kind: str, body: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Ask the operator; None means the run stopped while we waited."""
+        assert self.callbacks
+        try:
+            return await self.callbacks.question(spec.run_id, kind, body)
+        except RunClosed:
+            return None
+        except asyncio.CancelledError:
+            # RunManager cancels the question waiter when the run stops or fails;
+            # that is not a cancellation of this task, so answer with a deny
+            # instead of tearing down the SDK's control-request handler. A real
+            # cancellation of this task must still propagate.
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise
+            return None
+
+    async def _can_use_tool(
+        self,
+        spec: RunSpec,
+        tool_name: str,
+        tool_input: dict[str, Any],
+        context: ToolPermissionContext,
+    ) -> PermissionResultAllow | PermissionResultDeny:
+        if tool_name == "AskUserQuestion":
+            answer = await self._ask(
+                spec, "decision", {"questions": tool_input.get("questions", [])}
+            )
+            if answer is None:
+                return _stopped()
+            return PermissionResultAllow(
+                updated_input={**tool_input, "answers": answer.get("answers", {})}
+            )
+        if is_auto_allowed(tool_name, tool_input, spec.cwd, spec.auto_allow_commands):
+            return PermissionResultAllow()
+        answer = await self._ask(
+            spec,
+            "permission",
+            {"tool": tool_name, "input": tool_input, "title": context.title},
+        )
+        if answer is None:
+            return _stopped()
+        if answer.get("allow"):
+            return PermissionResultAllow()
+        return PermissionResultDeny(message=answer.get("message", "Denied by operator"))
