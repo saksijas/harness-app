@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block body %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">{{ q.kind }} · run <a href="/run/{{ run.id }}">{{ run.id }}</a>{% if task %} · {{ task.title }}{% endif %}</p>
+{% for m in context %}<pre class="muted">{{ m.text[:600] }}</pre>{% endfor %}
+{% if q.status != 'pending' %}
+  <p>Answered by {{ q.answered_by }} via {{ q.answered_via }}.</p>
+{% else %}
+<form method="post">
+  {% if q.kind in ('permission', 'approval') %}
+    <h3>{{ q.body.title or q.body.tool }}</h3>
+    <pre>{{ q.body.input | tojson(indent=2) }}</pre>
+    <input type="text" name="message" placeholder="Reason (optional)">
+    <button name="decision" value="allow">Allow</button>
+    <button name="decision" value="deny">Deny</button>
+  {% elif q.kind == 'failure' %}
+    <h3>Run failed: {{ q.body.error_kind }}</h3>
+    <pre>{{ q.body.detail }}</pre>
+    {% for a in q.body.actions %}<button name="action" value="{{ a }}">{{ a }}</button>{% endfor %}
+  {% else %}
+    {% for item in q.body.questions %}{% set i = loop.index0 %}
+      <h3>{{ item.question }}</h3>
+      {% for opt in item.options %}
+        <label><input type="radio" name="q{{ i }}" value="{{ opt.label }}"> {{ opt.label }}
+          <span class="muted">{{ opt.description }}</span></label><br>
+      {% endfor %}
+      <input type="text" name="q{{ i }}_other" placeholder="Other answer">
+    {% endfor %}
+    <input type="submit" value="Answer">
+  {% endif %}
+</form>
+{% endif %}
+{% endblock %}

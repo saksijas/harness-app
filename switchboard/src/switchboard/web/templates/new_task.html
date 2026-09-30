@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>New task</h2>
+<form method="post">
+  <input type="text" name="title" placeholder="Title" required>
+  <select name="repo">{% for r in repos %}<option>{{ r.alias }}</option>{% endfor %}</select>
+  <textarea name="body" rows="6" placeholder="What should the agent do?"></textarea>
+  <label><input type="checkbox" name="start" checked> Start now</label><br>
+  <input type="submit" value="Create">
+</form>
+{% endblock %}

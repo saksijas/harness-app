@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>Waiting on you ({{ questions|length }})</h2>
+{% for q in questions %}
+<div class="card">
+  <div class="muted">{{ q.kind }} · {{ q.created_at }}</div>
+  <a href="/q/{{ q.id }}">
+    {{ q.body.title or q.body.get('error_kind') or (q.body.questions[0].question if q.body.questions else q.id) }}
+  </a>
+</div>
+{% else %}<p class="muted">Nothing waiting.</p>{% endfor %}
+<h2>Runs</h2>
+{% for r in runs %}
+<div class="card"><a href="/run/{{ r.id }}">{{ r.id }}</a>
+  <span class="muted">{{ r.runtime }} · {{ r.status }} · task <a href="/task/{{ r.task_id }}">{{ r.task_id }}</a></span></div>
+{% endfor %}
+<h2>Tasks</h2>
+{% for t in tasks %}
+<div class="card"><a href="/task/{{ t.id }}">{{ t.title }}</a> <span class="muted">{{ t.status }}</span></div>
+{% endfor %}
+{% endblock %}
