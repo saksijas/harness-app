@@ -1,6 +1,6 @@
 repos:
   - alias: app
-    path: /srv/repos/app
+    path: /srv/switchboard/repos/app
     default_branch: main
     # SECURITY (threat model, M1): commands listed here run without asking,
     # and file edits inside the task worktree are auto-allowed too. Any

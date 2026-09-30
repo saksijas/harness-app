@@ -1,5 +1,5 @@
 accounts:
   - alias: claude-a
     provider: claude
-    config_dir: /home/switchboard/.claude-a
+    config_dir: /srv/switchboard/accounts/claude-a
     max_runs: 1
