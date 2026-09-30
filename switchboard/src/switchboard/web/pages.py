@@ -48,9 +48,9 @@ def pages_router(manager: RunManager) -> APIRouter:
             tasks=core.list_tasks()[:30],
         )
 
-    @router.get("/q/{question_id}", response_class=HTMLResponse)
-    async def question(request: Request, question_id: str) -> HTMLResponse:
-        q = found(core.get_question, question_id)
+    def question_page(
+        request: Request, q: Any, status: int = 200, error: str | None = None
+    ) -> HTMLResponse:
         run = core.get_run(q.run_id)
         context = [
             e for e in core.events_for("run", run.id) if e["kind"] == "run.message"
@@ -58,11 +58,17 @@ def pages_router(manager: RunManager) -> APIRouter:
         return render(
             request,
             "question.html",
+            status=status,
             q=q,
             run=run,
             task=core.get_task(run.task_id),
             context=context,
+            error=error,
         )
+
+    @router.get("/q/{question_id}", response_class=HTMLResponse)
+    async def question(request: Request, question_id: str) -> HTMLResponse:
+        return question_page(request, found(core.get_question, question_id))
 
     @router.post("/q/{question_id}")
     async def answer(request: Request, question_id: str) -> Any:
@@ -82,6 +88,8 @@ def pages_router(manager: RunManager) -> APIRouter:
                 error=f"already answered by {exc.question.answered_by} "
                 f"via {exc.question.answered_via}",
             )
+        except ValueError as exc:
+            return question_page(request, q, 422, f"invalid answer: {exc}")
         return RedirectResponse("/", status_code=303)
 
     @router.get("/run/{run_id}", response_class=HTMLResponse)

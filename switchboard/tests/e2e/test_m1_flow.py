@@ -152,7 +152,16 @@ def test_m1_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             ask_resolved=pending.done(),
         )
 
-        # 3. answer through the phone page; second answer conflicts
+        # 3. an invalid answer is rejected without consuming the question; then
+        # answer through the phone page; the second answer conflicts
+        invalid = http(
+            client,
+            "POST",
+            "/api/questions/{question_id}/answer",
+            f"/api/questions/{qid}/answer",
+            json={"answer": {}},
+        )
+        after_invalid = core.get_question(qid).status
         page = http(client, "GET", "/")
         first = http(
             client,
@@ -176,6 +185,12 @@ def test_m1_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         ).json()
         tr.add(
             "3 answer via page",
+            invalid_api_answer={
+                "method": "POST",
+                "path": "/api/questions/{question_id}/answer",
+                "status": invalid.status_code,
+                "question_status_after": after_invalid,
+            },
             inbox_lists_question=f"/q/{qid}" in page.text,
             first_post={
                 "method": "POST",

@@ -11,7 +11,7 @@ def form_to_answer(question: Question, form: Mapping[str, str]) -> dict[str, Any
             "message": form.get("message", ""),
         }
     if question.kind == "failure":
-        return {"action": form.get("action", "stop")}
+        return {"action": form.get("action", "")}  # missing: rejected, not "stop"
     answers: dict[str, str] = {}
     for i, q in enumerate(question.body.get("questions", [])):
         other = form.get(f"q{i}_other", "").strip()

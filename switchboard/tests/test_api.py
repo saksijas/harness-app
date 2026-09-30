@@ -1,5 +1,6 @@
 import inspect
 
+import anyio
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -118,7 +119,10 @@ def test_inbox_run_detail_send_and_close(env):
     assert [x["id"] for x in inbox["questions"]] == [q.id]
     assert any(r["id"] == run_id for r in inbox["runs"])
     assert client.get(f"/api/questions/{q.id}", headers=H).json()["id"] == q.id
-    client.post(f"/api/questions/{q.id}/answer", headers=H, json={"answer": {}})
+    ok = client.post(
+        f"/api/questions/{q.id}/answer", headers=H, json={"answer": {"allow": True}}
+    )
+    assert ok.status_code == 200
     sent = client.post(f"/api/runs/{run_id}/send", headers=H, json={"text": "hi"})
     assert sent.status_code == 200
     detail = client.get(f"/api/runs/{run_id}", headers=H).json()
@@ -147,3 +151,22 @@ def test_api_rejects_cross_site_posts(env):
     assert client.post("/api/tasks", headers=null, json=body).status_code == 403
     assert core.list_tasks() == []
     assert client.post("/api/tasks", headers=H, json=body).status_code == 201
+
+
+def test_invalid_failure_answer_is_422_and_keeps_run(env):
+    client, core, manager, _ = env
+    _, run_id = started_run_id(client)
+    anyio.run(manager.failed, run_id, "crash", "boom")
+    q = core.pending_question_for(run_id)
+    for bad in ({}, {"action": "bogus"}):
+        r = client.post(
+            f"/api/questions/{q.id}/answer", headers=H, json={"answer": bad}
+        )
+        assert r.status_code == 422, bad
+    assert core.get_question(q.id).status == "pending"
+    assert core.get_run(run_id).status == "waiting"
+    ok = client.post(
+        f"/api/questions/{q.id}/answer", headers=H, json={"answer": {"action": "stop"}}
+    )
+    assert ok.status_code == 200
+    assert core.get_run(run_id).status == "stopped"

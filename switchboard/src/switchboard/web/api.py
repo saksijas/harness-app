@@ -102,6 +102,8 @@ def api_router(manager: RunManager) -> APIRouter:
                     "status": exc.question.status,
                 },
             ) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         return asdict(q)
 
     @router.get("/runs/{run_id}")

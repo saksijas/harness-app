@@ -274,3 +274,31 @@ async def test_stall_ignores_recent_and_non_running(env):
     await manager.turn_finished(run.id, "done")
     clock.t += timedelta(minutes=60)
     assert await manager.check_stalls() == []
+
+
+# --- final review fixes ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "body", "bad"),
+    [
+        ("failure", {"error_kind": "crash", "detail": "d",
+                     "actions": ["retry", "requeue", "stop"]}, {}),
+        ("failure", {"error_kind": "crash", "detail": "d",
+                     "actions": ["retry", "requeue", "stop"]}, {"action": "bogus"}),
+        ("permission", {"tool": "Bash", "input": {}}, {}),
+        ("permission", {"tool": "Bash", "input": {}}, {"allow": "yes"}),
+        ("approval", {"title": "Ship?"}, {"message": "hm"}),
+        ("decision", {"questions": []}, {}),
+        ("decision", {"questions": []}, {"answers": "A"}),
+    ],
+)
+async def test_invalid_answer_is_rejected_before_consuming(env, kind, body, bad):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    q = core.raise_question(run.id, kind, body)
+    with pytest.raises(ValueError):
+        await manager.answer(q.id, bad, via="api")
+    assert core.get_question(q.id).status == "pending"
+    assert core.get_run(run.id).status == "waiting"
+    assert fake.closed == [] and fake.resumed == []

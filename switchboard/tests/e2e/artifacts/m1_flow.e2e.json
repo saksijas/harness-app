@@ -50,6 +50,12 @@
       "status": 303
     },
     "inbox_lists_question": true,
+    "invalid_api_answer": {
+      "method": "POST",
+      "path": "/api/questions/{question_id}/answer",
+      "question_status_after": "pending",
+      "status": 422
+    },
     "question": {
       "answer": {
         "answers": {

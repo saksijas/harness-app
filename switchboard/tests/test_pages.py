@@ -62,7 +62,7 @@ def test_form_to_answer_failure_and_permission(env):
         run.id, "failure", {"error_kind": "x", "detail": "d", "actions": ["retry"]}
     )
     assert form_to_answer(f, {"action": "retry"}) == {"action": "retry"}
-    assert form_to_answer(f, {}) == {"action": "stop"}
+    assert form_to_answer(f, {}) == {"action": ""}  # no silent default to stop
     core.answer_question(f.id, {"action": "stop"}, by="u", via="t")
     p = core.raise_question(run.id, "permission", {"tool": "Bash", "input": {}})
     assert form_to_answer(p, {"decision": "allow", "message": "ok"}) == {
@@ -243,3 +243,19 @@ def test_csrf_sec_fetch_site_decides_alone(env):
     }
     assert client.post("/new", headers=proxied, data=data).status_code == 303
     assert len(core.list_tasks()) == 1
+
+
+def test_invalid_failure_action_rerenders_with_422(env):
+    client, core, _ = env
+    run = make_run(core)
+    q = core.raise_question(
+        run.id,
+        "failure",
+        {"error_kind": "crash", "detail": "d", "actions": ["retry", "stop"]},
+    )
+    for data in ({"action": "bogus"}, {}):
+        r = client.post(f"/q/{q.id}", headers=H, data=data)
+        assert r.status_code == 422
+        assert 'class="error"' in r.text and 'value="retry"' in r.text
+    assert core.get_question(q.id).status == "pending"
+    assert core.get_run(run.id).status == "waiting"

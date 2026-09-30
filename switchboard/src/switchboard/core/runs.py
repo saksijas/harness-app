@@ -223,9 +223,27 @@ class RunManager:
 
     # --- operator actions ------------------------------------------------
 
+    @staticmethod
+    def validate_answer(q: Question, answer: dict[str, Any]) -> None:
+        """Raise ValueError unless `answer` is a well-formed answer to `q`.
+
+        Runs before the compare-and-set: an answer is irrevocable, and an
+        unrecognised failure action must not be read as "stop".
+        """
+        if q.kind == "failure":
+            action = answer.get("action")
+            if action not in q.body.get("actions", []):
+                raise ValueError(f"action must be one of {q.body.get('actions')}")
+        elif q.kind in ("permission", "approval"):
+            if not isinstance(answer.get("allow"), bool):
+                raise ValueError('answer needs a boolean "allow"')
+        elif q.kind == "decision" and not isinstance(answer.get("answers"), dict):
+            raise ValueError('answer needs an "answers" object')
+
     async def answer(
         self, question_id: str, answer: dict[str, Any], *, by: str = "user", via: str
     ) -> Question:
+        self.validate_answer(self.core.get_question(question_id), answer)
         q = self.core.answer_question(question_id, answer, by=by, via=via)
         if q.kind == "failure":
             await self._apply_failure_action(q)
@@ -256,7 +274,7 @@ class RunManager:
             await self.stop(run.id)
             self.core.queue_task(run.task_id)
             await self.pump_queue()
-        else:
+        else:  # "stop": validate_answer admits only the offered actions
             await self.stop(run.id)
 
     async def send(
