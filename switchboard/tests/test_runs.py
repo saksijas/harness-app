@@ -1,0 +1,227 @@
+import asyncio
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from switchboard.core import capacity
+from switchboard.core.runs import RunClosed, RunManager
+from switchboard.core.service import AlreadyAnswered, Core
+from switchboard.core.store import connect, utcnow
+from switchboard.runtimes.fake import FakeRuntime
+from tests.test_worktrees import make_repo
+
+
+class Clock:
+    def __init__(self):
+        self.t = utcnow()
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def env(tmp_path, config):
+    make_repo(config.repos[0].path)
+    clock = Clock()
+    core = Core(connect(tmp_path / "db.sqlite"), clock=clock)
+    capacity.sync_accounts(core, config.accounts)
+    fake = FakeRuntime()
+    manager = RunManager(core, config, {"claude": fake})
+    fake.callbacks = manager
+    return core, manager, fake, clock
+
+
+async def test_start_creates_worktree_and_session(env):
+    core, manager, fake, _ = env
+    task = core.create_task("Fix bug", "app", body="details")
+    run = await manager.start_task(task.id)
+    assert run is not None
+    spec, prompt = fake.started[0]
+    assert spec.cwd.exists() and "Fix bug" in prompt and "details" in prompt
+    assert spec.auto_allow_commands == ("uv run pytest", "git status")
+    run = core.get_run(run.id)
+    assert run.status == "running" and run.session_id == f"sess-{run.id}"
+    assert core.get_task(task.id).branch == f"sb/{task.id}"
+
+
+async def test_question_round_trip_and_double_answer(env):
+    core, manager, fake, _ = env
+    seen = []
+
+    async def listener(kind, data):
+        seen.append((kind, data))
+
+    manager.listeners.append(listener)
+    run = await manager.start_task(core.create_task("T", "app").id)
+    pending = fake.ask(run.id, "decision", {"questions": [{"question": "A or B?"}]})
+    await asyncio.sleep(0)
+    [q] = core.pending_questions()
+    assert seen == [("question", {"question_id": q.id})]
+    await manager.answer(q.id, {"answers": {"A or B?": "A"}}, via="web")
+    assert await pending == {"answers": {"A or B?": "A"}}
+    with pytest.raises(AlreadyAnswered):
+        await manager.answer(q.id, {"answers": {"A or B?": "B"}}, via="api")
+
+
+async def test_no_capacity_queues_then_pump_starts(env):
+    core, manager, fake, _ = env
+    manager.config.settings.max_concurrent_runs = 1
+    first = await manager.start_task(core.create_task("A", "app").id)
+    second_task = core.create_task("B", "app")
+    assert await manager.start_task(second_task.id) is None
+    assert core.get_task(second_task.id).status == "queued"
+    await manager.turn_finished(first.id, "done")
+    assert core.get_run(first.id).status == "idle"
+    assert core.get_task(second_task.id).status == "active"
+    assert len(fake.started) == 2
+
+
+async def test_follow_up_on_idle_run_and_closed_run(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    await manager.turn_finished(run.id, "done")
+    await manager.send(run.id, "now add tests")
+    assert fake.sent[-1] == (run.id, "now add tests", "queue")
+    assert core.get_run(run.id).status == "running"
+    await manager.stop(run.id)
+    assert fake.closed == [run.id]
+    with pytest.raises(RunClosed):
+        await manager.send(run.id, "more")
+
+
+async def test_stall_raises_failure_question(env):
+    core, manager, _, clock = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    clock.t += timedelta(minutes=21)
+    assert await manager.check_stalls() == [run.id]
+    q = core.pending_question_for(run.id)
+    assert q.kind == "failure" and q.body["error_kind"] == "stalled"
+    assert core.get_run(run.id).status == "waiting"
+
+
+async def test_failure_retry_resumes(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    await manager.failed(run.id, "crash", "boom")
+    q = core.pending_question_for(run.id)
+    await manager.answer(q.id, {"action": "retry"}, via="web")
+    assert fake.resumed[-1][1].startswith("The previous attempt failed")
+
+
+async def test_close_task_releases_worktree(env):
+    core, manager, fake, _ = env
+    task = core.create_task("T", "app")
+    run = await manager.start_task(task.id)
+    await manager.close_task(task.id, "done")
+    assert core.get_task(task.id).status == "done"
+    assert core.get_run(run.id).status == "stopped"
+    assert fake.closed == [run.id]
+    assert not Path(core.get_task(task.id).worktree).exists()
+
+
+# --- failure-mode coverage beyond the brief --------------------------------
+
+
+async def test_rate_limit_sets_cooldown_and_auth_marks_unusable(env):
+    core, manager, _, _ = env
+    a = await manager.start_task(core.create_task("A", "app").id)
+    await manager.failed(a.id, "rate_limit", "429")
+    acct = core.conn.execute(
+        "SELECT cooldown_until FROM accounts WHERE alias = ?", (a.account,)
+    ).fetchone()
+    assert acct["cooldown_until"] is not None
+    b = await manager.start_task(core.create_task("B", "app").id)
+    assert b.account != a.account
+    await manager.failed(b.id, "auth", "401")
+    row = core.conn.execute(
+        "SELECT usable FROM accounts WHERE alias = ?", (b.account,)
+    ).fetchone()
+    assert row["usable"] == 0
+
+
+async def test_runtime_start_error_becomes_failure_question(env):
+    core, manager, fake, _ = env
+
+    async def boom(spec, prompt):
+        raise RuntimeError("cannot open")
+
+    fake.start = boom
+    run = await manager.start_task(core.create_task("T", "app").id)
+    q = core.pending_question_for(run.id)
+    assert q.kind == "failure" and "cannot open" in q.body["detail"]
+    assert core.get_run(run.id).status == "waiting"
+
+
+async def test_failed_while_question_pending_cancels_old_question(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    ask = fake.ask(run.id, "decision", {"questions": []})
+    await asyncio.sleep(0)
+    [old] = core.pending_questions()
+    await manager.failed(run.id, "crash", "boom")
+    assert core.get_question(old.id).status == "cancelled"
+    assert core.pending_question_for(run.id).kind == "failure"
+    ask.cancel()
+
+
+async def test_requeue_and_stop_failure_actions(env):
+    core, manager, _, _ = env
+    manager.config.settings.max_concurrent_runs = 1
+    task = core.create_task("T", "app")
+    run = await manager.start_task(task.id)
+    await manager.failed(run.id, "crash", "boom")
+    q = core.pending_question_for(run.id)
+    await manager.answer(q.id, {"action": "stop"}, via="web")
+    assert core.get_run(run.id).status == "stopped"
+    # requeue: old run stopped, task goes back through the queue, new run starts
+    task2 = core.create_task("U", "app")
+    run2 = await manager.start_task(task2.id)
+    await manager.failed(run2.id, "crash", "boom")
+    q2 = core.pending_question_for(run2.id)
+    await manager.answer(q2.id, {"action": "requeue"}, via="web")
+    assert core.get_run(run2.id).status == "stopped"
+    assert core.get_task(task2.id).status == "active"
+    assert len(core.list_runs(task_id=task2.id)) == 2
+
+
+async def test_stop_cancels_pending_question_and_waiter(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    ask = fake.ask(run.id, "decision", {"questions": []})
+    await asyncio.sleep(0)
+    [q] = core.pending_questions()
+    await manager.stop(run.id)
+    assert core.get_question(q.id).status == "cancelled"
+    with pytest.raises(asyncio.CancelledError):
+        await ask
+    assert (await manager.stop(run.id)).status == "stopped"
+
+
+async def test_answer_without_waiter_resumes_session(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    q = core.raise_question(run.id, "decision", {"questions": []})
+    await fake.close(run.id)
+    await manager.answer(q.id, {"answers": {"x": "y"}}, via="web")
+    assert "Before an interruption" in fake.resumed[-1][1]
+    assert core.get_run(run.id).status == "running"
+
+
+async def test_send_without_live_session_resumes(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    await manager.turn_finished(run.id, "done")
+    await fake.close(run.id)
+    await manager.send(run.id, "again")
+    assert fake.resumed[-1][1] == "again"
+
+
+async def test_stall_ignores_recent_and_non_running(env):
+    core, manager, _, clock = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    clock.t += timedelta(minutes=19)
+    assert await manager.check_stalls() == []
+    await manager.turn_finished(run.id, "done")
+    clock.t += timedelta(minutes=60)
+    assert await manager.check_stalls() == []
