@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from switchboard.core import capacity
+from switchboard.core import capacity, worktrees
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, Core
 from switchboard.core.store import connect, utcnow
@@ -162,7 +162,56 @@ async def test_failed_while_question_pending_cancels_old_question(env):
     await manager.failed(run.id, "crash", "boom")
     assert core.get_question(old.id).status == "cancelled"
     assert core.pending_question_for(run.id).kind == "failure"
-    ask.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(ask, 1)
+    assert manager._waiters == {}
+
+
+async def test_broken_repo_task_goes_to_draft_and_queue_continues(env):
+    core, manager, _, _ = env
+    manager.config.settings.max_concurrent_runs = 1
+    bad_repo = manager.config.repos[0].model_copy(
+        update={"alias": "bad", "path": manager.config.repos[0].path / "nope"}
+    )
+    manager.config.repos.append(bad_repo)
+    seen = []
+
+    async def listener(kind, data):
+        seen.append((kind, data))
+
+    manager.listeners.append(listener)
+    first = await manager.start_task(core.create_task("A", "app").id)
+    bad = core.create_task("Bad", "bad")
+    good = core.create_task("Good", "app")
+    assert await manager.start_task(bad.id) is None  # no slot: queued
+    assert await manager.start_task(good.id) is None
+    await manager.turn_finished(first.id, "done")
+    assert core.get_task(bad.id).status == "draft"
+    assert core.get_task(good.id).status == "active"
+    [(_, data)] = [e for e in seen if e[0] == "task_start_failed"]
+    assert data["task_id"] == bad.id and data["error"]
+    events = core.events_for("task", bad.id)
+    assert any(e["kind"] == "task.start_failed" and e["error"] for e in events)
+    manager.config.settings.max_concurrent_runs = 5  # direct start propagates
+    with pytest.raises(worktrees.WorktreeError):
+        await manager.start_task(bad.id)
+
+
+async def test_late_callbacks_after_stop_do_not_revive_run(env):
+    core, manager, _, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    await manager.stop(run.id)
+    before = core.events_for("run", run.id)
+    await manager.session_started(run.id, "late-session")
+    await manager.message(run.id, "late")
+    await manager.turn_finished(run.id, "late")
+    await manager.failed(run.id, "crash", "late")
+    with pytest.raises(RunClosed):
+        await manager.question(run.id, "decision", {"questions": []})
+    assert core.get_run(run.id).status == "stopped"
+    assert core.get_run(run.id).session_id != "late-session"
+    assert core.pending_question_for(run.id) is None
+    assert core.events_for("run", run.id) == before
 
 
 async def test_requeue_and_stop_failure_actions(env):

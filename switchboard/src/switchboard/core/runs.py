@@ -60,6 +60,9 @@ class RunManager:
             auto_allow_commands=tuple(self.config.repo(task.repo).auto_allow_commands),
         )
 
+    def _closed(self, run_id: str) -> bool:
+        return self.core.get_run(run_id).status in ("done", "stopped")
+
     async def _resume(self, run: Run, prompt: str) -> None:
         runtime = self.runtimes[run.runtime]
         self.core.set_run_status(run.id, "running")
@@ -107,7 +110,19 @@ class RunManager:
         started: list[Run] = []
         async with self._pump_lock:
             while (task := capacity.next_queued_task(self.core)) is not None:
-                run = await self.start_task(task.id)
+                try:
+                    run = await self.start_task(task.id)
+                except worktrees.WorktreeError as exc:
+                    # Take the broken task off the queue so it cannot block it.
+                    self.core.set_task_status(task.id, "draft")
+                    self.core.record_task_event(
+                        task.id, "task.start_failed", error=str(exc)
+                    )
+                    await self._notify(
+                        "task_start_failed",
+                        {"task_id": task.id, "error": str(exc)},
+                    )
+                    continue
                 if run is None:
                     break
                 started.append(run)
@@ -116,15 +131,21 @@ class RunManager:
     # --- RuntimeCallbacks ------------------------------------------------
 
     async def session_started(self, run_id: str, session_id: str) -> None:
+        if self._closed(run_id):
+            return
         if self.core.get_run(run_id).session_id != session_id:
             self.core.set_session(run_id, session_id)
 
     async def message(self, run_id: str, text: str) -> None:
+        if self._closed(run_id):
+            return
         self.core.record_run_message(run_id, text)
 
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
     ) -> dict[str, Any]:
+        if self._closed(run_id):
+            raise RunClosed(run_id)
         q = self.core.raise_question(run_id, kind, body)
         future: asyncio.Future[dict[str, Any]] = (
             asyncio.get_running_loop().create_future()
@@ -137,12 +158,16 @@ class RunManager:
             self._waiters.pop(q.id, None)
 
     async def turn_finished(self, run_id: str, summary: str) -> None:
+        if self._closed(run_id):
+            return
         self.core.set_run_status(run_id, "idle", summary=summary[:2000])
         await self._notify("run_idle", {"run_id": run_id})
         await self.pump_queue()
 
     async def failed(self, run_id: str, error_kind: str, detail: str) -> None:
         run = self.core.get_run(run_id)
+        if run.status in ("done", "stopped"):
+            return
         if error_kind == "rate_limit" and run.account:
             capacity.set_cooldown(
                 self.core, run.account, self.core.clock() + timedelta(minutes=30)
@@ -154,6 +179,9 @@ class RunManager:
         self.core.set_run_status(run_id, "failed", error_kind=error_kind)
         if (pending := self.core.pending_question_for(run_id)) is not None:
             self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
         q = self.core.raise_question(
             run_id,
             "failure",

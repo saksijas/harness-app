@@ -168,6 +168,11 @@ class Core:
             self._event("task", task_id, "task.status", status=status)
         return self.get_task(task_id)
 
+    def record_task_event(self, task_id: str, event_kind: str, **data: Any) -> None:
+        self.get_task(task_id)
+        with self.tx():
+            self._event("task", task_id, event_kind, **data)
+
     def set_task_worktree(self, task_id: str, worktree: str, branch: str) -> Task:
         self.get_task(task_id)
         with self.tx():
