@@ -1,0 +1,8 @@
+db_path: /var/lib/switchboard/switchboard.db
+worktree_root: /var/lib/switchboard/worktrees
+tailscale_login: you@example.com
+max_concurrent_runs: 2
+stall_minutes: 20
+claude_model: claude-opus-5-5
+bind_host: 127.0.0.1
+bind_port: 8700

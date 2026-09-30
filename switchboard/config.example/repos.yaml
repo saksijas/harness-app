@@ -1,0 +1,7 @@
+repos:
+  - alias: app
+    path: /srv/repos/app
+    default_branch: main
+    auto_allow_commands:
+      - uv run pytest
+      - git status
