@@ -1,0 +1,109 @@
+"""Shared fakes for the Telegram channel tests (not a test module)."""
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any
+
+from switchboard.channels.telegram import TelegramChannel
+from switchboard.core import capacity
+from switchboard.core.runs import RunManager
+from switchboard.core.service import Core
+from switchboard.core.store import connect
+from switchboard.runtimes.fake import FakeRuntime
+from tests.test_worktrees import make_repo
+
+CHAT = 42
+BASE = "https://box.ts.net"
+
+
+class FakeApi:
+    """Stands in for TelegramApi: records calls, scripts failures and updates."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.edits: list[tuple[int, int, str]] = []
+        self.acks: list[tuple[str, str]] = []
+        self.failures: list[BaseException] = []  # raised by the next sends
+        self.updates: list[list[dict[str, Any]]] = []  # batches for get_updates
+        self.offsets: list[int | None] = []
+        self.closed = False
+        self._next_id = 100
+
+    async def send_message(self, chat_id, text, *, buttons=None, reply_to=None):
+        if self.failures:
+            raise self.failures.pop(0)
+        message_id = self._next_id
+        self._next_id += 1
+        self.sent.append(
+            {
+                "chat_id": chat_id,
+                "text": text,
+                "buttons": buttons,
+                "reply_to": reply_to,
+                "message_id": message_id,
+            }
+        )
+        return {"message_id": message_id}
+
+    async def edit_message_text(self, chat_id, message_id, text):
+        self.edits.append((chat_id, message_id, text))
+
+    async def answer_callback_query(self, callback_query_id, text=""):
+        self.acks.append((callback_query_id, text))
+
+    async def get_updates(self, offset, timeout=30):
+        self.offsets.append(offset)
+        if self.updates:
+            return self.updates.pop(0)
+        await asyncio.sleep(0.01)  # an idle long poll must yield to the loop
+        return []
+
+    async def close(self):
+        self.closed = True
+
+
+def make_env(tmp_path, config) -> SimpleNamespace:
+    make_repo(config.repos[0].path)
+    core = Core(connect(tmp_path / "db.sqlite"))
+    capacity.sync_accounts(core, config.accounts)
+    fake = FakeRuntime()
+    manager = RunManager(core, config, {"claude": fake})
+    fake.callbacks = manager
+    env = SimpleNamespace(
+        core=core, manager=manager, fake=fake, api=FakeApi(),
+        sleeps=[], clock=[0.0], user_texts=[],
+    )  # fmt: skip
+
+    async def sleep(seconds: float) -> None:
+        env.sleeps.append(seconds)
+        env.clock[0] += seconds
+
+    async def on_user_text(text: str) -> None:
+        env.user_texts.append(text)
+
+    def new_channel() -> TelegramChannel:
+        return TelegramChannel(
+            manager, env.api, chat_id=CHAT, base_url=BASE,
+            on_user_text=on_user_text, sleep=sleep, monotonic=lambda: env.clock[0],
+        )  # fmt: skip
+
+    env.new_channel = new_channel
+    env.channel = new_channel()
+    manager.listeners.append(env.channel.listener)
+    return env
+
+
+async def ask_decision(env, question="Colour?", options=("red", "blue")):
+    run = await env.manager.start_task(env.core.create_task("Fix readme", "app").id)
+    body = {
+        "questions": [
+            {
+                "question": question,
+                "options": [{"label": o} for o in options],
+                "multiSelect": False,
+            }
+        ]
+    }
+    pending = env.fake.ask(run.id, "decision", body)
+    await asyncio.sleep(0)  # the question is raised and the listener has run
+    return run, env.core.pending_question_for(run.id), pending

@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from switchboard.channels.render import truncate
 from switchboard.core.service import Core
+from switchboard.text import truncate
 
 OPEN_RUN_STATUSES = ("starting", "running", "waiting", "idle", "failed")
 LIST_CAP = 20
