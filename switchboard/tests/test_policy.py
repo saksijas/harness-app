@@ -112,3 +112,39 @@ def test_edit_tools_without_path_fail_closed():
     for tool in ("Edit", "MultiEdit", "Write", "NotebookEdit"):
         assert not is_auto_allowed(tool, {}, CWD, CMDS)
         assert not is_auto_allowed(tool, {"file_path": 5}, CWD, CMDS)
+
+
+def test_protected_dirs_case_insensitive(tmp_path):
+    for p in (".Claude/settings.json", ".CLAUDE/settings.json", ".GIT/config", ".Git"):
+        for tool in ("Read", "Edit", "Write"):
+            assert not is_auto_allowed(tool, {"file_path": p}, tmp_path, CMDS), p
+    assert is_auto_allowed("Edit", {"file_path": ".github/x.yml"}, tmp_path, CMDS)
+    assert is_auto_allowed("Edit", {"file_path": ".gitignore"}, tmp_path, CMDS)
+    assert is_auto_allowed("Edit", {"file_path": "claude/x.md"}, tmp_path, CMDS)
+
+
+def test_patterns_with_dotdot_denied_outright():
+    assert not is_auto_allowed("Glob", {"pattern": "a/**/../../*"}, CWD, CMDS)
+    assert not is_auto_allowed("Glob", {"pattern": "a/**/**/../../../*"}, CWD, CMDS)
+    assert not is_auto_allowed("Glob", {"pattern": "a/../b"}, CWD, CMDS)
+    assert not is_auto_allowed("Grep", {"pattern": "x", "glob": "../x"}, CWD, CMDS)
+
+
+def test_search_patterns_cannot_target_protected_dirs():
+    assert not is_auto_allowed("Glob", {"pattern": ".claude/**"}, CWD, CMDS)
+    assert not is_auto_allowed("Glob", {"pattern": "**/.GIT/*"}, CWD, CMDS)
+    assert not is_auto_allowed(
+        "Grep", {"pattern": "x", "glob": ".claude/**"}, CWD, CMDS
+    )
+    assert not is_auto_allowed("Grep", {"pattern": "x", "glob": "/etc/*"}, CWD, CMDS)
+    assert not is_auto_allowed("Grep", {"pattern": "x", "glob": "~/*"}, CWD, CMDS)
+    assert is_auto_allowed("Glob", {"pattern": "**/*.py"}, CWD, CMDS)
+    assert is_auto_allowed("Grep", {"pattern": "x", "glob": "*.py"}, CWD, CMDS)
+    assert is_auto_allowed("Glob", {"pattern": ".github/**"}, CWD, CMDS)
+
+
+def test_non_string_path_values_fail_closed():
+    assert not is_auto_allowed("Read", {"file_path": 5}, CWD, CMDS)
+    assert not is_auto_allowed("Read", {"file_path": ["/etc/passwd"]}, CWD, CMDS)
+    assert not is_auto_allowed("Grep", {"pattern": "x", "path": None}, CWD, CMDS)
+    assert not is_auto_allowed("Glob", {"pattern": "*", "path": 3}, CWD, CMDS)
