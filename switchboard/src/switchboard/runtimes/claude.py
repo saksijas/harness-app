@@ -88,6 +88,9 @@ class ClaudeRuntime:
             model=spec.model,
             resume=resume,
             permission_mode="default",
+            # Repos listed in repos.yaml are operator-trusted, so their committed
+            # .claude settings apply (and CLAUDE.md loads); the agent itself cannot
+            # auto-edit .claude/ (see policy.py).
             setting_sources=["project"],
             can_use_tool=partial(self._can_use_tool, spec),
         )

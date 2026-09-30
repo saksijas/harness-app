@@ -59,3 +59,56 @@ def test_bash_edge_cases_denied():
     assert not is_auto_allowed("Bash", {"command": "git status `id`"}, CWD, CMDS)
     assert not is_auto_allowed("Bash", {"command": "git status > /etc/x"}, CWD, CMDS)
     assert not is_auto_allowed("Bash", {"command": "git status && ls"}, CWD, CMDS)
+
+
+def test_tilde_paths_not_auto_allowed():
+    assert not is_auto_allowed("Read", {"file_path": "~/.ssh/id_rsa"}, CWD, CMDS)
+    assert not is_auto_allowed("Write", {"file_path": "~/.zshrc"}, CWD, CMDS)
+    assert not is_auto_allowed("Grep", {"pattern": "x", "path": "~"}, CWD, CMDS)
+    assert not is_auto_allowed("Glob", {"pattern": "~/.ssh/*"}, CWD, CMDS)
+
+
+def test_bash_with_tilde_anywhere_denied():
+    assert not is_auto_allowed(
+        "Bash", {"command": "uv run pytest ~/evil.py"}, CWD, CMDS
+    )
+    assert not is_auto_allowed("Bash", {"command": "git status a~b"}, CWD, CMDS)
+
+
+def test_claude_and_git_dirs_never_auto_allowed(tmp_path):
+    for tool in ("Read", "Edit", "Write"):
+        for p in (
+            ".claude/settings.json",
+            ".claude/hooks/x",
+            ".claude",
+            ".git/config",
+            ".git",
+            "sub/../.claude/settings.local.json",
+            str(tmp_path / ".git" / "HEAD"),
+        ):
+            assert not is_auto_allowed(tool, {"file_path": p}, tmp_path, CMDS), (
+                tool,
+                p,
+            )
+    assert not is_auto_allowed("Grep", {"pattern": "x", "path": ".git"}, tmp_path, CMDS)
+    # .git as a file (worktrees) and lookalike names
+    (tmp_path / "wt").mkdir()
+    (tmp_path / "wt" / ".git").write_text("gitdir: x")
+    assert not is_auto_allowed("Read", {"file_path": "wt/.git"}, tmp_path, CMDS)
+    assert is_auto_allowed("Edit", {"file_path": ".github/x.yml"}, tmp_path, CMDS)
+    assert is_auto_allowed("Edit", {"file_path": ".gitignore"}, tmp_path, CMDS)
+    assert is_auto_allowed("Edit", {"file_path": "claude/x.md"}, tmp_path, CMDS)
+
+
+def test_glob_grep_pattern_checked_like_a_path():
+    assert not is_auto_allowed("Glob", {"pattern": "/Users/*/.ssh/*"}, CWD, CMDS)
+    assert not is_auto_allowed("Glob", {"pattern": "../../*"}, CWD, CMDS)
+    assert not is_auto_allowed("Grep", {"pattern": "/etc/*"}, CWD, CMDS)
+    assert is_auto_allowed("Glob", {"pattern": "**/*.py"}, CWD, CMDS)
+    assert is_auto_allowed("Grep", {"pattern": "def foo"}, CWD, CMDS)
+
+
+def test_edit_tools_without_path_fail_closed():
+    for tool in ("Edit", "MultiEdit", "Write", "NotebookEdit"):
+        assert not is_auto_allowed(tool, {}, CWD, CMDS)
+        assert not is_auto_allowed(tool, {"file_path": 5}, CWD, CMDS)

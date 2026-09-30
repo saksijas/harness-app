@@ -113,6 +113,9 @@ async def test_options_and_stream(tmp_path):
     assert client.options.cwd == tmp_path
     assert client.options.env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "cfg")
     assert client.options.model == "claude-opus-5-5"
+    assert client.options.permission_mode == "default"
+    assert client.options.setting_sources == ["project"]
+    assert client.options.can_use_tool is not None
     assert client.queries == ["do it"]
     await client.inbox.put(SystemMessage(subtype="init", data={"session_id": "s-1"}))
     await client.inbox.put(
