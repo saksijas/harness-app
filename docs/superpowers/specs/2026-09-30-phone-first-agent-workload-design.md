@@ -335,6 +335,7 @@ Secrets (Telegram bot token, Linear API key) come from environment variables, ne
 | --- | --- | --- |
 | M1 | Project scaffold, core (store, service, capacity, worktrees), `FakeRuntime`, Claude adapter, JSON API and web pages, CLI to create tasks | A task runs in a worktree; its questions are answered from the web; follow-ups work; restart recovery works |
 | M2 | Telegram channel, orchestrator agent and tools, deployment on Hetzner (systemd unit, `tailscale serve`) | I use it from my phone end to end with Claude workers |
+| M2b | Laptop and phone dashboard: responsive React + Vite + TypeScript PWA served by the daemon, live agent activity (server-sent events), orchestrator chat, Google sign-in with an email allowlist, optional Web Push | I watch and steer agents from a laptop or phone browser |
 | M3 | Codex adapter, `ask_orchestrator` in both runtimes, account pool, cooldowns, queue ordering | Claude and Codex workers in parallel |
 | M4 | Linear integration, default recipe with approval gates, Codex review run, PR creation | Task to reviewed PR from the phone |
 
@@ -366,3 +367,22 @@ are in the [M1 execution record](../plans/2026-09-30-switchboard-m1-core-executi
   workers (separate OS user or the Claude Code bash sandbox) before deploying to Hetzner.
 - **Testing** follows the repository's `AGENTS.md`: an end-to-end test drives the whole app and
   writes the deterministic artifact `switchboard/tests/e2e/artifacts/m1_flow.e2e.json`.
+
+## M2 and M2b decisions (2026-09-30)
+
+- **Worker isolation (M2): all three layers.** Agents and the orchestrator CLI run as a separate OS user
+  (`sbworker`) through a sudo wrapper; worker Bash runs in the Claude Code sandbox with
+  `autoAllowBashIfSandboxed` off, no unsandboxed escape and `failIfUnavailable`; the API listens on an
+  owner-only Unix socket that `tailscale serve` proxies to (fallback: loopback port plus an nftables rule
+  blocking the worker user). `switchboard doctor` verifies the isolation on the host.
+- **Telegram (M2)** is the fast channel: questions with buttons, replies, `/status` `/inbox` `/stop`, and
+  free text to the orchestrator. Only my chat id is accepted; plain text only; at most one message per second.
+- **Orchestrator (M2)** tools: status, create_task, reorder_queue, start_run, send_to_run, interrupt_run,
+  stop_run, close_task, reply_to_user. No answer_question until routine questions exist (M3).
+- **Dashboard (M2b)**, a separate milestone after M2:
+  - React + Vite + TypeScript with an API client generated from the OpenAPI schema; Vitest and Playwright
+    tests; built to static files served by the daemon (same origin, no Node at runtime).
+  - Responsive for laptop (multi-pane: queue, live run activity, questions, orchestrator chat) and phone;
+    installable PWA; optional Web Push as another notification channel next to Telegram.
+  - Access: Tailscale only **and** Sign in with Google restricted to an allowlist of my 2–3 email
+    addresses (verified email required, server-side session cookie). Never public.
