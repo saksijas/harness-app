@@ -26,7 +26,10 @@ def cb_update(uid, qid, token, *, chat=CHAT, message_id=100, cb_id="cb1"):
             "id": cb_id,
             "from": {"id": chat},
             "data": f"a:{qid}:{token}",
-            "message": {"message_id": message_id, "chat": {"id": chat}},
+            "message": {
+                "message_id": message_id,
+                "chat": {"id": chat, "type": "private"},
+            },
         },
     }
 
@@ -34,7 +37,7 @@ def cb_update(uid, qid, token, *, chat=CHAT, message_id=100, cb_id="cb1"):
 def text_update(uid, text, *, chat=CHAT, message_id=500, reply_to=None):
     message = {
         "message_id": message_id,
-        "chat": {"id": chat},
+        "chat": {"id": chat, "type": "private"},
         "from": {"id": chat},
         "text": text,
     }
@@ -79,7 +82,8 @@ async def test_bad_callbacks_are_answered_not_raised(env) -> None:
         "callback_query": {
             "id": "cb1",
             "data": "garbage",
-            "message": {"message_id": 1, "chat": {"id": CHAT}},
+            "from": {"id": CHAT},
+            "message": {"message_id": 1, "chat": {"id": CHAT, "type": "private"}},
         },
     }
     await env.channel.handle_update(bad)
@@ -188,7 +192,7 @@ async def test_poll_skips_an_update_whose_handler_fails(
     env.api.updates = [[text_update(3, "x")]]
     assert await env.channel.poll_once() == 1
     assert env.core.get_kv("telegram.offset") == "4"
-    assert "bad update" in caplog.text
+    assert "RuntimeError" in caplog.text
 
 
 async def test_poll_loop_backs_off_on_network_errors(env) -> None:
@@ -239,13 +243,83 @@ async def test_callback_without_a_message_is_ignored(env, caplog) -> None:
     assert env.api.acks == [] and "ignored" in caplog.text
 
 
-async def test_the_chat_not_the_sender_is_checked(env) -> None:
-    """chat.id is the gate: a group chat id differs from every user id."""
+async def test_sender_mismatch_is_ignored(env) -> None:
     _run, q, pending = await ask_decision(env)
-    update = cb_update(1, q.id, "0")
-    update["callback_query"]["from"] = {"id": 7}  # sender differs, chat is allowed
-    await env.channel.handle_update(update)
-    assert await asyncio.wait_for(pending, 1) == {"answers": {"Colour?": "red"}}
+    cb = cb_update(1, q.id, "0")
+    cb["callback_query"]["from"] = {"id": 7}
+    msg = text_update(2, "hi")
+    msg["message"]["from"] = {"id": 7}
+    await env.channel.handle_update(cb)
+    await env.channel.handle_update(msg)
+    assert env.api.acks == [] and env.user_texts == []
+    assert env.core.get_question(q.id).status == "pending"
+    pending.cancel()
+
+
+async def test_group_chat_with_the_right_id_is_ignored(env) -> None:
+    _run, q, pending = await ask_decision(env)
+    cb = cb_update(1, q.id, "0")
+    cb["callback_query"]["message"]["chat"]["type"] = "group"
+    msg = text_update(2, "hi")
+    msg["message"]["chat"]["type"] = "supergroup"
+    await env.channel.handle_update(cb)
+    await env.channel.handle_update(msg)
+    assert env.api.acks == [] and env.user_texts == []
+    assert env.core.get_question(q.id).status == "pending"
+    pending.cancel()
+
+
+async def test_unexpected_error_still_acks_the_callback(env, monkeypatch) -> None:
+    def boom(qid):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(env.core, "get_question", boom)
+    await env.channel.handle_update(cb_update(1, "q_x", "0"))
+    assert len(env.api.acks) == 1 and env.api.acks[0][0] == "cb1"
+    assert "db gone" not in env.api.acks[0][1]
+
+
+async def test_long_ack_text_is_capped_at_200(env, monkeypatch) -> None:
+    _run, q, pending = await ask_decision(env)
+    monkeypatch.setattr(
+        env.manager,
+        "validate_answer",
+        lambda *a: (_ for _ in ()).throw(ValueError("x" * 500)),
+    )
+    await env.channel.handle_update(cb_update(1, q.id, "0"))
+    assert 0 < len(env.api.acks[0][1]) <= 200
+    pending.cancel()
+
+
+async def test_stop_on_a_stopped_run(env) -> None:
+    run, _q, _pending = await ask_decision(env)
+    await env.manager.stop(run.id)
+    await env.channel.handle_update(text_update(1, f"/stop {run.id}"))
+    await env.channel.flush()
+    assert env.api.sent[-1]["text"] == f"Run {run.id} is already stopped."
+
+
+async def test_stop_failure_is_reported(env, monkeypatch) -> None:
+    async def boom(run_id):
+        raise RuntimeError("close failed")
+
+    run, _q, _pending = await ask_decision(env)
+    monkeypatch.setattr(env.manager, "stop", boom)
+    await env.channel.handle_update(text_update(1, f"/stop {run.id}"))
+    await env.channel.flush()
+    assert env.api.sent[-1]["text"] == f"Could not stop {run.id}."
+
+
+async def test_poll_error_logs_do_not_carry_user_text(env, caplog, monkeypatch) -> None:
+    async def boom(update):
+        raise RuntimeError("secret-user-text")
+
+    monkeypatch.setattr(env.channel, "handle_update", boom)
+    env.api.updates = [[text_update(3, "x")]]
+    with caplog.at_level("ERROR"):
+        await env.channel.poll_once()
+    assert "RuntimeError" in caplog.text and "3" in caplog.text
+    assert "secret-user-text" not in caplog.text
 
 
 async def test_ignored_updates_are_logged_without_content(env, caplog) -> None:

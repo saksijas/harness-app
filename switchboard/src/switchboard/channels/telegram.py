@@ -239,10 +239,14 @@ class TelegramChannel:
         for update in updates:
             try:
                 await self.handle_update(update)
-            except Exception:
-                log.exception(
-                    "Telegram update %s failed; skipping it", update.get("update_id")
+            except Exception as exc:
+                # Exception text may quote the user's message: type + id only.
+                log.error(
+                    "Telegram update %s failed (%s); skipping it",
+                    update.get("update_id"),
+                    type(exc).__name__,
                 )
+                log.debug("Telegram update failure detail", exc_info=True)
             # Persist after each update: a restart must not replay handled ones.
             self.core.set_kv(OFFSET_KEY, str(int(update["update_id"]) + 1))
         return len(updates)
@@ -259,19 +263,32 @@ class TelegramChannel:
             else:
                 delay = 1.0
 
+    def _from_operator(self, chat: Any, sender: Any) -> bool:
+        """Must be the private chat with the bot, opened by the operator."""
+        chat = chat or {}
+        return (
+            chat.get("type") == "private"
+            and chat.get("id") == self.chat_id
+            and (sender or {}).get("id") == self.chat_id
+        )
+
     async def handle_update(self, update: dict[str, Any]) -> None:
-        # The gate is the chat (message.chat.id), not the sender: in a group the
-        # chat id is what the operator configured. Content is never logged.
+        # Content is never logged for ignored updates, only the chat id.
         if (callback := update.get("callback_query")) is not None:
-            chat = ((callback.get("message") or {}).get("chat") or {}).get("id")
-            if chat != self.chat_id:
-                log.warning("ignored a Telegram button press from chat %s", chat)
+            chat = (callback.get("message") or {}).get("chat")
+            if not self._from_operator(chat, callback.get("from")):
+                log.warning(
+                    "ignored a Telegram button press from chat %s",
+                    (chat or {}).get("id"),
+                )
                 return
             await self._on_callback(callback)
         elif (message := update.get("message")) is not None:
-            chat = (message.get("chat") or {}).get("id")
-            if chat != self.chat_id:
-                log.warning("ignored a Telegram message from chat %s", chat)
+            chat = message.get("chat")
+            if not self._from_operator(chat, message.get("from")):
+                log.warning(
+                    "ignored a Telegram message from chat %s", (chat or {}).get("id")
+                )
                 return
             await self._on_message(message)
 
@@ -281,25 +298,27 @@ class TelegramChannel:
     async def _on_callback(self, callback: dict[str, Any]) -> None:
         callback_id = str(callback.get("id", ""))
         try:
+            note = await self._callback_note(callback)
+        except Exception:
+            log.exception("Telegram button press failed")
+            note = "Something went wrong. Try the web page."
+        await self._ack(callback_id, note)
+
+    async def _callback_note(self, callback: dict[str, Any]) -> str:
+        try:
             question_id, token = parse_callback(str(callback.get("data", "")))
             q = self.core.get_question(question_id)
         except (ValueError, NotFound):
-            await self._ack(callback_id, INVALID_BUTTON)
-            return
+            return INVALID_BUTTON
         try:
             answer, choice = callback_to_answer(q, token)
         except ValueError:
-            malformed = False
             try:
                 text_reply_to_answer(q, "x")
             except ValueError:
-                malformed = True  # the agent's body is unusable: web page only
-            await self._ack(
-                callback_id, self._web_hint(q) if malformed else INVALID_BUTTON
-            )
-            return
-        note = await self._answer(q, answer, choice, callback.get("message"))
-        await self._ack(callback_id, note)
+                return self._web_hint(q)  # the agent's body is unusable
+            return INVALID_BUTTON
+        return await self._answer(q, answer, choice, callback.get("message"))
 
     async def _on_message(self, message: dict[str, Any]) -> None:
         text = str(message.get("text") or "").strip()
@@ -379,7 +398,8 @@ class TelegramChannel:
 
     async def _ack(self, callback_id: str, text: str) -> None:
         try:
-            await self.api.answer_callback_query(callback_id, text)
+            # Telegram rejects callback answers over 200 characters.
+            await self.api.answer_callback_query(callback_id, text[:200])
         except (TelegramError, httpx.TransportError) as exc:
             log.warning("could not answer a Telegram button press: %r", exc)
 
@@ -392,15 +412,26 @@ class TelegramChannel:
         elif name == "/inbox":
             reply = self._inbox_text()
         elif name == "/stop" and arg:
-            try:
-                run = await self.manager.stop(arg)
-            except NotFound:
-                reply = f"No run {arg}."
-            else:
-                reply = f"Stopped {run.id}."
+            reply = await self._stop(arg)
         else:
             reply = HELP
         self.post(truncate(reply, f"{self.base_url}/"))
+
+    async def _stop(self, run_id: str) -> str:
+        try:
+            before = self.core.get_run(run_id)
+        except NotFound:
+            return f"No run {run_id}."
+        if before.status in ("done", "stopped"):
+            return f"Run {run_id} is already stopped."
+        try:
+            run = await self.manager.stop(run_id)
+        except NotFound:
+            return f"No run {run_id}."
+        except Exception:
+            log.exception("could not stop %s", run_id)
+            return f"Could not stop {run_id}."
+        return f"Stopped {run.id}."
 
     def _inbox_text(self) -> str:
         pending = self.core.pending_questions()
