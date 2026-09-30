@@ -3,6 +3,8 @@ from pathlib import Path
 import pytest
 
 from switchboard.config import AccountConfig, Config, RepoConfig, Settings
+from switchboard.core.service import Core
+from switchboard.core.store import connect
 
 
 @pytest.fixture
@@ -30,3 +32,8 @@ def config(tmp_path: Path) -> Config:
             )
         ],
     )
+
+
+@pytest.fixture
+def core(tmp_path: Path) -> Core:
+    return Core(connect(tmp_path / "db.sqlite"))
