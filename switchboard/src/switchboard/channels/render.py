@@ -54,14 +54,26 @@ def parse_callback(data: str) -> tuple[str, str]:
     return parts[1], parts[2]
 
 
-def _items(q: Question) -> list[dict[str, Any]]:
+def _valid_item(item: Any) -> bool:
+    if not isinstance(item, dict) or not isinstance(item.get("question"), str):
+        return False
+    options = item.get("options", [])
+    return isinstance(options, list) and all(
+        isinstance(o, dict) and isinstance(o.get("label"), str) for o in options
+    )
+
+
+def _items(q: Question) -> list[dict[str, Any]] | None:
+    """The decision's questions, or None when the agent sent a bad shape."""
     items = q.body.get("questions", [])
-    return items if isinstance(items, list) else []
+    if isinstance(items, list) and all(_valid_item(i) for i in items):
+        return items
+    return None
 
 
 def _single_question(q: Question) -> dict[str, Any] | None:
-    items = _items(q)
-    return items[0] if q.kind == "decision" and len(items) == 1 else None
+    items = _items(q) if q.kind == "decision" else None
+    return items[0] if items is not None and len(items) == 1 else None
 
 
 def _choice_question(q: Question) -> dict[str, Any] | None:
@@ -103,14 +115,18 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
             ]
     elif q.kind == "decision":
         lines: list[str] = []
-        for item in _items(q):
+        items = _items(q)
+        for item in items or []:
             lines.append(str(item.get("question", "")))
             for option in item.get("options", []):
                 desc = option.get("description")
                 suffix = f" — {desc}" if desc else ""
                 lines.append(f"• {option.get('label')}{suffix}")
         body = "\n".join(lines)
-        if (choice := _choice_question(q)) is not None:
+        if items is None:
+            body = json.dumps(q.body, ensure_ascii=False, default=str)
+            hint = "Unreadable question format: answer on the web page."
+        elif (choice := _choice_question(q)) is not None:
             buttons = [
                 [_button(str(o.get("label")), q.id, str(i))]
                 for i, o in enumerate(choice["options"])
@@ -130,7 +146,7 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
 
 
 def _index(token: str, size: int) -> int:
-    if not token.isdigit() or int(token) >= size:
+    if not (token.isascii() and token.isdigit()) or int(token) >= size:
         raise ValueError(f"bad button token {token!r}")
     return int(token)
 
@@ -156,6 +172,8 @@ def callback_to_answer(q: Question, token: str) -> tuple[dict[str, Any], str]:
 
 def text_reply_to_answer(q: Question, text: str) -> dict[str, Any] | None:
     """A free-text reply answers a single-question decision ("other")."""
+    if q.kind == "decision" and _items(q) is None:
+        raise ValueError("malformed decision body")
     item = _single_question(q)
     if item is None or not text.strip():
         return None

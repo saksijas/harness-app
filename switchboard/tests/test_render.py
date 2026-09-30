@@ -213,3 +213,57 @@ def test_status_snapshot_and_format(tmp_path) -> None:
     assert f"• {run.id} waiting — Fix readme (claude)" in text
     assert f"Queue: {queued.id} Next" in text
     assert "Pending questions: 1 (/inbox)" in text
+
+
+MALFORMED = [
+    {"questions": [{"options": [{"label": "a"}]}]},  # no "question" key
+    {"questions": [{"question": "Q?", "options": ["red", "blue"]}]},
+    {"questions": ["just a string"]},
+    {"questions": "nope"},
+    {"questions": [{"question": "Q?", "options": [{"description": "x"}]}]},
+    {"questions": [{"question": 5, "options": [{"label": "a"}]}]},
+]
+
+
+@pytest.mark.parametrize("body", MALFORMED)
+def test_malformed_decision_renders_text_without_buttons(body) -> None:
+    q = question("decision", body)
+    r = render_question(q, RUN, TASK, BASE)
+    assert r.buttons is None and "answer on the web page" in r.text
+    assert r.text.endswith(f"{BASE}/q/{QID}")
+    with pytest.raises(ValueError):
+        callback_to_answer(q, "0")
+    with pytest.raises(ValueError):
+        text_reply_to_answer(q, "hello")
+
+
+def test_index_accepts_ascii_digits_only() -> None:
+    actions = ["retry", "stop"]
+    q = question("failure", {"error_kind": "x", "detail": "", "actions": actions})
+    with pytest.raises(ValueError):
+        callback_to_answer(q, "\u0661")  # Arabic-indic digit one
+
+
+def test_non_ascii_long_label_keeps_callback_data_short() -> None:
+    label = "é" * 200
+    q = question(
+        "decision",
+        {"questions": [{"question": "Q?", "options": [{"label": label}]}]},
+    )
+    r = render_question(q, RUN, TASK, BASE)
+    assert len(r.buttons[0][0]["callback_data"].encode()) <= 64
+    assert callback_to_answer(q, "0")[0] == {"answers": {"Q?": label}}
+
+
+def test_status_is_bounded_with_true_counts(tmp_path) -> None:
+    core = Core(connect(tmp_path / "db.sqlite"))
+    for i in range(60):
+        core.create_task(f"Queued task number {i} " + "x" * 40, "app", queued=True)
+    for i in range(30):
+        core.create_task(f"Draft {i}", "app")
+    snap = status_snapshot(core)
+    assert len(snap["queue"]) == 20 and snap["queue_total"] == 60
+    assert snap["drafts_total"] == 30
+    text = format_status(snap)
+    assert utf16_len(text) <= MAX_UNITS
+    assert "+40 more" in text and "Drafts: 30" in text

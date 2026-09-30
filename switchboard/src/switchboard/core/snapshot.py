@@ -2,21 +2,29 @@
 
 from typing import Any
 
+from switchboard.channels.render import truncate
 from switchboard.core.service import Core
 
 OPEN_RUN_STATUSES = ("starting", "running", "waiting", "idle", "failed")
+LIST_CAP = 20
 
 
 def _task_row(task: Any) -> dict[str, str]:
     return {"task_id": task.id, "title": task.title, "repo": task.repo}
 
 
-def status_snapshot(core: Core, *, max_runs: int = 20) -> dict[str, Any]:
+def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
+    """Capped lists plus exact totals (`*_total`) so callers never understate."""
     titles = {t.id: t.title for t in core.list_tasks()}
-    runs = core.list_runs(statuses=OPEN_RUN_STATUSES)[:max_runs]
+    runs = core.list_runs(statuses=OPEN_RUN_STATUSES)
+    queue = core.list_tasks(("queued",))
+    drafts = core.list_tasks(("draft",))
+    pending = core.pending_questions()
     return {
-        "queue": [_task_row(t) for t in core.list_tasks(("queued",))],
-        "drafts": [_task_row(t) for t in core.list_tasks(("draft",))][:20],
+        "queue": [_task_row(t) for t in queue[:LIST_CAP]],
+        "queue_total": len(queue),
+        "drafts": [_task_row(t) for t in drafts[:LIST_CAP]],
+        "drafts_total": len(drafts),
         "runs": [
             {
                 "run_id": r.id,
@@ -25,30 +33,45 @@ def status_snapshot(core: Core, *, max_runs: int = 20) -> dict[str, Any]:
                 "status": r.status,
                 "runtime": r.runtime,
             }
-            for r in runs
+            for r in runs[:max_runs]
         ],
+        "runs_total": len(runs),
         "pending_questions": [
             {"question_id": q.id, "run_id": q.run_id, "kind": q.kind}
-            for q in core.pending_questions()
+            for q in pending[:LIST_CAP]
         ],
+        "pending_total": len(pending),
     }
 
 
+def _more(total: int, shown: int) -> str:
+    return f" +{total - shown} more" if total > shown else ""
+
+
 def format_status(snapshot: dict[str, Any]) -> str:
+    runs, queue = snapshot["runs"], snapshot["queue"]
+    runs_total = snapshot.get("runs_total", len(runs))
+    queue_total = snapshot.get("queue_total", len(queue))
+    drafts_total = snapshot.get("drafts_total", len(snapshot["drafts"]))
+    pending = snapshot.get("pending_total", len(snapshot["pending_questions"]))
     lines: list[str] = []
-    if snapshot["runs"]:
+    if runs:
         lines.append("Runs:")
         lines += [
             f"• {r['run_id']} {r['status']} — {r['title']} ({r['runtime']})"
-            for r in snapshot["runs"]
+            for r in runs
         ]
-    if snapshot["queue"]:
+        if runs_total > len(runs):
+            lines.append(f"+{runs_total - len(runs)} more runs")
+    if queue:
         lines.append(
             "Queue: "
-            + "; ".join(f"{t['task_id']} {t['title']}" for t in snapshot["queue"])
+            + "; ".join(f"{t['task_id']} {t['title']}" for t in queue)
+            + _more(queue_total, len(queue))
         )
-    if snapshot["drafts"]:
-        lines.append(f"Drafts: {len(snapshot['drafts'])}")
-    if pending := len(snapshot["pending_questions"]):
+    if drafts_total:
+        lines.append(f"Drafts: {drafts_total}")
+    if pending:
         lines.append(f"Pending questions: {pending} (/inbox)")
-    return "\n".join(lines) or "Nothing running, queue empty, no pending questions."
+    text = "\n".join(lines) or "Nothing running, queue empty, no pending questions."
+    return truncate(text, "(see the web page)")
