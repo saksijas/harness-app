@@ -259,3 +259,23 @@ def test_invalid_failure_action_rerenders_with_422(env):
         assert 'class="error"' in r.text and 'value="retry"' in r.text
     assert core.get_question(q.id).status == "pending"
     assert core.get_run(run.id).status == "waiting"
+
+
+def test_retry_with_failing_runtime_redirects_and_raises_failure(env):
+    client, core, manager = env
+    client.post("/new", headers=H, data={"title": "Fix", "repo": "app", "start": "on"})
+    run = core.list_runs()[0]
+    fake = manager.runtimes["claude"]
+
+    async def refuse(*args):
+        raise ConnectionError("connect refused")
+
+    fake.send = refuse
+    fake.resume = refuse
+    q = core.raise_question(
+        run.id, "failure", {"error_kind": "crash", "detail": "d", "actions": ["retry"]}
+    )
+    r = client.post(f"/q/{q.id}", headers=H, data={"action": "retry"})
+    assert r.status_code == 303
+    failure = core.pending_question_for(run.id)
+    assert failure.id != q.id and "connect refused" in failure.body["detail"]

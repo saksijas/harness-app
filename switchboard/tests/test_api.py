@@ -170,3 +170,17 @@ def test_invalid_failure_answer_is_422_and_keeps_run(env):
     )
     assert ok.status_code == 200
     assert core.get_run(run_id).status == "stopped"
+
+
+def test_send_with_failing_runtime_is_accepted_and_raises_failure(env):
+    client, core, _, fake = env
+    _, run_id = started_run_id(client)
+
+    async def refuse(*args):
+        raise ConnectionError("connect refused")
+
+    fake.send = refuse
+    r = client.post(f"/api/runs/{run_id}/send", headers=H, json={"text": "hi"})
+    assert r.status_code == 200
+    q = core.pending_question_for(run_id)
+    assert q.kind == "failure" and "connect refused" in q.body["detail"]

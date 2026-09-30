@@ -70,13 +70,35 @@ class RunManager:
     def _closed(self, run_id: str) -> bool:
         return self.core.get_run(run_id).status in ("done", "stopped")
 
-    async def _resume(self, run: Run, prompt: str) -> None:
+    async def _deliver(
+        self,
+        run: Run,
+        text: str,
+        mode: Literal["queue", "interrupt"] = "queue",
+        *,
+        failure_prefix: str = "",
+    ) -> None:
+        """Hand `text` to the run's session, reopening it if it is gone.
+
+        A runtime error fails the run (the operator gets a failure question)
+        instead of escaping to the caller and leaving the run "running".
+        """
         runtime = self.runtimes[run.runtime]
+        try:
+            if runtime.has_session(run.id):
+                await runtime.send(run.id, text, mode)
+                return
+            if run.session_id is None:
+                # A fresh session knows nothing about the task: restate it.
+                text = f"{build_prompt(self.core.get_task(run.task_id))}\n\n{text}"
+            await runtime.resume(self._spec(run), text)
+        except Exception as exc:
+            log.exception("delivering to run %s failed", run.id)
+            await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
+
+    async def _resume(self, run: Run, prompt: str, *, failure_prefix: str = "") -> None:
         self.core.set_run_status(run.id, "running")
-        if runtime.has_session(run.id):
-            await runtime.send(run.id, prompt, "queue")
-        else:
-            await runtime.resume(self._spec(run), prompt)
+        await self._deliver(run, prompt, failure_prefix=failure_prefix)
 
     RESTART_PROMPT = (
         "The daemon restarted and your previous turn was interrupted. "
@@ -87,7 +109,9 @@ class RunManager:
         for run in self.core.list_runs(statuses=("starting", "running")):
             try:
                 if run.session_id:
-                    await self._resume(run, self.RESTART_PROMPT)
+                    await self._resume(
+                        run, self.RESTART_PROMPT, failure_prefix="recovery failed: "
+                    )
                 else:
                     await self.failed(
                         run.id, "crash", "daemon restarted before the session started"
@@ -283,13 +307,9 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             raise RunClosed(run_id)
-        runtime = self.runtimes[run.runtime]
         if run.status == "idle":
             self.core.set_run_status(run_id, "running")
-        if runtime.has_session(run_id):
-            await runtime.send(run_id, text, mode)
-        else:
-            await runtime.resume(self._spec(run), text)
+        await self._deliver(run, text, mode)
         self.core.record_run_message(run_id, f"[operator] {text}")
 
     async def stop(self, run_id: str) -> Run:

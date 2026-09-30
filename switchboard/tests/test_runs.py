@@ -302,3 +302,74 @@ async def test_invalid_answer_is_rejected_before_consuming(env, kind, body, bad)
     assert core.get_question(q.id).status == "pending"
     assert core.get_run(run.id).status == "waiting"
     assert fake.closed == [] and fake.resumed == []
+
+
+async def _refuse(*args, **kwargs):
+    raise ConnectionError("connect refused")
+
+
+async def test_retry_whose_resume_raises_becomes_new_failure_question(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    await manager.failed(run.id, "crash", "boom")
+    await fake.close(run.id)
+    q = core.pending_question_for(run.id)
+    fake.resume = _refuse
+    answered = await manager.answer(q.id, {"action": "retry"}, via="web")
+    assert answered.status == "answered"
+    new = core.pending_question_for(run.id)
+    assert new.id != q.id and new.kind == "failure"
+    assert "connect refused" in new.body["detail"]
+    assert core.get_run(run.id).status == "waiting"
+
+
+async def test_answer_without_waiter_whose_resume_raises_fails_run(env):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    q = core.raise_question(run.id, "decision", {"questions": []})
+    await fake.close(run.id)
+    fake.resume = _refuse
+    await manager.answer(q.id, {"answers": {}}, via="web")
+    assert core.get_question(q.id).status == "answered"
+    failure = core.pending_question_for(run.id)
+    assert failure.kind == "failure" and "connect refused" in failure.body["detail"]
+
+
+@pytest.mark.parametrize("live", [True, False])
+async def test_send_whose_runtime_raises_fails_run(env, live):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    await manager.turn_finished(run.id, "done")
+    if live:
+        fake.send = _refuse
+    else:
+        await fake.close(run.id)
+        fake.resume = _refuse
+    await manager.send(run.id, "more")
+    failure = core.pending_question_for(run.id)
+    assert failure.kind == "failure" and "connect refused" in failure.body["detail"]
+    kinds = [e["kind"] for e in core.events_for("run", run.id)]
+    assert "run.message" in kinds
+
+
+async def test_retry_without_session_id_restates_the_task(env):
+    core, manager, fake, _ = env
+    original_start = fake.start
+    fake.start = _refuse
+    run = await manager.start_task(core.create_task("T", "app", body="details").id)
+    fake.start = original_start
+    assert core.get_run(run.id).session_id is None
+    q = core.pending_question_for(run.id)
+    await manager.answer(q.id, {"action": "retry"}, via="web")
+    prompt = fake.resumed[-1][1]
+    assert prompt.startswith("# Task: T") and "details" in prompt
+    assert "The previous attempt failed" in prompt
+
+
+async def test_send_without_session_id_restates_the_task(env):
+    core, manager, fake, _ = env
+    fake.start = _refuse
+    run = await manager.start_task(core.create_task("T", "app").id)
+    await manager.send(run.id, "try again please")
+    prompt = fake.resumed[-1][1]
+    assert prompt.startswith("# Task: T") and prompt.endswith("try again please")
