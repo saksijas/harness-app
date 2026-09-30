@@ -290,6 +290,9 @@ class RunManager:
     ) -> Question:
         self.validate_answer(self.core.get_question(question_id), answer)
         q = self.core.answer_question(question_id, answer, by=by, via=via)
+        if self._closed(q.run_id):
+            # Defensive: a stopped or done run is never resumed by an answer.
+            return q
         if q.kind == "failure":
             await self._apply_failure_action(q)
             return q
@@ -342,8 +345,11 @@ class RunManager:
             waiter = self._waiters.get(pending.id)
             if waiter is not None and not waiter.done():
                 waiter.cancel()
+        # Mark stopped before close() yields, so a parallel question queued on
+        # the per-run lock sees a closed run instead of raising an orphan.
+        stopped = self.core.set_run_status(run_id, "stopped")
         await self.runtimes[run.runtime].close(run_id)
-        return self.core.set_run_status(run_id, "stopped")
+        return stopped
 
     async def close_task(
         self, task_id: str, status: Literal["done", "cancelled"]

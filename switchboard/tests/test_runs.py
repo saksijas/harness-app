@@ -459,3 +459,74 @@ async def test_queued_question_gives_up_when_run_fails_or_stops(env, end):
         await asyncio.wait_for(second, 1)
     pending = core.pending_questions()
     assert [q.kind for q in pending] == (["failure"] if end == "failed" else [])
+
+
+def _yielding_close(fake):
+    """Make close() yield like ClaudeRuntime.close -> client.disconnect()."""
+    original = fake.close
+
+    async def close(run_id):
+        await asyncio.sleep(0.01)
+        await original(run_id)
+
+    fake.close = close
+
+
+@pytest.mark.parametrize("end", ["stop", "close_task", "failed"])
+async def test_queued_question_cannot_slip_in_while_session_closes(env, end):
+    core, manager, fake, _ = env
+    _yielding_close(fake)
+    task = core.create_task("T", "app")
+    run = await manager.start_task(task.id)
+    first = fake.ask(run.id, "permission", {"tool": "Bash", "input": {"n": 1}})
+    second = fake.ask(run.id, "permission", {"tool": "Bash", "input": {"n": 2}})
+    await asyncio.sleep(0.01)
+    if end == "stop":
+        await manager.stop(run.id)
+    elif end == "close_task":
+        await manager.close_task(task.id, "cancelled")
+    else:
+        await manager.failed(run.id, "crash", "boom")
+    await asyncio.sleep(0.01)
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(first, 1)
+    with pytest.raises(RunClosed):
+        await asyncio.wait_for(second, 1)
+    pending = core.pending_questions()
+    if end == "failed":
+        assert [q.kind for q in pending] == ["failure"]
+    else:
+        assert pending == []
+        assert core.get_run(run.id).status == "stopped"
+
+
+async def test_question_arriving_while_stopping_is_refused(env):
+    core, manager, fake, _ = env
+    _yielding_close(fake)
+    run = await manager.start_task(core.create_task("T", "app").id)
+    stopping = asyncio.create_task(manager.stop(run.id))
+    await asyncio.sleep(0)  # stop() is now inside close()
+    late = fake.ask(run.id, "permission", {"tool": "Bash", "input": {}})
+    await stopping
+    with pytest.raises(RunClosed):
+        await asyncio.wait_for(late, 1)
+    assert core.pending_questions() == []
+    assert core.get_run(run.id).status == "stopped"
+
+
+@pytest.mark.parametrize(
+    ("kind", "answer"),
+    [("permission", {"allow": True}), ("failure", {"action": "retry"})],
+)
+async def test_answering_orphan_on_stopped_run_never_resumes_it(env, kind, answer):
+    core, manager, fake, _ = env
+    run = await manager.start_task(core.create_task("T", "app").id)
+    body = {"tool": "Bash", "input": {}}
+    if kind == "failure":
+        body = {"error_kind": "crash", "detail": "x", "actions": ["retry", "stop"]}
+    orphan = core.raise_question(run.id, kind, body)  # no waiter
+    core.set_run_status(run.id, "stopped")
+    await manager.close_task(core.get_run(run.id).task_id, "done")
+    await manager.answer(orphan.id, answer, via="web")
+    assert core.get_run(run.id).status == "stopped"
+    assert fake.resumed == [] and fake.sent == []
