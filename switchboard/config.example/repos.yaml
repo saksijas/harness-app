@@ -2,6 +2,16 @@ repos:
   - alias: app
     path: /srv/repos/app
     default_branch: main
+    # SECURITY (threat model, M1): commands listed here run without asking,
+    # and file edits inside the task worktree are auto-allowed too. Any
+    # command that executes repo code (test runners, build scripts, package
+    # managers) therefore lets the agent run arbitrary code as the daemon's
+    # OS user: it can edit a test and then run it. That code can reach the
+    # Switchboard API on the loopback bind address and forge the
+    # Tailscale-User-Login header (the header is only trustworthy when the
+    # request came through Tailscale Serve). Before deploying beyond a local
+    # trial (M2), run workers under a separate OS user or sandbox that cannot
+    # reach the API or read the daemon's state.
     auto_allow_commands:
       - uv run pytest
       - git status
