@@ -71,6 +71,20 @@ class RunManager:
         else:
             await runtime.resume(self._spec(run), prompt)
 
+    RESTART_PROMPT = (
+        "The daemon restarted and your previous turn was interrupted. "
+        "Check the state of the worktree and continue the task."
+    )
+
+    async def recover(self) -> None:
+        for run in self.core.list_runs(statuses=("starting", "running")):
+            if run.session_id:
+                await self._resume(run, self.RESTART_PROMPT)
+            else:
+                await self.failed(
+                    run.id, "crash", "daemon restarted before the session started"
+                )
+
     # --- starting --------------------------------------------------------
 
     async def start_task(
