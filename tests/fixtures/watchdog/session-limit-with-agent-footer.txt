@@ -1,0 +1,40 @@
+← hermes-control: Control 8c9f8f51a97747518984ad30dde46ee4 ready.
+  ⎿  You've hit your session limit · resets 1:50pm (America/Chicago)
+     Continuing automatically at 1:50pm · esc to cancel
+     /usage-credits to continue now
+
+✻ Cooked for 1s · done 12:32 PM · 4 shells still running
+
+❯ Continue lanes; report when 3434 defects lane lands.HERMES_CONTROL_READY 8d9e6dc9cd4e447991fb734791d0bc75
+
+⏺ Usage limit reached again after you continued · continuing automatically at 1:50pm · the
+  automatic-continue setting no longer ends this wait (esc or /rate-limit-options still can)
+  ⎿  You've hit your session limit · resets 1:50pm (America/Chicago)
+     Continuing automatically at 1:50pm · esc to cancel
+     /usage-credits to continue now
+
+✻ Worked for 1s · done 12:34 PM · 4 shells still running
+
+← hermes-control: Control 4daca585f7db44888e21d2c15ef3fdea ready.
+  ⎿  You've hit your session limit · resets 1:50pm (America/Chicago)
+     Continuing automatically at 1:50pm · esc to cancel
+     /usage-credits to continue now
+
+✻ Churned for 1s · done 12:34 PM · 4 shells still running
+
+← hermes-control: Corrections 6209fa098cc74cac93a559d1607a064e ready.
+  ⎿  You've hit your session limit · resets 1:50pm (America/Chicago)
+     Continuing automatically at 1:50pm · esc to cancel
+     /usage-credits to continue now
+
+✻ Cooked for 1s · done 1:26 PM · 4 shells still running
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⚠ Usage limit reached · continuing automatically at 1:50pm · esc to cancel
+  ⚠ /usage-credits to continue now
+  ⏵⏵ bypass permissions on · 4 shells · ← 1 agent · ↓ to manage        ✔ Update installed · Restart to update
+
+  ⏺ main
+  ◯ general-purpose  Inspecting neighbouring commit c51c3dcd87                      41m 14s · ↓ 329.2k tokens

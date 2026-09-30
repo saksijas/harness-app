@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-theme="jo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness</title>
+<link rel="stylesheet" href="/static/vendor/jo-ui/tokens.css">
+<link rel="stylesheet" href="/static/vendor/jo-ui/jo.css">
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">H</span><div>Harness</div></div>
+    <nav id="mainNav" class="navgroup" aria-label="Main navigation"></nav>
+    <div class="project-navigation">
+      <div class="section-label">Projects <button class="ghost small" data-action="add-project" aria-label="Add project">+</button></div>
+      <nav id="projectNav" class="navgroup" aria-label="Projects"></nav>
+    </div>
+    <div class="sidebar-foot">
+      <button class="navbutton" data-view="projects">Projects</button>
+      <button class="navbutton" data-view="settings">Settings</button>
+      <label class="theme-control"><span>Theme</span>
+        <select id="themePreference" aria-label="Theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><strong id="crumb">Work</strong><input id="search" aria-label="Search tasks" placeholder="Search tasks" autocomplete="off"></header>
+    <p id="liveStatus" class="live-status" role="status"></p>
+    <div id="page"><div class="empty">Loading…</div></div>
+  </main>
+</div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="autosaveStatus" class="visually-hidden" role="status" aria-live="polite"></div>
+<script type="application/json" id="dashboard-config">{{ config_json|safe }}</script>
+<script type="module" src="/static/vendor/jo-ui/jo-ui.js"></script>
+<script src="/static/vendor/anime-4.5.0.umd.min.js" defer></script>
+<script src="/static/task_editor.js" defer></script>
+<script src="/static/console.js" defer></script>
+</body>
+</html>

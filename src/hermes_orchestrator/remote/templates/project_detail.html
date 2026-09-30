@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Project {{ item.project_key }}{% endblock %}
+{% block heading %}Project {{ item.project_key }}{% endblock %}
+{% block content %}
+{% if refusal %}
+<section class="banner-held" role="alert">
+<h2>Refused</h2>
+<p><strong>{{ refusal.code }}</strong>: {{ refusal.text }}</p>
+<p>Nothing was written.{% if refusal.operation_id %}
+<a href="/console/projects/operations/{{ refusal.operation_id }}">Open the accepted start</a>{% endif %}</p>
+</section>
+{% endif %}
+<section>
+<h2>Registration</h2>
+<ul>
+<li>State: <strong>{{ "archived" if item.archived else "active" }}</strong>
+{%- if item.pause %} · paused by {{ item.pause.actor }} ({{ item.pause.reason }}){% endif %}</li>
+<li>Source: {% if item.registration %}{{ "added from the dashboard" if item.registration.source == "dashboard" else "connected from projects.yaml" }} (revision {{ item.registration.revision }}){% else %}configured in projects.yaml, not connected{% endif %}</li>
+{% if item.configured %}
+<li>Desired configuration: declared in projects.yaml (the values below are the configuration's)</li>
+{% else %}
+<li>Desired configuration: <strong>not in desired configuration</strong> — workers cannot start. {{ adopt_instruction }}</li>
+{% endif %}
+<li>Repository: {{ item.repo_path or "unavailable" }}</li>
+<li>Integration branch: {{ item.integration_branch or "unavailable" }}</li>
+{% if item.drift %}
+<li class="banner-held"><strong>Drift</strong>: the dashboard record says
+{% for field in item.drift %}{{ field }} = {{ item.registration[field] }}{% if not loop.last %}, {% endif %}{% endfor %};
+the configuration above is what the runtime uses.</li>
+{% endif %}
+{% if item.registration %}
+<li>Linear project (requested; not part of the desired configuration, not verified against Linear): {{ item.registration.linear_project or "none" }}</li>
+<li>Development profile (requested; profiles are assigned from the configured pool, not by this record): {{ item.registration.profile_alias or "none" }}</li>
+{% endif %}
+<li>Workers: {{ item.live_cells }} live cell(s){% if item.team_state %} · team generation {{ item.team_generation }} {{ item.team_state }}{% else %} · no live team{% endif %}{% if item.decommissioned %} · decommissioned{% endif %}</li>
+</ul>
+</section>
+<section>
+<h2>Actions</h2>
+{% if item.archived %}
+<p>Restoring returns the project to the active list. It stays paused and no
+worker is started.</p>
+<form method="post" action="/console/projects/{{ item.project_key }}/restore">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="idempotency_key" value="{{ keys.restore }}">
+<input type="hidden" name="expected_revision" value="{{ item.revision }}">
+<button type="submit">Restore project</button>
+</form>
+{% else %}
+{% if item.configured %}
+<form method="post" action="/console/projects/{{ item.project_key }}/start">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="idempotency_key" value="{{ keys.start }}">
+<label for="issue_id">Issue to start a new lead on (optional; empty only recovers a running lead)</label>
+<input type="text" id="issue_id" name="issue_id" autocomplete="off" spellcheck="false">
+<button type="submit">Start workers</button>
+</form>
+{% else %}
+<p>Workers cannot be started until the project is declared in projects.yaml
+and roles.yaml through the supported config adoption.</p>
+{% endif %}
+{% if not item.registration %}
+<p><a href="/console/projects/new?connect={{ item.project_key }}">Connect this configured project</a></p>
+{% endif %}
+{% if item.pause %}
+<form method="post" action="/console/projects/{{ item.project_key }}/resume">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="idempotency_key" value="{{ keys.resume }}">
+<button type="submit">Resume project</button>
+</form>
+{% else %}
+<form method="post" action="/console/projects/{{ item.project_key }}/pause">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="idempotency_key" value="{{ keys.pause }}">
+<button type="submit">Pause project</button>
+</form>
+{% endif %}
+<nav><ul><li><a href="/console/projects/{{ item.project_key }}/archive">Archive project…</a></li></ul></nav>
+{% endif %}
+</section>
+<section>
+<h2>History</h2>
+{% if operations %}
+<ul>
+{% for op in operations %}
+<li><a href="/console/projects/operations/{{ op.operation_id }}">{{ op.kind }}</a>
+— {{ op.state }} · {{ op.created_at }} · {{ op.requested_by }}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p>No dashboard operations yet.</p>
+{% endif %}
+</section>
+<p><a href="/console/projects">All projects</a> · <a href="/dashboard#project-{{ item.project_key|urlencode }}">Dashboard</a></p>
+{% endblock %}

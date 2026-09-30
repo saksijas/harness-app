@@ -1,0 +1,124 @@
+# Optional daemon job table (INFRA-559). Copy to config/jobs.yaml to
+# enable; absence runs no jobs and supervises no console. The daemon reads
+# this file at start, so restart it after a change:
+#   hermes-orchestrator restart
+# `harness jobs migrate-launchd --dry-run` shows the entries it would
+# write from the retired launch agents; `--apply` writes them.
+#
+# Each job runs as its own process group with stdout/stderr appended to
+# <state_dir>/jobs/<name>/output.log. Exactly one of interval_seconds
+# (>= 60) or daily_at ("HH:MM", local time) per job; a job past
+# timeout_seconds is killed with its whole group. `console` is reserved.
+# Never put secrets in `environment`.
+jobs:
+  # INFRA-586/INFRA-602 account usage census (usage/latest.json,
+  # latest.md, history.jsonl). Account reads are serial HTTP calls under
+  # --budget seconds, so timeout_seconds leaves headroom over it. The
+  # census never runs claude; it runs only `ps` and `security`.
+  - name: usage-census
+    command:
+      - /Users/you/.local/share/hermes-orchestrator/bin/hermes-orchestrator
+      - --repo-root
+      - /Users/you/Work/hermes-orchestrator
+      - --state-dir
+      - /Users/you/.local/share/hermes-orchestrator
+      - usage-census
+      - --out-dir
+      - /Users/you/.local/share/hermes-orchestrator/usage
+      - --budget
+      - "600"
+    interval_seconds: 900
+    timeout_seconds: 840
+    working_directory: /Users/you/.local/share/hermes-orchestrator
+    environment:
+      PATH: /Users/you/.local/bin:/opt/homebrew/bin:/usr/bin:/bin
+  # INFRA-439 fleet token-cost snapshot (usage/token-history.jsonl).
+  # Replaces the com.josystem.token-cost launch agent; `migrate-launchd`
+  # writes this entry from that plist's 23:51 schedule.
+  - name: token-cost
+    command:
+      - /Users/you/.local/share/hermes-orchestrator/bin/hermes-orchestrator
+      - --repo-root
+      - /Users/you/Work/hermes-orchestrator
+      - --state-dir
+      - /Users/you/.local/share/hermes-orchestrator
+      - token-cost
+      - --record
+      - --window-hours
+      - "24"
+    daily_at: "23:51"
+    timeout_seconds: 3600
+  # INFRA-555 per-task cost telemetry (usage/token-latest.md). It has no
+  # launch agent; `migrate-launchd` adds this entry unless one exists.
+  - name: token-census
+    command:
+      - /Users/you/.local/share/hermes-orchestrator/bin/hermes-orchestrator
+      - --repo-root
+      - /Users/you/Work/hermes-orchestrator
+      - --state-dir
+      - /Users/you/.local/share/hermes-orchestrator
+      - token-census
+      - --out
+      - /Users/you/.local/share/hermes-orchestrator/usage/token-latest.md
+      - --db
+      - /Users/you/.local/share/hermes-orchestrator/state.db
+      - --projects-config
+      - /Users/you/Work/hermes-orchestrator/config/projects.yaml
+    daily_at: "23:55"
+    timeout_seconds: 3600
+  # INFRA-578 stall surface (stalls/stall-summary.json). It has no launch
+  # agent; `migrate-launchd` adds this entry unless one exists.
+  - name: stall-surface
+    command:
+      - /Users/you/.local/share/hermes-orchestrator/bin/hermes-orchestrator
+      - --repo-root
+      - /Users/you/Work/hermes-orchestrator
+      - --state-dir
+      - /Users/you/.local/share/hermes-orchestrator
+      - stall-surface
+      - --out
+      - /Users/you/.local/share/hermes-orchestrator/stalls/stall-summary.json
+      - --db
+      - /Users/you/.local/share/hermes-orchestrator/state.db
+    interval_seconds: 300
+    timeout_seconds: 240
+  # INFRA-605 rehearsal milestone retention (each manifest's keep_last,
+  # budget and stale rules). Daily at 03:00 local; example only, the
+  # live jobs.yaml is the operator's to edit.
+  - name: rehearsal-prune
+    command:
+      - /Users/you/.local/share/hermes-orchestrator/bin/hermes-orchestrator
+      - --repo-root
+      - /Users/you/Work/hermes-orchestrator
+      - --state-dir
+      - /Users/you/.local/share/hermes-orchestrator
+      - tools
+      - rehearse
+      - milestones
+      - prune
+      - --all
+    daily_at: "03:00"
+    timeout_seconds: 900
+  # INFRA-616 full SQLite integrity_check, off the startup path (startup
+  # runs quick_check). Read-only; exits 1 unless the result is ok. It has
+  # no launch agent; `migrate-launchd` adds this entry unless one exists.
+  - name: integrity-check
+    command:
+      - /Users/you/.local/share/hermes-orchestrator/bin/hermes-orchestrator
+      - --repo-root
+      - /Users/you/Work/hermes-orchestrator
+      - --state-dir
+      - /Users/you/.local/share/hermes-orchestrator
+      - tools
+      - integrity-check
+      - --db
+      - /Users/you/.local/share/hermes-orchestrator/state.db
+    daily_at: "04:30"
+    timeout_seconds: 3600
+# Supervise the operations console as a daemon child (restarted with
+# exponential backoff when it exits). Replaces the
+# com.josystem.hermes-operations launch agent.
+console:
+  command: [/Users/you/.local/share/hermes-orchestrator/bin/harness, serve-console]
+  backoff_initial_seconds: 5
+  backoff_max_seconds: 300

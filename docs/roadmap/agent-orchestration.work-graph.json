@@ -1,0 +1,294 @@
+{
+  "project_key": "agent-orchestration",
+  "note": "Authored roadmap scope for the graph-driven work lifecycle (INFRA-335..340). Claims here are authored work_nodes claims; runtime-derived claims such as worktree:<issue> and derived fields such as execution_node are never authored and must not be re-imported. Older ordinary delivery canaries (INFRA-215 wiring/activation/adoption, INFRA-250, INFRA-253 visual DAG, INFRA-254/255) remain tracked in Linear INFRA-253/285/286; their stale planning nodes are deliberately not revived here.",
+  "nodes": [
+    {
+      "node_id": "roadmap:ao-241",
+      "title": "Make ClaudeCodeLocal Environment materialization deterministic",
+      "deliverable": "Milestone: Work survives session and custody changes. Deterministic sidecar install, exact npm argv; no build abstraction. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-241/make-claudecodelocal-environment-materialization-deterministic. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-241"
+    },
+    {
+      "node_id": "roadmap:ao-253",
+      "title": "Prove Core dispatches eligible Slices before a Builder waits",
+      "deliverable": "Milestone: Lower coordination cost. Ordinary dispatch/zero-nudge observations; no new implementation or synthetic PR2 work. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-253/prove-core-dispatches-eligible-slices-before-a-builder-waits. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "blocked",
+      "issue_id": "INFRA-253"
+    },
+    {
+      "node_id": "roadmap:ao-275",
+      "title": "Bound ClaudeCodeLocal context input for an explicit Run",
+      "deliverable": "Milestone: Current intent survives restart. Explicit-session context must not wait on stdin; no new input protocol. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-275/bound-claudecodelocal-context-input-for-an-explicit-run. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-275"
+    },
+    {
+      "node_id": "roadmap:ao-280",
+      "title": "Consolidate work, attempts, dependencies and resource claims",
+      "deliverable": "Shared work/attempt model independent of model and runtime brands; preserve actual effective development-profile revision on attempts and atomic rollout obligations. INFRA-282 owns profile resolution and apply. Full acceptance: https://linear.app/jo-solutions/issue/INFRA-280. Planning only; preserve existing execution work and admit with a graph binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-280"
+    },
+    {
+      "node_id": "roadmap:ao-281",
+      "title": "Unify worker continuity and native session replacement",
+      "deliverable": "Worker continuity includes selected profile-driven replacement and orchestrator restart on another supported model, preserving intent, graph cursor, pending work and pause/off state without Helper relay. INFRA-282 owns new-duo commissioning. Full acceptance: https://linear.app/jo-solutions/issue/INFRA-281. Planning only; preserve existing execution work and admit with a graph binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-281"
+    },
+    {
+      "node_id": "roadmap:ao-282",
+      "title": "Apply instance development profiles through shared runtime adapters",
+      "deliverable": "Instance-specific versioned development profiles, update/apply while running, shared runtime adapters, explicit new-duo rollout and selected worker/orchestrator model replacement. Isolate instances, reuse configuration adoption, prove actual substitutions and interruption/replay. Full acceptance: https://linear.app/jo-solutions/issue/INFRA-282. Planning only; preserve existing execution work and admit with a graph binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-282"
+    },
+    {
+      "node_id": "roadmap:ao-284",
+      "title": "Deliver compact orientation and fresh deltas from one read model",
+      "deliverable": "Shared context/browser/CLI view includes profile edit/apply controls, desired versus effective revisions, actual worker models and rollout status. Use INFRA-282's one resolver and operation. Full acceptance: https://linear.app/jo-solutions/issue/INFRA-284. Planning only; preserve existing execution work and admit with a graph binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-284"
+    },
+    {
+      "node_id": "roadmap:ao-288",
+      "title": "Prevent foreground assignment thrash across unsubmitted Builder leases",
+      "deliverable": "Milestone: Shared work and attempt model. Foreground hold/requeue, pause races and one direct writer; integrate shared claims, preserve immutable candidate corrections. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-288/prevent-foreground-assignment-thrash-across-unsubmitted-builder-leases. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-288"
+    },
+    {
+      "node_id": "roadmap:ao-296",
+      "title": "Govern descendant-tree RSS and serialize heavy Node verification",
+      "deliverable": "Milestone: Owned resources and automatic cleanup. Real descendant memory/process accounting and heavy verification serialization; reuse shared resource claims. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-296/govern-descendant-tree-rss-and-serialize-heavy-node-verification. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-296"
+    },
+    {
+      "node_id": "roadmap:ao-298",
+      "title": "Unify managed artifact ownership, retention and cleanup",
+      "deliverable": "Milestone: Owned resources and automatic cleanup. One inventory and retention policy; absorb242 scratch relocation and273 runtime GC. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-298/unify-managed-artifact-ownership-retention-and-cleanup. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-298"
+    },
+    {
+      "node_id": "roadmap:ao-304",
+      "title": "Measure Harness outcomes and simplify from evidence",
+      "deliverable": "Milestone: Lower coordination cost. Track delivery quality, compute, interventions and actual removal of redundant types/tables/paths. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-304/measure-harness-outcomes-and-simplify-from-evidence. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-304"
+    },
+    {
+      "node_id": "roadmap:ao-308",
+      "title": "Prove a joined-evidence orphan detector in shadow mode",
+      "deliverable": "Milestone: Lower coordination cost. Only revisit if measured recurring orphan cases remain; no standalone detector now. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-308/prove-a-joined-evidence-orphan-detector-in-shadow-mode. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": true,
+      "state": "blocked",
+      "issue_id": "INFRA-308"
+    },
+    {
+      "node_id": "roadmap:ao-313",
+      "title": "Wake the persistent Orchestrator from project lifecycle transitions",
+      "deliverable": "Milestone: Lower coordination cost. One event/outbox delivery path; graph-derived actionable wakes; absorb existing309 scope and coordinate340's observed noise fix. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-313/wake-the-persistent-orchestrator-from-project-lifecycle-transitions. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-313"
+    },
+    {
+      "node_id": "roadmap:ao-326",
+      "title": "Persist three-character keys in managed cmux and Codex session titles",
+      "deliverable": "Milestone: Lower coordination cost. Preserve requested visible three-character keys and non-reuse; metadata on session records, not new identity authority. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-326/persist-three-character-keys-in-managed-cmux-and-codex-session-titles. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "blocked",
+      "issue_id": "INFRA-326"
+    },
+    {
+      "node_id": "roadmap:ao-332",
+      "title": "Restore managed lead channels after a same-boot cmux crash",
+      "deliverable": "Milestone: Work survives session and custody changes. Same-boot cmux recovery through shared replacement/reconnect operation; preserve active-child deferral. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-332/restore-managed-lead-channels-after-a-same-boot-cmux-crash. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-332"
+    },
+    {
+      "node_id": "roadmap:ao-333",
+      "title": "Include GitHub Actions in post-merge CI custody",
+      "deliverable": "Milestone: Graph-driven execution. Required GitHub Actions/CircleCI results share artifact/check data; no provider-specific lifecycle tables. Current scope and acceptance: https://linear.app/jo-solutions/issue/INFRA-333/include-github-actions-in-post-merge-ci-custody. Planning only; use atomic queue admission and execution binding before implementation.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "issue_id": "INFRA-333"
+    },
+    {
+      "node_id": "roadmap:browser-startup",
+      "title": "Harness opens coordinator and browser console; terminal dashboard retired",
+      "deliverable": "Milestone: Work survives session and custody changes. INFRA-341 owns installed harness startup, adjacent coordinator/browser panes, idempotent recovery, and removal of the old terminal display launch/refresh/respawn paths. Preserve coordinator session and durable off intent. See Linear acceptance; existing Claude Builder and Merger.",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "claims": [
+        "file:src/hermes_orchestrator/orchestrator_workspace.py",
+        "file:src/hermes_orchestrator/cmux.py",
+        "file:src/hermes_orchestrator/cli.py",
+        "file:src/hermes_orchestrator/deploy/launchd.py"
+      ],
+      "issue_id": "INFRA-341"
+    },
+    {
+      "node_id": "roadmap:graph-adoption-recovery",
+      "title": "Complete adoption, prove recovery and retire duplicate decisions",
+      "deliverable": "PR273 mergedfc705e8; execution owners enumerated, replaced scheduling paths removed, Linear/live/checked-in roadmap aligned. Live evidence 2026-09-24/25: INFRA-540 graph auto_admit_low_water admitted INFRA-332 and INFRA-337 to the Builder from the graph; INFRA-525 corrected via 9eccf648 and activated as generation253. Full record in docs/infra-337-completion.md.",
+      "authorized": true,
+      "optional": false,
+      "state": "done",
+      "issue_id": "INFRA-340"
+    },
+    {
+      "node_id": "roadmap:graph-issue-dispatch",
+      "title": "Graph-controlled issue dispatch and atomic admission",
+      "deliverable": "PR259 merged571eb17; active generation58/schema104; claims retained through execution and review; admission/link/binding/events atomic.",
+      "authorized": true,
+      "optional": false,
+      "state": "done",
+      "issue_id": "INFRA-336"
+    },
+    {
+      "node_id": "roadmap:graph-migration-complete",
+      "title": "Graph-driven work lifecycle complete",
+      "deliverable": "INFRA-338 (PR260 mergedd7a3cce), INFRA-339 (PR269 merged7506320) and INFRA-340 (PR273 mergedfc705e8) merged and active; completion/bypass-audit evidence in docs/infra-337-completion.md. Existing result ledgers retained; no new workflow engine.",
+      "authorized": true,
+      "optional": false,
+      "state": "done",
+      "issue_id": "INFRA-337"
+    },
+    {
+      "node_id": "roadmap:graph-packet-admission",
+      "title": "Managed packet admission shares graph readiness and atomic reservation",
+      "deliverable": "Graph and packet reservation agree; overlap checked inside reservation transaction; rollback/concurrent/restart regressions; current checked-in roadmap. Linear INFRA-338.",
+      "authorized": true,
+      "optional": false,
+      "state": "done",
+      "claims": [
+        "file:src/hermes_orchestrator/project_work_graph.py",
+        "file:src/hermes_orchestrator/packet_admission.py",
+        "file:src/hermes_orchestrator/subagent_packets.py"
+      ],
+      "issue_id": "INFRA-338"
+    },
+    {
+      "node_id": "roadmap:graph-review-verification",
+      "title": "Review and verification execute from graph prerequisites",
+      "deliverable": "PR269 merged7506320; review/verification claims and results execute from common graph decisions with atomic state/events; exact result evidence releases successors. Live evidence 2026-09-24/25: INFRA-383 candidate 28b9c9eb corrected by Merger (eaa5d634), Builder resubmitted 9756f3ba --correction, merged as PR #510 (merge e8e19ae9), no manual relay. Full record in docs/infra-337-completion.md.",
+      "authorized": true,
+      "optional": false,
+      "state": "done",
+      "claims": [
+        "file:src/hermes_orchestrator/project_work_graph.py",
+        "file:src/hermes_orchestrator/graph_lifecycle.py"
+      ],
+      "issue_id": "INFRA-339"
+    },
+    {
+      "node_id": "roadmap:graph-same-scope-return",
+      "title": "Graph-discovered corrections return to the Builder",
+      "deliverable": "PR258 merged6196be2; activated generation57; PR2 return-scope and identical replay verified.",
+      "authorized": true,
+      "optional": false,
+      "state": "done",
+      "issue_id": "INFRA-335"
+    },
+    {
+      "node_id": "roadmap:merger-idle-admission",
+      "title": "Resume pending review admission automatically when the Merger becomes idle",
+      "deliverable": "Independent urgent repair extracted from INFRA-339: existing maintenance automatically delivers pending candidates when Merger becomes idle. No dependency on blocked INFRA-338; no new scheduler or manual retry. Prove normal delivery on active runtime. https://linear.app/jo-solutions/issue/INFRA-342/resume-pending-review-admission-automatically-when-the-merger-becomes",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "claims": [
+        "file:src/hermes_orchestrator/merger_session.py",
+        "file:tests/test_merger_session.py"
+      ],
+      "issue_id": "INFRA-342"
+    },
+    {
+      "node_id": "roadmap:same-scope-assignment-repair",
+      "title": "Restore assignment and work claim atomically on same-scope return",
+      "deliverable": "Repair PR2 same-scope return's missing assignment/claim using existing transitions; preserve verification node identity and partial candidate history. No PR2 test reruns. Narrow follow-up under INFRA-339; exact scope and recovery evidence: https://linear.app/jo-solutions/issue/INFRA-343/restore-assignment-and-work-claim-atomically-on-same-scope-return",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "claims": [
+        "file:src/hermes_orchestrator/graph_same_scope.py",
+        "file:src/hermes_orchestrator/issue_targeting.py",
+        "file:tests/test_graph_same_scope.py",
+        "file:tests/test_issue_targeting.py"
+      ],
+      "issue_id": "INFRA-343"
+    }
+  ],
+  "edges": [
+    {
+      "from": "roadmap:ao-296",
+      "to": "roadmap:ao-313"
+    },
+    {
+      "from": "roadmap:ao-298",
+      "to": "roadmap:ao-296"
+    },
+    {
+      "from": "roadmap:graph-adoption-recovery",
+      "to": "roadmap:graph-migration-complete"
+    },
+    {
+      "from": "roadmap:graph-issue-dispatch",
+      "to": "roadmap:graph-packet-admission"
+    },
+    {
+      "from": "roadmap:graph-issue-dispatch",
+      "to": "roadmap:graph-review-verification"
+    },
+    {
+      "from": "roadmap:graph-packet-admission",
+      "to": "roadmap:graph-adoption-recovery"
+    },
+    {
+      "from": "roadmap:graph-review-verification",
+      "to": "roadmap:ao-280"
+    },
+    {
+      "from": "roadmap:graph-review-verification",
+      "to": "roadmap:graph-adoption-recovery"
+    },
+    {
+      "from": "roadmap:graph-same-scope-return",
+      "to": "roadmap:graph-issue-dispatch"
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "project_key": "pr2",
+  "nodes": [
+    {
+      "node_id": "roadmap:pr2-task-1-recover-reconcile",
+      "title": "PR2 Task 1 — Recover and reconcile the actual implementation",
+      "deliverable": "Preserved recovered polysizer-refactor-2 worktree snapshot, per-path reconciliation inventory (origin/rewritten stack/PR #3510/main fixes) and literal recovered-file roster in the plan's execution ledger and .planning/reviewer-inbox.md",
+      "authorized": true,
+      "optional": false,
+      "state": "done",
+      "parked_reason": null,
+      "claims": [
+        "branch:polysizer-refactor-2"
+      ],
+      "issue_id": null
+    },
+    {
+      "node_id": "roadmap:pr2-source-authority-repair",
+      "title": "PR2 — Source authority repair (OLD-2663 handoff prerequisite to Task 2)",
+      "deliverable": "Repair to SizerRequest's verified-source resolution (sources resolved once, not through a parallel fee/params channel) that Task 2's independent behavioral baseline depends on",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "parked_reason": null,
+      "claims": [],
+      "issue_id": "OLD-2663"
+    },
+    {
+      "node_id": "roadmap:pr2-task-2-behavioral-baseline",
+      "title": "PR2 Task 2 — Pin independent behavior before changing the remaining runtime",
+      "deliverable": "External-main capture/parity harness, corpus processing-lookup cases and broker/staff/YSP/seasoning regressions in seed-row-roundtrip.test.ts and replay-v2.ts proving legacy behavior before any generic-runtime edit",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "parked_reason": null,
+      "claims": [
+        "branch:polysizer-refactor-2"
+      ],
+      "issue_id": null
+    },
+    {
+      "node_id": "roadmap:pr2-task-3-processing-lookup-publication",
+      "title": "PR2 Task 3 — Configuration-owned processing table, ordinary lookup node",
+      "deliverable": "Versioned range lookup mode (mode: range/upper_column) in the lookup formula contract, engine, compile-check and authoring editor, plus a read-only credit-box GRID projection and successor SizerFormula/SizerVersion publication replacing the copied processingFeeByUnits table (processing-source retirement also owned by OLD-3032)",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "parked_reason": null,
+      "claims": [
+        "branch:polysizer-refactor-2"
+      ],
+      "issue_id": "OLD-3033"
+    },
+    {
+      "node_id": "roadmap:pr2-task-4-fee-package-replay",
+      "title": "PR2 Task 4 — One fee package in request, execution, materialization, and replay",
+      "deliverable": "Single fee package flowing SizerRequest -> generic formula execution -> offer + SizerReceipt materialization -> replay for both products, folding #3510's parsed fee evidence into one path (fee contract/materialization normalization also owned by OLD-3001)",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "parked_reason": null,
+      "claims": [
+        "branch:polysizer-refactor-2"
+      ],
+      "issue_id": "OLD-3040"
+    },
+    {
+      "node_id": "roadmap:pr2-task-5-save-locks",
+      "title": "PR2 Task 5 — Shared locks and stale-state detection for every fee writer",
+      "deliverable": "packages/database/src/fee-authority-locks.ts shared advisory-lock protocol (lockFeeAuthorityForSave) adopted by every fee/referral/escrow writer and script, proven by real two-Postgres-connection concurrency tests (fee-authority-save.integration.test.ts)",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "parked_reason": null,
+      "claims": [
+        "branch:polysizer-refactor-2"
+      ],
+      "issue_id": "OLD-3030"
+    },
+    {
+      "node_id": "roadmap:pr2-task-6-atomic-reprice",
+      "title": "PR2 Task 6 — Apply proposed fees and replacement offers atomically",
+      "deliverable": "Atomic transaction ordering (lock -> reload/compare baseline -> engine result -> insert replacement offer + SizerReceipt -> activate + audit) replacing receipt-first ordering, with injected-failure tests and deletion of economic FEE_UPDATE/applyAdditionalCostsDeltaToOffers (locks/full-reprice activation also owned by OLD-3030)",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "parked_reason": null,
+      "claims": [
+        "branch:polysizer-refactor-2"
+      ],
+      "issue_id": "OLD-3005"
+    },
+    {
+      "node_id": "roadmap:pr2-task-7-readers-legacy-deletion",
+      "title": "PR2 Task 7 — Snapshot-only readers and final legacy deletion",
+      "deliverable": "Frozen-materialization-only readers (closing-costs-service, serializers, PDF/report/email/card readers) and deletion of assembleLegacyDscrSizerConfig/assembleLegacyBridgeSizerConfig/legacy-request-from-inputs.ts once the #3510 caller-ratchet census hits zero, retaining only the approved historical presentation reader",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "parked_reason": null,
+      "claims": [
+        "branch:polysizer-refactor-2"
+      ],
+      "issue_id": "OLD-3003"
+    },
+    {
+      "node_id": "roadmap:pr2-task-8-rehearsal-gates-pr",
+      "title": "PR2 Task 8 — Publication rehearsal, quality gates, coherent commits and PR",
+      "deliverable": "Publication rehearsal (dry/apply/dry fixed point, zero new versions on the second pass), OLD-3139 quality-gate measurements (CC/cognitive complexity/Halstead/LOC/coverage/CRAP/mutation/dead-code census), rollout/rollback proof and the one bounded integration PR into PR2",
+      "authorized": true,
+      "optional": false,
+      "state": "planned",
+      "parked_reason": null,
+      "claims": [
+        "branch:polysizer-refactor-2"
+      ],
+      "issue_id": "OLD-3139"
+    }
+  ],
+  "edges": [
+    {
+      "from": "roadmap:pr2-task-1-recover-reconcile",
+      "to": "roadmap:pr2-source-authority-repair"
+    },
+    {
+      "from": "roadmap:pr2-task-1-recover-reconcile",
+      "to": "roadmap:pr2-task-2-behavioral-baseline"
+    },
+    {
+      "from": "roadmap:pr2-source-authority-repair",
+      "to": "roadmap:pr2-task-2-behavioral-baseline"
+    },
+    {
+      "from": "roadmap:pr2-task-2-behavioral-baseline",
+      "to": "roadmap:pr2-task-3-processing-lookup-publication"
+    },
+    {
+      "from": "roadmap:pr2-task-2-behavioral-baseline",
+      "to": "roadmap:pr2-task-4-fee-package-replay"
+    },
+    {
+      "from": "roadmap:pr2-task-3-processing-lookup-publication",
+      "to": "roadmap:pr2-task-4-fee-package-replay"
+    },
+    {
+      "from": "roadmap:pr2-task-4-fee-package-replay",
+      "to": "roadmap:pr2-task-5-save-locks"
+    },
+    {
+      "from": "roadmap:pr2-task-5-save-locks",
+      "to": "roadmap:pr2-task-6-atomic-reprice"
+    },
+    {
+      "from": "roadmap:pr2-task-3-processing-lookup-publication",
+      "to": "roadmap:pr2-task-7-readers-legacy-deletion"
+    },
+    {
+      "from": "roadmap:pr2-task-4-fee-package-replay",
+      "to": "roadmap:pr2-task-7-readers-legacy-deletion"
+    },
+    {
+      "from": "roadmap:pr2-task-6-atomic-reprice",
+      "to": "roadmap:pr2-task-7-readers-legacy-deletion"
+    },
+    {
+      "from": "roadmap:pr2-task-7-readers-legacy-deletion",
+      "to": "roadmap:pr2-task-8-rehearsal-gates-pr"
+    },
+    {
+      "from": "issue:OLD-2663",
+      "to": "roadmap:pr2-source-authority-repair"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Add a project{% endblock %}
+{% block heading %}Add or connect a project{% endblock %}
+{% block content %}
+{% if refusal %}
+<section class="banner-held" role="alert">
+<h2>Not registered</h2>
+<p><strong>{{ refusal.code }}</strong>: {{ refusal.text }}</p>
+<p>Nothing was written.</p>
+</section>
+{% endif %}
+<p>Registering records the project only. It never starts workers: start them
+explicitly from the project page afterwards.</p>
+<form method="post" action="/console/projects/new">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+<label for="project_key">Project key</label>
+<input type="text" id="project_key" name="project_key" required
+value="{{ values.project_key }}" autocomplete="off" spellcheck="false">
+<label for="repo_path">Existing repository or workspace (absolute path)</label>
+<input type="text" id="repo_path" name="repo_path" required
+value="{{ values.repo_path }}" autocomplete="off" spellcheck="false">
+<label for="integration_branch">Integration branch</label>
+<input type="text" id="integration_branch" name="integration_branch" required
+value="{{ values.integration_branch }}" autocomplete="off" spellcheck="false">
+<label for="linear_project">Linear project (optional)</label>
+<input type="text" id="linear_project" name="linear_project"
+value="{{ values.linear_project }}" autocomplete="off" spellcheck="false">
+<label for="profile_alias">Development profile (optional)</label>
+{% if profiles %}
+<select id="profile_alias" name="profile_alias">
+<option value="">None</option>
+{% for alias in profiles %}
+<option value="{{ alias }}"{% if values.profile_alias == alias %} selected{% endif %}>{{ alias }}</option>
+{% endfor %}
+</select>
+{% else %}
+<input type="text" id="profile_alias" name="profile_alias"
+value="{{ values.profile_alias }}" autocomplete="off" spellcheck="false">
+{% endif %}
+<button type="submit">Register project</button>
+</form>
+<p><a href="/console/projects">Cancel</a></p>
+{% endblock %}

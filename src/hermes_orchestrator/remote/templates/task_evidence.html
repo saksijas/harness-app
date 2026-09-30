@@ -1,0 +1,238 @@
+{#- INFRA-354: one task's delivery evidence, recovery facts and contextual
+    actions. Every value comes from the task evidence read model (each fact
+    from its own owner) or the confirmation service's own records; actions
+    post to the existing /console/actions/<slug>/prepare route. -#}
+{%- macro status_word(status) -%}
+<span class="te-status te-status--{{ status }}">{{ status }}</span>
+{%- endmacro -%}
+{%- macro evidence_line(item) -%}
+<li class="te-item te-item--{{ item.status }}" data-kind="{{ item.kind }}">
+  {{ status_word(item.status) }}
+  <span class="te-item__label">{{ item.label }}</span>
+  {%- if item.detail %} <span class="te-item__detail">({{ item.detail }})</span>{% endif %}
+  <span class="te-item__meta">
+    {{ item.kind }} · <code>{{ item.ref }}</code>
+    {%- if item.at %} · {{ item.at }}{% endif %} · {{ item.source }}
+    {%- if item.link %} · <a href="{{ item.link }}" rel="noreferrer">open</a>{% endif %}
+  </span>
+</li>
+{%- endmacro -%}
+{%- macro action_controls(items) -%}
+<ul class="te-actions">
+{% for action in items %}
+  <li>
+  {% if action.available %}
+    <form method="post" action="/console/actions/{{ action.slug }}/prepare">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="target" value="{{ action.target }}">
+      <button type="submit">{{ action.title }}</button>
+    </form>
+  {% else %}
+    <p class="te-unavailable"><strong>{{ action.title }}:</strong>
+      unavailable. {{ action.explanation }}</p>
+    {% if action.command %}<p><code class="te-command">{{ action.command }}</code></p>{% endif %}
+  {% endif %}
+  </li>
+{% endfor %}
+</ul>
+{%- endmacro -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ evidence.issue_id }} delivery evidence</title>
+<link rel="stylesheet" href="/static/console.css">
+<link rel="stylesheet" href="/static/task-evidence.css">
+</head>
+<body>
+<main class="te">
+<p class="te-nav"><a href="/dashboard#project-{{ evidence.project_key|urlencode }}">Dashboard: {{ evidence.project_key }}</a> ·
+  <a href="/console">Status</a></p>
+<h1>{{ evidence.issue_id }}{% if evidence.title %}: {{ evidence.title }}{% endif %}</h1>
+<p class="te-meta">
+  {% if evidence.linear_url %}<a href="{{ evidence.linear_url }}" rel="noreferrer">Linear issue</a>
+  {% else %}Linear link unavailable{% endif %}
+  · revision {{ evidence.revision }} · read {{ evidence.generated_at }}
+</p>
+{% if evidence.unavailable %}
+<p class="te-notice" role="status">Unavailable sources: {{ evidence.unavailable|join(', ') }}</p>
+{% endif %}
+
+{% if not evidence.control.execution_allowed %}
+<section class="banner-held" role="alert">
+  <h2>System is off</h2>
+  <p>Intent {{ evidence.control.system_intent }}, phase {{ evidence.control.system_phase }}.
+  Retry and checkpoint are held until the system is turned back on.</p>
+</section>
+{% endif %}
+{% if evidence.control.project_paused %}
+<section class="banner-held" role="alert">
+  <h2>Project paused</h2>
+  <p>Paused by {{ evidence.control.pause_actor }} at {{ evidence.control.paused_at }}:
+  {{ evidence.control.pause_reason }}</p>
+</section>
+{% endif %}
+
+<section aria-labelledby="te-attention-heading">
+<h2 id="te-attention-heading">Attention</h2>
+<p id="te-attention-announcer" class="te-announcer" role="status" aria-live="polite"></p>
+<ul class="te-attention" data-attention-scope="{{ evidence.project_key }}/{{ evidence.issue_id }}">
+{% for item in evidence.attention %}
+  <li class="te-attention__item te-attention__item--{{ item.kind }}"
+      data-fingerprint="{{ item.fingerprint }}"
+      data-summary="{{ item.kind }}: {{ item.reason }}">
+    <strong>{{ item.kind|replace('_', ' ') }}</strong> {{ item.reason }}
+    <span class="te-item__meta"><code>{{ item.ref }}</code>
+    {%- if item.since %} · since {{ item.since }}{% endif %}</span>
+  </li>
+{% else %}
+  <li class="te-empty">Nothing needs attention.</li>
+{% endfor %}
+</ul>
+</section>
+
+<section aria-labelledby="te-recovery-heading">
+<h2 id="te-recovery-heading">Recovery</h2>
+{% set recovery = evidence.recovery %}
+<dl class="te-facts">
+  <dt>Stage and owner</dt>
+  <dd>{% if recovery.stage %}{{ recovery.stage }} · {{ recovery.owner }}
+      {% elif recovery.final_outcome %}finished{% else %}no open obligation recorded{% endif %}</dd>
+  <dt>Oldest blocked</dt>
+  <dd>{{ age_text(recovery.oldest_blocked_age_seconds) }}
+      {%- if recovery.oldest_blocked_since %} (since {{ recovery.oldest_blocked_since }}){% endif %}</dd>
+  <dt>Next retry or lease expiry</dt>
+  <dd>{% if recovery.next_retry_at %}{{ recovery.next_retry_at }} ({{ recovery.next_retry_source }})
+      {% else %}no scheduled retry or lease recorded{% endif %}</dd>
+  <dt>Last refusal</dt>
+  <dd>{% if recovery.last_refusal %}{{ recovery.last_refusal.event_type }} at
+      {{ recovery.last_refusal.occurred_at }} on <code>{{ recovery.last_refusal.aggregate_id }}</code>
+      {% else %}none recorded{% endif %}</dd>
+  <dt>Admission proof</dt>
+  <dd>{{ recovery.admission_proof or "none recorded" }}</dd>
+  <dt>Final outcome</dt>
+  <dd>{% if recovery.final_outcome %}{{ recovery.final_outcome.label }}
+      ({{ recovery.final_outcome.at or "time unrecorded" }})
+      {% else %}pending{% endif %}</dd>
+  <dt>Operator interventions</dt>
+  <dd>{{ recovery.interventions }} in the listed history</dd>
+</dl>
+{% if recovery.obligations %}
+<h3>Open obligations</h3>
+<ul class="te-obligations">
+{% for item in recovery.obligations %}
+  <li class="{% if item.blocked %}te-item--failed{% endif %}">{{ item.stage }} ·
+    {{ item.owner }} · {{ item.state }} · <code>{{ item.ref }}</code>
+    {%- if item.since %} · since {{ item.since }}{% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
+</section>
+
+<section aria-labelledby="te-actions-heading">
+<h2 id="te-actions-heading">Task and project actions</h2>
+{{ action_controls(actions.get('task', ()) + actions.get('project', ())) }}
+{% if page.records %}
+<h3>Recent actions on this task or project</h3>
+<ul class="te-records">
+{% for record in page.records %}
+  <li>{{ status_word(record.status) }} {{ record.intent }} on <code>{{ record.target }}</code>
+    · {{ record.detail }}
+    {%- if record.observed %} · {{ record.observed }}{% endif %}
+    <span class="te-item__meta">prepared {{ record.prepared_at }} ·
+    <code>{{ record.confirmation_id }}</code></span></li>
+{% endfor %}
+</ul>
+{% endif %}
+</section>
+
+<section aria-labelledby="te-attempts-heading">
+<h2 id="te-attempts-heading">Attempts</h2>
+{% for attempt in evidence.attempts %}
+<details class="te-attempt" {% if attempt.live %}open{% endif %}>
+  <summary>{{ status_word(attempt.status) }} {{ attempt.kind }} ·
+    {{ attempt.state }} · <code>{{ attempt.assignment_id }}</code></summary>
+  {% set worker = attempt.worker %}
+  <dl class="te-facts">
+    <dt>Published</dt><dd>{{ attempt.created_at or "unrecorded" }}</dd>
+    <dt>Confirmed</dt><dd>{{ attempt.acknowledged_at or "not confirmed" }}</dd>
+    <dt>Session</dt><dd><code>{{ worker.session_id or "unavailable" }}</code></dd>
+    <dt>Cell</dt><dd><code>{{ worker.cell_id or "unavailable" }}</code>
+      ({{ worker.cell_state or "state unavailable" }}
+      {%- if worker.binding_generation is not none %}, generation {{ worker.binding_generation }}{% endif %})</dd>
+    <dt>Profile</dt><dd>{{ worker.profile_alias or "unavailable" }}</dd>
+    <dt>Role / runtime / model</dt>
+    <dd>{{ worker.role or "unavailable" }} / {{ worker.runtime or "unavailable" }} /
+        {{ worker.model or "unavailable" }}</dd>
+    <dt>Session work and capacity</dt>
+    <dd>{% if worker.live_workers is not none %}session now runs {{ worker.live_workers }} active worker(s){% else %}occupancy unavailable{% endif %};
+        role package allows {{ worker.slot_limit if worker.slot_limit is not none else "an unknown number of" }} slots</dd>
+    <dt>Claim</dt>
+    <dd>{% if attempt.claim %}<ul>{{ evidence_line(attempt.claim) }}</ul>{% else %}none recorded{% endif %}</dd>
+    <dt>Branch</dt>
+    <dd>{% if attempt.branch %}<ul>{{ evidence_line(attempt.branch) }}</ul>{% else %}none recorded{% endif %}</dd>
+  </dl>
+  {% set worker_key = 'worker:' ~ attempt.assignment_id %}
+  {% if worker_key in actions %}
+  <h3>Worker actions</h3>
+  {{ action_controls(actions[worker_key]) }}
+  {% endif %}
+</details>
+{% else %}
+<p class="te-empty">No attempts recorded.</p>
+{% endfor %}
+</section>
+
+<section aria-labelledby="te-candidates-heading">
+<h2 id="te-candidates-heading">Delivery evidence</h2>
+{% if evidence.admission %}<ul class="te-evidence">{{ evidence_line(evidence.admission) }}</ul>
+{% else %}<p class="te-empty">Not admitted to the queue.</p>{% endif %}
+{% for candidate in evidence.candidates %}
+<details class="te-candidate" {% if candidate.latest %}open{% endif %}>
+  <summary>Candidate <code>{{ candidate.candidate_sha[:12] }}</code>
+    {%- if candidate.latest %} (latest){% endif %}
+    {%- if candidate.captured_at %} · {{ candidate.captured_at }}{% endif %}</summary>
+  <ul class="te-evidence">
+  {% for item in candidate.items %}{{ evidence_line(item) }}{% else %}
+    <li class="te-empty">No downstream record yet.</li>
+  {% endfor %}
+  </ul>
+</details>
+{% else %}
+<p class="te-empty">No candidate submitted.</p>
+{% endfor %}
+</section>
+
+<section aria-labelledby="te-history-heading">
+<h2 id="te-history-heading">History</h2>
+<p class="te-meta">{{ evidence.history|length }} of {{ evidence.history_total }} events
+  {%- if evidence.history_truncated %} (oldest omitted){% endif %}.</p>
+{% set notable = evidence.history|selectattr('attention')|list %}
+{% if notable %}
+{#- Waits and refusals stay open only while an obligation is open; once
+    the task has moved on they are routine history like the rest. -#}
+<details class="te-routine" {% if evidence.recovery.obligations %}open{% endif %}>
+  <summary>Waits and refusals ({{ notable|length }})</summary>
+  <ul class="te-history">
+  {% for entry in notable %}
+    <li class="te-item--failed">{{ entry.occurred_at }} · {{ entry.event_type }} ·
+      <code>{{ entry.aggregate_id }}</code>{% if entry.actor %} · {{ entry.actor }}{% endif %}</li>
+  {% endfor %}
+  </ul>
+</details>
+{% endif %}
+<details class="te-routine">
+  <summary>Full history ({{ evidence.history|length }})</summary>
+  <ol class="te-history">
+  {% for entry in evidence.history %}
+    <li>{{ entry.occurred_at }} · {{ entry.event_type }} ·
+      <code>{{ entry.aggregate_id }}</code>{% if entry.actor %} · {{ entry.actor }}{% endif %}</li>
+  {% endfor %}
+  </ol>
+</details>
+</section>
+</main>
+<script src="/static/task-evidence.js" defer></script>
+</body>
+</html>

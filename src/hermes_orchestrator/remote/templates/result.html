@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block heading %}Command result{% endblock %}
+{% block content %}
+<p>Result: <strong>{{ code }}</strong></p>
+<p>Correlation id: {{ correlation_id }}</p>
+{% if next_command %}<p>Next: run <code>{{ next_command }}</code> to finish the rotation the reverted row started.</p>{% endif %}
+<p><a href="/console">Back to status</a></p>
+{% endblock %}

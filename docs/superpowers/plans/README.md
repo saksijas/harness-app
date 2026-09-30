@@ -1,0 +1,48 @@
+# Hermes orchestrator implementation plans
+
+Start with the [agent-centered migration plan](2026-09-12-agent-centered-harness-migration.md),
+its [implementation refactoring audit](2026-09-12-harness-implementation-refactoring-audit.md),
+and the [v2 contract](../specs/2026-09-12-agent-centered-harness-contract.md). They govern future
+implementation. The migration plan's disposition table covers the 28 Agent Orchestration issues
+that were open on 2026-09-12; as of 2026-09-22 the project has 53 open issues, of which 5
+(INFRA-241, INFRA-253, INFRA-275, INFRA-281, INFRA-282) are named in that table and the other 48
+postdate it. Current runtime authority and incident preservation requirements remain unchanged
+until supported cutover.
+
+The active [neutral bindings](2026-09-06-neutral-bindings.md),
+[role packages](2026-09-06-role-packages.md), and
+[PR2 controls/validation](2026-09-06-pr2-controls-validation.md) plans are revised subordinate
+workstreams. They reuse existing code and add only the identified gaps. Record new ordinary
+observations in [Task 3 evidence](2026-09-06-pr2-controls-validation-evidence.md).
+
+## Historical foundation execution order
+
+The following delivered plans implemented the original
+[system design](../../archive/specs/2026-08-26-hermes-orchestration-system-design.md)
+(archived, INFRA-548).
+They preserve the original phase and authority history; they are not instructions to restart
+the five-phase program or prerequisites to constructing another universal facade.
+
+1. [Foundation and observation](../../archive/plans/2026-08-26-hermes-orchestrator-foundation.md)
+   - Creates the Python package, validated configuration, SQLite event journal, private queue, fake adapters, dry-run scheduler, resource observation, and restart reconciliation.
+   - Performs no live provider mutations.
+2. [Claude leads and Linear projection](../../archive/plans/2026-08-26-hermes-orchestrator-claude-linear.md)
+   - Creates four isolated first-party Claude Max profiles, one persistent lead per project, resumable Claude Code turns, minimal Linear projection, and acknowledged profile rotation.
+3. [Codex Merger](../../archive/plans/2026-08-26-hermes-orchestrator-codex-merger.md)
+   - Adds read-only Codex App Server Merger threads, structured correction packets, deterministic GitHub merging, optimistic CircleCI handling, ancestry proof, and QA routing.
+4. [Resource governance and recovery](../../archive/plans/2026-08-26-hermes-orchestrator-resource-recovery.md)
+   - Adds managed process groups, calibrated admission, context rotation, learned stall playbooks, verified WIP checkpoints, immediate worktree cleanup, and crash reconciliation.
+5. [Restricted remote operations](../../archive/plans/2026-08-26-hermes-orchestrator-remote-operations.md)
+   - Adds the independently authenticated phone console, loopback launchd services, Tailscale Serve, restricted Photon commands, and Apple Watch verification.
+
+## Authority progression
+
+| Phase | External authority |
+| --- | --- |
+| Foundation | Read-only observation and local SQLite writes |
+| Claude and Linear | Start profile-scoped Claude turns and project approved Linear state and assignee fields |
+| Codex Merger | Review, merge through the GitHub adapter, reconcile CI at decision points, and route QA |
+| Resource recovery | Checkpoint, stop leased processes, and remove remotely recoverable worktrees |
+| Remote operations | Invoke the already-approved narrow operations from authenticated remote surfaces |
+
+An exit gate grants only the authority described by the following plan. It does not waive credential, spending, destructive-exception, or public-exposure restrictions.

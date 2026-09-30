@@ -1,0 +1,246 @@
+# Desired Harness development topology (INFRA-254). Copy to
+# config/roles.topology.yaml to declare it explicitly; this dedicated file
+# is separate from config/roles.yaml (today's neutral runtime/model
+# bindings, see roles.example.yaml) -- it is the versioned source for
+# WHICH role templates exist, WHICH project each applies to, and their
+# concurrency/visibility/wake/claim posture. `hermes_orchestrator.
+# role_topology.load_topology` validates it fail-closed (every problem
+# reported together) and `to_role_bindings` adapts it into the existing
+# RoleBindingsConfig so runtime behavior keeps flowing through today's
+# resolver unchanged.
+#
+# `defaults:` (INFRA-254 production correction, 2026-09-07) names the
+# template each REQUIRED kind (implementer, merger) resolves to for any
+# project this file's `assignments:` does not explicitly cover -- and,
+# for the optional harness lane, the template a project without an
+# explicit harness assignment picks up. Without it, a project added to
+# `projects.yaml` but not to `assignments:` here fails closed at
+# `roles validate` AND makes `load_settings` raise, per the 2026-09-07
+# 21:20Z production incident where a `harness-lab` project undeclared at
+# the time took the daemon down on load.
+#
+# No credentials, no mutable session ids: `profile_constraint` is
+# selection metadata (a `max-*` glob or an exact profile alias from
+# config/profiles.example.yaml), never a config_dir path or a token.
+version: 2
+
+templates:
+  # Global orchestrator: the one Nous Hermes Agent session that owns the
+  # Orchestrator workspace's Hermes pane across every project.
+  orchestrator:
+    kind: orchestrator
+    purpose: Global portfolio orchestrator
+    runtime: hermes
+    model: gpt-5.6-sol
+    visible_panel: true
+    role_package: portfolio-orchestrator-v1
+    # INFRA-260: explicit even though seat_packages._PROMPT_FILES now
+    # carries this same durable default for "orchestrator" -- the
+    # desired topology should say what runs, not rely on a resolver's
+    # fallback to be legible.
+    prompt_file: hermes-orchestrator.md
+    wake_route: orchestrator-surface
+    # INFRA-287: the configured Coordinator workspace identity. When
+    # present, both the daemon and the manual
+    # `orchestrator-workspace ensure|smoke` CLI boundary resolve this
+    # SAME `name`/`session_name`/`title` (through
+    # `coordinator_identity.resolve_coordinator_identity`) instead of
+    # each independently deriving the legacy `orchestrator`/
+    # `Orchestrator` defaults -- and a CLI `--name`/`--title`/
+    # `--session` override may only repeat these exact values; a
+    # differing override refuses closed with zero binding/cmux/provider
+    # effect. `name`/`session_name` must each match the bounded-token
+    # grammar `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`; `title` must be a
+    # non-empty string of at most 80 characters with no control
+    # characters and no leading/trailing whitespace. Omit this block
+    # entirely to keep the legacy defaults. See
+    # docs/operations/roles-topology.md#coordinator-workspace-identity.
+    workspace:
+      name: harness-architecture-coordinator
+      session_name: harness-architecture-coordinator
+      title: Harness Architecture Coordinator
+
+  # Project development lead/Implementer: the Claude Code seat that lands
+  # implementation slices for one project.
+  implementer:
+    kind: implementer
+    purpose: Project development lead/Implementer
+    runtime: claude-code
+    model: fable
+    model_tier: fable
+    profile_constraint: "max-*"
+    max_children: 6
+    max_slices: 6
+    visible_panel: true
+    role_package: project-implementer-v1
+    policy_ref: throughput
+    wake_route: channel
+    assignment_kinds: [product_implementation]
+
+  # Harness/test lead: mirrors the implementer's runtime/model/capability
+  # contract on the harness lane. Optional per project -- a project may
+  # omit it entirely and still resolve.
+  harness-lead:
+    kind: harness
+    purpose: Harness/test lead maintaining the project's own test suite
+    runtime: claude-code
+    model: fable
+    model_tier: fable
+    profile_constraint: "max-*"
+    max_children: 6
+    max_slices: 6
+    visible_panel: true
+    role_package: harness-lead-v1
+    policy_ref: throughput
+    wake_route: channel
+    assignment_kinds: [harness_validation]
+
+  # Merger/reviewer: the bounded Claude Code review seat that reviews and
+  # merges candidates (INFRA-393/INFRA-417; the Codex runtime is gone --
+  # a `runtime: codex` merger leaves a project with no Reviewer at all).
+  # Its user-visible panel is its review seat; no wake route (its work
+  # arrives as durable seat packets from the review/candidate pipeline,
+  # not a wake delivery). No `provider:` -- a Claude seat's provider is
+  # derived (anthropic). The shipped config/roles.yaml names this
+  # template `claude-merger`; see docs/operations/role-runtime-switch.md.
+  merger:
+    kind: merger
+    purpose: Bounded merger/reviewer on Claude Code
+    runtime: claude-code
+    model: claude-fable-5-1
+    visible_panel: true
+    role_package: bounded-merger-v1
+    wake_route: none
+    claims: [exclusive:merge-queue]
+
+  # Codex seats (docs/superpowers/specs/2026-09-29-codex-lead-seats-
+  # design.md): the same three seat roles on the `codex-cli` runtime --
+  # a managed cmux pane running the Codex CLI on a `provider: codex`
+  # account from config/profiles.yaml (the pool seats a `codex-cli`
+  # lane only on a Codex account, a `claude-code` lane only on a Claude
+  # one). Not the retired desktop `runtime: codex` merger above. Assign
+  # a project's lanes to these to run them on Codex.
+  codex-implementer:
+    kind: implementer
+    purpose: Project development lead/Implementer on Codex
+    runtime: codex-cli
+    model: gpt-6-astra
+    max_children: 6
+    max_slices: 6
+    visible_panel: true
+    role_package: project-implementer-v1
+    policy_ref: throughput
+    wake_route: channel
+    assignment_kinds: [product_implementation]
+
+  codex-harness-lead:
+    kind: harness
+    purpose: Harness/test lead on Codex
+    runtime: codex-cli
+    model: gpt-6-astra
+    max_children: 6
+    max_slices: 6
+    visible_panel: true
+    role_package: harness-lead-v1
+    policy_ref: throughput
+    wake_route: channel
+    assignment_kinds: [harness_validation]
+
+  codex-merger:
+    kind: merger
+    purpose: Bounded merger/reviewer on Codex
+    runtime: codex-cli
+    model: gpt-6-astra
+    visible_panel: true
+    role_package: bounded-merger-v1
+    wake_route: none
+    claims: [exclusive:merge-queue]
+
+# Completes any project this file's `assignments:` below does not
+# explicitly mention: `implementer`/`merger` fill the two REQUIRED kinds
+# (a project with neither an explicit assignment nor a default for one of
+# these still fails closed, naming exactly that gap); `harness` fills the
+# optional harness lane the same way, only when a project has no explicit
+# harness assignment either -- never diagnosed when absent.
+defaults:
+  implementer: implementer
+  merger: merger
+  harness: harness-lead
+
+assignments:
+  - project: null
+    role: orchestrator
+    required: true
+    lane_role: orchestrator
+
+  - project: agent-orchestration
+    role: implementer
+    required: true
+    lane_role: development
+  - project: agent-orchestration
+    role: harness-lead
+    required: false
+    lane_role: harness
+  - project: agent-orchestration
+    role: merger
+    required: true
+    lane_role: merger
+
+  - project: pr2
+    role: implementer
+    required: true
+    lane_role: development
+  - project: pr2
+    role: harness-lead
+    required: false
+    lane_role: harness
+  - project: pr2
+    role: merger
+    required: true
+    lane_role: merger
+
+  # Harness Lab: a third project declared explicitly, illustrating that
+  # `defaults:` above is for the *next* unlisted project, not a substitute
+  # for declaring one you already know about.
+  - project: harness-lab
+    role: implementer
+    required: true
+    lane_role: development
+  - project: harness-lab
+    role: harness-lead
+    required: false
+    lane_role: harness
+  - project: harness-lab
+    role: merger
+    required: true
+    lane_role: merger
+
+#
+# ---------------------------------------------------------------------
+# Alternate provider example (INFRA-254): a hermes-runtime orchestrator
+# template that talks to a different backend provider than the default.
+# `provider` is a real role input, valid exclusively on runtime `hermes`
+# (claude-code and codex determine their own provider via the runtime
+# name). Swapping it requires NO runtime code branch: the resolved
+# RoleBinding carries the provider, SeatPackageBinder freezes it into a
+# provider-distinct immutable package hash for the seat generation, and the
+# composed `hermes chat … --provider <provider>` launch consumes it -- see
+# docs/operations/roles-topology.md. This variant is commented out: it is
+# illustrative, not part of the live assignments above.
+#
+# templates:
+#   orchestrator-copilot:
+#     kind: orchestrator
+#     purpose: Global portfolio orchestrator (Copilot-backed canary)
+#     runtime: hermes
+#     model: gpt-5.6-sol
+#     provider: copilot
+#     visible_panel: true
+#     role_package: portfolio-orchestrator-v1
+#     wake_route: orchestrator-surface
+#
+# assignments:
+#   - project: null
+#     role: orchestrator-copilot
+#     required: true
+#     lane_role: orchestrator

@@ -1,0 +1,69 @@
+# INFRA-605: the harness's own resumable verification pipeline -- its
+# state.db migrations rehearsed on a read-only copy of live state.
+# `python -m hermes_orchestrator.db migrate <path>` opens the working
+# copy with migrate_live=True and refuses the live state.db path, so
+# both the migrate phase and the append-only tail run on the copy only.
+#
+# Keys: the envelope (pyproject.toml, uv.lock) folds into every phase;
+# each phase adds its own inputs. The migrations are an append-only set:
+# a milestone taken after 0141 still matches a tree that adds 0142, and
+# resume applies 0142 only. The interpreter is pinned by uv.lock and
+# pyproject.toml, so no tool --version is folded in.
+version: 1
+name: harness-state-rehearsal
+store:
+  backend: sqlite-file
+  namespace: harness
+  root: ~/.local/share/hermes-orchestrator/milestones/harness
+base:
+  kind: live-copy
+  path: ~/.local/share/hermes-orchestrator/state.db
+envelope:
+  tree: [pyproject.toml, uv.lock]
+  chain_key_version: "harness-rehearsal v1"
+append_only:
+  state_migrations:
+    tree: src/hermes_orchestrator/migrations
+    include: "*.sql"
+    apply:
+      argv: [uv, run, python, -m, hermes_orchestrator.db, migrate, "{database}"]
+budget:
+  max_total_gib: 2
+  min_free_gib: 12
+  keep_last: 3
+  full_run_estimate_seconds: 120
+phases:
+  - name: migrate
+    argv: [uv, run, python, -m, hermes_orchestrator.db, migrate, "{database}"]
+    inputs:
+      tree: [src/hermes_orchestrator/db.py]
+      append_only: [state_migrations]
+    cost: 30
+    milestone: true
+  - name: integrity
+    # Exits 1 unless integrity_check is exactly "ok" and foreign_key_check
+    # returns no rows (the sqlite3 shell exits 0 either way).
+    argv:
+      - uv
+      - run
+      - python
+      - -c
+      - >-
+        import sqlite3, sys;
+        c = sqlite3.connect(sys.argv[1]);
+        ok = c.execute("PRAGMA integrity_check").fetchall();
+        fk = c.execute("PRAGMA foreign_key_check").fetchall();
+        print("integrity_check:", ok, "foreign_key_check:", fk[:20]);
+        sys.exit(0 if ok == [("ok",)] and not fk else 1)
+      - "{database}"
+    cost: 5
+  - name: smoke
+    # The harness's own read-only board against the rehearsed state dir:
+    # it opens state.db read-only and refuses unless the schema is the
+    # bundled migration max.
+    argv: [uv, run, harness, --repo-root, ., --state-dir, "{state_dir}", board, --json]
+    # `board` imports the whole package, so any module can change its result.
+    inputs:
+      tree: [src/hermes_orchestrator]
+    cost: 60
+    final: true

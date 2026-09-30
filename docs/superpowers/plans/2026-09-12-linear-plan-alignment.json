@@ -1,0 +1,329 @@
+{
+  "date": "2026-09-12",
+  "sourceRevision": "f8f44c9370fbbd00125047547d3d4ec37379b554",
+  "status": "Planning only; not runtime state or issue completion",
+  "issues": [
+    {
+      "issue": "INFRA-280",
+      "title": "Make Core the sole lifecycle authority",
+      "phase": "M1–M2",
+      "disposition": "Refocus",
+      "scope": "Consolidate existing commitment owners and compose one resumable review operation. Reuse WorkClaims, WorkerBindings, the journal and transaction boundaries; remove duplicate CLI/daemon interpretations. Do not require a reversible projection of every legacy record before shipping the first vertical improvement.",
+      "acceptance": "Prove one authenticated orientation-to-delivery flow through production composition, with CAS/idempotency, scoped uncertainty, pause/ownership guards and actual completion obligations; inventory and retire the duplicate writer paths.",
+      "refactors": [
+        "R1",
+        "R2",
+        "R4",
+        "R5",
+        "R6"
+      ]
+    },
+    {
+      "issue": "INFRA-281",
+      "title": "Make Seats and Runs provider-neutral",
+      "phase": "M1, M4",
+      "disposition": "Refocus",
+      "scope": "Separate stable Seat responsibility from temporary Run/session and resource capabilities. Reuse immutable Role Spec snapshots and current binding services. Generated Briefs must be sufficient for restart, while linked evidence, working notes and verified lessons remain usable context.",
+      "acceptance": "Continue the same Work and pending operations after session rotation and custody transfer without manual identifier reconstruction; prove two configured variants with immutable attribution and no duplicate ownership. No mandatory fresh package/table/facade for already implemented behavior.",
+      "refactors": [
+        "R3",
+        "R4",
+        "R8"
+      ]
+    },
+    {
+      "issue": "INFRA-282",
+      "title": "Introduce the Execution Environment boundary",
+      "phase": "M1",
+      "disposition": "Refocus",
+      "scope": "Separate session attachment, checkout custody and supervised process lifetime. Compose exact native owner start, observation and admission proof into one usable capability. Keep ClaudeCodeLocal, CodexDesktop and HermesLocal integrations, but migrate the exercised vertical path first.",
+      "acceptance": "Production composition handles IPC-only, RPC-only, full and unavailable owner capabilities honestly; legitimate read/continuation survives checkout transfer; foreign identities and unauthorized process/write effects refuse. No process or panel disappearance erases pending work.",
+      "refactors": [
+        "R1",
+        "R3",
+        "R6"
+      ]
+    },
+    {
+      "issue": "INFRA-283",
+      "title": "Unify effects and Connectors",
+      "phase": "M1–M2",
+      "disposition": "Refocus",
+      "scope": "Unify the repeated effect lifecycle inside the first review operation, using intent, attempt, native proof and a progressing operation handle. Preserve specialized semantic predicates. Parse Verdicts once into a stable internal representation; retain original input provenance.",
+      "acceptance": "Reconcile receipt loss, completed-turn continuation, concurrent replay and prerequisite arrival without duplicate Candidate/review/effect. External systems without idempotency or authoritative lookup remain explicitly uncertain; do not promise universal exactly-once delivery or build a generic workflow engine.",
+      "refactors": [
+        "R1",
+        "R2",
+        "R5",
+        "R6"
+      ]
+    },
+    {
+      "issue": "INFRA-284",
+      "title": "Build one read model and make the web Console primary",
+      "phase": "M3",
+      "disposition": "Narrow and reuse",
+      "scope": "Extend the existing graph_snapshot and context/dashboard projections into one compact orientation with linked evidence, freshness and a durable change cursor. The web Console remains the primary visual Work Graph surface; no new read-model service is required.",
+      "acceptance": "Graph, agent, CLI and remote summaries agree on the same revision and eligibility reasons; unknown/partial data is explicit; default orientation is bounded and exposes omitted detail; unchanged state requires no model turn.",
+      "refactors": [
+        "R7"
+      ]
+    },
+    {
+      "issue": "INFRA-285",
+      "title": "Shadow, cut over, prove, and remove",
+      "phase": "M1–M5",
+      "disposition": "Reorder",
+      "scope": "Deliver vertical improvements with production composition tests and ordinary canaries, then cut over one authority family and delete its superseded consumers. Replace the global facade-first prerequisite with a scoped compatibility inventory and a named deletion gate.",
+      "acceptance": "Preserve all existing quality/safety and ordinary PR2 canary gates, including three consecutive complete deliveries across at least two attributed variants and no post-admission operator intervention. Record tool/context/test/resource costs and eliminate replaced production paths after proof; no indefinite duplicate writer.",
+      "refactors": [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R7",
+        "R8"
+      ]
+    },
+    {
+      "issue": "INFRA-286",
+      "title": "Prove the parallel PR2 continuity lane with ordinary migration canaries",
+      "phase": "M0–M5",
+      "disposition": "Preserve continuity",
+      "scope": "Keep the existing ordinary PR2 continuity lane and evidence boundaries throughout migration. One active Work Item, at most one dependency-ready successor, useful bounded optional Slices and existing ownership/resource constraints remain in force.",
+      "acceptance": "Retain the four two-minute transition SLOs, exact Candidate/Verdict/Delivery/Completion evidence, three ordinary canaries and variant attribution. Observe PR2 only through authorized durable Harness/external delivery facts; no worker/task/pane/process inspection, intervention or synthetic workload.",
+      "refactors": []
+    },
+    {
+      "issue": "INFRA-290",
+      "title": "Re-audit the canonical Harness contract through fresh Reviewer generation 3",
+      "phase": "M0",
+      "disposition": "Update audit target",
+      "scope": "Audit the new agent-centered v2 contract, migration plan and implementation refactoring findings as the successor design. Keep INFRA-279 and its historical outcomes immutable. The issue title's generation 3 is historical context: resolve and verify the currently authorized, visible, eligible Reviewer generation rather than hardcoding a stale binding.",
+      "acceptance": "Independent structured review of the exact successor documentation Candidate; complete provenance and ordinary delivery/completion if admitted. Verify precedence, all 28 open-issue dispositions, preserved incident restrictions and separation of target design from deployed behavior. Never revive an ineligible predecessor or retarget an active dirty Builder.",
+      "refactors": []
+    },
+    {
+      "issue": "INFRA-288",
+      "title": "Prevent foreground assignment thrash across unsubmitted Builder leases",
+      "phase": "M1",
+      "disposition": "Preserve and consolidate",
+      "scope": "Keep the supported foreground hold/requeue, pause-vs-dispatch and singular direct-writer repairs. Use one claim/binding authority for those operations and their readers. Assignment acknowledgement remains delivery evidence, not a new owner or progress.",
+      "acceptance": "Reproduce the documented dirty/duplicate-claim and pause races without losing work. Resolve the older provenance-recapture wording in favor of INFRA-293: do not overwrite immutable partial Candidate fields; preserve the original and use a proven append-only correction/successor through a supported transition.",
+      "refactors": [
+        "R3",
+        "R4"
+      ]
+    },
+    {
+      "issue": "INFRA-289",
+      "title": "Make archived role chats permanently ineligible and replace from Brief",
+      "phase": "M1",
+      "disposition": "Clarify and compose",
+      "scope": "Preserve permanent archive retirement and every already operator-declared-ineligible predecessor. Compose successor staging, verification, package/team/Seat publication and pending replay into one logical operation with one atomic ready-binding commit.",
+      "acceptance": "Never deliver to retired generations. A missing panel or incomplete provider list is uncertainty, not automatic proof of permanent retirement; if visibility is required, hold affected delivery pending repair or authorized replacement. Prove no intermediate ready split identity, duplicate successor or late-predecessor result acceptance.",
+      "refactors": [
+        "R3",
+        "R4"
+      ]
+    },
+    {
+      "issue": "INFRA-293",
+      "title": "Fail closed before admitting Candidates with partial provenance",
+      "phase": "M1",
+      "disposition": "Preserve safety",
+      "scope": "Keep complete producing authority and immutable provenance as hard Candidate review/publication/merge gates. Derive attribution from the one authentic producing claim at capture time; do not infer it from transcript prose or backfill immutable historical Candidates.",
+      "acceptance": "Partial Candidates cannot pass protected boundaries, including concurrent supersession/settlement. Supported recovery preserves original evidence and creates an attributable append-only successor/correction; unrelated work remains available.",
+      "refactors": [
+        "R4"
+      ]
+    },
+    {
+      "issue": "INFRA-292",
+      "title": "Scope stale ReviewerFix receipts to their owning Candidate",
+      "phase": "M2",
+      "disposition": "Preserve and integrate",
+      "scope": "Scope an uncertain ReviewerFix intent to its exact Candidate/branch owner window, and integrate its continuation into the review operation. Reuse native Git/GitHub evidence for exact, unchanged-head or superseded-equivalent outcomes.",
+      "acceptance": "An unrelated fix proceeds while a conflicting same-owner fix remains blocked. Keep all original patch-equivalence, identity, race and audit evidence requirements; ambiguity requires a bounded decision, never inferred semantic equivalence from model assertion alone.",
+      "refactors": [
+        "R2"
+      ]
+    },
+    {
+      "issue": "INFRA-277",
+      "title": "Resume an existing Delivery when its external prerequisite arrives",
+      "phase": "M2",
+      "disposition": "Preserve and integrate",
+      "scope": "Resume the existing delivery operation when its exact external prerequisite appears. Revalidate PR/head and owner facts; keep the Candidate, event, Reviewer generation and review identity. A prior temporary refusal must not permanently freeze the operation result.",
+      "acceptance": "A PR appearing at the unchanged SHA enables one continued review/settlement without duplicate input/owner/merge; concurrent retry, stale head and ambiguous prerequisite take the correct bounded outcome.",
+      "refactors": [
+        "R2"
+      ]
+    },
+    {
+      "issue": "INFRA-246",
+      "title": "Let Reviewer Runs apply policy-safe mechanical corrections",
+      "phase": "M2",
+      "disposition": "Preserve model judgment",
+      "scope": "Allow policy-safe mechanical Reviewer corrections by semantic ambiguity and authority, rather than raw file/line thresholds. Keep submitted Candidate and transparent reviewer-fix Commit identities separate and reuse only applicable verification.",
+      "acceptance": "Reproduce the large unambiguous correction case without a Builder round trip, while rejecting similarly sized judgment-bearing or unauthorized changes. A changed final SHA receives its required fresh gate.",
+      "refactors": [
+        "R5",
+        "R8"
+      ]
+    },
+    {
+      "issue": "INFRA-275",
+      "title": "Bound ClaudeCodeLocal context input for an explicit Run",
+      "phase": "M1",
+      "disposition": "Keep small",
+      "scope": "Keep the narrow explicit-session stdin fix. Resolve authenticated context independently from payload transport; explicit --session bypasses stdin. Do not grow this into a new hook protocol or relax identity checks.",
+      "acceptance": "A held-open non-TTY pipe cannot block explicit-session work-context; bounded hook payload handling rejects malformed/partial input and preserves foreign-session refusal.",
+      "refactors": [
+        "R3"
+      ]
+    },
+    {
+      "issue": "INFRA-313",
+      "title": "Wake the persistent Orchestrator from project lifecycle transitions",
+      "phase": "M3",
+      "disposition": "Narrow wake policy",
+      "scope": "Keep durable portfolio authorization, event outbox/cursor and deterministic watchdog. Let normal operation continuations handle known transitions; wake the persistent Coordinator only when interpretation, cross-work choice or an overdue unresolved action actually requires reasoning. Coalesce changes while it runs.",
+      "acceptance": "All meaningful lifecycle stages remain observable and recoverable; healthy receipt/ACK churn triggers no extra model turn. Prove restart catch-up, observation/subscription race, duplicate/stale suppression, bounded missed-wake recovery and the existing three ordinary cross-project no-human-nudge runs. Preserve PR2 direct-access exclusions.",
+      "refactors": [
+        "R2",
+        "R7"
+      ]
+    },
+    {
+      "issue": "INFRA-253",
+      "title": "Prove Core dispatches eligible Slices before a Builder waits",
+      "phase": "Evidence throughout",
+      "disposition": "Preserve evidence-only audit",
+      "scope": "Keep the current live-ledger audit evidence-only. Do not create source changes, synthetic PR2 work or a new planning lane to manufacture closure. Future projection/dispatch consolidation is implemented under INFRA-284/280 and referenced here.",
+      "acceptance": "Keep the approved remaining-work graph, user-visible eligibility/dependency/file/resource view, automatic useful-dispatch sample, >=90% within two minutes on adequate ordinary evidence, critical-path timings and zero-nudge canaries. Report exact sample counts, missing observations and resource/ownership guardrails; capacity ceilings are not occupancy targets.",
+      "refactors": [
+        "R7"
+      ]
+    },
+    {
+      "issue": "INFRA-315",
+      "title": "Add impact-driven testing and reuse SHA-bound verification",
+      "phase": "M3",
+      "disposition": "Keep and reuse",
+      "scope": "Build impact selection and exact-SHA evidence reuse on the existing Verifier/project tooling. No custom build graph or duplicate evidence store. Reuse evidence before scheduling a command; focused/impact-selected work remains bounded by the mandatory safety map.",
+      "acceptance": "Preserve one authoritative full-suite gate per final Candidate SHA, exact environment/config/toolchain/runtime/package applicability, changed-SHA invalidation, uncertain-baseline full fallback and duplicate-suite suppression. Measure saved commands/time and keep execution sequential.",
+      "refactors": [
+        "R8"
+      ]
+    },
+    {
+      "issue": "INFRA-296",
+      "title": "Govern descendant-tree RSS and serialize heavy Node verification",
+      "phase": "M0, M3",
+      "disposition": "Preserve hard boundary",
+      "scope": "Keep descendant-tree resource enforcement at the real managed launch boundary, host-wide heavy Node/TypeScript serialization, pressure admission, configurable 6 GiB emergency group ceiling and current worker limit. Integrate queued work with the same operation/permit rather than a second scheduler.",
+      "acceptance": "Preserve every existing crash/cleanup/admission/live-drill requirement and stale-packet/predecessor guard. Reuse verification evidence; do not turn a hard host safety requirement into a prompt convention or use a universal 2 GiB heap cap.",
+      "refactors": [
+        "R8"
+      ]
+    },
+    {
+      "issue": "INFRA-298",
+      "title": "Own and recover every managed worktree beneath the state root",
+      "phase": "M0, M3",
+      "disposition": "Preserve and consolidate",
+      "scope": "Keep state-root-only allocation, durable ownership at creation, guarded checkpoint/remote verification/reclamation and restart reconciliation. Reuse existing worktree/runtime ownership services and one retention inventory, not a new generic filesystem cleaner.",
+      "acceptance": "Preserve live, dirty/unverified, review, active/rollback and ambiguous artifacts; cover symlink/path-reuse/activation races and interrupted phases. Keep existing predecessor and unacknowledged-packet guards until independently resolved. Inventory all checkout classes and expose accurate bytes/reasons.",
+      "refactors": []
+    },
+    {
+      "issue": "INFRA-273",
+      "title": "Garbage-collect inactive Environment artifacts with Receipts",
+      "phase": "M3",
+      "disposition": "Keep small",
+      "scope": "Implement bounded immutable-runtime garbage collection through the same ownership/retention boundary as INFRA-298. Preserve its narrower build-artifact scope and the existing manual dry-run keep set.",
+      "acceptance": "Active/rollback/live-process/review/dirty artifacts survive; revalidate before removal, serialize with activation and emit compact counts/bytes/skip reasons. Unchanged idempotent runs stay quiet.",
+      "refactors": []
+    },
+    {
+      "issue": "INFRA-242",
+      "title": "Keep Environment and Run artifacts outside source Checkouts",
+      "phase": "M3",
+      "disposition": "Keep small",
+      "scope": "Move operational scratch artifacts to the external state root with verified references and preserve source/user-authored documentation. This migration's design worktree is itself under the state root. Do not sweep .hermes or historical artifacts merely because they look old.",
+      "acceptance": "All live paths continue to work, source trees are free of runtime debris, copied/retired artifacts are proven safe, and secrets remain outside tracked/untracked repository content. No reset or deletion of unverified user work.",
+      "refactors": []
+    },
+    {
+      "issue": "INFRA-241",
+      "title": "Make ClaudeCodeLocal Environment materialization deterministic",
+      "phase": "M0",
+      "disposition": "Keep small",
+      "scope": "Keep the deterministic npm installation fix at the existing sidecar materialization call. Disable audit/fund network work there; no new build abstraction or channel protocol.",
+      "acceptance": "Assert the actual npm argv and verify bounded deterministic activation behavior. Preserve lockfile install semantics and ordinary review/activation requirements.",
+      "refactors": []
+    },
+    {
+      "issue": "INFRA-314",
+      "title": "Recover legacy delivered Reviewer wake without duplicate admission",
+      "phase": "M0 bridge",
+      "disposition": "Preserve incident scope",
+      "scope": "Keep the exact proofless legacy-wake cutover and all preserved PR2/Candidate/Reviewer identities. Do not broaden this already owned incident into the new architecture. The M1 review-operation work will later absorb the general reconciliation behavior.",
+      "acceptance": "Retain original authoritative absence-proof, CAS, no-duplicate and live-acceptance requirements. Reconcile existing rows only through supported transitions after independent acceptance; retire the bridge only after inventory and ordinary replacement proof.",
+      "refactors": [
+        "R2"
+      ]
+    },
+    {
+      "issue": "INFRA-316",
+      "title": "Reconcile an already-admitted pending Reviewer wake without duplicate input",
+      "phase": "M0 bridge",
+      "disposition": "Preserve incident scope",
+      "scope": "Keep the exact admitted-pending-wake repair and its real native admission evidence. Missing transport receipt does not authorize resend or a fabricated Verdict. Future ordinary reconciliation belongs inside the review operation, not another importer.",
+      "acceptance": "Preserve the original exact task/turn/item/digest/time/Candidate/lease predicates, CAS/race tests and bounded bootstrap/review conditions. No source changes to the protected PR2 Candidate and no duplicate input or owner.",
+      "refactors": [
+        "R1",
+        "R2"
+      ]
+    },
+    {
+      "issue": "INFRA-317",
+      "title": "Reconcile a completed admitted Reviewer turn to stalled for exact retry",
+      "phase": "M0 bridge",
+      "disposition": "Preserve incident scope",
+      "scope": "Keep the current completed-turn-to-stalled repair as a narrow bridge for its existing owned incident. Do not claim that transition is the target lifecycle: future completed-turn continuation is an attempt under the same review operation, without manufacturing a failure state.",
+      "acceptance": "Retain its complete authoritative idle/transcript proof, exact identity/CAS, no existing Verdict and one ordinary retry requirements. Prove the retry's production owner capability as well as the local state transition; pending/admission_unprovable is not successful review continuation.",
+      "refactors": [
+        "R1",
+        "R2"
+      ]
+    },
+    {
+      "issue": "INFRA-318",
+      "title": "Prove owner-only Reviewer admission from Desktop transcript",
+      "phase": "M0 bridge, M1",
+      "disposition": "Preserve and integrate",
+      "scope": "Keep the narrow owner-only Reviewer admission repair and use it as the first production proof of the unified owner capability. Reuse the existing Desktop transcript/start surface and preserve the RPC-backed path; no new Reviewer transport or identity.",
+      "acceptance": "Prove owner-only exact post-dispatch admission, lost-response reconciliation without a second start, bounded incomplete/ambiguous evidence refusal and the real preserved Reviewer Verdict. Integrate shared capability logic under INFRA-282/283 after the incident; do not count merely wiring OwnerTurnStarter as success.",
+      "refactors": [
+        "R1",
+        "R2"
+      ]
+    },
+    {
+      "issue": "INFRA-319",
+      "title": "Decouple Fable seat identity from issue worktree custody",
+      "phase": "M0 bridge, M1",
+      "disposition": "Preserve and integrate",
+      "scope": "Keep the narrow seat-owned launch/workspace authority repair. This directly implements the target separation of stable Seat identity from mutable issue-worktree writer custody. Use supported owner-scoped reconciliation with positive existing launch/binding evidence.",
+      "acceptance": "Recover the preserved exact Fable session after checkout custody transfer with no process row, while refusing foreign paths, stale process identity, symlink drift and generation mismatch. Preserve all final-CAS checks and existing Reviewer identity; no arbitrary path fallback or replacement Seat.",
+      "refactors": [
+        "R3",
+        "R4"
+      ]
+    }
+  ]
+}

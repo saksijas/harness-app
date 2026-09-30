@@ -1,0 +1,78 @@
+[build-system]
+requires = ["setuptools==83.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hermes-orchestrator"
+version = "0.1.0"
+description = "Local, durable orchestration for Hermes-managed coding workers"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "pydantic==2.13.4",
+  "PyYAML==6.0.3",
+  "psutil==7.2.2",
+  "httpx==0.28.1",
+  "fastapi==0.133.1",
+  "uvicorn==0.41.0",
+  "jinja2==3.1.6",
+  "python-multipart==0.0.32",
+]
+
+[project.scripts]
+# INFRA-394 stage 3: the system is called Harness, so `harness` is the
+# launcher's first-class name. The name it shipped under stays an alias
+# on the SAME entry point below -- installed hooks, launchd jobs,
+# journaled deploy claims and stored launch commands all name it, and
+# stage 5 is what retires it.
+harness = "hermes_orchestrator.cli:entrypoint"
+hermes-orchestrator = "hermes_orchestrator.cli:entrypoint"
+hermes-impact = "hermes_orchestrator.impact_testing:main"
+
+[dependency-groups]
+dev = [
+  "playwright==1.62.0",
+  "pytest==9.1.1",
+  "pytest-asyncio==1.3.0",
+  "pytest-testmon==2.2.0",
+  "ruff==0.15.10",
+]
+
+# The package version rarely changes, so without explicit cache keys
+# uv can reuse a stale cached wheel for freshly exported runtime
+# artifacts (observed live during INFRA-195 activation). Key the build
+# cache on the actual sources instead. Every packaged non-Python asset
+# (templates, static scripts/styles, and the vendored dashboard tree --
+# including nested vendor/font/license files) is covered too, so an
+# asset-only change always invalidates a cached wheel (INFRA-351 P1).
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "src/hermes_orchestrator/**/*.py" },
+    { file = "src/hermes_orchestrator/**/*.sql" },
+    { file = "src/hermes_orchestrator/remote/templates/**/*.html" },
+    { file = "src/hermes_orchestrator/remote/static/**/*" },
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hermes_orchestrator = [
+    "migrations/*.sql",
+    "remote/templates/*.html",
+    "remote/static/*.css",
+    "remote/static/*.js",
+    "remote/static/vendor/*",
+    "remote/static/vendor/jo-ui/*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]

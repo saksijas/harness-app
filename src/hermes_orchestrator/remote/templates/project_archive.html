@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Archive {{ preview.project_key }}{% endblock %}
+{% block heading %}Archive {{ preview.project_key }}{% endblock %}
+{% block content %}
+{% if refusal %}
+<section class="banner-held" role="alert">
+<h2>Refused</h2>
+<p><strong>{{ refusal.code }}</strong>: {{ refusal.text }}</p>
+<p>Nothing was written. The preview below is current.</p>
+</section>
+{% endif %}
+<section>
+<h2>Active work</h2>
+<ul>
+<li>Team: {% if preview.team_state %}generation {{ preview.team_generation }} {{ preview.team_state }}{% else %}no live team{% endif %}</li>
+<li>Live worker cells: {{ preview.live_cells|length }}</li>
+{% for cell in preview.live_cells %}
+<li>· {{ cell.lane_role }} cell {{ cell.cell_id }} — {{ cell.state }}</li>
+{% endfor %}
+<li>Open Harness pull requests: {{ preview.open_pull_requests|length }}</li>
+{% for blocker in preview.open_pull_requests %}
+<li>· {{ blocker.kind }} {{ blocker.identity }} — {{ blocker.detail }}</li>
+{% endfor %}
+<li>Remaining work and output: {{ preview.blockers|length }}</li>
+{% for blocker in preview.blockers %}
+<li>· {{ blocker.kind }} {{ blocker.identity }} — {{ blocker.detail }}</li>
+{% endfor %}
+</ul>
+</section>
+<section>
+<h2>Exactly what archiving does</h2>
+<ul>
+{% for line in preview.effects %}
+<li>{{ line }}</li>
+{% endfor %}
+</ul>
+</section>
+<form method="post" action="/console/projects/{{ preview.project_key }}/archive" class="confirm-controls">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+<input type="hidden" name="expected_revision" value="{{ preview.revision }}">
+<input type="hidden" name="preview_digest" value="{{ preview.digest }}">
+<button type="submit"{% if preview.active_work %} disabled{% endif %}>Archive project</button>
+</form>
+<p><a href="/console/projects/{{ preview.project_key }}">Cancel</a></p>
+{% endblock %}

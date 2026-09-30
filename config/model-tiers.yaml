@@ -1,0 +1,22 @@
+tiers:
+  haiku:
+    model: "haiku"
+    default_effort: "medium"
+    policy: "mechanical inspection and one-file edits"
+  sonnet:
+    model: "sonnet"
+    default_effort: "medium"
+    policy: "bounded multi-file implementation"
+  # INFRA-476 (operator policy, 2026-09-22): "Fable should only be used
+  # for implementation plans. Opus and below should be used for
+  # implementation" -- the Builder lead itself is mostly orchestration
+  # volume, not judgement, so the implementer templates in
+  # config/roles.yaml name this tier.
+  opus:
+    model: "claude-opus-5-5"
+    default_effort: "medium"
+    policy: "the Builder lead and the rest of implementation"
+  fable:
+    model: "claude-opus-5-5"   # local: no Fable, Opus 5.5 instead
+    default_effort: "medium"
+    policy: "orchestration, integration, ambiguity, security-sensitive work; the lead itself"

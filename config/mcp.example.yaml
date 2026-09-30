@@ -1,0 +1,30 @@
+# Standard MCP connectors (INFRA-511). Copy to config/mcp.yaml to enable.
+#
+# Every entry is merged into each generated channels/<session>.mcp.json
+# beside harness-control, so every harness-launched Claude session
+# (Coordinator, Builders, Reviewers and their helpers) gets it with no
+# per-seat setup. Absent file or empty list: the generated config is
+# exactly harness-control alone, as before.
+#
+# Entries are stdio servers: `command` is the full argv. There is no
+# `env` field on purpose -- a credential is named ONLY by Keychain
+# reference under `keychain_env`, and is read from the Keychain when
+# Claude Code starts the server (by `hermes-orchestrator
+# mcp-keychain-exec`), then handed to the server in its environment
+# only. The value is never written to disk, logged, or put on an argv.
+#
+# One-time Notion setup (docs/infra-511-candidate-notes.md):
+#   1. https://www.notion.so/profile/integrations -> New integration
+#      (Internal), copy its token.
+#   2. Share each page/database the seats may read with the integration
+#      (page ... menu -> Connections -> add it).
+#   3. Store the token (prompted, so it is not on argv or in history):
+#        security add-generic-password -s harness-mcp-notion \
+#          -a integration-token -w
+standard_mcp_servers:
+  - name: notion
+    command: [/opt/homebrew/bin/npx, -y, "@notionhq/notion-mcp-server@2.5.2"]
+    keychain_env:
+      NOTION_TOKEN:
+        service: harness-mcp-notion
+        account: integration-token

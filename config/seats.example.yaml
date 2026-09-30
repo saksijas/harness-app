@@ -1,0 +1,49 @@
+# INFRA-406: seat-private credential stores.
+#
+# Copy to config/seats.yaml to ENABLE the model. The file is OPTIONAL:
+# absent (or `enabled: false`) means the legacy layout exactly as before,
+# where a seat launches from its config/profiles.yaml directory. Deleting
+# the file is the rollback; it takes effect at each seat's next launch and
+# never restarts a running seat.
+#
+# When enabled, every managed seat launches from its own private directory
+#     <seat_root>/<slot alias>          e.g. ~/.claude-seats/max-a
+# and therefore reads its own Keychain item (Claude Code names the item
+# after the launch directory). That private store is DISPOSABLE: it is
+# re-seeded before every launch with an access-only mirror (never a refresh
+# grant) of the account's stored login, a private copy of `.claude.json`,
+# and links to the slot's existing projects/plugins/skills directories.
+# The account's stored login is only ever READ.
+#
+# Rule the loader enforces (hermes_orchestrator.profiles.SeatStoreLayout):
+#   seat_root must not equal, contain or lie inside any directory listed
+#   in config/profiles.yaml or config/accounts.yaml. A violating file --
+#   like an unparseable one -- does not stop the daemon and refuses
+#   nothing: every seat keeps launching from its config/profiles.yaml
+#   directory, and one non-gating `seat_stores.config_finding` event plus
+#   one stderr line name the edit that clears it.
+#
+# Repair command for one slot, any time:
+#   hermes-orchestrator seat-store reseed --alias max-a [--replace-login]
+# A credential someone logged in INSIDE a seat directory is honored and
+# never overwritten; --replace-login is the deliberate way to undo that.
+#
+# See docs/infra-406-seat-stores.md.
+enabled: true
+
+# Optional. Default: ~/.claude-seats
+seat_root: ~/.claude-seats
+
+# Optional. Where each account's STORED login lives:
+#   accounts - the alias's config/accounts.yaml canonical directory.
+#              This is what the INFRA-406 interim moved stored logins
+#              to, and what the enabling procedure assumes.
+#   profiles - the alias's config/profiles.yaml directory
+#              (~/.claude-max-<x>). Use this while config/accounts.yaml
+#              is not populated yet -- with `accounts`, an alias that
+#              config/accounts.yaml does not register has no stored
+#              login to copy: it is named in one non-gating
+#              `seat_stores.config_finding` and keeps launching from its
+#              config/profiles.yaml directory, never from a private
+#              directory nothing can seed.
+stored_logins: accounts
