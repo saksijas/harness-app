@@ -1,10 +1,15 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from switchboard.config import AccountConfig, Config, RepoConfig, Settings
+from switchboard.core import capacity
+from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
+from switchboard.runtimes.fake import FakeRuntime
+from tests.test_worktrees import make_repo
 
 
 @pytest.fixture
@@ -37,3 +42,15 @@ def config(tmp_path: Path) -> Config:
 @pytest.fixture
 def core(tmp_path: Path) -> Core:
     return Core(connect(tmp_path / "db.sqlite"))
+
+
+@pytest.fixture
+def harness(tmp_path: Path, config: Config) -> SimpleNamespace:
+    """A real Core + RunManager over a git repo, with FakeRuntime as the worker."""
+    make_repo(config.repos[0].path)
+    core = Core(connect(tmp_path / "db.sqlite"))
+    capacity.sync_accounts(core, config.accounts)
+    fake = FakeRuntime()
+    manager = RunManager(core, config, {"claude": fake})
+    fake.callbacks = manager
+    return SimpleNamespace(core=core, manager=manager, fake=fake)
