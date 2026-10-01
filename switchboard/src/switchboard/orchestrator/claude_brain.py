@@ -1,0 +1,237 @@
+"""The orchestrator's model session: one ClaudeSDKClient, closed tool list."""
+
+import asyncio
+import logging
+import re
+import warnings
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from claude_agent_sdk import (
+    CanUseToolShadowedWarning,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    McpSdkServerConfig,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    ResultMessage,
+    ToolPermissionContext,
+)
+
+from switchboard.config import RepoConfig, SandboxConfig
+from switchboard.orchestrator.agent import BrainReply
+from switchboard.orchestrator.policy import (
+    MCP_PREFIX,
+    READ_ONLY_TOOLS,
+    SERVER_NAME,
+    orchestrator_allows,
+)
+from switchboard.orchestrator.prompt import system_prompt
+from switchboard.runtimes.sandbox import isolation_options
+
+log = logging.getLogger(__name__)
+
+DENIED = (
+    "The orchestrator may only read configured repos (absolute paths) and use "
+    "its switchboard tools."
+)
+
+# The SDK warns at connect() that allowed_tools entries skip can_use_tool. For
+# our own MCP tools that is intended; the pattern matches only a warning that
+# names nothing but switchboard tools, so any other shadowing still surfaces.
+_P = re.escape(MCP_PREFIX)
+_INTENDED_SHADOWING = rf"can_use_tool will not be invoked for: {_P}\w+(, {_P}\w+)*\. "
+
+
+# Private SDK attributes from a ClaudeSDKClient to its CLI process; see
+# _cli_process. `switchboard doctor` checks them via sdk_process_canary().
+CLI_PROCESS_PATH = ("_transport", "_process")
+
+
+def _cli_process(client: Any) -> Any:
+    """The CLI subprocess behind a ClaudeSDKClient, or None.
+
+    Reaches into SDK internals (claude-agent-sdk 0.2.162):
+    ClaudeSDKClient._transport is the SubprocessCLITransport while connected
+    (set in connect, cleared by disconnect), and its _process is the anyio
+    Process of the CLI (or of worker_cli, i.e. sudo, which relays SIGTERM to
+    the CLI). Kept in this one helper so an SDK upgrade breaks one place; a
+    missing attribute means there is nothing we can reach, not an error.
+    """
+    obj = client
+    for name in CLI_PROCESS_PATH:
+        obj = getattr(obj, name, None)
+    return obj
+
+
+def sdk_process_canary() -> str | None:
+    """None if this SDK still has the attributes _cli_process walks, else why not.
+
+    Both attributes are set in the owners' __init__ (to None until connect), so
+    fresh, unconnected instances show whether an SDK upgrade renamed them.
+    """
+    try:
+        from claude_agent_sdk._internal.transport.subprocess_cli import (
+            SubprocessCLITransport,
+        )
+
+        owners = (
+            ClaudeSDKClient(),
+            SubprocessCLITransport(prompt="", options=ClaudeAgentOptions()),
+        )
+    except Exception as exc:
+        return f"cannot inspect the SDK: {exc!r}"
+    for owner, name in zip(owners, CLI_PROCESS_PATH, strict=True):
+        if not hasattr(owner, name):
+            return f"{type(owner).__name__}.{name} no longer exists"
+    return None
+
+
+async def _kill_cli(process: Any, grace: float) -> None:
+    """SIGTERM, then SIGKILL, a CLI process that is still running."""
+    if process is None or process.returncode is not None:
+        return
+    for name, send in (("SIGTERM", process.terminate), ("SIGKILL", process.kill)):
+        try:
+            send()
+        except ProcessLookupError:
+            return
+        except OSError:
+            log.exception("could not send %s to the orchestrator CLI", name)
+            continue
+        try:
+            async with asyncio.timeout(grace):
+                await process.wait()
+            log.warning("orchestrator CLI stopped with %s", name)
+            return
+        except TimeoutError:
+            continue
+    log.error("orchestrator CLI did not exit after SIGKILL")
+
+
+class ClaudeBrain:
+    # Close budget: interrupt + disconnect + 2 * kill_grace must stay below
+    # agent.CLOSE_TIMEOUT_SECONDS, or the orchestrator's own timeout cancels
+    # close() before the kill step runs.
+    interrupt_timeout = 5.0
+    disconnect_timeout = 15.0
+    kill_grace = 3.0
+
+    def __init__(
+        self,
+        *,
+        model: str,
+        config_dir: Path,
+        cwd: Path,
+        server: McpSdkServerConfig,
+        allowed_tools: list[str],
+        repos: list[RepoConfig],
+        cli_path: Path | None = None,
+        sandbox: SandboxConfig | None = None,
+        client_factory: Callable[..., Any] = ClaudeSDKClient,
+    ) -> None:
+        self.model = model
+        self.config_dir = config_dir
+        self.cwd = cwd
+        self.server = server
+        self.allowed_tools = allowed_tools
+        self.repos = repos
+        self.cli_path = cli_path
+        self.sandbox = sandbox
+        self.client_factory = client_factory
+        self._client: Any = None
+
+    def options(self, session_id: str | None) -> ClaudeAgentOptions:
+        return ClaudeAgentOptions(
+            model=self.model,
+            cwd=self.cwd,
+            # Same wrapper as workers: the account's config dir belongs to
+            # worker_user, and the orchestrator never runs as the daemon user.
+            cli_path=self.cli_path,
+            # env (account, blanked bot token) and the bash sandbox, built the
+            # same way as for workers. No git_dir: the orchestrator writes nothing.
+            # The sandbox denies reading its own config dir (it has no Bash
+            # today; defence in depth if a sandboxed tool is ever added).
+            **isolation_options(self.config_dir, self.sandbox),
+            # Constant for a given config, so the prompt prefix caches.
+            system_prompt=system_prompt(self.repos),
+            # The only built-in tools that exist in this session.
+            tools=list(READ_ONLY_TOOLS),
+            # Only the MCP tools skip can_use_tool: an allowed_tools entry is
+            # approved before the callback runs, so Read/Glob/Grep stay out.
+            allowed_tools=list(self.allowed_tools),
+            mcp_servers={SERVER_NAME: self.server},
+            strict_mcp_config=True,
+            # No filesystem settings: their allow rules would shadow can_use_tool.
+            setting_sources=[],
+            permission_mode="default",
+            can_use_tool=self._can_use_tool,
+            resume=session_id,
+        )
+
+    async def open(self, session_id: str | None) -> None:
+        if self._client is not None:
+            await self.close()
+        self.cwd.mkdir(parents=True, exist_ok=True)
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=_INTENDED_SHADOWING,
+                category=CanUseToolShadowedWarning,
+            )
+            client = self.client_factory(options=self.options(session_id))
+            # Stored before connecting: a connect cancelled by the wake timeout
+            # may already have spawned the CLI, and close() must reach it.
+            self._client = client
+            await client.connect()
+
+    async def ask(self, prompt: str) -> BrainReply:
+        if self._client is None:
+            raise RuntimeError("orchestrator session is not open")
+        await self._client.query(prompt)
+        async for msg in self._client.receive_response():
+            if isinstance(msg, ResultMessage):
+                return BrainReply(
+                    session_id=msg.session_id,
+                    is_error=msg.is_error,
+                    text=msg.result or "",
+                )
+        raise RuntimeError("orchestrator stream ended without a result")
+
+    async def close(self) -> None:
+        """Stop the session; never raises, never leaves the CLI running."""
+        client, self._client = self._client, None
+        if client is None:
+            return
+        # Taken first: disconnect() drops the transport even when it fails.
+        process = _cli_process(client)
+        try:
+            async with asyncio.timeout(self.interrupt_timeout):
+                await client.interrupt()  # stop a turn that may still be running
+        except Exception as exc:
+            log.debug("orchestrator interrupt failed: %r", exc)
+        try:
+            async with asyncio.timeout(self.disconnect_timeout):
+                await client.disconnect()
+        except Exception:
+            log.exception("orchestrator disconnect failed")
+        # A cancelled disconnect skips the SDK's own terminate/kill escalation.
+        await _kill_cli(process, self.kill_grace)
+
+    async def _can_use_tool(
+        self,
+        tool_name: str,
+        tool_input: dict[str, Any],
+        context: ToolPermissionContext,
+    ) -> PermissionResultAllow | PermissionResultDeny:
+        try:
+            allowed = orchestrator_allows(
+                tool_name, tool_input, [r.path for r in self.repos]
+            )
+        except Exception:
+            log.exception("orchestrator policy failed for %s; denied", tool_name)
+            allowed = False
+        if allowed:
+            return PermissionResultAllow()
+        return PermissionResultDeny(message=DENIED)

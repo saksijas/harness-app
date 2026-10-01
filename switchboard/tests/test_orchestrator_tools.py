@@ -1,0 +1,399 @@
+"""Orchestrator tools as plain functions against a real RunManager + FakeRuntime.
+
+Failure modes pinned here:
+1. An `answer_question` (or any answering) tool slips into the list, so the
+   orchestrator could answer permissions, approvals, decisions or failures.
+2. `create_task` in an unknown repo, or for a runtime other than claude (no
+   Codex runtime in M2), creates a task that can never start.
+3. `start_run` on a task that already has a live, failed or idle run creates a
+   second run in the same worktree; `start_run` on a closed task or a
+   non-claude task starts anyway.
+4. A tool raises instead of returning an error result (missing argument,
+   wrong type, NotFound, RunClosed, ValueError, an unexpected exception): the
+   model sees a protocol error and retries blindly.
+5. `interrupt_run` on an idle or stopped run calls into a closed session.
+6. Orchestrator follow-ups are recorded as `[operator]` in the run transcript.
+7. `reorder_queue` given a string iterates its characters as task ids.
+8. A tool reaches SQLite directly instead of going through Core/RunManager.
+9. A tool's input schema accepts unknown keys, or the SDK rewrites it.
+10. `send_to_run` on a failed run resumes it with orchestrator text (an implicit
+    "retry" of the user's failure question); `send_to_run`/`interrupt_run` on a
+    waiting run, or one with a pending question, steers or interrupts a worker
+    blocked on a question only the user may answer.
+11. Oversize titles, bodies or messages are accepted (schema without maxLength,
+    or the limit not enforced on direct calls).
+12. `stop_run` or `close_task` on a run (or a task with a run) that has a
+    pending question cancels that question, after which `start_run` restarts
+    the task: a retry around the user's failure question (ruling final #1).
+"""
+
+import asyncio
+import inspect
+import json
+
+import pytest
+
+from switchboard.core import capacity
+from switchboard.core.runs import RunClosed
+from switchboard.orchestrator import tools as tools_module
+from switchboard.orchestrator.policy import MCP_PREFIX
+from switchboard.orchestrator.tools import (
+    TOOL_SPECS,
+    OrchestratorTools,
+    allowed_tool_names,
+    build_server,
+)
+
+TOOL_NAMES = [
+    "status", "create_task", "reorder_queue", "start_run", "send_to_run",
+    "interrupt_run", "stop_run", "close_task", "reply_to_user",
+]  # fmt: skip
+
+
+@pytest.fixture
+def env(harness):
+    harness.replies = []
+
+    async def send(text: str) -> None:
+        harness.replies.append(text)
+
+    harness.tools = OrchestratorTools(harness.manager, send)
+    return harness
+
+
+def payload(result: dict):
+    assert not result.get("is_error"), result
+    return json.loads(result["content"][0]["text"])
+
+
+def error_text(result: dict) -> str:
+    assert result.get("is_error") is True, result
+    [item] = result["content"]
+    assert item["type"] == "text"
+    return item["text"]
+
+
+def new_task(**kw) -> dict:
+    return {"title": "A", "body": "", "repo": "app", **kw}
+
+
+def test_the_tool_list_is_closed() -> None:
+    assert [name for name, _, _ in TOOL_SPECS] == TOOL_NAMES
+    names = allowed_tool_names()
+    assert names == [f"{MCP_PREFIX}{n}" for n in TOOL_NAMES]
+    assert not any("answer" in n or "question" in n for n in names)
+    for _, _, schema in TOOL_SPECS:
+        assert schema["type"] == "object" and schema["additionalProperties"] is False
+        assert set(schema["required"]) <= set(schema["properties"])
+
+
+def test_build_server(harness) -> None:
+    server = build_server(OrchestratorTools(harness.manager, _noop))
+    assert server["type"] == "sdk" and server["name"] == "switchboard"
+
+
+async def _noop(text: str) -> None:
+    return None
+
+
+def test_tools_never_touch_sql() -> None:
+    source = inspect.getsource(tools_module)
+    for needle in (".conn", "execute(", "sqlite3", ".tx("):
+        assert needle not in source
+
+
+async def test_create_task_draft_queued_and_started(env) -> None:
+    draft = payload(await env.tools.create_task(new_task()))
+    assert draft["status"] == "draft"
+    queued = payload(await env.tools.create_task(new_task(title="B", queue=True)))
+    assert queued["status"] == "queued"
+    started = payload(
+        await env.tools.create_task(new_task(title="C", body="do it", start=True))
+    )
+    assert started["run_status"] == "running" and started["status"] == "active"
+    assert env.fake.started[0][1].startswith("# Task: C")
+    assert env.core.get_task(started["task_id"]).body == "do it"
+
+
+async def test_create_task_rejects_unknown_repo_and_runtime(env) -> None:
+    assert "configured repos: app" in error_text(
+        await env.tools.create_task(new_task(repo="nope"))
+    )
+    assert "claude" in error_text(
+        await env.tools.create_task(new_task(runtime="codex"))
+    )
+    assert "title" in error_text(await env.tools.create_task({"repo": "app"}))
+    assert "title" in error_text(await env.tools.create_task(new_task(title=7)))
+    assert "title" in error_text(await env.tools.create_task(new_task(title=" ")))
+    assert env.core.list_tasks() == []
+
+
+async def test_create_task_without_an_account(env) -> None:
+    env.manager.config.accounts = []
+    assert "no account" in error_text(await env.tools.create_task(new_task()))
+    assert env.core.list_tasks() == []
+
+
+async def test_start_without_capacity_queues(env) -> None:
+    env.manager.config.settings.max_concurrent_runs = 0
+    result = payload(await env.tools.create_task(new_task(start=True)))
+    assert result["status"] == "queued" and "run_id" not in result
+    assert "capacity" in result["note"]
+
+
+async def test_start_run_refuses_a_second_run(env) -> None:
+    started = payload(await env.tools.create_task(new_task(start=True)))
+    tid, rid = started["task_id"], started["run_id"]
+    assert "already has run" in error_text(await env.tools.start_run({"task_id": tid}))
+    await env.manager.turn_finished(rid, "done")
+    assert "send_to_run" in error_text(await env.tools.start_run({"task_id": tid}))
+    await env.manager.failed(rid, "crash", "boom")
+    assert "already has run" in error_text(await env.tools.start_run({"task_id": tid}))
+    assert len(env.core.list_runs(task_id=tid)) == 1
+    assert "no task" in error_text(await env.tools.start_run({"task_id": "t_nope"}))
+    draft = payload(await env.tools.create_task(new_task(title="D")))["task_id"]
+    assert payload(await env.tools.start_run({"task_id": draft}))["run_id"]
+
+
+async def test_start_run_only_for_open_claude_tasks(env) -> None:
+    codex = env.core.create_task("X", "app", runtime="codex")
+    assert "claude" in error_text(await env.tools.start_run({"task_id": codex.id}))
+    done = payload(await env.tools.create_task(new_task(title="Y")))["task_id"]
+    payload(await env.tools.close_task({"task_id": done, "status": "done"}))
+    assert "is done" in error_text(await env.tools.start_run({"task_id": done}))
+    assert env.fake.started == []
+
+
+async def test_send_interrupt_stop_close(env) -> None:
+    started = payload(await env.tools.create_task(new_task(start=True)))
+    rid = started["run_id"]
+    sent = payload(await env.tools.send_to_run({"run_id": rid, "text": "also docs"}))
+    assert sent == {"run_id": rid, "status": "running"}
+    assert env.fake.sent[-1] == (rid, "also docs", "queue")
+    assert env.core.events_for("run", rid)[-1]["text"] == "[orchestrator] also docs"
+    payload(
+        await env.tools.send_to_run({"run_id": rid, "text": "now", "mode": "interrupt"})
+    )
+    assert env.fake.sent[-1] == (rid, "now", "interrupt")
+    assert "mode" in error_text(
+        await env.tools.send_to_run({"run_id": rid, "text": "x", "mode": "loud"})
+    )
+    payload(await env.tools.interrupt_run({"run_id": rid}))
+    assert env.fake.interrupted == [rid]
+    assert env.core.events_for("run", rid)[-1]["kind"] == "run.interrupted"
+    assert payload(await env.tools.stop_run({"run_id": rid}))["status"] == "stopped"
+    assert "closed" in error_text(
+        await env.tools.send_to_run({"run_id": rid, "text": "x"})
+    )
+    assert "not running" in error_text(await env.tools.interrupt_run({"run_id": rid}))
+    assert env.fake.interrupted == [rid]
+    closed = payload(
+        await env.tools.close_task({"task_id": started["task_id"], "status": "done"})
+    )
+    assert closed["status"] == "done"
+    assert "no run" in error_text(await env.tools.stop_run({"run_id": "r_nope"}))
+    assert "no run" in error_text(
+        await env.tools.send_to_run({"run_id": "r_nope", "text": "x"})
+    )
+    assert "no run" in error_text(await env.tools.interrupt_run({"run_id": "r_nope"}))
+    assert "no task" in error_text(
+        await env.tools.close_task({"task_id": "t_nope", "status": "done"})
+    )
+    assert "done or cancelled" in error_text(
+        await env.tools.close_task({"task_id": started["task_id"], "status": "x"})
+    )
+
+
+async def test_interrupt_refuses_idle_and_sessionless_runs(env) -> None:
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    await env.manager.turn_finished(rid, "done")
+    assert "not running" in error_text(await env.tools.interrupt_run({"run_id": rid}))
+    await env.fake.close(rid)  # running in the DB, but the session is gone
+    env.core.set_run_status(rid, "running")
+    assert "not running" in error_text(await env.tools.interrupt_run({"run_id": rid}))
+    assert env.fake.interrupted == []
+
+
+async def test_operator_send_is_still_recorded_as_operator(env) -> None:
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    await env.manager.send(rid, "hello")
+    assert env.core.events_for("run", rid)[-1]["text"] == "[operator] hello"
+    await env.manager.stop(rid)
+    with pytest.raises(RunClosed):
+        await env.manager.interrupt(rid)
+    assert "run.interrupted" not in [e["kind"] for e in env.core.events_for("run", rid)]
+
+
+async def test_reorder_queue(env) -> None:
+    a = payload(await env.tools.create_task(new_task(queue=True)))["task_id"]
+    b = payload(await env.tools.create_task(new_task(title="B", queue=True)))["task_id"]
+    result = payload(await env.tools.reorder_queue({"task_ids": [b]}))
+    assert [t["task_id"] for t in result["queue"]] == [b, a]
+    draft = payload(await env.tools.create_task(new_task(title="C")))["task_id"]
+    assert "not queued" in error_text(
+        await env.tools.reorder_queue({"task_ids": [draft]})
+    )
+    assert "no task" in error_text(
+        await env.tools.reorder_queue({"task_ids": ["t_nope"]})
+    )
+    assert "duplicate" in error_text(
+        await env.tools.reorder_queue({"task_ids": [a, a]})
+    )
+    assert "task_ids" in error_text(await env.tools.reorder_queue({"task_ids": b}))
+    assert "task_ids" in error_text(await env.tools.reorder_queue({"task_ids": [1]}))
+
+
+async def test_status_and_reply_to_user(env) -> None:
+    snapshot = payload(await env.tools.status({}))
+    assert {"queue", "drafts", "runs", "pending_questions"} <= set(snapshot)
+    assert snapshot["queue_total"] == 0
+    result = await env.tools.reply_to_user({"text": " Run finished. "})
+    assert result["content"][0]["text"] == "sent" and not result.get("is_error")
+    assert env.replies == ["Run finished."]
+    assert "empty" in error_text(await env.tools.reply_to_user({"text": "  "}))
+    assert "text" in error_text(await env.tools.reply_to_user({}))
+    assert env.replies == ["Run finished."]
+
+
+@pytest.mark.parametrize("name", TOOL_NAMES)
+async def test_no_tool_raises_on_garbage(env, name) -> None:
+    """Missing arguments and wrong types come back as error results."""
+    method = getattr(env.tools, name)
+    for args in ({}, {"task_id": 1, "run_id": [], "text": None, "repo": {}}):
+        result = await method(args)
+        if name == "status":
+            payload(result)
+        else:
+            error_text(result)
+
+
+async def test_unexpected_exceptions_become_error_results(env) -> None:
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+
+    async def boom(text: str) -> None:
+        raise RuntimeError("telegram down")
+
+    env.tools.send_to_user = boom
+    assert "telegram down" in error_text(await env.tools.reply_to_user({"text": "x"}))
+
+    async def broken_stop(run_id: str):
+        raise KeyError("account 'gone' not in config")
+
+    env.manager.stop = broken_stop
+    assert "gone" in error_text(await env.tools.stop_run({"run_id": rid}))
+
+
+async def _blocked_runs(env) -> list[tuple[str, str]]:
+    """(run_id, question_id) for a failed, a waiting and a running-but-asked run."""
+    out = []
+    failed = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    await env.manager.failed(failed, "crash", "worker died")
+    out.append((failed, env.core.pending_question_for(failed).id))
+    config = env.manager.config
+    config.settings.max_concurrent_runs = 5
+    extra = config.accounts[0].model_copy(update={"alias": "claude-c"})
+    config.accounts.append(extra)
+    capacity.sync_accounts(env.core, config.accounts)
+    waiting = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    env.pending = [env.fake.ask(waiting, "permission", {"tool_name": "Bash"})]
+    await asyncio.sleep(0)
+    assert env.core.get_run(waiting).status == "waiting"
+    out.append((waiting, env.core.pending_question_for(waiting).id))
+    asked = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    env.pending.append(env.fake.ask(asked, "decision", {"questions": []}))
+    await asyncio.sleep(0)
+    env.core.set_run_status(asked, "running")
+    out.append((asked, env.core.pending_question_for(asked).id))
+    return out
+
+
+async def test_send_and_interrupt_never_bypass_a_pending_question(env) -> None:
+    blocked = await _blocked_runs(env)
+    events_before = {rid: len(env.core.events_for("run", rid)) for rid, _ in blocked}
+    for rid, qid in blocked:
+        for mode in ("queue", "interrupt"):
+            text = error_text(
+                await env.tools.send_to_run({"run_id": rid, "text": "go", "mode": mode})
+            )
+            assert qid in text and "only the user" in text
+        text = error_text(await env.tools.interrupt_run({"run_id": rid}))
+        assert qid in text and "only the user" in text
+        assert env.core.pending_question_for(rid).id == qid
+        assert len(env.core.events_for("run", rid)) == events_before[rid]
+    assert env.fake.sent == [] and env.fake.interrupted == []
+    assert env.fake.resumed == []
+    # failed() raises a failure question, which moves the run to "waiting".
+    assert env.core.get_run(blocked[0][0]).status == "waiting"
+    for task in env.pending:
+        task.cancel()
+
+
+async def test_failed_status_alone_is_user_only(env) -> None:
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    env.core.set_run_status(rid, "failed")  # no pending question at all
+    assert env.core.pending_question_for(rid) is None
+    for result in (
+        await env.tools.send_to_run({"run_id": rid, "text": "retry please"}),
+        await env.tools.interrupt_run({"run_id": rid}),
+    ):
+        assert "only the user" in error_text(result)
+    assert env.fake.sent == [] and env.fake.resumed == []
+    assert env.fake.interrupted == []
+
+
+async def test_length_limits(env) -> None:
+    limits = {s[0]: s[2]["properties"] for s in TOOL_SPECS}
+    assert limits["create_task"]["title"]["maxLength"] == 200
+    assert limits["create_task"]["body"]["maxLength"] == 32000
+    assert limits["send_to_run"]["text"]["maxLength"] == 32000
+    assert limits["reply_to_user"]["text"]["maxLength"] == 32000
+    assert payload(await env.tools.create_task(new_task(title="t" * 200)))["task_id"]
+    assert "title" in error_text(await env.tools.create_task(new_task(title="t" * 201)))
+    assert "body" in error_text(await env.tools.create_task(new_task(body="b" * 32001)))
+    assert len(env.core.list_tasks()) == 1
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    payload(await env.tools.send_to_run({"run_id": rid, "text": "x" * 32000}))
+    assert "text" in error_text(
+        await env.tools.send_to_run({"run_id": rid, "text": "x" * 32001})
+    )
+    assert len(env.fake.sent) == 1
+    assert "text" in error_text(await env.tools.reply_to_user({"text": "y" * 32001}))
+    assert env.replies == []
+
+
+async def test_stop_and_close_never_bypass_a_pending_question(env) -> None:
+    blocked = await _blocked_runs(env)
+    for rid, qid in blocked:
+        tid = env.core.get_run(rid).task_id
+        events_before = len(env.core.events_for("run", rid))
+        status_before = env.core.get_run(rid).status
+        text = error_text(await env.tools.stop_run({"run_id": rid}))
+        assert qid in text and "only the user can answer it" in text
+        for status in ("done", "cancelled"):
+            text = error_text(
+                await env.tools.close_task({"task_id": tid, "status": status})
+            )
+            assert qid in text and "only the user can answer it" in text
+        assert env.core.pending_question_for(rid).id == qid
+        assert env.core.get_run(rid).status == status_before
+        assert env.core.get_task(tid).status == "active"
+        assert len(env.core.events_for("run", rid)) == events_before
+    # The failed task cannot be restarted behind its failure question either.
+    failed_task = env.core.get_run(blocked[0][0]).task_id
+    error_text(await env.tools.start_run({"task_id": failed_task}))
+    assert len(env.core.list_runs(task_id=failed_task)) == 1
+    for task in env.pending:
+        task.cancel()
+
+
+async def test_stop_and_close_work_once_the_question_is_answered(env) -> None:
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    tid = env.core.get_run(rid).task_id
+    await env.manager.failed(rid, "crash", "worker died")
+    qid = env.core.pending_question_for(rid).id
+    assert qid in error_text(await env.tools.stop_run({"run_id": rid}))
+    await env.manager.answer(qid, {"action": "requeue"}, via="web")
+    assert env.core.pending_question_for(rid) is None
+    assert payload(await env.tools.stop_run({"run_id": rid}))["status"] == "stopped"
+    closed = payload(await env.tools.close_task({"task_id": tid, "status": "done"}))
+    assert closed["status"] == "done"

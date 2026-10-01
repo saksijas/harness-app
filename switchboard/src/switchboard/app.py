@@ -1,36 +1,130 @@
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator
+import os
+from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
 from typing import Any
 
 from fastapi import FastAPI
 
-from switchboard.config import Config
+from switchboard.channels.telegram import TelegramChannel
+from switchboard.channels.telegram_api import TelegramApi
+from switchboard.config import TELEGRAM_TOKEN_ENV, Config, pop_telegram_token
 from switchboard.core import capacity
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
+from switchboard.orchestrator.agent import Orchestrator, OrchestratorBrain
+from switchboard.orchestrator.tools import (
+    OrchestratorTools,
+    allowed_tool_names,
+    build_server,
+)
 from switchboard.web.api import api_router
 from switchboard.web.pages import pages_router
 
 TICK_SECONDS = 10
 log = logging.getLogger(__name__)
 
+BrainFactory = Callable[[OrchestratorTools], OrchestratorBrain]
+
+
+def claude_brain_factory(config: Config) -> BrainFactory:
+    def factory(tools: OrchestratorTools) -> OrchestratorBrain:
+        from switchboard.orchestrator.claude_brain import ClaudeBrain
+
+        s = config.settings
+        return ClaudeBrain(
+            model=s.orchestrator_model,
+            config_dir=config.orchestrator_account_config().config_dir,
+            cwd=s.orchestrator_dir,
+            server=build_server(tools),
+            allowed_tools=allowed_tool_names(),
+            repos=config.repos,
+            cli_path=s.worker_cli,
+            sandbox=s.sandbox,
+        )
+
+    return factory
+
+
+async def _stop(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        log.exception("background task failed")
+
 
 def build(
-    config: Config, runtimes: dict[str, Any] | None = None
+    config: Config,
+    runtimes: dict[str, Any] | None = None,
+    *,
+    telegram_api: TelegramApi | None = None,
+    brain_factory: BrainFactory | None = None,
+    environ: MutableMapping[str, str] | None = None,
+    telegram_min_interval: float = 1.0,
 ) -> tuple[FastAPI, RunManager]:
-    config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
-    core = Core(connect(config.settings.db_path))
+    settings = config.settings
+    # Taken out of the environment before any runtime or orchestrator brain
+    # exists, so no agent CLI subprocess can inherit it.
+    token = pop_telegram_token(os.environ if environ is None else environ)
+    if settings.telegram_chat_id is not None and telegram_api is None:
+        if token is None:
+            raise RuntimeError(
+                f"telegram_chat_id is set but {TELEGRAM_TOKEN_ENV} is empty"
+            )
+        telegram_api = TelegramApi(token)
+
+    settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+    core = Core(connect(settings.db_path))
     capacity.sync_accounts(core, config.accounts)
     if runtimes is None:
         from switchboard.runtimes.claude import ClaudeRuntime
 
-        runtimes = {"claude": ClaudeRuntime()}
+        runtimes = {"claude": ClaudeRuntime.for_config(config)}
     manager = RunManager(core, config, runtimes)
     for runtime in runtimes.values():
         runtime.callbacks = manager
+
+    telegram: TelegramChannel | None = None
+    if telegram_api is not None and settings.telegram_chat_id is not None:
+        telegram = TelegramChannel(
+            manager,
+            telegram_api,
+            chat_id=settings.telegram_chat_id,
+            base_url=settings.base_url,
+            min_interval=telegram_min_interval,
+        )
+        manager.listeners.append(telegram.listener)
+
+    async def send_to_user(text: str) -> None:
+        if telegram is not None:
+            await telegram.send_to_user(text)
+        else:
+            core.record_message("orch_to_user", "web", text)
+
+    orchestrator: Orchestrator | None = None
+    chat: Callable[[str], Awaitable[None]] | None = None
+    if settings.orchestrator_on:
+        factory = brain_factory or claude_brain_factory(config)
+        brain = factory(OrchestratorTools(manager, send_to_user))
+        # Default close timeout: it must cover ClaudeBrain's close budget.
+        orch = orchestrator = Orchestrator(core, brain, warn_user=send_to_user)
+        manager.listeners.append(orch.listener)
+        # One ordered path for user messages: every producer records its row
+        # and calls Orchestrator.user_message with its id in the same
+        # event-loop step, so the wake queue is in rowid order.
+        if telegram is not None:
+            telegram.on_user_text = orch.user_message
+
+        async def chat_to_orchestrator(text: str) -> None:
+            row = core.record_message("user_to_orch", "api", text)
+            await orch.user_message(text, row.id)
+
+        chat = chat_to_orchestrator
 
     async def tick_forever() -> None:
         while True:
@@ -55,16 +149,35 @@ def build(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await manager.recover()
         await manager.pump_queue()
-        ticker = asyncio.create_task(tick_forever())
+        # Before anything polls: replayed user messages go ahead of new ones,
+        # and questions lost from the in-memory outbox are queued again.
+        if orchestrator is not None:
+            await orchestrator.recover()
+        if telegram is not None:
+            telegram.resend_undelivered()
+        background = [asyncio.create_task(tick_forever())]
+        if telegram is not None:
+            background.append(asyncio.create_task(telegram.send_loop()))
+            background.append(asyncio.create_task(telegram.poll_loop()))
+        if orchestrator is not None:
+            background.append(asyncio.create_task(orchestrator.run_forever()))
         try:
             yield
         finally:
-            ticker.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await ticker
+            for task in background:
+                await _stop(task)
+            if orchestrator is not None:
+                await orchestrator.close()
             await close_live_sessions()
+            if telegram_api is not None:
+                try:
+                    await telegram_api.close()
+                except Exception:
+                    log.exception("closing the Telegram client failed")
 
     app = FastAPI(title="Switchboard", lifespan=lifespan)
-    app.include_router(api_router(manager), prefix="/api")
+    app.include_router(api_router(manager, chat=chat), prefix="/api")
     app.include_router(pages_router(manager))
+    app.state.telegram = telegram
+    app.state.orchestrator = orchestrator
     return app, manager

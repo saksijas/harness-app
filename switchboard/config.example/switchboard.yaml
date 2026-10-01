@@ -1,8 +1,35 @@
 db_path: /var/lib/switchboard/switchboard.db
-worktree_root: /var/lib/switchboard/worktrees
+# Worktrees must be reachable by worker_user, so they live outside the 0700
+# state directory (see deploy/README.md).
+worktree_root: /srv/switchboard/worktrees
 tailscale_login: you@example.com
 max_concurrent_runs: 2
 stall_minutes: 20
 claude_model: claude-opus-5-5
+# On the host the API listens on this owner-only Unix socket. Remove it to
+# listen on bind_host:bind_port instead (local runs, or the deploy fallback).
+bind_socket: /run/switchboard/switchboard.sock
 bind_host: 127.0.0.1
 bind_port: 8700
+# Absolute URL of the web pages; Telegram messages link to it.
+web_base_url: https://box.your-tailnet.ts.net
+# Your private chat id with the bot. The bot token comes only from the
+# SWITCHBOARD_TELEGRAM_TOKEN environment variable, never from this file.
+telegram_chat_id: 123456789
+orchestrator_model: claude-opus-5-5
+orchestrator_account: claude-a
+# Worker isolation (Linux host): agent CLIs run as worker_user through
+# worker_cli. Leave both unset on a laptop.
+worker_user: sbworker
+worker_cli: /usr/local/libexec/switchboard/worker-cli
+# Claude Code bash sandbox for every agent session: seatbelt on macOS,
+# bubblewrap (plus socat) on Linux. Sessions refuse to start when it is
+# unavailable. Set enabled: false only on a machine without it (doctor FAILs).
+sandbox:
+  enabled: true
+  network_allowed_domains:
+    - pypi.org
+    - files.pythonhosted.org
+    - registry.npmjs.org
+    - github.com
+  excluded_commands: []

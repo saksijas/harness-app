@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from typing import Any, Literal
 
@@ -31,7 +31,15 @@ class CloseBody(BaseModel):
     status: Literal["done", "cancelled"]
 
 
-def api_router(manager: RunManager) -> APIRouter:
+class ChatBody(BaseModel):
+    text: str
+
+
+def api_router(
+    manager: RunManager, *, chat: Callable[[str], Awaitable[None]] | None = None
+) -> APIRouter:
+    """`chat` records a user_to_orch message and wakes the orchestrator; None
+    when the orchestrator is off."""
     core = manager.core
     router = APIRouter(
         dependencies=[
@@ -126,5 +134,15 @@ def api_router(manager: RunManager) -> APIRouter:
     async def stop(run_id: str) -> dict[str, Any]:
         found(core.get_run, run_id)
         return asdict(await manager.stop(run_id))
+
+    @router.post("/chat", status_code=202)
+    async def chat_route(body: ChatBody) -> dict[str, str]:
+        if chat is None:
+            raise HTTPException(409, "the orchestrator is off")
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "text is empty")
+        await chat(text)
+        return {"status": "queued"}
 
     return router

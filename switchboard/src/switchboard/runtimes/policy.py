@@ -11,7 +11,7 @@ PATTERN_KEYS = ("pattern", "glob")
 SHELL_META = set(";&|`$<>\n\\")
 
 
-def _inside(cwd: Path, raw: str) -> bool:
+def is_path_inside(cwd: Path, raw: str) -> bool:
     """True if raw stays in the worktree and avoids .claude/ and .git."""
     if raw.startswith("~"):  # the CLI tools expand ~ to the home directory
         return False
@@ -31,7 +31,7 @@ def _inside(cwd: Path, raw: str) -> bool:
     return True
 
 
-def _pattern_ok(value: Any) -> bool:
+def is_pattern_ok(value: Any) -> bool:
     """Glob/Grep patterns are not normalised: anything path-like that could leave
     the worktree or touch a protected dir is rejected outright."""
     if value is None:
@@ -55,10 +55,13 @@ def is_auto_allowed(
         ):
             return False  # fail closed on malformed path values
         if tool_name in PATTERN_TOOLS and not all(
-            _pattern_ok(tool_input.get(k)) for k in PATTERN_KEYS
+            is_pattern_ok(tool_input.get(k)) for k in PATTERN_KEYS
         ):
             return False
-        return all(_inside(cwd, p) for p in paths)
+        try:
+            return all(is_path_inside(cwd, p) for p in paths)
+        except (OSError, ValueError):  # e.g. a NUL byte: ask the operator
+            return False
     if tool_name == "Bash":
         command = str(tool_input.get("command", "")).strip()
         if "~" in command or any(ch in SHELL_META for ch in command):

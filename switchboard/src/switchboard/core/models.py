@@ -67,3 +67,21 @@ class Question:
         raw = d.pop("answer_json")
         d["answer"] = json.loads(raw) if raw else None
         return cls(**d)
+
+
+MESSAGE_DIRECTIONS = ("user_to_orch", "orch_to_user", "core_to_user")
+
+
+@dataclass(frozen=True)
+class Message:
+    id: str
+    direction: str
+    channel: str
+    text: str
+    question_id: str | None
+    external_id: str | None
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        return cls(**dict(row))

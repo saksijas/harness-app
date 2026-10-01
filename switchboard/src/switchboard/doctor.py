@@ -1,0 +1,433 @@
+"""`switchboard doctor`: check on the host that workers cannot reach the daemon.
+
+Run as root. Checks that need the worker's view run `sudo -n -u <user> -- ...`
+through an injectable runner; only an explicit DENIED from a probe that ran
+passes, and only after the same probe run as root (a control) reached the
+target, so a stopped daemon or a missing database never reads as "isolated".
+
+The probe interpreter is isolated (`python -I`: no cwd on sys.path, no user
+site-packages, no PYTHON* env) and runs with cwd "/", so modules a worker
+plants in a worktree, /tmp or its home cannot run as root in the control probe
+or fake a DENIED. The probe prints its euid, which must match the expected user.
+"""
+
+import os
+import pwd
+import re
+import stat
+import subprocess
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from switchboard.config import TELEGRAM_TOKEN_ENV, Config
+from switchboard.orchestrator import claude_brain
+from switchboard.runtimes.claude import ClaudeRuntime
+
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+PROBE_RESULTS = ("DENIED", "OPEN", "MISSING", "UNREACHABLE")
+SUDO = "/usr/bin/sudo"
+LSATTR = "/usr/bin/lsattr"
+# Programs that run arbitrary commands: excluded from the sandbox, they would
+# run anything unsandboxed. Matched on the basename of the first word;
+# python3.13 and the like by prefix.
+RUNS_ANYTHING = frozenset(
+    {
+        *("sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh", "ash"),
+        *("env", "xargs", "busybox", "perl", "node", "ruby", "sudo", "su"),
+    }
+)
+
+# Runs as the worker user; prints `<marker> <euid>`, or exits non-zero with a
+# traceback for anything unexpected. A dropped TCP connection (the nftables
+# fallback uses `drop`) times out, which counts as DENIED; a Unix socket that
+# accepted the connect permission check but timed out is reachable (OPEN).
+PROBE = """
+import os, socket, sys
+kind, target = sys.argv[1], sys.argv[2]
+try:
+    if kind == "read":
+        open(target, "rb").close()
+    elif kind == "list":
+        os.listdir(target)
+    elif kind == "unix":
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(3)
+        try:
+            s.connect(target)
+        except TimeoutError:
+            pass
+        finally:
+            s.close()
+    elif kind == "tcp":
+        host, port = target.rsplit(":", 1)
+        socket.create_connection((host, int(port)), timeout=3).close()
+    else:
+        raise SystemExit("unknown probe kind: " + kind)
+except (PermissionError, TimeoutError):
+    result = "DENIED"
+except FileNotFoundError:
+    result = "MISSING"
+except ConnectionRefusedError:
+    result = "UNREACHABLE"
+else:
+    result = "OPEN"
+print(result, os.geteuid())
+"""
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+Runner = Callable[[list[str]], CommandResult]
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    ok: bool
+    detail: str
+
+
+def stat_python(path: str) -> os.stat_result:
+    """stat() of the probe interpreter (follows symlinks: the real binary)."""
+    return os.stat(path)
+
+
+def lookup_uid(user: str) -> int:
+    """The uid of a local user; KeyError if there is none."""
+    return pwd.getpwnam(user).pw_uid
+
+
+def run_command(argv: list[str], *, cwd: str = "/") -> CommandResult:
+    """Run argv in cwd ("/": nothing a worker can write) with a 20 s timeout.
+
+    Never raises.
+    """
+    try:
+        proc = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            stdin=subprocess.DEVNULL,
+            cwd=cwd,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return CommandResult(127, "", str(exc))
+    return CommandResult(proc.returncode, proc.stdout, proc.stderr)
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    """KEY=VALUE lines of a systemd EnvironmentFile (comments and blanks skipped)."""
+    env: dict[str, str] = {}
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")) or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        env[key.strip()] = value.strip().strip('"').strip("'")
+    return env
+
+
+def _reason(result: CommandResult) -> str:
+    reason = (result.stderr or result.stdout).strip()[:200]
+    return reason or f"exit {result.returncode}"
+
+
+def _outcome(result: CommandResult, user: str, uid: int) -> str:
+    """The probe's marker, or `ERROR <reason>` unless it clearly ran as uid."""
+    words = result.stdout.split()
+    if result.returncode != 0 or not words or words[0] not in PROBE_RESULTS:
+        return f"ERROR {_reason(result)}"
+    if len(words) == 1:
+        return f"ERROR probe did not run as {user} (no euid)"
+    if len(words) != 2:
+        return f"ERROR {_reason(result)}"
+    if words[1] != str(uid):
+        return f"ERROR probe did not run as {user} (euid {words[1][:20]})"
+    return words[0]
+
+
+def _probe_argv(python: str, kind: str, target: str) -> list[str]:
+    return [python, "-I", "-c", PROBE, kind, target]
+
+
+def _isolation(name: str, control: str, outcome: str, what: str) -> Check:
+    if control != "OPEN":
+        if control in ("MISSING", "UNREACHABLE"):
+            hint = "start the daemon, re-run"
+        else:
+            hint = "run doctor as root"
+        return Check(
+            name,
+            False,
+            f"cannot {what} even as root ({control.removeprefix('ERROR ')}); "
+            f"nothing to test: {hint}",
+        )
+    if outcome == "DENIED":
+        return Check(name, True, f"worker cannot {what}")
+    if outcome == "OPEN":
+        return Check(name, False, f"worker CAN {what}")
+    if outcome == "MISSING":
+        return Check(name, False, "target does not exist; start the daemon, re-run")
+    if outcome == "UNREACHABLE":
+        return Check(name, False, "nothing is listening; start the daemon, re-run")
+    return Check(
+        name,
+        False,
+        "could not run the probe as the worker user "
+        f"({outcome.removeprefix('ERROR ')}); run doctor as root",
+    )
+
+
+def _telegram(config: Config, environ: Mapping[str, str]) -> Check:
+    if config.settings.telegram_chat_id is None:
+        return Check("telegram", True, "disabled (no telegram_chat_id)")
+    if environ.get(TELEGRAM_TOKEN_ENV):
+        return Check("telegram", True, f"{TELEGRAM_TOKEN_ENV} is set")
+    missing = (
+        f"telegram_chat_id is set but {TELEGRAM_TOKEN_ENV} is missing "
+        "(pass the systemd EnvironmentFile with --env-file)"
+    )
+    return Check("telegram", False, missing)
+
+
+def _sandbox(config: Config) -> Check:
+    """The effective worker sandbox, as ClaudeRuntime builds it for each account.
+
+    Sandboxed commands must not read any account's CLAUDE_CONFIG_DIR (OAuth
+    credentials, session transcripts including the orchestrator's).
+    """
+    runtime = ClaudeRuntime.for_config(config)
+    git_dir = config.repos[0].path / ".git" if config.repos else None
+    config_dirs = [str(a.config_dir) for a in config.accounts]
+    problems: list[str] = []
+    for account in config.accounts:
+        settings = runtime.isolation(account.config_dir, git_dir)["sandbox"]
+        if settings is None:
+            return Check("sandbox", False, "sandbox.enabled is false")
+        safe = (
+            settings.get("autoAllowBashIfSandboxed") is False
+            and settings.get("allowUnsandboxedCommands") is False
+            and settings.get("failIfUnavailable") is True
+        )
+        if not safe:
+            return Check("sandbox", False, f"unsafe sandbox settings: {settings}")
+        denied = settings.get("filesystem", {}).get("denyRead", [])
+        if missing := [d for d in config_dirs if d not in denied]:
+            problems.append(
+                f"runs on {account.alias} can read {', '.join(missing)} "
+                "(not in filesystem.denyRead)"
+            )
+    if problems:
+        return Check("sandbox", False, "; ".join(problems))
+    return Check(
+        "sandbox",
+        True,
+        "enabled; Bash still goes through can_use_tool; denyRead "
+        + ", ".join(config_dirs),
+    )
+
+
+def _program(command: str) -> str:
+    """The program a command pattern starts with: `/bin/bash -c` -> `bash`."""
+    words = command.split()
+    if not words:
+        return ""
+    return Path(words[0].removesuffix(":*").rstrip("*")).name
+
+
+def _exclusions(config: Config) -> Check:
+    """Excluded commands run outside the sandbox: no shells, nothing auto-allowed."""
+    problems = []
+    excluded = config.settings.sandbox.excluded_commands
+    for command in excluded:
+        program = _program(command)
+        if program in RUNS_ANYTHING or program.startswith("python"):
+            problems.append(f"{command!r} runs arbitrary commands")
+    for repo in config.repos:
+        for command in repo.auto_allow_commands:
+            if _program(command) in {_program(e) for e in excluded} - {""}:
+                problems.append(
+                    f"{command!r} is auto-allowed in {repo.alias} and excluded "
+                    "from the sandbox"
+                )
+    if problems:
+        return Check("sandbox exclusions", False, "; ".join(problems))
+    return Check("sandbox exclusions", True, f"{len(excluded)} excluded command(s)")
+
+
+def _sdk_process() -> Check:
+    problem = claude_brain.sdk_process_canary()
+    if problem is None:
+        path = ".".join(claude_brain.CLI_PROCESS_PATH)
+        return Check("sdk process", True, f"client.{path} reachable")
+    return Check(
+        "sdk process",
+        False,
+        f"{problem}; the orchestrator can no longer kill a stuck CLI",
+    )
+
+
+def _not_writable(path: Path, problems: list[str]) -> bool:
+    """False (with a problem noted) if path is missing or group/world-writable."""
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except OSError as exc:
+        problems.append(f"{path}: {exc.strerror or exc}")
+        return False
+    if mode & 0o022:
+        problems.append(f"{path} is group/world-writable ({mode:04o})")
+        return False
+    return True
+
+
+def _immutable(path: Path, runner: Runner, problems: list[str]) -> None:
+    result = runner([LSATTR, "-d", str(path)])
+    words = result.stdout.split()
+    if result.returncode != 0 or len(words) < 2:
+        problems.append(f"could not verify immutability of {path}: {_reason(result)}")
+    elif "i" not in words[0]:
+        problems.append(f"{path} is not immutable (chattr +i)")
+
+
+def _not_worker_owned(path: Path, worker_uid: int, problems: list[str]) -> None:
+    """Its owner can chmod a path back to writable, whatever its mode now."""
+    try:
+        owner = path.stat().st_uid
+    except OSError:
+        return  # already reported by _not_writable
+    if owner == worker_uid:
+        problems.append(f"{path} is owned by the worker user (uid {worker_uid})")
+
+
+def _repo_permissions(
+    config: Config, runner: Runner, platform: str, worker_uid: int
+) -> Check:
+    """Workers must not be able to swap a clone's .git, config or hooks.
+
+    A group-writable clone root (or its parent) lets sbworker rename .git (or
+    the clone) away and drop in one whose config defines a filter driver; the
+    daemon's `git worktree add` would run it; a clone root sbworker owns it can
+    make writable again. .git itself stays group-writable for commits, so
+    config and hooks must be immutable (checked on Linux).
+    """
+    linux = platform.startswith("linux")
+    problems: list[str] = []
+    paths = [p for repo in config.repos for p in (repo.path, repo.path.parent)]
+    for path in dict.fromkeys(paths):
+        _not_writable(path, problems)
+        _not_worker_owned(path, worker_uid, problems)
+    for repo in config.repos:
+        for path in (repo.path / ".git" / "config", repo.path / ".git" / "hooks"):
+            if _not_writable(path, problems) and linux:
+                _immutable(path, runner, problems)
+    if problems:
+        return Check("repo permissions", False, "; ".join(problems))
+    detail = f"{len(config.repos)} repo(s): clone roots and .git config/hooks"
+    if not linux:
+        return Check("repo permissions", True, f"{detail}; immutability not checked")
+    return Check("repo permissions", True, f"{detail} immutable")
+
+
+def _probe_python(python: str) -> Check:
+    """Control probes run `python` as root: only root may be able to change it."""
+    try:
+        st = stat_python(python)
+    except OSError as exc:
+        return Check("probe python", False, f"{python}: {exc.strerror or exc}")
+    mode = stat.S_IMODE(st.st_mode)
+    if st.st_uid != 0:
+        problem = f"is not owned by root (uid {st.st_uid})"
+    elif mode & 0o022:
+        problem = f"is group/world-writable ({mode:04o})"
+    else:
+        problem = None
+    if problem is not None:
+        detail = f"{python} {problem}; doctor runs it as root"
+        return Check("probe python", False, detail)
+    return Check("probe python", True, f"{python} is root-owned ({mode:04o})")
+
+
+def _worker_cli(cli: Path, runner: Runner, daemon_user: str) -> Check:
+    if not cli.is_file() or not os.access(cli, os.X_OK):
+        return Check("worker cli", False, f"{cli} is missing or not executable")
+    result = runner([SUDO, "-n", "-u", daemon_user, "--", str(cli), "--version"])
+    if result.returncode == 0 and re.search(r"\d+\.\d+\.\d+", result.stdout):
+        return Check("worker cli", True, result.stdout.strip())
+    return Check(
+        "worker cli",
+        False,
+        f"{cli} --version as {daemon_user} failed: {_reason(result)}",
+    )
+
+
+def run_checks(
+    config: Config,
+    environ: Mapping[str, str],
+    runner: Runner,
+    *,
+    daemon_user: str = "switchboard",
+    python: str = "/usr/bin/python3",
+    uid_of: Callable[[str], int] | None = None,
+    platform: str = sys.platform,
+) -> list[Check]:
+    """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid.
+
+    `platform` decides whether lsattr immutability is checked (Linux only).
+    """
+    s = config.settings
+    checks = [
+        _telegram(config, environ),
+        _sandbox(config),
+        _exclusions(config),
+        _sdk_process(),
+    ]
+    if not s.worker_user or s.worker_cli is None:
+        reason = "worker_user is not set: agents run as the daemon user"
+        return [*checks, Check("worker user", False, reason)]
+    user = s.worker_user
+    try:
+        uid = (uid_of or lookup_uid)(user)
+    except KeyError:
+        return [*checks, Check("worker user", False, f"no such user: {user}")]
+    checks.append(Check("worker user", True, f"{user} (uid {uid})"))
+    checks.append(_worker_cli(s.worker_cli, runner, daemon_user))
+    checks.append(_repo_permissions(config, runner, platform, uid))
+    checks.append(probe_python := _probe_python(python))
+    if not probe_python.ok:
+        return checks  # never run an interpreter others can replace as root
+
+    def probe(name: str, kind: str, target: str, what: str) -> None:
+        # Control first (as root, i.e. the doctor's own user), then the worker.
+        argv = _probe_argv(python, kind, target)
+        control = _outcome(runner(argv), "root", 0)
+        sudo = [SUDO, "-n", "-u", user, "--"]
+        outcome = _outcome(runner([*sudo, *argv]), user, uid)
+        checks.append(_isolation(name, control, outcome, what))
+
+    db, state = str(s.db_path), str(s.db_path.parent)
+    probe("database", "read", db, f"read {db}")
+    probe("state dir", "list", state, f"list {state}")
+    if s.bind_socket is not None:
+        sock = str(s.bind_socket)
+        probe("api socket", "unix", sock, f"connect to {sock}")
+    else:
+        if s.bind_host not in LOOPBACK:
+            detail = f"bind_host {s.bind_host} is not loopback"
+            checks.append(Check("api bind", False, detail))
+        target = f"{s.bind_host}:{s.bind_port}"
+        probe("api port", "tcp", target, f"connect to {target}")
+    return checks
+
+
+def format_report(checks: list[Check]) -> str:
+    return "\n".join(
+        f"{'PASS' if c.ok else 'FAIL'} {c.name}: {c.detail}" for c in checks
+    )

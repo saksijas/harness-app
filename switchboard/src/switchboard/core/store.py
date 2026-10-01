@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS events (
   kind TEXT NOT NULL, data_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_subject ON events(subject_type, subject_id, id);
+CREATE INDEX IF NOT EXISTS messages_external ON messages(channel, external_id);
+CREATE TABLE IF NOT EXISTS kv (
+  key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 """
 
 

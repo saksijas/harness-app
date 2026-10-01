@@ -1,17 +1,16 @@
 repos:
   - alias: app
-    path: /srv/repos/app
+    path: /srv/switchboard/repos/app
     default_branch: main
-    # SECURITY (threat model, M1): commands listed here run without asking,
-    # and file edits inside the task worktree are auto-allowed too. Any
-    # command that executes repo code (test runners, build scripts, package
-    # managers) therefore lets the agent run arbitrary code as the daemon's
-    # OS user: it can edit a test and then run it. That code can reach the
-    # Switchboard API on the loopback bind address and forge the
-    # Tailscale-User-Login header (the header is only trustworthy when the
-    # request came through Tailscale Serve). Before deploying beyond a local
-    # trial (M2), run workers under a separate OS user or sandbox that cannot
-    # reach the API or read the daemon's state.
+    # SECURITY: commands listed here run without asking, and file edits inside
+    # the task worktree are auto-allowed too. A command that executes repo code
+    # (test runners, build scripts, package managers) therefore lets the agent
+    # run arbitrary code. With worker isolation (worker_user, worker_cli and the
+    # sandbox; see deploy/README.md) that code runs as sbworker inside the bash
+    # sandbox and cannot read the daemon's state or reach its API socket. On a
+    # laptop without worker_user it runs as you and can reach the local API.
+    # A program listed in sandbox.excluded_commands must not be auto-allowed
+    # here (switchboard doctor fails the "sandbox exclusions" check).
     auto_allow_commands:
       - uv run pytest
       - git status

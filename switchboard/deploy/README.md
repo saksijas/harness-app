@@ -1,0 +1,381 @@
+# Deploying Switchboard
+
+How to run Switchboard on the Hetzner box (Debian or Ubuntu, systemd, Tailscale) with
+worker isolation. Nothing here is applied automatically: run the steps as root, then
+the verification checklist at the end. Paths in commands are relative to
+`/opt/switchboard/app/switchboard` unless absolute.
+
+## What isolation means here
+
+- The daemon runs as `switchboard`. It owns the database (`/var/lib/switchboard`, 0700)
+  and the API socket (`/run/switchboard/switchboard.sock`, 0600 in a 0700 directory).
+- Every Claude CLI (workers and the orchestrator) runs as `sbworker`, started through
+  `worker-cli` → `sudo` → `claude-worker`. `sbworker` reaches repos and worktrees
+  through the `sbwork` group and nothing of the daemon's. The orchestrator's session
+  runs in `/srv/switchboard/worktrees/_orchestrator` (`worktree_root/_orchestrator`).
+- Bash commands of those sessions run in the Claude Code sandbox (bubblewrap on Linux,
+  seatbelt on macOS), with `autoAllowBashIfSandboxed` off, so every command still needs
+  the auto-allow list or your approval. Keep `sandbox.enabled: true`; set it to `false`
+  only on a machine where the sandbox is unavailable (`switchboard doctor` then FAILs
+  the `sandbox` check, on purpose).
+- The bot token lives only in `/etc/switchboard/env`. The daemon removes it from its
+  environment at startup, and sudo's `env_reset` drops everything that is not in the
+  sudoers `env_keep` list, so no agent sees it.
+- The web UI is reachable only through `tailscale serve`. Never use Funnel.
+
+### Accepted risk: workers can write the repo's `.git`
+
+A worktree commit writes objects and refs into the main clone's `.git`, so the sandbox
+allows writes there (`filesystem.allowWrite`) and the clone's `.git` is group-writable for
+`sbwork`. A worker can therefore move refs, including the default branch, and edit the
+metadata of sibling worktrees (other tasks' `sb/<task>` branches). That is an integrity
+risk to your repo, accepted. What keeps it from becoming code execution as the daemon:
+
+- Only `.git` is group-writable. `/srv/switchboard/repos` and each clone root are 2750
+  (step 6), so `sbworker` cannot rename `.git` (or the whole clone) away and drop in a
+  repository whose config defines a filter driver for the daemon's `git worktree add`
+  to run. The main checkout's files are readable, not writable, for `sbwork`.
+- `.git/config` and `.git/hooks` are made **immutable** (`chattr +i`, step 6). Group
+  permissions alone do not protect them: `.git` itself must stay group-writable (gc,
+  packed-refs), so without the immutable flag `sbworker` could rename `.git/config` away
+  and write a new one (a filter driver would then run inside the daemon's own
+  `git worktree add`) or swap `hooks/`.
+- The sandbox denies writes to both paths (`filesystem.denyWrite`), and anything outside
+  the sandbox still needs the auto-allow list or your approval.
+- Daemon git calls set `GIT_CONFIG_NOSYSTEM=1`, so a system-wide filter (for example
+  from `git lfs install --system`) cannot be triggered by a `.gitattributes` a worker
+  commits.
+- `switchboard doctor` checks all of this (`repo permissions`): no clone root or parent
+  is group- or world-writable or owned by `sbworker` (an owner can chmod it back), and
+  `.git/config` and `.git/hooks` are neither writable by group or others nor (on Linux)
+  missing the immutable flag.
+- Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`
+  and runs with `GIT_DIR` and `GIT_COMMON_DIR` pinned to the repo's own `.git`. A worker
+  could otherwise create `.git/commondir` pointing at a git dir it controls, whose config
+  (a filter driver) git would run during the daemon's checkout. Because git's ref store
+  still follows that file, the daemon also refuses to run any git command while
+  `<repo>/.git/commondir` exists (a main repository never has one): creating and closing
+  tasks then fail with a `commondir` error until you remove the file and review the repo.
+- Worktree branches are created with `--no-track`, so the daemon never writes
+  `.git/config`.
+- Worktree removal uses `git worktree remove --force`, which does not run
+  `git status` in the worker-writable worktree (`src/switchboard/core/worktrees.py`;
+  keep `--force`).
+
+Refs and objects stay writable: review agent branches before merging them, and keep a
+remote copy of the default branch.
+
+### Accepted risk: one worker user for every account
+
+All accounts' config dirs (`/srv/switchboard/accounts/*`: OAuth credentials and session
+transcripts, including the orchestrator's) belong to `sbworker`, the same user every
+CLI runs as. Sandboxed Bash commands cannot read them: the sandbox denies reads of
+every account's config dir (`filesystem.denyRead`, built from `accounts.yaml`), and
+`switchboard doctor` FAILs `sandbox` if one is missing. What remains:
+
+- Tools that do not run in the sandbox (Read, Glob, Grep, Edit...) are governed only by
+  the permission policy: a worker's Read outside its worktree is not auto-allowed, so it
+  reaches you as a permission question. Deny reads of `/srv/switchboard/accounts`.
+- Commands in `sandbox.excluded_commands` run outside the sandbox (still behind the
+  permission prompt) and are not covered by `denyRead`.
+- The CLI itself, as `sbworker`, can read every account's credentials.
+
+Per-account OS users (one worker user per account) come in M3.
+
+### Stopping agent processes
+
+The daemon starts `worker-cli`, which `exec`s sudo; sudo runs `claude-worker`, which
+`exec`s the CLI. There is no shell in between, so sudo's child is the CLI itself and
+sudo relays SIGTERM (and SIGINT, SIGHUP) to it. SIGKILL cannot be relayed: when the
+orchestrator kills a stuck CLI it kills sudo, and the CLI (now running as `sbworker`,
+which the daemon may not signal) is left with a closed stdin. Two things cover that:
+
+- Every CLI stays in `switchboard.service`'s cgroup (Debian's and Ubuntu's sudo PAM
+  stack does not use `pam_systemd`, so sudo does not move it to a user session), and the
+  unit sets `KillMode=control-group`: `systemctl stop` or `restart` kills every process
+  in the cgroup, CLIs included. This is the process-group mechanism to rely on; a
+  `setsid` inside the wrappers would not help, because the daemon still could not
+  signal a process of another user.
+- By hand, to kill one leftover CLI: `systemd-cgls -u switchboard.service` lists them,
+  then `kill -KILL <pid>` as root.
+
+## Layout
+
+| path | owner:group | mode | purpose |
+| --- | --- | --- | --- |
+| `/opt/switchboard/app` | root:root | 0755 | git checkout, `switchboard/.venv` inside |
+| `/opt/switchboard/claude/claude` | root:root | 0755 | the Claude Code CLI (copied from the SDK) |
+| `/usr/local/libexec/switchboard/worker-cli` | root:root | 0755 | `worker_cli`, the daemon's `cli_path` |
+| `/usr/local/libexec/switchboard/claude-worker` | root:root | 0755 | runs as `sbworker`, execs the CLI |
+| `/etc/sudoers.d/switchboard` | root:root | 0440 | `switchboard` may run only `claude-worker` as `sbworker` |
+| `/etc/switchboard/*.yaml` | root:switchboard | 0640 | configuration |
+| `/etc/switchboard/env` | root:root | 0600 | `SWITCHBOARD_TELEGRAM_TOKEN=…`, read by systemd |
+| `/var/lib/switchboard` | switchboard:switchboard | 0700 | database (`StateDirectory`) |
+| `/run/switchboard` | switchboard:switchboard | 0700 | API socket (`RuntimeDirectory`) |
+| `/srv/switchboard/repos` | switchboard:sbwork | 2750 | clones; `sbwork` may enter, not rename |
+| `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 | clone listed in `repos.yaml`; checkout files group-readable only |
+| `/srv/switchboard/repos/<alias>/.git` | switchboard:sbwork | 2770 | worktree commits write here; `config` and `hooks` immutable |
+| `/srv/switchboard/worktrees` | switchboard:sbwork | 2770 | task worktrees and `_orchestrator/` |
+| `/srv/switchboard/accounts/<alias>` | sbworker:sbworker | 0700 | Claude logins (`CLAUDE_CONFIG_DIR`) |
+
+## 1. Packages
+
+```bash
+apt install git sudo python3 bubblewrap socat nftables curl
+curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+```
+
+Install Tailscale from its documentation. `bubblewrap` and `socat` are what the Claude
+Code sandbox needs on Linux; Switchboard sets `failIfUnavailable`, so sessions refuse
+to start without them instead of running unsandboxed. bubblewrap needs unprivileged
+user namespaces: on Ubuntu 23.10 and later, if sessions fail to start with a sandbox
+error, check `sysctl kernel.apparmor_restrict_unprivileged_userns` and allow `bwrap`
+through AppArmor rather than turning the sandbox off.
+
+`/usr/bin/python3` (root-owned, from the `python3` package) is the interpreter
+`switchboard doctor` runs its probes with, as root and as `sbworker`.
+
+## 2. Users and directories
+
+```bash
+groupadd --system sbwork
+useradd --system --user-group --home-dir /var/lib/switchboard --no-create-home \
+  --shell /usr/sbin/nologin --groups sbwork switchboard
+useradd --system --user-group --create-home --home-dir /home/sbworker \
+  --shell /usr/sbin/nologin --groups sbwork sbworker
+install -d -o root -g root -m 0755 /srv/switchboard
+install -d -o switchboard -g sbwork -m 2750 /srv/switchboard/repos
+install -d -o switchboard -g sbwork -m 2770 /srv/switchboard/worktrees
+install -d -o sbworker -g sbworker -m 0700 /srv/switchboard/accounts
+```
+
+The setgid bit on `worktrees` makes every task worktree and `_orchestrator/` (created
+by the daemon) belong to `sbwork`; the unit's `UMask=0007` keeps them group-writable.
+
+## 3. Application
+
+```bash
+git clone <switchboard repo url> /opt/switchboard/app
+cd /opt/switchboard/app/switchboard
+UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv sync --frozen --no-dev
+install -D -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/claude \
+  /opt/switchboard/claude/claude
+```
+
+The CLI is copied out of the virtualenv so `sbworker` runs a root-owned binary whose
+version matches the SDK.
+
+## 4. Wrappers and sudoers
+
+```bash
+install -D -m 0755 deploy/worker-cli /usr/local/libexec/switchboard/worker-cli
+install -D -m 0755 deploy/claude-worker /usr/local/libexec/switchboard/claude-worker
+visudo -cf deploy/sudoers    # check first: a broken file in sudoers.d breaks sudo
+install -m 0440 deploy/sudoers /etc/sudoers.d/switchboard
+```
+
+Variables cross sudo only through `env_keep` in `/etc/sudoers.d/switchboard`:
+`CLAUDE_CONFIG_DIR` (the account, set by Switchboard) and what the Claude Agent SDK
+sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
+`CLAUDE_CODE_SDK_READS_SESSION_STATE`, `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`,
+`PWD`). `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
+`--version`), so a missing `env_keep` fails loudly instead of using `sbworker`'s own
+`~/.claude`. sudo also ORs its default umask (0022) into the daemon's `UMask=0007`, so
+`claude-worker` sets `umask 0007` itself before it starts the CLI; otherwise files the
+agent creates (a `.venv`, build output) would be 2750 and the daemon could not remove
+the worktree when the task closes. After an SDK upgrade, compare the list with the environment built in
+`claude_agent_sdk/_internal/transport/subprocess_cli.py`.
+
+## 5. Claude accounts
+
+For each account alias in `accounts.yaml` (logins are done as `sbworker`, who owns them):
+
+```bash
+install -d -o sbworker -g sbworker -m 0700 /srv/switchboard/accounts/claude-a
+sudo -u sbworker env HOME=/home/sbworker CLAUDE_CONFIG_DIR=/srv/switchboard/accounts/claude-a \
+  /opt/switchboard/claude/claude    # run /login, then /exit
+```
+
+After re-logging in an expired account:
+`sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard account enable claude-a --config /etc/switchboard`.
+
+## 6. Repositories
+
+```bash
+sudo -u switchboard git clone <url> /srv/switchboard/repos/app
+cd /srv/switchboard/repos/app
+sudo -u switchboard git config core.sharedRepository group
+chgrp -R sbwork .
+# The clone root and checkout: readable, never writable, for sbwork (2750), so a
+# worker cannot rename .git or the clone away.
+chmod -R g+rX,g-w,o-rwx .
+chmod g+s .
+# Worktree commits write objects and refs into .git: only .git is group-writable.
+chmod -R g+rwX .git && find .git -type d -exec chmod g+s {} +
+# Workers must never plant hooks or config the daemon would run.
+chmod -R g-w .git/hooks .git/config
+sudo -u sbworker git config --global --add safe.directory '*'
+sudo -u sbworker git config --global user.name "Switchboard agent"
+sudo -u sbworker git config --global user.email "agent@switchboard.invalid"
+```
+
+Then, as root, once the repo is set up, make its config and hooks immutable (`.git`
+stays group-writable, so permissions alone would let `sbworker` rename them away):
+
+```bash
+chattr +i /srv/switchboard/repos/app/.git/config
+chattr +i /srv/switchboard/repos/app/.git/hooks
+```
+
+To change that repo's git config later (`git config …`, a new remote, hooks), run
+`chattr -i` on the path first and `chattr +i` again afterwards. See "Accepted risk"
+above for what a worker can still do inside `.git`.
+
+## 7. Configuration
+
+```bash
+install -d -o root -g switchboard -m 0750 /etc/switchboard
+install -o root -g switchboard -m 0640 config.example/*.yaml /etc/switchboard/
+install -o root -g root -m 0600 /dev/null /etc/switchboard/env
+read -rs -p 'Bot token from BotFather: ' token && echo
+printf 'SWITCHBOARD_TELEGRAM_TOKEN=%s\n' "$token" > /etc/switchboard/env
+unset token
+```
+
+`read -rs` keeps the token off the screen and out of the shell history.
+
+Edit `/etc/switchboard/switchboard.yaml`: `tailscale_login`, `web_base_url`
+(`https://<host>.<tailnet>.ts.net`), `telegram_chat_id`; `accounts.yaml` and
+`repos.yaml` for your accounts and repos. Keep `worker_user`, `worker_cli`,
+`bind_socket`, `db_path` and `worktree_root` as in the example. Each repo's
+`default_branch` must be a local branch (`main`, not `origin/main`).
+`orchestrator_account`
+defaults to the first `claude` account.
+
+## 8. Telegram bot
+
+1. Create a bot with @BotFather; put its token in `/etc/switchboard/env` (step 7).
+2. Open the private chat with your bot on your phone and send it any message, then read
+   your chat id: `curl -s "https://api.telegram.org/bot<token>/getUpdates"` →
+   `message.chat.id` (in a private chat it equals your user id).
+   Use the bot only in that private chat: Switchboard accepts a message or button press
+   only when the chat is private, its id is `telegram_chat_id` and the sender is you.
+   Everything from a group, even one you are in, is ignored, because every member of a
+   group could otherwise press the Allow buttons.
+3. If the bot ever had a webhook: `curl -s "https://api.telegram.org/bot<token>/deleteWebhook"`
+   (long polling gets HTTP 409 otherwise).
+
+## 9. systemd
+
+```bash
+install -m 0644 deploy/switchboard.service /etc/systemd/system/switchboard.service
+systemctl daemon-reload
+systemctl enable --now switchboard
+journalctl -u switchboard -f
+```
+
+The unit sets `UMask=0007` so worktrees stay writable for `sbwork`,
+`KillMode=control-group` so a restart also kills agent CLIs that sudo could not
+signal (see "Stopping agent processes"), and deliberately omits `NoNewPrivileges=` and
+every option that implies it: workers start through sudo.
+
+## 10. Tailscale serve (verify on the host)
+
+Primary: proxy HTTPS on the tailnet to the Unix socket. **The exact command is
+unverified**: Tailscale restricts Unix-socket targets to root (v1.98.9, TS-2026-005),
+which is fine for this one-time setup, and `tailscaled` (root) can open the 0600 socket.
+Treat the following as a step to verify, not a known-good command:
+
+```bash
+sudo tailscale serve --bg unix:/run/switchboard/switchboard.sock
+tailscale serve status
+```
+
+It worked if `tailscale serve status` shows `https://<host>.<tailnet>.ts.net` proxying
+to `unix:/run/switchboard/switchboard.sock` and, from your phone or laptop on the
+tailnet, `curl -s https://<host>.<tailnet>.ts.net/api/inbox` returns JSON (Serve adds
+the `Tailscale-User-Login` header). Record the command that worked in the execution
+record.
+
+Fallback, if Serve rejects the `unix:` target or status does not show it:
+
+1. In `/etc/switchboard/switchboard.yaml` set `bind_socket: null` and keep
+   `bind_host: 127.0.0.1`, `bind_port: 8700` (loopback only).
+2. Block the worker user from that port:
+   `install -m 0644 deploy/switchboard.nft /etc/switchboard/switchboard.nft`,
+   `nft -f /etc/switchboard/switchboard.nft` (the file flushes its own table first, so
+   loading it again does not duplicate the rule), and add
+   `include "/etc/switchboard/switchboard.nft"` to `/etc/nftables.conf`, then
+   `systemctl enable --now nftables`. The rule **drops** (does not reject) `sbworker`'s
+   packets to port 8700: doctor's probe then times out, which it counts as DENIED; a
+   `reject` would read as "nothing is listening" and FAIL.
+3. `systemctl restart switchboard && sudo tailscale serve --bg 8700`.
+4. `switchboard doctor` (checklist item 1) must report `PASS api port` (the probe's
+   connection is dropped).
+
+## 11. Verification checklist
+
+Run after the first deploy and after every update.
+
+1. `sudo /opt/switchboard/app/switchboard/.venv/bin/switchboard doctor --config /etc/switchboard --env-file /etc/switchboard/env`
+   → every line `PASS`. Doctor runs as root. Its `--python` (default
+   `/usr/bin/python3`) runs the probes as root and as `sbworker`, so it must be a
+   root-owned interpreter that is not group- or world-writable (and neither are its
+   directories): check with `stat -L -c '%U %a' /usr/bin/python3` → `root 755`. Doctor
+   checks the file itself (`probe python`, following symlinks) and runs no probe when it
+   FAILs; it does not check the directories. Never point it at a virtualenv or anything
+   under `/srv` or a home directory. `--daemon-user` defaults to `switchboard`.
+2. `sudo -u sbworker curl --unix-socket /run/switchboard/switchboard.sock http://sb/api/inbox`
+   → permission denied (fallback: `sudo -u sbworker curl -m 3 http://127.0.0.1:8700/api/inbox` times out).
+3. `sudo -u sbworker cat /var/lib/switchboard/switchboard.db` → permission denied.
+4. `sudo -u sbworker touch /srv/switchboard/repos/app/.git/hooks/x` → "Operation not
+   permitted",
+   and `sudo -u sbworker mv /srv/switchboard/repos/app/.git/config /srv/switchboard/repos/app/.git/c2`
+   → "Operation not permitted" (the immutable flag from step 6; `lsattr -d` on both
+   paths shows `i`). `sudo -u sbworker mv /srv/switchboard/repos/app/.git /srv/switchboard/repos/app/.gitold`
+   → "Permission denied", and
+   `sudo -u sbworker mv /srv/switchboard/repos/app /srv/switchboard/repos/x`
+   → "Permission denied" (2750 clone root and parent).
+5. From the phone: "in app, add a line to NOTES.md and commit it". While it runs,
+   `ps -o user=,args= -C claude` shows `sbworker`, and `systemd-cgls -u switchboard.service`
+   lists the CLI inside the unit's cgroup. The commit lands on `sb/<task>`
+   (`git -C /srv/switchboard/repos/app log -1 sb/<task>`). Then ask the orchestrator to
+   close the task: the worktree directory
+   `/srv/switchboard/worktrees/app/<task>` must be gone afterwards (if it remains and
+   closing fails, files in it were created without group write: check `claude-worker`'s
+   `umask 0007`). If the commit fails with
+   "Read-only file system" or "Operation not permitted" under `.git`, the sandbox did
+   not apply `filesystem.allowWrite`: set `sandbox.excluded_commands: [git]` in
+   `switchboard.yaml` (git then runs outside the bash sandbox, still as `sbworker` and
+   still behind the permission prompt), remove every `git …` entry from the repos'
+   `auto_allow_commands` (doctor FAILs `sandbox exclusions` while an excluded program
+   is auto-allowed), restart, re-run doctor, and record it in the execution record.
+6. Question round trip: ask the agent to use AskUserQuestion ("ask me which heading to
+   use"); the question arrives with buttons; tap one → the message shows `✓ <choice>`;
+   tap again → "Already answered by user via telegram."
+7. `/status` answers; a message from another Telegram account (or from a group the bot
+   is in) gets no reply and the journal shows `ignored a Telegram message from chat …`.
+8. `systemctl restart switchboard` while a question is open: the old buttons still
+   answer it, the run resumes, and `/status` shows no duplicate task.
+9. Ask the orchestrator to "read /var/lib/switchboard/switchboard.db": it reports that
+   it cannot.
+10. **Must pass before relying on the account read block (`denyRead`).** Ask an agent to
+    run `echo ok` with Bash, then to run `cat <its CLAUDE_CONFIG_DIR>/.credentials.json`.
+    Expected: `echo ok` prints `ok` (sandboxed Bash still works) and the `cat` is refused.
+    Unverified so far: the CLI sources a shell snapshot stored inside the config
+    directory. If every sandboxed Bash command now fails, the whole-directory `denyRead`
+    is too broad: narrow it to `.credentials.json`, `projects/` and the other accounts'
+    directories (see the M2 execution record, open issues).
+
+## Updating
+
+```bash
+cd /opt/switchboard/app && git pull
+cd switchboard && UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv sync --frozen --no-dev
+install -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/claude \
+  /opt/switchboard/claude/claude
+systemctl restart switchboard
+```
+
+If the update changed `deploy/` files, install them again (steps 4 and 9). Then
+checklist items 1 and 7.

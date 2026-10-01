@@ -61,13 +61,15 @@ class RunManager:
         )
         if account is None:
             raise KeyError(f"account {run.account!r} not in config")
+        repo = self.config.repo(task.repo)
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
             model=self.config.settings.claude_model,
             session_id=run.session_id,
-            auto_allow_commands=tuple(self.config.repo(task.repo).auto_allow_commands),
+            auto_allow_commands=tuple(repo.auto_allow_commands),
+            git_dir=repo.path / ".git",
         )
 
     def _closed(self, run_id: str) -> bool:
@@ -326,7 +328,12 @@ class RunManager:
             await self.stop(run.id)
 
     async def send(
-        self, run_id: str, text: str, mode: Literal["queue", "interrupt"] = "queue"
+        self,
+        run_id: str,
+        text: str,
+        mode: Literal["queue", "interrupt"] = "queue",
+        *,
+        source: str = "operator",
     ) -> None:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
@@ -334,7 +341,16 @@ class RunManager:
         if run.status == "idle":
             self.core.set_run_status(run_id, "running")
         await self._deliver(run, text, mode)
-        self.core.record_run_message(run_id, f"[operator] {text}")
+        self.core.record_run_message(run_id, f"[{source}] {text}")
+
+    async def interrupt(self, run_id: str) -> None:
+        """Stop the run's current turn; its session stays open."""
+        run = self.core.get_run(run_id)
+        runtime = self.runtimes[run.runtime]
+        if run.status != "running" or not runtime.has_session(run_id):
+            raise RunClosed(run_id)
+        await runtime.interrupt(run_id)
+        self.core.record_event("run", run_id, "run.interrupted")
 
     async def stop(self, run_id: str) -> Run:
         run = self.core.get_run(run_id)

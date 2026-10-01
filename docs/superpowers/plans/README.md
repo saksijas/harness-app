@@ -1,7 +1,7 @@
 # Hermes orchestrator implementation plans
 
 **Switchboard** (the phone-first successor, separate from Harness): [M1 plan](2026-09-30-switchboard-m1-core.md)
-and its [execution record](2026-09-30-switchboard-m1-core-execution.md); design in
+and its [execution record](2026-09-30-switchboard-m1-core-execution.md); [M2 plan](2026-09-30-switchboard-m2-telegram-orchestrator.md) and its [execution record](2026-09-30-switchboard-m2-telegram-orchestrator-execution.md); design in
 [specs](../specs/2026-09-30-phone-first-agent-workload-design.md).
 
 Start with the [agent-centered migration plan](2026-09-12-agent-centered-harness-migration.md),

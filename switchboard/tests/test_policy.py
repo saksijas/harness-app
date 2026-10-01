@@ -148,3 +148,10 @@ def test_non_string_path_values_fail_closed():
     assert not is_auto_allowed("Read", {"file_path": ["/etc/passwd"]}, CWD, CMDS)
     assert not is_auto_allowed("Grep", {"pattern": "x", "path": None}, CWD, CMDS)
     assert not is_auto_allowed("Glob", {"pattern": "*", "path": 3}, CWD, CMDS)
+
+
+def test_unresolvable_paths_fail_closed():
+    """A path containment cannot resolve (NUL byte) is a question, not a crash."""
+    for name in ("Read", "Edit"):
+        assert not is_auto_allowed(name, {"file_path": "/wt/app/t_1/a\0.py"}, CWD, CMDS)
+        assert not is_auto_allowed(name, {"file_path": "a\0.py"}, CWD, CMDS)

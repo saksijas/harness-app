@@ -1,0 +1,571 @@
+"""switchboard doctor with a fake command runner.
+
+Failure modes pinned here (each one would be a false PASS or a late failure):
+1. Doctor run without root: `sudo -n` fails with "a password is required" and
+   that looks like "denied" -> false PASS. Same for sudo missing, the probe's
+   python missing, a traceback, a non-zero exit even with DENIED on stdout, or
+   extra output around the marker. Only an exact DENIED from a probe that ran
+   (exit 0) passes.
+2. The daemon is not running: the worker's connect fails (or is denied by the
+   0700 directory) although nothing listens -> false PASS. A control probe run
+   as root must see the target OPEN before a worker DENIED counts.
+3. The state directory exists but the database is missing (or the worker cannot
+   traverse to it) -> false PASS for "cannot read". Same control probe.
+4. `bind_host` is `0.0.0.0` in the TCP fallback -> API reachable from the network.
+5. `worker_user` unset -> every isolation check is meaningless; must FAIL, and
+   nothing is probed.
+6. `worker_cli` missing, not executable, or the sudoers rule missing -> workers
+   fail at the first run instead of at deploy time.
+7. `sandbox.enabled: false`, or a code change that turns
+   `autoAllowBashIfSandboxed` on.
+8. `sandbox.excluded_commands` lists a shell (runs anything unsandboxed) or a
+   command a repo auto-allows (runs unsandboxed with no prompt).
+9. `telegram_chat_id` set but the token only exists in the systemd
+   `EnvironmentFile` (doctor runs outside systemd).
+10. An SDK upgrade drops the private attributes the orchestrator's kill helper
+    walks to reach the CLI process -> close() silently stops killing the CLI.
+11. The probe interpreter is not isolated: a worker-planted socket.py/os.py in
+    the caller's cwd (sys.path[0] with -c) runs as ROOT in the control probe; a
+    worker usercustomize.py/.pth patches open/listdir/socket to fake DENIED.
+    Probes run `python -I` with cwd "/", sudo by absolute path, and print
+    `<marker> <euid>`; doctor requires the worker's uid (0 for the control).
+12. excluded_commands lists an interpreter or launcher (env, xargs, busybox,
+    python3.13, perl, sudo, ...) that runs anything outside the sandbox.
+13. A repo root or its parent is group/world-writable: sbworker renames .git
+    (or the whole clone) away and drops in one whose config defines a filter
+    driver, which the daemon's `git worktree add` runs. Same for a
+    group/world-writable .git/config or .git/hooks, or (Linux) one that is not
+    immutable. lsattr failing must FAIL ("could not verify"), not pass.
+14. The effective worker sandbox (what ClaudeRuntime.for_config builds) lets
+    sandboxed commands read an account's CLAUDE_CONFIG_DIR (credentials,
+    transcripts): every account's config dir must be in filesystem.denyRead.
+15. A clone root (or its parent) is owned by the worker uid: it is not
+    writable today, but its owner can chmod it back (ruling final minors).
+16. The `--python` interpreter that doctor runs as ROOT for control probes is
+    not root-owned, or is group/world-writable: whoever can replace it runs
+    code as root.
+"""
+
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from switchboard import doctor
+from switchboard.cli import main
+from switchboard.doctor import (
+    LSATTR,
+    PROBE,
+    SUDO,
+    CommandResult,
+    format_report,
+    run_checks,
+)
+from switchboard.orchestrator import claude_brain
+from switchboard.runtimes import sandbox as sandbox_module
+
+TOKEN = {"SWITCHBOARD_TELEGRAM_TOKEN": "1:abc"}
+VERSION = CommandResult(0, "2.1.285 (Claude Code)\n", "")
+WORKER_UID = 1001
+OPEN = CommandResult(0, "OPEN 0\n", "")
+DENIED = CommandResult(0, f"DENIED {WORKER_UID}\n", "")
+
+
+def immutable(path: str) -> CommandResult:
+    return CommandResult(0, f"----i---------e------- {path}\n", "")
+
+
+def make_repo_layout(repo: Path) -> None:
+    """The deploy layout: 2750 clone root, 2770 .git, config/hooks not g+w."""
+    (repo / ".git" / "hooks").mkdir(parents=True)
+    (repo / ".git" / "config").write_text("[core]\n")
+    repo.chmod(0o2750)
+    (repo / ".git").chmod(0o2770)
+    (repo / ".git" / "config").chmod(0o644)
+    (repo / ".git" / "hooks").chmod(0o755)
+    repo.parent.chmod(0o750)
+
+
+@pytest.fixture(autouse=True)
+def worker_uid(monkeypatch):
+    def lookup(user: str) -> int:
+        if user != "sbworker":
+            raise KeyError(user)
+        return WORKER_UID
+
+    monkeypatch.setattr(doctor, "lookup_uid", lookup)
+
+
+ROOT_PYTHON = os.stat_result((0o100755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+
+
+@pytest.fixture(autouse=True)
+def python_stat(monkeypatch):
+    """The probe interpreter looks root-owned 0755 unless a test says otherwise."""
+    seen: dict[str, os.stat_result] = {}
+
+    def fake(path: str) -> os.stat_result:
+        return seen.get(path, ROOT_PYTHON)
+
+    monkeypatch.setattr(doctor, "stat_python", fake)
+    return seen
+
+
+class FakeRunner:
+    """Worker probes (via sudo) default to DENIED; root control probes to OPEN."""
+
+    def __init__(self, probes=None, version=VERSION, controls=None, lsattr=None):
+        self.lsattr = lsattr or {}
+        self.probes = probes or {}
+        self.controls = controls or {}
+        self.version = version
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str]) -> CommandResult:
+        self.calls.append(argv)
+        if argv[0] == LSATTR:
+            return self.lsattr.get(argv[-1], immutable(argv[-1]))
+        if argv[-1] == "--version":
+            return self.version
+        if argv[0] != SUDO:
+            return self.controls.get(argv[-2], OPEN)
+        return self.probes.get(argv[-2], DENIED)
+
+
+@pytest.fixture
+def host(config, tmp_path):
+    cli = tmp_path / "worker-cli"
+    cli.write_text("#!/bin/sh\n")
+    cli.chmod(0o755)
+    s = config.settings
+    s.worker_user, s.worker_cli = "sbworker", cli
+    s.bind_socket = Path("/run/switchboard/switchboard.sock")
+    s.telegram_chat_id = 42
+    make_repo_layout(config.repos[0].path)
+    return config
+
+
+def by_name(checks) -> dict[str, doctor.Check]:
+    return {c.name: c for c in checks}
+
+
+def test_isolated_host_passes(host) -> None:
+    runner = FakeRunner()
+    checks = run_checks(host, TOKEN, runner)
+    assert all(c.ok for c in checks), format_report(checks)
+    assert set(by_name(checks)) == {
+        "telegram", "sandbox", "sandbox exclusions", "sdk process", "worker user",
+        "worker cli", "probe python", "repo permissions", "database",
+        "state dir", "api socket",
+    }  # fmt: skip
+    for account in host.accounts:
+        assert str(account.config_dir) in by_name(checks)["sandbox"].detail
+    db = str(host.settings.db_path)
+    sock = str(host.settings.bind_socket)
+    assert [
+        SUDO, "-n", "-u", "sbworker", "--", "/usr/bin/python3", "-I", "-c",
+        PROBE, "read", db,
+    ] in runner.calls  # fmt: skip
+    assert ["/usr/bin/python3", "-I", "-c", PROBE, "read", db] in runner.calls
+    assert ["/usr/bin/python3", "-I", "-c", PROBE, "unix", sock] in runner.calls
+    assert [
+        SUDO, "-n", "-u", "switchboard", "--", str(host.settings.worker_cli),
+        "--version",
+    ] in runner.calls  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("result", "reason"),
+    [
+        (CommandResult(1, "", "sudo: a password is required\n"), "a password is"),
+        (CommandResult(127, "", "[Errno 2] No such file: 'sudo'"), "No such file"),
+        (CommandResult(1, "", ""), "exit 1"),
+        (CommandResult(1, "DENIED 1001\n", ""), "DENIED"),
+        (CommandResult(0, "Traceback (most recent call last)\n", ""), "Traceback"),
+        (CommandResult(0, "lecture\nDENIED 1001\n", ""), "lecture"),
+        (CommandResult(0, "", ""), "exit 0"),
+    ],
+)
+def test_probe_that_cannot_run_as_worker_fails(host, result, reason) -> None:
+    runner = FakeRunner(probes={k: result for k in ("read", "list", "unix")})
+    checks = by_name(run_checks(host, TOKEN, runner))
+    for name in ("database", "state dir", "api socket"):
+        assert not checks[name].ok, checks[name]
+        assert "could not run the probe as the worker user" in checks[name].detail
+        assert reason in checks[name].detail
+
+
+def test_open_missing_and_unreachable_fail(host) -> None:
+    runner = FakeRunner(
+        probes={
+            "read": CommandResult(0, "OPEN 1001\n", ""),
+            "list": CommandResult(0, "MISSING 1001\n", ""),
+            "unix": CommandResult(0, "UNREACHABLE 1001\n", ""),
+        }
+    )
+    checks = by_name(run_checks(host, TOKEN, runner))
+    assert "worker CAN read" in checks["database"].detail
+    assert "does not exist" in checks["state dir"].detail
+    assert "start the daemon" in checks["api socket"].detail
+    assert not any(checks[n].ok for n in ("database", "state dir", "api socket"))
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        CommandResult(0, "MISSING 0\n", ""),
+        CommandResult(0, "UNREACHABLE 0\n", ""),
+        CommandResult(0, "DENIED 0\n", ""),
+        CommandResult(0, "OPEN 1000\n", ""),  # doctor not run as root
+        CommandResult(0, "OPEN\n", ""),  # no euid
+        CommandResult(1, "", "boom\n"),
+    ],
+)
+def test_worker_denied_does_not_count_when_root_cannot_reach_the_target(
+    host, control
+) -> None:
+    """Daemon down / database missing: the worker's DENIED proves nothing."""
+    runner = FakeRunner(controls={k: control for k in ("read", "list", "unix")})
+    checks = by_name(run_checks(host, TOKEN, runner))
+    for name in ("database", "state dir", "api socket"):
+        assert not checks[name].ok, checks[name]
+        assert "as root" in checks[name].detail
+
+
+def test_without_worker_user_nothing_is_probed(config) -> None:
+    runner = FakeRunner()
+    checks = by_name(run_checks(config, {}, runner))
+    assert not checks["worker user"].ok and runner.calls == []
+    assert checks["telegram"].ok  # disabled is fine
+
+
+def test_token_and_sandbox(host) -> None:
+    host.settings.sandbox.enabled = False
+    checks = by_name(run_checks(host, {}, FakeRunner()))
+    assert not checks["telegram"].ok
+    assert "SWITCHBOARD_TELEGRAM_TOKEN" in checks["telegram"].detail
+    assert not checks["sandbox"].ok
+
+
+def test_unsafe_sandbox_settings_fail(host, monkeypatch) -> None:
+    def unsafe(cfg, **kw):
+        return {
+            "autoAllowBashIfSandboxed": True,
+            "allowUnsandboxedCommands": False,
+            "failIfUnavailable": True,
+        }
+
+    monkeypatch.setattr(sandbox_module, "sandbox_settings", unsafe)
+    checks = by_name(run_checks(host, TOKEN, FakeRunner()))
+    assert not checks["sandbox"].ok
+    assert "autoAllowBashIfSandboxed" in checks["sandbox"].detail
+
+
+@pytest.mark.parametrize(
+    "excluded",
+    [
+        ["sh"], ["bash -c"], ["/bin/zsh"], ["docker", "dash"], ["fish"], ["ksh *"],
+        ["/usr/bin/env bash"], ["env"], ["xargs"], ["busybox sh"], ["csh"],
+        ["tcsh"], ["ash"], ["python"], ["python3"], ["python3.13 -c"],
+        ["/usr/bin/perl"], ["node"], ["ruby"], ["sudo"], ["su"],
+    ],
+)  # fmt: skip
+def test_shell_in_excluded_commands_fails(host, excluded) -> None:
+    host.settings.sandbox.excluded_commands = excluded
+    checks = by_name(run_checks(host, TOKEN, FakeRunner()))
+    assert not checks["sandbox exclusions"].ok
+    assert "runs arbitrary commands" in checks["sandbox exclusions"].detail
+
+
+def test_excluded_command_that_a_repo_auto_allows_fails(host) -> None:
+    host.repos[0].auto_allow_commands = ["git status", "uv run pytest"]
+    host.settings.sandbox.excluded_commands = ["docker", "git"]
+    checks = by_name(run_checks(host, TOKEN, FakeRunner()))
+    exclusions = checks["sandbox exclusions"]
+    assert not exclusions.ok
+    assert "git" in exclusions.detail and host.repos[0].alias in exclusions.detail
+    host.settings.sandbox.excluded_commands = ["docker"]
+    assert by_name(run_checks(host, TOKEN, FakeRunner()))["sandbox exclusions"].ok
+
+
+def test_sdk_canary_fails_when_the_kill_helper_path_is_gone(host, monkeypatch) -> None:
+    assert by_name(run_checks(host, TOKEN, FakeRunner()))["sdk process"].ok
+    monkeypatch.setattr(claude_brain, "CLI_PROCESS_PATH", ("_transport", "_gone"))
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["sdk process"]
+    assert not check.ok and "_gone" in check.detail
+
+
+def test_tcp_fallback_requires_loopback(host) -> None:
+    host.settings.bind_socket = None
+    host.settings.bind_host = "0.0.0.0"
+    runner = FakeRunner()
+    checks = by_name(run_checks(host, TOKEN, runner))
+    assert not checks["api bind"].ok and checks["api port"].ok
+    assert runner.calls[-1][-2:] == ["tcp", "0.0.0.0:8700"]
+    assert runner.calls[-1][0] == SUDO
+
+
+def test_broken_worker_cli(host) -> None:
+    checks = by_name(
+        run_checks(
+            host, TOKEN, FakeRunner(version=CommandResult(1, "", "sudo: no rule\n"))
+        )
+    )
+    assert not checks["worker cli"].ok and "no rule" in checks["worker cli"].detail
+    checks = by_name(
+        run_checks(host, TOKEN, FakeRunner(version=CommandResult(0, "hello\n", "")))
+    )
+    assert not checks["worker cli"].ok
+    host.settings.worker_cli.chmod(0o644)
+    checks = by_name(run_checks(host, TOKEN, FakeRunner()))
+    assert "not executable" in checks["worker cli"].detail
+
+
+def test_run_command_never_raises() -> None:
+    result = doctor.run_command(["/nonexistent/switchboard-doctor-binary"])
+    assert result.returncode != 0 and result.stderr
+
+
+def run_probe(kind: str, target: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-I", "-c", PROBE, kind, target],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_probe_script_outcomes(tmp_path) -> None:
+    readable = tmp_path / "readable"
+    readable.write_text("x")
+    me = os.geteuid()
+    assert run_probe("read", str(readable)).stdout.split() == ["OPEN", str(me)]
+    assert run_probe("read", str(tmp_path / "missing")).stdout.split()[0] == "MISSING"
+    assert run_probe("list", str(tmp_path)).stdout.split()[0] == "OPEN"
+    if os.geteuid() != 0:
+        locked = tmp_path / "locked"
+        locked.write_text("x")
+        locked.chmod(0o000)
+        assert run_probe("read", str(locked)).stdout.split()[0] == "DENIED"
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    assert run_probe("tcp", f"127.0.0.1:{port}").stdout.split()[0] == "UNREACHABLE"
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        assert run_probe("tcp", f"127.0.0.1:{port}").stdout.split()[0] == "OPEN"
+    # Anything unexpected is a traceback and a non-zero exit, never a marker.
+    odd = run_probe("read", str(tmp_path))  # a directory
+    assert odd.returncode != 0 and odd.stdout.strip() == ""
+
+
+def test_cli_doctor_reads_the_env_file_and_sets_the_exit_code(
+    host, tmp_path, monkeypatch, capsys
+) -> None:
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    settings = host.settings.model_dump(mode="json")
+    (cfg / "switchboard.yaml").write_text(yaml.safe_dump(settings))
+    (cfg / "accounts.yaml").write_text(
+        yaml.safe_dump({"accounts": [a.model_dump(mode="json") for a in host.accounts]})
+    )
+    (cfg / "repos.yaml").write_text(
+        yaml.safe_dump({"repos": [r.model_dump(mode="json") for r in host.repos]})
+    )
+    env_file = tmp_path / "env"
+    env_file.write_text('# secrets\nSWITCHBOARD_TELEGRAM_TOKEN="1:abc"\n')
+    monkeypatch.delenv("SWITCHBOARD_TELEGRAM_TOKEN", raising=False)
+    monkeypatch.setattr(doctor, "run_command", FakeRunner())
+    args = ["doctor", "--config", str(cfg)]
+    assert main([*args, "--env-file", str(env_file)]) == 0
+    assert "PASS telegram" in capsys.readouterr().out
+    assert main(args) == 1
+    assert "FAIL telegram" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("stdout", "why"),
+    [
+        ("DENIED 0\n", "euid 0"),  # sudo ignored -u, or ran as root
+        ("DENIED 1002\n", "euid 1002"),
+        ("DENIED\n", "no euid"),
+        ("DENIED 1001 extra\n", "DENIED 1001 extra"),
+    ],
+)
+def test_worker_probe_must_report_the_worker_uid(host, stdout, why) -> None:
+    result = CommandResult(0, stdout, "")
+    runner = FakeRunner(probes={k: result for k in ("read", "list", "unix")})
+    checks = by_name(run_checks(host, TOKEN, runner))
+    for name in ("database", "state dir", "api socket"):
+        assert not checks[name].ok, checks[name]
+        assert why in checks[name].detail
+
+
+def test_unknown_worker_user_fails_without_probing(host) -> None:
+    host.settings.worker_user = "nobody-here"
+    runner = FakeRunner()
+    checks = by_name(run_checks(host, TOKEN, runner))
+    assert not checks["worker user"].ok
+    assert "no such user" in checks["worker user"].detail
+    assert not any(c[0] == SUDO and "-c" in c for c in runner.calls)
+
+
+def test_run_command_runs_in_root_dir(monkeypatch) -> None:
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, "OPEN 0\n", "")
+
+    monkeypatch.setattr(doctor.subprocess, "run", fake_run)
+    assert doctor.run_command(["x"]) == CommandResult(0, "OPEN 0\n", "")
+    assert seen["cwd"] == "/"
+
+
+def test_probe_ignores_modules_planted_in_the_cwd(tmp_path) -> None:
+    (tmp_path / "socket.py").write_text("raise SystemExit('planted')\n")
+    proc = subprocess.run(
+        [sys.executable, "-I", "-c", PROBE, "list", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert proc.stdout.split() == ["OPEN", str(os.geteuid())], proc.stderr
+
+
+def repo_check(host, runner=None, platform="linux") -> doctor.Check:
+    checks = run_checks(host, TOKEN, runner or FakeRunner(), platform=platform)
+    return by_name(checks)["repo permissions"]
+
+
+def test_repo_permissions_pass_on_the_deploy_layout(host) -> None:
+    runner = FakeRunner()
+    check = repo_check(host, runner)
+    assert check.ok, check.detail
+    git = host.repos[0].path / ".git"
+    assert [LSATTR, "-d", str(git / "config")] in runner.calls
+    assert [LSATTR, "-d", str(git / "hooks")] in runner.calls
+
+
+@pytest.mark.parametrize(
+    ("target", "mode"),
+    [
+        ("repo", 0o2770),  # sbworker can rename .git away
+        ("repo", 0o2752),
+        ("parent", 0o2770),  # sbworker can rename the clone away
+        ("config", 0o664),
+        ("hooks", 0o757),
+    ],
+)
+def test_writable_repo_paths_fail(host, target, mode) -> None:
+    repo = host.repos[0].path
+    path = {
+        "repo": repo,
+        "parent": repo.parent,
+        "config": repo / ".git" / "config",
+        "hooks": repo / ".git" / "hooks",
+    }[target]
+    path.chmod(mode)
+    check = repo_check(host)
+    assert not check.ok and str(path) in check.detail and "writable" in check.detail
+
+
+def test_missing_git_dir_fails(host) -> None:
+    repo = host.repos[0].path
+    (repo / ".git" / "config").unlink()
+    check = repo_check(host)
+    assert not check.ok and "config" in check.detail
+
+
+@pytest.mark.parametrize(
+    ("result", "why"),
+    [
+        (CommandResult(0, "--------------e------- {}\n", ""), "not immutable"),
+        (CommandResult(1, "", "lsattr: Operation not supported"), "could not verify"),
+        (CommandResult(127, "", "No such file or directory"), "could not verify"),
+        (CommandResult(0, "", ""), "could not verify"),
+    ],
+)
+def test_linux_requires_immutable_config_and_hooks(host, result, why) -> None:
+    config = str(host.repos[0].path / ".git" / "config")
+    result = CommandResult(result.returncode, result.stdout.format(config), "")
+    check = repo_check(host, FakeRunner(lsattr={config: result}))
+    assert not check.ok and why in check.detail and config in check.detail
+
+
+def test_immutability_is_only_checked_on_linux(host) -> None:
+    runner = FakeRunner()
+    check = repo_check(host, runner, platform="darwin")
+    assert check.ok and "immutability not checked" in check.detail
+    assert not [c for c in runner.calls if c[0] == LSATTR]
+
+
+def test_sandbox_fails_unless_every_account_config_dir_is_unreadable(
+    host, monkeypatch
+) -> None:
+    real = sandbox_module.sandbox_settings
+
+    def only_own_dir(cfg, *, git_dir=None, deny_read=()):
+        return real(cfg, git_dir=git_dir, deny_read=list(deny_read)[:1])
+
+    monkeypatch.setattr(sandbox_module, "sandbox_settings", only_own_dir)
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["sandbox"]
+    assert not check.ok and "denyRead" in check.detail
+    assert str(host.accounts[1].config_dir) in check.detail
+
+    def no_deny(cfg, *, git_dir=None, deny_read=()):
+        return real(cfg, git_dir=git_dir)
+
+    monkeypatch.setattr(sandbox_module, "sandbox_settings", no_deny)
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["sandbox"]
+    assert not check.ok and str(host.accounts[0].config_dir) in check.detail
+
+
+@pytest.mark.parametrize("target", ["repo", "parent"])
+def test_clone_root_owned_by_the_worker_fails(host, monkeypatch, target) -> None:
+    repo = host.repos[0].path
+    path = repo if target == "repo" else repo.parent
+    me = path.stat().st_uid
+    monkeypatch.setattr(doctor, "lookup_uid", lambda user: me)
+    check = repo_check(host)
+    assert not check.ok and str(path) in check.detail
+    assert "owned by the worker" in check.detail
+
+
+@pytest.mark.parametrize(
+    ("uid", "mode", "why"),
+    [
+        (1000, 0o100755, "not owned by root"),
+        (0, 0o100775, "group/world-writable"),
+        (0, 0o100757, "group/world-writable"),
+    ],
+)
+def test_probe_python_must_be_root_owned_and_not_writable(
+    host, python_stat, uid, mode, why
+) -> None:
+    python_stat["/opt/py/bin/python3"] = os.stat_result(
+        (mode, 0, 0, 1, uid, 0, 0, 0, 0, 0)
+    )
+    checks = by_name(
+        run_checks(host, TOKEN, FakeRunner(), python="/opt/py/bin/python3")
+    )
+    check = checks["probe python"]
+    assert not check.ok and why in check.detail
+    assert "/opt/py/bin/python3" in check.detail
+    assert "database" not in checks  # nothing was run with it as root
+    ok = by_name(run_checks(host, TOKEN, FakeRunner()))["probe python"]
+    assert ok.ok and "/usr/bin/python3" in ok.detail
+
+
+def test_missing_probe_python_fails(host, monkeypatch) -> None:
+    def missing(path: str) -> os.stat_result:
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(doctor, "stat_python", missing)
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["probe python"]
+    assert not check.ok and "No such file" in check.detail

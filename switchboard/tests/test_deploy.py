@@ -1,0 +1,192 @@
+"""Guards for the deploy artifacts (applied by hand on the host).
+
+Failure modes pinned here:
+1. NoNewPrivileges=yes (or an option implying it) in the unit: sudo refuses and
+   every run fails with "effective uid is not 0".
+2. The sudoers rule allows more than the one wrapper, or passes the whole
+   environment (the bot token) to the worker.
+3. CLAUDE_CONFIG_DIR (or a variable the SDK sets for its CLI) dropped by sudo:
+   the CLI silently uses sbworker's own ~/.claude (wrong account, or a login
+   prompt that hangs) or loses SDK behaviour.
+4. UMask default 0022: worktrees created by the daemon are not writable by
+   sbworker.
+5. A wrapper script with a syntax error only shows up at the first run on the
+   host; a wrapper that forks instead of exec'ing keeps signals from the CLI.
+6. KillMode other than control-group: a CLI orphaned by a SIGKILLed sudo
+   survives a daemon restart.
+7. The nftables fallback rejects instead of dropping: doctor's probe would see
+   "connection refused" (UNREACHABLE) instead of a timeout (DENIED).
+"""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+DEPLOY = Path(__file__).parent.parent / "deploy"
+WORKER = "/usr/local/libexec/switchboard/claude-worker"
+SCRIPTS = ("worker-cli", "claude-worker")
+# Set by the SDK's SubprocessCLITransport.connect (claude-agent-sdk 0.2.162)
+# or by isolation_options (CLAUDE_CONFIG_DIR).
+SDK_ENV = (
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_AGENT_SDK_VERSION",
+    "CLAUDE_CODE_SDK_READS_SESSION_STATE",
+    "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+    "PWD",
+)
+
+
+def keys(path: Path) -> list[str]:
+    return [
+        line.strip()
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def test_systemd_unit_isolation_settings() -> None:
+    lines = keys(DEPLOY / "switchboard.service")
+    for expected in (
+        "User=switchboard",
+        "Group=switchboard",
+        "SupplementaryGroups=sbwork",
+        "UMask=0007",
+        "StateDirectory=switchboard",
+        "StateDirectoryMode=0700",
+        "RuntimeDirectory=switchboard",
+        "RuntimeDirectoryMode=0700",
+        "EnvironmentFile=/etc/switchboard/env",
+        "Restart=on-failure",
+        "KillMode=control-group",
+    ):
+        assert expected in lines, expected
+    implies_no_new_privileges = (
+        "NoNewPrivileges", "SystemCallFilter", "SystemCallArchitectures",
+        "RestrictAddressFamilies", "RestrictNamespaces", "PrivateDevices",
+        "ProtectKernel", "ProtectClock", "MemoryDenyWriteExecute",
+        "RestrictRealtime", "RestrictSUIDSGID", "LockPersonality", "DynamicUser",
+    )  # fmt: skip
+    assert not [line for line in lines if line.startswith(implies_no_new_privileges)]
+
+
+def test_sudoers_allows_only_the_worker_wrapper() -> None:
+    lines = keys(DEPLOY / "sudoers")
+    rules = [line for line in lines if not line.startswith("Defaults")]
+    assert rules == [f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}"]
+    [defaults] = [line for line in lines if line.startswith("Defaults")]
+    prefix = f'Defaults!{WORKER} env_keep += "'
+    assert defaults.startswith(prefix) and defaults.endswith('"')
+    kept = defaults.removeprefix(prefix).removesuffix('"').split()
+    assert sorted(kept) == sorted(SDK_ENV)
+    assert "SWITCHBOARD_TELEGRAM_TOKEN" not in defaults
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_wrapper_parses_and_is_strict(name: str) -> None:
+    path = DEPLOY / name
+    subprocess.run(["bash", "-n", str(path)], check=True)
+    lines = path.read_text().splitlines()
+    assert lines[0] == "#!/bin/bash"
+    assert "set -euo pipefail" in keys(path)
+    assert os.access(path, os.X_OK), f"{name} must be executable"
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_wrapper_passes_shellcheck(name: str) -> None:
+    shellcheck = shutil.which("shellcheck")
+    if shellcheck is None:
+        pytest.skip("shellcheck is not installed")
+    subprocess.run([shellcheck, str(DEPLOY / name)], check=True)
+
+
+def test_wrappers_exec_fixed_paths() -> None:
+    worker_cli = keys(DEPLOY / "worker-cli")
+    assert f'exec /usr/bin/sudo -n -u sbworker -- {WORKER} "$@"' in worker_cli
+    claude_worker = keys(DEPLOY / "claude-worker")
+    assert "CLAUDE_BIN=/opt/switchboard/claude/claude" in claude_worker
+    assert 'exec "$CLAUDE_BIN" "$@"' in claude_worker
+    # Every command line that runs something replaces the shell (signals reach
+    # the CLI directly).
+    for line in worker_cli + claude_worker:
+        if "/usr/bin/sudo" in line or '"$CLAUDE_BIN"' in line:
+            assert "exec " in line, line
+
+
+def test_claude_worker_refuses_without_a_config_dir() -> None:
+    proc = subprocess.run(
+        ["bash", str(DEPLOY / "claude-worker"), "--print", "hi"],
+        env={"PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0 and "CLAUDE_CONFIG_DIR" in proc.stderr
+
+
+def test_nft_fallback_drops_worker_traffic_to_the_api() -> None:
+    lines = keys(DEPLOY / "switchboard.nft")
+    assert 'meta skuid "sbworker" tcp dport 8700 drop' in lines
+    assert not [line for line in lines if "reject" in line]
+
+
+def test_claude_worker_resets_umask_before_exec() -> None:
+    # sudo ORs its default umask (0022) into the caller's 0007: files the CLI
+    # creates would be 2750, the daemon could not remove the worktree, and
+    # close_task would fail. claude-worker sets the umask itself.
+    lines = keys(DEPLOY / "claude-worker")
+    final = lines.index('exec "$CLAUDE_BIN" "$@"')
+    assert lines[final - 1] == "umask 0007"
+
+
+def test_nft_file_reloads_idempotently() -> None:
+    lines = keys(DEPLOY / "switchboard.nft")
+    assert lines[:2] == ["table inet switchboard", "flush table inet switchboard"]
+
+
+def test_readme_makes_git_config_and_hooks_immutable() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    assert "chattr +i /srv/switchboard/repos/app/.git/config" in readme
+    assert "chattr +i /srv/switchboard/repos/app/.git/hooks" in readme
+    assert "chattr -i" in readme
+    assert (
+        "sudo -u sbworker mv /srv/switchboard/repos/app/.git/config "
+        "/srv/switchboard/repos/app/.git/c2"
+    ) in readme
+    assert "visudo -cf deploy/sudoers" in readme
+    assert readme.index("visudo -cf deploy/sudoers") < readme.index(
+        "install -m 0440 deploy/sudoers"
+    )
+    assert "read -rs" in readme
+    assert "o-rwx" in readme
+
+
+def test_readme_documents_git_dir_pinning_and_local_default_branch() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    assert "`GIT_DIR` and `GIT_COMMON_DIR` pinned" in readme
+    assert "`default_branch` must be a local branch" in readme
+    item4 = readme[readme.index("\n4. ") : readme.index("\n5. ")]
+    assert 'hooks/x` → "Operation not\n   permitted"' in item4
+
+
+def test_readme_keeps_clone_roots_read_only_for_workers() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    repos_dir = "install -d -o switchboard -g sbwork -m 2750 /srv/switchboard/repos"
+    assert repos_dir in readme
+    assert "chmod -R g+rX,g-w,o-rwx ." in readme
+    assert "chmod -R g+rwX .git" in readme
+    assert readme.index("chmod -R g+rX,g-w,o-rwx .") < readme.index(
+        "chmod -R g+rwX .git"
+    )
+    assert "chmod -R g+rwX,o-rwx ." not in readme
+    assert (
+        "sudo -u sbworker mv /srv/switchboard/repos/app/.git "
+        "/srv/switchboard/repos/app/.gitold"
+    ) in readme
+    assert (
+        "sudo -u sbworker mv /srv/switchboard/repos/app /srv/switchboard/repos/x"
+    ) in readme
+    assert "| `/srv/switchboard/repos` | switchboard:sbwork | 2750 |" in readme
+    assert "| `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 |" in readme

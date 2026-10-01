@@ -1,8 +1,9 @@
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from typing import Any, Literal
 
 from claude_agent_sdk import (
@@ -17,9 +18,11 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
+from switchboard.config import Config, SandboxConfig
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.policy import is_auto_allowed
+from switchboard.runtimes.sandbox import isolation_options
 
 
 @dataclass
@@ -41,10 +44,42 @@ def _stopped() -> PermissionResultDeny:
 
 
 class ClaudeRuntime:
-    def __init__(self, client_factory: Callable[..., Any] = ClaudeSDKClient) -> None:
+    def __init__(
+        self,
+        client_factory: Callable[..., Any] = ClaudeSDKClient,
+        *,
+        cli_path: Path | None = None,
+        sandbox: SandboxConfig | None = None,
+        deny_read: Sequence[Path] = (),
+    ) -> None:
         self.client_factory = client_factory
+        # worker_cli: runs the CLI as worker_user through sudo (see deploy/).
+        self.cli_path = cli_path
+        self.sandbox = sandbox
+        # Besides the run's own account: config dirs sandboxed commands may
+        # not read (every account's, including the orchestrator's).
+        self.deny_read = list(deny_read)
         self.callbacks: RuntimeCallbacks | None = None
         self._sessions: dict[str, _Session] = {}
+
+    @classmethod
+    def for_config(
+        cls, config: Config, client_factory: Callable[..., Any] = ClaudeSDKClient
+    ) -> "ClaudeRuntime":
+        """The worker runtime as the daemon builds it (app.build, doctor)."""
+        s = config.settings
+        return cls(
+            client_factory,
+            cli_path=s.worker_cli,
+            sandbox=s.sandbox,
+            deny_read=[account.config_dir for account in config.accounts],
+        )
+
+    def isolation(self, config_dir: Path, git_dir: Path | None) -> dict[str, Any]:
+        """`env` and `sandbox` options for a run on the account at config_dir."""
+        return isolation_options(
+            config_dir, self.sandbox, git_dir=git_dir, deny_read=self.deny_read
+        )
 
     def has_session(self, run_id: str) -> bool:
         return run_id in self._sessions
@@ -92,7 +127,8 @@ class ClaudeRuntime:
             return
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
-            env={"CLAUDE_CONFIG_DIR": str(spec.config_dir)},
+            cli_path=self.cli_path,
+            **self.isolation(spec.config_dir, spec.git_dir),
             model=spec.model,
             resume=resume,
             permission_mode="default",

@@ -1,0 +1,38 @@
+[Unit]
+Description=Switchboard: phone-first orchestration of coding agents
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=switchboard
+Group=switchboard
+# Repos and worktrees are shared with the worker user through this group.
+SupplementaryGroups=sbwork
+# New files (worktrees, git objects) stay writable for the sbwork group and are
+# never world-readable.
+UMask=0007
+StateDirectory=switchboard
+StateDirectoryMode=0700
+RuntimeDirectory=switchboard
+RuntimeDirectoryMode=0700
+EnvironmentFile=/etc/switchboard/env
+WorkingDirectory=/var/lib/switchboard
+ExecStart=/opt/switchboard/app/switchboard/.venv/bin/switchboard serve --config /etc/switchboard
+Restart=on-failure
+RestartSec=5
+# The daemon can only signal its direct child, which is sudo. sudo relays
+# SIGTERM to the CLI, but nobody can relay SIGKILL: a CLI whose sudo was killed
+# keeps running as sbworker. Every agent CLI stays in this unit's cgroup (sudo's
+# PAM session on Debian/Ubuntu does not use pam_systemd), so on stop and restart
+# systemd kills the whole cgroup, CLIs included. Keep it control-group.
+KillMode=control-group
+# NoNewPrivileges must stay off: every agent CLI starts through sudo (setuid),
+# which NoNewPrivileges=yes forbids. Options that imply it for a non-root
+# service (SystemCallFilter=, RestrictSUIDSGID=, RestrictNamespaces=,
+# PrivateDevices=, ProtectKernelTunables= and friends, MemoryDenyWriteExecute=,
+# LockPersonality=, DynamicUser=) are left out for the same reason, and
+# RestrictNamespaces= would also break the bubblewrap sandbox.
+
+[Install]
+WantedBy=multi-user.target

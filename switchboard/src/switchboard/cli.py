@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -26,17 +27,46 @@ def main(argv: list[str] | None = None) -> int:
     enable = account.add_parser("enable", help="make an unusable account usable")
     enable.add_argument("alias")
     enable.add_argument("--config", type=Path, required=True)
+    doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
+    doctor_cmd.add_argument("--config", type=Path, required=True)
+    doctor_cmd.add_argument("--env-file", type=Path, default=None)
+    doctor_cmd.add_argument("--daemon-user", default="switchboard")
+    doctor_cmd.add_argument("--python", default="/usr/bin/python3")
     args = parser.parse_args(argv)
     config = load_config(args.config)
 
     if args.command == "serve":
-        import uvicorn
+        from switchboard import app as app_module
+        from switchboard.web import serve as serve_module
 
-        from switchboard.app import build
-
-        app, _ = build(config)
-        uvicorn.run(app, host=config.settings.bind_host, port=config.settings.bind_port)
+        # Bind first: a second daemon (live socket) is refused before build()
+        # creates or migrates the database the running instance uses.
+        sock = None
+        if config.settings.bind_socket is not None:
+            sock = serve_module.bind_unix_socket(config.settings.bind_socket)
+        try:
+            app, _ = app_module.build(config)  # pops the Telegram token
+            serve_module.serve(app, config.settings, sock=sock)
+        finally:
+            if sock is not None:
+                sock.close()
         return 0
+
+    if args.command == "doctor":
+        from switchboard import doctor
+
+        environ = dict(os.environ)
+        if args.env_file is not None:
+            environ.update(doctor.read_env_file(args.env_file))
+        checks = doctor.run_checks(
+            config,
+            environ,
+            doctor.run_command,
+            daemon_user=args.daemon_user,
+            python=args.python,
+        )
+        print(doctor.format_report(checks))
+        return 0 if all(c.ok for c in checks) else 1
 
     if args.command == "account":
         if args.alias not in {a.alias for a in config.accounts}:

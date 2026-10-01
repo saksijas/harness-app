@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 
-from switchboard.core.models import Question, Run, Task
+from switchboard.core.models import MESSAGE_DIRECTIONS, Message, Question, Run, Task
 from switchboard.core.store import iso, new_id, utcnow
 
 
@@ -354,3 +354,124 @@ class Core:
             (run_id,),
         ).fetchone()
         return Question.from_row(row) if row else None
+
+    # --- generic events --------------------------------------------------
+
+    def record_event(
+        self, subject_type: str, subject_id: str, event_kind: str, **data: Any
+    ) -> None:
+        with self.tx():
+            self._event(subject_type, subject_id, event_kind, **data)
+
+    # --- messages (append-only record, not a state transition) -----------
+
+    def record_message(
+        self,
+        direction: str,
+        channel: str,
+        text: str,
+        *,
+        question_id: str | None = None,
+    ) -> Message:
+        if direction not in MESSAGE_DIRECTIONS:
+            raise ValueError(f"unknown message direction {direction!r}")
+        message_id = new_id("m")
+        with self.tx():
+            self.conn.execute(
+                "INSERT INTO messages (id, direction, channel, text, question_id,"
+                " created_at) VALUES (?,?,?,?,?,?)",
+                (message_id, direction, channel, text, question_id, self.now()),
+            )
+        return self.get_message(message_id)
+
+    def get_message(self, message_id: str) -> Message:
+        row = self.conn.execute(
+            "SELECT * FROM messages WHERE id = ?", (message_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound(message_id)
+        return Message.from_row(row)
+
+    def set_message_external_id(self, message_id: str, external_id: str) -> None:
+        with self.tx():
+            cur = self.conn.execute(
+                "UPDATE messages SET external_id = ? WHERE id = ?",
+                (external_id, message_id),
+            )
+            if cur.rowcount != 1:
+                raise NotFound(message_id)
+
+    def message_by_external_id(
+        self, channel: str, external_id: str
+    ) -> Message | None:
+        row = self.conn.execute(
+            "SELECT * FROM messages WHERE channel = ? AND external_id = ?"
+            " ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (channel, external_id),
+        ).fetchone()
+        return Message.from_row(row) if row else None
+
+    def question_message(self, question_id: str, channel: str) -> Message | None:
+        row = self.conn.execute(
+            "SELECT * FROM messages WHERE question_id = ? AND channel = ?"
+            " ORDER BY rowid DESC LIMIT 1",
+            (question_id, channel),
+        ).fetchone()
+        return Message.from_row(row) if row else None
+
+    def recent_messages(self, limit: int = 50) -> list[Message]:
+        rows = self.conn.execute(
+            "SELECT * FROM messages ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (limit,),
+        )
+        return [Message.from_row(r) for r in rows]
+
+    def message_rowid(self, message_id: str) -> int:
+        row = self.conn.execute(
+            "SELECT rowid FROM messages WHERE id = ?", (message_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound(message_id)
+        return int(row["rowid"])
+
+    def messages_after(self, direction: str, rowid: int) -> list[Message]:
+        """Messages of one direction recorded after `rowid`, oldest first."""
+        rows = self.conn.execute(
+            "SELECT * FROM messages WHERE direction = ? AND rowid > ? ORDER BY rowid",
+            (direction, rowid),
+        )
+        return [Message.from_row(r) for r in rows]
+
+    def undelivered_messages(self, direction: str, channel: str) -> list[Message]:
+        """Rows never stamped with an external id, recorded after the newest
+        stamped row of the same direction and channel, oldest first.
+
+        Older unstamped rows were rejected (or their stamp failed) while later
+        ones went through: they are not resent on every restart.
+        """
+        rows = self.conn.execute(
+            "SELECT * FROM messages WHERE direction = ? AND channel = ?"
+            " AND external_id IS NULL AND rowid > COALESCE((SELECT MAX(rowid)"
+            " FROM messages WHERE direction = ? AND channel = ?"
+            " AND external_id IS NOT NULL), 0) ORDER BY rowid",
+            (direction, channel, direction, channel),
+        )
+        return [Message.from_row(r) for r in rows]
+
+    # --- process bookkeeping (not domain state: no events) ---------------
+
+    def get_kv(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_kv(self, key: str, value: str | None) -> None:
+        with self.tx():
+            if value is None:
+                self.conn.execute("DELETE FROM kv WHERE key = ?", (key,))
+            else:
+                self.conn.execute(
+                    "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
+                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
+                    " updated_at = excluded.updated_at",
+                    (key, value, self.now()),
+                )
