@@ -16,7 +16,7 @@ from claude_agent_sdk import (
     ToolUseBlock,
 )
 
-from switchboard.config import TELEGRAM_TOKEN_ENV, SandboxConfig
+from switchboard.config import SECRET_ENVS, TELEGRAM_TOKEN_ENV, SandboxConfig
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import ClaudeRuntime
@@ -425,8 +425,9 @@ async def test_runtime_never_hands_switchboard_secrets_to_the_cli(
     await rt.start(spec(tmp_path), "go")
     env = FakeClient.instances[0].options.env
     assert env[TELEGRAM_TOKEN_ENV] == ""
+    # Every daemon secret is blanked; nothing else from SWITCHBOARD_* is copied.
     assert {k: v for k, v in env.items() if k.startswith("SWITCHBOARD_")} == {
-        TELEGRAM_TOKEN_ENV: ""
+        name: "" for name in SECRET_ENVS
     }
     assert not {"123:secret", "hunter2"} & set(env.values())
     merged = {**os.environ, **env}  # what the SDK hands the CLI process

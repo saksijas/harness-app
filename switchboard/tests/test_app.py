@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 
 import switchboard.app as app_module
 from switchboard.app import build
+from switchboard.config import AuthConfig, PushConfig
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.orchestrator.agent import (
@@ -302,3 +303,54 @@ def test_chat_endpoint_without_an_orchestrator(config):
     with TestClient(app) as client:
         r = client.post("/api/chat", headers=H, json={"text": "hi"})
     assert r.status_code == 409
+
+
+# M2b: every daemon secret leaves the environment before any agent exists, and
+# a configured feature without its secret refuses to start (before the
+# database is created) instead of failing at the first sign-in or push.
+
+VAPID_PUBLIC = (
+    "BEd8CdNDfNIft_lI4BtUxS6JB96XQBkKIO4be4KVkyBqLwSrSx0MctXP93DVYbdNdVpan9SXE3N"
+    "d_YupO_4tmdQ"
+)
+
+
+def with_auth(config):
+    config.settings.auth = AuthConfig(
+        google_client_id="cid.apps.googleusercontent.com",
+        allowed_emails=["me@example.com"],
+    )
+    return config
+
+
+def with_push(config):
+    config.settings.push = PushConfig(
+        vapid_public_key=VAPID_PUBLIC, subject="mailto:me@example.com"
+    )
+    return config
+
+
+def test_build_pops_every_secret(config):
+    environ = {
+        "SWITCHBOARD_TELEGRAM_TOKEN": "1:abc",
+        "SWITCHBOARD_GOOGLE_CLIENT_SECRET": "g-secret",
+        "SWITCHBOARD_VAPID_PRIVATE_KEY": "wJFV_Ugymv9fIPrNDox1tFYN3y2gV5VMximPbMMJdcQ",
+        "HOME": "/h",
+    }
+    _, manager = build(
+        with_auth(config), runtimes={"claude": FakeRuntime()}, environ=environ
+    )
+    assert environ == {"HOME": "/h"}
+    manager.core.conn.close()
+
+
+def test_auth_without_its_secret_refuses_to_start(config):
+    with pytest.raises(RuntimeError, match="SWITCHBOARD_GOOGLE_CLIENT_SECRET"):
+        build(with_auth(config), runtimes={"claude": FakeRuntime()}, environ={})
+    assert not config.settings.db_path.exists()
+
+
+def test_push_without_its_key_refuses_to_start(config):
+    with pytest.raises(RuntimeError, match="SWITCHBOARD_VAPID_PRIVATE_KEY"):
+        build(with_push(config), runtimes={"claude": FakeRuntime()}, environ={})
+    assert not config.settings.db_path.exists()

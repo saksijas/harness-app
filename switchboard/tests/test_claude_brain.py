@@ -211,6 +211,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     assert options.env == {
         "CLAUDE_CONFIG_DIR": str(tmp_path / "acct"),
         "SWITCHBOARD_TELEGRAM_TOKEN": "",
+        "SWITCHBOARD_GOOGLE_CLIENT_SECRET": "",
+        "SWITCHBOARD_VAPID_PRIVATE_KEY": "",
     }
     expected = isolation_options(tmp_path / "acct", SandboxConfig())
     assert options.env == expected["env"] and options.sandbox == expected["sandbox"]

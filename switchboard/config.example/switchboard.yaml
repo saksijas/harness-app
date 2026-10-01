@@ -11,8 +11,23 @@ claude_model: claude-opus-5-5
 bind_socket: /run/switchboard/switchboard.sock
 bind_host: 127.0.0.1
 bind_port: 8700
-# Absolute URL of the web pages; Telegram messages link to it.
+# Absolute URL of the web pages; Telegram messages link to it, and Google
+# redirects back to <web_base_url>/auth/callback after sign-in.
 web_base_url: https://box.your-tailnet.ts.net
+# Sign in with Google: the second lock after Tailscale. Required when
+# bind_socket is set. The client secret comes only from the
+# SWITCHBOARD_GOOGLE_CLIENT_SECRET environment variable (deploy/README.md).
+auth:
+  google_client_id: 123456789012-abcdefghijklmnop.apps.googleusercontent.com
+  allowed_emails:
+    - you@example.com
+  session_days: 30
+# Optional Web Push notifications (questions, failed runs). Generate a key
+# pair with `switchboard vapid-keys`; the private key goes only into the
+# SWITCHBOARD_VAPID_PRIVATE_KEY environment variable.
+# push:
+#   vapid_public_key: <public key printed by switchboard vapid-keys>
+#   subject: mailto:you@example.com
 # Your private chat id with the bot. The bot token comes only from the
 # SWITCHBOARD_TELEGRAM_TOKEN environment variable, never from this file.
 telegram_chat_id: 123456789

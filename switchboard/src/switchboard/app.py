@@ -9,7 +9,14 @@ from fastapi import FastAPI
 
 from switchboard.channels.telegram import TelegramChannel
 from switchboard.channels.telegram_api import TelegramApi
-from switchboard.config import TELEGRAM_TOKEN_ENV, Config, pop_telegram_token
+from switchboard.config import (
+    GOOGLE_CLIENT_SECRET_ENV,
+    TELEGRAM_TOKEN_ENV,
+    VAPID_PRIVATE_KEY_ENV,
+    Config,
+    pop_secret,
+    pop_telegram_token,
+)
 from switchboard.core import capacity
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
@@ -68,9 +75,18 @@ def build(
     telegram_min_interval: float = 1.0,
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
+    env = os.environ if environ is None else environ
     # Taken out of the environment before any runtime or orchestrator brain
-    # exists, so no agent CLI subprocess can inherit it.
-    token = pop_telegram_token(os.environ if environ is None else environ)
+    # exists, so no agent CLI subprocess can inherit them.
+    token = pop_telegram_token(env)
+    google_secret = pop_secret(env, GOOGLE_CLIENT_SECRET_ENV)
+    vapid_key = pop_secret(env, VAPID_PRIVATE_KEY_ENV)
+    if settings.push is not None and vapid_key is None:
+        raise RuntimeError(f"push is configured but {VAPID_PRIVATE_KEY_ENV} is empty")
+    if settings.auth is not None and google_secret is None:
+        raise RuntimeError(
+            f"auth is configured but {GOOGLE_CLIENT_SECRET_ENV} is empty"
+        )
     if settings.telegram_chat_id is not None and telegram_api is None:
         if token is None:
             raise RuntimeError(
