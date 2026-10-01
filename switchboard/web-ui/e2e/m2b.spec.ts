@@ -1,0 +1,219 @@
+import { existsSync } from "node:fs";
+import { type APIRequestContext, type Page, chromium, expect, test } from "@playwright/test";
+
+// M2b end to end against the real daemon (tests/e2e/m2b_server.py) serving the
+// built dashboard: open the inbox, start a task from the form, watch the agent
+// work live, answer its question from the keyboard, see the idle run under
+// "Ready to inspect", chat with the orchestrator, reorder the queue on a phone.
+// No sign-in and no Web Push (user decisions): the Tailscale header is set in
+// playwright.config.ts. Facts go to tests/e2e/artifacts/m2b_flow.e2e.json
+// through the server (ids replaced by stable names); the flow waits on visible
+// state only, never on sleeps.
+
+type Step = { step: string } & Record<string, unknown>;
+
+test.skip(
+  !existsSync(chromium.executablePath()),
+  "Chromium is not installed: run `npx playwright install chromium`",
+);
+
+async function control(request: APIRequestContext, path: string, data?: unknown) {
+  const response =
+    data === undefined ? await request.get(path) : await request.post(path, { data });
+  expect(response.ok(), `${path}: ${response.status()}`).toBeTruthy();
+  return response.json();
+}
+
+async function feedLines(page: Page): Promise<string[]> {
+  return page.getByRole("list", { name: "Activity" }).locator("li > :not(time)").allInnerTexts();
+}
+
+/** The muted "nothing here" line, or the entries' link texts, of one inbox group. */
+async function group(page: Page, name: string): Promise<string[]> {
+  const section = page.getByRole("region", { name });
+  const links = await section.getByRole("listitem").getByRole("link").allInnerTexts();
+  return links.length ? links : section.locator("p.muted").allInnerTexts();
+}
+
+test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, request }) => {
+  const steps: Step[] = [];
+  const answers: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/api\/questions\/[^/]+\/answer$/.test(r.url())) {
+      answers.push(r.postData() ?? "");
+    }
+  });
+
+  // 1. The dashboard opens on the inbox; the API needs the Tailscale header.
+  await page.goto("/app/");
+  await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
+  await expect(page.getByText("Nothing waits on you.")).toBeVisible();
+  const me = await (await page.request.get("/api/me")).json();
+  const outsider = await request.get("/api/overview", {
+    headers: { "Tailscale-User-Login": "someone@example.com" },
+  });
+  steps.push({
+    step: "1 the dashboard opens on the inbox",
+    path: new URL(page.url()).pathname,
+    nav: await page.getByRole("navigation", { name: "Main" }).getByRole("link").allInnerTexts(),
+    needs_you: await group(page, "Needs you"),
+    ready_to_inspect: await group(page, "Ready to inspect"),
+    failures: await group(page, "Failures"),
+    me,
+    api_as_someone_else: outsider.status(),
+  });
+
+  // 2. A task is created and started from the New task form.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New task" }).click();
+  await page.getByLabel("Title").fill("Fix the README");
+  await page.getByLabel("What should the agent do?").fill("Add a Usage section.");
+  await page.getByRole("button", { name: "Start now" }).click();
+  await expect(page.getByRole("heading", { name: "Fix the README" })).toBeVisible();
+  const runLink = page.getByRole("link", { name: /^r_/ });
+  await expect(runLink).toHaveCount(1);
+  await runLink.click();
+  await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
+  steps.push({
+    step: "2 a task is created and started from the form",
+    run_status: await page.locator("#run-heading + p .badge").innerText(),
+    worker: await page.getByLabel("Worker").innerText(),
+  });
+
+  // 3. The agent works; the run page updates live (no reload), secrets redacted.
+  await control(page.request, "/_test/agent/say", { text: "Reading README.md" });
+  await control(page.request, "/_test/agent/tool", {
+    tool: "Bash",
+    input: { command: "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123 uv run pytest -q" },
+  });
+  await expect(page.getByText("Bash: GITHUB_TOKEN=*** uv run pytest -q")).toBeVisible();
+  await expect(page.getByText("ghp_abcdefghijklmnopqrstuvwxyz0123")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/m2b-run.png", fullPage: true });
+  steps.push({
+    step: "3 agent text and tool calls appear live, secrets redacted",
+    feed: await feedLines(page),
+  });
+
+  // 4. The agent asks permission; the question shows under "Needs you".
+  const asked = await control(page.request, "/_test/agent/ask", {
+    kind: "permission",
+    body: { tool: "Bash", input: { command: "git push" }, title: "Claude wants to run git push" },
+  });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  const needsYou = page.getByRole("region", { name: "Needs you" });
+  await expect(needsYou.getByRole("link", { name: "Claude wants to run git push" })).toBeVisible();
+  // The nav count comes from the overview, the group from the inbox query.
+  const questionsLink = page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: /^Questions/ });
+  await expect(questionsLink).toHaveText("Questions1");
+  steps.push({
+    step: "4 the agent's question waits under Needs you",
+    question_id: asked.question_id,
+    needs_you: await group(page, "Needs you"),
+    pending_badge: await questionsLink.locator(".count").innerText(),
+  });
+
+  // 5. On the Questions page `a` does nothing until a card is selected; j
+  //    selects it and `a` allows; the agent gets the answer.
+  await questionsLink.click();
+  const card = page.getByRole("article", { name: "Permission question" });
+  await expect(card.getByText("Claude wants to run git push")).toBeVisible();
+  await page.keyboard.press("a"); // nothing selected: must send nothing
+  await page.keyboard.press("j");
+  await expect(card).toHaveClass(/focused/);
+  await page.keyboard.press("a");
+  const received = await control(page.request, "/_test/agent/answer");
+  await expect(page.getByText("Nothing waiting.")).toBeVisible();
+  const question = await (await page.request.get(`/api/questions/${asked.question_id}`)).json();
+  steps.push({
+    step: "5 a with nothing selected sends nothing; j then a allows",
+    answer_requests: answers.map((body) => JSON.parse(body)),
+    agent_received: received,
+    question: {
+      id: question.id,
+      status: question.status,
+      answered_by: question.answered_by,
+      answered_via: question.answered_via,
+      answer: question.answer,
+    },
+  });
+
+  // 6. The run continues, edits a file and goes idle: Ready to inspect.
+  await control(page.request, "/_test/agent/write", {
+    path: "USAGE.md",
+    text: "# Usage\n\nRun it.\n",
+  });
+  await control(page.request, "/_test/agent/say", { text: "Pushed; added USAGE.md." });
+  await control(page.request, "/_test/agent/idle", { summary: "Added a Usage section." });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  const ready = page.getByRole("region", { name: "Ready to inspect" });
+  await expect(ready.getByRole("link", { name: "Fix the README" })).toBeVisible();
+  await expect(page.getByText("Nothing waits on you.")).toBeVisible();
+  const inboxGroups = {
+    needs_you: await group(page, "Needs you"),
+    ready_to_inspect: await group(page, "Ready to inspect"),
+    failures: await group(page, "Failures"),
+  };
+  await ready.getByRole("link", { name: "Fix the README" }).click();
+  await expect(page.locator("#run-heading + p .badge")).toHaveText("idle");
+  // The badge (run query) and the feed (activity + stream) update separately.
+  await expect(page.getByRole("list", { name: "Activity" }).getByText("status → idle")).toBeVisible();
+  const files = page.getByRole("list", { name: "Files changed" });
+  await expect(files.getByText("USAGE.md")).toBeVisible();
+  steps.push({
+    step: "6 the run continues, goes idle and is ready to inspect",
+    inbox: inboxGroups,
+    run_status: await page.locator("#run-heading + p .badge").innerText(),
+    feed: await feedLines(page),
+    files_changed: await files.getByRole("listitem").allInnerTexts(),
+  });
+
+  // 7. Chat with the orchestrator; its reply streams in and "Working" clears.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chat" }).click();
+  await page.getByLabel("Message to the orchestrator").fill("how are things?");
+  await page.getByRole("button", { name: "Send" }).click();
+  const conversation = page.getByRole("list", { name: "Conversation" });
+  await expect(conversation.getByText("Fix the README is idle.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Working:/)).toHaveCount(0);
+  steps.push({
+    step: "7 the orchestrator's reply streams into the chat",
+    conversation: await conversation.locator("li p").allInnerTexts(),
+  });
+
+  // 8. On a phone: three tasks queued, the first starts (one slot, the idle
+  //    run holds none), the last waiting one is moved up with the buttons.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const title of ["Write the changelog", "Bump the version", "Tag the release"]) {
+    const created = await page.request.post("/api/tasks", {
+      data: { title, repo: "app", queue: true },
+    });
+    expect(created.status()).toBe(201);
+  }
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  const queue = page.getByRole("list", { name: "Queue" });
+  await expect(queue.getByRole("link")).toHaveText(["Bump the version", "Tag the release"]);
+  // The list moves at once (optimistic); the server's answer is awaited too.
+  const reordered = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/api/queue/reorder"),
+  );
+  await page.getByRole("button", { name: "Move Tag the release up" }).click();
+  expect((await reordered).status()).toBe(200);
+  await expect(queue.getByRole("link")).toHaveText(["Tag the release", "Bump the version"]);
+  await expect(page.getByRole("button", { name: "Move Tag the release up" })).toBeDisabled();
+  const overview = await (await page.request.get("/api/overview")).json();
+  await page.screenshot({ path: "test-results/m2b-phone-inbox.png", fullPage: true });
+  steps.push({
+    step: "8 on a phone the queue is reordered with the buttons",
+    ui: await queue.getByRole("link").allInnerTexts(),
+    api: overview.queue.map((t: { title: string }) => t.title),
+    runs: overview.runs
+      .map((r: { title: string; status: string }) => [r.title, r.status])
+      .sort(),
+  });
+
+  const result = await control(page.request, "/_test/finish", { steps });
+  expect(
+    result.match,
+    `artifact differs; rerun with SWITCHBOARD_UPDATE_ARTIFACTS=1:\n${result.rendered}`,
+  ).toBe(true);
+});

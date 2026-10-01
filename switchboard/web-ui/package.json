@@ -13,7 +13,8 @@
     "test": "vitest run",
     "check": "tsc --noEmit && vitest run",
     "gen:api": "openapi-typescript openapi.json -o src/api/schema.d.ts",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "@tanstack/react-query": "5.104.0",
