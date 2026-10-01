@@ -132,7 +132,9 @@ class TelegramChannel:
 
         The outbox is in memory, so a restart loses what was queued. Re-queue
         each pending question whose latest telegram row was never stamped with
-        a Telegram message id; post the ones with no telegram row at all.
+        a Telegram message id; post the ones with no telegram row at all. Then
+        re-queue the orchestrator's unsent replies (see
+        Core.undelivered_messages for which ones).
         """
         for q in self.core.pending_questions():
             row = self.core.question_message(q.id, "telegram")
@@ -140,6 +142,11 @@ class TelegramChannel:
                 self._queue_question(q, None)
             elif row.external_id is None and row.id not in self._queued:
                 self._queue_question(q, row)
+        for message in self.core.undelivered_messages("orch_to_user", "telegram"):
+            if message.id not in self._queued:
+                self.post(
+                    truncate(message.text, f"{self.base_url}/"), message_id=message.id
+                )
 
     def _queue_question(self, q: Question, row: Message | None) -> None:
         try:
@@ -178,6 +185,7 @@ class TelegramChannel:
         duplicate it. That is acceptable: answers are compare-and-set.
         """
         delay = 1.0
+        buttons = item.buttons
         while True:
             wait = self._last_sent + self.min_interval - self._monotonic()
             if wait > 0:
@@ -186,11 +194,18 @@ class TelegramChannel:
                 result = await self.api.send_message(
                     self.chat_id,
                     item.text,
-                    buttons=item.buttons,
+                    buttons=buttons,
                     reply_to=item.reply_to,
                 )
             except TelegramError as exc:
                 self._last_sent = self._monotonic()
+                if not exc.retryable and buttons is not None:
+                    # Too many buttons, a label too long...: the question text
+                    # carries its web link, so send it once more without them.
+                    log.error("Telegram rejected a question's buttons, sending "
+                              "it without them: %s", exc)
+                    buttons = None
+                    continue
                 if not exc.retryable:
                     log.error("Telegram rejected a message, dropping it: %s", exc)
                     return

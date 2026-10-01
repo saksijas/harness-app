@@ -7,6 +7,12 @@ Failure modes pinned here:
 3. record_message failing drops the notification instead of sending it;
 4. a failure stamping the external id is logged as "message dropped";
 5. a 5xx is retried without backoff; a 403 (blocked bot) blocks the queue.
+6. a restart loses an orchestrator reply that was queued but never sent (the
+   outbox is in memory), re-sends one that was delivered or is still queued,
+   sends a reply recorded for the web (no Telegram), or keeps re-sending an
+   old undeliverable reply on every restart (ruling final minors).
+7. a question whose buttons Telegram rejects (400: too many buttons, a label
+   or callback too long) never arrives; or the retry without buttons loops.
 """
 
 import asyncio
@@ -16,7 +22,7 @@ import logging
 import pytest
 
 from switchboard.channels.telegram_api import TelegramError
-from tests.telegram_fakes import ask_decision, make_env
+from tests.telegram_fakes import BASE, ask_decision, make_env
 
 
 @pytest.fixture
@@ -127,3 +133,69 @@ async def test_forbidden_is_dropped_and_the_queue_moves_on(env, caplog) -> None:
     await env.channel.flush()
     assert [m["text"] for m in env.api.sent] == ["b"]
     assert "bot was blocked" in caplog.text
+
+
+async def test_restart_resends_an_unsent_orchestrator_reply_once(env) -> None:
+    await env.channel.send_to_user("delivered")
+    await env.channel.flush()
+    await env.channel.send_to_user("y" * 5000)  # queued; the crash loses it
+    env.api.sent.clear()
+    restarted = env.new_channel()
+    restarted.resend_undelivered()
+    restarted.resend_undelivered()  # already queued: not twice
+    await restarted.flush()
+    [msg] = env.api.sent
+    assert msg["text"].startswith("y") and msg["text"].endswith(f"{BASE}/")
+    assert msg["buttons"] is None
+    rows = [m for m in env.core.recent_messages() if m.direction == "orch_to_user"]
+    assert all(m.external_id is not None for m in rows)
+    restarted.resend_undelivered()  # everything delivered now
+    await restarted.flush()
+    assert len(env.api.sent) == 1
+
+
+async def test_resend_skips_web_replies_and_replies_queued_now(env) -> None:
+    env.core.record_message("orch_to_user", "web", "no telegram back then")
+    await env.channel.send_to_user("queued right now")
+    env.channel.resend_undelivered()
+    await env.channel.flush()
+    assert [m["text"] for m in env.api.sent] == ["queued right now"]
+
+
+async def test_old_undeliverable_reply_is_not_resent_forever(env) -> None:
+    env.api.failures = [TelegramError("sendMessage", 403, "bot was blocked")]
+    await env.channel.send_to_user("rejected")
+    await env.channel.send_to_user("later, delivered")
+    await env.channel.flush()
+    env.api.sent.clear()
+    restarted = env.new_channel()
+    restarted.resend_undelivered()
+    await restarted.flush()
+    assert env.api.sent == []
+
+
+async def test_rejected_buttons_fall_back_to_the_link(env, caplog) -> None:
+    _run, q, pending = await ask_decision(env)
+    env.api.failures = [
+        TelegramError("sendMessage", 400, "Bad Request: BUTTON_DATA_INVALID")
+    ]
+    await env.channel.flush()
+    [msg] = env.api.sent
+    assert msg["buttons"] is None and f"{BASE}/q/{q.id}" in msg["text"]
+    row = env.core.question_message(q.id, "telegram")
+    assert row.external_id == str(msg["message_id"])  # replies still answer it
+    assert "BUTTON_DATA_INVALID" in caplog.text
+    pending.cancel()
+
+
+async def test_buttonless_retry_happens_once(env) -> None:
+    _run, q, pending = await ask_decision(env)
+    env.api.failures = [
+        TelegramError("sendMessage", 400, "Bad Request: one"),
+        TelegramError("sendMessage", 400, "Bad Request: two"),
+    ]
+    env.channel.post("next")
+    await env.channel.flush()
+    assert [m["text"] for m in env.api.sent] == ["next"]
+    assert env.core.question_message(q.id, "telegram").external_id is None
+    pending.cancel()

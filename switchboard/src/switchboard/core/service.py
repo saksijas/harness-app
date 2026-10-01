@@ -442,6 +442,22 @@ class Core:
         )
         return [Message.from_row(r) for r in rows]
 
+    def undelivered_messages(self, direction: str, channel: str) -> list[Message]:
+        """Rows never stamped with an external id, recorded after the newest
+        stamped row of the same direction and channel, oldest first.
+
+        Older unstamped rows were rejected (or their stamp failed) while later
+        ones went through: they are not resent on every restart.
+        """
+        rows = self.conn.execute(
+            "SELECT * FROM messages WHERE direction = ? AND channel = ?"
+            " AND external_id IS NULL AND rowid > COALESCE((SELECT MAX(rowid)"
+            " FROM messages WHERE direction = ? AND channel = ?"
+            " AND external_id IS NOT NULL), 0) ORDER BY rowid",
+            (direction, channel, direction, channel),
+        )
+        return [Message.from_row(r) for r in rows]
+
     # --- process bookkeeping (not domain state: no events) ---------------
 
     def get_kv(self, key: str) -> str | None:
