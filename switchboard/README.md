@@ -40,7 +40,8 @@ M3–M4.
   you directly from core. Its session id is kept across restarts. After two consecutive
   errors on one event the session is reset and re-seeded (you are told); while it keeps
   failing you get a single "orchestrator is unavailable" note, and a "recovered" note
-  once it works again.
+  once it works again. Your messages that arrive during such an outage are kept, not
+  dropped: they are handled (flagged as a retry) once it recovers, or after a restart.
 - **Web** (`src/switchboard/web/`) serves a JSON API under `/api` (including
   `POST /api/chat` to the orchestrator) and phone pages. Requests must carry
   `Tailscale-User-Login` matching your login, which `tailscale serve` adds.
@@ -56,7 +57,10 @@ Allow), and ignored updates are logged by chat id only, never their text.
 The bot token comes only from `SWITCHBOARD_TELEGRAM_TOKEN`, never from YAML, and is
 removed from the process environment at startup so no agent inherits it. Without
 `telegram_chat_id` Telegram is off, and the orchestrator is off too unless
-`orchestrator_enabled: true` (then you reach it through `POST /api/chat`).
+`orchestrator_enabled: true`. Then you can write to it through `POST /api/chat`, but
+its replies (and its "reset"/"unavailable" notes) are only recorded in the database:
+nothing shows them until the M2b dashboard. Without Telegram, treat the orchestrator as
+write-only and follow progress on the web pages.
 
 ## Run it locally
 
