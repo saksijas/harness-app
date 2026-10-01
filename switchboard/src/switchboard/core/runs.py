@@ -61,13 +61,15 @@ class RunManager:
         )
         if account is None:
             raise KeyError(f"account {run.account!r} not in config")
+        repo = self.config.repo(task.repo)
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
             model=self.config.settings.claude_model,
             session_id=run.session_id,
-            auto_allow_commands=tuple(self.config.repo(task.repo).auto_allow_commands),
+            auto_allow_commands=tuple(repo.auto_allow_commands),
+            git_dir=repo.path / ".git",
         )
 
     def _closed(self, run_id: str) -> bool:

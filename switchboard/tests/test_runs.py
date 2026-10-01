@@ -530,3 +530,10 @@ async def test_answering_orphan_on_stopped_run_never_resumes_it(env, kind, answe
     await manager.answer(orphan.id, answer, via="web")
     assert core.get_run(run.id).status == "stopped"
     assert fake.resumed == [] and fake.sent == []
+
+
+async def test_spec_carries_the_repo_git_dir(env):
+    core, manager, fake, _ = env
+    await manager.start_task(core.create_task("T", "app").id)
+    spec, _ = fake.started[0]
+    assert spec.git_dir == manager.config.repos[0].path / ".git"

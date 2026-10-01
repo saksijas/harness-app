@@ -1,4 +1,5 @@
 import time
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -62,3 +63,13 @@ def test_shutdown_continues_when_a_close_raises(config, caplog):
     assert fake.closed == [rid]
     assert "close failed" in caplog.text
     assert manager.core.get_run(rid).status == "running"
+
+
+def test_default_claude_runtime_uses_isolation_settings(config):
+    config.settings.worker_user = "sbworker"
+    config.settings.worker_cli = Path("/usr/local/libexec/switchboard/worker-cli")
+    _, manager = build(config)
+    runtime = manager.runtimes["claude"]
+    assert runtime.cli_path == config.settings.worker_cli
+    assert runtime.sandbox is config.settings.sandbox
+    manager.core.conn.close()

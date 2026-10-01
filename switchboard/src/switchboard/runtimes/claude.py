@@ -3,6 +3,7 @@ import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from typing import Any, Literal
 
 from claude_agent_sdk import (
@@ -17,9 +18,11 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
+from switchboard.config import SandboxConfig
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.policy import is_auto_allowed
+from switchboard.runtimes.sandbox import isolation_options
 
 
 @dataclass
@@ -41,8 +44,17 @@ def _stopped() -> PermissionResultDeny:
 
 
 class ClaudeRuntime:
-    def __init__(self, client_factory: Callable[..., Any] = ClaudeSDKClient) -> None:
+    def __init__(
+        self,
+        client_factory: Callable[..., Any] = ClaudeSDKClient,
+        *,
+        cli_path: Path | None = None,
+        sandbox: SandboxConfig | None = None,
+    ) -> None:
         self.client_factory = client_factory
+        # worker_cli: runs the CLI as worker_user through sudo (see deploy/).
+        self.cli_path = cli_path
+        self.sandbox = sandbox
         self.callbacks: RuntimeCallbacks | None = None
         self._sessions: dict[str, _Session] = {}
 
@@ -92,7 +104,8 @@ class ClaudeRuntime:
             return
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
-            env={"CLAUDE_CONFIG_DIR": str(spec.config_dir)},
+            cli_path=self.cli_path,
+            **isolation_options(spec.config_dir, self.sandbox, git_dir=spec.git_dir),
             model=spec.model,
             resume=resume,
             permission_mode="default",

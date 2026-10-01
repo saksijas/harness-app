@@ -8,9 +8,15 @@ class WorktreeError(Exception):
     pass
 
 
+# Workers can write inside the repo's .git (sandboxed commits); the daemon must
+# never execute anything from there as its own user: command-line -c beats the
+# repo's .git/config, so a planted core.hooksPath / core.fsmonitor is ignored.
+_SAFE = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+
+
 def _git(repo: Path, *args: str) -> str:
     proc = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True
+        ["git", *_SAFE, "-C", str(repo), *args], capture_output=True, text=True
     )
     if proc.returncode != 0:
         raise WorktreeError(proc.stderr.strip() or f"git {' '.join(args)} failed")

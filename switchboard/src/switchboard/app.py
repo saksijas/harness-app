@@ -27,7 +27,11 @@ def build(
     if runtimes is None:
         from switchboard.runtimes.claude import ClaudeRuntime
 
-        runtimes = {"claude": ClaudeRuntime()}
+        runtimes = {
+            "claude": ClaudeRuntime(
+                cli_path=config.settings.worker_cli, sandbox=config.settings.sandbox
+            )
+        }
     manager = RunManager(core, config, runtimes)
     for runtime in runtimes.values():
         runtime.callbacks = manager

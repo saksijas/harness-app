@@ -11,6 +11,7 @@ class RunSpec:
     model: str
     session_id: str | None
     auto_allow_commands: tuple[str, ...]
+    git_dir: Path | None = None  # the repo's .git: writable by sandboxed commits
 
 
 class RuntimeCallbacks(Protocol):

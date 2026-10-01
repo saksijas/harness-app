@@ -1,0 +1,66 @@
+"""Isolation options (env + bash sandbox) for Claude agent sessions.
+
+Shared by the worker runtime and the orchestrator brain so both build the CLI
+environment and sandbox the same way.
+"""
+
+from pathlib import Path
+from typing import Any
+
+from switchboard.config import TELEGRAM_TOKEN_ENV, SandboxConfig
+
+
+def sandbox_settings(
+    cfg: SandboxConfig, *, git_dir: Path | None = None
+) -> dict[str, Any] | None:
+    """The `sandbox` settings object for ClaudeAgentOptions, or None if disabled.
+
+    Passed verbatim into the CLI's --settings JSON, so it may use settings keys
+    the SDK's SandboxSettings TypedDict does not list (failIfUnavailable,
+    filesystem); both are in the Claude Code 2.1.285 settings schema.
+    """
+    if not cfg.enabled:
+        return None
+    settings: dict[str, Any] = {
+        "enabled": True,
+        # Otherwise the CLI only warns and runs commands unsandboxed when
+        # bubblewrap (Linux) or sandbox-exec (macOS) is unavailable.
+        "failIfUnavailable": True,
+        # True would approve every sandboxed Bash call before can_use_tool runs.
+        "autoAllowBashIfSandboxed": False,
+        "allowUnsandboxedCommands": False,
+        "excludedCommands": list(cfg.excluded_commands),
+        "network": {"allowedDomains": list(cfg.network_allowed_domains)},
+    }
+    if git_dir is not None:
+        # A worktree's commits write objects and refs into the main repo's .git,
+        # outside the worktree. Hooks and config stay read-only: the daemon runs
+        # git in that repo as its own user (and with hooks/fsmonitor disabled,
+        # see core/worktrees.py).
+        settings["filesystem"] = {
+            "allowWrite": [str(git_dir)],
+            "denyWrite": [str(git_dir / "hooks"), str(git_dir / "config")],
+        }
+    return settings
+
+
+def isolation_options(
+    config_dir: Path,
+    sandbox: SandboxConfig | None,
+    *,
+    git_dir: Path | None = None,
+) -> dict[str, Any]:
+    """`env` and `sandbox` keyword arguments for ClaudeAgentOptions.
+
+    The SDK builds the CLI environment as {**os.environ, **options.env}, so the
+    bot token is blanked here. That is defence in depth only and depends on
+    Task 11 popping the token from os.environ at startup
+    (config.pop_telegram_token), plus sudo's env_reset for worker_cli. Never
+    copy SWITCHBOARD_* values into this env.
+    """
+    return {
+        "env": {"CLAUDE_CONFIG_DIR": str(config_dir), TELEGRAM_TOKEN_ENV: ""},
+        "sandbox": (
+            sandbox_settings(sandbox, git_dir=git_dir) if sandbox is not None else None
+        ),
+    }
