@@ -28,6 +28,7 @@ from switchboard.orchestrator.tools import (
     build_server,
 )
 from switchboard.web.api import api_router
+from switchboard.web.dashboard import dashboard_built, dashboard_router
 from switchboard.web.pages import pages_router
 from switchboard.web.stream import EventStreams
 
@@ -198,7 +199,14 @@ def build(
 
     app = FastAPI(title="Switchboard", lifespan=lifespan)
     app.include_router(api_router(manager, chat=chat, streams=live), prefix="/api")
-    app.include_router(pages_router(manager))
+    dist = settings.dashboard_path
+    built = dashboard_built(dist)
+    if built:
+        app.include_router(dashboard_router(dist, settings))
+    else:
+        log.info("no dashboard build at %s; / serves the M1 pages", dist)
+    app.include_router(pages_router(manager, dashboard=built))
+    app.state.dashboard = built
     app.state.telegram = telegram
     app.state.orchestrator = orchestrator
     app.state.streams = live

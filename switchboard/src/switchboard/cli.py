@@ -32,7 +32,20 @@ def main(argv: list[str] | None = None) -> int:
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
     doctor_cmd.add_argument("--daemon-user", default="switchboard")
     doctor_cmd.add_argument("--python", default="/usr/bin/python3")
+    openapi_cmd = sub.add_parser("openapi", help="print the API's OpenAPI schema")
+    openapi_cmd.add_argument("--out", type=Path, default=None)
     args = parser.parse_args(argv)
+
+    if args.command == "openapi":  # no config: the schema does not depend on it
+        from switchboard.openapi import render_schema
+
+        text = render_schema()
+        if args.out is None:
+            print(text, end="")
+        else:
+            args.out.write_text(text)
+        return 0
+
     config = load_config(args.config)
 
     if args.command == "serve":

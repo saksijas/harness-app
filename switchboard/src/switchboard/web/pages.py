@@ -16,9 +16,12 @@ from switchboard.web.auth import require_login, require_same_origin
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 
-def pages_router(manager: RunManager) -> APIRouter:
+def pages_router(manager: RunManager, *, dashboard: bool = False) -> APIRouter:
+    """The M1 server-rendered pages (the phone fallback). With the dashboard
+    built, `/` opens it; the M1 inbox is always at /inbox."""
     core = manager.core
     router = APIRouter(
+        include_in_schema=False,
         dependencies=[
             Depends(require_login(manager.config.settings)),
             Depends(require_same_origin),
@@ -38,8 +41,7 @@ def pages_router(manager: RunManager) -> APIRouter:
 
     # Every route is async so sqlite work stays on the event loop thread.
 
-    @router.get("/", response_class=HTMLResponse)
-    async def inbox(request: Request) -> HTMLResponse:
+    def inbox_page(request: Request) -> HTMLResponse:
         return render(
             request,
             "inbox.html",
@@ -47,6 +49,16 @@ def pages_router(manager: RunManager) -> APIRouter:
             runs=core.list_runs()[:30],
             tasks=core.list_tasks()[:30],
         )
+
+    @router.get("/", response_model=None)
+    async def home(request: Request) -> HTMLResponse | RedirectResponse:
+        if dashboard:
+            return RedirectResponse("/app/", status_code=303)
+        return inbox_page(request)
+
+    @router.get("/inbox", response_class=HTMLResponse)
+    async def inbox(request: Request) -> HTMLResponse:
+        return inbox_page(request)
 
     def question_page(
         request: Request, q: Any, status: int = 200, error: str | None = None
