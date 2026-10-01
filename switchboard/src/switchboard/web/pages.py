@@ -1,0 +1,159 @@
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from switchboard.core.runs import RunClosed, RunManager
+from switchboard.core.service import AlreadyAnswered, NotFound
+from switchboard.web.answers import form_to_answer
+from switchboard.web.auth import require_login, require_same_origin
+
+# Jinja2Templates autoescapes .html templates; agent text is untrusted, so
+# templates must never use |safe.
+TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+
+def pages_router(manager: RunManager) -> APIRouter:
+    core = manager.core
+    router = APIRouter(
+        dependencies=[
+            Depends(require_login(manager.config.settings)),
+            Depends(require_same_origin),
+        ]
+    )
+
+    def found(fn: Callable[..., Any], *args: Any) -> Any:
+        try:
+            return fn(*args)
+        except NotFound as exc:
+            raise HTTPException(404, "not found") from exc
+
+    def render(
+        request: Request, name: str, status: int = 200, **ctx: Any
+    ) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(request, name, ctx, status_code=status)
+
+    # Every route is async so sqlite work stays on the event loop thread.
+
+    @router.get("/", response_class=HTMLResponse)
+    async def inbox(request: Request) -> HTMLResponse:
+        return render(
+            request,
+            "inbox.html",
+            questions=core.pending_questions(),
+            runs=core.list_runs()[:30],
+            tasks=core.list_tasks()[:30],
+        )
+
+    def question_page(
+        request: Request, q: Any, status: int = 200, error: str | None = None
+    ) -> HTMLResponse:
+        run = core.get_run(q.run_id)
+        context = [
+            e for e in core.events_for("run", run.id) if e["kind"] == "run.message"
+        ][-5:]
+        return render(
+            request,
+            "question.html",
+            status=status,
+            q=q,
+            run=run,
+            task=core.get_task(run.task_id),
+            context=context,
+            error=error,
+        )
+
+    @router.get("/q/{question_id}", response_class=HTMLResponse)
+    async def question(request: Request, question_id: str) -> HTMLResponse:
+        return question_page(request, found(core.get_question, question_id))
+
+    @router.post("/q/{question_id}")
+    async def answer(request: Request, question_id: str) -> Any:
+        q = found(core.get_question, question_id)
+        form = {k: str(v) for k, v in (await request.form()).items()}
+        try:
+            await manager.answer(question_id, form_to_answer(q, form), via="web")
+        except AlreadyAnswered as exc:
+            return render(
+                request,
+                "question.html",
+                status=409,
+                q=exc.question,
+                run=core.get_run(q.run_id),
+                task=None,
+                context=[],
+                error=f"already answered by {exc.question.answered_by} "
+                f"via {exc.question.answered_via}",
+            )
+        except ValueError as exc:
+            return question_page(request, q, 422, f"invalid answer: {exc}")
+        return RedirectResponse("/", status_code=303)
+
+    @router.get("/run/{run_id}", response_class=HTMLResponse)
+    async def run(request: Request, run_id: str) -> HTMLResponse:
+        r = found(core.get_run, run_id)
+        return render(
+            request,
+            "run.html",
+            run=r,
+            task=core.get_task(r.task_id),
+            events=core.events_for("run", run_id)[-40:],
+            pending=core.pending_question_for(run_id),
+        )
+
+    @router.post("/run/{run_id}/send")
+    async def send(
+        run_id: str,
+        text: str = Form(...),
+        mode: Literal["queue", "interrupt"] = Form("queue"),
+    ) -> RedirectResponse:
+        found(core.get_run, run_id)
+        try:
+            await manager.send(run_id, text, mode)
+        except RunClosed as exc:
+            raise HTTPException(409, "run is closed") from exc
+        return RedirectResponse(f"/run/{run_id}", status_code=303)
+
+    @router.post("/run/{run_id}/stop")
+    async def stop(run_id: str) -> RedirectResponse:
+        found(core.get_run, run_id)
+        await manager.stop(run_id)
+        return RedirectResponse(f"/run/{run_id}", status_code=303)
+
+    @router.get("/task/{task_id}", response_class=HTMLResponse)
+    async def task(request: Request, task_id: str) -> HTMLResponse:
+        t = found(core.get_task, task_id)
+        return render(
+            request,
+            "task.html",
+            task=t,
+            runs=core.list_runs(task_id=task_id),
+            events=core.events_for("task", task_id),
+        )
+
+    @router.get("/new", response_class=HTMLResponse)
+    async def new_form(request: Request) -> HTMLResponse:
+        return render(request, "new_task.html", repos=manager.config.repos)
+
+    @router.post("/new")
+    async def new(
+        title: str = Form(...),
+        repo: str = Form(...),
+        body: str = Form(""),
+        start: str | None = Form(None),
+    ) -> RedirectResponse:
+        try:
+            manager.config.repo(repo)
+        except KeyError as exc:
+            raise HTTPException(422, "unknown repo") from exc
+        if reason := manager.unavailable_reason("claude"):
+            raise HTTPException(422, reason)
+        task = core.create_task(title, repo, body=body, runtime="claude")
+        if start:
+            await manager.start_task(task.id)
+        return RedirectResponse(f"/task/{task.id}", status_code=303)
+
+    return router

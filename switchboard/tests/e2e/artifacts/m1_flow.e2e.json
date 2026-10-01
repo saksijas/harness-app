@@ -1,0 +1,161 @@
+[
+  {
+    "branches": [
+      "sb/t1"
+    ],
+    "fake": {
+      "closed": 0,
+      "resumed": [],
+      "sent": [],
+      "started": [
+        "# Task: E2E task\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. When finished, summarize what you changed."
+      ]
+    },
+    "http": "POST /api/tasks",
+    "run_count": 1,
+    "run_status": "running",
+    "status": 201,
+    "step": "1 create and start task",
+    "task": {
+      "branch": "sb/t1",
+      "repo": "app",
+      "status": "active",
+      "title": "E2E task"
+    },
+    "worktree": "<tmp>/worktrees/app/t1",
+    "worktree_exists": true
+  },
+  {
+    "ask_resolved": false,
+    "http": "GET /api/inbox",
+    "pending_questions": [
+      {
+        "id": "q1",
+        "kind": "decision",
+        "status": "pending"
+      }
+    ],
+    "step": "2 agent asks a decision question"
+  },
+  {
+    "agent_received": {
+      "answers": {
+        "Colour?": "red"
+      }
+    },
+    "first_post": {
+      "location": "/",
+      "method": "POST",
+      "path": "/q/{question_id}",
+      "status": 303
+    },
+    "inbox_lists_question": true,
+    "invalid_api_answer": {
+      "method": "POST",
+      "path": "/api/questions/{question_id}/answer",
+      "question_status_after": "pending",
+      "status": 422
+    },
+    "question": {
+      "answer": {
+        "answers": {
+          "Colour?": "red"
+        }
+      },
+      "answered_by": "user",
+      "answered_via": "web",
+      "status": "answered"
+    },
+    "question_events": [
+      "question.raised",
+      "question.answered"
+    ],
+    "second_post": {
+      "method": "POST",
+      "path": "/q/{question_id}",
+      "status": 409
+    },
+    "step": "3 answer via page"
+  },
+  {
+    "http": "GET /api/runs/{run_id}",
+    "run_status": "idle",
+    "step": "4 turn finished"
+  },
+  {
+    "body": {
+      "status": "sent"
+    },
+    "fake": {
+      "closed": 0,
+      "resumed": [],
+      "sent": [
+        [
+          "also add tests",
+          "queue"
+        ]
+      ],
+      "started": [
+        "# Task: E2E task\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. When finished, summarize what you changed."
+      ]
+    },
+    "http": "POST /api/runs/{run_id}/send",
+    "run_status": "running",
+    "status": 200,
+    "step": "5 operator follow-up"
+  },
+  {
+    "fake": {
+      "closed": 0,
+      "resumed": [
+        "The daemon restarted and your previous turn was interrupted. Check the state of the worktree and continue the task."
+      ],
+      "sent": [],
+      "started": []
+    },
+    "http": "GET /api/runs/{run_id}",
+    "run_events_tail": [
+      "run.status",
+      "run.message",
+      "run.status"
+    ],
+    "run_status": "running",
+    "step": "6 restart and recover"
+  },
+  {
+    "branches": [
+      "sb/t1"
+    ],
+    "fake": {
+      "closed": 1,
+      "resumed": [
+        "The daemon restarted and your previous turn was interrupted. Check the state of the worktree and continue the task."
+      ],
+      "sent": [],
+      "started": []
+    },
+    "http": "POST /api/tasks/{task_id}/close",
+    "run_events": [
+      "run.created",
+      "run.status",
+      "run.session",
+      "run.status",
+      "run.status",
+      "run.status",
+      "run.message",
+      "run.status",
+      "run.status"
+    ],
+    "run_status": "stopped",
+    "status": 200,
+    "step": "7 close task",
+    "task_events": [
+      "task.created",
+      "task.worktree",
+      "task.status",
+      "task.status"
+    ],
+    "task_status": "done",
+    "worktree_exists": false
+  }
+]

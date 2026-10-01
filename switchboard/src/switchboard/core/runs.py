@@ -1,0 +1,378 @@
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+
+from switchboard.config import Config
+from switchboard.core import capacity, worktrees
+from switchboard.core.models import Question, Run, Task
+from switchboard.core.service import Core
+from switchboard.runtimes.base import RunSpec, WorkerRuntime
+
+log = logging.getLogger(__name__)
+
+Listener = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+
+class RunClosed(Exception):
+    pass
+
+
+def build_prompt(task: Task) -> str:
+    parts = [f"# Task: {task.title}"]
+    if task.linear_id:
+        parts.append(f"Linear issue: {task.linear_id}")
+    if task.body:
+        parts.append(task.body)
+    parts.append(
+        "Work in the current directory (a git worktree on its own branch). "
+        "Commit your work with clear messages. Ask with AskUserQuestion when a "
+        "product decision is needed. When finished, summarize what you changed."
+    )
+    return "\n\n".join(parts)
+
+
+class RunManager:
+    def __init__(
+        self, core: Core, config: Config, runtimes: dict[str, WorkerRuntime]
+    ) -> None:
+        self.core = core
+        self.config = config
+        self.runtimes = runtimes
+        self.listeners: list[Listener] = []
+        self._waiters: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._pump_lock = asyncio.Lock()
+        # A run has at most one pending question; parallel tool-permission
+        # requests from one session queue here instead of hitting that index.
+        self._question_locks: dict[str, asyncio.Lock] = {}
+
+    # --- helpers ---------------------------------------------------------
+
+    async def _notify(self, kind: str, data: dict[str, Any]) -> None:
+        for listener in self.listeners:
+            await listener(kind, data)
+
+    def _spec(self, run: Run) -> RunSpec:
+        task = self.core.get_task(run.task_id)
+        account = next(
+            (a for a in self.config.accounts if a.alias == run.account), None
+        )
+        if account is None:
+            raise KeyError(f"account {run.account!r} not in config")
+        return RunSpec(
+            run_id=run.id,
+            cwd=Path(run.worktree or ""),
+            config_dir=account.config_dir,
+            model=self.config.settings.claude_model,
+            session_id=run.session_id,
+            auto_allow_commands=tuple(self.config.repo(task.repo).auto_allow_commands),
+        )
+
+    def _closed(self, run_id: str) -> bool:
+        return self.core.get_run(run_id).status in ("done", "stopped")
+
+    async def _deliver(
+        self,
+        run: Run,
+        text: str,
+        mode: Literal["queue", "interrupt"] = "queue",
+        *,
+        failure_prefix: str = "",
+    ) -> None:
+        """Hand `text` to the run's session, reopening it if it is gone.
+
+        A runtime error fails the run (the operator gets a failure question)
+        instead of escaping to the caller and leaving the run "running".
+        """
+        runtime = self.runtimes[run.runtime]
+        try:
+            if runtime.has_session(run.id):
+                await runtime.send(run.id, text, mode)
+                return
+            if run.session_id is None:
+                # A fresh session knows nothing about the task: restate it.
+                text = f"{build_prompt(self.core.get_task(run.task_id))}\n\n{text}"
+            await runtime.resume(self._spec(run), text)
+        except Exception as exc:
+            log.exception("delivering to run %s failed", run.id)
+            await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
+
+    async def _resume(self, run: Run, prompt: str, *, failure_prefix: str = "") -> None:
+        self.core.set_run_status(run.id, "running")
+        await self._deliver(run, prompt, failure_prefix=failure_prefix)
+
+    RESTART_PROMPT = (
+        "The daemon restarted and your previous turn was interrupted. "
+        "Check the state of the worktree and continue the task."
+    )
+
+    async def recover(self) -> None:
+        for run in self.core.list_runs(statuses=("starting", "running")):
+            try:
+                if run.session_id:
+                    await self._resume(
+                        run, self.RESTART_PROMPT, failure_prefix="recovery failed: "
+                    )
+                else:
+                    await self.failed(
+                        run.id, "crash", "daemon restarted before the session started"
+                    )
+            except Exception as exc:
+                log.exception("recovery of run %s failed", run.id)
+                try:
+                    await self.failed(run.id, "crash", f"recovery failed: {exc}")
+                except Exception:
+                    log.exception("could not mark run %s failed", run.id)
+
+    # --- starting --------------------------------------------------------
+
+    async def start_task(
+        self,
+        task_id: str,
+        *,
+        runtime: str | None = None,
+        role: str = "build",
+        prompt: str | None = None,
+    ) -> Run | None:
+        task = self.core.get_task(task_id)
+        runtime = runtime or task.default_runtime
+        account = capacity.pick_account(self.core, runtime)
+        if account is None or not capacity.has_global_slot(
+            self.core, self.config.settings.max_concurrent_runs
+        ):
+            if task.status != "queued":
+                self.core.queue_task(task_id)
+            return None
+        repo = self.config.repo(task.repo)
+        path, branch = worktrees.ensure_worktree(
+            repo, self.config.settings.worktree_root, task.id
+        )
+        self.core.set_task_worktree(task.id, str(path), branch)
+        run = self.core.create_run(task.id, runtime, role, account, str(path), branch)
+        self.core.set_run_status(run.id, "running")
+        run = self.core.get_run(run.id)
+        try:
+            await self.runtimes[runtime].start(
+                self._spec(run), prompt or build_prompt(task)
+            )
+        except Exception as exc:  # runtime could not open a session
+            await self.failed(run.id, "crash", str(exc))
+        return self.core.get_run(run.id)
+
+    def unavailable_reason(self, runtime: str) -> str | None:
+        """Why tasks for `runtime` can never start with this config, or None."""
+        if runtime not in self.runtimes:
+            return f"runtime {runtime!r} is not available"
+        if not any(a.provider == runtime for a in self.config.accounts):
+            return f"no account configured for runtime {runtime!r}"
+        return None
+
+    async def _park(self, task_id: str, error: str) -> None:
+        """Take a task that cannot start off the queue so it cannot block it."""
+        self.core.set_task_status(task_id, "draft")
+        self.core.record_task_event(task_id, "task.start_failed", error=error)
+        await self._notify("task_start_failed", {"task_id": task_id, "error": error})
+
+    async def pump_queue(self) -> list[Run]:
+        started: list[Run] = []
+        async with self._pump_lock:
+            while (task := capacity.next_queued_task(self.core)) is not None:
+                if reason := self.unavailable_reason(task.default_runtime):
+                    await self._park(task.id, reason)
+                    continue
+                try:
+                    run = await self.start_task(task.id)
+                except worktrees.WorktreeError as exc:
+                    await self._park(task.id, str(exc))
+                    continue
+                if run is None:  # no capacity right now: keep FIFO order
+                    break
+                started.append(run)
+        return started
+
+    # --- RuntimeCallbacks ------------------------------------------------
+
+    async def activity(self, run_id: str) -> None:
+        if self._closed(run_id):
+            return
+        self.core.touch_run(run_id)
+
+    async def session_started(self, run_id: str, session_id: str) -> None:
+        if self._closed(run_id):
+            return
+        if self.core.get_run(run_id).session_id != session_id:
+            self.core.set_session(run_id, session_id)
+
+    async def message(self, run_id: str, text: str) -> None:
+        if self._closed(run_id):
+            return
+        self.core.record_run_message(run_id, text)
+
+    async def question(
+        self, run_id: str, kind: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
+        lock = self._question_locks.setdefault(run_id, asyncio.Lock())
+        async with lock:
+            # Re-checked after waiting: the run may have stopped, or failed and
+            # now carry a failure question, while an earlier question was open.
+            if self._closed(run_id) or self.core.pending_question_for(run_id):
+                raise RunClosed(run_id)
+            q = self.core.raise_question(run_id, kind, body)
+            future: asyncio.Future[dict[str, Any]] = (
+                asyncio.get_running_loop().create_future()
+            )
+            self._waiters[q.id] = future
+            await self._notify("question", {"question_id": q.id})
+            try:
+                return await future
+            finally:
+                self._waiters.pop(q.id, None)
+
+    async def turn_finished(self, run_id: str, summary: str) -> None:
+        if self._closed(run_id):
+            return
+        self.core.set_run_status(run_id, "idle", summary=summary[:2000])
+        await self._notify("run_idle", {"run_id": run_id})
+        await self.pump_queue()
+
+    async def failed(self, run_id: str, error_kind: str, detail: str) -> None:
+        run = self.core.get_run(run_id)
+        if run.status in ("done", "stopped"):
+            return
+        if error_kind == "rate_limit" and run.account:
+            capacity.set_cooldown(
+                self.core, run.account, self.core.clock() + timedelta(minutes=30)
+            )
+        if error_kind == "auth" and run.account:
+            capacity.mark_unusable(self.core, run.account)
+        # A failed session is dead or hung; retry reopens it by session_id.
+        await self.runtimes[run.runtime].close(run_id)
+        self.core.set_run_status(run_id, "failed", error_kind=error_kind)
+        if (pending := self.core.pending_question_for(run_id)) is not None:
+            self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+        q = self.core.raise_question(
+            run_id,
+            "failure",
+            {
+                "error_kind": error_kind,
+                "detail": detail[:2000],
+                "actions": ["retry", "requeue", "stop"],
+            },
+        )
+        await self._notify("question", {"question_id": q.id})
+
+    # --- operator actions ------------------------------------------------
+
+    @staticmethod
+    def validate_answer(q: Question, answer: dict[str, Any]) -> None:
+        """Raise ValueError unless `answer` is a well-formed answer to `q`.
+
+        Runs before the compare-and-set: an answer is irrevocable, and an
+        unrecognised failure action must not be read as "stop".
+        """
+        if q.kind == "failure":
+            action = answer.get("action")
+            if action not in q.body.get("actions", []):
+                raise ValueError(f"action must be one of {q.body.get('actions')}")
+        elif q.kind in ("permission", "approval"):
+            if not isinstance(answer.get("allow"), bool):
+                raise ValueError('answer needs a boolean "allow"')
+        elif q.kind == "decision" and not isinstance(answer.get("answers"), dict):
+            raise ValueError('answer needs an "answers" object')
+
+    async def answer(
+        self, question_id: str, answer: dict[str, Any], *, by: str = "user", via: str
+    ) -> Question:
+        self.validate_answer(self.core.get_question(question_id), answer)
+        q = self.core.answer_question(question_id, answer, by=by, via=via)
+        if self._closed(q.run_id):
+            # Defensive: a stopped or done run is never resumed by an answer.
+            return q
+        if q.kind == "failure":
+            await self._apply_failure_action(q)
+            return q
+        waiter = self._waiters.get(question_id)
+        if waiter is not None and not waiter.done():
+            waiter.set_result(answer)
+        else:  # the session that asked is gone (restart): restate and resume
+            run = self.core.get_run(q.run_id)
+            await self._resume(
+                run,
+                "Before an interruption you asked:\n"
+                f"{q.body}\n\nThe answer is:\n{answer}\n\nContinue from there.",
+            )
+        return q
+
+    async def _apply_failure_action(self, q: Question) -> None:
+        action = (q.answer or {}).get("action")
+        run = self.core.get_run(q.run_id)
+        if action == "retry":
+            await self._resume(
+                run,
+                "The previous attempt failed "
+                f"({q.body.get('error_kind')}: {q.body.get('detail')}). "
+                "Check the state of the worktree and continue the task.",
+            )
+        elif action == "requeue":
+            await self.stop(run.id)
+            self.core.queue_task(run.task_id)
+            await self.pump_queue()
+        else:  # "stop": validate_answer admits only the offered actions
+            await self.stop(run.id)
+
+    async def send(
+        self, run_id: str, text: str, mode: Literal["queue", "interrupt"] = "queue"
+    ) -> None:
+        run = self.core.get_run(run_id)
+        if run.status in ("done", "stopped"):
+            raise RunClosed(run_id)
+        if run.status == "idle":
+            self.core.set_run_status(run_id, "running")
+        await self._deliver(run, text, mode)
+        self.core.record_run_message(run_id, f"[operator] {text}")
+
+    async def stop(self, run_id: str) -> Run:
+        run = self.core.get_run(run_id)
+        if run.status in ("done", "stopped"):
+            return run
+        if (pending := self.core.pending_question_for(run_id)) is not None:
+            self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+        # Mark stopped before close() yields, so a parallel question queued on
+        # the per-run lock sees a closed run instead of raising an orphan.
+        stopped = self.core.set_run_status(run_id, "stopped")
+        await self.runtimes[run.runtime].close(run_id)
+        return stopped
+
+    async def close_task(
+        self, task_id: str, status: Literal["done", "cancelled"]
+    ) -> Task:
+        task = self.core.get_task(task_id)
+        for run in self.core.list_runs(task_id=task_id):
+            if run.status not in ("done", "stopped", "failed"):
+                await self.stop(run.id)
+        if task.worktree:
+            worktrees.release_worktree(
+                self.config.repo(task.repo), Path(task.worktree)
+            )
+        return self.core.set_task_status(task_id, status)
+
+    async def check_stalls(self) -> list[str]:
+        limit = self.core.clock() - timedelta(
+            minutes=self.config.settings.stall_minutes
+        )
+        stalled = [
+            r.id
+            for r in self.core.list_runs(statuses=("running",))
+            if datetime.fromisoformat(r.last_activity_at) < limit
+        ]
+        for run_id in stalled:
+            await self.failed(run_id, "stalled", "no activity from the agent")
+        return stalled

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>{{ task.title }}</h2>
+<p class="muted">{{ task.status }} · {{ task.repo }} · {{ task.branch or 'no branch yet' }}</p>
+<pre>{{ task.body }}</pre>
+<h3>Runs</h3>
+{% for r in runs %}<div class="card"><a href="/run/{{ r.id }}">{{ r.id }}</a> <span class="muted">{{ r.status }}</span></div>{% endfor %}
+<h3>Timeline</h3>
+{% for e in events %}<div class="muted">{{ e.at }} · {{ e.kind }}</div>{% endfor %}
+{% endblock %}

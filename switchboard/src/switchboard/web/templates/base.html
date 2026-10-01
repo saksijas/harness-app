@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Switchboard{% endblock %}</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --accent:#2457d6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111; --fg:#eee; --muted:#999; --line:#333; --accent:#7aa2ff; } }
+  body { background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif;
+         margin:0 auto; max-width:720px; padding:12px 16px 48px; }
+  a { color:var(--accent); } .muted { color:var(--muted); font-size:14px; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:12px; margin:10px 0; }
+  button, input[type=submit] { font-size:16px; padding:10px 14px; margin:4px 4px 4px 0;
+         border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  textarea, input[type=text], select { width:100%; box-sizing:border-box; font-size:16px;
+         padding:8px; border-radius:8px; border:1px solid var(--line);
+         background:var(--bg); color:var(--fg); }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:14px; }
+  .error { color:#c33; }
+</style>
+</head>
+<body>
+<nav><a href="/">Inbox</a> · <a href="/new">New task</a></nav>
+{% block body %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>{{ task.title }}</h2>
+<p class="muted">{{ run.runtime }} · {{ run.status }} · {{ run.branch }} · {{ run.account }}</p>
+{% if pending %}<p><a href="/q/{{ pending.id }}">Pending {{ pending.kind }} question</a></p>{% endif %}
+{% for e in events %}
+  <div class="card"><div class="muted">{{ e.at }} · {{ e.kind }}</div>
+  {% if e.text %}<pre>{{ e.text[:2000] }}</pre>{% endif %}</div>
+{% endfor %}
+<form method="post" action="/run/{{ run.id }}/send">
+  <textarea name="text" rows="3" placeholder="Follow-up or steering"></textarea>
+  <button name="mode" value="queue">Send</button>
+  <button name="mode" value="interrupt">Interrupt and send</button>
+</form>
+<form method="post" action="/run/{{ run.id }}/stop"><button>Stop run</button></form>
+{% endblock %}
