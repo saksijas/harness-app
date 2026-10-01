@@ -71,6 +71,18 @@ def test_files_outside_dist_and_missing_files_are_404(config, dist):
     manager.core.conn.close()
 
 
+def test_api_docs_are_not_served(config, dist):
+    # The schema is exported offline (switchboard openapi); the daemon does
+    # not publish it or the interactive docs, with or without the header.
+    app, manager = app_with(config, dist)
+    client = TestClient(app)
+    for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+        assert client.get(path).status_code == 404, path
+        assert client.get(path, headers=H).status_code == 404, path
+    assert "/api/overview" in app.openapi()["paths"]
+    manager.core.conn.close()
+
+
 def test_cache_headers(config, dist):
     app, manager = app_with(config, dist)
     client = TestClient(app)
