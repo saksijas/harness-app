@@ -58,7 +58,10 @@ def is_auto_allowed(
             is_pattern_ok(tool_input.get(k)) for k in PATTERN_KEYS
         ):
             return False
-        return all(is_path_inside(cwd, p) for p in paths)
+        try:
+            return all(is_path_inside(cwd, p) for p in paths)
+        except (OSError, ValueError):  # e.g. a NUL byte: ask the operator
+            return False
     if tool_name == "Bash":
         command = str(tool_input.get("command", "")).strip()
         if "~" in command or any(ch in SHELL_META for ch in command):

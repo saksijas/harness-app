@@ -29,6 +29,10 @@ SendToUser = Callable[[str], Awaitable[None]]
 Handler = Callable[["OrchestratorTools", dict[str, Any]], Awaitable[ToolResult]]
 CLOSED_RUN_STATUSES = ("done", "stopped")
 M2_RUNTIME = "claude"  # no Codex runtime in M2
+TITLE_MAX = 200
+TEXT_MAX = 32000  # task body, follow-ups, replies to the user
+# A run in these states is blocked on a question only the user may answer.
+USER_ONLY_RUN_STATUSES = ("failed", "waiting")
 
 
 class ToolInputError(ValueError):
@@ -44,12 +48,20 @@ def _error(message: str) -> ToolResult:
     return {"content": [{"type": "text", "text": message}], "is_error": True}
 
 
-def _str_arg(args: dict[str, Any], key: str, default: str | None = None) -> str:
+def _str_arg(
+    args: dict[str, Any],
+    key: str,
+    default: str | None = None,
+    *,
+    max_length: int | None = None,
+) -> str:
     value = args.get(key, default)
     if value is None:
         raise ToolInputError(f"missing argument {key!r}")
     if not isinstance(value, str):
         raise ToolInputError(f"{key} must be a string")
+    if max_length is not None and len(value) > max_length:
+        raise ToolInputError(f"{key} is longer than {max_length} characters")
     return value
 
 
@@ -92,6 +104,8 @@ def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
 
 
 _STR = {"type": "string"}
+_TITLE = {"type": "string", "maxLength": TITLE_MAX}
+_TEXT = {"type": "string", "maxLength": TEXT_MAX}
 
 TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
     (
@@ -105,8 +119,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "queue or start is true; start runs it now if capacity allows.",
         _schema(
             {
-                "title": _STR,
-                "body": _STR,
+                "title": _TITLE,
+                "body": _TEXT,
                 "repo": _STR,
                 "runtime": {"type": "string", "enum": [M2_RUNTIME]},
                 "queue": {"type": "boolean"},
@@ -132,7 +146,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema(
             {
                 "run_id": _STR,
-                "text": _STR,
+                "text": _TEXT,
                 "mode": {"type": "string", "enum": ["queue", "interrupt"]},
             },
             ["run_id", "text"],
@@ -159,7 +173,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "reply_to_user",
         "Send a short plain-text message to the user's phone. The only way the "
         "user sees anything you say.",
-        _schema({"text": _STR}, ["text"]),
+        _schema({"text": _TEXT}, ["text"]),
     ),
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
@@ -178,10 +192,10 @@ class OrchestratorTools:
 
     @_guarded
     async def create_task(self, args: dict[str, Any]) -> ToolResult:
-        title = _str_arg(args, "title").strip()
+        title = _str_arg(args, "title", max_length=TITLE_MAX).strip()
         if not title:
             raise ToolInputError("title is empty")
-        body = _str_arg(args, "body", "")
+        body = _str_arg(args, "body", "", max_length=TEXT_MAX)
         repo = _str_arg(args, "repo")
         runtime = _str_arg(args, "runtime", M2_RUNTIME)
         queue, start = _bool_arg(args, "queue"), _bool_arg(args, "start")
@@ -268,12 +282,14 @@ class OrchestratorTools:
     @_guarded
     async def send_to_run(self, args: dict[str, Any]) -> ToolResult:
         run_id = _str_arg(args, "run_id")
-        text = _str_arg(args, "text").strip()
+        text = _str_arg(args, "text", max_length=TEXT_MAX).strip()
         mode = _str_arg(args, "mode", "queue")
         if not text:
             raise ToolInputError("text is empty")
         if mode not in ("queue", "interrupt"):
             raise ToolInputError("mode must be queue or interrupt")
+        if blocked := self._user_only(run_id):
+            return blocked
         try:
             await self.manager.send(run_id, text, mode, source="orchestrator")
         except NotFound:
@@ -285,6 +301,8 @@ class OrchestratorTools:
     @_guarded
     async def interrupt_run(self, args: dict[str, Any]) -> ToolResult:
         run_id = _str_arg(args, "run_id")
+        if blocked := self._user_only(run_id):
+            return blocked
         try:
             await self.manager.interrupt(run_id)
         except NotFound:
@@ -292,6 +310,26 @@ class OrchestratorTools:
         except RunClosed:
             return _error(f"run {run_id} is not running")
         return _ok({"run_id": run_id, "interrupted": True})
+
+    def _user_only(self, run_id: str) -> ToolResult | None:
+        """Refuse to touch a run blocked on a question only the user answers.
+
+        Sending to a failed run would resume it (an implicit "retry" of its
+        failure question); steering or interrupting a waiting run would act
+        around a pending permission, approval or decision question.
+        """
+        try:
+            run = self.core.get_run(run_id)
+        except NotFound:
+            return _error(f"no run {run_id}")
+        pending = self.core.pending_question_for(run_id)
+        if pending is None and run.status not in USER_ONLY_RUN_STATUSES:
+            return None
+        what = f"its {pending.kind} question {pending.id}" if pending else "it"
+        return _error(
+            f"run {run_id} is {run.status} and {what} is waiting for the user; "
+            "only the user can answer it"
+        )
 
     @_guarded
     async def stop_run(self, args: dict[str, Any]) -> ToolResult:
@@ -318,7 +356,7 @@ class OrchestratorTools:
 
     @_guarded
     async def reply_to_user(self, args: dict[str, Any]) -> ToolResult:
-        text = _str_arg(args, "text").strip()
+        text = _str_arg(args, "text", max_length=TEXT_MAX).strip()
         if not text:
             raise ToolInputError("text is empty")
         await self.send_to_user(text)

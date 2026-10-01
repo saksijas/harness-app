@@ -16,13 +16,21 @@ Failure modes pinned here:
 7. `reorder_queue` given a string iterates its characters as task ids.
 8. A tool reaches SQLite directly instead of going through Core/RunManager.
 9. A tool's input schema accepts unknown keys, or the SDK rewrites it.
+10. `send_to_run` on a failed run resumes it with orchestrator text (an implicit
+    "retry" of the user's failure question); `send_to_run`/`interrupt_run` on a
+    waiting run, or one with a pending question, steers or interrupts a worker
+    blocked on a question only the user may answer.
+11. Oversize titles, bodies or messages are accepted (schema without maxLength,
+    or the limit not enforced on direct calls).
 """
 
+import asyncio
 import inspect
 import json
 
 import pytest
 
+from switchboard.core import capacity
 from switchboard.core.runs import RunClosed
 from switchboard.orchestrator import tools as tools_module
 from switchboard.orchestrator.policy import MCP_PREFIX
@@ -270,3 +278,81 @@ async def test_unexpected_exceptions_become_error_results(env) -> None:
 
     env.manager.stop = broken_stop
     assert "gone" in error_text(await env.tools.stop_run({"run_id": rid}))
+
+
+async def _blocked_runs(env) -> list[tuple[str, str]]:
+    """(run_id, question_id) for a failed, a waiting and a running-but-asked run."""
+    out = []
+    failed = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    await env.manager.failed(failed, "crash", "worker died")
+    out.append((failed, env.core.pending_question_for(failed).id))
+    config = env.manager.config
+    config.settings.max_concurrent_runs = 5
+    extra = config.accounts[0].model_copy(update={"alias": "claude-c"})
+    config.accounts.append(extra)
+    capacity.sync_accounts(env.core, config.accounts)
+    waiting = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    env.pending = [env.fake.ask(waiting, "permission", {"tool_name": "Bash"})]
+    await asyncio.sleep(0)
+    assert env.core.get_run(waiting).status == "waiting"
+    out.append((waiting, env.core.pending_question_for(waiting).id))
+    asked = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    env.pending.append(env.fake.ask(asked, "decision", {"questions": []}))
+    await asyncio.sleep(0)
+    env.core.set_run_status(asked, "running")
+    out.append((asked, env.core.pending_question_for(asked).id))
+    return out
+
+
+async def test_send_and_interrupt_never_bypass_a_pending_question(env) -> None:
+    blocked = await _blocked_runs(env)
+    events_before = {rid: len(env.core.events_for("run", rid)) for rid, _ in blocked}
+    for rid, qid in blocked:
+        for mode in ("queue", "interrupt"):
+            text = error_text(
+                await env.tools.send_to_run({"run_id": rid, "text": "go", "mode": mode})
+            )
+            assert qid in text and "only the user" in text
+        text = error_text(await env.tools.interrupt_run({"run_id": rid}))
+        assert qid in text and "only the user" in text
+        assert env.core.pending_question_for(rid).id == qid
+        assert len(env.core.events_for("run", rid)) == events_before[rid]
+    assert env.fake.sent == [] and env.fake.interrupted == []
+    assert env.fake.resumed == []
+    # failed() raises a failure question, which moves the run to "waiting".
+    assert env.core.get_run(blocked[0][0]).status == "waiting"
+    for task in env.pending:
+        task.cancel()
+
+
+async def test_failed_status_alone_is_user_only(env) -> None:
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    env.core.set_run_status(rid, "failed")  # no pending question at all
+    assert env.core.pending_question_for(rid) is None
+    for result in (
+        await env.tools.send_to_run({"run_id": rid, "text": "retry please"}),
+        await env.tools.interrupt_run({"run_id": rid}),
+    ):
+        assert "only the user" in error_text(result)
+    assert env.fake.sent == [] and env.fake.resumed == []
+    assert env.fake.interrupted == []
+
+
+async def test_length_limits(env) -> None:
+    limits = {s[0]: s[2]["properties"] for s in TOOL_SPECS}
+    assert limits["create_task"]["title"]["maxLength"] == 200
+    assert limits["create_task"]["body"]["maxLength"] == 32000
+    assert limits["send_to_run"]["text"]["maxLength"] == 32000
+    assert limits["reply_to_user"]["text"]["maxLength"] == 32000
+    assert payload(await env.tools.create_task(new_task(title="t" * 200)))["task_id"]
+    assert "title" in error_text(await env.tools.create_task(new_task(title="t" * 201)))
+    assert "body" in error_text(await env.tools.create_task(new_task(body="b" * 32001)))
+    assert len(env.core.list_tasks()) == 1
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    payload(await env.tools.send_to_run({"run_id": rid, "text": "x" * 32000}))
+    assert "text" in error_text(
+        await env.tools.send_to_run({"run_id": rid, "text": "x" * 32001})
+    )
+    assert len(env.fake.sent) == 1
+    assert "text" in error_text(await env.tools.reply_to_user({"text": "y" * 32001}))
+    assert env.replies == []
