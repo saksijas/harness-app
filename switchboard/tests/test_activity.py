@@ -69,6 +69,9 @@ def test_summaries_name_the_target_never_the_content(tool, tool_input, summary):
         "curl -u admin:hunter2 https://x.io",
         "curl --user admin:hunter2 https://x.io",
         "curl --user=admin:hunter2 https://x.io",
+        "curl -uadmin:hunter2 https://x.io",
+        "MY_PWD=hunter2 ./run.sh",
+        "DB_PASSWD=hunter2 ./run.sh",
         "mysql -phunter2 -e 'select 1'",
         "mysql -p hunter2 -e 'select 1'",
         "docker login -u me -p hunter2",
@@ -109,7 +112,13 @@ def test_a_heredoc_body_and_later_lines_are_never_stored():
 
 
 def test_harmless_p_flags_survive():
-    for command in ("mkdir -p build/out", "git add -p", "psql -p 5432 -d app"):
+    for command in (
+        "mkdir -p build/out",
+        "git add -p",
+        "psql -p 5432 -d app",
+        "git push -u origin main",
+        "git push -u origin feature/x",
+    ):
         assert summarize_tool("Bash", {"command": command}) == command
 
 
