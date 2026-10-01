@@ -51,7 +51,13 @@ class SandboxConfig(BaseModel):
 
 
 class AuthConfig(BaseModel):
-    """Sign in with Google: the second lock after the Tailscale header."""
+    """UNUSED: Sign in with Google, planned as a second lock after the
+    Tailscale header and dropped in M2b (user decision: Tailscale only).
+
+    Kept, not deleted. Its only runtime effect is app.build's startup check
+    that refuses an `auth` block without SWITCHBOARD_GOOGLE_CLIENT_SECRET;
+    nothing reads it otherwise and no route signs anyone in.
+    """
 
     google_client_id: str = Field(min_length=1)
     allowed_emails: list[str] = Field(min_length=1, max_length=3)
@@ -74,10 +80,16 @@ class AuthConfig(BaseModel):
 
 
 class PushConfig(BaseModel):
-    """Web Push (VAPID). The private key comes only from the environment."""
+    """UNUSED: Web Push (VAPID), dropped in M2b (user decision: Telegram is
+    the notification channel).
+
+    Kept, not deleted. Its only runtime effect is app.build's startup check
+    that refuses a `push` block without SWITCHBOARD_VAPID_PRIVATE_KEY; no push
+    is ever sent and `switchboard vapid-keys` does not exist.
+    """
 
     # base64url (no padding) of the uncompressed P-256 point: what browsers
-    # take as applicationServerKey. `switchboard vapid-keys` prints both keys.
+    # take as applicationServerKey.
     vapid_public_key: str
     # The VAPID "sub" claim: how a push service can reach the operator.
     subject: str
@@ -123,8 +135,10 @@ class Settings(BaseModel):
     worker_user: str | None = None
     worker_cli: Path | None = None
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
-    # None: no Google sign-in (laptop; Tailscale header only). Required when
-    # bind_socket is set (app.build refuses to start without it).
+    # UNUSED (both): no runtime effect beyond app.build refusing a block whose
+    # secret is missing from the environment. Access is the Tailscale header
+    # only, in every bind mode (bind_socket does not require `auth`), and
+    # notifications go to Telegram.
     auth: AuthConfig | None = None
     push: PushConfig | None = None
     # Where the built dashboard (web-ui/dist) is; default: the source checkout.
@@ -154,7 +168,8 @@ class Settings(BaseModel):
 
     @property
     def redirect_uri(self) -> str:
-        """The OAuth redirect URI registered with Google."""
+        """UNUSED: the OAuth redirect URI Google sign-in would have registered
+        (no /auth routes exist; see AuthConfig)."""
         return f"{self.base_url}/auth/callback"
 
     @property
