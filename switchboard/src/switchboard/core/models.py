@@ -85,3 +85,51 @@ class Message:
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
         return cls(**dict(row))
+
+
+@dataclass(frozen=True)
+class Event:
+    id: int
+    at: str
+    subject_type: str
+    subject_id: str
+    kind: str
+    data: dict[str, Any]
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        d = dict(row)
+        d["data"] = json.loads(d.pop("data_json"))
+        return cls(**d)
+
+
+@dataclass(frozen=True)
+class Account:
+    """An account as the dashboard shows it: no config_dir."""
+
+    alias: str
+    provider: str
+    max_runs: int
+    cooldown_until: str | None
+    usable: bool
+    active_runs: int
+
+
+@dataclass(frozen=True)
+class Session:
+    email: str
+    created_at: str
+    expires_at: str
+
+
+@dataclass(frozen=True)
+class PushSubscription:
+    id: str
+    endpoint: str
+    p256dh: str
+    auth: str
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        return cls(**dict(row))

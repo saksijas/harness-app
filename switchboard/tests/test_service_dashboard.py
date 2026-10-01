@@ -1,0 +1,163 @@
+"""Core reads and records for the dashboard (M2b).
+
+Failure modes pinned here:
+1. events_after skips or repeats an event at a page boundary -> the live
+   stream loses or duplicates activity.
+2. run_events pages overlap, or come newest-first -> the activity feed shows
+   events twice or upside down.
+3. The conversation includes Telegram question notices (core_to_user), or an
+   unknown `before` cursor silently returns the first page again.
+4. message.recorded events copy the message text into the event log (the
+   stream would carry chat text twice; the text belongs to messages).
+5. An expired session still authenticates; the session token is stored in
+   clear (a database copy would be a login); expired rows pile up forever.
+6. Re-subscribing the same browser creates a second push row (two
+   notifications per question); the endpoint (a bearer capability) leaks into
+   the event log.
+7. The accounts overview exposes config_dir, or counts finished runs as busy.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from switchboard.core.service import Core, NotFound
+from switchboard.core.store import connect
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def core(tmp_path, clock) -> Core:
+    return Core(connect(tmp_path / "db.sqlite"), clock=clock)
+
+
+def make_run(core: Core):
+    task = core.create_task("T", "app")
+    return core.create_run(task.id, "claude", "build", "claude-a", "/wt", "sb/t")
+
+
+def test_events_after_pages_without_gaps_or_repeats(core):
+    run = make_run(core)
+    for i in range(7):
+        core.record_run_message(run.id, f"m{i}")
+    seen, cursor = [], 0
+    while page := core.events_after(cursor, limit=3):
+        seen += [e.id for e in page]
+        cursor = page[-1].id
+    assert seen == sorted(set(seen))
+    assert seen[-1] == core.last_event_id()
+    assert len(seen) == core.last_event_id()  # ids start at 1, no gaps
+    assert core.events_after(core.last_event_id()) == []
+
+
+def test_run_events_page_backwards_oldest_first(core):
+    run = make_run(core)
+    for i in range(5):
+        core.record_run_tool(run.id, "Bash", f"echo {i}")
+    newest = core.run_events(run.id, limit=3)
+    assert [e.data.get("summary") for e in newest] == ["echo 2", "echo 3", "echo 4"]
+    older = core.run_events(run.id, before=newest[0].id, limit=3)
+    assert [e.id for e in older] < [e.id for e in newest]
+    assert not {e.id for e in older} & {e.id for e in newest}
+    assert all(e.subject_id == run.id for e in older + newest)
+    assert newest[-1].kind == "run.tool" and newest[-1].data["tool"] == "Bash"
+
+
+def test_record_run_tool_touches_the_run(core, clock):
+    run = make_run(core)
+    clock.now += timedelta(minutes=5)
+    core.record_run_tool(run.id, "Read", "README.md")
+    assert core.get_run(run.id).last_activity_at == "2026-10-01T12:05:00+00:00"
+    latest = core.latest_run_activity(run.id)
+    assert (latest.kind, latest.data) == (
+        "run.tool", {"tool": "Read", "summary": "README.md"}
+    )  # fmt: skip
+    core.record_run_message(run.id, "done")
+    assert core.latest_run_activity(run.id).data == {"text": "done"}
+    assert core.latest_run_activity("r_none") is None
+
+
+def test_conversation_pages_and_skips_question_notices(core):
+    ids = []
+    for i in range(4):
+        ids.append(core.record_message("user_to_orch", "api", f"u{i}").id)
+        core.record_message("core_to_user", "telegram", f"question {i}")
+        ids.append(core.record_message("orch_to_user", "telegram", f"o{i}").id)
+    last = core.conversation(limit=3)
+    assert [m.text for m in last] == ["o2", "u3", "o3"]
+    earlier = core.conversation(before=last[0].id, limit=10)
+    assert [m.text for m in earlier] == ["u0", "o0", "u1", "o1", "u2"]
+    with pytest.raises(NotFound):
+        core.conversation(before="m_unknown")
+
+
+def test_message_events_carry_no_text(core):
+    message = core.record_message("orch_to_user", "web", "secret plans")
+    [event] = core.events_after(0)
+    assert (event.subject_type, event.subject_id, event.kind) == (
+        "message", message.id, "message.recorded"
+    )  # fmt: skip
+    assert event.data == {"direction": "orch_to_user", "channel": "web"}
+
+
+def test_sessions_expire_and_are_pruned(core, clock):
+    later = clock.now + timedelta(days=30)
+    core.create_session("hash-a", "me@example.com", later)
+    session = core.get_session("hash-a")
+    assert session is not None and session.email == "me@example.com"
+    assert core.get_session("hash-b") is None
+    clock.now = later
+    assert core.get_session("hash-a") is None  # expires_at is exclusive
+    core.create_session("hash-c", "me@example.com", later + timedelta(days=1))
+    rows = core.conn.execute("SELECT token_hash FROM sessions").fetchall()
+    assert [r["token_hash"] for r in rows] == ["hash-c"]  # hash-a pruned
+    core.delete_session("hash-c")
+    core.delete_session("hash-c")  # idempotent
+    assert core.get_session("hash-c") is None
+    kinds = [e.kind for e in core.events_after(0)]
+    assert kinds == ["auth.login", "auth.login", "auth.logout"]
+
+
+def test_push_subscriptions_upsert_by_endpoint(core):
+    endpoint = "https://fcm.googleapis.com/fcm/send/abc"
+    first = core.save_push_subscription(endpoint, "key-1", "auth-1")
+    again = core.save_push_subscription(endpoint, "key-2", "auth-2")
+    assert again.id == first.id
+    [sub] = core.push_subscriptions()
+    assert (sub.p256dh, sub.auth) == ("key-2", "auth-2")
+    assert core.delete_push_subscription(endpoint, reason="user") is True
+    assert core.delete_push_subscription(endpoint, reason="user") is False
+    assert core.push_subscriptions() == []
+    events = core.events_after(0)
+    assert [e.kind for e in events] == [
+        "push.subscribed", "push.subscribed", "push.unsubscribed"
+    ]  # fmt: skip
+    assert all(endpoint not in str(e) for e in events)
+
+
+def test_list_accounts_counts_only_active_runs(core):
+    core.conn.execute(
+        "INSERT INTO accounts (alias, provider, config_dir, max_runs)"
+        " VALUES ('claude-a', 'claude', '/secret/dir', 2)"
+    )
+    run = make_run(core)
+    done = make_run(core)
+    core.set_run_status(done.id, "done")
+    [account] = core.list_accounts()
+    assert account.alias == "claude-a" and account.active_runs == 1
+    assert account.usable is True and account.max_runs == 2
+    assert "/secret/dir" not in repr(account)
+    core.set_run_status(run.id, "idle")
+    assert core.list_accounts()[0].active_runs == 0
