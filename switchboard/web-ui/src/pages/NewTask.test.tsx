@@ -86,3 +86,12 @@ test("without a title nothing can be sent", async () => {
   expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
   expect(calls.some((c) => c.method === "POST")).toBe(false);
 });
+
+test("the body is bounded and a missing repository list is explained", async () => {
+  mockApi({ "GET /api/repos": () => json([]) });
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  expect(await screen.findByText("No repositories configured.")).toBeInTheDocument();
+  expect(screen.getByLabelText("What should the agent do?")).toHaveAttribute("maxLength", "32000");
+  await userEvent.type(screen.getByLabelText("Title"), "X");
+  expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
+});

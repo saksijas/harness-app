@@ -281,6 +281,7 @@ pre.input {
 .messages li p {
   margin: 0 0 4px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .messages li.mine {

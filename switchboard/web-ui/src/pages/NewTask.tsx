@@ -60,9 +60,13 @@ export function NewTask() {
           </select>
         </label>
         {repos.isError && <p role="alert">{repos.error.message}</p>}
+        {repos.data?.length === 0 && <p className="muted">No repositories configured.</p>}
         <label>
           What should the agent do?
-          <textarea rows={8} value={body} onChange={(event) => setBody(event.target.value)} />
+          <textarea
+            rows={8}
+            maxLength={32000}
+            value={body} onChange={(event) => setBody(event.target.value)} />
         </label>
         <div className="actions">
           <button type="submit" className="primary" disabled={!ready || create.isPending}>

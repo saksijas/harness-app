@@ -30,7 +30,8 @@ test("shows every agent with its latest activity and waiting questions", async (
     "href",
     "/questions/q_9",
   );
-  expect(screen.getByRole("link", { name: "1 pending question" })).toBeInTheDocument();
+  // Not a count: "Needs you" leaves failures out, so a number here would disagree.
+  expect(screen.getByRole("link", { name: "All questions" })).toHaveAttribute("href", "/questions");
 });
 
 test("live events refresh the overview", async () => {

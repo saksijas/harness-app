@@ -23,7 +23,6 @@ export function Inbox({ overview }: { overview: Overview }) {
   const failedRuns = overview.runs.filter((r) => r.status === "failed" && !explained.has(r.id));
   const ready = overview.runs.filter((r) => r.status === "idle" && !r.pending_question_id);
   const loading = inbox.isPending && <p className="muted">Loading…</p>;
-  const pending = overview.pending_questions;
 
   return (
     <section className="inbox" aria-labelledby="inbox-heading">
@@ -41,11 +40,6 @@ export function Inbox({ overview }: { overview: Overview }) {
             <QuestionItem key={q.id} question={q} title={titles.get(q.run_id)} />
           ))}
         </ul>
-        <p className="small">
-          <Link to="/questions">
-            {pending} pending question{pending === 1 ? "" : "s"}
-          </Link>
-        </p>
       </section>
 
       <section aria-labelledby="ready-heading">
@@ -74,7 +68,9 @@ export function Inbox({ overview }: { overview: Overview }) {
         </ul>
       </section>
 
-      <p>
+      <p className="small">
+        <Link to="/questions">All questions</Link>
+        {" · "}
         <Link to="/chat">Chat with the orchestrator</Link>
       </p>
     </section>

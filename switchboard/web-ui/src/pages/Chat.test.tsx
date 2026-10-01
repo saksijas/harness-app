@@ -122,3 +122,54 @@ test("a refused message keeps the text and shows the reason", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("the orchestrator is off");
   expect(box).toHaveValue("hello");
 });
+
+test("Load older keeps the boundary message when new ones arrive", async () => {
+  const m = (n: number) => message({ id: `m_${n}`, text: `msg ${n}` });
+  let head = { messages: [m(3), m(4)], next_before: "m_3" as string | null, orchestrator_on: true };
+  mockApi({
+    "GET /api/conversation": (_body, url) =>
+      url.searchParams.get("before") === "m_3"
+        ? json({ messages: [m(1), m(2)], next_before: null, orchestrator_on: true })
+        : json(head),
+  });
+  renderPage(<Chat />);
+  await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
+  expect(await screen.findByText("msg 1")).toBeInTheDocument();
+  // A new message shifts the latest page by one: msg 3 leaves it.
+  head = { messages: [m(4), m(5)], next_before: "m_4", orchestrator_on: true };
+  act(() =>
+    latestSource().emit(
+      event({ id: 50, subject_type: "message", subject_id: "m_5", kind: "message.recorded", data: {} }),
+    ),
+  );
+  expect(await screen.findByText("msg 5")).toBeInTheDocument();
+  const list = screen.getByRole("list", { name: "Conversation" });
+  expect(Array.from(list.querySelectorAll("li p")).map((p) => p.textContent)).toEqual([
+    "msg 1",
+    "msg 2",
+    "msg 3",
+    "msg 4",
+    "msg 5",
+  ]);
+});
+
+test("the composer is locked while a message is being sent", async () => {
+  let release: () => void = () => {};
+  const calls = mockApi({
+    "GET /api/conversation": () => json(page),
+    "POST /api/chat": () =>
+      new Promise<Response>((resolve) => {
+        release = () => resolve(json({ status: "queued" }, 202));
+      }),
+  });
+  renderPage(<Chat />);
+  const box = await screen.findByLabelText("Message to the orchestrator");
+  await userEvent.type(box, "first{Control>}{Enter}{/Control}");
+  await waitFor(() => expect(box).toBeDisabled());
+  await userEvent.type(box, " more");
+  expect(box).toHaveValue("first");
+  act(() => release());
+  await waitFor(() => expect(box).toHaveValue(""));
+  expect(box).toBeEnabled();
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+});
