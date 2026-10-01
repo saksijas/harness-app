@@ -331,9 +331,28 @@ class OrchestratorTools:
             "only the user can answer it"
         )
 
+    def _pending_question(self, run_ids: list[str]) -> ToolResult | None:
+        """Refuse to stop or close runs while one has a pending question.
+
+        `stop` cancels the pending question, after which `start_run` accepts
+        the task again: stopping a run behind its failure question would be a
+        retry the user never chose (ruling final #1).
+        """
+        for run_id in run_ids:
+            pending = self.core.pending_question_for(run_id)
+            if pending is not None:
+                return _error(
+                    f"run {run_id} has a pending {pending.kind} question "
+                    f"{pending.id} waiting for the user; only the user can "
+                    "answer it"
+                )
+        return None
+
     @_guarded
     async def stop_run(self, args: dict[str, Any]) -> ToolResult:
         run_id = _str_arg(args, "run_id")
+        if blocked := self._pending_question([run_id]):
+            return blocked
         try:
             run = await self.manager.stop(run_id)
         except NotFound:
@@ -346,6 +365,9 @@ class OrchestratorTools:
         status = _str_arg(args, "status")
         if status not in ("done", "cancelled"):
             raise ToolInputError("status must be done or cancelled")
+        runs = [run.id for run in self.core.list_runs(task_id=task_id)]
+        if blocked := self._pending_question(runs):
+            return blocked
         try:
             task = await self.manager.close_task(task_id, status)
         except NotFound:

@@ -22,6 +22,9 @@ Failure modes pinned here:
     blocked on a question only the user may answer.
 11. Oversize titles, bodies or messages are accepted (schema without maxLength,
     or the limit not enforced on direct calls).
+12. `stop_run` or `close_task` on a run (or a task with a run) that has a
+    pending question cancels that question, after which `start_run` restarts
+    the task: a retry around the user's failure question (ruling final #1).
 """
 
 import asyncio
@@ -356,3 +359,41 @@ async def test_length_limits(env) -> None:
     assert len(env.fake.sent) == 1
     assert "text" in error_text(await env.tools.reply_to_user({"text": "y" * 32001}))
     assert env.replies == []
+
+
+async def test_stop_and_close_never_bypass_a_pending_question(env) -> None:
+    blocked = await _blocked_runs(env)
+    for rid, qid in blocked:
+        tid = env.core.get_run(rid).task_id
+        events_before = len(env.core.events_for("run", rid))
+        status_before = env.core.get_run(rid).status
+        text = error_text(await env.tools.stop_run({"run_id": rid}))
+        assert qid in text and "only the user can answer it" in text
+        for status in ("done", "cancelled"):
+            text = error_text(
+                await env.tools.close_task({"task_id": tid, "status": status})
+            )
+            assert qid in text and "only the user can answer it" in text
+        assert env.core.pending_question_for(rid).id == qid
+        assert env.core.get_run(rid).status == status_before
+        assert env.core.get_task(tid).status == "active"
+        assert len(env.core.events_for("run", rid)) == events_before
+    # The failed task cannot be restarted behind its failure question either.
+    failed_task = env.core.get_run(blocked[0][0]).task_id
+    error_text(await env.tools.start_run({"task_id": failed_task}))
+    assert len(env.core.list_runs(task_id=failed_task)) == 1
+    for task in env.pending:
+        task.cancel()
+
+
+async def test_stop_and_close_work_once_the_question_is_answered(env) -> None:
+    rid = payload(await env.tools.create_task(new_task(start=True)))["run_id"]
+    tid = env.core.get_run(rid).task_id
+    await env.manager.failed(rid, "crash", "worker died")
+    qid = env.core.pending_question_for(rid).id
+    assert qid in error_text(await env.tools.stop_run({"run_id": rid}))
+    await env.manager.answer(qid, {"action": "requeue"}, via="web")
+    assert env.core.pending_question_for(rid) is None
+    assert payload(await env.tools.stop_run({"run_id": rid}))["status"] == "stopped"
+    closed = payload(await env.tools.close_task({"task_id": tid, "status": "done"}))
+    assert closed["status"] == "done"
