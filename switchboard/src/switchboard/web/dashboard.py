@@ -26,7 +26,10 @@ def dashboard_built(dist: Path) -> bool:
 
 
 def _inside(root: Path, path: str) -> Path | None:
-    candidate = (root / path).resolve()
+    try:
+        candidate = (root / path).resolve()
+    except ValueError:  # an embedded null byte (/app/%00)
+        return None
     if candidate != root and root in candidate.parents and candidate.is_file():
         return candidate
     return None
@@ -48,6 +51,8 @@ def dashboard_router(dist: Path, settings: Settings) -> APIRouter:
 
     @router.get("/app/{path:path}")
     async def app_file(path: str) -> FileResponse:
+        if "\x00" in path:  # never a file and never a dashboard route
+            raise HTTPException(404, "not found")
         file = _inside(root, path) if path else None
         if file is not None and file.name != "index.html":
             cache = IMMUTABLE if path.startswith("assets/") else REVALIDATE

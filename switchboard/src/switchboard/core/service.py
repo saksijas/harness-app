@@ -377,11 +377,19 @@ class Core:
                 (json.dumps(answer), by, via, self.now(), question_id),
             )
             if cur.rowcount == 1:
-                self.conn.execute(
+                resumed = self.conn.execute(
                     "UPDATE runs SET status = 'running', last_activity_at = ?"
                     " WHERE id = ? AND status = 'waiting'",
                     (self.now(), question.run_id),
                 )
+                if resumed.rowcount == 1:
+                    self._event(
+                        "run",
+                        question.run_id,
+                        "run.status",
+                        status="running",
+                        question_id=question_id,
+                    )
                 self._event(
                     "question", question_id, "question.answered", by=by, via=via
                 )

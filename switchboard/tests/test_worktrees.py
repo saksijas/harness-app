@@ -286,6 +286,28 @@ def test_changed_files_ignores_worker_planted_git_pointers(tmp_path):
     assert not marker.exists()
 
 
+def test_changed_files_ignores_global_config_filters(tmp_path, monkeypatch):
+    # The worker commits a .gitattributes assigning a filter the daemon user's
+    # global config defines (e.g. git-lfs from `git lfs install`); reading
+    # the worktree must not run it as the daemon.
+    marker = tmp_path / "global-filter-ran"
+    global_config = tmp_path / "gitconfig-global"
+    global_config.write_text(
+        f'[filter "glob"]\n\tclean = "touch {marker}; cat"\n'
+        f'\tsmudge = "touch {marker}; cat"\n'
+    )
+    repo = make_repo(tmp_path / "repo")
+    path, branch = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    (path / ".gitattributes").write_text("* filter=glob\n")
+    (path / "done.py").write_text("a\n")
+    commit_all(path, "work")
+    (path / "done.py").write_text("a\nb\n")  # uncommitted: diff reads it
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
+    result = changed_files(repo, path, branch)
+    assert "done.py" in [f.path for f in result.files]
+    assert not marker.exists()
+
+
 def test_changed_files_is_bounded(tmp_path, monkeypatch):
     repo = make_repo(tmp_path / "repo")
     path, branch = ensure_worktree(repo, tmp_path / "wt", "t_1")

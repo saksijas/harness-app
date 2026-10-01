@@ -41,7 +41,7 @@ _SECRETS = (
     re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)"),
     # NAME=value / NAME: value where NAME mentions a secret (or ends in _KEY)
     re.compile(
-        r"(?i)\b([A-Z0-9_.-]*(?:TOKEN|SECRET|PASS|API[_-]?KEY|"
+        r"(?i)\b([A-Z0-9_.-]*(?:TOKEN|SECRET|PASS|PWD|API[_-]?KEY|"
         r"ACCESS[_-]?KEY|PRIVATE[_-]?KEY|CREDENTIALS?|AUTH|_KEY)[A-Z0-9_.-]*"
         r"\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
     ),
@@ -52,8 +52,8 @@ _SECRETS = (
     ),
     # Cookie / Set-Cookie header values (up to the closing quote or line end)
     re.compile(r"(?i)(\b(?:set-)?cookie\s*:\s*)([^\"'\n]+)"),
-    # curl -u user:pass, --user user:pass, --user=user:pass
-    re.compile(r"(?i)((?:^|\s)(?:-u|--user)(?:=|\s+))([^\s:]*:\S+)"),
+    # curl -u user:pass, -uuser:pass, --user user:pass, --user=user:pass
+    re.compile(r"(?i)((?:^|\s)(?:-u|--user)(?:=|\s*))([^\s:]*:\S+)"),
     # `-p` is a password flag for these tools (-pSECRET or -p SECRET); this
     # over-redacts `docker run -p 80:80`, which is the safe side. Elsewhere
     # `-p` (mkdir -p, git add -p, psql -p PORT) is left alone.

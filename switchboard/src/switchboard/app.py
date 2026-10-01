@@ -197,7 +197,16 @@ def build(
                 except Exception:
                     log.exception("closing the Telegram client failed")
 
-    app = FastAPI(title="Switchboard", lifespan=lifespan)
+    # No /docs, /redoc or /openapi.json on the daemon: the schema is exported
+    # offline (`switchboard openapi`, app.openapi() still works) and the
+    # interactive docs would be an unauthenticated page on the tailnet.
+    app = FastAPI(
+        title="Switchboard",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     app.include_router(api_router(manager, chat=chat, streams=live), prefix="/api")
     dist = settings.dashboard_path
     built = dashboard_built(dist)

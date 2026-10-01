@@ -45,10 +45,14 @@ from switchboard.web.stream import EventStreams
 PAGE_MAX = 200
 
 
+# A task body, a steering message and a chat message share one cap.
+MAX_TEXT = 32000
+
+
 class NewTask(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     repo: str
-    body: str = Field(default="", max_length=32000)
+    body: str = Field(default="", max_length=MAX_TEXT)
     runtime: Literal["claude", "codex"] = "claude"
     start: bool = False
     queue: bool = False
@@ -59,7 +63,7 @@ class AnswerBody(BaseModel):
 
 
 class SendBody(BaseModel):
-    text: str
+    text: str = Field(max_length=MAX_TEXT)
     mode: Literal["queue", "interrupt"] = "queue"
 
 
@@ -68,7 +72,7 @@ class CloseBody(BaseModel):
 
 
 class ChatBody(BaseModel):
-    text: str
+    text: str = Field(max_length=MAX_TEXT)
 
 
 class ReorderBody(BaseModel):

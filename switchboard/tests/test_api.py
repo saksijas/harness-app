@@ -111,6 +111,19 @@ def test_more_404s_and_bad_bodies(env):
     assert bad.status_code == 422
 
 
+def test_send_and_chat_text_is_bounded(env):
+    # Same cap as a task body: a pasted log must not become an unbounded
+    # prompt, event row and Telegram message.
+    client, *_ = env
+    _, run_id = started_run_id(client)
+    send = f"/api/runs/{run_id}/send"
+    huge = {"text": "x" * 32001}
+    assert client.post(send, headers=H, json=huge).status_code == 422
+    assert client.post("/api/chat", headers=H, json=huge).status_code == 422
+    ok = client.post(send, headers=H, json={"text": "x" * 32000})
+    assert ok.status_code == 200
+
+
 def test_inbox_run_detail_send_and_close(env):
     client, core, *_ = env
     tid, run_id = started_run_id(client)

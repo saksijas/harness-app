@@ -65,6 +65,10 @@ def _run_git(
     if work_tree is not None:
         env["GIT_WORK_TREE"] = str(work_tree)
         env["GIT_OPTIONAL_LOCKS"] = "0"
+        # The daemon user's global config may define filters (git-lfs) that a
+        # worker's .gitattributes can assign to any path; a read-only query
+        # needs none of it.
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
     try:
         proc = subprocess.run(
             ["git", *_SAFE, "-C", str(work_tree or repo), *args],

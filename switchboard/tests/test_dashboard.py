@@ -64,10 +64,23 @@ def test_files_outside_dist_and_missing_files_are_404(config, dist):
     client = TestClient(app)
     for path in ("/app/leak.txt", "/app/%2e%2e/secret.txt",
                  "/app/assets/%2e%2e/%2e%2e/secret.txt", "/app/assets/missing.js",
-                 "/app/favicon.ico"):  # fmt: skip
+                 "/app/favicon.ico", "/app/%00", "/app/assets/%00.js",
+                 "/app/runs/%00x"):  # fmt: skip
         r = client.get(path, headers=H)
         assert r.status_code == 404, path
         assert "database password" not in r.text
+    manager.core.conn.close()
+
+
+def test_api_docs_are_not_served(config, dist):
+    # The schema is exported offline (switchboard openapi); the daemon does
+    # not publish it or the interactive docs, with or without the header.
+    app, manager = app_with(config, dist)
+    client = TestClient(app)
+    for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+        assert client.get(path).status_code == 404, path
+        assert client.get(path, headers=H).status_code == 404, path
+    assert "/api/overview" in app.openapi()["paths"]
     manager.core.conn.close()
 
 

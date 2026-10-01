@@ -409,3 +409,23 @@ M2 follows the M2 decisions above with these refinements (details in the
   verified on the host).
 - **`switchboard doctor`** proves isolation with root-controlled, euid-checked probes and
   never reports a pass for a probe that did not run.
+
+## As built (M2b)
+
+M2b follows the 2026-10-01 changes above (details in the
+[M2b execution record](../plans/2026-10-01-switchboard-m2b-dashboard-execution.md)):
+
+- **Access is Tailscale only.** Every route needs the `Tailscale-User-Login` header plus
+  the same-origin check; there is no Google sign-in and no Web Push. The already-built
+  `auth`/`push` settings and the `sessions`/`push_subscriptions` tables stay, unused.
+- **The dashboard** (React + Vite + TypeScript PWA under `/app/`, served by the daemon)
+  has one inbox (Needs you / Ready to inspect / Failures) beside the queue and drafts,
+  run detail with live activity, files changed and steering, keyboard-driven questions,
+  orchestrator chat, task creation and detail, and a read-only settings page. `/` opens
+  it when a build exists; the M1 pages stay (`/inbox`).
+- **Live updates** come from a server-sent event stream of `events` rows (resume by id,
+  at most 8 streams, `reset` when too far behind). Tool calls are stored as bounded,
+  redacted `run.tool` / `orchestrator.tool` events; answering a question records the
+  run's `run.status` back to running.
+- **The daemon publishes no API docs**; the OpenAPI schema is exported offline into
+  `web-ui/openapi.json`, from which the client types are generated.

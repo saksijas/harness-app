@@ -15,7 +15,8 @@ export function Overview() {
   const navigate = useNavigate();
   const search = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState("");
-  const [selected, setSelected] = useState(0);
+  // -1: nothing selected until j/k (like Questions), so Enter opens nothing.
+  const [selected, setSelected] = useState(-1);
 
   const reorder = useMutation({
     mutationFn: (taskIds: string[]) =>
@@ -44,14 +45,16 @@ export function Overview() {
   const runs = (overview.data?.runs ?? []).filter(
     (run) => !needle || `${run.title} ${run.id} ${run.status}`.toLowerCase().includes(needle),
   );
-  const index = Math.min(selected, Math.max(runs.length - 1, 0));
+  const index = selected < 0 ? -1 : Math.min(selected, runs.length - 1);
+  const move = (delta: number) =>
+    setSelected(index === -1 ? 0 : step(index, delta, runs.length));
 
   useHotkeys({
     "/": () => search.current?.focus(),
-    j: () => setSelected(step(index, 1, runs.length)),
-    k: () => setSelected(step(index, -1, runs.length)),
+    j: () => move(1),
+    k: () => move(-1),
     Enter: () => {
-      const run = runs[index];
+      const run = index === -1 ? undefined : runs[index];
       if (run) void navigate(`/runs/${run.id}`);
     },
   });
@@ -86,7 +89,7 @@ export function Overview() {
                 <Link to={`/runs/${run.id}`}>{run.title || run.id}</Link>
                 <span className={`badge status-${run.status}`}>{run.status}</span>
               </div>
-              <div className="latest" aria-label={`Latest activity of ${run.title}`}>
+              <div className="latest" aria-label={`Latest activity of ${run.title || run.id}`}>
                 {run.latest ? describeEvent(run.latest) : "—"}
               </div>
               <div className="muted small">

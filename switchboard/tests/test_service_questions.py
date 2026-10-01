@@ -121,3 +121,24 @@ def test_list_runs_newest_first_within_the_same_second(tmp_path):
     ]
     assert [r.id for r in core.list_runs()] == ids[::-1]
     assert [r.id for r in core.list_runs(task_id=task.id)] == ids[::-1]
+
+
+def test_answer_writes_run_status_running_event(core, run):
+    core.set_run_status(run.id, "running")
+    q = core.raise_question(run.id, "decision", {})
+    core.answer_question(q.id, {"a": 1}, by="u", via="web")
+    statuses = [
+        (e["status"], e.get("question_id"))
+        for e in core.events_for("run", run.id)
+        if e["kind"] == "run.status"
+    ]
+    assert statuses[-1] == ("running", q.id)
+
+
+def test_answer_on_non_waiting_run_writes_no_run_status(core, run):
+    core.set_run_status(run.id, "running")
+    q = core.raise_question(run.id, "decision", {})
+    core.set_run_status(run.id, "failed")
+    before = len(core.events_for("run", run.id))
+    core.answer_question(q.id, {"a": 1}, by="u", via="web")
+    assert len(core.events_for("run", run.id)) == before
