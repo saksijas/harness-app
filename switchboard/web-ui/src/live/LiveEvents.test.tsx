@@ -1,0 +1,104 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+import { keys } from "../api/queries";
+import type { ActivityPage, ApiEvent } from "../api/types";
+import { event } from "../test/fixtures";
+import { FakeEventSource, latestSource } from "../test/utils";
+import { LiveEventsProvider, appendActivity, keysFor, useLiveEvents, useLiveStatus } from "./LiveEvents";
+
+describe("keysFor", () => {
+  test("maps each event to the views it changes", () => {
+    expect(keysFor(event({ kind: "run.tool" }))).toEqual([
+      keys.overview,
+      keys.run("r_1"),
+      keys.files("r_1"),
+    ]);
+    expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.inbox);
+    expect(keysFor(event({ subject_type: "question", subject_id: "q_1" }))).toEqual([
+      keys.inbox,
+      keys.overview,
+      keys.question("q_1"),
+    ]);
+    expect(keysFor(event({ subject_type: "message", subject_id: "m_1" }))).toEqual([
+      keys.conversation,
+    ]);
+    expect(keysFor(event({ subject_type: "auth", subject_id: "me@example.com" }))).toEqual([]);
+  });
+});
+
+test("appendActivity adds a run event once, only to a loaded feed", () => {
+  const client = new QueryClient();
+  appendActivity(client, event({ id: 5 }));
+  expect(client.getQueryData(keys.activity("r_1"))).toBeUndefined();
+  client.setQueryData<ActivityPage>(keys.activity("r_1"), { events: [], next_before: null });
+  appendActivity(client, event({ id: 5 }));
+  appendActivity(client, event({ id: 5 }));
+  appendActivity(client, event({ id: 6, subject_type: "question", subject_id: "q_1" }));
+  expect(client.getQueryData<ActivityPage>(keys.activity("r_1"))?.events.map((e) => e.id)).toEqual([
+    5,
+  ]);
+});
+
+function Probe({ seen }: { seen: ApiEvent[] }) {
+  useLiveEvents((e) => seen.push(e));
+  return <p>{useLiveStatus()}</p>;
+}
+
+function mount(client: QueryClient, seen: ApiEvent[] = []) {
+  vi.stubGlobal("EventSource", FakeEventSource);
+  return render(
+    <QueryClientProvider client={client}>
+      <LiveEventsProvider flushMs={50} retryMs={1000}>
+        <Probe seen={seen} />
+      </LiveEventsProvider>
+    </QueryClientProvider>,
+  );
+}
+
+test("events reach listeners and invalidations are batched", async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  const seen: ApiEvent[] = [];
+  mount(client, seen);
+  const source = latestSource();
+  expect(source.url).toBe("/api/events/stream");
+  act(() => source.open());
+  expect(screen.getByText("live")).toBeInTheDocument();
+  act(() => {
+    for (let id = 1; id <= 20; id++) source.emit(event({ id, kind: "run.tool" }));
+  });
+  expect(seen).toHaveLength(20);
+  expect(invalidate).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTime(60));
+  // One refetch per distinct view, not one per tool call.
+  expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+    keys.overview,
+    keys.run("r_1"),
+    keys.files("r_1"),
+  ]);
+});
+
+test("a reset refetches everything; a closed stream reconnects", async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  mount(client);
+  const first = latestSource();
+  act(() => first.dispatch("reset"));
+  expect(invalidate).toHaveBeenCalledWith();
+  act(() => first.fail(false));
+  expect(screen.getByText("connecting")).toBeInTheDocument();
+  act(() => first.fail(true)); // e.g. HTTP 503: the browser gives up
+  expect(screen.getByText("offline")).toBeInTheDocument();
+  await act(async () => vi.advanceTimersByTime(1000));
+  expect(FakeEventSource.instances).toHaveLength(2);
+});
+
+test("unmounting closes the stream", () => {
+  const view = mount(new QueryClient());
+  const source = latestSource();
+  view.unmount();
+  expect(source.readyState).toBe(FakeEventSource.CLOSED);
+});
