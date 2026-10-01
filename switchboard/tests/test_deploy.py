@@ -161,3 +161,11 @@ def test_readme_makes_git_config_and_hooks_immutable() -> None:
     )
     assert "read -rs" in readme
     assert "o-rwx" in readme
+
+
+def test_readme_documents_git_dir_pinning_and_local_default_branch() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    assert "`GIT_DIR` and `GIT_COMMON_DIR` pinned" in readme
+    assert "`default_branch` must be a local branch" in readme
+    item4 = readme[readme.index("\n4. ") : readme.index("\n5. ")]
+    assert 'hooks/x` → "Operation not\n   permitted"' in item4

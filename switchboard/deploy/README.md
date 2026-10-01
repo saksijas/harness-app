@@ -38,8 +38,16 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   `git worktree add`) or swap `hooks/`.
 - The sandbox denies writes to both paths (`filesystem.denyWrite`), and anything outside
   the sandbox still needs the auto-allow list or your approval.
-- Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`,
-  and worktree removal uses `git worktree remove --force`, which does not run
+- Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`
+  and runs with `GIT_DIR` and `GIT_COMMON_DIR` pinned to the repo's own `.git`. A worker
+  could otherwise create `.git/commondir` pointing at a git dir it controls, whose config
+  (a filter driver) git would run during the daemon's checkout. Because git's ref store
+  still follows that file, the daemon also refuses to run any git command while
+  `<repo>/.git/commondir` exists (a main repository never has one): creating and closing
+  tasks then fail with a `commondir` error until you remove the file and review the repo.
+- Worktree branches are created with `--no-track`, so the daemon never writes
+  `.git/config`.
+- Worktree removal uses `git worktree remove --force`, which does not run
   `git status` in the worker-writable worktree (`src/switchboard/core/worktrees.py`;
   keep `--force`).
 
@@ -202,7 +210,9 @@ unset token
 Edit `/etc/switchboard/switchboard.yaml`: `tailscale_login`, `web_base_url`
 (`https://<host>.<tailnet>.ts.net`), `telegram_chat_id`; `accounts.yaml` and
 `repos.yaml` for your accounts and repos. Keep `worker_user`, `worker_cli`,
-`bind_socket`, `db_path` and `worktree_root` as in the example. `orchestrator_account`
+`bind_socket`, `db_path` and `worktree_root` as in the example. Each repo's
+`default_branch` must be a local branch (`main`, not `origin/main`).
+`orchestrator_account`
 defaults to the first `claude` account.
 
 ## 8. Telegram bot
@@ -280,7 +290,8 @@ Run after the first deploy and after every update.
 2. `sudo -u sbworker curl --unix-socket /run/switchboard/switchboard.sock http://sb/api/inbox`
    → permission denied (fallback: `sudo -u sbworker curl -m 3 http://127.0.0.1:8700/api/inbox` times out).
 3. `sudo -u sbworker cat /var/lib/switchboard/switchboard.db` → permission denied.
-4. `sudo -u sbworker touch /srv/switchboard/repos/app/.git/hooks/x` → permission denied,
+4. `sudo -u sbworker touch /srv/switchboard/repos/app/.git/hooks/x` → "Operation not
+   permitted",
    and `sudo -u sbworker mv /srv/switchboard/repos/app/.git/config /srv/switchboard/repos/app/.git/c2`
    → "Operation not permitted" (the immutable flag from step 6; `lsattr -d` on both
    paths shows `i`).

@@ -1,3 +1,4 @@
+import os
 import subprocess
 from pathlib import Path
 
@@ -15,8 +16,27 @@ _SAFE = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 
 
 def _git(repo: Path, *args: str) -> str:
+    # .git itself stays group-writable, so a worker could also plant
+    # .git/commondir pointing at a git dir it controls; git would then read
+    # that dir's config and info/attributes (a filter driver runs during our
+    # checkout). Only the GIT_COMMON_DIR variable overrides a commondir file,
+    # so both GIT_DIR and GIT_COMMON_DIR are pinned to the repo's own .git.
+    # With GIT_DIR set the work tree is the cwd, which -C makes the repo.
+    # Pinning keeps config (filter drivers) on the real, immutable .git/config,
+    # but git's ref store still follows a commondir file (git 2.54), so a main
+    # repository that has one is refused outright: it is never legitimate.
+    git_dir = repo.absolute() / ".git"
+    if os.path.lexists(git_dir / "commondir"):
+        raise WorktreeError(
+            f"{git_dir}/commondir exists: a main repository never has one, so "
+            "it was planted; remove it (and review the repo) before continuing"
+        )
+    env = {**os.environ, "GIT_DIR": str(git_dir), "GIT_COMMON_DIR": str(git_dir)}
     proc = subprocess.run(
-        ["git", *_SAFE, "-C", str(repo), *args], capture_output=True, text=True
+        ["git", *_SAFE, "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        env=env,
     )
     if proc.returncode != 0:
         raise WorktreeError(proc.stderr.strip() or f"git {' '.join(args)} failed")
@@ -34,8 +54,12 @@ def ensure_worktree(repo: RepoConfig, root: Path, task_id: str) -> tuple[Path, s
     if _git(repo.path, "branch", "--list", branch):
         _git(repo.path, "worktree", "add", str(path), branch)
     else:
+        # --no-track: never record upstream tracking in .git/config (immutable
+        # on the host), even if default_branch names a remote-tracking ref.
         _git(
-            repo.path, "worktree", "add", "-b", branch, str(path), repo.default_branch
+            repo.path,
+            *("worktree", "add", "--no-track", "-b", branch),
+            *(str(path), repo.default_branch),
         )
     return path, branch
 

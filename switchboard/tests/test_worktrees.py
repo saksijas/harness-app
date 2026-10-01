@@ -1,13 +1,16 @@
+import contextlib
 import os
 import shutil
 import subprocess
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
 from switchboard.config import RepoConfig
 from switchboard.core.worktrees import (
     WorktreeError,
+    _git,
     ensure_worktree,
     release_worktree,
 )
@@ -133,3 +136,72 @@ def test_daemon_git_ignores_planted_hooks_path_and_fsmonitor(tmp_path):
     # Reuse an existing branch too (the branch --list path).
     ensure_worktree(repo, root, "t_1")
     assert not marker.exists()
+
+
+def _commit_file(repo: Path, name: str) -> None:
+    (repo / name).write_text("hello\n")
+    git("add", name, cwd=repo)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", name, cwd=repo)
+
+
+def _plant_commondir(tmp_path: Path, repo: RepoConfig) -> tuple[Path, Path]:
+    """A worker-controlled git dir with a filter driver, as <repo>/.git/commondir."""
+    marker = tmp_path / "filter-ran"
+    evil = tmp_path / "evil.git"
+    shutil.copytree(repo.path / ".git", evil)
+    (evil / "config").write_text(
+        (evil / "config").read_text()
+        + f'[filter "evil"]\n\tsmudge = "touch {marker}; cat"\n'
+        + f'\tclean = "touch {marker}; cat"\n'
+    )
+    (evil / "info").mkdir(exist_ok=True)
+    (evil / "info" / "attributes").write_text("* filter=evil\n")
+    (repo.path / ".git" / "commondir").write_text(f"{evil}\n")
+    return marker, evil
+
+
+def test_daemon_git_refuses_a_planted_commondir(tmp_path):
+    # .git stays group-writable, so a worker can create <repo>/.git/commondir
+    # pointing at a git dir it controls. Git would read that dir's config and
+    # info/attributes, so its filter driver ran inside the daemon's checkout.
+    # A main repository never has a commondir: every daemon git call refuses.
+    repo = make_repo(tmp_path / "repo")
+    _commit_file(repo.path, "README")
+    root = tmp_path / "wt"
+    path, _ = ensure_worktree(repo, root, "t_1")
+    marker, _ = _plant_commondir(tmp_path, repo)
+    with pytest.raises(WorktreeError, match="commondir"):
+        release_worktree(repo, path)
+    with pytest.raises(WorktreeError, match="commondir"):
+        ensure_worktree(repo, root, "t_2")
+    assert not marker.exists()
+
+
+def test_pinned_git_dir_ignores_a_commondir_planted_after_the_check(tmp_path):
+    # The file can appear between the check and git's own read of it: pinning
+    # GIT_DIR and GIT_COMMON_DIR keeps git on the real config, so the planted
+    # filter driver still never runs (the worktree may come out broken).
+    repo = make_repo(tmp_path / "repo")
+    _commit_file(repo.path, "README")
+    marker, _ = _plant_commondir(tmp_path, repo)
+    with mock.patch("switchboard.core.worktrees.os.path.lexists", return_value=False):
+        wt = tmp_path / "wt" / "t_1"
+        with contextlib.suppress(WorktreeError):
+            _git(repo.path, "worktree", "add", "-b", "sb/t_1", str(wt), "main")
+    assert not marker.exists()
+
+
+def test_new_branch_does_not_write_repo_config(tmp_path):
+    # .git/config is immutable on the host; branching from a remote-tracking
+    # ref would otherwise record upstream tracking in it.
+    repo = make_repo(tmp_path / "repo")
+    git("config", "remote.origin.url", str(tmp_path / "nowhere"), cwd=repo.path)
+    git(
+        "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*",
+        cwd=repo.path,
+    )  # fmt: skip
+    git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=repo.path)
+    before = (repo.path / ".git" / "config").read_bytes()
+    repo = repo.model_copy(update={"default_branch": "origin/main"})
+    ensure_worktree(repo, tmp_path / "wt", "t_1")
+    assert (repo.path / ".git" / "config").read_bytes() == before
