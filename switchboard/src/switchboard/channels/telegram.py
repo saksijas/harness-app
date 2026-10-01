@@ -23,6 +23,7 @@ from switchboard.core.models import Message, Question
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import format_status, status_snapshot
+from switchboard.orchestrator.agent import mark_user_message_handled
 from switchboard.text import truncate
 
 log = logging.getLogger(__name__)
@@ -30,7 +31,8 @@ log = logging.getLogger(__name__)
 MAX_BACKOFF = 60.0
 DEFAULT_RETRY_AFTER = 5.0
 MAX_RETRY_AFTER = 3600
-UserText = Callable[[str], Awaitable[None]]
+# (text, id of its recorded user_to_orch messages row)
+UserText = Callable[[str, str], Awaitable[None]]
 
 OFFSET_KEY = "telegram.offset"
 HELP = (
@@ -336,11 +338,18 @@ class TelegramChannel:
         if text.startswith("/"):
             await self._command(text)
             return
-        self.core.record_message("user_to_orch", "telegram", text)
+        row = self.core.record_message("user_to_orch", "telegram", text)
         if self.on_user_text is None:
+            # Answered here: an orchestrator enabled later must not replay it.
+            try:
+                mark_user_message_handled(self.core, self.core.message_rowid(row.id))
+            except Exception:
+                log.exception("could not mark message %s handled", row.id)
             self.post(ORCHESTRATOR_OFF)
             return
-        await self.on_user_text(text)
+        # No await between recording and this call: the orchestrator's queue
+        # stays in rowid order across producers (see Orchestrator).
+        await self.on_user_text(text, row.id)
 
     async def _on_reply(
         self, q: Question, text: str, question_message: dict[str, Any], reply_id: int

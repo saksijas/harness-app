@@ -11,6 +11,7 @@ import contextlib
 import httpx
 import pytest
 
+from switchboard.orchestrator.agent import LAST_USER_MSG_KEY
 from tests.telegram_fakes import BASE, CHAT, ask_decision, make_env
 
 
@@ -146,13 +147,19 @@ async def test_plain_text_goes_to_the_orchestrator(env) -> None:
         "telegram",
         "fix the readme in app",
     )
+    # The recorded row's id goes along, so the orchestrator can mark it handled.
+    assert env.user_message_ids == [m.id]
 
 
 async def test_plain_text_without_an_orchestrator(env) -> None:
     env.channel.on_user_text = None
+    env.core.set_kv(LAST_USER_MSG_KEY, "0")
     await env.channel.handle_update(text_update(1, "hello"))
     await env.channel.flush()
     assert "orchestrator is off" in env.api.sent[-1]["text"]
+    # Answered already: an orchestrator enabled later must not replay it.
+    [m] = [m for m in env.core.recent_messages() if m.direction == "user_to_orch"]
+    assert env.core.get_kv(LAST_USER_MSG_KEY) == str(env.core.message_rowid(m.id))
 
 
 async def test_commands(env) -> None:

@@ -50,6 +50,8 @@ class Settings(BaseModel):
     claude_model: str = "claude-opus-5-5"
     bind_host: str = "127.0.0.1"
     bind_port: int = 8700
+    # When set, the app serves only on this owner-only Unix socket and
+    # bind_host/bind_port are ignored.
     bind_socket: Path | None = None
     web_base_url: str = "http://localhost:8700"
     telegram_chat_id: int | None = None

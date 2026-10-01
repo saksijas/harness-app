@@ -57,6 +57,17 @@ class WakeEvent:
 INFO_KINDS = ("run_idle", "question", "task_start_failed")
 
 
+def mark_user_message_handled(core: Core, rowid: int) -> None:
+    """Advance the replay marker past `rowid` (it never moves backwards).
+
+    Also used by the Telegram channel while the orchestrator is off: a message
+    answered "orchestrator off" must not be replayed once it is enabled.
+    """
+    current = int(core.get_kv(LAST_USER_MSG_KEY) or 0)
+    if rowid > current:
+        core.set_kv(LAST_USER_MSG_KEY, str(rowid))
+
+
 def _merge(events: list[WakeEvent]) -> WakeEvent:
     if len(events) == 1:
         return events[0]
@@ -67,11 +78,13 @@ def _merge(events: list[WakeEvent]) -> WakeEvent:
 class Orchestrator:
     """One wake at a time, in order.
 
-    Task 11 wiring: call `recover()` before `run_forever()` (and before the
-    channels start polling), and pass each recorded `user_to_orch` message's
-    id to `user_message(text, message_id)` so a message that was queued or
-    mid-wake when the process died is replayed on the next boot. While the
-    orchestrator is disabled nothing advances the replay marker.
+    Wiring (app.build): `recover()` runs before `run_forever()` and before the
+    channels start polling, and every producer records its `user_to_orch`
+    row and calls `user_message(text, message_id)` in the same event-loop
+    step (no await in between), so the queue is in rowid order and a message
+    that was queued or mid-wake when the process died is replayed on the next
+    boot. While the orchestrator is disabled the Telegram channel advances
+    the replay marker itself (`mark_user_message_handled`).
     """
 
     def __init__(
@@ -264,9 +277,7 @@ class Orchestrator:
     def _mark_finished(self, rowid: int) -> None:
         self._queued_rowids.discard(rowid)
         try:
-            current = int(self.core.get_kv(LAST_USER_MSG_KEY) or 0)
-            if rowid > current:
-                self.core.set_kv(LAST_USER_MSG_KEY, str(rowid))
+            mark_user_message_handled(self.core, rowid)
         except Exception:
             log.exception("could not mark user message %s handled", rowid)
 

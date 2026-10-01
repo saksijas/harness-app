@@ -71,15 +71,16 @@ def make_env(tmp_path, config) -> SimpleNamespace:
     fake.callbacks = manager
     env = SimpleNamespace(
         core=core, manager=manager, fake=fake, api=FakeApi(),
-        sleeps=[], clock=[0.0], user_texts=[],
+        sleeps=[], clock=[0.0], user_texts=[], user_message_ids=[],
     )  # fmt: skip
 
     async def sleep(seconds: float) -> None:
         env.sleeps.append(seconds)
         env.clock[0] += seconds
 
-    async def on_user_text(text: str) -> None:
+    async def on_user_text(text: str, message_id: str | None = None) -> None:
         env.user_texts.append(text)
+        env.user_message_ids.append(message_id)
 
     def new_channel() -> TelegramChannel:
         return TelegramChannel(

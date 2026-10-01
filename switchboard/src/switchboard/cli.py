@@ -30,12 +30,11 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config(args.config)
 
     if args.command == "serve":
-        import uvicorn
-
         from switchboard.app import build
+        from switchboard.web.serve import serve
 
-        app, _ = build(config)
-        uvicorn.run(app, host=config.settings.bind_host, port=config.settings.bind_port)
+        app, _ = build(config)  # pops the Telegram token from os.environ
+        serve(app, config.settings)
         return 0
 
     if args.command == "account":
