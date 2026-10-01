@@ -44,6 +44,11 @@ _P = re.escape(MCP_PREFIX)
 _INTENDED_SHADOWING = rf"can_use_tool will not be invoked for: {_P}\w+(, {_P}\w+)*\. "
 
 
+# Private SDK attributes from a ClaudeSDKClient to its CLI process; see
+# _cli_process. `switchboard doctor` checks them via sdk_process_canary().
+CLI_PROCESS_PATH = ("_transport", "_process")
+
+
 def _cli_process(client: Any) -> Any:
     """The CLI subprocess behind a ClaudeSDKClient, or None.
 
@@ -54,7 +59,33 @@ def _cli_process(client: Any) -> Any:
     the CLI). Kept in this one helper so an SDK upgrade breaks one place; a
     missing attribute means there is nothing we can reach, not an error.
     """
-    return getattr(getattr(client, "_transport", None), "_process", None)
+    obj = client
+    for name in CLI_PROCESS_PATH:
+        obj = getattr(obj, name, None)
+    return obj
+
+
+def sdk_process_canary() -> str | None:
+    """None if this SDK still has the attributes _cli_process walks, else why not.
+
+    Both attributes are set in the owners' __init__ (to None until connect), so
+    fresh, unconnected instances show whether an SDK upgrade renamed them.
+    """
+    try:
+        from claude_agent_sdk._internal.transport.subprocess_cli import (
+            SubprocessCLITransport,
+        )
+
+        owners = (
+            ClaudeSDKClient(),
+            SubprocessCLITransport(prompt="", options=ClaudeAgentOptions()),
+        )
+    except Exception as exc:
+        return f"cannot inspect the SDK: {exc!r}"
+    for owner, name in zip(owners, CLI_PROCESS_PATH, strict=True):
+        if not hasattr(owner, name):
+            return f"{type(owner).__name__}.{name} no longer exists"
+    return None
 
 
 async def _kill_cli(process: Any, grace: float) -> None:
