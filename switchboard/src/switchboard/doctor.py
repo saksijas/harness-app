@@ -4,9 +4,15 @@ Run as root. Checks that need the worker's view run `sudo -n -u <user> -- ...`
 through an injectable runner; only an explicit DENIED from a probe that ran
 passes, and only after the same probe run as root (a control) reached the
 target, so a stopped daemon or a missing database never reads as "isolated".
+
+The probe interpreter is isolated (`python -I`: no cwd on sys.path, no user
+site-packages, no PYTHON* env) and runs with cwd "/", so modules a worker
+plants in a worktree, /tmp or its home cannot run as root in the control probe
+or fake a DENIED. The probe prints its euid, which must match the expected user.
 """
 
 import os
+import pwd
 import re
 import subprocess
 from collections.abc import Callable, Mapping
@@ -19,9 +25,18 @@ from switchboard.runtimes.sandbox import sandbox_settings
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 PROBE_RESULTS = ("DENIED", "OPEN", "MISSING", "UNREACHABLE")
-SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh"})
+SUDO = "/usr/bin/sudo"
+# Programs that run arbitrary commands: excluded from the sandbox, they would
+# run anything unsandboxed. Matched on the basename of the first word;
+# python3.13 and the like by prefix.
+RUNS_ANYTHING = frozenset(
+    {
+        *("sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh", "ash"),
+        *("env", "xargs", "busybox", "perl", "node", "ruby", "sudo", "su"),
+    }
+)
 
-# Runs as the worker user; prints exactly one word, or exits non-zero with a
+# Runs as the worker user; prints `<marker> <euid>`, or exits non-zero with a
 # traceback for anything unexpected. A dropped TCP connection (the nftables
 # fallback uses `drop`) times out, which counts as DENIED; a Unix socket that
 # accepted the connect permission check but timed out is reachable (OPEN).
@@ -48,13 +63,14 @@ try:
     else:
         raise SystemExit("unknown probe kind: " + kind)
 except (PermissionError, TimeoutError):
-    print("DENIED")
+    result = "DENIED"
 except FileNotFoundError:
-    print("MISSING")
+    result = "MISSING"
 except ConnectionRefusedError:
-    print("UNREACHABLE")
+    result = "UNREACHABLE"
 else:
-    print("OPEN")
+    result = "OPEN"
+print(result, os.geteuid())
 """
 
 
@@ -75,11 +91,24 @@ class Check:
     detail: str
 
 
-def run_command(argv: list[str]) -> CommandResult:
-    """Run argv with a 20 s timeout; never raises."""
+def lookup_uid(user: str) -> int:
+    """The uid of a local user; KeyError if there is none."""
+    return pwd.getpwnam(user).pw_uid
+
+
+def run_command(argv: list[str], *, cwd: str = "/") -> CommandResult:
+    """Run argv in cwd ("/": nothing a worker can write) with a 20 s timeout.
+
+    Never raises.
+    """
     try:
         proc = subprocess.run(
-            argv, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            stdin=subprocess.DEVNULL,
+            cwd=cwd,
         )
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return CommandResult(127, "", str(exc))
@@ -103,16 +132,22 @@ def _reason(result: CommandResult) -> str:
     return reason or f"exit {result.returncode}"
 
 
-def _outcome(result: CommandResult) -> str:
-    """The probe's marker, or `ERROR <reason>` if the probe did not clearly run."""
-    out = result.stdout.strip()
-    if result.returncode == 0 and out in PROBE_RESULTS:
-        return out
-    return f"ERROR {_reason(result)}"
+def _outcome(result: CommandResult, user: str, uid: int) -> str:
+    """The probe's marker, or `ERROR <reason>` unless it clearly ran as uid."""
+    words = result.stdout.split()
+    if result.returncode != 0 or not words or words[0] not in PROBE_RESULTS:
+        return f"ERROR {_reason(result)}"
+    if len(words) == 1:
+        return f"ERROR probe did not run as {user} (no euid)"
+    if len(words) != 2:
+        return f"ERROR {_reason(result)}"
+    if words[1] != str(uid):
+        return f"ERROR probe did not run as {user} (euid {words[1][:20]})"
+    return words[0]
 
 
 def _probe_argv(python: str, kind: str, target: str) -> list[str]:
-    return [python, "-c", PROBE, kind, target]
+    return [python, "-I", "-c", PROBE, kind, target]
 
 
 def _isolation(name: str, control: str, outcome: str, what: str) -> Check:
@@ -182,8 +217,9 @@ def _exclusions(config: Config) -> Check:
     problems = []
     excluded = config.settings.sandbox.excluded_commands
     for command in excluded:
-        if _program(command) in SHELLS:
-            problems.append(f"{command!r} is a shell")
+        program = _program(command)
+        if program in RUNS_ANYTHING or program.startswith("python"):
+            problems.append(f"{command!r} runs arbitrary commands")
     for repo in config.repos:
         for command in repo.auto_allow_commands:
             if _program(command) in {_program(e) for e in excluded} - {""}:
@@ -211,7 +247,7 @@ def _sdk_process() -> Check:
 def _worker_cli(cli: Path, runner: Runner, daemon_user: str) -> Check:
     if not cli.is_file() or not os.access(cli, os.X_OK):
         return Check("worker cli", False, f"{cli} is missing or not executable")
-    result = runner(["sudo", "-n", "-u", daemon_user, "--", str(cli), "--version"])
+    result = runner([SUDO, "-n", "-u", daemon_user, "--", str(cli), "--version"])
     if result.returncode == 0 and re.search(r"\d+\.\d+\.\d+", result.stdout):
         return Check("worker cli", True, result.stdout.strip())
     return Check(
@@ -228,7 +264,9 @@ def run_checks(
     *,
     daemon_user: str = "switchboard",
     python: str = "/usr/bin/python3",
+    uid_of: Callable[[str], int] | None = None,
 ) -> list[Check]:
+    """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid."""
     s = config.settings
     checks = [
         _telegram(config, environ),
@@ -240,14 +278,19 @@ def run_checks(
         reason = "worker_user is not set: agents run as the daemon user"
         return [*checks, Check("worker user", False, reason)]
     user = s.worker_user
-    checks.append(Check("worker user", True, user))
+    try:
+        uid = (uid_of or lookup_uid)(user)
+    except KeyError:
+        return [*checks, Check("worker user", False, f"no such user: {user}")]
+    checks.append(Check("worker user", True, f"{user} (uid {uid})"))
     checks.append(_worker_cli(s.worker_cli, runner, daemon_user))
 
     def probe(name: str, kind: str, target: str, what: str) -> None:
         # Control first (as root, i.e. the doctor's own user), then the worker.
-        control = _outcome(runner(_probe_argv(python, kind, target)))
-        sudo = ["sudo", "-n", "-u", user, "--"]
-        outcome = _outcome(runner([*sudo, *_probe_argv(python, kind, target)]))
+        argv = _probe_argv(python, kind, target)
+        control = _outcome(runner(argv), "root", 0)
+        sudo = [SUDO, "-n", "-u", user, "--"]
+        outcome = _outcome(runner([*sudo, *argv]), user, uid)
         checks.append(_isolation(name, control, outcome, what))
 
     db, state = str(s.db_path), str(s.db_path.parent)

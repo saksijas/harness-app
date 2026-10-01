@@ -24,6 +24,13 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
    `EnvironmentFile` (doctor runs outside systemd).
 10. An SDK upgrade drops the private attributes the orchestrator's kill helper
     walks to reach the CLI process -> close() silently stops killing the CLI.
+11. The probe interpreter is not isolated: a worker-planted socket.py/os.py in
+    the caller's cwd (sys.path[0] with -c) runs as ROOT in the control probe; a
+    worker usercustomize.py/.pth patches open/listdir/socket to fake DENIED.
+    Probes run `python -I` with cwd "/", sudo by absolute path, and print
+    `<marker> <euid>`; doctor requires the worker's uid (0 for the control).
+12. excluded_commands lists an interpreter or launcher (env, xargs, busybox,
+    python3.13, perl, sudo, ...) that runs anything outside the sandbox.
 """
 
 import os
@@ -37,12 +44,24 @@ import yaml
 
 from switchboard import doctor
 from switchboard.cli import main
-from switchboard.doctor import PROBE, CommandResult, format_report, run_checks
+from switchboard.doctor import PROBE, SUDO, CommandResult, format_report, run_checks
 from switchboard.orchestrator import claude_brain
 
 TOKEN = {"SWITCHBOARD_TELEGRAM_TOKEN": "1:abc"}
 VERSION = CommandResult(0, "2.1.285 (Claude Code)\n", "")
-OPEN = CommandResult(0, "OPEN\n", "")
+WORKER_UID = 1001
+OPEN = CommandResult(0, "OPEN 0\n", "")
+DENIED = CommandResult(0, f"DENIED {WORKER_UID}\n", "")
+
+
+@pytest.fixture(autouse=True)
+def worker_uid(monkeypatch):
+    def lookup(user: str) -> int:
+        if user != "sbworker":
+            raise KeyError(user)
+        return WORKER_UID
+
+    monkeypatch.setattr(doctor, "lookup_uid", lookup)
 
 
 class FakeRunner:
@@ -58,9 +77,9 @@ class FakeRunner:
         self.calls.append(argv)
         if argv[-1] == "--version":
             return self.version
-        if argv[0] != "sudo":
+        if argv[0] != SUDO:
             return self.controls.get(argv[-2], OPEN)
-        return self.probes.get(argv[-2], CommandResult(0, "DENIED\n", ""))
+        return self.probes.get(argv[-2], DENIED)
 
 
 @pytest.fixture
@@ -90,13 +109,13 @@ def test_isolated_host_passes(host) -> None:
     db = str(host.settings.db_path)
     sock = str(host.settings.bind_socket)
     assert [
-        "sudo", "-n", "-u", "sbworker", "--", "/usr/bin/python3", "-c", PROBE,
-        "read", db,
+        SUDO, "-n", "-u", "sbworker", "--", "/usr/bin/python3", "-I", "-c",
+        PROBE, "read", db,
     ] in runner.calls  # fmt: skip
-    assert ["/usr/bin/python3", "-c", PROBE, "read", db] in runner.calls
-    assert ["/usr/bin/python3", "-c", PROBE, "unix", sock] in runner.calls
+    assert ["/usr/bin/python3", "-I", "-c", PROBE, "read", db] in runner.calls
+    assert ["/usr/bin/python3", "-I", "-c", PROBE, "unix", sock] in runner.calls
     assert [
-        "sudo", "-n", "-u", "switchboard", "--", str(host.settings.worker_cli),
+        SUDO, "-n", "-u", "switchboard", "--", str(host.settings.worker_cli),
         "--version",
     ] in runner.calls  # fmt: skip
 
@@ -107,9 +126,9 @@ def test_isolated_host_passes(host) -> None:
         (CommandResult(1, "", "sudo: a password is required\n"), "a password is"),
         (CommandResult(127, "", "[Errno 2] No such file: 'sudo'"), "No such file"),
         (CommandResult(1, "", ""), "exit 1"),
-        (CommandResult(1, "DENIED\n", ""), "DENIED"),
+        (CommandResult(1, "DENIED 1001\n", ""), "DENIED"),
         (CommandResult(0, "Traceback (most recent call last)\n", ""), "Traceback"),
-        (CommandResult(0, "lecture\nDENIED\n", ""), "lecture"),
+        (CommandResult(0, "lecture\nDENIED 1001\n", ""), "lecture"),
         (CommandResult(0, "", ""), "exit 0"),
     ],
 )
@@ -125,9 +144,9 @@ def test_probe_that_cannot_run_as_worker_fails(host, result, reason) -> None:
 def test_open_missing_and_unreachable_fail(host) -> None:
     runner = FakeRunner(
         probes={
-            "read": CommandResult(0, "OPEN\n", ""),
-            "list": CommandResult(0, "MISSING\n", ""),
-            "unix": CommandResult(0, "UNREACHABLE\n", ""),
+            "read": CommandResult(0, "OPEN 1001\n", ""),
+            "list": CommandResult(0, "MISSING 1001\n", ""),
+            "unix": CommandResult(0, "UNREACHABLE 1001\n", ""),
         }
     )
     checks = by_name(run_checks(host, TOKEN, runner))
@@ -140,9 +159,11 @@ def test_open_missing_and_unreachable_fail(host) -> None:
 @pytest.mark.parametrize(
     "control",
     [
-        CommandResult(0, "MISSING\n", ""),
-        CommandResult(0, "UNREACHABLE\n", ""),
-        CommandResult(0, "DENIED\n", ""),
+        CommandResult(0, "MISSING 0\n", ""),
+        CommandResult(0, "UNREACHABLE 0\n", ""),
+        CommandResult(0, "DENIED 0\n", ""),
+        CommandResult(0, "OPEN 1000\n", ""),  # doctor not run as root
+        CommandResult(0, "OPEN\n", ""),  # no euid
         CommandResult(1, "", "boom\n"),
     ],
 )
@@ -188,13 +209,18 @@ def test_unsafe_sandbox_settings_fail(host, monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     "excluded",
-    [["sh"], ["bash -c"], ["/bin/zsh"], ["docker", "dash"], ["fish"], ["ksh *"]],
-)
+    [
+        ["sh"], ["bash -c"], ["/bin/zsh"], ["docker", "dash"], ["fish"], ["ksh *"],
+        ["/usr/bin/env bash"], ["env"], ["xargs"], ["busybox sh"], ["csh"],
+        ["tcsh"], ["ash"], ["python"], ["python3"], ["python3.13 -c"],
+        ["/usr/bin/perl"], ["node"], ["ruby"], ["sudo"], ["su"],
+    ],
+)  # fmt: skip
 def test_shell_in_excluded_commands_fails(host, excluded) -> None:
     host.settings.sandbox.excluded_commands = excluded
     checks = by_name(run_checks(host, TOKEN, FakeRunner()))
     assert not checks["sandbox exclusions"].ok
-    assert "shell" in checks["sandbox exclusions"].detail
+    assert "runs arbitrary commands" in checks["sandbox exclusions"].detail
 
 
 def test_excluded_command_that_a_repo_auto_allows_fails(host) -> None:
@@ -222,7 +248,7 @@ def test_tcp_fallback_requires_loopback(host) -> None:
     checks = by_name(run_checks(host, TOKEN, runner))
     assert not checks["api bind"].ok and checks["api port"].ok
     assert runner.calls[-1][-2:] == ["tcp", "0.0.0.0:8700"]
-    assert runner.calls[-1][0] == "sudo"
+    assert runner.calls[-1][0] == SUDO
 
 
 def test_broken_worker_cli(host) -> None:
@@ -248,30 +274,33 @@ def test_run_command_never_raises() -> None:
 
 def run_probe(kind: str, target: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-c", PROBE, kind, target], capture_output=True, text=True
+        [sys.executable, "-I", "-c", PROBE, kind, target],
+        capture_output=True,
+        text=True,
     )
 
 
 def test_probe_script_outcomes(tmp_path) -> None:
     readable = tmp_path / "readable"
     readable.write_text("x")
-    assert run_probe("read", str(readable)).stdout.strip() == "OPEN"
-    assert run_probe("read", str(tmp_path / "missing")).stdout.strip() == "MISSING"
-    assert run_probe("list", str(tmp_path)).stdout.strip() == "OPEN"
+    me = os.geteuid()
+    assert run_probe("read", str(readable)).stdout.split() == ["OPEN", str(me)]
+    assert run_probe("read", str(tmp_path / "missing")).stdout.split()[0] == "MISSING"
+    assert run_probe("list", str(tmp_path)).stdout.split()[0] == "OPEN"
     if os.geteuid() != 0:
         locked = tmp_path / "locked"
         locked.write_text("x")
         locked.chmod(0o000)
-        assert run_probe("read", str(locked)).stdout.strip() == "DENIED"
+        assert run_probe("read", str(locked)).stdout.split()[0] == "DENIED"
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    assert run_probe("tcp", f"127.0.0.1:{port}").stdout.strip() == "UNREACHABLE"
+    assert run_probe("tcp", f"127.0.0.1:{port}").stdout.split()[0] == "UNREACHABLE"
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         s.listen()
         port = s.getsockname()[1]
-        assert run_probe("tcp", f"127.0.0.1:{port}").stdout.strip() == "OPEN"
+        assert run_probe("tcp", f"127.0.0.1:{port}").stdout.split()[0] == "OPEN"
     # Anything unexpected is a traceback and a non-zero exit, never a marker.
     odd = run_probe("read", str(tmp_path))  # a directory
     assert odd.returncode != 0 and odd.stdout.strip() == ""
@@ -299,3 +328,53 @@ def test_cli_doctor_reads_the_env_file_and_sets_the_exit_code(
     assert "PASS telegram" in capsys.readouterr().out
     assert main(args) == 1
     assert "FAIL telegram" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("stdout", "why"),
+    [
+        ("DENIED 0\n", "euid 0"),  # sudo ignored -u, or ran as root
+        ("DENIED 1002\n", "euid 1002"),
+        ("DENIED\n", "no euid"),
+        ("DENIED 1001 extra\n", "DENIED 1001 extra"),
+    ],
+)
+def test_worker_probe_must_report_the_worker_uid(host, stdout, why) -> None:
+    result = CommandResult(0, stdout, "")
+    runner = FakeRunner(probes={k: result for k in ("read", "list", "unix")})
+    checks = by_name(run_checks(host, TOKEN, runner))
+    for name in ("database", "state dir", "api socket"):
+        assert not checks[name].ok, checks[name]
+        assert why in checks[name].detail
+
+
+def test_unknown_worker_user_fails_without_probing(host) -> None:
+    host.settings.worker_user = "nobody-here"
+    runner = FakeRunner()
+    checks = by_name(run_checks(host, TOKEN, runner))
+    assert not checks["worker user"].ok
+    assert "no such user" in checks["worker user"].detail
+    assert not any(c[0] == SUDO and "-c" in c for c in runner.calls)
+
+
+def test_run_command_runs_in_root_dir(monkeypatch) -> None:
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, "OPEN 0\n", "")
+
+    monkeypatch.setattr(doctor.subprocess, "run", fake_run)
+    assert doctor.run_command(["x"]) == CommandResult(0, "OPEN 0\n", "")
+    assert seen["cwd"] == "/"
+
+
+def test_probe_ignores_modules_planted_in_the_cwd(tmp_path) -> None:
+    (tmp_path / "socket.py").write_text("raise SystemExit('planted')\n")
+    proc = subprocess.run(
+        [sys.executable, "-I", "-c", PROBE, "list", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert proc.stdout.split() == ["OPEN", str(os.geteuid())], proc.stderr
