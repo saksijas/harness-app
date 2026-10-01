@@ -1,0 +1,148 @@
+"""Server-sent events: the live feed of `events` rows for the dashboard.
+
+Each connection polls Core on the event loop (no threads) every
+`poll_interval` seconds: one indexed `SELECT ... WHERE id > ?` per stream,
+which is cheap for SQLite and catches every writer, including rows written
+outside RunManager (capacity), without a notification hook in Core. Reads
+only, never inside a transaction, and nothing is awaited between a read and
+its result. With at most `max_streams` streams this is a handful of queries
+per second.
+
+Protocol:
+- `retry: 3000` first, so EventSource reconnects after 3 s.
+- Each row is a default ("message") event with `id: <events.id>` and the
+  row as JSON; EventSource resends the last id as Last-Event-ID on
+  reconnect, and the stream resumes after it.
+- `event: reset` (with the current last id) when the client has no cursor,
+  an invalid one, or one too far behind (more than `max_backlog` rows): the
+  client refetches its views instead of replaying a night of tool calls.
+- `: ping` comments as heartbeats, so proxies keep the connection and a
+  vanished client is noticed when a write fails.
+- A stream ends after `lifetime` seconds (the browser reconnects) and as soon
+  as the server shuts down (`stop()`).
+"""
+
+import asyncio
+import json
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import asdict
+from typing import Any
+
+from starlette.responses import StreamingResponse
+
+from switchboard.core.service import Core
+
+SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+class EventStreams:
+    def __init__(
+        self,
+        core: Core,
+        *,
+        max_streams: int = 8,
+        poll_interval: float = 0.5,
+        heartbeat_interval: float = 15.0,
+        lifetime: float = 900.0,
+        batch: int = 200,
+        max_backlog: int = 1000,
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self.core = core
+        self.max_streams = max_streams
+        self.poll_interval = poll_interval
+        self.heartbeat_interval = heartbeat_interval
+        self.lifetime = lifetime
+        self.batch = batch
+        self.max_backlog = max_backlog
+        self._monotonic = monotonic
+        self._sleep = sleep
+        self.active = 0
+        self.stopping = False
+
+    def full(self) -> bool:
+        return self.active >= self.max_streams
+
+    def stop(self) -> None:
+        """End every stream at its next poll (server shutdown)."""
+        self.stopping = True
+
+    @staticmethod
+    def cursor(last_event_id: str | None, after: int | None) -> int | None:
+        """Where to resume: the Last-Event-ID header wins over ?after=."""
+        raw = last_event_id if last_event_id is not None else after
+        try:
+            value = int(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            return None
+        return value if value is not None and value >= 0 else None
+
+    async def stream(self, after: int | None) -> AsyncIterator[str]:
+        """The slot is taken on the first `anext` (before the first yield) and
+        given back when the generator finishes, fails or is closed."""
+        self.active += 1
+        try:
+            yield "retry: 3000\n\n"
+            last = self.core.last_event_id()
+            if after is None or after > last or last - after > self.max_backlog:
+                after = last
+                yield f"id: {last}\nevent: reset\ndata: {json.dumps({'id': last})}\n\n"
+            started = quiet_since = self._monotonic()
+            while not self.stopping:
+                events = self.core.events_after(after, self.batch)
+                for event in events:
+                    after = event.id
+                    data = json.dumps(asdict(event), sort_keys=True)
+                    yield f"id: {event.id}\ndata: {data}\n\n"
+                now = self._monotonic()
+                if events:
+                    quiet_since = now
+                elif now - quiet_since >= self.heartbeat_interval:
+                    quiet_since = now
+                    yield ": ping\n\n"
+                if now - started >= self.lifetime:
+                    return
+                if len(events) < self.batch:
+                    await self._sleep(self.poll_interval)
+        finally:
+            self.active -= 1
+
+    async def open(self, after: int | None) -> "EventStreamResponse | None":
+        """A response holding a slot, or None when every slot is taken.
+
+        The check and the slot are taken in one event-loop step (nothing is
+        awaited in between; the generator runs to its first yield without
+        awaiting), so two requests cannot both pass the check before either
+        starts streaming.
+        """
+        if self.full():
+            return None
+        body = self.stream(after)
+        first = await anext(body)
+        return EventStreamResponse(body, first)
+
+
+class EventStreamResponse(StreamingResponse):
+    """A text/event-stream response that always closes its stream generator.
+
+    Closing it gives the slot back even when the response is never streamed
+    (the client went away before the headers were sent).
+    """
+
+    def __init__(self, body: AsyncIterator[str], first: str) -> None:
+        self._body = body
+
+        async def chained() -> AsyncIterator[str]:
+            yield first
+            async for chunk in body:
+                yield chunk
+
+        super().__init__(chained(), media_type="text/event-stream", headers=SSE_HEADERS)
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._body.aclose()  # type: ignore[attr-defined]

@@ -29,6 +29,7 @@ from switchboard.orchestrator.tools import (
 )
 from switchboard.web.api import api_router
 from switchboard.web.pages import pages_router
+from switchboard.web.stream import EventStreams
 
 TICK_SECONDS = 10
 log = logging.getLogger(__name__)
@@ -74,6 +75,7 @@ def build(
     brain_factory: BrainFactory | None = None,
     environ: MutableMapping[str, str] | None = None,
     telegram_min_interval: float = 1.0,
+    streams: EventStreams | None = None,
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -103,6 +105,7 @@ def build(
 
         runtimes = {"claude": ClaudeRuntime.for_config(config)}
     manager = RunManager(core, config, runtimes)
+    live = streams or EventStreams(core)
     for runtime in runtimes.values():
         runtime.callbacks = manager
 
@@ -181,6 +184,7 @@ def build(
         try:
             yield
         finally:
+            live.stop()
             for task in background:
                 await _stop(task)
             if orchestrator is not None:
@@ -193,8 +197,9 @@ def build(
                     log.exception("closing the Telegram client failed")
 
     app = FastAPI(title="Switchboard", lifespan=lifespan)
-    app.include_router(api_router(manager, chat=chat), prefix="/api")
+    app.include_router(api_router(manager, chat=chat, streams=live), prefix="/api")
     app.include_router(pages_router(manager))
     app.state.telegram = telegram
     app.state.orchestrator = orchestrator
+    app.state.streams = live
     return app, manager

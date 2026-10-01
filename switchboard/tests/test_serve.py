@@ -247,3 +247,11 @@ def test_cli_serve_binds_before_build_and_serves_that_socket(
     assert seen["listening"] is True and len(seen["sockets"]) == 1
     assert seen["sockets"][0].fileno() == -1  # closed once serving ended
     assert bound == [path]
+
+
+def test_serve_bounds_graceful_shutdown(config, fake_server) -> None:
+    # Backstop for stop_streams_first: open event streams must never hold a
+    # restart for longer than this.
+    serve("app", config.settings)
+    cfg, _ = fake_server[0]
+    assert cfg.timeout_graceful_shutdown == 5

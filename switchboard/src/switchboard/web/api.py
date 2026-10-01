@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from switchboard.core import worktrees
@@ -35,6 +36,7 @@ from switchboard.web.models import (
     TaskDetailOut,
     TaskOut,
 )
+from switchboard.web.stream import EventStreams
 
 PAGE_MAX = 200
 
@@ -77,12 +79,15 @@ def api_router(
     manager: RunManager,
     *,
     chat: Callable[[str], Awaitable[None]] | None = None,
+    streams: EventStreams | None = None,
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
     when the orchestrator is off. The only locks are the Tailscale header and
-    the same-origin check (no sign-in: user decision)."""
+    the same-origin check (no sign-in: user decision). `streams`: the live
+    event stream's limits (defaults when None)."""
     core = manager.core
     settings = manager.config.settings
+    live = streams or EventStreams(core)
     router = APIRouter(
         dependencies=[
             Depends(require_login(settings)),
@@ -103,6 +108,22 @@ def api_router(
     async def me(tailscale_user_login: str = Header()) -> MeOut:
         # require_login already matched the header against the configured login.
         return MeOut(email=tailscale_user_login, auth_enabled=False)
+
+    @router.get(
+        "/events/stream",
+        response_class=StreamingResponse,
+        responses={200: {"content": {"text/event-stream": {}}}},
+    )
+    async def event_stream(
+        after: int | None = Query(default=None, ge=0),
+        last_event_id: str | None = Header(default=None),
+    ) -> StreamingResponse:
+        response = await live.open(live.cursor(last_event_id, after))
+        if response is None:
+            raise HTTPException(
+                503, "too many live streams", headers={"Retry-After": "5"}
+            )
+        return response
 
     @router.get("/inbox")
     async def inbox() -> InboxOut:
