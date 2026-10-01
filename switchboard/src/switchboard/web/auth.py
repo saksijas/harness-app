@@ -39,6 +39,12 @@ def require_same_origin(request: Request) -> None:
     """
     if request.method in SAFE_METHODS:
         return
+    check_same_origin(request)
+
+
+def check_same_origin(request: Request) -> None:
+    """The same-origin check for any method (also GETs that hold a resource,
+    such as a slot of the live event stream)."""
     site = request.headers.get("sec-fetch-site")
     if site is not None:  # the browser-set header decides alone
         if site not in ("same-origin", "none"):

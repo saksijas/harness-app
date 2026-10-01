@@ -47,6 +47,7 @@ class EventStreams:
         lifetime: float = 900.0,
         batch: int = 200,
         max_backlog: int = 1000,
+        send_grace: float = 30.0,
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
@@ -57,6 +58,7 @@ class EventStreams:
         self.lifetime = lifetime
         self.batch = batch
         self.max_backlog = max_backlog
+        self.send_grace = send_grace
         self._monotonic = monotonic
         self._sleep = sleep
         self.active = 0
@@ -66,7 +68,10 @@ class EventStreams:
         return self.active >= self.max_streams
 
     def stop(self) -> None:
-        """End every stream at its next poll (server shutdown)."""
+        """End every stream at its next poll (server shutdown).
+
+        Permanent: there is no restart; streams opened afterwards end right
+        after their first frames. Only the lifespan's end calls it."""
         self.stopping = True
 
     @staticmethod
@@ -121,18 +126,26 @@ class EventStreams:
             return None
         body = self.stream(after)
         first = await anext(body)
-        return EventStreamResponse(body, first)
+        return EventStreamResponse(
+            body, first, deadline=self.lifetime + self.send_grace
+        )
 
 
 class EventStreamResponse(StreamingResponse):
     """A text/event-stream response that always closes its stream generator.
 
     Closing it gives the slot back even when the response is never streamed
-    (the client went away before the headers were sent).
+    (the client went away before the headers were sent). `deadline` bounds
+    the whole response: a client that stays connected but stops reading
+    parks the send on flow control, the generator never resumes to check
+    its lifetime, and no disconnect arrives; the deadline frees the slot.
     """
 
-    def __init__(self, body: AsyncIterator[str], first: str) -> None:
+    def __init__(
+        self, body: AsyncIterator[str], first: str, *, deadline: float
+    ) -> None:
         self._body = body
+        self._deadline = deadline
 
         async def chained() -> AsyncIterator[str]:
             yield first
@@ -143,6 +156,9 @@ class EventStreamResponse(StreamingResponse):
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         try:
-            await super().__call__(scope, receive, send)
+            async with asyncio.timeout(self._deadline):
+                await super().__call__(scope, receive, send)
+        except TimeoutError:
+            pass  # the server closes the connection: the response is incomplete
         finally:
             await self._body.aclose()  # type: ignore[attr-defined]

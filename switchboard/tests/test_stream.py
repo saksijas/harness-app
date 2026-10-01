@@ -19,6 +19,11 @@ Failure modes pinned here:
 8. The stream reads SQLite from a worker thread (a sync route or a sync
    iterator runs in the thread pool, concurrently with event-loop
    transactions on the shared connection).
+9. A client that stays connected but stops reading (a suspended phone, zero
+   TCP window) parks the server's send forever: the generator never resumes
+   to check its lifetime, no disconnect is seen, the slot is never freed.
+10. A cross-site page holds slots with `fetch(url, {mode: "no-cors"})`: the
+    CSRF check skips GET, and the Tailscale header comes along.
 """
 
 import asyncio
@@ -368,3 +373,45 @@ def test_the_ninth_stream_is_refused_and_a_dropped_client_frees_its_slot(config)
         for conn in conns:
             conn.close()
         manager.core.conn.close()
+
+
+def test_a_cross_site_page_cannot_open_a_stream(api):
+    client, streams = api
+    url = "/api/events/stream"
+    cross = client.get(url, headers={**H, "Sec-Fetch-Site": "cross-site"})
+    assert cross.status_code == 403
+    other = client.get(url, headers={**H, "Origin": "https://evil.example"})
+    assert other.status_code == 403
+    assert streams.active == 0
+    same = client.get(url, headers={**H, "Sec-Fetch-Site": "same-origin"})
+    assert same.status_code == 200
+    by_host = client.get(url, headers={**H, "Origin": "http://testserver"})
+    assert by_host.status_code == 200
+
+
+def test_a_client_that_stops_reading_loses_its_slot(config):
+    # The stream sends a few MB to a socket whose owner never reads: the
+    # server's send blocks on flow control and only the response deadline
+    # (lifetime + send_grace) frees the slot.
+    app, manager = build(config, runtimes={"claude": FakeRuntime()}, environ={})
+    core = manager.core
+    streams = app.state.streams
+    streams.poll_interval, streams.lifetime, streams.send_grace = 0.01, 0.3, 0.5
+    for i in range(200):
+        core.record_event("run", "r_1", "run.message", text=f"{i}" + "x" * 20000)
+    conn = socket.socket()
+    conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    try:
+        with serving(app, graceful=2) as (_server, port, _thread):
+            conn.connect(("127.0.0.1", port))
+            conn.sendall(
+                b"GET /api/events/stream HTTP/1.1\r\nHost: sb\r\n"
+                b"Tailscale-User-Login: me@example.com\r\nLast-Event-ID: 0\r\n\r\n"
+            )
+            assert wait_for(lambda: streams.active == 1)
+            began = time.monotonic()
+            assert wait_for(lambda: streams.active == 0, timeout=5)
+            assert time.monotonic() - began < 5
+    finally:
+        conn.close()
+        core.conn.close()

@@ -13,7 +13,11 @@ from switchboard.core.models import ACTIVE_RUN_STATUSES, Event
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
-from switchboard.web.auth import require_login, require_same_origin
+from switchboard.web.auth import (
+    check_same_origin,
+    require_login,
+    require_same_origin,
+)
 from switchboard.web.models import (
     AccountOut,
     ActiveRunOut,
@@ -111,6 +115,9 @@ def api_router(
 
     @router.get(
         "/events/stream",
+        # A GET, but it holds one of a few slots: a cross-site page must not
+        # be able to take them (fetch with mode "no-cors").
+        dependencies=[Depends(check_same_origin)],
         response_class=StreamingResponse,
         responses={200: {"content": {"text/event-stream": {}}}},
     )

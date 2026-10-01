@@ -14,6 +14,9 @@ dependencies = [
   "pyjwt[crypto]==2.15.1",
   "python-multipart==0.0.32",
   "PyYAML==6.0.3",
+  # The live event stream relies on uvicorn reporting ASGI spec 2.3: Starlette's
+  # StreamingResponse then runs listen_for_disconnect and cancels a stream
+  # whose client went away. Check web/stream.py's slot release on upgrades.
   "uvicorn==0.41.0",
 ]
 
