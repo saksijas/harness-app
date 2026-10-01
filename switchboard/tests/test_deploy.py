@@ -169,3 +169,24 @@ def test_readme_documents_git_dir_pinning_and_local_default_branch() -> None:
     assert "`default_branch` must be a local branch" in readme
     item4 = readme[readme.index("\n4. ") : readme.index("\n5. ")]
     assert 'hooks/x` → "Operation not\n   permitted"' in item4
+
+
+def test_readme_keeps_clone_roots_read_only_for_workers() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    repos_dir = "install -d -o switchboard -g sbwork -m 2750 /srv/switchboard/repos"
+    assert repos_dir in readme
+    assert "chmod -R g+rX,g-w,o-rwx ." in readme
+    assert "chmod -R g+rwX .git" in readme
+    assert readme.index("chmod -R g+rX,g-w,o-rwx .") < readme.index(
+        "chmod -R g+rwX .git"
+    )
+    assert "chmod -R g+rwX,o-rwx ." not in readme
+    assert (
+        "sudo -u sbworker mv /srv/switchboard/repos/app/.git "
+        "/srv/switchboard/repos/app/.gitold"
+    ) in readme
+    assert (
+        "sudo -u sbworker mv /srv/switchboard/repos/app /srv/switchboard/repos/x"
+    ) in readme
+    assert "| `/srv/switchboard/repos` | switchboard:sbwork | 2750 |" in readme
+    assert "| `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 |" in readme

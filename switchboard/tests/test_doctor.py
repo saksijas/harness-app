@@ -31,6 +31,11 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
     `<marker> <euid>`; doctor requires the worker's uid (0 for the control).
 12. excluded_commands lists an interpreter or launcher (env, xargs, busybox,
     python3.13, perl, sudo, ...) that runs anything outside the sandbox.
+13. A repo root or its parent is group/world-writable: sbworker renames .git
+    (or the whole clone) away and drops in one whose config defines a filter
+    driver, which the daemon's `git worktree add` runs. Same for a
+    group/world-writable .git/config or .git/hooks, or (Linux) one that is not
+    immutable. lsattr failing must FAIL ("could not verify"), not pass.
 """
 
 import os
@@ -44,7 +49,14 @@ import yaml
 
 from switchboard import doctor
 from switchboard.cli import main
-from switchboard.doctor import PROBE, SUDO, CommandResult, format_report, run_checks
+from switchboard.doctor import (
+    LSATTR,
+    PROBE,
+    SUDO,
+    CommandResult,
+    format_report,
+    run_checks,
+)
 from switchboard.orchestrator import claude_brain
 
 TOKEN = {"SWITCHBOARD_TELEGRAM_TOKEN": "1:abc"}
@@ -52,6 +64,21 @@ VERSION = CommandResult(0, "2.1.285 (Claude Code)\n", "")
 WORKER_UID = 1001
 OPEN = CommandResult(0, "OPEN 0\n", "")
 DENIED = CommandResult(0, f"DENIED {WORKER_UID}\n", "")
+
+
+def immutable(path: str) -> CommandResult:
+    return CommandResult(0, f"----i---------e------- {path}\n", "")
+
+
+def make_repo_layout(repo: Path) -> None:
+    """The deploy layout: 2750 clone root, 2770 .git, config/hooks not g+w."""
+    (repo / ".git" / "hooks").mkdir(parents=True)
+    (repo / ".git" / "config").write_text("[core]\n")
+    repo.chmod(0o2750)
+    (repo / ".git").chmod(0o2770)
+    (repo / ".git" / "config").chmod(0o644)
+    (repo / ".git" / "hooks").chmod(0o755)
+    repo.parent.chmod(0o750)
 
 
 @pytest.fixture(autouse=True)
@@ -67,7 +94,8 @@ def worker_uid(monkeypatch):
 class FakeRunner:
     """Worker probes (via sudo) default to DENIED; root control probes to OPEN."""
 
-    def __init__(self, probes=None, version=VERSION, controls=None):
+    def __init__(self, probes=None, version=VERSION, controls=None, lsattr=None):
+        self.lsattr = lsattr or {}
         self.probes = probes or {}
         self.controls = controls or {}
         self.version = version
@@ -75,6 +103,8 @@ class FakeRunner:
 
     def __call__(self, argv: list[str]) -> CommandResult:
         self.calls.append(argv)
+        if argv[0] == LSATTR:
+            return self.lsattr.get(argv[-1], immutable(argv[-1]))
         if argv[-1] == "--version":
             return self.version
         if argv[0] != SUDO:
@@ -91,6 +121,7 @@ def host(config, tmp_path):
     s.worker_user, s.worker_cli = "sbworker", cli
     s.bind_socket = Path("/run/switchboard/switchboard.sock")
     s.telegram_chat_id = 42
+    make_repo_layout(config.repos[0].path)
     return config
 
 
@@ -104,7 +135,7 @@ def test_isolated_host_passes(host) -> None:
     assert all(c.ok for c in checks), format_report(checks)
     assert set(by_name(checks)) == {
         "telegram", "sandbox", "sandbox exclusions", "sdk process", "worker user",
-        "worker cli", "database", "state dir", "api socket",
+        "worker cli", "repo permissions", "database", "state dir", "api socket",
     }  # fmt: skip
     db = str(host.settings.db_path)
     sock = str(host.settings.bind_socket)
@@ -378,3 +409,70 @@ def test_probe_ignores_modules_planted_in_the_cwd(tmp_path) -> None:
         cwd=tmp_path,
     )
     assert proc.stdout.split() == ["OPEN", str(os.geteuid())], proc.stderr
+
+
+def repo_check(host, runner=None, platform="linux") -> doctor.Check:
+    checks = run_checks(host, TOKEN, runner or FakeRunner(), platform=platform)
+    return by_name(checks)["repo permissions"]
+
+
+def test_repo_permissions_pass_on_the_deploy_layout(host) -> None:
+    runner = FakeRunner()
+    check = repo_check(host, runner)
+    assert check.ok, check.detail
+    git = host.repos[0].path / ".git"
+    assert [LSATTR, "-d", str(git / "config")] in runner.calls
+    assert [LSATTR, "-d", str(git / "hooks")] in runner.calls
+
+
+@pytest.mark.parametrize(
+    ("target", "mode"),
+    [
+        ("repo", 0o2770),  # sbworker can rename .git away
+        ("repo", 0o2752),
+        ("parent", 0o2770),  # sbworker can rename the clone away
+        ("config", 0o664),
+        ("hooks", 0o757),
+    ],
+)
+def test_writable_repo_paths_fail(host, target, mode) -> None:
+    repo = host.repos[0].path
+    path = {
+        "repo": repo,
+        "parent": repo.parent,
+        "config": repo / ".git" / "config",
+        "hooks": repo / ".git" / "hooks",
+    }[target]
+    path.chmod(mode)
+    check = repo_check(host)
+    assert not check.ok and str(path) in check.detail and "writable" in check.detail
+
+
+def test_missing_git_dir_fails(host) -> None:
+    repo = host.repos[0].path
+    (repo / ".git" / "config").unlink()
+    check = repo_check(host)
+    assert not check.ok and "config" in check.detail
+
+
+@pytest.mark.parametrize(
+    ("result", "why"),
+    [
+        (CommandResult(0, "--------------e------- {}\n", ""), "not immutable"),
+        (CommandResult(1, "", "lsattr: Operation not supported"), "could not verify"),
+        (CommandResult(127, "", "No such file or directory"), "could not verify"),
+        (CommandResult(0, "", ""), "could not verify"),
+    ],
+)
+def test_linux_requires_immutable_config_and_hooks(host, result, why) -> None:
+    config = str(host.repos[0].path / ".git" / "config")
+    result = CommandResult(result.returncode, result.stdout.format(config), "")
+    check = repo_check(host, FakeRunner(lsattr={config: result}))
+    assert not check.ok and why in check.detail and config in check.detail
+
+
+def test_immutability_is_only_checked_on_linux(host) -> None:
+    runner = FakeRunner()
+    check = repo_check(host, runner, platform="darwin")
+    assert check.ok and "immutability not checked" in check.detail
+    assert not [c for c in runner.calls if c[0] == LSATTR]

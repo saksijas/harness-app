@@ -14,7 +14,9 @@ or fake a DENIED. The probe prints its euid, which must match the expected user.
 import os
 import pwd
 import re
+import stat
 import subprocess
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +28,7 @@ from switchboard.runtimes.sandbox import sandbox_settings
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 PROBE_RESULTS = ("DENIED", "OPEN", "MISSING", "UNREACHABLE")
 SUDO = "/usr/bin/sudo"
+LSATTR = "/usr/bin/lsattr"
 # Programs that run arbitrary commands: excluded from the sandbox, they would
 # run anything unsandboxed. Matched on the basename of the first word;
 # python3.13 and the like by prefix.
@@ -244,6 +247,53 @@ def _sdk_process() -> Check:
     )
 
 
+def _not_writable(path: Path, problems: list[str]) -> bool:
+    """False (with a problem noted) if path is missing or group/world-writable."""
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except OSError as exc:
+        problems.append(f"{path}: {exc.strerror or exc}")
+        return False
+    if mode & 0o022:
+        problems.append(f"{path} is group/world-writable ({mode:04o})")
+        return False
+    return True
+
+
+def _immutable(path: Path, runner: Runner, problems: list[str]) -> None:
+    result = runner([LSATTR, "-d", str(path)])
+    words = result.stdout.split()
+    if result.returncode != 0 or len(words) < 2:
+        problems.append(f"could not verify immutability of {path}: {_reason(result)}")
+    elif "i" not in words[0]:
+        problems.append(f"{path} is not immutable (chattr +i)")
+
+
+def _repo_permissions(config: Config, runner: Runner, platform: str) -> Check:
+    """Workers must not be able to swap a clone's .git, config or hooks.
+
+    A group-writable clone root (or its parent) lets sbworker rename .git (or
+    the clone) away and drop in one whose config defines a filter driver; the
+    daemon's `git worktree add` would run it. .git itself stays group-writable
+    for commits, so config and hooks must be immutable (checked on Linux).
+    """
+    linux = platform.startswith("linux")
+    problems: list[str] = []
+    paths = [p for repo in config.repos for p in (repo.path, repo.path.parent)]
+    for path in dict.fromkeys(paths):
+        _not_writable(path, problems)
+    for repo in config.repos:
+        for path in (repo.path / ".git" / "config", repo.path / ".git" / "hooks"):
+            if _not_writable(path, problems) and linux:
+                _immutable(path, runner, problems)
+    if problems:
+        return Check("repo permissions", False, "; ".join(problems))
+    detail = f"{len(config.repos)} repo(s): clone roots and .git config/hooks"
+    if not linux:
+        return Check("repo permissions", True, f"{detail}; immutability not checked")
+    return Check("repo permissions", True, f"{detail} immutable")
+
+
 def _worker_cli(cli: Path, runner: Runner, daemon_user: str) -> Check:
     if not cli.is_file() or not os.access(cli, os.X_OK):
         return Check("worker cli", False, f"{cli} is missing or not executable")
@@ -265,8 +315,12 @@ def run_checks(
     daemon_user: str = "switchboard",
     python: str = "/usr/bin/python3",
     uid_of: Callable[[str], int] | None = None,
+    platform: str = sys.platform,
 ) -> list[Check]:
-    """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid."""
+    """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid.
+
+    `platform` decides whether lsattr immutability is checked (Linux only).
+    """
     s = config.settings
     checks = [
         _telegram(config, environ),
@@ -284,6 +338,7 @@ def run_checks(
         return [*checks, Check("worker user", False, f"no such user: {user}")]
     checks.append(Check("worker user", True, f"{user} (uid {uid})"))
     checks.append(_worker_cli(s.worker_cli, runner, daemon_user))
+    checks.append(_repo_permissions(config, runner, platform))
 
     def probe(name: str, kind: str, target: str, what: str) -> None:
         # Control first (as root, i.e. the doctor's own user), then the worker.

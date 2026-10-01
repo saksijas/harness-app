@@ -26,11 +26,15 @@ the verification checklist at the end. Paths in commands are relative to
 ### Accepted risk: workers can write the repo's `.git`
 
 A worktree commit writes objects and refs into the main clone's `.git`, so the sandbox
-allows writes there (`filesystem.allowWrite`) and the clone is group-writable for
+allows writes there (`filesystem.allowWrite`) and the clone's `.git` is group-writable for
 `sbwork`. A worker can therefore move refs, including the default branch, and edit the
 metadata of sibling worktrees (other tasks' `sb/<task>` branches). That is an integrity
 risk to your repo, accepted. What keeps it from becoming code execution as the daemon:
 
+- Only `.git` is group-writable. `/srv/switchboard/repos` and each clone root are 2750
+  (step 6), so `sbworker` cannot rename `.git` (or the whole clone) away and drop in a
+  repository whose config defines a filter driver for the daemon's `git worktree add`
+  to run. The main checkout's files are readable, not writable, for `sbwork`.
 - `.git/config` and `.git/hooks` are made **immutable** (`chattr +i`, step 6). Group
   permissions alone do not protect them: `.git` itself must stay group-writable (gc,
   packed-refs), so without the immutable flag `sbworker` could rename `.git/config` away
@@ -38,6 +42,12 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   `git worktree add`) or swap `hooks/`.
 - The sandbox denies writes to both paths (`filesystem.denyWrite`), and anything outside
   the sandbox still needs the auto-allow list or your approval.
+- Daemon git calls set `GIT_CONFIG_NOSYSTEM=1`, so a system-wide filter (for example
+  from `git lfs install --system`) cannot be triggered by a `.gitattributes` a worker
+  commits.
+- `switchboard doctor` checks all of this (`repo permissions`): no clone root or parent
+  is group- or world-writable, and `.git/config` and `.git/hooks` are neither writable
+  by group or others nor (on Linux) missing the immutable flag.
 - Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`
   and runs with `GIT_DIR` and `GIT_COMMON_DIR` pinned to the repo's own `.git`. A worker
   could otherwise create `.git/commondir` pointing at a git dir it controls, whose config
@@ -84,7 +94,9 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/etc/switchboard/env` | root:root | 0600 | `SWITCHBOARD_TELEGRAM_TOKEN=…`, read by systemd |
 | `/var/lib/switchboard` | switchboard:switchboard | 0700 | database (`StateDirectory`) |
 | `/run/switchboard` | switchboard:switchboard | 0700 | API socket (`RuntimeDirectory`) |
-| `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2770 | clones listed in `repos.yaml` |
+| `/srv/switchboard/repos` | switchboard:sbwork | 2750 | clones; `sbwork` may enter, not rename |
+| `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 | clone listed in `repos.yaml`; checkout files group-readable only |
+| `/srv/switchboard/repos/<alias>/.git` | switchboard:sbwork | 2770 | worktree commits write here; `config` and `hooks` immutable |
 | `/srv/switchboard/worktrees` | switchboard:sbwork | 2770 | task worktrees and `_orchestrator/` |
 | `/srv/switchboard/accounts/<alias>` | sbworker:sbworker | 0700 | Claude logins (`CLAUDE_CONFIG_DIR`) |
 
@@ -114,7 +126,8 @@ useradd --system --user-group --home-dir /var/lib/switchboard --no-create-home \
 useradd --system --user-group --create-home --home-dir /home/sbworker \
   --shell /usr/sbin/nologin --groups sbwork sbworker
 install -d -o root -g root -m 0755 /srv/switchboard
-install -d -o switchboard -g sbwork -m 2770 /srv/switchboard/repos /srv/switchboard/worktrees
+install -d -o switchboard -g sbwork -m 2750 /srv/switchboard/repos
+install -d -o switchboard -g sbwork -m 2770 /srv/switchboard/worktrees
 install -d -o sbworker -g sbworker -m 0700 /srv/switchboard/accounts
 ```
 
@@ -174,8 +187,14 @@ After re-logging in an expired account:
 sudo -u switchboard git clone <url> /srv/switchboard/repos/app
 cd /srv/switchboard/repos/app
 sudo -u switchboard git config core.sharedRepository group
-chgrp -R sbwork . && chmod -R g+rwX,o-rwx . && find . -type d -exec chmod g+s {} +
-# Workers commit into .git, but must never plant hooks or config the daemon would run.
+chgrp -R sbwork .
+# The clone root and checkout: readable, never writable, for sbwork (2750), so a
+# worker cannot rename .git or the clone away.
+chmod -R g+rX,g-w,o-rwx .
+chmod g+s .
+# Worktree commits write objects and refs into .git: only .git is group-writable.
+chmod -R g+rwX .git && find .git -type d -exec chmod g+s {} +
+# Workers must never plant hooks or config the daemon would run.
 chmod -R g-w .git/hooks .git/config
 sudo -u sbworker git config --global --add safe.directory '*'
 sudo -u sbworker git config --global user.name "Switchboard agent"
@@ -294,7 +313,10 @@ Run after the first deploy and after every update.
    permitted",
    and `sudo -u sbworker mv /srv/switchboard/repos/app/.git/config /srv/switchboard/repos/app/.git/c2`
    → "Operation not permitted" (the immutable flag from step 6; `lsattr -d` on both
-   paths shows `i`).
+   paths shows `i`). `sudo -u sbworker mv /srv/switchboard/repos/app/.git /srv/switchboard/repos/app/.gitold`
+   → "Permission denied", and
+   `sudo -u sbworker mv /srv/switchboard/repos/app /srv/switchboard/repos/x`
+   → "Permission denied" (2750 clone root and parent).
 5. From the phone: "in app, add a line to NOTES.md and commit it". While it runs,
    `ps -o user=,args= -C claude` shows `sbworker`, and `systemd-cgls -u switchboard.service`
    lists the CLI inside the unit's cgroup. The commit lands on `sb/<task>`

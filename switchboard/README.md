@@ -97,7 +97,9 @@ switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python
 
 `doctor` runs on the host, as root, and checks worker isolation: the Telegram token is
 present, the sandbox is on with safe settings, no shell or interpreter is excluded from
-the sandbox, `worker_cli --version` works as the daemon user, and the worker user cannot
+the sandbox, `worker_cli --version` works as the daemon user, clone roots are not
+group-writable and each repo's `.git/config` and `.git/hooks` are protected (immutable on
+Linux), and the worker user cannot
 read the database, list the state directory or connect to the API socket (or port). Each
 probe runs first as root (the control) and then as the worker user; only an explicit
 denial after a successful control passes. `--python` (default `/usr/bin/python3`) runs

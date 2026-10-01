@@ -205,3 +205,21 @@ def test_new_branch_does_not_write_repo_config(tmp_path):
     repo = repo.model_copy(update={"default_branch": "origin/main"})
     ensure_worktree(repo, tmp_path / "wt", "t_1")
     assert (repo.path / ".git" / "config").read_bytes() == before
+
+
+def test_daemon_git_ignores_system_config_filters(tmp_path, monkeypatch):
+    # A system-wide filter (e.g. `git lfs install --system`) would run for any
+    # path a committed .gitattributes assigns to it; the daemon's git calls set
+    # GIT_CONFIG_NOSYSTEM so worker commits cannot trigger it.
+    marker = tmp_path / "system-filter-ran"
+    system = tmp_path / "gitconfig-system"
+    system.write_text(f'[filter "sys"]\n\tsmudge = "touch {marker}; cat"\n')
+    repo = make_repo(tmp_path / "repo")
+    (repo.path / ".gitattributes").write_text("* filter=sys\n")
+    git("add", ".gitattributes", cwd=repo.path)
+    _commit_file(repo.path, "README")
+    monkeypatch.delenv("GIT_CONFIG_NOSYSTEM")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(system))
+    path, _ = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    assert (path / "README").read_text() == "hello\n"
+    assert not marker.exists()

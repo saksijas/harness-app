@@ -31,7 +31,14 @@ def _git(repo: Path, *args: str) -> str:
             f"{git_dir}/commondir exists: a main repository never has one, so "
             "it was planted; remove it (and review the repo) before continuing"
         )
-    env = {**os.environ, "GIT_DIR": str(git_dir), "GIT_COMMON_DIR": str(git_dir)}
+    env = {
+        **os.environ,
+        "GIT_DIR": str(git_dir),
+        "GIT_COMMON_DIR": str(git_dir),
+        # A system-wide filter (`git lfs install --system`) would run for any
+        # path a committed .gitattributes assigns to it.
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
     proc = subprocess.run(
         ["git", *_SAFE, "-C", str(repo), *args],
         capture_output=True,
