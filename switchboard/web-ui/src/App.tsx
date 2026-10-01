@@ -6,6 +6,7 @@ import { NewTask } from "./pages/NewTask";
 import { Overview } from "./pages/Overview";
 import { QuestionPage, Questions } from "./pages/Questions";
 import { RunDetail } from "./pages/RunDetail";
+import { Settings } from "./pages/Settings";
 import { TaskDetail } from "./pages/TaskDetail";
 
 const LIVE_LABEL = { live: "live", connecting: "reconnecting…", offline: "offline" };
@@ -34,7 +35,6 @@ function Nav() {
   );
 }
 
-// Tasks 10-14 add one <Route> per page above the catch-all.
 export function App() {
   return (
     <>
@@ -48,6 +48,7 @@ export function App() {
           <Route path="/tasks/new" element={<NewTask />} />
           <Route path="/tasks/:taskId" element={<TaskDetail />} />
           <Route path="/chat" element={<Chat />} />
+          <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<p className="muted">Not found.</p>} />
         </Routes>
       </main>
