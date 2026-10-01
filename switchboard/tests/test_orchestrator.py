@@ -164,17 +164,77 @@ async def test_hung_wake_times_out_and_resets(core) -> None:
 
 async def test_hung_close_does_not_block_the_queue(core) -> None:
     brain = FakeBrain([HANG, HANG, HANG], close_hangs=True)
-    orch, warnings = make(core, brain, wake_timeout=0.05)
+    orch, warnings = make(core, brain, wake_timeout=0.05, close_timeout=0.05)
     await asyncio.wait_for(orch.handle(WakeEvent("user_message", "x")), 5)
     assert len(brain.prompts) == 3
-    assert len(warnings) == 2 and "dropped" in warnings[1]
+    assert len(warnings) == 1 and "dropped" in warnings[0]
 
 
-async def test_event_is_reported_dropped_when_the_reset_fails_too(core) -> None:
-    brain = FakeBrain([RuntimeError("1"), RuntimeError("2"), RuntimeError("3")])
+async def test_close_has_its_own_short_timeout(core) -> None:
+    brain = FakeBrain([RuntimeError("1"), BrainReply("s-1", False, "ok")])
+    brain.close_hangs = True
+    orch, _ = make(core, brain, close_timeout=0.05)  # wake timeout stays 600 s
+    await asyncio.wait_for(orch.handle(WakeEvent("user_message", "x")), 5)
+    assert len(brain.prompts) == 2
+
+
+async def test_degraded_mode_warns_once_and_reports_recovery(core) -> None:
+    core.set_kv(SESSION_KEY, "s-old")
+    fail = [RuntimeError("down")] * 5
+    brain = FakeBrain([*fail, BrainReply("s-up", False, "ok")])
+    orch, warnings = make(core, brain)
+    await orch.handle(WakeEvent("run_idle", "first"))  # 2 errors, reset, error
+    assert len(brain.prompts) == 3
+    assert len(warnings) == 1
+    assert "unavailable" in warnings[0] and "dropped" in warnings[0]
+    await orch.handle(WakeEvent("run_idle", "second"))  # 2 errors, no reset
+    assert len(brain.prompts) == 5 and len(warnings) == 1
+    resets = core.events_for("orchestrator", "orchestrator")
+    assert [e["kind"] for e in resets] == ["orchestrator.session_reset"]
+    await orch.handle(WakeEvent("run_idle", "third"))
+    assert len(warnings) == 2 and "recovered" in warnings[1]
+    assert core.get_kv(SESSION_KEY) == "s-up"
+    await orch.handle(WakeEvent("run_idle", "fourth"))
+    assert len(warnings) == 2
+
+
+async def test_failed_session_bookkeeping_still_resets_and_warns(
+    core, monkeypatch
+) -> None:
+    core.set_kv(SESSION_KEY, "s-old")
+    real_set_kv = core.set_kv
+
+    def set_kv(key, value):
+        if key == SESSION_KEY and value is None:
+            raise RuntimeError("disk I/O error")
+        real_set_kv(key, value)
+
+    def record_event(*args, **kw):
+        raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(core, "set_kv", set_kv)
+    monkeypatch.setattr(core, "record_event", record_event)
+    brain = FakeBrain(
+        [RuntimeError("1"), RuntimeError("2"), BrainReply("s-new", False, "ok")]
+    )
     orch, warnings = make(core, brain)
     await orch.handle(WakeEvent("run_idle", "x"))
-    assert len(warnings) == 2 and "dropped" in warnings[1]
+    # reopened after each crash; after the reset the old session is not resumed
+    assert brain.opened == ["s-old", "s-old", None]
+    assert len(warnings) == 1 and "reset" in warnings[0]
+    assert core.get_kv(SESSION_KEY) == "s-new"
+
+
+async def test_session_id_write_failure_is_an_error_not_a_silent_drop(
+    core, monkeypatch
+) -> None:
+    def set_kv(key, value):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(core, "set_kv", set_kv)
+    orch, warnings = make(core, FakeBrain())
+    await orch.handle(WakeEvent("run_idle", "x"))
+    assert len(warnings) == 1 and "unavailable" in warnings[0]
 
 
 async def test_listener_describes_events_and_never_raises(core) -> None:
@@ -247,3 +307,98 @@ async def test_run_forever_keeps_order_and_survives_a_failing_wake(
             await loop_task
     assert [p.split("\n")[1] for p in brain.prompts] == ["two", "three", "four"]
     assert brain.max_active == 1
+
+
+async def test_informational_events_coalesce_and_user_messages_go_first(
+    core,
+) -> None:
+    brain = FakeBrain()
+    orch, _ = make(core, brain)
+    orch.submit(WakeEvent("run_idle", "info-1"))
+    await orch.user_message("user-1")
+    orch.submit(WakeEvent("question", "info-2"))
+    orch.submit(WakeEvent("task_start_failed", "info-3"))
+    await orch.user_message("user-2")
+    loop_task = asyncio.create_task(orch.run_forever())
+    try:
+        for _ in range(200):
+            if len(brain.prompts) == 3:
+                break
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)  # no fourth wake may follow
+    finally:
+        loop_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await loop_task
+    assert len(brain.prompts) == 3
+    assert brain.prompts[0].startswith("[user_message] The user wrote:\nuser-1")
+    assert brain.prompts[1].startswith("[user_message] The user wrote:\nuser-2")
+    merged = brain.prompts[2].split("\n\nStatus snapshot:")[0]
+    assert "[run_idle] info-1" in merged
+    assert merged.index("info-1") < merged.index("info-2") < merged.index("info-3")
+    assert "user-" not in merged
+
+
+async def test_messages_after_reads_one_direction_in_insertion_order(core) -> None:
+    a = core.record_message("user_to_orch", "telegram", "a")
+    core.record_message("orch_to_user", "telegram", "reply")
+    b = core.record_message("user_to_orch", "web", "b")
+    assert [m.id for m in core.messages_after("user_to_orch", 0)] == [a.id, b.id]
+    after_a = core.messages_after("user_to_orch", core.message_rowid(a.id))
+    assert [m.id for m in after_a] == [b.id]
+
+
+async def test_user_message_lost_mid_wake_is_replayed_once_after_restart(
+    core,
+) -> None:
+    # Boot 1: recover() runs at startup (Task 11), then one message is handled
+    # and a second is mid-wake when the process dies.
+    brain = FakeBrain([BrainReply("s-1", False, "ok"), HANG])
+    orch, _ = make(core, brain)
+    await orch.recover()
+    assert orch.queue.qsize() == 0
+    done = core.record_message("user_to_orch", "telegram", "first")
+    lost = core.record_message("user_to_orch", "telegram", "second")
+    loop_task = asyncio.create_task(orch.run_forever())
+    try:
+        await orch.user_message("first", done.id)
+        await orch.user_message("second", lost.id)
+        for _ in range(200):
+            if len(brain.prompts) == 2:
+                break
+            await asyncio.sleep(0.01)
+        assert len(brain.prompts) == 2
+    finally:
+        loop_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await loop_task
+
+    # Boot 2: only the unfinished message comes back, once, flagged as a retry.
+    brain2 = FakeBrain()
+    orch2, _ = make(core, brain2)
+    await orch2.recover()
+    await orch2.recover()
+    assert orch2.queue.qsize() == 1
+    event = orch2.queue.get_nowait()
+    await orch2.handle(event)
+    assert brain2.prompts[0].startswith(
+        RETRY_NOTE + "[user_message] The user wrote:\nsecond"
+    )
+
+    # Boot 3: nothing left to replay.
+    orch3, _ = make(core, FakeBrain())
+    await orch3.recover()
+    assert orch3.queue.qsize() == 0
+
+
+async def test_dropped_user_message_is_marked_finished(core) -> None:
+    m = core.record_message("user_to_orch", "telegram", "hello")
+    brain = FakeBrain([RuntimeError("1"), RuntimeError("2"), RuntimeError("3")])
+    orch, warnings = make(core, brain)
+    await orch.recover()
+    await orch.user_message("hello", m.id)
+    await orch.handle(orch.queue.get_nowait())
+    assert len(warnings) == 1 and "dropped" in warnings[0]
+    orch2, _ = make(core, FakeBrain())
+    await orch2.recover()
+    assert orch2.queue.qsize() == 0

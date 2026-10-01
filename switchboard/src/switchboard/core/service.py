@@ -426,6 +426,22 @@ class Core:
         )
         return [Message.from_row(r) for r in rows]
 
+    def message_rowid(self, message_id: str) -> int:
+        row = self.conn.execute(
+            "SELECT rowid FROM messages WHERE id = ?", (message_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound(message_id)
+        return int(row["rowid"])
+
+    def messages_after(self, direction: str, rowid: int) -> list[Message]:
+        """Messages of one direction recorded after `rowid`, oldest first."""
+        rows = self.conn.execute(
+            "SELECT * FROM messages WHERE direction = ? AND rowid > ? ORDER BY rowid",
+            (direction, rowid),
+        )
+        return [Message.from_row(r) for r in rows]
+
     # --- process bookkeeping (not domain state: no events) ---------------
 
     def get_kv(self, key: str) -> str | None:

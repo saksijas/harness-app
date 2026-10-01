@@ -20,7 +20,9 @@ from switchboard.core.snapshot import status_snapshot
 log = logging.getLogger(__name__)
 
 SESSION_KEY = "orchestrator.session_id"
+LAST_USER_MSG_KEY = "orchestrator.last_user_msg"
 WAKE_TIMEOUT_SECONDS = 600.0
+CLOSE_TIMEOUT_SECONDS = 30.0
 RESET_NOTE = (
     "Your previous session was reset after errors. Everything you need is in "
     "the status snapshot below.\n\n"
@@ -46,11 +48,32 @@ class OrchestratorBrain(Protocol):
 
 @dataclass(frozen=True)
 class WakeEvent:
-    kind: str  # user_message | run_idle | task_start_failed | question
+    kind: str  # user_message | run_idle | task_start_failed | question | events
     text: str
+    message_rowid: int | None = None  # user_message: its messages rowid
+    replayed: bool = False  # re-enqueued by recover(): may have partly run
+
+
+INFO_KINDS = ("run_idle", "question", "task_start_failed")
+
+
+def _merge(events: list[WakeEvent]) -> WakeEvent:
+    if len(events) == 1:
+        return events[0]
+    lines = "\n\n".join(f"[{e.kind}] {e.text}" for e in events)
+    return WakeEvent("events", f"{len(events)} events since your last wake:\n{lines}")
 
 
 class Orchestrator:
+    """One wake at a time, in order.
+
+    Task 11 wiring: call `recover()` before `run_forever()` (and before the
+    channels start polling), and pass each recorded `user_to_orch` message's
+    id to `user_message(text, message_id)` so a message that was queued or
+    mid-wake when the process died is replayed on the next boot. While the
+    orchestrator is disabled nothing advances the replay marker.
+    """
+
     def __init__(
         self,
         core: Core,
@@ -58,21 +81,71 @@ class Orchestrator:
         *,
         warn_user: Callable[[str], Awaitable[None]],
         wake_timeout: float = WAKE_TIMEOUT_SECONDS,
+        close_timeout: float = CLOSE_TIMEOUT_SECONDS,
     ) -> None:
         self.core = core
         self.brain = brain
         self.warn_user = warn_user
         self.wake_timeout = wake_timeout
+        self.close_timeout = close_timeout
         self.queue: asyncio.Queue[WakeEvent] = asyncio.Queue()
         self._open = False
+        self._fresh = False  # after a reset: open a new session whatever kv says
+        self._degraded = False
+        self._queued_rowids: set[int] = set()
 
     # --- inputs ----------------------------------------------------------
 
     def submit(self, event: WakeEvent) -> None:
+        if event.message_rowid is not None:
+            self._queued_rowids.add(event.message_rowid)
         self.queue.put_nowait(event)
 
-    async def user_message(self, text: str) -> None:
-        self.submit(WakeEvent("user_message", f"The user wrote:\n{text}"))
+    async def user_message(self, text: str, message_id: str | None = None) -> None:
+        rowid = None
+        if message_id is not None:
+            try:
+                rowid = self.core.message_rowid(message_id)
+            except Exception:
+                log.exception("unknown user message %s; it will not be replayed",
+                              message_id)
+        self.submit(WakeEvent("user_message", self._user_text(text), rowid))
+
+    @staticmethod
+    def _user_text(text: str) -> str:
+        return f"The user wrote:\n{text}"
+
+    async def recover(self) -> None:
+        """Re-enqueue user messages recorded after the last finished one.
+
+        On the very first boot (no marker yet) existing history is adopted as
+        handled instead of replayed.
+        """
+        try:
+            raw = self.core.get_kv(LAST_USER_MSG_KEY)
+            if raw is None:
+                history = self.core.messages_after("user_to_orch", 0)
+                last = self.core.message_rowid(history[-1].id) if history else 0
+                self.core.set_kv(LAST_USER_MSG_KEY, str(last))
+                return
+            for message in self.core.messages_after("user_to_orch", int(raw)):
+                rowid = self.core.message_rowid(message.id)
+                if rowid in self._queued_rowids:
+                    continue
+                self.submit(
+                    WakeEvent(
+                        "user_message",
+                        self._user_text(message.text),
+                        rowid,
+                        replayed=True,
+                    )
+                )
+        except Exception:
+            log.exception("could not recover unhandled user messages")
+            await self._warn(
+                "The orchestrator could not check for messages lost in a restart; "
+                "resend anything that got no reply."
+            )
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises and never awaits the brain: it runs
@@ -120,59 +193,125 @@ class Orchestrator:
 
     # --- the loop --------------------------------------------------------
 
-    def _prompt(self, event: WakeEvent) -> str:
+    def _prompt(self, event: WakeEvent, *, retry: bool, reset: bool) -> str:
         snapshot = json.dumps(status_snapshot(self.core), sort_keys=True)
-        return f"[{event.kind}] {event.text}\n\nStatus snapshot:\n{snapshot}"
+        head = (RESET_NOTE if reset else "") + (
+            RETRY_NOTE if retry or event.replayed else ""
+        )
+        return f"{head}[{event.kind}] {event.text}\n\nStatus snapshot:\n{snapshot}"
 
     async def run_forever(self) -> None:
         while True:
-            event = await self.queue.get()
-            try:
-                await self.handle(event)
-            except Exception:
-                log.exception("orchestrator wake for %s failed", event.kind)
+            batch = [await self.queue.get()]
+            while not self.queue.empty():
+                batch.append(self.queue.get_nowait())
+            # User messages are never merged and go before informational
+            # events; consecutive informational events share one wake (the
+            # snapshot is fresh anyway).
+            users = [e for e in batch if e.kind not in INFO_KINDS]
+            infos = [e for e in batch if e.kind in INFO_KINDS]
+            for event in [*users, *([_merge(infos)] if infos else [])]:
+                try:
+                    await self.handle(event)
+                except Exception:
+                    log.exception("orchestrator wake for %s failed", event.kind)
 
     async def handle(self, event: WakeEvent) -> None:
-        # Every attempt rebuilds the prompt: a retry must see a fresh snapshot
-        # of whatever the failed attempt already did.
-        if await self._attempt(event) or await self._attempt(event, RETRY_NOTE):
-            return
-        await self.reset("two consecutive errors")
-        if not await self._attempt(event, RESET_NOTE + RETRY_NOTE):
-            await self._warn(
-                f"The orchestrator could not handle a {event.kind} event; it was "
-                "dropped. Questions still reach you directly."
-            )
-
-    async def _attempt(self, event: WakeEvent, prefix: str = "") -> bool:
         try:
-            prompt = prefix + self._prompt(event)
+            await self._handle(event)
+        except Exception:
+            log.exception("orchestrator wake for %s failed", event.kind)
+            if not self._degraded:
+                await self._warn(
+                    f"The orchestrator could not handle a {event.kind} event; it "
+                    "was dropped. Questions still reach you directly."
+                )
+        # Not reached on cancellation: an unfinished message is replayed.
+        if event.message_rowid is not None:
+            self._mark_finished(event.message_rowid)
+
+    async def _handle(self, event: WakeEvent) -> None:
+        # The error count is per event by design: two errors on one event
+        # reset the session; errors on different events never add up.
+        if await self._attempt(event) or await self._attempt(event, retry=True):
+            await self._succeeded()
+            return
+        if self._degraded:
+            # The session was already reset when this outage began and has not
+            # had a good turn since: another reset or warning would be noise.
+            log.warning("orchestrator still unavailable; dropped %s", event.kind)
+            return
+        await self.reset("two consecutive errors", notify=False)
+        if await self._attempt(event, retry=True, reset=True):
+            await self._warn(
+                "Orchestrator session was reset (two consecutive errors). It "
+                "restarts from the current status; questions still reach you "
+                "directly."
+            )
+            return
+        self._degraded = True
+        await self._warn(
+            f"The orchestrator is unavailable: a {event.kind} event was dropped "
+            "even after a session reset. Questions still reach you directly; "
+            "you will hear when it recovers."
+        )
+
+    async def _succeeded(self) -> None:
+        if self._degraded:
+            self._degraded = False
+            await self._warn("The orchestrator recovered and is handling events.")
+
+    def _mark_finished(self, rowid: int) -> None:
+        self._queued_rowids.discard(rowid)
+        try:
+            current = int(self.core.get_kv(LAST_USER_MSG_KEY) or 0)
+            if rowid > current:
+                self.core.set_kv(LAST_USER_MSG_KEY, str(rowid))
+        except Exception:
+            log.exception("could not mark user message %s handled", rowid)
+
+    async def _attempt(
+        self, event: WakeEvent, *, retry: bool = False, reset: bool = False
+    ) -> bool:
+        try:
+            prompt = self._prompt(event, retry=retry, reset=reset)
             async with asyncio.timeout(self.wake_timeout):
                 if not self._open:
-                    await self.brain.open(self.core.get_kv(SESSION_KEY))
+                    resume = None if self._fresh else self.core.get_kv(SESSION_KEY)
+                    await self.brain.open(resume)
                     self._open = True
                 reply = await self.brain.ask(prompt)
+            if reply.session_id:
+                self.core.set_kv(SESSION_KEY, reply.session_id)
+                self._fresh = False
         except Exception:
             log.exception("orchestrator wake for %s failed", event.kind)
             await self._close_brain()
             return False
-        if reply.session_id:
-            self.core.set_kv(SESSION_KEY, reply.session_id)
         if reply.is_error:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
             return False
         return True
 
-    async def reset(self, reason: str) -> None:
+    async def reset(self, reason: str, *, notify: bool = True) -> None:
         await self._close_brain()
-        self.core.set_kv(SESSION_KEY, None)
-        self.core.record_event(
-            "orchestrator", "orchestrator", "orchestrator.session_reset", reason=reason
-        )
-        await self._warn(
-            f"Orchestrator session was reset ({reason}). It restarts from the "
-            "current status; questions still reach you directly."
-        )
+        self._fresh = True
+        try:
+            self.core.set_kv(SESSION_KEY, None)
+        except Exception:
+            log.exception("could not clear the orchestrator session id")
+        try:
+            self.core.record_event(
+                "orchestrator", "orchestrator", "orchestrator.session_reset",
+                reason=reason,
+            )
+        except Exception:
+            log.exception("could not record the orchestrator reset")
+        if notify:
+            await self._warn(
+                f"Orchestrator session was reset ({reason}). It restarts from the "
+                "current status; questions still reach you directly."
+            )
 
     async def close(self) -> None:
         await self._close_brain()
@@ -180,14 +319,14 @@ class Orchestrator:
     async def _close_brain(self) -> None:
         self._open = False
         try:
-            async with asyncio.timeout(self.wake_timeout):
+            async with asyncio.timeout(self.close_timeout):
                 await self.brain.close()
         except Exception:
             log.exception("closing the orchestrator session failed")
 
     async def _warn(self, text: str) -> None:
         try:
-            async with asyncio.timeout(self.wake_timeout):
+            async with asyncio.timeout(self.close_timeout):
                 await self.warn_user(text)
         except Exception:
             log.exception("could not warn the user")
