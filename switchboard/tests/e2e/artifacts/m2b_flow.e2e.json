@@ -78,6 +78,7 @@
       "Reading README.md",
       "Bash: GITHUB_TOKEN=*** uv run pytest -q",
       "status \u2192 waiting",
+      "status \u2192 running",
       "Pushed; added USAGE.md.",
       "status \u2192 idle"
     ],

@@ -166,10 +166,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByRole("list", { name: "Activity" }).getByText("status → idle")).toBeVisible();
   const files = page.getByRole("list", { name: "Files changed" });
   await expect(files.getByText("USAGE.md")).toBeVisible();
-  // Known product gap: answering moves the run waiting -> running without a
-  // run.status event (Core.answer_question), so the feed has no
-  // "status → running" after "status → waiting". When that is fixed, the
-  // artifact gains the line and is re-recorded on purpose.
+  // Answering moves the run waiting -> running with its own run.status event
+  // (Core.answer_question), so the feed shows "status → running" right after
+  // "status → waiting".
   steps.push({
     step: "6 the run continues, goes idle and is ready to inspect",
     inbox: inboxGroups,

@@ -80,9 +80,8 @@ What it shows (`/app/`, `/` redirects there once it is built):
 - **Run detail** (`/app/runs/<id>`): the agent's activity live (assistant text, tool
   calls with redacted, shortened arguments, status changes), its pending question, the
   files the run changed in its worktree, and steering: send a message, interrupt and
-  send, interrupt, stop. Known gap: answering a question moves the run back to running
-  without a `run.status` event, so the feed shows no "status → running" line after
-  "status → waiting" (the header badge is right).
+  send, interrupt, stop. Answering a question records the run's move back to running,
+  so the feed shows "status → running" right after "status → waiting".
 - **Questions** (`/app/questions`): every pending question as a card. `j`/`k` select a
   card, `a`/`d` allow or deny the selected permission or approval question. Nothing is
   selected until you press `j`/`k` or click a card: a question that arrives is never

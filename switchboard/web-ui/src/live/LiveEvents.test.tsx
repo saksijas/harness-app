@@ -19,11 +19,18 @@ describe("keysFor", () => {
     // the event), so task detail stays live.
     expect(keysFor(event({ kind: "run.message" }))).toContainEqual(keys.tasks);
     expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.inbox);
-    expect(keysFor(event({ subject_type: "question", subject_id: "q_1" }))).toEqual([
-      keys.inbox,
-      keys.overview,
-      keys.question("q_1"),
-    ]);
+    // A worker's account frees up or fills when its run changes status.
+    expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.accounts);
+    // A raised question names its run: that run view refreshes.
+    expect(
+      keysFor(
+        event({ subject_type: "question", subject_id: "q_1", kind: "question.raised", data: { run_id: "r_9" } }),
+      ),
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9")]);
+    // An answer does not name its run: every open run view refreshes.
+    expect(
+      keysFor(event({ subject_type: "question", subject_id: "q_1", kind: "question.answered", data: {} })),
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs]);
     expect(keysFor(event({ subject_type: "message", subject_id: "m_1" }))).toEqual([
       keys.conversation,
     ]);
@@ -83,6 +90,33 @@ test("events reach listeners and invalidations are batched", async () => {
     keys.files("r_1"),
     keys.tasks,
   ]);
+});
+
+test("a throwing listener does not stop the others", () => {
+  const client = new QueryClient();
+  const seen: ApiEvent[] = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  function Thrower() {
+    useLiveEvents(() => {
+      throw new Error("boom");
+    });
+    return null;
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <LiveEventsProvider flushMs={50} retryMs={1000}>
+        <Thrower />
+        <Probe seen={seen} />
+      </LiveEventsProvider>
+    </QueryClientProvider>,
+  );
+  const source = latestSource();
+  act(() => source.emit(event({ id: 1 })));
+  act(() => source.emit(event({ id: 2 })));
+  expect(seen.map((e) => e.id)).toEqual([1, 2]);
+  expect(error).toHaveBeenCalled();
+  error.mockRestore();
 });
 
 test("a reset refetches everything; a closed stream reconnects", async () => {

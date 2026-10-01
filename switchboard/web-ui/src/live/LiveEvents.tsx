@@ -27,15 +27,22 @@ export function keysFor(event: ApiEvent): QueryKey[] {
   switch (event.subject_type) {
     case "run": {
       const stale: QueryKey[] = [keys.overview, keys.run(id)];
-      if (event.kind === "run.status") stale.push(keys.inbox, keys.files(id));
+      // A status change also frees or fills the worker's account.
+      if (event.kind === "run.status") stale.push(keys.inbox, keys.files(id), keys.accounts);
       if (event.kind === "run.tool") stale.push(keys.files(id));
       // The event names the run, not its task: refresh every open task view
       // (inactive cached ones are only marked stale) so task detail stays live.
       stale.push(keys.tasks);
       return stale;
     }
-    case "question":
-      return [keys.inbox, keys.overview, keys.question(id)];
+    case "question": {
+      // The run view shows its pending question. A raised question names its
+      // run; an answer does not, so every open run view refreshes (the
+      // resumed run also gets its own run.status event).
+      const runId = event.data.run_id;
+      const run = typeof runId === "string" ? keys.run(runId) : keys.runs;
+      return [keys.inbox, keys.overview, keys.question(id), run];
+    }
     case "task":
       return [keys.overview, keys.task(id)];
     case "queue":
@@ -110,7 +117,14 @@ export function LiveEventsProvider({
         appendActivity(client, event);
         for (const key of keysFor(event)) stale.set(JSON.stringify(key), key);
         flushTimer ??= setTimeout(flush, flushMs);
-        for (const listener of listeners.current) listener(event);
+        for (const listener of listeners.current) {
+          // One broken view must not keep the event from the others.
+          try {
+            listener(event);
+          } catch (error) {
+            console.error(error);
+          }
+        }
       };
       // The server has no cursor for us (first connect, or we were away too
       // long): refetch everything instead of replaying the backlog.

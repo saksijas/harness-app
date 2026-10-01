@@ -7,6 +7,8 @@ export const keys = {
   overview: ["overview"] as const,
   inbox: ["inbox"] as const,
   run: (id: string) => ["run", id] as const,
+  /** Prefix of every run view. */
+  runs: ["run"] as const,
   activity: (id: string) => ["activity", id] as const,
   files: (id: string) => ["files", id] as const,
   question: (id: string) => ["question", id] as const,
