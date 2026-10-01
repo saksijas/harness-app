@@ -1,0 +1,387 @@
+[
+  {
+    "brain_tools": [
+      {
+        "args": {
+          "body": "The user asked: fix the readme in app.",
+          "repo": "app",
+          "start": true,
+          "title": "Fix the README"
+        },
+        "is_error": false,
+        "result": "{\"run_id\": \"r1\", \"run_status\": \"running\", \"status\": \"active\", \"task_id\": \"t1\"}",
+        "tool": "create_task"
+      }
+    ],
+    "brain_wakes": [
+      "[user_message] The user wrote:\nfix the readme in app"
+    ],
+    "ignored_before_my_text": {
+      "brain_wakes": 0,
+      "telegram": [],
+      "user_messages": 0
+    },
+    "run_status": "running",
+    "step": "1 strangers are ignored; I text the bot; the orchestrator starts a task",
+    "task": {
+      "repo": "app",
+      "status": "active",
+      "title": "Fix the README"
+    },
+    "telegram": [],
+    "user_messages": [
+      [
+        "telegram",
+        "fix the readme in app"
+      ]
+    ],
+    "worker_prompt": "# Task: Fix the README\n\nThe user asked: fix the readme in app.\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. When finished, summarize what you changed."
+  },
+  {
+    "brain_wakes": [
+      "[user_message] The user wrote:\nfix the readme in app",
+      "[question] A decision question q1 from run r1 (task 'Fix the README') was sent to the user directly. You cannot answer it; do not relay it again."
+    ],
+    "question_message": {
+      "direction": "core_to_user",
+      "external_id": "100"
+    },
+    "run_status": "waiting",
+    "step": "2 the agent asks; the question reaches Telegram with buttons",
+    "telegram": [
+      {
+        "chat_id": 42,
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "method": "sendMessage",
+        "reply_markup": {
+          "inline_keyboard": [
+            [
+              {
+                "callback_data": "a:q1:0",
+                "text": "Install"
+              }
+            ],
+            [
+              {
+                "callback_data": "a:q1:1",
+                "text": "Usage"
+              }
+            ]
+          ]
+        },
+        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich section should I add?\n\u2022 Install\n\u2022 Usage\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q1"
+      }
+    ]
+  },
+  {
+    "agent_received": {
+      "answers": {
+        "Which section should I add?": "Usage"
+      }
+    },
+    "group_press": {
+      "agent_received": false,
+      "question_status": "pending",
+      "telegram": []
+    },
+    "question": {
+      "answer": {
+        "answers": {
+          "Which section should I add?": "Usage"
+        }
+      },
+      "answered_by": "user",
+      "answered_via": "telegram",
+      "status": "answered"
+    },
+    "question_events": [
+      "question.raised",
+      "question.answered"
+    ],
+    "step": "3 a group press is ignored; I tap Usage; the agent gets the answer",
+    "telegram": [
+      {
+        "chat_id": 42,
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "message_id": 100,
+        "method": "editMessageText",
+        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich section should I add?\n\u2022 Install\n\u2022 Usage\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q1\n\n\u2713 Usage"
+      },
+      {
+        "callback_query_id": "cb-1",
+        "method": "answerCallbackQuery",
+        "text": "\u2713 Usage"
+      }
+    ]
+  },
+  {
+    "answer_after": {
+      "answers": {
+        "Which section should I add?": "Usage"
+      }
+    },
+    "question_events": [
+      "question.raised",
+      "question.answered"
+    ],
+    "step": "4 a second tap is told who answered",
+    "telegram": [
+      {
+        "callback_query_id": "cb-2",
+        "method": "answerCallbackQuery",
+        "text": "Already answered by user via telegram."
+      }
+    ]
+  },
+  {
+    "brain_opened": [
+      null
+    ],
+    "brain_tools": [
+      {
+        "args": {
+          "text": "Fix the README: done, a Usage section was added. What next?"
+        },
+        "is_error": false,
+        "result": "sent",
+        "tool": "reply_to_user"
+      }
+    ],
+    "brain_wakes": [
+      "[user_message] The user wrote:\nfix the readme in app",
+      "[question] A decision question q1 from run r1 (task 'Fix the README') was sent to the user directly. You cannot answer it; do not relay it again.",
+      "[run_idle] Run r1 of task t1 ('Fix the README') finished its turn and is idle. Its summary:\nAdded a Usage section"
+    ],
+    "messages": [
+      [
+        "user_to_orch",
+        "telegram",
+        null,
+        null
+      ],
+      [
+        "core_to_user",
+        "telegram",
+        "q1",
+        "100"
+      ],
+      [
+        "orch_to_user",
+        "telegram",
+        null,
+        "101"
+      ]
+    ],
+    "run_status": "idle",
+    "session": "orch-session-1",
+    "step": "5 the run goes idle; the orchestrator tells me",
+    "telegram": [
+      {
+        "chat_id": 42,
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "method": "sendMessage",
+        "text": "Fix the README: done, a Usage section was added. What next?"
+      }
+    ]
+  },
+  {
+    "brain_tools": [
+      {
+        "args": {
+          "run_id": "r1",
+          "text": "Also add a CHANGELOG.md."
+        },
+        "is_error": false,
+        "result": "{\"run_id\": \"r1\", \"status\": \"running\"}",
+        "tool": "send_to_run"
+      }
+    ],
+    "brain_wakes": [
+      "[user_message] The user wrote:\nalso add a changelog"
+    ],
+    "question_message_external_id": null,
+    "replay_marker_at_latest_message": false,
+    "run_status": "waiting",
+    "step": "6 the orchestrator steers the run; the daemon stops mid-wake",
+    "telegram": [],
+    "telegram_in_flight": [
+      {
+        "chat_id": 42,
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "method": "sendMessage",
+        "reply_markup": {
+          "inline_keyboard": [
+            [
+              {
+                "callback_data": "a:q2:0",
+                "text": "Keep a Changelog"
+              }
+            ],
+            [
+              {
+                "callback_data": "a:q2:1",
+                "text": "Plain"
+              }
+            ]
+          ]
+        },
+        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2"
+      }
+    ],
+    "worker_sent": [
+      [
+        "Also add a CHANGELOG.md.",
+        "queue"
+      ]
+    ]
+  },
+  {
+    "brain_opened": [
+      "orch-session-1"
+    ],
+    "brain_tools": [
+      {
+        "args": {
+          "run_id": "r1",
+          "text": "Also add a CHANGELOG.md."
+        },
+        "is_error": true,
+        "result": "run r1 is waiting and its decision question q2 is waiting for the user; only the user can answer it",
+        "tool": "send_to_run"
+      },
+      {
+        "args": {
+          "text": "The changelog request is with the run already; it is waiting for your answer on the changelog format."
+        },
+        "is_error": false,
+        "result": "sent",
+        "tool": "reply_to_user"
+      }
+    ],
+    "brain_wakes": [
+      "The previous attempt at this event may have partly run; check the status snapshot before acting again.\n\n[user_message] The user wrote:\nalso add a changelog"
+    ],
+    "messages": [
+      [
+        "user_to_orch",
+        "telegram",
+        null,
+        null
+      ],
+      [
+        "core_to_user",
+        "telegram",
+        "q1",
+        "100"
+      ],
+      [
+        "orch_to_user",
+        "telegram",
+        null,
+        "101"
+      ],
+      [
+        "user_to_orch",
+        "telegram",
+        null,
+        null
+      ],
+      [
+        "core_to_user",
+        "telegram",
+        "q2",
+        "102"
+      ],
+      [
+        "orch_to_user",
+        "telegram",
+        null,
+        "103"
+      ]
+    ],
+    "run_status": "waiting",
+    "step": "7 restart: my message is replayed once, the question resent once",
+    "telegram": [
+      {
+        "chat_id": 42,
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "method": "sendMessage",
+        "reply_markup": {
+          "inline_keyboard": [
+            [
+              {
+                "callback_data": "a:q2:0",
+                "text": "Keep a Changelog"
+              }
+            ],
+            [
+              {
+                "callback_data": "a:q2:1",
+                "text": "Plain"
+              }
+            ]
+          ]
+        },
+        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2"
+      },
+      {
+        "chat_id": 42,
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "method": "sendMessage",
+        "text": "The changelog request is with the run already; it is waiting for your answer on the changelog format."
+      }
+    ],
+    "worker_sent": []
+  },
+  {
+    "question": {
+      "answer": {
+        "answers": {
+          "Which changelog format?": "Keep a Changelog"
+        }
+      },
+      "answered_via": "telegram",
+      "status": "answered"
+    },
+    "run_status": "running",
+    "step": "8 I answer the resent question; the run resumes",
+    "telegram": [
+      {
+        "chat_id": 42,
+        "link_preview_options": {
+          "is_disabled": true
+        },
+        "message_id": 102,
+        "method": "editMessageText",
+        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2\n\n\u2713 Keep a Changelog"
+      },
+      {
+        "callback_query_id": "cb-3",
+        "method": "answerCallbackQuery",
+        "text": "\u2713 Keep a Changelog"
+      }
+    ],
+    "worker_resumed": [
+      "Before an interruption you asked:\n{'questions': [{'question': 'Which changelog format?', 'options': [{'label': 'Keep a Changelog'}, {'label': 'Plain'}], 'multiSelect': False}]}\n\nThe answer is:\n{'answers': {'Which changelog format?': 'Keep a Changelog'}}\n\nContinue from there."
+    ]
+  },
+  {
+    "brain_opened": [],
+    "brain_wakes": [],
+    "pending_questions": 0,
+    "step": "9 another restart replays and resends nothing",
+    "telegram": []
+  }
+]
