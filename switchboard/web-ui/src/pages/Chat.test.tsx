@@ -23,6 +23,7 @@ test("history, sending, and replies arriving live", async () => {
   renderPage(<Chat />);
   expect(await screen.findByText("Two runs.")).toBeInTheDocument();
   const box = screen.getByLabelText("Message to the orchestrator");
+  expect(box).toHaveAttribute("maxLength", "32000"); // the API's cap
   await userEvent.type(box, "start the changelog task{Control>}{Enter}{/Control}");
   await waitFor(() => expect(box).toHaveValue(""));
   expect(calls.find((c) => c.method === "POST")?.body).toEqual({

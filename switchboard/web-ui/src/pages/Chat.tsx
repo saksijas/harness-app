@@ -105,6 +105,7 @@ export function Chat() {
         <textarea
           aria-label="Message to the orchestrator"
           rows={3}
+          maxLength={32000}
           value={text}
           disabled={!page.orchestrator_on || post.isPending}
           onChange={(event) => setText(event.target.value)}

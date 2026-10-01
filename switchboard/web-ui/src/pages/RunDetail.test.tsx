@@ -191,6 +191,7 @@ test("send, interrupt-and-send and stop (with confirmation)", async () => {
   });
   open();
   const box = await screen.findByLabelText("Message to the agent");
+  expect(box).toHaveAttribute("maxLength", "32000"); // the API's cap
   await userEvent.type(box, "Also update the docs");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(box).toHaveValue(""));

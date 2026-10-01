@@ -245,6 +245,7 @@ function RunView({ runId }: { runId: string }) {
             aria-label="Message to the agent"
             value={text}
             rows={4}
+            maxLength={32000}
             disabled={closed}
             onChange={(event) => {
               setText(event.target.value);
