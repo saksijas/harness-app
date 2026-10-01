@@ -17,7 +17,8 @@ Failure modes pinned here:
 7. The accounts overview exposes config_dir, or counts finished runs as busy.
 """
 
-from datetime import UTC, datetime, timedelta
+import base64
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -41,6 +42,14 @@ def clock() -> Clock:
 @pytest.fixture
 def core(tmp_path, clock) -> Core:
     return Core(connect(tmp_path / "db.sqlite"), clock=clock)
+
+
+def b64(n: int, fill: int = 1) -> str:
+    return base64.urlsafe_b64encode(bytes([fill]) * n).rstrip(b"=").decode()
+
+
+P256DH, AUTH = b64(65), b64(16)
+ENDPOINT = "https://fcm.googleapis.com/fcm/send/abc"
 
 
 def make_run(core: Core):
@@ -131,12 +140,12 @@ def test_sessions_expire_and_are_pruned(core, clock):
 
 
 def test_push_subscriptions_upsert_by_endpoint(core):
-    endpoint = "https://fcm.googleapis.com/fcm/send/abc"
-    first = core.save_push_subscription(endpoint, "key-1", "auth-1")
-    again = core.save_push_subscription(endpoint, "key-2", "auth-2")
+    endpoint = ENDPOINT
+    first = core.save_push_subscription(endpoint, P256DH, AUTH)
+    again = core.save_push_subscription(endpoint, b64(65, 2), b64(16, 2))
     assert again.id == first.id
     [sub] = core.push_subscriptions()
-    assert (sub.p256dh, sub.auth) == ("key-2", "auth-2")
+    assert (sub.p256dh, sub.auth) == (b64(65, 2), b64(16, 2))
     assert core.delete_push_subscription(endpoint, reason="user") is True
     assert core.delete_push_subscription(endpoint, reason="user") is False
     assert core.push_subscriptions() == []
@@ -161,3 +170,67 @@ def test_list_accounts_counts_only_active_runs(core):
     assert "/secret/dir" not in repr(account)
     core.set_run_status(run.id, "idle")
     assert core.list_accounts()[0].active_runs == 0
+
+
+# --- fix round 1: limits, push validation, non-UTC session expiry -------------
+
+
+@pytest.mark.parametrize("limit", [-1, 0, 10**9])
+def test_limits_are_clamped(core, limit):
+    run = make_run(core)
+    for i in range(3):
+        core.record_run_tool(run.id, "Bash", f"echo {i}")
+        core.record_message("user_to_orch", "api", f"u{i}")
+    total = core.last_event_id()
+    expected = 1 if limit < 1 else total
+    assert len(core.events_after(0, limit=limit)) == expected
+    assert len(core.run_events(run.id, limit=limit)) == (1 if limit < 1 else 4)
+    assert len(core.conversation(limit=limit)) == (1 if limit < 1 else 3)
+
+
+def test_limit_is_capped_at_500(core):
+    run = make_run(core)
+    for i in range(520):
+        core.record_run_tool(run.id, "Bash", str(i))
+    assert len(core.events_after(0, limit=10**9)) == 500
+    assert len(core.run_events(run.id, limit=10**9)) == 500
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "p256dh", "auth"),
+    [
+        ("http://fcm.googleapis.com/x", P256DH, AUTH),
+        ("https:///path", P256DH, AUTH),
+        ("ftp://host/x", P256DH, AUTH),
+        ("https://host/" + "a" * 2048, P256DH, AUTH),
+        (ENDPOINT, "", AUTH),
+        (ENDPOINT, P256DH, ""),
+        (ENDPOINT, b64(64), AUTH),
+        (ENDPOINT, P256DH, b64(15)),
+        (ENDPOINT, "!!notbase64!!", AUTH),
+    ],
+)
+def test_push_subscription_validated(core, endpoint, p256dh, auth):
+    with pytest.raises(ValueError):
+        core.save_push_subscription(endpoint, p256dh, auth)
+    assert core.push_subscriptions() == []
+    assert core.events_after(0) == []
+
+
+def test_non_utc_expiry_is_normalised_and_naive_rejected(core, clock):
+    plus2 = timezone(timedelta(hours=2))
+    # 13:30+02:00 is 11:30Z: already past at 12:00Z, though "13:30" > "12:00"
+    core.create_session(
+        "past", "me@example.com", datetime(2026, 10, 1, 13, 30, tzinfo=plus2)
+    )
+    assert core.get_session("past") is None
+    core.create_session(
+        "ok", "me@example.com", datetime(2026, 10, 1, 14, 30, tzinfo=plus2)
+    )
+    assert core.get_session("ok") is not None  # 12:30Z
+    row = core.conn.execute(
+        "SELECT expires_at FROM sessions WHERE token_hash = 'ok'"
+    ).fetchone()
+    assert row["expires_at"] == "2026-10-01T12:30:00+00:00"
+    with pytest.raises(ValueError):
+        core.create_session("naive", "me@example.com", datetime(2030, 1, 1))
