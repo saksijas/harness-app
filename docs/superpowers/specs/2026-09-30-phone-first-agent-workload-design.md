@@ -4,7 +4,8 @@ Status: approved design (2026-09-30). M1 implemented on branch `switchboard-m1` 
 (stacked); see "As built" at the end and the execution records for
 [M1](../plans/2026-09-30-switchboard-m1-core-execution.md) and
 [M2](../plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md).
-Supersedes the 2026-09-30 "phone-first agent workload" draft.
+Supersedes the 2026-09-30 "phone-first agent workload" draft. Milestones M2b–M5 follow the
+[roadmap (2026-10-01)](2026-10-01-switchboard-roadmap.md), which wins where the two differ.
 
 Switchboard is a separate, small system. It borrows ideas from Harness (stored decisions that
 block work, closed operator actions, core-owned state) but imports none of its code. Harness code
@@ -337,9 +338,11 @@ Secrets (Telegram bot token, Linear API key) come from environment variables, ne
 | --- | --- | --- |
 | M1 | Project scaffold, core (store, service, capacity, worktrees), `FakeRuntime`, Claude adapter, JSON API and web pages, CLI to create tasks | A task runs in a worktree; its questions are answered from the web; follow-ups work; restart recovery works |
 | M2 | Telegram channel, orchestrator agent and tools, deployment on Hetzner (systemd unit, `tailscale serve`) | I use it from my phone end to end with Claude workers |
-| M2b | Laptop and phone dashboard: responsive React + Vite + TypeScript PWA served by the daemon, live agent activity (server-sent events), orchestrator chat, Google sign-in with an email allowlist, optional Web Push | I watch and steer agents from a laptop or phone browser |
-| M3 | Codex adapter, `ask_orchestrator` in both runtimes, account pool, cooldowns, queue ordering | Claude and Codex workers in parallel |
-| M4 | Linear integration, default recipe with approval gates, Codex review run, PR creation | Task to reviewed PR from the phone |
+| M2b | Operator surface: responsive React + Vite + TypeScript PWA served by the daemon, one inbox (Needs you / Ready to inspect / Failures), live agent activity (server-sent events), task creation/detail, orchestrator chat, steering, settings. Tailscale only (no Google sign-in, no Web Push) | I watch and steer agents from a laptop or phone browser |
+| M3 | Codex workers behind `WorkerRuntime`, editable personas (CRUD, seeded Planner/Builder/Reviewer/Stack Reviewer, snapshotted per run), role capabilities enforced in runtime policy, durable execution reservations, account login/health/usage-aware selection and switching | Claude and Codex workers with personas, no competing writers |
+| M4 | Automatic delivery recipe: plan → build → validate → independent review on a frozen candidate SHA → corrections (max 3) → Core publishes the reviewed PR with receipts; routine questions; Linear optional | Task to reviewed PR without babysitting |
+| M4b | Read-only review of an existing ordered PR stack (per-PR and cross-stack findings, stale on head change) | Stack review on demand |
+| M5 | LangGraph library (MIT) as the workflow executor with a separate SQLite checkpointer; Core stays authoritative; replay-safe operation identities | Durable, versioned workflows without duplicate effects |
 
 Each milestone gets its own implementation plan.
 
@@ -381,7 +384,8 @@ are in the [M1 execution record](../plans/2026-09-30-switchboard-m1-core-executi
   free text to the orchestrator. Only my chat id is accepted; plain text only; at most one message per second.
 - **Orchestrator (M2)** tools: status, create_task, reorder_queue, start_run, send_to_run, interrupt_run,
   stop_run, close_task, reply_to_user. No answer_question until routine questions exist (M3).
-- **Dashboard (M2b)**, a separate milestone after M2:
+- **Dashboard (M2b)**, a separate milestone after M2 (access and push points below were changed on
+  2026-10-01: Tailscale only, no Google sign-in, no Web Push — see the roadmap):
   - React + Vite + TypeScript with an API client generated from the OpenAPI schema; Vitest and Playwright
     tests; built to static files served by the daemon (same origin, no Node at runtime).
   - Responsive for laptop (multi-pane: queue, live run activity, questions, orchestrator chat) and phone;

@@ -1,0 +1,187 @@
+# Switchboard roadmap: inbox, personas, reviewed PRs, then LangGraph
+
+Status: accepted direction (2026-10-01). Extends the
+[Switchboard design spec](2026-09-30-phone-first-agent-workload-design.md); where the two
+differ on milestones M2b–M5, this document wins. Earlier research inputs: Harness account
+handling and personas (`.superpowers/m3/accounts-research.md`,
+`.superpowers/m3/personas-research.md`, not committed).
+
+## Recommendation and research findings
+
+**Build on Switchboard. Finish the product workflow first, then introduce the MIT LangGraph
+library in M5.**
+
+The design spec already establishes the goal: manually submit tasks, talk to one
+orchestrator, run Claude and Codex workers, answer questions from the phone, and receive
+reviewed PRs.
+
+The code already provides FastAPI, SQLite state, account capacity, worktrees, persistent
+questions, Telegram, orchestration tools, and live dashboard APIs. The React/Vite dashboard
+is partially implemented. Starting another Next.js/FastAPI skeleton would duplicate that
+foundation.
+
+| Option | What the research establishes | Decision for our product |
+|---|---|---|
+| Native Claude + Codex | Claude is implemented. Codex app-server provides resumable threads, streamed execution, approvals, and user-input requests. [Official protocol](https://learn.chatgpt.com/docs/app-server) | Primary worker runtimes |
+| LangGraph | Supports persistent workflows and interrupts. Resuming interrupted nodes can replay side effects, so checkpoints alone do not prevent duplicate operations. [Interrupt documentation](https://docs.langchain.com/oss/python/langgraph/interrupts) | Add in M5 for workflow execution |
+| deepagents | Supplies planning, filesystem, delegation, and context-management capabilities on LangGraph. [Project](https://github.com/langchain-ai/deepagents) | Reference for persona instructions and delegation; defer another worker loop |
+| Agno AgentOS | Provides FastAPI serving, sessions, approvals, tracing, durable execution, and a Claude Agent SDK adapter. [Documentation](https://docs.agno.com/agent-os/introduction) | Credible replacement candidate, but substantial overlap with our existing core |
+| TrueForge | MIT harness with model calls, MCP, skills, sandboxing, approvals, sessions, UI, and SDKs. [Project](https://github.com/truefoundry/trueforge) | Useful reference for agent configuration; replacement would change our execution model |
+
+The missing value is **reliable task delivery and a usable operator experience**. Framework
+popularity does not answer whether a review covers the commit being published, whether a
+restart duplicates a PR, or whether two workers can edit the same checkout.
+
+Licensing: the [LangGraph library is MIT](https://github.com/langchain-ai/langgraph/blob/main/LICENSE);
+[`langgraph-api` declares Elastic-2.0](https://pypi.org/project/langgraph-api/0.15.0.dev5/).
+M5 uses library execution and our API, without Agent Server.
+
+## Product and ownership
+
+```text
+Web inbox / Telegram
+        ↓
+Orchestrator → typed Core actions → workflow executor
+                    ↓                    ↓
+              SQLite + events     Claude / Codex
+                    ↓                    ↓
+              questions, outputs, reviews, PR receipts
+```
+
+- **Core owns commitments:** tasks, phase transitions, capacity reservations, questions,
+  workspace ownership, and external-operation receipts.
+- **Orchestrator coordinates:** interprets instructions, dispatches work, answers explicitly
+  routine questions, and summarizes progress.
+- **Workers execute:** native sessions retain their coding tools and conversation history.
+- **Personas configure behavior:** instructions, skills, role, preferred runtime/model, and a
+  bounded permission profile.
+- **Workflow executor advances recipes:** plain Python initially; LangGraph in M5.
+
+Task modes are separate from personas. A task chooses `deliver`, `plan`, `code`, `review`, or
+`review_stack`; a persona determines how its assigned phase runs. Standalone planning and
+review tasks end with their artifacts rather than creating a PR.
+
+## Implementation milestones
+
+### M2b — Finish the operator surface
+
+Complete the existing React/Vite dashboard: task creation/detail, run activity, orchestrator
+chat, steering, interruption, stopping, and settings.
+
+Present one inbox with **Needs you**, **Ready to inspect**, and **Failures**. Keep drafts and
+queued tasks visible alongside it. Task detail shows phase history, worker identity, outputs,
+validation evidence, review findings, and the resulting PR (the parts that exist before M4 —
+phases, runs, activity — now; outputs, validation and reviews as M4 adds them).
+
+Preserve the implemented Tailscale authentication and same-origin protections. Reconcile
+documentation with actual authentication behavior before extending it (no Google sign-in and
+no Web Push, per the 2026-10-01 operator decisions).
+
+### M3 — Codex workers and editable personas
+
+- Implement Codex behind the existing `WorkerRuntime` interface. Switchboard owns its
+  app-server subprocesses and threads; do not depend on controlling desktop-owned chats.
+- Normalize both runtimes into the existing activity, message, question, completion, and
+  failure callbacks. Persist Codex thread IDs for resume.
+- Extend `RunSpec` with resolved instructions, skills, model, and permission profile. Remove
+  Claude-specific model selection from shared run management.
+- Add persona CRUD and seed Planner, Builder, Reviewer, and Stack Reviewer. Snapshot the
+  resolved persona configuration on each run; edits affect future runs.
+- Enforce role capabilities in runtime policy. Planning and review cannot modify product
+  source; builders can edit their task workspace.
+- Add durable execution reservations so manual starts, queue pumping, and recipe advancement
+  cannot create competing writers.
+- Account handling adopted from Harness research: an `account login` helper with
+  verification and duplicate-account detection, startup/periodic login health checks,
+  provider reset times for cooldowns, usage-aware selection, and resuming a rate-limited run
+  on another account.
+
+### M4 — Automatic task-to-reviewed-PR delivery
+
+```text
+Plan → Build → Validate → Independent review
+           ↑                    ↓
+           └──── Corrections ────┘
+                                ↓
+                         Open reviewed PR
+```
+
+- Start explicitly admitted tasks automatically through the recipe. Ask only for unresolved
+  product decisions, permissions, or failures.
+- Record structured phase outputs. An idle session or prose summary does not establish phase
+  completion.
+- Freeze a clean committed candidate with base/head SHAs and validation evidence. Review it
+  in a separate session and workspace.
+- Default to Claude planning/building and Codex reviewing; allow explicit persona overrides.
+  Never silently substitute an unavailable runtime.
+- Bind the verdict to the candidate SHA. Every correction produces a new candidate and
+  requires fresh validation and review.
+- Allow three correction cycles, then raise a failure question for the operator.
+- Publish automatically after approval by the reviewer and successful required validation.
+  Core performs branch publication and PR creation, records receipts, and reconciles
+  uncertain outcomes before retrying.
+- Mark delivery complete when the reviewed PR is open. Automatic merge remains outside this
+  release.
+
+Add routine-question support in both runtimes. Only questions explicitly classified as
+routine may be answered by the orchestrator.
+
+### M4b — Read-only existing PR-stack review
+
+Accept an ordered list of PR URLs from one configured repository. Snapshot each PR's
+base/head SHA and verify the supplied dependency order.
+
+Review each PR's incremental diff and the combined stack. Return per-PR findings and
+cross-stack findings with file locations and commit references.
+
+Use isolated review workspaces. Do not push changes, post GitHub comments, or merge. Changed
+PR heads mark results stale; rerunning creates a new review snapshot.
+
+### M5 — LangGraph workflow execution
+
+Introduce `langgraph` and its SQLite checkpointer inside the existing daemon.
+
+- Implement delivery and stack-review graphs using the M4 phase contracts.
+- Graph state contains workflow version, task/step IDs, output references, and
+  waiting-question references. Core remains authoritative for lifecycle and permissions.
+- Nodes request Core operations and await recorded outcomes; they do not hold a native worker
+  session inside a long-running node.
+- Persist operation identities before dispatch. Replayed nodes reuse existing runs and
+  publication receipts.
+- Bridge graph interrupts to existing durable questions. An accepted answer schedules graph
+  resumption; it does not bypass Core checks.
+- Assign the executor and workflow version at task admission. Existing Python workflows
+  finish under their original executor; new workflows use LangGraph after acceptance checks
+  pass.
+- Keep checkpoints in a separate SQLite file and include it with Core state in
+  backup/recovery procedures.
+
+## Interfaces, verification, and defaults
+
+Extend task creation with mode and persona selections; expose persona CRUD, task outputs,
+reviews, and delivery receipts through the existing `/api` contract. Add versioned migrations
+for personas, workflow steps, outputs, candidate-bound verdicts, execution reservations, and
+publication operations. Preserve existing tasks as manual workflows.
+
+Write E2E scenarios before implementation, using real Core/API/workspace behavior and fakes
+only at external boundaries. Each scenario produces deterministic `*.e2e.json` evidence.
+Cover:
+
+- Claude/Codex dispatch, persona snapshots, steering, approvals, and restart recovery.
+- Competing starts and exclusive workspace ownership.
+- Corrections, failed validation, stale verdicts, and exactly one published PR.
+- Stack diff boundaries, dependency errors, and stale PR heads.
+- M5 restart after dispatch/publication but before checkpointing, proving no duplicate
+  effects.
+- Browser task submission through reviewed-PR inspection, with repeatable screenshots and
+  traces.
+
+Defaults: one operator, existing server deployment, native account sessions, editable presets
+without cross-task persona memory, automatic PR publication, read-only stack review, and no
+automatic merge.
+
+## Open point
+
+The earlier spec placed Linear integration in M4 (pick assigned issues, link, comment). This
+roadmap does not mention Linear. Until decided otherwise, Linear stays an optional M4 item
+behind the delivery recipe.
