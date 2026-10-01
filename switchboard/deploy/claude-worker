@@ -15,4 +15,8 @@ if [[ -z "${CLAUDE_CONFIG_DIR:-}" ]]; then
   echo "claude-worker: CLAUDE_CONFIG_DIR was not passed through sudo; check env_keep in /etc/sudoers.d/switchboard" >&2
   exit 64
 fi
+# sudo ORs its own default umask (0022) into the daemon's 0007, which would
+# leave files the CLI and its commands create (a .venv, build output) at
+# 2750: the daemon could not remove the worktree and closing the task fails.
+umask 0007
 exec "$CLAUDE_BIN" "$@"

@@ -29,12 +29,22 @@ A worktree commit writes objects and refs into the main clone's `.git`, so the s
 allows writes there (`filesystem.allowWrite`) and the clone is group-writable for
 `sbwork`. A worker can therefore move refs, including the default branch, and edit the
 metadata of sibling worktrees (other tasks' `sb/<task>` branches). That is an integrity
-risk to your repo, not code execution as the daemon: `.git/hooks` and `.git/config` are
-read-only for the group and denied in the sandbox, every daemon git call passes
-`-c core.hooksPath=/dev/null -c core.fsmonitor=false`, and worktree removal uses
-`git worktree remove --force`, which does not run `git status` in the worker-writable
-worktree (`src/switchboard/core/worktrees.py`; keep `--force`). Review agent branches
-before merging them, and keep a remote copy of the default branch.
+risk to your repo, accepted. What keeps it from becoming code execution as the daemon:
+
+- `.git/config` and `.git/hooks` are made **immutable** (`chattr +i`, step 6). Group
+  permissions alone do not protect them: `.git` itself must stay group-writable (gc,
+  packed-refs), so without the immutable flag `sbworker` could rename `.git/config` away
+  and write a new one (a filter driver would then run inside the daemon's own
+  `git worktree add`) or swap `hooks/`.
+- The sandbox denies writes to both paths (`filesystem.denyWrite`), and anything outside
+  the sandbox still needs the auto-allow list or your approval.
+- Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`,
+  and worktree removal uses `git worktree remove --force`, which does not run
+  `git status` in the worker-writable worktree (`src/switchboard/core/worktrees.py`;
+  keep `--force`).
+
+Refs and objects stay writable: review agent branches before merging them, and keep a
+remote copy of the default branch.
 
 ### Stopping agent processes
 
@@ -121,8 +131,8 @@ version matches the SDK.
 ```bash
 install -D -m 0755 deploy/worker-cli /usr/local/libexec/switchboard/worker-cli
 install -D -m 0755 deploy/claude-worker /usr/local/libexec/switchboard/claude-worker
+visudo -cf deploy/sudoers    # check first: a broken file in sudoers.d breaks sudo
 install -m 0440 deploy/sudoers /etc/sudoers.d/switchboard
-visudo -cf /etc/sudoers.d/switchboard
 ```
 
 Variables cross sudo only through `env_keep` in `/etc/sudoers.d/switchboard`:
@@ -131,7 +141,10 @@ sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
 `CLAUDE_CODE_SDK_READS_SESSION_STATE`, `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`,
 `PWD`). `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
 `--version`), so a missing `env_keep` fails loudly instead of using `sbworker`'s own
-`~/.claude`. After an SDK upgrade, compare the list with the environment built in
+`~/.claude`. sudo also ORs its default umask (0022) into the daemon's `UMask=0007`, so
+`claude-worker` sets `umask 0007` itself before it starts the CLI; otherwise files the
+agent creates (a `.venv`, build output) would be 2750 and the daemon could not remove
+the worktree when the task closes. After an SDK upgrade, compare the list with the environment built in
 `claude_agent_sdk/_internal/transport/subprocess_cli.py`.
 
 ## 5. Claude accounts
@@ -153,7 +166,7 @@ After re-logging in an expired account:
 sudo -u switchboard git clone <url> /srv/switchboard/repos/app
 cd /srv/switchboard/repos/app
 sudo -u switchboard git config core.sharedRepository group
-chgrp -R sbwork . && chmod -R g+rwX . && find . -type d -exec chmod g+s {} +
+chgrp -R sbwork . && chmod -R g+rwX,o-rwx . && find . -type d -exec chmod g+s {} +
 # Workers commit into .git, but must never plant hooks or config the daemon would run.
 chmod -R g-w .git/hooks .git/config
 sudo -u sbworker git config --global --add safe.directory '*'
@@ -161,7 +174,17 @@ sudo -u sbworker git config --global user.name "Switchboard agent"
 sudo -u sbworker git config --global user.email "agent@switchboard.invalid"
 ```
 
-See "Accepted risk" above for what a worker can still do inside `.git`.
+Then, as root, once the repo is set up, make its config and hooks immutable (`.git`
+stays group-writable, so permissions alone would let `sbworker` rename them away):
+
+```bash
+chattr +i /srv/switchboard/repos/app/.git/config
+chattr +i /srv/switchboard/repos/app/.git/hooks
+```
+
+To change that repo's git config later (`git config …`, a new remote, hooks), run
+`chattr -i` on the path first and `chattr +i` again afterwards. See "Accepted risk"
+above for what a worker can still do inside `.git`.
 
 ## 7. Configuration
 
@@ -169,8 +192,12 @@ See "Accepted risk" above for what a worker can still do inside `.git`.
 install -d -o root -g switchboard -m 0750 /etc/switchboard
 install -o root -g switchboard -m 0640 config.example/*.yaml /etc/switchboard/
 install -o root -g root -m 0600 /dev/null /etc/switchboard/env
-echo 'SWITCHBOARD_TELEGRAM_TOKEN=<token from BotFather>' > /etc/switchboard/env
+read -rs -p 'Bot token from BotFather: ' token && echo
+printf 'SWITCHBOARD_TELEGRAM_TOKEN=%s\n' "$token" > /etc/switchboard/env
+unset token
 ```
+
+`read -rs` keeps the token off the screen and out of the shell history.
 
 Edit `/etc/switchboard/switchboard.yaml`: `tailscale_login`, `web_base_url`
 (`https://<host>.<tailnet>.ts.net`), `telegram_chat_id`; `accounts.yaml` and
@@ -180,7 +207,7 @@ defaults to the first `claude` account.
 
 ## 8. Telegram bot
 
-1. Create a bot with @BotFather; put its token in `/etc/switchboard/env`.
+1. Create a bot with @BotFather; put its token in `/etc/switchboard/env` (step 7).
 2. Open the private chat with your bot on your phone and send it any message, then read
    your chat id: `curl -s "https://api.telegram.org/bot<token>/getUpdates"` →
    `message.chat.id` (in a private chat it equals your user id).
@@ -229,7 +256,8 @@ Fallback, if Serve rejects the `unix:` target or status does not show it:
    `bind_host: 127.0.0.1`, `bind_port: 8700` (loopback only).
 2. Block the worker user from that port:
    `install -m 0644 deploy/switchboard.nft /etc/switchboard/switchboard.nft`,
-   `nft -f /etc/switchboard/switchboard.nft`, and add
+   `nft -f /etc/switchboard/switchboard.nft` (the file flushes its own table first, so
+   loading it again does not duplicate the rule), and add
    `include "/etc/switchboard/switchboard.nft"` to `/etc/nftables.conf`, then
    `systemctl enable --now nftables`. The rule **drops** (does not reject) `sbworker`'s
    packets to port 8700: doctor's probe then times out, which it counts as DENIED; a
@@ -252,11 +280,18 @@ Run after the first deploy and after every update.
 2. `sudo -u sbworker curl --unix-socket /run/switchboard/switchboard.sock http://sb/api/inbox`
    → permission denied (fallback: `sudo -u sbworker curl -m 3 http://127.0.0.1:8700/api/inbox` times out).
 3. `sudo -u sbworker cat /var/lib/switchboard/switchboard.db` → permission denied.
-4. `sudo -u sbworker touch /srv/switchboard/repos/app/.git/hooks/x` → permission denied.
+4. `sudo -u sbworker touch /srv/switchboard/repos/app/.git/hooks/x` → permission denied,
+   and `sudo -u sbworker mv /srv/switchboard/repos/app/.git/config /srv/switchboard/repos/app/.git/c2`
+   → "Operation not permitted" (the immutable flag from step 6; `lsattr -d` on both
+   paths shows `i`).
 5. From the phone: "in app, add a line to NOTES.md and commit it". While it runs,
    `ps -o user=,args= -C claude` shows `sbworker`, and `systemd-cgls -u switchboard.service`
    lists the CLI inside the unit's cgroup. The commit lands on `sb/<task>`
-   (`git -C /srv/switchboard/repos/app log -1 sb/<task>`). If the commit fails with
+   (`git -C /srv/switchboard/repos/app log -1 sb/<task>`). Then ask the orchestrator to
+   close the task: the worktree directory
+   `/srv/switchboard/worktrees/app/<task>` must be gone afterwards (if it remains and
+   closing fails, files in it were created without group write: check `claude-worker`'s
+   `umask 0007`). If the commit fails with
    "Read-only file system" or "Operation not permitted" under `.git`, the sandbox did
    not apply `filesystem.allowWrite`: set `sandbox.excluded_commands: [git]` in
    `switchboard.yaml` (git then runs outside the bash sandbox, still as `sbworker` and

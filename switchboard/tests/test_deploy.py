@@ -130,3 +130,34 @@ def test_nft_fallback_drops_worker_traffic_to_the_api() -> None:
     lines = keys(DEPLOY / "switchboard.nft")
     assert 'meta skuid "sbworker" tcp dport 8700 drop' in lines
     assert not [line for line in lines if "reject" in line]
+
+
+def test_claude_worker_resets_umask_before_exec() -> None:
+    # sudo ORs its default umask (0022) into the caller's 0007: files the CLI
+    # creates would be 2750, the daemon could not remove the worktree, and
+    # close_task would fail. claude-worker sets the umask itself.
+    lines = keys(DEPLOY / "claude-worker")
+    final = lines.index('exec "$CLAUDE_BIN" "$@"')
+    assert lines[final - 1] == "umask 0007"
+
+
+def test_nft_file_reloads_idempotently() -> None:
+    lines = keys(DEPLOY / "switchboard.nft")
+    assert lines[:2] == ["table inet switchboard", "flush table inet switchboard"]
+
+
+def test_readme_makes_git_config_and_hooks_immutable() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    assert "chattr +i /srv/switchboard/repos/app/.git/config" in readme
+    assert "chattr +i /srv/switchboard/repos/app/.git/hooks" in readme
+    assert "chattr -i" in readme
+    assert (
+        "sudo -u sbworker mv /srv/switchboard/repos/app/.git/config "
+        "/srv/switchboard/repos/app/.git/c2"
+    ) in readme
+    assert "visudo -cf deploy/sudoers" in readme
+    assert readme.index("visudo -cf deploy/sudoers") < readme.index(
+        "install -m 0440 deploy/sudoers"
+    )
+    assert "read -rs" in readme
+    assert "o-rwx" in readme
