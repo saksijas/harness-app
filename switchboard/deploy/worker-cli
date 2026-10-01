@@ -1,0 +1,9 @@
+#!/bin/bash
+# Installed as /usr/local/libexec/switchboard/worker-cli (root:root 0755) and
+# set as worker_cli in switchboard.yaml. The daemon (user switchboard) starts
+# every Claude CLI through it: this re-executes the CLI as the worker user.
+# Which variables survive is decided by env_keep in /etc/sudoers.d/switchboard.
+# exec, so the daemon's child is sudo itself and sudo's child is the CLI: no
+# shell in between that would swallow signals.
+set -euo pipefail
+exec /usr/bin/sudo -n -u sbworker -- /usr/local/libexec/switchboard/claude-worker "$@"

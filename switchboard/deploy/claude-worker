@@ -1,0 +1,18 @@
+#!/bin/bash
+# Installed as /usr/local/libexec/switchboard/claude-worker (root:root 0755).
+# Runs as sbworker (through sudo, see worker-cli) and execs the pinned Claude
+# Code CLI, so signals sudo relays reach the CLI directly. The binary path is
+# fixed here: the daemon cannot choose it. Arguments are passed through
+# unchanged and never evaluated.
+set -euo pipefail
+CLAUDE_BIN=/opt/switchboard/claude/claude
+case "${1:-}" in
+  -v|--version) exec "$CLAUDE_BIN" "$@" ;;
+esac
+# Without the account's config dir the CLI would fall back to sbworker's own
+# ~/.claude (the wrong account, or a login prompt nobody answers): refuse.
+if [[ -z "${CLAUDE_CONFIG_DIR:-}" ]]; then
+  echo "claude-worker: CLAUDE_CONFIG_DIR was not passed through sudo; check env_keep in /etc/sudoers.d/switchboard" >&2
+  exit 64
+fi
+exec "$CLAUDE_BIN" "$@"

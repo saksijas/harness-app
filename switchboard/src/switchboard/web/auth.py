@@ -9,13 +9,13 @@ from switchboard.config import Settings
 def require_login(settings: Settings) -> Callable[[str | None], None]:
     """Trust the Tailscale-User-Login header set by Tailscale Serve.
 
-    Threat model (M1): this header proves identity only for requests that came
-    through Tailscale Serve. Anything that can open a connection to the
-    loopback bind address can send it with any value. Agent workers run as
-    the daemon's OS user, and auto-allowed commands that execute repo code
-    (plus auto-allowed worktree edits) amount to arbitrary code execution, so
-    a worker can reach this API and forge the header. Before deploying (M2),
-    run workers under a separate OS user / sandbox that cannot reach the API.
+    The header proves identity only for requests that came through Tailscale
+    Serve; anything that can open a connection to the API can send it with any
+    value. On the host the API listens on an owner-only Unix socket (0600 in a
+    0700 directory) and agents run as a separate OS user inside the bash
+    sandbox, so they cannot connect (checked by `switchboard doctor`). Without
+    worker isolation (a laptop), an agent's auto-allowed commands can reach the
+    API and forge the header.
     """
 
     def dependency(

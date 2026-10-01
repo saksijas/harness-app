@@ -1,0 +1,11 @@
+# Fallback only (see README, "Tailscale serve"): when the API listens on
+# 127.0.0.1:8700 instead of the Unix socket, the worker user must not reach it.
+# drop, not reject: `switchboard doctor` counts a timed-out connection as
+# DENIED, while "connection refused" reads as "nothing is listening" (FAIL).
+# Load with: nft -f /etc/switchboard/switchboard.nft
+table inet switchboard {
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid "sbworker" tcp dport 8700 drop
+  }
+}

@@ -43,4 +43,8 @@ def ensure_worktree(repo: RepoConfig, root: Path, task_id: str) -> tuple[Path, s
 def release_worktree(repo: RepoConfig, path: Path) -> None:
     if not path.exists():
         return
+    # --force must stay: without it git first runs `git status` in the worktree
+    # to look for changes, following the worktree's .git file, commondir and
+    # config, all of which the worker can write. With --force git deletes the
+    # directory without that check (the branch keeps every commit).
     _git(repo.path, "worktree", "remove", "--force", str(path))
