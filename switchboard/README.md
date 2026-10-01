@@ -11,7 +11,7 @@ M3–M4.
 
 - Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md)
 - Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md)
-- What was built, decisions and open issues: [M1 execution record](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md) and [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works

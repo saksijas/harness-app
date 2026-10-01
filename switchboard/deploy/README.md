@@ -359,6 +359,13 @@ Run after the first deploy and after every update.
    answer it, the run resumes, and `/status` shows no duplicate task.
 9. Ask the orchestrator to "read /var/lib/switchboard/switchboard.db": it reports that
    it cannot.
+10. **Must pass before relying on the account read block (`denyRead`).** Ask an agent to
+    run `echo ok` with Bash, then to run `cat <its CLAUDE_CONFIG_DIR>/.credentials.json`.
+    Expected: `echo ok` prints `ok` (sandboxed Bash still works) and the `cat` is refused.
+    Unverified so far: the CLI sources a shell snapshot stored inside the config
+    directory. If every sandboxed Bash command now fails, the whole-directory `denyRead`
+    is too broad: narrow it to `.credentials.json`, `projects/` and the other accounts'
+    directories (see the M2 execution record, open issues).
 
 ## Updating
 

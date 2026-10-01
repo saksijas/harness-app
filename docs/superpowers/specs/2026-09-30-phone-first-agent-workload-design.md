@@ -1,7 +1,9 @@
 # Switchboard: phone-first agent orchestration (design)
 
-Status: approved design (2026-09-30). M1 implemented on branch `switchboard-m1` (PR #1); see
-"As built" at the end and the [M1 execution record](../plans/2026-09-30-switchboard-m1-core-execution.md).
+Status: approved design (2026-09-30). M1 implemented on branch `switchboard-m1` (PR #1), M2 on `switchboard-m2`
+(stacked); see "As built" at the end and the execution records for
+[M1](../plans/2026-09-30-switchboard-m1-core-execution.md) and
+[M2](../plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md).
 Supersedes the 2026-09-30 "phone-first agent workload" draft.
 
 Switchboard is a separate, small system. It borrows ideas from Harness (stored decisions that
@@ -386,3 +388,20 @@ are in the [M1 execution record](../plans/2026-09-30-switchboard-m1-core-executi
     installable PWA; optional Web Push as another notification channel next to Telegram.
   - Access: Tailscale only **and** Sign in with Google restricted to an allowlist of my 2–3 email
     addresses (verified email required, server-side session cookie). Never public.
+
+## As built (M2)
+
+M2 follows the M2 decisions above with these refinements (details in the
+[M2 execution record](../plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md)):
+
+- **Telegram** serves only the private chat with the bot, from me; every question reaches
+  the phone (re-sent after restarts, re-sent without buttons if Telegram rejects them).
+- **The orchestrator cannot act behind my questions:** no send, interrupt, stop or close
+  on a run with a pending question. My messages are durable across restarts and outages
+  (replayed once with a retry note).
+- **Isolation on the host** adds immutable `.git/config` and `.git/hooks`, 2750 clone roots,
+  pinned `GIT_DIR`/`GIT_COMMON_DIR` with a refusal on a planted `commondir`, a worker
+  `umask 0007`, and a sandbox read block on the accounts' config directories (to be
+  verified on the host).
+- **`switchboard doctor`** proves isolation with root-controlled, euid-checked probes and
+  never reports a pass for a probe that did not run.
