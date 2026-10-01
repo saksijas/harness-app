@@ -18,12 +18,18 @@ Failure modes pinned here:
 10. A retry re-sends the identical prompt with a stale snapshot: the model
     cannot see that the first attempt partly ran and duplicates its work (PF3:
     retries carry RETRY_NOTE and a fresh snapshot).
+11. A user message dropped while the orchestrator is unavailable is marked
+    handled, so it is never answered: not on recovery, not after a restart
+    (ruling final #2). Or it is replayed twice, or the replay marker moves past
+    it when a later message succeeds first.
+12. While degraded every event still costs two full wake timeouts.
 """
 
 import asyncio
 import contextlib
 
 from switchboard.orchestrator.agent import (
+    LAST_USER_MSG_KEY,
     RESET_NOTE,
     RETRY_NOTE,
     SESSION_KEY,
@@ -167,7 +173,7 @@ async def test_hung_close_does_not_block_the_queue(core) -> None:
     orch, warnings = make(core, brain, wake_timeout=0.05, close_timeout=0.05)
     await asyncio.wait_for(orch.handle(WakeEvent("user_message", "x")), 5)
     assert len(brain.prompts) == 3
-    assert len(warnings) == 1 and "dropped" in warnings[0]
+    assert len(warnings) == 1 and "unavailable" in warnings[0]
 
 
 async def test_close_has_its_own_short_timeout(core) -> None:
@@ -180,15 +186,15 @@ async def test_close_has_its_own_short_timeout(core) -> None:
 
 async def test_degraded_mode_warns_once_and_reports_recovery(core) -> None:
     core.set_kv(SESSION_KEY, "s-old")
-    fail = [RuntimeError("down")] * 5
+    fail = [RuntimeError("down")] * 4
     brain = FakeBrain([*fail, BrainReply("s-up", False, "ok")])
     orch, warnings = make(core, brain)
     await orch.handle(WakeEvent("run_idle", "first"))  # 2 errors, reset, error
     assert len(brain.prompts) == 3
     assert len(warnings) == 1
     assert "unavailable" in warnings[0] and "dropped" in warnings[0]
-    await orch.handle(WakeEvent("run_idle", "second"))  # 2 errors, no reset
-    assert len(brain.prompts) == 5 and len(warnings) == 1
+    await orch.handle(WakeEvent("run_idle", "second"))  # 1 error, no reset
+    assert len(brain.prompts) == 4 and len(warnings) == 1
     resets = core.events_for("orchestrator", "orchestrator")
     assert [e["kind"] for e in resets] == ["orchestrator.session_reset"]
     await orch.handle(WakeEvent("run_idle", "third"))
@@ -391,14 +397,93 @@ async def test_user_message_lost_mid_wake_is_replayed_once_after_restart(
     assert orch3.queue.qsize() == 0
 
 
-async def test_dropped_user_message_is_marked_finished(core) -> None:
-    m = core.record_message("user_to_orch", "telegram", "hello")
+async def _degrade(core, brain_replies, **kw):
+    """An orchestrator that just entered degraded mode on an informational event."""
+    fail = [RuntimeError("down")] * 3
+    brain = FakeBrain([*fail, *brain_replies])
+    orch, warnings = make(core, brain, **kw)
+    await orch.recover()
+    await orch.handle(WakeEvent("run_idle", "first"))
+    assert len(brain.prompts) == 3 and len(warnings) == 1
+    return orch, brain, warnings
+
+
+async def test_dropped_user_message_is_kept_and_replayed_after_restart(core) -> None:
     brain = FakeBrain([RuntimeError("1"), RuntimeError("2"), RuntimeError("3")])
     orch, warnings = make(core, brain)
-    await orch.recover()
+    await orch.recover()  # first boot: adopts the (empty) history
+    m = core.record_message("user_to_orch", "telegram", "hello")
+    marker = core.get_kv(LAST_USER_MSG_KEY)
     await orch.user_message("hello", m.id)
     await orch.handle(orch.queue.get_nowait())
-    assert len(warnings) == 1 and "dropped" in warnings[0]
-    orch2, _ = make(core, FakeBrain())
+    assert len(warnings) == 1 and "unavailable" in warnings[0]
+    assert "your message" in warnings[0] and "dropped" not in warnings[0]
+    assert core.get_kv(LAST_USER_MSG_KEY) == marker  # not marked finished
+    # Restart during the outage: the message comes back, once, as a retry.
+    brain2 = FakeBrain()
+    orch2, _ = make(core, brain2)
     await orch2.recover()
-    assert orch2.queue.qsize() == 0
+    await orch2.recover()
+    assert orch2.queue.qsize() == 1
+    await orch2.handle(orch2.queue.get_nowait())
+    assert brain2.prompts[0].startswith(
+        RETRY_NOTE + "[user_message] The user wrote:\nhello"
+    )
+    orch3, _ = make(core, FakeBrain())
+    await orch3.recover()
+    assert orch3.queue.qsize() == 0
+
+
+async def test_user_message_dropped_while_degraded_is_resubmitted_on_recovery(
+    core,
+) -> None:
+    orch, brain, warnings = await _degrade(
+        core, [RuntimeError("still down"), BrainReply("s-up", False, "ok")]
+    )
+    m = core.record_message("user_to_orch", "telegram", "deploy it")
+    await orch.user_message("deploy it", m.id)
+    await orch.handle(orch.queue.get_nowait())
+    assert len(brain.prompts) == 4  # one attempt while degraded, not two
+    assert orch.queue.empty() and len(warnings) == 1
+    marker = core.get_kv(LAST_USER_MSG_KEY)
+    assert int(marker) < core.message_rowid(m.id)
+    orch.submit(WakeEvent("run_idle", "probe"))  # this wake succeeds
+    later = WakeEvent("run_idle", "later")
+    orch.submit(later)
+    await orch.handle(orch.queue.get_nowait())
+    assert "recovered" in warnings[-1]
+    # The kept message is re-submitted once, ahead of what was already queued.
+    assert orch.queue.qsize() == 2
+    replay = orch.queue.get_nowait()
+    assert orch.queue.get_nowait() is later
+    assert replay.replayed and replay.message_rowid == core.message_rowid(m.id)
+    await orch.handle(replay)
+    assert brain.prompts[-1].startswith(
+        RETRY_NOTE + "[user_message] The user wrote:\ndeploy it"
+    )
+    assert core.get_kv(LAST_USER_MSG_KEY) == str(core.message_rowid(m.id))
+    await orch.handle(WakeEvent("run_idle", "again"))
+    assert orch.queue.empty()  # nothing re-submitted twice
+
+
+async def test_marker_never_passes_a_kept_message(core) -> None:
+    orch, _, _ = await _degrade(core, [RuntimeError("still down")])
+    kept = core.record_message("user_to_orch", "telegram", "one")
+    await orch.user_message("one", kept.id)
+    await orch.handle(orch.queue.get_nowait())
+    marker = core.get_kv(LAST_USER_MSG_KEY)
+    newer = core.record_message("user_to_orch", "telegram", "two")
+    await orch.user_message("two", newer.id)
+    await orch.handle(orch.queue.get_nowait())  # succeeds: recovery
+    assert core.get_kv(LAST_USER_MSG_KEY) == marker  # "one" still unhandled
+    await orch.handle(orch.queue.get_nowait())  # the replay of "one"
+    assert core.get_kv(LAST_USER_MSG_KEY) == str(core.message_rowid(newer.id))
+
+
+async def test_degraded_mode_uses_one_short_attempt(core) -> None:
+    orch, brain, _ = await _degrade(core, [HANG], degraded_timeout=0.05)
+    assert orch.wake_timeout == 600
+    m = core.record_message("user_to_orch", "telegram", "x")
+    await orch.user_message("x", m.id)
+    await asyncio.wait_for(orch.handle(orch.queue.get_nowait()), 5)
+    assert len(brain.prompts) == 4

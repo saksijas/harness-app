@@ -8,6 +8,7 @@ listener only enqueues.
 """
 
 import asyncio
+import dataclasses
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -22,6 +23,8 @@ log = logging.getLogger(__name__)
 SESSION_KEY = "orchestrator.session_id"
 LAST_USER_MSG_KEY = "orchestrator.last_user_msg"
 WAKE_TIMEOUT_SECONDS = 600.0
+# While degraded each event gets one short attempt: the session is known bad.
+DEGRADED_TIMEOUT_SECONDS = 120.0
 CLOSE_TIMEOUT_SECONDS = 30.0
 RESET_NOTE = (
     "Your previous session was reset after errors. Everything you need is in "
@@ -85,6 +88,11 @@ class Orchestrator:
     that was queued or mid-wake when the process died is replayed on the next
     boot. While the orchestrator is disabled the Telegram channel advances
     the replay marker itself (`mark_user_message_handled`).
+
+    A user message that cannot be handled because the orchestrator is
+    unavailable is kept, not marked finished: it is re-submitted (as a retry)
+    when a wake succeeds again, and replayed by `recover()` after a restart.
+    The replay marker never moves past a message still queued or kept.
     """
 
     def __init__(
@@ -95,17 +103,22 @@ class Orchestrator:
         warn_user: Callable[[str], Awaitable[None]],
         wake_timeout: float = WAKE_TIMEOUT_SECONDS,
         close_timeout: float = CLOSE_TIMEOUT_SECONDS,
+        degraded_timeout: float = DEGRADED_TIMEOUT_SECONDS,
     ) -> None:
         self.core = core
         self.brain = brain
         self.warn_user = warn_user
         self.wake_timeout = wake_timeout
         self.close_timeout = close_timeout
+        self.degraded_timeout = degraded_timeout
         self.queue: asyncio.Queue[WakeEvent] = asyncio.Queue()
         self._open = False
         self._fresh = False  # after a reset: open a new session whatever kv says
         self._degraded = False
+        # Rowids submitted (or kept) but not finished; they cap the marker.
         self._queued_rowids: set[int] = set()
+        self._finished_rowid = 0
+        self._kept: list[WakeEvent] = []  # user messages dropped while unavailable
 
     # --- inputs ----------------------------------------------------------
 
@@ -231,29 +244,38 @@ class Orchestrator:
 
     async def handle(self, event: WakeEvent) -> None:
         try:
-            await self._handle(event)
+            handled = await self._handle(event)
         except Exception:
             log.exception("orchestrator wake for %s failed", event.kind)
+            handled = True  # an unexpected bug, not an outage: do not loop on it
             if not self._degraded:
                 await self._warn(
                     f"The orchestrator could not handle a {event.kind} event; it "
                     "was dropped. Questions still reach you directly."
                 )
+        if not handled and event.kind == "user_message":
+            # Kept, not finished: re-submitted on recovery, replayed on restart.
+            self._kept.append(event)
+            return
         # Not reached on cancellation: an unfinished message is replayed.
         if event.message_rowid is not None:
             self._mark_finished(event.message_rowid)
 
-    async def _handle(self, event: WakeEvent) -> None:
+    async def _handle(self, event: WakeEvent) -> bool:
+        """Run one wake; False when the orchestrator is unavailable."""
+        if self._degraded:
+            # The session was already reset when this outage began and has not
+            # had a good turn since: one short attempt, no reset, no warning.
+            if await self._attempt(event, timeout=self.degraded_timeout):
+                await self._succeeded()
+                return True
+            log.warning("orchestrator still unavailable; could not handle %s",
+                        event.kind)
+            return False
         # The error count is per event by design: two errors on one event
         # reset the session; errors on different events never add up.
         if await self._attempt(event) or await self._attempt(event, retry=True):
-            await self._succeeded()
-            return
-        if self._degraded:
-            # The session was already reset when this outage began and has not
-            # had a good turn since: another reset or warning would be noise.
-            log.warning("orchestrator still unavailable; dropped %s", event.kind)
-            return
+            return True
         await self.reset("two consecutive errors", notify=False)
         if await self._attempt(event, retry=True, reset=True):
             await self._warn(
@@ -261,32 +283,54 @@ class Orchestrator:
                 "restarts from the current status; questions still reach you "
                 "directly."
             )
-            return
+            return True
         self._degraded = True
-        await self._warn(
-            f"The orchestrator is unavailable: a {event.kind} event was dropped "
-            "even after a session reset. Questions still reach you directly; "
-            "you will hear when it recovers."
+        lost = (
+            "your message was kept and will be handled when it recovers"
+            if event.kind == "user_message"
+            else f"a {event.kind} event was dropped"
         )
+        await self._warn(
+            f"The orchestrator is unavailable even after a session reset: {lost}. "
+            "Questions still reach you directly; you will hear when it recovers."
+        )
+        return False
 
     async def _succeeded(self) -> None:
-        if self._degraded:
-            self._degraded = False
-            await self._warn("The orchestrator recovered and is handling events.")
+        if not self._degraded:
+            return
+        self._degraded = False
+        await self._warn("The orchestrator recovered and is handling events.")
+        # Kept messages go first, ahead of anything queued meanwhile.
+        kept, self._kept = self._kept, []
+        waiting = [self.queue.get_nowait() for _ in range(self.queue.qsize())]
+        for event in kept:
+            self.queue.put_nowait(dataclasses.replace(event, replayed=True))
+        for event in waiting:
+            self.queue.put_nowait(event)
 
     def _mark_finished(self, rowid: int) -> None:
         self._queued_rowids.discard(rowid)
+        self._finished_rowid = max(self._finished_rowid, rowid)
+        target = self._finished_rowid
+        if self._queued_rowids:  # an older message is still queued or kept
+            target = min(target, min(self._queued_rowids) - 1)
         try:
-            mark_user_message_handled(self.core, rowid)
+            mark_user_message_handled(self.core, target)
         except Exception:
             log.exception("could not mark user message %s handled", rowid)
 
     async def _attempt(
-        self, event: WakeEvent, *, retry: bool = False, reset: bool = False
+        self,
+        event: WakeEvent,
+        *,
+        retry: bool = False,
+        reset: bool = False,
+        timeout: float | None = None,
     ) -> bool:
         try:
             prompt = self._prompt(event, retry=retry, reset=reset)
-            async with asyncio.timeout(self.wake_timeout):
+            async with asyncio.timeout(timeout or self.wake_timeout):
                 if not self._open:
                     resume = None if self._fresh else self.core.get_kv(SESSION_KEY)
                     await self.brain.open(resume)
