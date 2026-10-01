@@ -46,12 +46,19 @@ export function keysFor(event: ApiEvent): QueryKey[] {
   }
 }
 
+/** The newest activity page holds at most this many events; older ones are
+ * reached through its `next_before` ("Load older"). */
+export const ACTIVITY_MAX = 500;
+
 /** Live run events go straight into that run's activity feed (no refetch). */
 export function appendActivity(client: QueryClient, event: ApiEvent): void {
   if (event.subject_type !== "run") return;
   client.setQueryData<ActivityPage>(keys.activity(event.subject_id), (page) => {
     if (!page || page.events.some((e) => e.id === event.id)) return page;
-    return { ...page, events: [...page.events, event] };
+    const events = [...page.events, event];
+    if (events.length <= ACTIVITY_MAX) return { ...page, events };
+    const kept = events.slice(-ACTIVITY_MAX);
+    return { ...page, events: kept, next_before: kept[0]?.id ?? null };
   });
 }
 

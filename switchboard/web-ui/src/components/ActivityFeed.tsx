@@ -1,11 +1,13 @@
+import { memo } from "react";
 import type { ApiEvent } from "../api/types";
 import { describeEvent } from "../lib/format";
 
 const HIDDEN = new Set(["run.session"]);
 
 /** A run's activity: assistant text and tool calls as they happen. Agent text
- * is untrusted: React text only. */
-export function ActivityFeed({ events }: { events: ApiEvent[] }) {
+ * is untrusted: React text only. Memoised: it re-renders only when `events`
+ * changes, not on every keystroke in the page around it. */
+export const ActivityFeed = memo(function ActivityFeed({ events }: { events: ApiEvent[] }) {
   const shown = events.filter((e) => !HIDDEN.has(e.kind));
   if (!shown.length) return <p className="muted">No activity yet.</p>;
   return (
@@ -22,4 +24,4 @@ export function ActivityFeed({ events }: { events: ApiEvent[] }) {
       ))}
     </ol>
   );
-}
+});

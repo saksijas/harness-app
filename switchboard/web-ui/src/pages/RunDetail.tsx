@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useActivity, useFiles, useInbox, useRun, useTask } from "../api/queries";
-import type { ApiEvent, Files, Question } from "../api/types";
+import type { ActivityPage, ApiEvent, Files, Question } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { QuestionCard, answerErrorMessage, questionLabel } from "../components/QuestionCard";
 
@@ -28,6 +28,23 @@ function merge(...lists: ApiEvent[][]): ApiEvent[] {
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
+/** After the newest page was replaced (refetch, or trimmed by live events):
+ * keep the older lines when they still join up with it — the old newest page
+ * folds into them — and drop them only on a real gap (they can be reloaded). */
+function rebase(older: Older, previous: ApiEvent[], page: ActivityPage | undefined): Older | null {
+  // No cursor: the newest page reaches back to the run's first event.
+  if (!page || page.next_before == null) return null;
+  const oldest = page.events[0]?.id;
+  const known = merge(older.events, previous);
+  const newestKnown = known.at(-1)?.id;
+  if (oldest === undefined || newestKnown === undefined || oldest > newestKnown) return null;
+  return {
+    anchor: page.next_before,
+    events: known.filter((e) => e.id < oldest),
+    cursor: older.cursor,
+  };
+}
+
 /** One run: live activity, its pending question, steering, files changed. */
 export function RunDetail() {
   const { runId = "" } = useParams();
@@ -49,14 +66,23 @@ function RunView({ runId }: { runId: string }) {
   const [selectedQuestion, setSelectedQuestion] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // The newest page is replaced on a refetch (reconnect reset, window focus);
-  // if it now starts elsewhere, older pages would sit next to it with a gap.
+  // The newest page is replaced on a refetch (reconnect reset, window focus)
+  // and trimmed by live events; older pages must still join up with it.
   const headCursor = activity.data?.next_before ?? null;
   const head = useRef(headCursor);
   useEffect(() => {
     head.current = headCursor;
   });
-  if (older && older.anchor !== headCursor) setOlder(null);
+  const [seenPage, setSeenPage] = useState(activity.data);
+  const [drops, setDrops] = useState(0);
+  if (activity.data !== seenPage) {
+    setSeenPage(activity.data);
+    if (older && older.anchor !== headCursor) {
+      const rebased = rebase(older, seenPage?.events ?? [], activity.data);
+      setOlder(rebased);
+      if (!rebased) setDrops((n) => n + 1);
+    }
+  }
 
   // The pending question is never pre-selected: `a`/`d` answer it only after
   // the user clicked it, and a replacement question starts unselected.
@@ -118,6 +144,18 @@ function RunView({ runId }: { runId: string }) {
       }),
   });
 
+  // An error about older pages that are gone no longer means anything.
+  const resetOlder = loadOlder.reset;
+  useEffect(() => {
+    if (drops) resetOlder();
+  }, [drops, resetOlder]);
+
+  // Merged only when the pages change: not on every keystroke or refetch.
+  const events = useMemo(
+    () => merge(older?.events ?? [], activity.data?.events ?? []),
+    [older, activity.data],
+  );
+
   const onAnswerError = (question: Question, error: Error) => {
     if (error instanceof ApiError && error.status === 409) {
       setNotice(`${questionLabel(question)}: ${answerErrorMessage(error)}`);
@@ -130,7 +168,6 @@ function RunView({ runId }: { runId: string }) {
   const closed = r.status === "done" || r.status === "stopped";
   const busy = send.isPending || interrupt.isPending || stop.isPending;
   const cursor = older ? older.cursor : headCursor;
-  const events = merge(older?.events ?? [], activity.data?.events ?? []);
   const message = text.trim();
   const submit = (mode: Mode) => {
     if (!closed && message && !busy) send.mutate({ message: text, mode });
@@ -209,7 +246,10 @@ function RunView({ runId }: { runId: string }) {
             value={text}
             rows={4}
             disabled={closed}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value);
+              setSent(null);
+            }}
           />
           <div className="actions">
             <button type="submit" className="primary" disabled={closed || busy || !message}>

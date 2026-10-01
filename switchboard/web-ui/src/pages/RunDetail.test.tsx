@@ -16,6 +16,13 @@
  *    agent fires the shortcut.
  * 6. Agent text rendered as HTML; the worker (runtime, account, branch) not
  *    shown.
+ * Fix round 1:
+ * 7. A long chatty run grows the feed without bound, and every keystroke or
+ *    live refetch re-merges and re-renders the whole feed (typing lags).
+ * 8. A refetched newest page that overlaps the loaded lines throws them away;
+ *    a stale "Older activity" error outlives the pages it was about.
+ * 9. "Sent." lingers while the user writes the next message; a 409 notice
+ *    vanishes with the question card.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -23,6 +30,19 @@ import { expect, test, vi } from "vitest";
 import { event, question, run, task } from "../test/fixtures";
 import { type Call, json, latestSource, mockApi, renderPage } from "../test/utils";
 import { RunDetail } from "./RunDetail";
+
+// Counts how often the feed renders its lines (the real describeEvent runs).
+const format = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("../lib/format", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/format")>();
+  return {
+    ...real,
+    describeEvent: (...args: Parameters<typeof real.describeEvent>) => {
+      format.calls += 1;
+      return real.describeEvent(...args);
+    },
+  };
+});
 
 function api(overrides = {}) {
   return mockApi({
@@ -275,4 +295,127 @@ test("a question replacing the selected one is not selected", async () => {
   expect(await screen.findByText("Write x.py")).toBeInTheDocument();
   await userEvent.keyboard("a");
   expect(answers(calls)).toHaveLength(0);
+});
+
+const line = (id: number) => event({ id, data: { text: `line ${id}` } });
+
+test("the newest page keeps the latest 500 live events; Load older reaches the rest", async () => {
+  api({
+    "GET /api/runs/r_1/activity": (_body: unknown, url: URL) => {
+      const before = Number(url.searchParams.get("before") ?? 0);
+      if (!before) return json({ events: [line(2)], next_before: 2 });
+      const from = Math.max(1, before - 100);
+      const ids = Array.from({ length: before - from }, (_, i) => from + i);
+      return json({ events: ids.map(line), next_before: from > 1 ? from : null });
+    },
+  });
+  open();
+  expect(await screen.findByText("line 2")).toBeInTheDocument();
+  act(() => {
+    for (let id = 3; id <= 602; id++) latestSource().emit(line(id));
+  });
+  expect(await screen.findByText("line 602")).toBeInTheDocument();
+  const feed = screen.getByRole("list", { name: "Activity" });
+  expect(within(feed).getAllByRole("listitem")).toHaveLength(500);
+  expect(screen.queryByText("line 102")).toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "Load older" }));
+  expect(await screen.findByText("line 102")).toBeInTheDocument();
+  expect(screen.getByText("line 3")).toBeInTheDocument();
+  expect(within(feed).getAllByRole("listitem")).toHaveLength(600);
+});
+
+test("typing a message does not re-render the feed", async () => {
+  api();
+  open();
+  const box = await screen.findByLabelText("Message to the agent");
+  await screen.findByText("Reading the code");
+  const before = format.calls;
+  await userEvent.type(box, "hello there");
+  expect(box).toHaveValue("hello there");
+  expect(format.calls).toBe(before);
+});
+
+test("a refetched newest page that overlaps keeps the older lines", async () => {
+  let head = { events: [event({ id: 2, data: { text: "second" } })], next_before: 2 };
+  api({
+    "GET /api/runs/r_1/activity": (_body: unknown, url: URL) =>
+      url.searchParams.get("before")
+        ? json({ events: [event({ id: 1, data: { text: "very first" } })], next_before: null })
+        : json(head),
+  });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
+  expect(await screen.findByText("very first")).toBeInTheDocument();
+  act(() => latestSource().emit(event({ id: 3, data: { text: "third" } })));
+  expect(await screen.findByText("third")).toBeInTheDocument();
+
+  // e.g. a window-focus refetch: the newest page now starts at "third".
+  head = {
+    events: [event({ id: 3, data: { text: "third" } }), event({ id: 4, data: { text: "fourth" } })],
+    next_before: 3,
+  };
+  act(() => latestSource().dispatch("reset"));
+  expect(await screen.findByText("fourth")).toBeInTheDocument();
+  for (const text of ["very first", "second", "third"]) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+  }
+  expect(screen.getAllByText("third")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+});
+
+test("a stale older-activity error goes when the older lines are dropped", async () => {
+  let head = { events: [event({ id: 2 })], next_before: 2 };
+  api({
+    "GET /api/runs/r_1/activity": (_body: unknown, url: URL) => {
+      const before = url.searchParams.get("before");
+      if (before === "2") {
+        return json({ events: [event({ id: 1, data: { text: "very first" } })], next_before: 1 });
+      }
+      if (before === "1") return json({ detail: "database is busy" }, 500);
+      return json(head);
+    },
+  });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
+  await screen.findByText("very first");
+  await userEvent.click(screen.getByRole("button", { name: "Load older" }));
+  expect(await screen.findByText("Older activity: database is busy")).toBeInTheDocument();
+
+  head = { events: [event({ id: 6, data: { text: "newest" } })], next_before: 6 };
+  act(() => latestSource().dispatch("reset"));
+  expect(await screen.findByText("newest")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText(/Older activity/)).toBeNull());
+});
+
+test("the send confirmation clears when the user writes again", async () => {
+  api({ "POST /api/runs/r_1/send": () => json({ status: "queued" }) });
+  open();
+  const box = await screen.findByLabelText("Message to the agent");
+  await userEvent.type(box, "first");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("Queued for the agent.")).toBeInTheDocument();
+  await userEvent.type(box, "n");
+  expect(screen.queryByText("Queued for the agent.")).toBeNull();
+});
+
+test("a 409 notice outlives the question card", async () => {
+  let questions = [question({ run_id: "r_1" })];
+  const calls = api({
+    "GET /api/inbox": () => json({ questions, runs: [] }),
+    "POST /api/questions/q_1/answer": () => {
+      questions = [];
+      return json(
+        { detail: { answered_by: "mustafa", answered_via: "telegram", status: "answered" } },
+        409,
+      );
+    },
+  });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: /Allow/ }));
+  await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
+  expect(calls.filter((c) => c.path === "/api/inbox").length).toBeGreaterThan(1);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Claude wants to push: Already answered by mustafa via telegram.",
+  );
 });
