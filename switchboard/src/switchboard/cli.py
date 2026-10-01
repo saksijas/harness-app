@@ -36,11 +36,20 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config(args.config)
 
     if args.command == "serve":
-        from switchboard.app import build
-        from switchboard.web.serve import serve
+        from switchboard import app as app_module
+        from switchboard.web import serve as serve_module
 
-        app, _ = build(config)  # pops the Telegram token from os.environ
-        serve(app, config.settings)
+        # Bind first: a second daemon (live socket) is refused before build()
+        # creates or migrates the database the running instance uses.
+        sock = None
+        if config.settings.bind_socket is not None:
+            sock = serve_module.bind_unix_socket(config.settings.bind_socket)
+        try:
+            app, _ = app_module.build(config)  # pops the Telegram token
+            serve_module.serve(app, config.settings, sock=sock)
+        finally:
+            if sock is not None:
+                sock.close()
         return 0
 
     if args.command == "doctor":

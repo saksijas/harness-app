@@ -5,7 +5,10 @@ a stale socket after a crash; a non-socket file, a symlink or a loose
 directory at the path; an over-long path; a second daemon taking over a live
 instance's socket; bind_socket vs host/port precedence; uvicorn's logging
 config lowering the httpx loggers (the bot token is in request URLs); the app
-not reachable over the socket.
+not reachable over the socket; `switchboard serve` running build() (which
+creates and migrates the database) before the socket is bound, so a duplicate
+daemon touches the live instance's DB before it is refused, or the socket is
+bound twice (ruling final minors).
 """
 
 import logging
@@ -21,9 +24,13 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
+import yaml
 
+from switchboard import app as app_module
 from switchboard.app import build
+from switchboard.cli import main
 from switchboard.runtimes.fake import FakeRuntime
+from switchboard.web import serve as serve_module
 from switchboard.web.serve import bind_unix_socket, serve
 
 H = {"Tailscale-User-Login": "me@example.com"}
@@ -170,3 +177,73 @@ def test_app_answers_over_the_socket(config, sock_dir) -> None:
         thread.join(10)
         sock.close()
     manager.core.conn.close()
+
+
+def write_config(config, directory: Path) -> Path:
+    directory.mkdir()
+    settings = config.settings.model_dump(mode="json")
+    (directory / "switchboard.yaml").write_text(yaml.safe_dump(settings))
+    accounts = [a.model_dump(mode="json") for a in config.accounts]
+    (directory / "accounts.yaml").write_text(yaml.safe_dump({"accounts": accounts}))
+    repos = [r.model_dump(mode="json") for r in config.repos]
+    (directory / "repos.yaml").write_text(yaml.safe_dump({"repos": repos}))
+    return directory
+
+
+def test_cli_serve_refuses_a_live_socket_before_touching_the_db(
+    config, sock_dir, tmp_path
+) -> None:
+    config.settings.bind_socket = sock_dir / "sb.sock"
+    cfg = write_config(config, tmp_path / "cfg")
+    live = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    live.bind(str(config.settings.bind_socket))
+    live.listen()
+    try:
+        with pytest.raises(RuntimeError, match="already listening"):
+            main(["serve", "--config", str(cfg)])
+        assert not config.settings.db_path.exists()
+        assert accepts_connection(config.settings.bind_socket)
+    finally:
+        live.close()
+
+
+def test_cli_serve_binds_before_build_and_serves_that_socket(
+    config, sock_dir, tmp_path, monkeypatch
+) -> None:
+    path = sock_dir / "sb.sock"
+    config.settings.bind_socket = path
+    cfg = write_config(config, tmp_path / "cfg")
+    seen: dict = {}
+
+    def fake_build(cfg_obj):
+        seen["socket_at_build"] = stat.S_ISSOCK(path.lstat().st_mode)
+        return "app", None
+
+    class FakeServer:
+        def __init__(self, cfg_obj):
+            pass
+
+        def run(self, sockets=None):
+            seen["sockets"] = sockets
+            seen["listening"] = accepts_connection(path)
+
+    def no_rebind(p):
+        raise AssertionError("serve() bound the socket a second time")
+
+    monkeypatch.setattr(app_module, "build", fake_build)
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
+    real_bind = serve_module.bind_unix_socket
+    bound = []
+
+    def bind_once(p):
+        bound.append(p)
+        if len(bound) > 1:
+            no_rebind(p)
+        return real_bind(p)
+
+    monkeypatch.setattr(serve_module, "bind_unix_socket", bind_once)
+    assert main(["serve", "--config", str(cfg)]) == 0
+    assert seen["socket_at_build"] is True
+    assert seen["listening"] is True and len(seen["sockets"]) == 1
+    assert seen["sockets"][0].fileno() == -1  # closed once serving ended
+    assert bound == [path]

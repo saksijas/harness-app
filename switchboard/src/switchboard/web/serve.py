@@ -82,10 +82,17 @@ def quiet_http_loggers() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
-def serve(app: Any, settings: Settings) -> None:
-    """Run uvicorn. `bind_socket`, when set, wins over bind_host/bind_port."""
+def serve(
+    app: Any, settings: Settings, *, sock: socket.socket | None = None
+) -> None:
+    """Run uvicorn. `bind_socket`, when set, wins over bind_host/bind_port.
+
+    `sock`: the already bound `bind_socket` (cli serve binds it before
+    building the app); bound here when not given.
+    """
     if settings.bind_socket is not None:
-        sock = bind_unix_socket(settings.bind_socket)
+        if sock is None:
+            sock = bind_unix_socket(settings.bind_socket)
         config = uvicorn.Config(app)
         quiet_http_loggers()  # Config() just applied uvicorn's logging config
         try:
