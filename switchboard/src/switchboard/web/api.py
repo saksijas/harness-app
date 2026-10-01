@@ -1,21 +1,51 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 
+from switchboard.core import worktrees
+from switchboard.core.models import ACTIVE_RUN_STATUSES, Event
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
+from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.web.auth import require_login, require_same_origin
+from switchboard.web.models import (
+    AccountOut,
+    ActiveRunOut,
+    ActivityPage,
+    CapacityOut,
+    ConversationPage,
+    EventOut,
+    FileChangeOut,
+    FilesOut,
+    InboxOut,
+    MeOut,
+    MessageOut,
+    OverviewOut,
+    QuestionOut,
+    QueueOut,
+    RepoOut,
+    RunDetailOut,
+    RunOut,
+    SentOut,
+    TaskDetailOut,
+    TaskOut,
+)
+
+PAGE_MAX = 200
 
 
 class NewTask(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=200)
     repo: str
-    body: str = ""
+    body: str = Field(default="", max_length=32000)
     runtime: Literal["claude", "codex"] = "claude"
     start: bool = False
+    queue: bool = False
 
 
 class AnswerBody(BaseModel):
@@ -35,15 +65,27 @@ class ChatBody(BaseModel):
     text: str
 
 
+class ReorderBody(BaseModel):
+    task_ids: list[str] = Field(max_length=500)
+
+
+def event_out(event: Event) -> EventOut:
+    return EventOut(**asdict(event))
+
+
 def api_router(
-    manager: RunManager, *, chat: Callable[[str], Awaitable[None]] | None = None
+    manager: RunManager,
+    *,
+    chat: Callable[[str], Awaitable[None]] | None = None,
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
-    when the orchestrator is off."""
+    when the orchestrator is off. The only locks are the Tailscale header and
+    the same-origin check (no sign-in: user decision)."""
     core = manager.core
+    settings = manager.config.settings
     router = APIRouter(
         dependencies=[
-            Depends(require_login(manager.config.settings)),
+            Depends(require_login(settings)),
             Depends(require_same_origin),
         ]
     )
@@ -54,19 +96,51 @@ def api_router(
         except NotFound as exc:
             raise HTTPException(404, f"not found: {exc}") from exc
 
+    def queued() -> list[TaskOut]:
+        return [TaskOut(**asdict(t)) for t in core.list_tasks(("queued",))]
+
+    @router.get("/me")
+    async def me(tailscale_user_login: str = Header()) -> MeOut:
+        # require_login already matched the header against the configured login.
+        return MeOut(email=tailscale_user_login, auth_enabled=False)
+
     @router.get("/inbox")
-    async def inbox() -> dict[str, Any]:
-        return {
-            "questions": [asdict(q) for q in core.pending_questions()],
-            "runs": [asdict(r) for r in core.list_runs()[:50]],
-        }
+    async def inbox() -> InboxOut:
+        return InboxOut(
+            questions=[QuestionOut(**asdict(q)) for q in core.pending_questions()],
+            runs=[RunOut(**asdict(r)) for r in core.list_runs()[:50]],
+        )
+
+    @router.get("/overview")
+    async def overview() -> OverviewOut:
+        last_event_id = core.last_event_id()  # before the reads: no gap
+        titles = {t.id: t.title for t in core.list_tasks()}
+        pending = {q.run_id: q.id for q in core.pending_questions()}
+        runs = [
+            ActiveRunOut(
+                **asdict(r),
+                title=titles.get(r.task_id, ""),
+                latest=(
+                    event_out(e) if (e := core.latest_run_activity(r.id)) else None
+                ),
+                pending_question_id=pending.get(r.id),
+            )
+            for r in core.list_runs(statuses=OPEN_RUN_STATUSES)[:50]
+        ]
+        return OverviewOut(
+            queue=queued(),
+            drafts=[TaskOut(**asdict(t)) for t in core.list_tasks(("draft",))[:50]],
+            runs=runs,
+            pending_questions=len(pending),
+            last_event_id=last_event_id,
+        )
 
     @router.get("/tasks")
-    async def tasks() -> list[dict[str, Any]]:
-        return [asdict(t) for t in core.list_tasks()]
+    async def tasks() -> list[TaskOut]:
+        return [TaskOut(**asdict(t)) for t in core.list_tasks()]
 
     @router.post("/tasks", status_code=201)
-    async def create_task(body: NewTask) -> dict[str, Any]:
+    async def create_task(body: NewTask) -> TaskOut:
         try:
             manager.config.repo(body.repo)
         except KeyError as exc:
@@ -74,32 +148,59 @@ def api_router(
         if reason := manager.unavailable_reason(body.runtime):
             raise HTTPException(422, reason)
         task = core.create_task(
-            body.title, body.repo, body=body.body, runtime=body.runtime
+            body.title,
+            body.repo,
+            body=body.body,
+            runtime=body.runtime,
+            queued=body.queue and not body.start,
         )
         if body.start:
             await manager.start_task(task.id)
-        return asdict(core.get_task(task.id))
+        elif body.queue:
+            await manager.pump_queue()
+        return TaskOut(**asdict(core.get_task(task.id)))
 
     @router.get("/tasks/{task_id}")
-    async def task(task_id: str) -> dict[str, Any]:
+    async def task(task_id: str) -> TaskDetailOut:
         t = found(core.get_task, task_id)
-        return {
+        return TaskDetailOut(
             **asdict(t),
-            "runs": [asdict(r) for r in core.list_runs(task_id=task_id)],
-            "events": core.events_for("task", task_id),
-        }
+            runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
+            events=core.events_for("task", task_id),
+        )
+
+    @router.post("/tasks/{task_id}/queue")
+    async def queue_task(task_id: str) -> TaskOut:
+        t = found(core.get_task, task_id)
+        if t.status != "draft":
+            raise HTTPException(409, f"task is {t.status}, not a draft")
+        if reason := manager.unavailable_reason(t.default_runtime):
+            raise HTTPException(422, reason)
+        core.queue_task(task_id)
+        await manager.pump_queue()
+        return TaskOut(**asdict(core.get_task(task_id)))
 
     @router.post("/tasks/{task_id}/close")
-    async def close_task(task_id: str, body: CloseBody) -> dict[str, Any]:
+    async def close_task(task_id: str, body: CloseBody) -> TaskOut:
         found(core.get_task, task_id)
-        return asdict(await manager.close_task(task_id, body.status))
+        return TaskOut(**asdict(await manager.close_task(task_id, body.status)))
+
+    @router.post("/queue/reorder")
+    async def reorder_queue(body: ReorderBody) -> QueueOut:
+        try:
+            core.reorder_queue(body.task_ids)
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {exc}") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return QueueOut(queue=queued())
 
     @router.get("/questions/{question_id}")
-    async def question(question_id: str) -> dict[str, Any]:
-        return asdict(found(core.get_question, question_id))
+    async def question(question_id: str) -> QuestionOut:
+        return QuestionOut(**asdict(found(core.get_question, question_id)))
 
     @router.post("/questions/{question_id}/answer")
-    async def answer(question_id: str, body: AnswerBody) -> dict[str, Any]:
+    async def answer(question_id: str, body: AnswerBody) -> QuestionOut:
         found(core.get_question, question_id)
         try:
             q = await manager.answer(question_id, body.answer, via="api")
@@ -114,35 +215,117 @@ def api_router(
             ) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        return asdict(q)
+        return QuestionOut(**asdict(q))
 
     @router.get("/runs/{run_id}")
-    async def run(run_id: str) -> dict[str, Any]:
+    async def run(run_id: str) -> RunDetailOut:
         r = found(core.get_run, run_id)
-        return {**asdict(r), "events": core.events_for("run", run_id)[-50:]}
+        return RunDetailOut(**asdict(r), events=core.events_for("run", run_id)[-50:])
+
+    @router.get("/runs/{run_id}/activity")
+    async def run_activity(
+        run_id: str,
+        before: int | None = Query(default=None, ge=1),
+        limit: int = Query(default=100, ge=1, le=PAGE_MAX),
+    ) -> ActivityPage:
+        found(core.get_run, run_id)
+        events = core.run_events(run_id, before=before, limit=limit)
+        older = len(events) == limit and events
+        return ActivityPage(
+            events=[event_out(e) for e in events],
+            next_before=events[0].id if older else None,
+        )
+
+    @router.get("/runs/{run_id}/files")
+    async def run_files(run_id: str) -> FilesOut:
+        r = found(core.get_run, run_id)
+        task = core.get_task(r.task_id)
+        if not r.branch:
+            return FilesOut(base=None, files=[], total=0, error="no branch yet")
+        try:
+            repo = manager.config.repo(task.repo)
+            worktree = Path(r.worktree) if r.worktree else None
+            # git runs in a worker thread: it touches no database.
+            changed = await asyncio.to_thread(
+                worktrees.changed_files, repo, worktree, r.branch
+            )
+        except (KeyError, worktrees.WorktreeError) as exc:
+            return FilesOut(base=None, files=[], total=0, error=str(exc)[:500])
+        return FilesOut(
+            base=changed.base,
+            files=[FileChangeOut(**asdict(f)) for f in changed.files],
+            total=changed.total,
+            error=None,
+        )
 
     @router.post("/runs/{run_id}/send")
-    async def send(run_id: str, body: SendBody) -> dict[str, str]:
+    async def send(run_id: str, body: SendBody) -> SentOut:
         found(core.get_run, run_id)
         try:
             await manager.send(run_id, body.text, body.mode)
         except RunClosed as exc:
             raise HTTPException(409, "run is closed") from exc
-        return {"status": "sent"}
+        return SentOut(status="sent")
+
+    @router.post("/runs/{run_id}/interrupt")
+    async def interrupt(run_id: str) -> RunOut:
+        found(core.get_run, run_id)
+        try:
+            await manager.interrupt(run_id)
+        except RunClosed as exc:
+            raise HTTPException(409, "run is not running") from exc
+        return RunOut(**asdict(core.get_run(run_id)))
 
     @router.post("/runs/{run_id}/stop")
-    async def stop(run_id: str) -> dict[str, Any]:
+    async def stop(run_id: str) -> RunOut:
         found(core.get_run, run_id)
-        return asdict(await manager.stop(run_id))
+        return RunOut(**asdict(await manager.stop(run_id)))
+
+    @router.get("/conversation")
+    async def conversation(
+        before: str | None = None,
+        limit: int = Query(default=50, ge=1, le=PAGE_MAX),
+    ) -> ConversationPage:
+        try:
+            messages = core.conversation(before=before, limit=limit)
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {exc}") from exc
+        return ConversationPage(
+            messages=[MessageOut(**_message(m)) for m in messages],
+            next_before=messages[0].id if len(messages) == limit else None,
+            orchestrator_on=chat is not None,
+        )
 
     @router.post("/chat", status_code=202)
-    async def chat_route(body: ChatBody) -> dict[str, str]:
+    async def chat_route(body: ChatBody) -> SentOut:
         if chat is None:
             raise HTTPException(409, "the orchestrator is off")
         text = body.text.strip()
         if not text:
             raise HTTPException(422, "text is empty")
         await chat(text)
-        return {"status": "queued"}
+        return SentOut(status="queued")
+
+    @router.get("/accounts")
+    async def accounts() -> CapacityOut:
+        rows = core.list_accounts()
+        return CapacityOut(
+            accounts=[AccountOut(**asdict(a)) for a in rows],
+            max_concurrent_runs=settings.max_concurrent_runs,
+            active_runs=len(core.list_runs(statuses=ACTIVE_RUN_STATUSES)),
+        )
+
+    @router.get("/repos")
+    async def repos() -> list[RepoOut]:
+        return [
+            RepoOut(alias=r.alias, default_branch=r.default_branch)
+            for r in manager.config.repos
+        ]
 
     return router
+
+
+def _message(message: Any) -> dict[str, Any]:
+    data = asdict(message)
+    data.pop("external_id", None)
+    return data

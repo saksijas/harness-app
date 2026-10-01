@@ -9,8 +9,10 @@ import pytest
 
 from switchboard.config import RepoConfig
 from switchboard.core.worktrees import (
+    MAX_CHANGED_FILES,
     WorktreeError,
     _git,
+    changed_files,
     ensure_worktree,
     release_worktree,
 )
@@ -223,3 +225,100 @@ def test_daemon_git_ignores_system_config_filters(tmp_path, monkeypatch):
     path, _ = ensure_worktree(repo, tmp_path / "wt", "t_1")
     assert (path / "README").read_text() == "hello\n"
     assert not marker.exists()
+
+
+# M2b: the dashboard's "files changed" list. Failure modes: the query follows
+# worker-writable pointers (the worktree's .git file, the admin dir's
+# commondir) into a git dir whose config runs a program as the daemon; it
+# writes the worktree's index (the agent's next `git add` races it); a huge or
+# hung git call blocks the daemon; a closed task (no worktree) errors instead
+# of listing its committed files; a path that is not valid UTF-8 makes git's
+# output undecodable (a 500 instead of a list).
+
+
+def commit_all(path: Path, message: str) -> None:
+    git("add", "-A", cwd=path)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", message,
+        cwd=path)  # fmt: skip
+
+
+def test_changed_files_lists_committed_uncommitted_and_untracked(tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    path, branch = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    (path / "done.py").write_text("a\nb\n")
+    (path / "logo.bin").write_bytes(b"\0\1\2")
+    commit_all(path, "work")
+    (path / "done.py").write_text("a\nc\nd\n")  # uncommitted edit
+    (path / "notes.md").write_text("new\n")  # untracked
+    index = path / ".git"
+    before = (repo.path / ".git" / "worktrees" / "t_1" / "index").stat().st_mtime_ns
+    result = changed_files(repo, path, branch)
+    assert [(f.path, f.added, f.deleted, f.untracked) for f in result.files] == [
+        ("done.py", 3, 0, False),
+        ("logo.bin", None, None, False),
+        ("notes.md", None, None, True),
+    ]
+    assert result.total == 3 and len(result.base) == 12
+    after = (repo.path / ".git" / "worktrees" / "t_1" / "index").stat().st_mtime_ns
+    assert before == after and index.is_file()  # read-only
+    release_worktree(repo, path)
+    closed = changed_files(repo, path, branch)  # only what was committed
+    assert [(f.path, f.added) for f in closed.files] == [
+        ("done.py", 2), ("logo.bin", None)
+    ]  # fmt: skip
+
+
+def test_changed_files_ignores_worker_planted_git_pointers(tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    path, branch = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    marker = tmp_path / "pwned"
+    evil = tmp_path / "evil.git"
+    git("init", "--bare", str(evil), cwd=tmp_path)
+    (evil / "config").write_text(
+        f"[core]\n\tfsmonitor = touch {marker}\n\thooksPath = {tmp_path}\n"
+    )
+    admin = repo.path / ".git" / "worktrees" / "t_1"
+    (admin / "commondir").write_text(str(evil))
+    (path / ".git").write_text(f"gitdir: {evil}\n")
+    (path / "x.txt").write_text("x\n")
+    result = changed_files(repo, path, branch)
+    assert [f.path for f in result.files] == ["x.txt"]
+    assert not marker.exists()
+
+
+def test_changed_files_is_bounded(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path / "repo")
+    path, branch = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    for i in range(MAX_CHANGED_FILES + 5):
+        (path / f"f{i:03}.txt").write_text("x\n")
+    result = changed_files(repo, path, branch)
+    assert len(result.files) == MAX_CHANGED_FILES and result.total == 205
+
+    def hang(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", hang)
+    with pytest.raises(WorktreeError, match="timed out"):
+        changed_files(repo, path, branch)
+
+
+def test_changed_files_survives_a_path_that_is_not_utf8(tmp_path):
+    # macOS refuses such file names, so the commit is built with plumbing.
+    repo = make_repo(tmp_path / "repo")
+    path, branch = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    release_worktree(repo, path)
+
+    def raw(*args: str, data: bytes = b"") -> str:
+        return subprocess.run(
+            ["git", *args], cwd=repo.path, input=data, check=True,
+            capture_output=True, env={**_ENV, "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t"},
+        ).stdout.decode().strip()  # fmt: skip
+
+    blob = raw("hash-object", "-w", "--stdin", data=b"x\n")
+    tree = raw("mktree", "-z", data=b"100644 blob " + blob.encode() + b"\tcaf\xe9\0")
+    commit = raw("commit-tree", tree, "-p", branch, "-m", "latin-1 name")
+    raw("update-ref", f"refs/heads/{branch}", commit)
+    result = changed_files(repo, path, branch)
+    assert [(f.path, f.added) for f in result.files] == [("caf\ufffd", 1)]
