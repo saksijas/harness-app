@@ -12,10 +12,13 @@ import { type APIRequestContext, type Page, chromium, expect, test } from "@play
 
 type Step = { step: string } & Record<string, unknown>;
 
-test.skip(
-  !existsSync(chromium.executablePath()),
-  "Chromium is not installed: run `npx playwright install chromium`",
-);
+// Locally a missing Chromium skips with a message; on CI it fails, so the
+// browser flow can never pass by not running.
+const NO_CHROMIUM = "Chromium is not installed: run `npx playwright install chromium`";
+if (!existsSync(chromium.executablePath())) {
+  if (process.env.CI) throw new Error(`${NO_CHROMIUM} (required when CI is set)`);
+  test.skip(true, NO_CHROMIUM);
+}
 
 async function control(request: APIRequestContext, path: string, data?: unknown) {
   const response =
@@ -73,6 +76,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(runLink).toHaveCount(1);
   await runLink.click();
   await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
+  // Wait for the literal values before recording them (no point-in-time reads).
+  await expect(page.locator("#run-heading + p .badge")).toHaveText("running");
+  await expect(page.getByLabel("Worker")).toHaveText(/^claude · claude-a · build · branch sb\//);
   steps.push({
     step: "2 a task is created and started from the form",
     run_status: await page.locator("#run-heading + p .badge").innerText(),
@@ -160,6 +166,10 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByRole("list", { name: "Activity" }).getByText("status → idle")).toBeVisible();
   const files = page.getByRole("list", { name: "Files changed" });
   await expect(files.getByText("USAGE.md")).toBeVisible();
+  // Known product gap: answering moves the run waiting -> running without a
+  // run.status event (Core.answer_question), so the feed has no
+  // "status → running" after "status → waiting". When that is fixed, the
+  // artifact gains the line and is re-recorded on purpose.
   steps.push({
     step: "6 the run continues, goes idle and is ready to inspect",
     inbox: inboxGroups,
