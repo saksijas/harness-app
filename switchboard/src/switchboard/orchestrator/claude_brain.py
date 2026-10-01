@@ -239,7 +239,9 @@ class ClaudeBrain:
             allowed = False
         if self.on_tool is not None:
             try:
-                self.on_tool(tool_name, summarize_tool(tool_name, tool_input), allowed)
+                self.on_tool(
+                    tool_name[:100], summarize_tool(tool_name, tool_input), allowed
+                )
             except Exception:
                 log.exception("could not record orchestrator tool %s", tool_name)
         if allowed:

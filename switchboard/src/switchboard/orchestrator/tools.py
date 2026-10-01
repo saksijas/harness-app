@@ -79,9 +79,7 @@ def _guarded(method: Handler) -> Handler:
     @functools.wraps(method)
     async def wrapper(self: "OrchestratorTools", args: dict[str, Any]) -> ToolResult:
         result = await _run(method, self, args)
-        self.record_tool(
-            method.__name__, summarize_args(args), not result.get("is_error", False)
-        )
+        self.record_tool(method.__name__, args, not result.get("is_error", False))
         return result
 
     return wrapper
@@ -197,10 +195,16 @@ class OrchestratorTools:
         self.core = manager.core
         self.send_to_user = send_to_user
 
-    def record_tool(self, tool_name: str, summary: str, ok: bool) -> None:
+    def record_tool(
+        self, tool_name: str, summary: str | dict[str, Any], ok: bool
+    ) -> None:
         """An `orchestrator.tool` event for the dashboard; never raises (a
-        tool's effect must not be reported as failed because of the log)."""
+        tool's effect must not be reported as failed because of the log or
+        the summariser). `summary` is a ready summary, or the call's arguments,
+        which are summarized here inside the guard."""
         try:
+            if not isinstance(summary, str):
+                summary = summarize_args(summary)
             self.core.record_event(
                 "orchestrator",
                 "orchestrator",

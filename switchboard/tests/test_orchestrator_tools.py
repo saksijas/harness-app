@@ -414,7 +414,7 @@ async def test_tool_calls_are_recorded_with_outcome(env):
     refused = await env.tools.stop_run({"run_id": "r_missing"})
     assert refused["is_error"]
     assert orchestrator_events(env.core) == [
-        {"tool": "create_task", "summary": "body= repo=app title=Fix README",
+        {"tool": "create_task", "summary": "body=0 chars repo=app title=Fix README",
          "ok": True},
         {"tool": "stop_run", "summary": "run_id=r_missing", "ok": False},
     ]  # fmt: skip
@@ -427,3 +427,13 @@ async def test_a_failing_event_log_does_not_fail_the_tool(env, monkeypatch):
     monkeypatch.setattr(env.core, "record_event", broken)
     result = await env.tools.status({})
     assert not result.get("is_error")
+
+
+async def test_a_failing_summariser_does_not_fail_the_tool(env, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("summariser bug")
+
+    monkeypatch.setattr("switchboard.orchestrator.tools.summarize_args", broken)
+    result = await env.tools.create_task(new_task(title="Fix README"))
+    assert not result.get("is_error")
+    assert len(env.core.list_tasks()) == 1

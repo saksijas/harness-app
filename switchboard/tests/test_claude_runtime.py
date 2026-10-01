@@ -371,7 +371,6 @@ async def test_a_failing_tool_callback_does_not_break_the_stream(tmp_path):
     await rt.close("r_1")
 
 
-
 async def test_close_cancels_pump_even_if_disconnect_raises(tmp_path):
     rt, _rec, client = await start(tmp_path)
     pump = rt._sessions["r_1"].pump

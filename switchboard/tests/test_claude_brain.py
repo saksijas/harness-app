@@ -469,3 +469,10 @@ async def test_built_in_tool_calls_are_reported(brain, tmp_path) -> None:
     brain.on_tool = broken
     allowed = await brain._can_use_tool("Read", {"file_path": inside}, ctx)
     assert isinstance(allowed, PermissionResultAllow)
+
+
+async def test_a_long_tool_name_is_capped_when_reported(brain) -> None:
+    seen = []
+    brain.on_tool = lambda *args: seen.append(args)
+    await brain._can_use_tool("mcp__" + "x" * 300, {}, ToolPermissionContext())
+    assert len(seen[0][0]) == 100
