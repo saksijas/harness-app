@@ -1,6 +1,7 @@
 import { NavLink, Route, Routes } from "react-router";
 import { useOverview } from "./api/queries";
 import { useLiveStatus } from "./live/LiveEvents";
+import { Overview } from "./pages/Overview";
 
 const LIVE_LABEL = { live: "live", connecting: "reconnecting…", offline: "offline" };
 
@@ -35,6 +36,7 @@ export function App() {
       <Nav />
       <main>
         <Routes>
+          <Route path="/" element={<Overview />} />
           <Route path="*" element={<p className="muted">Not found.</p>} />
         </Routes>
       </main>

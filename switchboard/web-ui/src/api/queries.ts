@@ -16,13 +16,8 @@ export const keys = {
   repos: ["repos"] as const,
 };
 
-// `tailscale serve` adds the Tailscale-User-Login header; the browser never
-// sends it. The schema lists it as a required parameter of /api/me only (the
-// route reads it with Header()), so the call passes no options on purpose.
-const addedByTailscale = {} as { params: { header: { "tailscale-user-login": string } } };
-
 export const useMe = () =>
-  useQuery({ queryKey: keys.me, queryFn: () => unwrap(api.GET("/api/me", addedByTailscale)) });
+  useQuery({ queryKey: keys.me, queryFn: () => unwrap(api.GET("/api/me")) });
 
 export const useOverview = () =>
   useQuery({ queryKey: keys.overview, queryFn: () => unwrap(api.GET("/api/overview")) });

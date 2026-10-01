@@ -31,3 +31,13 @@ def test_cli_writes_the_schema(tmp_path, capsys) -> None:
     assert out.read_text() == render_schema()
     assert main(["openapi"]) == 0
     assert capsys.readouterr().out == render_schema()
+
+
+def test_me_does_not_ask_the_browser_for_the_tailscale_header() -> None:
+    # Tailscale Serve adds Tailscale-User-Login; the browser never sends it, so
+    # no route may declare it required (the generated client would demand it).
+    for path, item in export_schema()["paths"].items():
+        for method, op in item.items():
+            for param in op.get("parameters", []):
+                if param["name"].lower() == "tailscale-user-login":
+                    assert not param.get("required"), (method, path)

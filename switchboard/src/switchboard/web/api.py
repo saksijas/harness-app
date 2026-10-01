@@ -4,7 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -109,9 +109,11 @@ def api_router(
         return [TaskOut(**asdict(t)) for t in core.list_tasks(("queued",))]
 
     @router.get("/me")
-    async def me(tailscale_user_login: str = Header()) -> MeOut:
+    async def me(request: Request) -> MeOut:
         # require_login already matched the header against the configured login.
-        return MeOut(email=tailscale_user_login, auth_enabled=False)
+        # Read from the request, not Header(): Tailscale Serve adds it, the
+        # browser never sends it, so the schema must not declare it required.
+        return MeOut(email=request.headers["tailscale-user-login"], auth_enabled=False)
 
     @router.get(
         "/events/stream",

@@ -1563,10 +1563,17 @@
           {
             "in": "header",
             "name": "tailscale-user-login",
-            "required": true,
+            "required": false,
             "schema": {
-              "title": "Tailscale-User-Login",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
             }
           }
         ],

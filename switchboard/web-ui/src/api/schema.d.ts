@@ -941,8 +941,8 @@ export interface operations {
     me_api_me_get: {
         parameters: {
             query?: never;
-            header: {
-                "tailscale-user-login": string;
+            header?: {
+                "tailscale-user-login"?: string | null;
             };
             path?: never;
             cookie?: never;
