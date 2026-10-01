@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useInbox, useQuestion } from "../api/queries";
@@ -16,18 +16,16 @@ interface Notice {
  *
  * The selection is the question's id, never its position: when a card goes
  * away (answered on Telegram, cancelled) the next one must not slide under
- * the user's `a`. A selected question that disappears leaves nothing
- * selected until j/k or a click picks one again. */
+ * the user's `a`. Nothing is selected until j/k or a click picks a card (a
+ * question arriving while the user looks elsewhere is never pre-selected),
+ * and a selected question that disappears leaves nothing selected. */
 export function Questions() {
   const inbox = useInbox();
-  // undefined: not chosen yet (the first card is taken once data arrives);
-  // null: the selected question went away.
-  const [selectedId, setSelectedId] = useState<string | null | undefined>(undefined);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const noticeIds = useRef(0);
   const questions = inbox.data?.questions ?? [];
 
-  const firstId = questions[0]?.id;
-  if (selectedId === undefined && firstId !== undefined) setSelectedId(firstId);
   const found = questions.findIndex((q) => q.id === selectedId);
   if (selectedId && found === -1) setSelectedId(null);
   const index = found;
@@ -43,10 +41,12 @@ export function Questions() {
   // so the page keeps the message until it is dismissed.
   const onAnswerError = (question: Question, error: Error) => {
     if (!(error instanceof ApiError) || error.status !== 409) return;
-    setNotices((all) => [
-      ...all,
-      { key: Date.now() + all.length, label: questionLabel(question), message: answerErrorMessage(error) },
-    ]);
+    const notice = {
+      key: ++noticeIds.current,
+      label: questionLabel(question),
+      message: answerErrorMessage(error),
+    };
+    setNotices((all) => [...all, notice]);
   };
 
   if (inbox.isPending) return <p className="muted">Loading…</p>;

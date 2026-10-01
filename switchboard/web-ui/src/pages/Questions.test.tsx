@@ -26,6 +26,10 @@ test("j/k move the selection and a/d answer the selected question", async () => 
   });
   renderPage(<Questions />);
   const cards = await screen.findAllByRole("article");
+  // Nothing is selected until the user picks a card.
+  expect(cards[0]).not.toHaveClass("focused");
+  await userEvent.keyboard("d");
+  await userEvent.keyboard("j");
   expect(cards[0]).toHaveClass("focused");
   await userEvent.keyboard("j");
   expect(cards[1]).toHaveClass("focused");
@@ -95,7 +99,7 @@ test("a card above the selection disappearing never re-targets a/d", async () =>
   });
   const { client } = renderPage(<Questions />);
   await screen.findAllByRole("article");
-  await userEvent.keyboard("j");
+  await userEvent.keyboard("jj");
   // q_1 is answered on Telegram; a live update refetches the inbox.
   current = {
     ...inbox,
@@ -124,7 +128,7 @@ test("removing the selected card from below does not select its neighbour", asyn
   });
   const { client } = renderPage(<Questions />);
   await screen.findAllByRole("article");
-  await userEvent.keyboard("j");
+  await userEvent.keyboard("jj");
   current = { ...inbox, questions: [inbox.questions[0]!] };
   await act(() => client.invalidateQueries({ queryKey: ["inbox"] }));
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
@@ -145,7 +149,7 @@ test("a 409 on /questions stays visible after the card is gone, until dismissed"
   });
   renderPage(<Questions />);
   await screen.findAllByRole("article");
-  await userEvent.keyboard("a");
+  await userEvent.keyboard("ja");
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
   const notice = screen.getByRole("region", { name: "Not answered" });
   expect(notice).toHaveTextContent("Claude wants to push");
@@ -169,4 +173,83 @@ test("a cancelled question's 409 names the tool when there is no title", async (
   const notice = screen.getByRole("region", { name: "Not answered" });
   expect(notice).toHaveTextContent("Write");
   expect(notice).toHaveTextContent("This question was cancelled.");
+});
+
+// Fix round 2: nothing is selected until j/k or a click.
+test("a question arriving into an empty inbox is not selected; a does nothing", async () => {
+  let current: typeof inbox = { ...inbox, questions: [] };
+  const calls = mockApi({
+    "GET /api/inbox": () => json(current),
+    "POST /api/questions/q_1/answer": () => json(question()),
+  });
+  const { client } = renderPage(<Questions />);
+  await screen.findByText("Nothing waiting.");
+  current = { ...inbox, questions: [inbox.questions[0]!] };
+  await act(() => client.invalidateQueries({ queryKey: ["inbox"] }));
+  const card = await screen.findByRole("article");
+  expect(card).not.toHaveClass("focused");
+  await userEvent.keyboard("a");
+  await userEvent.keyboard("d");
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+});
+
+test("the 409 notice survives the card being removed while the answer is in flight", async () => {
+  let current = inbox;
+  let reply: (response: Response) => void = () => {};
+  mockApi({
+    "GET /api/inbox": () => json(current),
+    "POST /api/questions/q_1/answer": () => new Promise<Response>((resolve) => (reply = resolve)),
+  });
+  const { client } = renderPage(<Questions />);
+  await screen.findAllByRole("article");
+  await userEvent.keyboard("ja");
+  // A live update (answered on Telegram) removes the card before the POST returns.
+  current = { ...inbox, questions: [inbox.questions[1]!] };
+  await act(() => client.invalidateQueries({ queryKey: ["inbox"] }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  await act(async () =>
+    reply(json({ detail: { answered_by: "user", answered_via: "telegram", status: "answered" } }, 409)),
+  );
+  const notice = await screen.findByRole("region", { name: "Not answered" });
+  expect(notice).toHaveTextContent("Claude wants to push");
+  expect(notice).toHaveTextContent("Already answered by user via telegram.");
+});
+
+test("notice ids stay unique after a dismissal (no Date.now collisions)", async () => {
+  const current = {
+    ...inbox,
+    questions: [
+      question({ id: "q_1", body: { title: "First", tool: "Bash", input: {} } }),
+      question({ id: "q_2", body: { title: "Second", tool: "Bash", input: {} } }),
+      question({ id: "q_3", body: { title: "Third", tool: "Bash", input: {} } }),
+    ],
+  };
+  const conflict = () =>
+    json({ detail: { answered_by: "user", answered_via: "telegram", status: "answered" } }, 409);
+  mockApi({
+    "GET /api/inbox": () => json(current),
+    "POST /api/questions/q_1/answer": conflict,
+    "POST /api/questions/q_2/answer": conflict,
+    "POST /api/questions/q_3/answer": conflict,
+  });
+  const realNow = Date.now;
+  Date.now = () => 1000; // the same millisecond for every notice
+  try {
+    renderPage(<Questions />);
+    const allow = await screen.findAllByRole("button", { name: /Allow/ });
+    const region = () => screen.getByRole("region", { name: "Not answered" });
+    await userEvent.click(allow[0]!);
+    await userEvent.click(allow[1]!);
+    await waitFor(() => expect(region().querySelectorAll("[role=alert]")).toHaveLength(2));
+    await userEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[0]!); // First
+    await userEvent.click(allow[2]!);
+    await waitFor(() => expect(region()).toHaveTextContent("Third"));
+    expect(region()).toHaveTextContent("Second");
+    // Dismissing Third must leave Second.
+    await userEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[1]!);
+    expect(region()).toHaveTextContent("Second");
+    expect(region()).not.toHaveTextContent("Third");
+  } finally {
+    Date.now = realNow;
+  }
 });

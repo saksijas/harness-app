@@ -79,7 +79,10 @@ function failureActions(body: Body): string[] {
     : [];
 }
 
-export function useAnswer(questionId: string) {
+/** Answer a question. `onError` is hook-level: TanStack runs it even when the
+ * card unmounted mid-request (a live update removed it), unlike a per-call
+ * `mutate(..., { onError })`. */
+export function useAnswer(questionId: string, onError?: (error: Error) => void) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (answer: Answer) =>
@@ -89,6 +92,7 @@ export function useAnswer(questionId: string) {
           body: { answer },
         }),
       ),
+    onError: (error: Error) => onError?.(error),
     // Success or a 409 (answered elsewhere): refetch, so the card shows who answered.
     onSettled: () => {
       void client.invalidateQueries({ queryKey: keys.inbox });
@@ -117,7 +121,7 @@ export function QuestionCard({
   onSelect,
   onAnswerError,
 }: Props) {
-  const answer = useAnswer(question.id);
+  const answer = useAnswer(question.id, (error) => onAnswerError?.(question, error));
   const [reason, setReason] = useState("");
   const body = question.body;
   const pending = question.status === "pending";
@@ -127,7 +131,7 @@ export function QuestionCard({
   const busy = answer.isPending || answer.isSuccess;
   const send = (value: Answer) => {
     if (!pending || busy) return;
-    answer.mutate(value, { onError: (error) => onAnswerError?.(question, error) });
+    answer.mutate(value);
   };
   const decide = (allow: boolean) =>
     send({ allow, message: reason.trim() || (allow ? "" : DENIED) });
