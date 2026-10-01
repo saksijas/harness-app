@@ -4,7 +4,7 @@
  * notification link) does not load its question; after a 409 the single
  * question page keeps showing stale buttons instead of refetching.
  */
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { question, run } from "../test/fixtures";
@@ -84,4 +84,89 @@ test("answered elsewhere first: the page says who and refreshes the card", async
   expect(await screen.findByText("Answered by user via telegram.")).toBeInTheDocument();
   expect(screen.queryByRole("button")).toBeNull();
   expect(calls.filter((c) => c.method === "GET")).toHaveLength(2);
+});
+
+// Fix round 1: the selection follows the question, not the position.
+test("a card above the selection disappearing never re-targets a/d", async () => {
+  let current = inbox;
+  const calls = mockApi({
+    "GET /api/inbox": () => json(current),
+    "POST /api/questions/q_2/answer": () => json(question({ id: "q_2" })),
+  });
+  const { client } = renderPage(<Questions />);
+  await screen.findAllByRole("article");
+  await userEvent.keyboard("j");
+  // q_1 is answered on Telegram; a live update refetches the inbox.
+  current = {
+    ...inbox,
+    questions: [inbox.questions[1]!, question({ id: "q_3", body: { tool: "Edit", input: {} } })],
+  };
+  await act(() => client.invalidateQueries({ queryKey: ["inbox"] }));
+  await waitFor(() => expect(screen.getAllByRole("article")[0]).toHaveAttribute("data-question-id", "q_2"));
+  expect(screen.getAllByRole("article")[0]).toHaveClass("focused");
+  // Now the selected one goes away: nothing is selected, a/d do nothing.
+  current = { ...inbox, questions: [question({ id: "q_3", body: { tool: "Edit", input: {} } })] };
+  await act(() => client.invalidateQueries({ queryKey: ["inbox"] }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  expect(screen.getByRole("article")).not.toHaveClass("focused");
+  await userEvent.keyboard("ad");
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  // j re-selects; a click selects too.
+  await userEvent.keyboard("j");
+  expect(screen.getByRole("article")).toHaveClass("focused");
+});
+
+test("removing the selected card from below does not select its neighbour", async () => {
+  let current = inbox;
+  const calls = mockApi({
+    "GET /api/inbox": () => json(current),
+    "POST /api/questions/q_1/answer": () => json(question()),
+  });
+  const { client } = renderPage(<Questions />);
+  await screen.findAllByRole("article");
+  await userEvent.keyboard("j");
+  current = { ...inbox, questions: [inbox.questions[0]!] };
+  await act(() => client.invalidateQueries({ queryKey: ["inbox"] }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  await userEvent.keyboard("a");
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  await userEvent.click(screen.getByText("Claude wants to push"));
+  expect(screen.getByRole("article")).toHaveClass("focused");
+});
+
+test("a 409 on /questions stays visible after the card is gone, until dismissed", async () => {
+  let current = inbox;
+  mockApi({
+    "GET /api/inbox": () => json(current),
+    "POST /api/questions/q_1/answer": () => {
+      current = { ...inbox, questions: [inbox.questions[1]!] };
+      return json({ detail: { answered_by: "user", answered_via: "telegram", status: "answered" } }, 409);
+    },
+  });
+  renderPage(<Questions />);
+  await screen.findAllByRole("article");
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  const notice = screen.getByRole("region", { name: "Not answered" });
+  expect(notice).toHaveTextContent("Claude wants to push");
+  expect(notice).toHaveTextContent("Already answered by user via telegram.");
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByRole("region", { name: "Not answered" })).toBeNull();
+});
+
+test("a cancelled question's 409 names the tool when there is no title", async () => {
+  let current = { ...inbox, questions: [inbox.questions[1]!] };
+  mockApi({
+    "GET /api/inbox": () => json(current),
+    "POST /api/questions/q_2/answer": () => {
+      current = { ...inbox, questions: [] };
+      return json({ detail: { answered_by: null, answered_via: null, status: "cancelled" } }, 409);
+    },
+  });
+  renderPage(<Questions />);
+  await userEvent.click(await screen.findByRole("button", { name: /Deny/ }));
+  await screen.findByText("Nothing waiting.");
+  const notice = screen.getByRole("region", { name: "Not answered" });
+  expect(notice).toHaveTextContent("Write");
+  expect(notice).toHaveTextContent("This question was cancelled.");
 });

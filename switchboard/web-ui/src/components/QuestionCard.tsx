@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { api, unwrap } from "../api/client";
+import { ApiError, api, unwrap } from "../api/client";
 import { keys } from "../api/queries";
 import type { Question } from "../api/types";
 import { useHotkeys } from "../lib/hotkeys";
@@ -37,6 +37,17 @@ const DENIED = "Denied by the operator.";
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+/** The server's message, or a plain statement when the request never arrived. */
+export function answerErrorMessage(error: Error): string {
+  return error instanceof ApiError ? error.message : "Network error — not sent";
+}
+
+/** A short name for the question: its title, else its tool, else its kind. */
+export function questionLabel(question: Question): string {
+  const body = question.body;
+  return str(body.title) || str(body.tool) || TITLES[question.kind] || question.kind;
 }
 
 function isOption(value: unknown): value is DecisionOption {
@@ -92,17 +103,31 @@ interface Props {
   /** The keyboard-selected card: `a` / `d` answer it (permission, approval). */
   focused?: boolean;
   showRunLink?: boolean;
+  /** Clicking the card selects it (the questions page). */
+  onSelect?: () => void;
+  /** Called with every failed answer: the page can keep a 409 visible after the
+   * refetch removes this card. */
+  onAnswerError?: (question: Question, error: Error) => void;
 }
 
-export function QuestionCard({ question, focused = false, showRunLink = true }: Props) {
+export function QuestionCard({
+  question,
+  focused = false,
+  showRunLink = true,
+  onSelect,
+  onAnswerError,
+}: Props) {
   const answer = useAnswer(question.id);
   const [reason, setReason] = useState("");
   const body = question.body;
   const pending = question.status === "pending";
   const yesNo = question.kind === "permission" || question.kind === "approval";
   const title = TITLES[question.kind] ?? question.kind;
+  // After a success, nothing more is sent until the refetch shows the answer.
+  const busy = answer.isPending || answer.isSuccess;
   const send = (value: Answer) => {
-    if (pending && !answer.isPending) answer.mutate(value);
+    if (!pending || busy) return;
+    answer.mutate(value, { onError: (error) => onAnswerError?.(question, error) });
   };
   const decide = (allow: boolean) =>
     send({ allow, message: reason.trim() || (allow ? "" : DENIED) });
@@ -113,6 +138,7 @@ export function QuestionCard({ question, focused = false, showRunLink = true }: 
       className={`card question${focused ? " focused" : ""}`}
       aria-label={`${title} question`}
       data-question-id={question.id}
+      onClick={onSelect}
     >
       <header className="row">
         <strong>{title}</strong>
@@ -147,7 +173,7 @@ export function QuestionCard({ question, focused = false, showRunLink = true }: 
             <button
               type="button"
               className="primary"
-              disabled={answer.isPending}
+              disabled={busy}
               onClick={() => decide(true)}
             >
               Allow{focused && <kbd>a</kbd>}
@@ -155,7 +181,7 @@ export function QuestionCard({ question, focused = false, showRunLink = true }: 
             <button
               type="button"
               className="danger"
-              disabled={answer.isPending}
+              disabled={busy}
               onClick={() => decide(false)}
             >
               Deny{focused && <kbd>d</kbd>}
@@ -169,7 +195,7 @@ export function QuestionCard({ question, focused = false, showRunLink = true }: 
             <button
               key={action}
               type="button"
-              disabled={answer.isPending}
+              disabled={busy}
               onClick={() => send({ action })}
             >
               {action}
@@ -178,14 +204,14 @@ export function QuestionCard({ question, focused = false, showRunLink = true }: 
         </div>
       )}
       {pending && question.kind === "decision" && (
-        <DecisionForm body={body} disabled={answer.isPending} onSubmit={send} />
+        <DecisionForm body={body} disabled={busy} onSubmit={send} />
       )}
       {pending && question.kind === "routine" && (
         <p className="muted">The orchestrator answers routine questions.</p>
       )}
       {answer.error && (
         <p role="alert" className="error">
-          {answer.error.message}
+          {answerErrorMessage(answer.error)}
         </p>
       )}
     </article>
@@ -224,8 +250,8 @@ function Failure({ body }: { body: Body }) {
 function DecisionSummary({ body }: { body: Body }) {
   return (
     <ul>
-      {decisionQuestions(body).map((q) => (
-        <li key={q.question}>{q.question}</li>
+      {decisionQuestions(body).map((q, i) => (
+        <li key={i}>{q.question}</li>
       ))}
     </ul>
   );
@@ -279,13 +305,13 @@ function DecisionForm({
       }}
     >
       {questions.map((q, i) => (
-        <fieldset key={q.question}>
+        <fieldset key={i}>
           <legend>
             {q.header && <span className="muted">{q.header}: </span>}
             {q.question}
           </legend>
-          {(q.options ?? []).map((option) => (
-            <label key={option.label} className="option">
+          {(q.options ?? []).map((option, k) => (
+            <label key={k} className="option">
               <input
                 type={q.multiSelect ? "checkbox" : "radio"}
                 name={`q${i}`}

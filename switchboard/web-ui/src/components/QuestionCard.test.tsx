@@ -17,7 +17,7 @@
  */
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { question } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { QuestionCard } from "./QuestionCard";
@@ -60,6 +60,16 @@ test("permission: buttons and a/d shortcuts on the focused card", async () => {
     path: "/api/questions/q_1/answer",
     body: { answer: { allow: true, message: "" } },
   });
+});
+
+test("permission: d and the Deny button deny the focused card", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
+  const first = renderPage(<QuestionCard question={question()} focused />);
+  await userEvent.keyboard("d");
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]?.body).toEqual({ answer: { allow: false, message: DENIED } });
+  first.unmount();
+  renderPage(<QuestionCard question={question()} />);
   await userEvent.click(screen.getByRole("button", { name: /Deny/ }));
   await waitFor(() => expect(calls).toHaveLength(2));
   expect(calls[1]?.body).toEqual({ answer: { allow: false, message: DENIED } });
@@ -225,4 +235,43 @@ test("a routine question is read-only", () => {
   );
   expect(screen.getByText("Run the tests?")).toBeInTheDocument();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+// Fix round 1.
+test("no second answer after a successful one, before the refetch lands", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
+  renderPage(<QuestionCard question={question()} focused />);
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(calls).toHaveLength(1));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Deny/ })).toBeDisabled());
+  await userEvent.keyboard("d");
+  await userEvent.click(screen.getByRole("button", { name: /Deny/ }));
+  expect(calls).toHaveLength(1);
+});
+
+test("decision items with the same question text are kept apart", async () => {
+  const body = {
+    questions: [
+      { question: "Same?", options: [{ label: "one" }] },
+      { question: "Same?", options: [{ label: "two" }] },
+    ],
+  };
+  const errors: unknown[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => errors.push(args);
+  try {
+    renderPage(<QuestionCard question={question({ kind: "decision", body })} />);
+  } finally {
+    console.error = original;
+  }
+  expect(screen.getAllByRole("group")).toHaveLength(2);
+  expect(errors.filter((e) => String(e).includes("same key"))).toHaveLength(0);
+});
+
+test("a network failure says the answer was not sent", async () => {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  renderPage(<QuestionCard question={question()} />);
+  await userEvent.click(screen.getByRole("button", { name: /Allow/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Network error — not sent");
+  expect(screen.getByRole("alert")).not.toHaveTextContent("Failed to fetch");
 });
