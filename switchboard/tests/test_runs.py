@@ -537,3 +537,19 @@ async def test_spec_carries_the_repo_git_dir(env):
     await manager.start_task(core.create_task("T", "app").id)
     spec, _ = fake.started[0]
     assert spec.git_dir == manager.config.repos[0].path / ".git"
+
+
+async def test_tool_use_is_recorded_as_a_bounded_summary(env):
+    core, manager, fake, _ = env
+    task = core.create_task("Fix bug", "app")
+    run = await manager.start_task(task.id)
+    await fake.use_tool(run.id, "Bash", {"command": "TOKEN=abc123456789 make"})
+    await fake.use_tool(run.id, "Write", {"file_path": "a.py", "content": "x"})
+    tools = [e for e in core.run_events(run.id) if e.kind == "run.tool"]
+    assert [e.data for e in tools] == [
+        {"tool": "Bash", "summary": "TOKEN=*** make"},
+        {"tool": "Write", "summary": "a.py"},
+    ]
+    await manager.stop(run.id)
+    await fake.use_tool(run.id, "Bash", {"command": "late"})  # ignored
+    assert [e.kind for e in core.run_events(run.id)][-1] == "run.status"

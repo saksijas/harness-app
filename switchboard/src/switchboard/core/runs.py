@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from switchboard.activity import summarize_tool
 from switchboard.config import Config
 from switchboard.core import capacity, worktrees
 from switchboard.core.models import Question, Run, Task
@@ -211,6 +212,13 @@ class RunManager:
         if self._closed(run_id):
             return
         self.core.record_run_message(run_id, text)
+
+    async def tool_use(
+        self, run_id: str, tool: str, tool_input: dict[str, Any]
+    ) -> None:
+        if self._closed(run_id):
+            return
+        self.core.record_run_tool(run_id, tool[:100], summarize_tool(tool, tool_input))
 
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]

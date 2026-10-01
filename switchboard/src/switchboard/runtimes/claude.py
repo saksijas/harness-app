@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -16,6 +17,7 @@ from claude_agent_sdk import (
     SystemMessage,
     TextBlock,
     ToolPermissionContext,
+    ToolUseBlock,
 )
 
 from switchboard.config import Config, SandboxConfig
@@ -23,6 +25,8 @@ from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.policy import is_auto_allowed
 from switchboard.runtimes.sandbox import isolation_options
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -159,6 +163,9 @@ class ClaudeRuntime:
                     )
                     if text:
                         await cb.message(run_id, text)
+                    for block in msg.content:
+                        if isinstance(block, ToolUseBlock):
+                            await self._report_tool(cb, run_id, block)
                 elif isinstance(msg, ResultMessage):
                     await cb.session_started(run_id, msg.session_id)
                     if msg.is_error:
@@ -175,6 +182,14 @@ class ClaudeRuntime:
             with contextlib.suppress(Exception):
                 await client.disconnect()
             await cb.failed(run_id, "crash", repr(exc))
+
+    @staticmethod
+    async def _report_tool(cb: Any, run_id: str, block: ToolUseBlock) -> None:
+        """Activity reporting must never break the agent's stream."""
+        try:
+            await cb.tool_use(run_id, block.name, block.input)
+        except Exception:
+            log.exception("could not record a tool call for %s", run_id)
 
     async def _ask(
         self, spec: RunSpec, kind: str, body: dict[str, Any]

@@ -354,3 +354,18 @@ def test_push_without_its_key_refuses_to_start(config):
     with pytest.raises(RuntimeError, match="SWITCHBOARD_VAPID_PRIVATE_KEY"):
         build(with_push(config), runtimes={"claude": FakeRuntime()}, environ={})
     assert not config.settings.db_path.exists()
+
+
+def test_the_orchestrator_brain_records_its_tool_calls(config):
+    from switchboard.app import claude_brain_factory
+    from switchboard.orchestrator.tools import OrchestratorTools
+
+    _, manager = build(config, runtimes={"claude": FakeRuntime()}, environ={})
+
+    async def send(text: str) -> None:
+        pass
+
+    tools = OrchestratorTools(manager, send)
+    brain = claude_brain_factory(config)(tools)
+    assert brain.on_tool == tools.record_tool
+    manager.core.conn.close()

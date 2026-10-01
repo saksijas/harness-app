@@ -452,3 +452,20 @@ async def test_can_use_tool_delegates_and_denies_on_policy_errors(
     denied = await brain._can_use_tool("Read", {"file_path": "/x"}, ctx)
     assert isinstance(denied, PermissionResultDeny)
     assert denied.interrupt is False
+
+
+async def test_built_in_tool_calls_are_reported(brain, tmp_path) -> None:
+    seen = []
+    brain.on_tool = lambda *args: seen.append(args)
+    ctx = ToolPermissionContext()
+    inside = str(tmp_path / "repo" / "README.md")
+    await brain._can_use_tool("Read", {"file_path": inside}, ctx)
+    await brain._can_use_tool("Bash", {"command": "cat /etc/passwd"}, ctx)
+    assert seen == [("Read", inside, True), ("Bash", "cat /etc/passwd", False)]
+
+    def broken(*args):
+        raise RuntimeError("log down")
+
+    brain.on_tool = broken
+    allowed = await brain._can_use_tool("Read", {"file_path": inside}, ctx)
+    assert isinstance(allowed, PermissionResultAllow)

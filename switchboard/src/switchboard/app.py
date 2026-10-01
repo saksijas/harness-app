@@ -50,6 +50,7 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             repos=config.repos,
             cli_path=s.worker_cli,
             sandbox=s.sandbox,
+            on_tool=tools.record_tool,
         )
 
     return factory
