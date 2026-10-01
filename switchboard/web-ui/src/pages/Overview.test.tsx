@@ -64,6 +64,27 @@ test("/ focuses the filter, j/k select, Enter opens the run", async () => {
   expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_2");
 });
 
+test("Enter with nothing selected opens nothing; no row starts selected", async () => {
+  mockApi({ "GET /api/overview": () => json(data) });
+  const view = renderPage(<Overview />, { path: "/", route: "/" });
+  await screen.findByText("Fix the README");
+  expect(view.container.querySelector(".runs li.selected")).toBeNull();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+  await userEvent.keyboard("j");
+  expect(view.container.querySelector(".runs li.selected")).toHaveTextContent("Fix the README");
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_1");
+});
+
+test("an untitled run's activity is labelled by its id", async () => {
+  mockApi({
+    "GET /api/overview": () => json(overview({ runs: [activeRun({ id: "r_7", title: "" })] })),
+  });
+  renderPage(<Overview />);
+  expect(await screen.findByLabelText("Latest activity of r_7")).toBeInTheDocument();
+});
+
 test("reordering the queue posts the new order and shows it at once", async () => {
   let release: () => void = () => {};
   const calls = mockApi({
