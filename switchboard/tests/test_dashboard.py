@@ -64,7 +64,8 @@ def test_files_outside_dist_and_missing_files_are_404(config, dist):
     client = TestClient(app)
     for path in ("/app/leak.txt", "/app/%2e%2e/secret.txt",
                  "/app/assets/%2e%2e/%2e%2e/secret.txt", "/app/assets/missing.js",
-                 "/app/favicon.ico"):  # fmt: skip
+                 "/app/favicon.ico", "/app/%00", "/app/assets/%00.js",
+                 "/app/runs/%00x"):  # fmt: skip
         r = client.get(path, headers=H)
         assert r.status_code == 404, path
         assert "database password" not in r.text
