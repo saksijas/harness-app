@@ -1,0 +1,317 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router";
+import { api, unwrap } from "../api/client";
+import { keys } from "../api/queries";
+import type { Question } from "../api/types";
+import { useHotkeys } from "../lib/hotkeys";
+
+// Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
+// permission/approval {allow, message}, failure {action: one of body.actions},
+// decision {answers: {<question text>: <label | "a, b" | other text>}}.
+type Answer = Record<string, unknown>;
+
+interface DecisionOption {
+  label: string;
+  description?: string;
+}
+
+interface DecisionQuestion {
+  question: string;
+  header?: string;
+  options?: DecisionOption[];
+  multiSelect?: boolean;
+}
+
+type Body = Record<string, unknown>;
+
+const TITLES: Record<string, string> = {
+  permission: "Permission",
+  approval: "Approval",
+  decision: "Decision",
+  routine: "Question",
+  failure: "Run failed",
+};
+
+const DENIED = "Denied by the operator.";
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function isOption(value: unknown): value is DecisionOption {
+  return Boolean(value) && typeof (value as DecisionOption).label === "string";
+}
+
+/** The decision's questions, dropping any entry the agent sent malformed. */
+function decisionQuestions(body: Body): DecisionQuestion[] {
+  const items = Array.isArray(body.questions) ? (body.questions as unknown[]) : [];
+  return items.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const q = item as Record<string, unknown>;
+    if (typeof q.question !== "string") return [];
+    return [
+      {
+        question: q.question,
+        header: str(q.header) || undefined,
+        multiSelect: q.multiSelect === true,
+        options: Array.isArray(q.options) ? q.options.filter(isOption) : [],
+      },
+    ];
+  });
+}
+
+/** Only string actions the question itself offers (validate_answer checks them). */
+function failureActions(body: Body): string[] {
+  return Array.isArray(body.actions)
+    ? body.actions.filter((a): a is string => typeof a === "string")
+    : [];
+}
+
+export function useAnswer(questionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (answer: Answer) =>
+      unwrap(
+        api.POST("/api/questions/{question_id}/answer", {
+          params: { path: { question_id: questionId } },
+          body: { answer },
+        }),
+      ),
+    // Success or a 409 (answered elsewhere): refetch, so the card shows who answered.
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.inbox });
+      void client.invalidateQueries({ queryKey: keys.overview });
+      void client.invalidateQueries({ queryKey: keys.question(questionId) });
+    },
+  });
+}
+
+interface Props {
+  question: Question;
+  /** The keyboard-selected card: `a` / `d` answer it (permission, approval). */
+  focused?: boolean;
+  showRunLink?: boolean;
+}
+
+export function QuestionCard({ question, focused = false, showRunLink = true }: Props) {
+  const answer = useAnswer(question.id);
+  const [reason, setReason] = useState("");
+  const body = question.body;
+  const pending = question.status === "pending";
+  const yesNo = question.kind === "permission" || question.kind === "approval";
+  const title = TITLES[question.kind] ?? question.kind;
+  const send = (value: Answer) => {
+    if (pending && !answer.isPending) answer.mutate(value);
+  };
+  const decide = (allow: boolean) =>
+    send({ allow, message: reason.trim() || (allow ? "" : DENIED) });
+  useHotkeys({ a: () => decide(true), d: () => decide(false) }, focused && yesNo && pending);
+
+  return (
+    <article
+      className={`card question${focused ? " focused" : ""}`}
+      aria-label={`${title} question`}
+      data-question-id={question.id}
+    >
+      <header className="row">
+        <strong>{title}</strong>
+        {showRunLink && (
+          <Link className="muted small" to={`/runs/${question.run_id}`}>
+            run {question.run_id}
+          </Link>
+        )}
+      </header>
+      {yesNo && <ToolRequest body={body} />}
+      {question.kind === "failure" && <Failure body={body} />}
+      {question.kind === "routine" && <p>{str(body.question) || str(body.text)}</p>}
+      {question.kind === "decision" && !pending && <DecisionSummary body={body} />}
+
+      {!pending && (
+        <p className="muted">
+          {question.status === "cancelled"
+            ? "Cancelled."
+            : `Answered by ${question.answered_by ?? "?"} via ${question.answered_via ?? "?"}.`}
+        </p>
+      )}
+      {pending && yesNo && (
+        <>
+          <input
+            type="text"
+            aria-label="Reason (optional)"
+            placeholder="Reason (optional)"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={answer.isPending}
+              onClick={() => decide(true)}
+            >
+              Allow{focused && <kbd>a</kbd>}
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={answer.isPending}
+              onClick={() => decide(false)}
+            >
+              Deny{focused && <kbd>d</kbd>}
+            </button>
+          </div>
+        </>
+      )}
+      {pending && question.kind === "failure" && (
+        <div className="actions">
+          {failureActions(body).map((action) => (
+            <button
+              key={action}
+              type="button"
+              disabled={answer.isPending}
+              onClick={() => send({ action })}
+            >
+              {action}
+            </button>
+          ))}
+        </div>
+      )}
+      {pending && question.kind === "decision" && (
+        <DecisionForm body={body} disabled={answer.isPending} onSubmit={send} />
+      )}
+      {pending && question.kind === "routine" && (
+        <p className="muted">The orchestrator answers routine questions.</p>
+      )}
+      {answer.error && (
+        <p role="alert" className="error">
+          {answer.error.message}
+        </p>
+      )}
+    </article>
+  );
+}
+
+function ToolRequest({ body }: { body: Body }) {
+  const tool = str(body.tool);
+  return (
+    <>
+      <p>{str(body.title) || (tool ? `${tool} needs your approval` : "Approve?")}</p>
+      {tool && (
+        <p className="small">
+          Tool: <code>{tool}</code>
+        </p>
+      )}
+      {body.input !== undefined && (
+        <pre className="input">{JSON.stringify(body.input, null, 2)}</pre>
+      )}
+      {str(body.text) && <pre className="input">{str(body.text)}</pre>}
+    </>
+  );
+}
+
+function Failure({ body }: { body: Body }) {
+  return (
+    <>
+      <p>
+        <code>{str(body.error_kind) || "error"}</code>
+      </p>
+      {str(body.detail) && <pre className="input">{str(body.detail)}</pre>}
+    </>
+  );
+}
+
+function DecisionSummary({ body }: { body: Body }) {
+  return (
+    <ul>
+      {decisionQuestions(body).map((q) => (
+        <li key={q.question}>{q.question}</li>
+      ))}
+    </ul>
+  );
+}
+
+function DecisionForm({
+  body,
+  disabled,
+  onSubmit,
+}: {
+  body: Body;
+  disabled: boolean;
+  onSubmit: (answer: Answer) => void;
+}) {
+  const questions = decisionQuestions(body);
+  const [chosen, setChosen] = useState<string[][]>(() => questions.map(() => []));
+  const [other, setOther] = useState<string[]>(() => questions.map(() => ""));
+
+  const toggle = (index: number, label: string, multi: boolean) =>
+    setChosen((all) =>
+      all.map((labels, i) => {
+        if (i !== index) return labels;
+        if (!multi) return [label];
+        return labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label];
+      }),
+    );
+
+  // "Other" text wins; multi-select labels are joined in the options' order.
+  const value = (i: number): string => {
+    const text = other[i]?.trim();
+    if (text) return text;
+    const picked = chosen[i] ?? [];
+    return (questions[i]?.options ?? [])
+      .map((o) => o.label)
+      .filter((label) => picked.includes(label))
+      .join(", ");
+  };
+
+  const complete = questions.length > 0 && questions.every((_, i) => value(i) !== "");
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!complete) return;
+        const answers: Record<string, string> = {};
+        questions.forEach((q, i) => {
+          answers[q.question] = value(i);
+        });
+        onSubmit({ answers });
+      }}
+    >
+      {questions.map((q, i) => (
+        <fieldset key={q.question}>
+          <legend>
+            {q.header && <span className="muted">{q.header}: </span>}
+            {q.question}
+          </legend>
+          {(q.options ?? []).map((option) => (
+            <label key={option.label} className="option">
+              <input
+                type={q.multiSelect ? "checkbox" : "radio"}
+                name={`q${i}`}
+                checked={(chosen[i] ?? []).includes(option.label)}
+                onChange={() => toggle(i, option.label, Boolean(q.multiSelect))}
+              />
+              <span>
+                {option.label}
+                {option.description && <span className="muted"> — {option.description}</span>}
+              </span>
+            </label>
+          ))}
+          <input
+            type="text"
+            aria-label={`Other answer to: ${q.question}`}
+            placeholder="Other…"
+            value={other[i] ?? ""}
+            onChange={(event) =>
+              setOther((all) => all.map((v, j) => (j === i ? event.target.value : v)))
+            }
+          />
+        </fieldset>
+      ))}
+      <button type="submit" className="primary" disabled={disabled || !complete}>
+        Answer
+      </button>
+    </form>
+  );
+}
