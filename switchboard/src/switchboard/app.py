@@ -9,7 +9,14 @@ from fastapi import FastAPI
 
 from switchboard.channels.telegram import TelegramChannel
 from switchboard.channels.telegram_api import TelegramApi
-from switchboard.config import TELEGRAM_TOKEN_ENV, Config, pop_telegram_token
+from switchboard.config import (
+    GOOGLE_CLIENT_SECRET_ENV,
+    TELEGRAM_TOKEN_ENV,
+    VAPID_PRIVATE_KEY_ENV,
+    Config,
+    pop_secret,
+    pop_telegram_token,
+)
 from switchboard.core import capacity
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
@@ -21,7 +28,9 @@ from switchboard.orchestrator.tools import (
     build_server,
 )
 from switchboard.web.api import api_router
+from switchboard.web.dashboard import dashboard_built, dashboard_router
 from switchboard.web.pages import pages_router
+from switchboard.web.stream import EventStreams
 
 TICK_SECONDS = 10
 log = logging.getLogger(__name__)
@@ -43,6 +52,7 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             repos=config.repos,
             cli_path=s.worker_cli,
             sandbox=s.sandbox,
+            on_tool=tools.record_tool,
         )
 
     return factory
@@ -66,11 +76,21 @@ def build(
     brain_factory: BrainFactory | None = None,
     environ: MutableMapping[str, str] | None = None,
     telegram_min_interval: float = 1.0,
+    streams: EventStreams | None = None,
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
+    env = os.environ if environ is None else environ
     # Taken out of the environment before any runtime or orchestrator brain
-    # exists, so no agent CLI subprocess can inherit it.
-    token = pop_telegram_token(os.environ if environ is None else environ)
+    # exists, so no agent CLI subprocess can inherit them.
+    token = pop_telegram_token(env)
+    google_secret = pop_secret(env, GOOGLE_CLIENT_SECRET_ENV)
+    vapid_key = pop_secret(env, VAPID_PRIVATE_KEY_ENV)
+    if settings.push is not None and vapid_key is None:
+        raise RuntimeError(f"push is configured but {VAPID_PRIVATE_KEY_ENV} is empty")
+    if settings.auth is not None and google_secret is None:
+        raise RuntimeError(
+            f"auth is configured but {GOOGLE_CLIENT_SECRET_ENV} is empty"
+        )
     if settings.telegram_chat_id is not None and telegram_api is None:
         if token is None:
             raise RuntimeError(
@@ -86,6 +106,7 @@ def build(
 
         runtimes = {"claude": ClaudeRuntime.for_config(config)}
     manager = RunManager(core, config, runtimes)
+    live = streams or EventStreams(core)
     for runtime in runtimes.values():
         runtime.callbacks = manager
 
@@ -164,6 +185,7 @@ def build(
         try:
             yield
         finally:
+            live.stop()
             for task in background:
                 await _stop(task)
             if orchestrator is not None:
@@ -176,8 +198,16 @@ def build(
                     log.exception("closing the Telegram client failed")
 
     app = FastAPI(title="Switchboard", lifespan=lifespan)
-    app.include_router(api_router(manager, chat=chat), prefix="/api")
-    app.include_router(pages_router(manager))
+    app.include_router(api_router(manager, chat=chat, streams=live), prefix="/api")
+    dist = settings.dashboard_path
+    built = dashboard_built(dist)
+    if built:
+        app.include_router(dashboard_router(dist, settings))
+    else:
+        log.info("no dashboard build at %s; / serves the M1 pages", dist)
+    app.include_router(pages_router(manager, dashboard=built))
+    app.state.dashboard = built
     app.state.telegram = telegram
     app.state.orchestrator = orchestrator
+    app.state.streams = live
     return app, manager

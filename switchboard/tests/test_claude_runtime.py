@@ -16,7 +16,7 @@ from claude_agent_sdk import (
     ToolUseBlock,
 )
 
-from switchboard.config import TELEGRAM_TOKEN_ENV, SandboxConfig
+from switchboard.config import SECRET_ENVS, TELEGRAM_TOKEN_ENV, SandboxConfig
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import ClaudeRuntime
@@ -58,6 +58,7 @@ class Recorder:
         self.events = []
         self.answer = {}
         self.raises: BaseException | None = None
+        self.tool_raises: BaseException | None = None
         self.activity_count = 0
 
     async def activity(self, run_id):
@@ -68,6 +69,11 @@ class Recorder:
 
     async def message(self, run_id, text):
         self.events.append(("message", text))
+
+    async def tool_use(self, run_id, tool, tool_input):
+        self.events.append(("tool", tool, tool_input))
+        if self.tool_raises:
+            raise self.tool_raises
 
     async def question(self, run_id, kind, body):
         self.events.append(("question", kind, body))
@@ -321,6 +327,47 @@ async def test_every_stream_message_counts_as_activity(tmp_path):
     await asyncio.sleep(0.01)
     assert rec.activity_count == 3
     assert not [e for e in rec.events if e[0] == "message"]  # no text: no message
+    assert [e for e in rec.events if e[0] == "tool"] == [
+        ("tool", "Bash", {"command": "ls"}),
+        ("tool", "Bash", {"command": "ls"}),
+    ]
+    await rt.close("r_1")
+
+
+async def test_text_then_tool_calls_are_reported_in_order(tmp_path):
+    rt, rec, client = await start(tmp_path)
+    mixed = AssistantMessage(
+        content=[
+            TextBlock(text="Running the tests."),
+            ToolUseBlock(id="tu_1", name="Bash", input={"command": "uv run pytest"}),
+            ToolUseBlock(id="tu_2", name="Read", input={"file_path": "README.md"}),
+        ],
+        model="m",
+    )
+    await client.inbox.put(mixed)
+    await asyncio.sleep(0.01)
+    assert rec.events == [
+        ("message", "Running the tests."),
+        ("tool", "Bash", {"command": "uv run pytest"}),
+        ("tool", "Read", {"file_path": "README.md"}),
+    ]
+    await rt.close("r_1")
+
+
+async def test_a_failing_tool_callback_does_not_break_the_stream(tmp_path):
+    rt, rec, client = await start(tmp_path)
+    rec.tool_raises = RuntimeError("database is locked")
+    tool_only = AssistantMessage(
+        content=[ToolUseBlock(id="tu_1", name="Bash", input={"command": "ls"})],
+        model="m",
+    )
+    await client.inbox.put(tool_only)
+    await client.inbox.put(
+        AssistantMessage(content=[TextBlock(text="still alive")], model="m")
+    )
+    await asyncio.sleep(0.01)
+    assert ("message", "still alive") in rec.events
+    assert not [e for e in rec.events if e[0] == "failed"]
     await rt.close("r_1")
 
 
@@ -425,8 +472,9 @@ async def test_runtime_never_hands_switchboard_secrets_to_the_cli(
     await rt.start(spec(tmp_path), "go")
     env = FakeClient.instances[0].options.env
     assert env[TELEGRAM_TOKEN_ENV] == ""
+    # Every daemon secret is blanked; nothing else from SWITCHBOARD_* is copied.
     assert {k: v for k, v in env.items() if k.startswith("SWITCHBOARD_")} == {
-        TELEGRAM_TOKEN_ENV: ""
+        name: "" for name in SECRET_ENVS
     }
     assert not {"123:secret", "hunter2"} & set(env.values())
     merged = {**os.environ, **env}  # what the SDK hands the CLI process

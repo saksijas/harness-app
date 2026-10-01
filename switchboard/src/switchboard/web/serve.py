@@ -82,6 +82,30 @@ def quiet_http_loggers() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
+GRACEFUL_SHUTDOWN_SECONDS = 5
+
+
+def stop_streams_first(server: Any, app: Any) -> None:
+    """End the live event streams as soon as uvicorn starts shutting down.
+
+    uvicorn waits for open responses to finish before it runs the lifespan
+    shutdown, and an event stream never finishes on its own: without this a
+    restart would hang until GRACEFUL_SHUTDOWN_SECONDS (or systemd's kill).
+    Patches the instance (tests replace uvicorn.Server with a fake that has
+    no `shutdown`; then this does nothing).
+    """
+    original = getattr(server, "shutdown", None)
+    streams = getattr(getattr(app, "state", None), "streams", None)
+    if original is None or streams is None:
+        return
+
+    async def shutdown(sockets: list[socket.socket] | None = None) -> None:
+        streams.stop()
+        await original(sockets=sockets)
+
+    server.shutdown = shutdown
+
+
 def serve(
     app: Any, settings: Settings, *, sock: socket.socket | None = None
 ) -> None:
@@ -93,13 +117,24 @@ def serve(
     if settings.bind_socket is not None:
         if sock is None:
             sock = bind_unix_socket(settings.bind_socket)
-        config = uvicorn.Config(app)
+        config = uvicorn.Config(
+            app, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS
+        )
         quiet_http_loggers()  # Config() just applied uvicorn's logging config
+        server = uvicorn.Server(config)
+        stop_streams_first(server, app)
         try:
-            uvicorn.Server(config).run(sockets=[sock])
+            server.run(sockets=[sock])
         finally:
             sock.close()
     else:
-        config = uvicorn.Config(app, host=settings.bind_host, port=settings.bind_port)
+        config = uvicorn.Config(
+            app,
+            host=settings.bind_host,
+            port=settings.bind_port,
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+        )
         quiet_http_loggers()
-        uvicorn.Server(config).run()
+        server = uvicorn.Server(config)
+        stop_streams_first(server, app)
+        server.run()

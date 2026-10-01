@@ -16,6 +16,7 @@ from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
+from switchboard.activity import summarize_args
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import NotFound
 from switchboard.core.snapshot import status_snapshot
@@ -77,21 +78,29 @@ def _guarded(method: Handler) -> Handler:
 
     @functools.wraps(method)
     async def wrapper(self: "OrchestratorTools", args: dict[str, Any]) -> ToolResult:
-        if not isinstance(args, dict):
-            return _error("arguments must be an object")
-        try:
-            return await method(self, args)
-        except ToolInputError as exc:
-            return _error(str(exc))
-        except NotFound as exc:
-            return _error(f"not found: {exc}")
-        except RunClosed as exc:
-            return _error(f"run {exc} is closed")
-        except Exception as exc:
-            log.exception("orchestrator tool %s failed", method.__name__)
-            return _error(f"{method.__name__} failed: {type(exc).__name__}: {exc}")
+        result = await _run(method, self, args)
+        self.record_tool(method.__name__, args, not result.get("is_error", False))
+        return result
 
     return wrapper
+
+
+async def _run(
+    method: Handler, tools: "OrchestratorTools", args: dict[str, Any]
+) -> ToolResult:
+    if not isinstance(args, dict):
+        return _error("arguments must be an object")
+    try:
+        return await method(tools, args)
+    except ToolInputError as exc:
+        return _error(str(exc))
+    except NotFound as exc:
+        return _error(f"not found: {exc}")
+    except RunClosed as exc:
+        return _error(f"run {exc} is closed")
+    except Exception as exc:
+        log.exception("orchestrator tool %s failed", method.__name__)
+        return _error(f"{method.__name__} failed: {type(exc).__name__}: {exc}")
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -185,6 +194,27 @@ class OrchestratorTools:
         self.manager = manager
         self.core = manager.core
         self.send_to_user = send_to_user
+
+    def record_tool(
+        self, tool_name: str, summary: str | dict[str, Any], ok: bool
+    ) -> None:
+        """An `orchestrator.tool` event for the dashboard; never raises (a
+        tool's effect must not be reported as failed because of the log or
+        the summariser). `summary` is a ready summary, or the call's arguments,
+        which are summarized here inside the guard."""
+        try:
+            if not isinstance(summary, str):
+                summary = summarize_args(summary)
+            self.core.record_event(
+                "orchestrator",
+                "orchestrator",
+                "orchestrator.tool",
+                tool=tool_name,
+                summary=summary,
+                ok=ok,
+            )
+        except Exception:
+            log.exception("could not record orchestrator tool %s", tool_name)
 
     @_guarded
     async def status(self, args: dict[str, Any]) -> ToolResult:

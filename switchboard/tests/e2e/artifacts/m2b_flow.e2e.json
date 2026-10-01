@@ -1,0 +1,129 @@
+[
+  {
+    "api_as_someone_else": 403,
+    "failures": [
+      "No failures."
+    ],
+    "me": {
+      "auth_enabled": false,
+      "email": "me@example.com"
+    },
+    "nav": [
+      "Inbox",
+      "Questions",
+      "Chat",
+      "New task",
+      "Settings"
+    ],
+    "needs_you": [
+      "Nothing waits on you."
+    ],
+    "path": "/app/",
+    "ready_to_inspect": [
+      "Nothing to inspect."
+    ],
+    "step": "1 the dashboard opens on the inbox"
+  },
+  {
+    "run_status": "running",
+    "step": "2 a task is created and started from the form",
+    "worker": "claude \u00b7 claude-a \u00b7 build \u00b7 branch sb/<task Fix the README>"
+  },
+  {
+    "feed": [
+      "run created (claude, claude-a)",
+      "status \u2192 running",
+      "Reading README.md",
+      "Bash: GITHUB_TOKEN=*** uv run pytest -q"
+    ],
+    "step": "3 agent text and tool calls appear live, secrets redacted"
+  },
+  {
+    "needs_you": [
+      "Claude wants to run git push"
+    ],
+    "pending_badge": "1",
+    "question_id": "<question 1>",
+    "step": "4 the agent's question waits under Needs you"
+  },
+  {
+    "agent_received": {
+      "allow": true,
+      "message": ""
+    },
+    "answer_requests": [
+      {
+        "answer": {
+          "allow": true,
+          "message": ""
+        }
+      }
+    ],
+    "question": {
+      "answer": {
+        "allow": true,
+        "message": ""
+      },
+      "answered_by": "user",
+      "answered_via": "api",
+      "id": "<question 1>",
+      "status": "answered"
+    },
+    "step": "5 a with nothing selected sends nothing; j then a allows"
+  },
+  {
+    "feed": [
+      "run created (claude, claude-a)",
+      "status \u2192 running",
+      "Reading README.md",
+      "Bash: GITHUB_TOKEN=*** uv run pytest -q",
+      "status \u2192 waiting",
+      "Pushed; added USAGE.md.",
+      "status \u2192 idle"
+    ],
+    "files_changed": [
+      "USAGE.md new"
+    ],
+    "inbox": {
+      "failures": [
+        "No failures."
+      ],
+      "needs_you": [
+        "Nothing waits on you."
+      ],
+      "ready_to_inspect": [
+        "Fix the README"
+      ]
+    },
+    "run_status": "idle",
+    "step": "6 the run continues, goes idle and is ready to inspect"
+  },
+  {
+    "conversation": [
+      "how are things?",
+      "Fix the README is idle."
+    ],
+    "step": "7 the orchestrator's reply streams into the chat"
+  },
+  {
+    "api": [
+      "Tag the release",
+      "Bump the version"
+    ],
+    "runs": [
+      [
+        "Fix the README",
+        "idle"
+      ],
+      [
+        "Write the changelog",
+        "running"
+      ]
+    ],
+    "step": "8 on a phone the queue is reordered with the buttons",
+    "ui": [
+      "Tag the release",
+      "Bump the version"
+    ]
+  }
+]

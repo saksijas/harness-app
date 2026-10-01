@@ -19,6 +19,7 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
+from switchboard.activity import summarize_tool
 from switchboard.config import RepoConfig, SandboxConfig
 from switchboard.orchestrator.agent import BrainReply
 from switchboard.orchestrator.policy import (
@@ -130,6 +131,7 @@ class ClaudeBrain:
         cli_path: Path | None = None,
         sandbox: SandboxConfig | None = None,
         client_factory: Callable[..., Any] = ClaudeSDKClient,
+        on_tool: Callable[[str, str, bool], None] | None = None,
     ) -> None:
         self.model = model
         self.config_dir = config_dir
@@ -140,6 +142,9 @@ class ClaudeBrain:
         self.cli_path = cli_path
         self.sandbox = sandbox
         self.client_factory = client_factory
+        # (tool name, summary, allowed) for each built-in tool call (the MCP
+        # tools record themselves in OrchestratorTools).
+        self.on_tool = on_tool
         self._client: Any = None
 
     def options(self, session_id: str | None) -> ClaudeAgentOptions:
@@ -232,6 +237,13 @@ class ClaudeBrain:
         except Exception:
             log.exception("orchestrator policy failed for %s; denied", tool_name)
             allowed = False
+        if self.on_tool is not None:
+            try:
+                self.on_tool(
+                    tool_name[:100], summarize_tool(tool_name, tool_input), allowed
+                )
+            except Exception:
+                log.exception("could not record orchestrator tool %s", tool_name)
         if allowed:
             return PermissionResultAllow()
         return PermissionResultDeny(message=DENIED)

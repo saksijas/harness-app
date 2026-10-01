@@ -397,3 +397,43 @@ async def test_stop_and_close_work_once_the_question_is_answered(env) -> None:
     assert payload(await env.tools.stop_run({"run_id": rid}))["status"] == "stopped"
     closed = payload(await env.tools.close_task({"task_id": tid, "status": "done"}))
     assert closed["status"] == "done"
+
+
+# M2b: every tool call is recorded as an orchestrator.tool event (the
+# dashboard shows what the orchestrator is doing), including refused calls,
+# and a failure to record never changes the tool's result.
+
+
+def orchestrator_events(core):
+    return [e.data for e in core.events_after(0) if e.kind == "orchestrator.tool"]
+
+
+async def test_tool_calls_are_recorded_with_outcome(env):
+    ok = await env.tools.create_task(new_task(title="Fix README"))
+    assert not ok.get("is_error")
+    refused = await env.tools.stop_run({"run_id": "r_missing"})
+    assert refused["is_error"]
+    assert orchestrator_events(env.core) == [
+        {"tool": "create_task", "summary": "body=0 chars repo=app title=Fix README",
+         "ok": True},
+        {"tool": "stop_run", "summary": "run_id=r_missing", "ok": False},
+    ]  # fmt: skip
+
+
+async def test_a_failing_event_log_does_not_fail_the_tool(env, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(env.core, "record_event", broken)
+    result = await env.tools.status({})
+    assert not result.get("is_error")
+
+
+async def test_a_failing_summariser_does_not_fail_the_tool(env, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("summariser bug")
+
+    monkeypatch.setattr("switchboard.orchestrator.tools.summarize_args", broken)
+    result = await env.tools.create_task(new_task(title="Fix README"))
+    assert not result.get("is_error")
+    assert len(env.core.list_tasks()) == 1

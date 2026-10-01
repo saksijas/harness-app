@@ -42,3 +42,17 @@ class FakeRuntime:
     def ask(self, run_id: str, kind: str, body: dict[str, Any]) -> asyncio.Task:
         assert self.callbacks
         return asyncio.create_task(self.callbacks.question(run_id, kind, body))
+
+    async def say(self, run_id: str, text: str) -> None:
+        """The agent writes text (as the Claude runtime reports it)."""
+        assert self.callbacks
+        await self.callbacks.activity(run_id)
+        await self.callbacks.message(run_id, text)
+
+    async def use_tool(
+        self, run_id: str, tool: str, tool_input: dict[str, Any]
+    ) -> None:
+        """The agent calls a tool (as the Claude runtime reports it)."""
+        assert self.callbacks
+        await self.callbacks.activity(run_id)
+        await self.callbacks.tool_use(run_id, tool, tool_input)

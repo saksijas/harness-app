@@ -1,11 +1,20 @@
+import base64
+import binascii
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 TELEGRAM_TOKEN_ENV = "SWITCHBOARD_TELEGRAM_TOKEN"
+GOOGLE_CLIENT_SECRET_ENV = "SWITCHBOARD_GOOGLE_CLIENT_SECRET"
+VAPID_PRIVATE_KEY_ENV = "SWITCHBOARD_VAPID_PRIVATE_KEY"
+# Every secret the daemon reads from its environment: popped at startup and
+# blanked in every agent CLI environment (runtimes/sandbox.py).
+SECRET_ENVS = (TELEGRAM_TOKEN_ENV, GOOGLE_CLIENT_SECRET_ENV, VAPID_PRIVATE_KEY_ENV)
+# The dashboard build (web-ui/dist next to src/) in a source checkout.
+DEFAULT_DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "web-ui" / "dist"
 
 DEFAULT_SANDBOX_DOMAINS = (
     "pypi.org",
@@ -41,6 +50,59 @@ class SandboxConfig(BaseModel):
     excluded_commands: list[str] = Field(default_factory=list)
 
 
+class AuthConfig(BaseModel):
+    """Sign in with Google: the second lock after the Tailscale header."""
+
+    google_client_id: str = Field(min_length=1)
+    allowed_emails: list[str] = Field(min_length=1, max_length=3)
+    session_days: int = Field(default=30, ge=1, le=365)
+
+    @field_validator("allowed_emails")
+    @classmethod
+    def _normalize_emails(cls, emails: list[str]) -> list[str]:
+        normalized = [e.strip().lower() for e in emails]
+        for email in normalized:
+            local, _, domain = email.partition("@")
+            if not local or "." not in domain or " " in email:
+                raise ValueError(f"not an email address: {email!r}")
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("allowed_emails lists an address twice")
+        return normalized
+
+    def allows(self, email: str) -> bool:
+        return email.strip().lower() in self.allowed_emails
+
+
+class PushConfig(BaseModel):
+    """Web Push (VAPID). The private key comes only from the environment."""
+
+    # base64url (no padding) of the uncompressed P-256 point: what browsers
+    # take as applicationServerKey. `switchboard vapid-keys` prints both keys.
+    vapid_public_key: str
+    # The VAPID "sub" claim: how a push service can reach the operator.
+    subject: str
+
+    @field_validator("vapid_public_key")
+    @classmethod
+    def _public_key_is_a_p256_point(cls, key: str) -> str:
+        try:
+            raw = base64.b64decode(
+                key + "=" * (-len(key) % 4), altchars=b"-_", validate=True
+            )
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("vapid_public_key is not base64url") from exc
+        if len(raw) != 65 or raw[0] != 4:
+            raise ValueError("vapid_public_key is not an uncompressed P-256 key")
+        return key
+
+    @field_validator("subject")
+    @classmethod
+    def _subject_is_contact(cls, subject: str) -> str:
+        if not subject.startswith(("mailto:", "https://")):
+            raise ValueError("subject must be a mailto: or https:// URL")
+        return subject
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -61,6 +123,12 @@ class Settings(BaseModel):
     worker_user: str | None = None
     worker_cli: Path | None = None
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
+    # None: no Google sign-in (laptop; Tailscale header only). Required when
+    # bind_socket is set (app.build refuses to start without it).
+    auth: AuthConfig | None = None
+    push: PushConfig | None = None
+    # Where the built dashboard (web-ui/dist) is; default: the source checkout.
+    dashboard_dir: Path | None = None
 
     @model_validator(mode="after")
     def _worker_cli_with_worker_user(self) -> Self:
@@ -83,6 +151,15 @@ class Settings(BaseModel):
     @property
     def base_url(self) -> str:
         return self.web_base_url.rstrip("/")
+
+    @property
+    def redirect_uri(self) -> str:
+        """The OAuth redirect URI registered with Google."""
+        return f"{self.base_url}/auth/callback"
+
+    @property
+    def dashboard_path(self) -> Path:
+        return self.dashboard_dir or DEFAULT_DASHBOARD_DIR
 
 
 class Config(BaseModel):
@@ -114,9 +191,14 @@ class Config(BaseModel):
         raise KeyError("no claude account configured for the orchestrator")
 
 
+def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
+    """Take a secret out of the environment so no child process inherits it."""
+    return environ.pop(name, None) or None
+
+
 def pop_telegram_token(environ: MutableMapping[str, str]) -> str | None:
     """Take the bot token out of the environment so no child process inherits it."""
-    return environ.pop(TELEGRAM_TOKEN_ENV, None) or None
+    return pop_secret(environ, TELEGRAM_TOKEN_ENV)
 
 
 def _read(path: Path) -> dict[str, Any]:

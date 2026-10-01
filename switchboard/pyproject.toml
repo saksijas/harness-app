@@ -6,11 +6,17 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "claude-agent-sdk==0.2.162",
   "fastapi==0.133.1",
+  "http-ece==1.2.1",
   "httpx==0.28.1",
   "jinja2==3.1.6",
+  "py-vapid==1.9.4",
   "pydantic==2.13.4",
+  "pyjwt[crypto]==2.15.1",
   "python-multipart==0.0.32",
   "PyYAML==6.0.3",
+  # The live event stream relies on uvicorn reporting ASGI spec 2.3: Starlette's
+  # StreamingResponse then runs listen_for_disconnect and cancels a stream
+  # whose client went away. Check web/stream.py's slot release on upgrades.
   "uvicorn==0.41.0",
 ]
 

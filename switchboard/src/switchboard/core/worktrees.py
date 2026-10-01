@@ -1,5 +1,6 @@
 import os
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from switchboard.config import RepoConfig
@@ -15,7 +16,23 @@ class WorktreeError(Exception):
 _SAFE = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 
 
-def _git(repo: Path, *args: str) -> str:
+GIT_TIMEOUT_SECONDS = 10.0
+MAX_CHANGED_FILES = 200
+_DIFF = ("--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv")
+
+
+def _git(repo: Path, *args: str, timeout: float | None = None) -> str:
+    return _run_git(repo, list(args), timeout=timeout)
+
+
+def _run_git(
+    repo: Path,
+    args: list[str],
+    *,
+    admin_dir: Path | None = None,
+    work_tree: Path | None = None,
+    timeout: float | None = None,
+) -> str:
     # .git itself stays group-writable, so a worker could also plant
     # .git/commondir pointing at a git dir it controls; git would then read
     # that dir's config and info/attributes (a filter driver runs during our
@@ -25,6 +42,12 @@ def _git(repo: Path, *args: str) -> str:
     # Pinning keeps config (filter drivers) on the real, immutable .git/config,
     # but git's ref store still follows a commondir file (git 2.54), so a main
     # repository that has one is refused outright: it is never legitimate.
+    #
+    # Read-only queries inside a task worktree (`admin_dir` is its
+    # .git/worktrees/<name>, `work_tree` the checkout) pin the same way: the
+    # worktree's own `.git` file and the admin dir's `commondir`/`gitdir`
+    # files, all writable by the worker, are never followed, and
+    # GIT_OPTIONAL_LOCKS=0 keeps `git diff` from rewriting the index.
     git_dir = repo.absolute() / ".git"
     if os.path.lexists(git_dir / "commondir"):
         raise WorktreeError(
@@ -33,21 +56,90 @@ def _git(repo: Path, *args: str) -> str:
         )
     env = {
         **os.environ,
-        "GIT_DIR": str(git_dir),
+        "GIT_DIR": str(admin_dir or git_dir),
         "GIT_COMMON_DIR": str(git_dir),
         # A system-wide filter (`git lfs install --system`) would run for any
         # path a committed .gitattributes assigns to it.
         "GIT_CONFIG_NOSYSTEM": "1",
     }
-    proc = subprocess.run(
-        ["git", *_SAFE, "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
+    if work_tree is not None:
+        env["GIT_WORK_TREE"] = str(work_tree)
+        env["GIT_OPTIONAL_LOCKS"] = "0"
+    try:
+        proc = subprocess.run(
+            ["git", *_SAFE, "-C", str(work_tree or repo), *args],
+            capture_output=True,
+            text=True,
+            # Paths are worker-chosen bytes; an undecodable one is shown with
+            # U+FFFD instead of failing the whole query.
+            errors="replace",
+            env=env,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise WorktreeError(f"git {args[0]} timed out after {timeout}s") from exc
     if proc.returncode != 0:
         raise WorktreeError(proc.stderr.strip() or f"git {' '.join(args)} failed")
     return proc.stdout.strip()
+
+
+@dataclass(frozen=True)
+class FileChange:
+    path: str
+    added: int | None  # None: binary, or not tracked yet
+    deleted: int | None
+    untracked: bool = False
+
+
+@dataclass(frozen=True)
+class ChangedFiles:
+    base: str  # merge base of the default branch and the task branch
+    files: list[FileChange]  # at most MAX_CHANGED_FILES
+    total: int
+
+
+def _numstat(output: str) -> list[FileChange]:
+    changes = []
+    for record in output.split("\0"):
+        if not record.strip():
+            continue
+        added, deleted, path = record.strip("\n").split("\t", 2)
+        changes.append(
+            FileChange(
+                path=path,
+                added=None if added == "-" else int(added),
+                deleted=None if deleted == "-" else int(deleted),
+            )
+        )
+    return changes
+
+
+def changed_files(repo: RepoConfig, worktree: Path | None, branch: str) -> ChangedFiles:
+    """Files the task changed: committed on `branch` since it left the default
+    branch, plus (while the worktree exists) uncommitted and untracked files.
+
+    Read-only and bounded (timeout, MAX_CHANGED_FILES). Blocking: call it with
+    asyncio.to_thread (it touches no database).
+    """
+    t = GIT_TIMEOUT_SECONDS
+    base = _git(repo.path, "merge-base", repo.default_branch, branch, timeout=t)
+    admin = None
+    if worktree is not None and worktree.is_dir():
+        admin = repo.path.absolute() / ".git" / "worktrees" / worktree.name
+    if admin is not None and admin.is_dir():
+        live = {"admin_dir": admin, "work_tree": worktree, "timeout": t}
+        files = _numstat(_run_git(repo.path, ["diff", *_DIFF, base, "--"], **live))
+        others = ["ls-files", "-z", "--others", "--exclude-standard"]
+        files += [
+            FileChange(path=path, added=None, deleted=None, untracked=True)
+            for path in _run_git(repo.path, others, **live).split("\0")
+            if path
+        ]
+    else:  # the task was closed: only what was committed
+        diff = _git(repo.path, "diff", *_DIFF, base, branch, "--", timeout=t)
+        files = _numstat(diff)
+    kept = files[:MAX_CHANGED_FILES]
+    return ChangedFiles(base=base[:12], files=kept, total=len(files))
 
 
 def ensure_worktree(repo: RepoConfig, root: Path, task_id: str) -> tuple[Path, str]:

@@ -1,0 +1,63 @@
+// Run after `vite build` (part of `npm run build`). The end-to-end test blocks
+// the service worker, so its rules are checked here, on the built files:
+// - dist/sw.js never answers /api or /auth (no runtime caching; the one
+//   navigation fallback is limited to /app/ and denies /api/ and /auth/), so
+//   API data, the SSE stream and errors always come from the network;
+// - it loads no extra scripts and handles no push (no Web Push: user decision);
+// - a new build takes over at once (skipWaiting + clientsClaim);
+// - dist/registerSW.js registers it with scope /app/;
+// - dist/manifest.webmanifest makes the app installable (start_url and scope
+//   /app/, standalone, 192 and 512 PNG icons that exist in dist).
+import { existsSync, readFileSync } from "node:fs";
+
+const dist = new URL("../dist/", import.meta.url);
+const read = (name) => readFileSync(new URL(name, dist), "utf8");
+
+const sw = read("sw.js");
+const register = read("registerSW.js");
+const manifest = JSON.parse(read("manifest.webmanifest"));
+const problems = [];
+
+const routes = sw.match(/registerRoute\(/g) ?? [];
+if (routes.length !== 1 || !sw.includes("NavigationRoute")) {
+  problems.push(`expected exactly one (navigation) route, found ${routes.length}`);
+}
+for (const strategy of ["NetworkFirst", "CacheFirst", "StaleWhileRevalidate", "NetworkOnly"]) {
+  if (sw.includes(strategy)) problems.push(`unexpected runtime strategy ${strategy}`);
+}
+if (!sw.includes("allowlist:[/^\\/app\\//]")) {
+  problems.push("navigation fallback must be limited to /app/");
+}
+if (!sw.includes("denylist:[/^\\/api\\//,/^\\/auth\\//]")) {
+  problems.push("navigation fallback must deny /api/ and /auth/");
+}
+// The workbox loader calls importScripts(variable) for its own chunk; a
+// literal argument would be an extra handler script (the brief's push-sw.js).
+if (/importScripts\(\s*["'`]/.test(sw)) problems.push("sw.js must not import other scripts");
+if (/addEventListener\(\s*["'](push|notificationclick)["']/.test(sw)) {
+  problems.push("sw.js must not handle push notifications");
+}
+if (!sw.includes("skipWaiting()") || !sw.includes("clientsClaim()")) {
+  problems.push("a new service worker must take over at once (skipWaiting, clientsClaim)");
+}
+if (!register.includes("/app/sw.js") || !register.includes("scope: '/app/'")) {
+  problems.push("service worker must be /app/sw.js with scope /app/");
+}
+
+if (manifest.start_url !== "/app/" || manifest.scope !== "/app/") {
+  problems.push("manifest start_url and scope must be /app/");
+}
+if (manifest.display !== "standalone") problems.push("manifest display must be standalone");
+for (const size of ["192x192", "512x512"]) {
+  const icon = (manifest.icons ?? []).find((i) => i.sizes === size && i.type === "image/png");
+  if (!icon) problems.push(`manifest has no ${size} PNG icon`);
+  else if (!existsSync(new URL(icon.src, dist))) problems.push(`icon ${icon.src} is not in dist`);
+}
+
+if (problems.length) {
+  console.error(`dist/sw.js: ${problems.join("; ")}`);
+  process.exit(1);
+}
+console.log(
+  "dist/sw.js: shell-only precache, /api and /auth untouched, scope /app/; manifest installable",
+);

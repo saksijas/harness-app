@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from switchboard.config import TELEGRAM_TOKEN_ENV, SandboxConfig
+from switchboard.config import SECRET_ENVS, SandboxConfig
 
 
 def sandbox_settings(
@@ -66,18 +66,21 @@ def isolation_options(
 ) -> dict[str, Any]:
     """`env` and `sandbox` keyword arguments for ClaudeAgentOptions.
 
-    The SDK builds the CLI environment as {**os.environ, **options.env}, so the
-    bot token is blanked here. That is defence in depth only and depends on
-    Task 11 popping the token from os.environ at startup
-    (config.pop_telegram_token), plus sudo's env_reset for worker_cli. Never
-    copy SWITCHBOARD_* values into this env.
+    The SDK builds the CLI environment as {**os.environ, **options.env}, so
+    every daemon secret (config.SECRET_ENVS: bot token, Google client secret,
+    VAPID private key) is blanked here. That is defence in depth only and
+    depends on app.build popping them from os.environ at startup, plus sudo's
+    env_reset for worker_cli. Never copy SWITCHBOARD_* values into this env.
 
     The session's own `config_dir` is always denied to sandboxed commands,
     first, followed by `deny_read`.
     """
     denied = [config_dir, *deny_read]
     return {
-        "env": {"CLAUDE_CONFIG_DIR": str(config_dir), TELEGRAM_TOKEN_ENV: ""},
+        "env": {
+            "CLAUDE_CONFIG_DIR": str(config_dir),
+            **{name: "" for name in SECRET_ENVS},
+        },
         "sandbox": (
             sandbox_settings(sandbox, git_dir=git_dir, deny_read=denied)
             if sandbox is not None

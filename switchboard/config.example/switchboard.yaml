@@ -11,8 +11,25 @@ claude_model: claude-opus-5-5
 bind_socket: /run/switchboard/switchboard.sock
 bind_host: 127.0.0.1
 bind_port: 8700
-# Absolute URL of the web pages; Telegram messages link to it.
+# Absolute URL of the web pages (https://<host>.<tailnet>.ts.net); Telegram
+# messages link to it.
 web_base_url: https://box.your-tailnet.ts.net
+# UNUSED. Access is Tailscale only: every request must carry the
+# Tailscale-User-Login header (added by `tailscale serve`) equal to
+# tailscale_login, and there is no other sign-in and no Web Push (Telegram
+# notifies). These two sections are kept, commented out, for a possible
+# future; nothing in the dashboard or the API uses them. Leave them commented:
+# if either is set, the daemon refuses to start unless its secret
+# (SWITCHBOARD_GOOGLE_CLIENT_SECRET, SWITCHBOARD_VAPID_PRIVATE_KEY) is in the
+# environment, and the secret then does nothing.
+# auth:
+#   google_client_id: 123456789012-abcdefghijklmnop.apps.googleusercontent.com
+#   allowed_emails:
+#     - you@example.com
+#   session_days: 30
+# push:
+#   vapid_public_key: <base64url P-256 public key>
+#   subject: mailto:you@example.com
 # Your private chat id with the bot. The bot token comes only from the
 # SWITCHBOARD_TELEGRAM_TOKEN environment variable, never from this file.
 telegram_chat_id: 123456789

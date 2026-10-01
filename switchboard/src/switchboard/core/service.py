@@ -1,12 +1,46 @@
+import base64
+import binascii
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
-from switchboard.core.models import MESSAGE_DIRECTIONS, Message, Question, Run, Task
+from switchboard.core.models import (
+    ACTIVE_RUN_STATUSES,
+    MESSAGE_DIRECTIONS,
+    Account,
+    Event,
+    Message,
+    PushSubscription,
+    Question,
+    Run,
+    Session,
+    Task,
+)
 from switchboard.core.store import iso, new_id, utcnow
+
+MAX_ROWID = 2**63 - 1  # SQLite's largest INTEGER: "no cursor yet"
+MAX_PAGE = 500
+MAX_ENDPOINT_LENGTH = 2048
+_B64URL = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _clamp(limit: int) -> int:
+    return max(1, min(limit, MAX_PAGE))
+
+
+def _b64url_length(value: str) -> int | None:
+    """Decoded length of an unpadded base64url string, None if malformed."""
+    if not _B64URL.fullmatch(value):
+        return None
+    try:
+        return len(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+    except (binascii.Error, ValueError):
+        return None
 
 
 class NotFound(Exception):
@@ -47,7 +81,10 @@ class Core:
             "INSERT INTO events (at, subject_type, subject_id, kind, data_json) "
             "VALUES (?, ?, ?, ?, ?)",
             (
-                self.now(), subject_type, subject_id, event_kind,
+                self.now(),
+                subject_type,
+                subject_id,
+                event_kind,
                 json.dumps(data, sort_keys=True),
             ),
         )
@@ -89,7 +126,11 @@ class Core:
                 "phase, default_runtime, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
-                    task_id, title, body, repo, linear_id,
+                    task_id,
+                    title,
+                    body,
+                    repo,
+                    linear_id,
                     "queued" if queued else "draft",
                     pos,
                     "brainstorm",
@@ -113,7 +154,8 @@ class Core:
             marks = ",".join("?" for _ in statuses)
             rows = self.conn.execute(
                 f"SELECT * FROM tasks WHERE status IN ({marks}) "
-                "ORDER BY queue_pos IS NULL, queue_pos, created_at", statuses
+                "ORDER BY queue_pos IS NULL, queue_pos, created_at",
+                statuses,
             )
         else:
             rows = self.conn.execute("SELECT * FROM tasks ORDER BY created_at DESC")
@@ -205,8 +247,16 @@ class Core:
                 " branch, status, last_activity_at, created_at)"
                 " VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
-                    run_id, task_id, runtime, role, account, worktree, branch,
-                    "starting", now, now,
+                    run_id,
+                    task_id,
+                    runtime,
+                    role,
+                    account,
+                    worktree,
+                    branch,
+                    "starting",
+                    now,
+                    now,
                 ),
             )
             self.conn.execute(
@@ -214,16 +264,19 @@ class Core:
                 (task_id,),
             )
             self._event(
-                "run", run_id, "run.created", task_id=task_id,
-                runtime=runtime, role=role, account=account,
+                "run",
+                run_id,
+                "run.created",
+                task_id=task_id,
+                runtime=runtime,
+                role=role,
+                account=account,
             )
             self._event("task", task_id, "task.status", status="active")
         return self.get_run(run_id)
 
     def get_run(self, run_id: str) -> Run:
-        row = self.conn.execute(
-            "SELECT * FROM runs WHERE id = ?", (run_id,)
-        ).fetchone()
+        row = self.conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         if row is None:
             raise NotFound(run_id)
         return Run.from_row(row)
@@ -238,9 +291,7 @@ class Core:
         if statuses:
             sql += f" AND status IN ({','.join('?' * len(statuses))})"
             args.extend(statuses)
-        rows = self.conn.execute(
-            sql + " ORDER BY created_at DESC, rowid DESC", args
-        )
+        rows = self.conn.execute(sql + " ORDER BY created_at DESC, rowid DESC", args)
         return [Run.from_row(r) for r in rows]
 
     def set_run_status(self, run_id: str, status: str, **data: Any) -> Run:
@@ -273,6 +324,16 @@ class Core:
             )
             self._event("run", run_id, "run.message", text=text)
 
+    def record_run_tool(self, run_id: str, tool: str, summary: str) -> None:
+        """A tool call by the run's agent; `summary` is already bounded and
+        redacted (switchboard.activity.summarize_tool)."""
+        with self.tx():
+            self.conn.execute(
+                "UPDATE runs SET last_activity_at = ? WHERE id = ?",
+                (self.now(), run_id),
+            )
+            self._event("run", run_id, "run.tool", tool=tool, summary=summary)
+
     # --- questions -------------------------------------------------------
 
     def raise_question(self, run_id: str, kind: str, body: dict[str, Any]) -> Question:
@@ -285,16 +346,21 @@ class Core:
                 (question_id, run_id, kind, json.dumps(body), self.now()),
             )
             self.conn.execute(
-                "UPDATE runs SET status = 'waiting', last_activity_at = ?"
-                " WHERE id = ?",
+                "UPDATE runs SET status = 'waiting', last_activity_at = ? WHERE id = ?",
                 (self.now(), run_id),
             )
             self._event(
-                "question", question_id, "question.raised",
-                run_id=run_id, question_kind=kind,
+                "question",
+                question_id,
+                "question.raised",
+                run_id=run_id,
+                question_kind=kind,
             )
             self._event(
-                "run", run_id, "run.status", status="waiting",
+                "run",
+                run_id,
+                "run.status",
+                status="waiting",
                 question_id=question_id,
             )
         return self.get_question(question_id)
@@ -357,6 +423,38 @@ class Core:
 
     # --- generic events --------------------------------------------------
 
+    def events_after(self, after_id: int, limit: int = 200) -> list[Event]:
+        """Events with id > after_id, oldest first (the live stream's source)."""
+        rows = self.conn.execute(
+            "SELECT * FROM events WHERE id > ? ORDER BY id LIMIT ?",
+            (after_id, _clamp(limit)),
+        )
+        return [Event.from_row(r) for r in rows]
+
+    def last_event_id(self) -> int:
+        row = self.conn.execute("SELECT COALESCE(MAX(id), 0) AS id FROM events")
+        return int(row.fetchone()["id"])
+
+    def run_events(
+        self, run_id: str, *, before: int | None = None, limit: int = 100
+    ) -> list[Event]:
+        """One page of a run's events, oldest first; `before` pages backwards."""
+        rows = self.conn.execute(
+            "SELECT * FROM events WHERE subject_type = 'run' AND subject_id = ?"
+            " AND id < ? ORDER BY id DESC LIMIT ?",
+            (run_id, MAX_ROWID if before is None else before, _clamp(limit)),
+        ).fetchall()
+        return [Event.from_row(r) for r in reversed(rows)]
+
+    def latest_run_activity(self, run_id: str) -> Event | None:
+        """The run's newest assistant text or tool call."""
+        row = self.conn.execute(
+            "SELECT * FROM events WHERE subject_type = 'run' AND subject_id = ?"
+            " AND kind IN ('run.message', 'run.tool') ORDER BY id DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        return Event.from_row(row) if row else None
+
     def record_event(
         self, subject_type: str, subject_id: str, event_kind: str, **data: Any
     ) -> None:
@@ -382,6 +480,15 @@ class Core:
                 " created_at) VALUES (?,?,?,?,?,?)",
                 (message_id, direction, channel, text, question_id, self.now()),
             )
+            # Not a state transition: this row only tells the live stream that
+            # the conversation changed (the text stays in messages).
+            self._event(
+                "message",
+                message_id,
+                "message.recorded",
+                direction=direction,
+                channel=channel,
+            )
         return self.get_message(message_id)
 
     def get_message(self, message_id: str) -> Message:
@@ -401,9 +508,7 @@ class Core:
             if cur.rowcount != 1:
                 raise NotFound(message_id)
 
-    def message_by_external_id(
-        self, channel: str, external_id: str
-    ) -> Message | None:
+    def message_by_external_id(self, channel: str, external_id: str) -> Message | None:
         row = self.conn.execute(
             "SELECT * FROM messages WHERE channel = ? AND external_id = ?"
             " ORDER BY created_at DESC, rowid DESC LIMIT 1",
@@ -425,6 +530,19 @@ class Core:
             (limit,),
         )
         return [Message.from_row(r) for r in rows]
+
+    def conversation(
+        self, *, before: str | None = None, limit: int = 50
+    ) -> list[Message]:
+        """User <-> orchestrator messages, oldest first; `before` is a message id
+        and pages backwards."""
+        cursor = MAX_ROWID if before is None else self.message_rowid(before)
+        rows = self.conn.execute(
+            "SELECT * FROM messages WHERE direction IN ('user_to_orch', "
+            "'orch_to_user') AND rowid < ? ORDER BY rowid DESC LIMIT ?",
+            (cursor, _clamp(limit)),
+        ).fetchall()
+        return [Message.from_row(r) for r in reversed(rows)]
 
     def message_rowid(self, message_id: str) -> int:
         row = self.conn.execute(
@@ -475,3 +593,124 @@ class Core:
                     " updated_at = excluded.updated_at",
                     (key, value, self.now()),
                 )
+
+    # --- dashboard reads ---------------------------------------------------
+
+    def list_accounts(self) -> list[Account]:
+        marks = ",".join("?" for _ in ACTIVE_RUN_STATUSES)
+        rows = self.conn.execute(
+            "SELECT a.alias, a.provider, a.max_runs, a.cooldown_until, a.usable,"
+            " (SELECT COUNT(*) FROM runs r WHERE r.account = a.alias"
+            f" AND r.status IN ({marks})) AS active_runs"
+            " FROM accounts a ORDER BY a.alias",
+            ACTIVE_RUN_STATUSES,
+        )
+        return [
+            Account(
+                alias=r["alias"],
+                provider=r["provider"],
+                max_runs=int(r["max_runs"]),
+                cooldown_until=r["cooldown_until"],
+                usable=bool(r["usable"]),
+                active_runs=int(r["active_runs"]),
+            )
+            for r in rows
+        ]
+
+    # --- sign-in sessions (only the SHA-256 of the cookie is stored) -------
+
+    def create_session(self, token_hash: str, email: str, expires_at: datetime) -> None:
+        if expires_at.tzinfo is None:
+            raise ValueError("expires_at must be timezone-aware")
+        expires = iso(expires_at.astimezone(UTC))
+        with self.tx():
+            self.conn.execute(
+                "DELETE FROM sessions WHERE expires_at <= ?", (self.now(),)
+            )
+            self.conn.execute(
+                "INSERT INTO sessions (token_hash, email, created_at, expires_at)"
+                " VALUES (?,?,?,?)",
+                (token_hash, email, self.now(), expires),
+            )
+            self._event("auth", email, "auth.login")
+
+    def get_session(self, token_hash: str) -> Session | None:
+        """The session if it exists and has not expired."""
+        row = self.conn.execute(
+            "SELECT email, created_at, expires_at FROM sessions"
+            " WHERE token_hash = ? AND expires_at > ?",
+            (token_hash, self.now()),
+        ).fetchone()
+        return Session(**dict(row)) if row else None
+
+    def delete_session(self, token_hash: str) -> None:
+        with self.tx():
+            row = self.conn.execute(
+                "SELECT email FROM sessions WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+            if row is None:
+                return
+            self.conn.execute(
+                "DELETE FROM sessions WHERE token_hash = ?", (token_hash,)
+            )
+            self._event("auth", row["email"], "auth.logout")
+
+    # --- Web Push subscriptions (the endpoint is a capability: no events
+    # carry it) ---------------------------------------------------------------
+
+    def save_push_subscription(
+        self, endpoint: str, p256dh: str, auth: str
+    ) -> PushSubscription:
+        """Insert, or refresh the keys of, the subscription for `endpoint`.
+
+        The endpoint is later POSTed to by the push sender, so it must be an
+        https URL with a host; keys must be base64url (65 and 16 bytes)."""
+        parts = urlsplit(endpoint)
+        if (
+            len(endpoint) > MAX_ENDPOINT_LENGTH
+            or parts.scheme != "https"
+            or not parts.hostname
+        ):
+            raise ValueError("push endpoint must be an https URL with a host")
+        if _b64url_length(p256dh) != 65 or _b64url_length(auth) != 16:
+            raise ValueError("push keys must be base64url (p256dh 65, auth 16 bytes)")
+        with self.tx():
+            row = self.conn.execute(
+                "SELECT id FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+            ).fetchone()
+            sub_id = row["id"] if row else new_id("p")
+            self.conn.execute(
+                "INSERT INTO push_subscriptions (id, endpoint, p256dh, auth,"
+                " created_at) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE"
+                " SET p256dh = excluded.p256dh, auth = excluded.auth",
+                (sub_id, endpoint, p256dh, auth, self.now()),
+            )
+            self._event("push", sub_id, "push.subscribed")
+        return self._push_subscription(sub_id)
+
+    def _push_subscription(self, sub_id: str) -> PushSubscription:
+        row = self.conn.execute(
+            "SELECT * FROM push_subscriptions WHERE id = ?", (sub_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound(sub_id)
+        return PushSubscription.from_row(row)
+
+    def push_subscriptions(self) -> list[PushSubscription]:
+        rows = self.conn.execute(
+            "SELECT * FROM push_subscriptions ORDER BY created_at, rowid"
+        )
+        return [PushSubscription.from_row(r) for r in rows]
+
+    def delete_push_subscription(self, endpoint: str, *, reason: str) -> bool:
+        with self.tx():
+            row = self.conn.execute(
+                "SELECT id FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+            ).fetchone()
+            if row is None:
+                return False
+            self.conn.execute(
+                "DELETE FROM push_subscriptions WHERE id = ?", (row["id"],)
+            )
+            self._event("push", row["id"], "push.unsubscribed", reason=reason)
+        return True

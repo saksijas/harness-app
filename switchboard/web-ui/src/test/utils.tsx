@@ -1,0 +1,124 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { afterEach, vi } from "vitest";
+import type { ApiEvent } from "../api/types";
+import { LiveEventsProvider } from "../live/LiveEvents";
+
+export function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+export interface Call {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+type RouteHandler = (body: unknown, url: URL) => Response | Promise<Response>;
+
+/** Stub fetch with "METHOD /path" handlers (query strings ignored); every
+ * request is recorded. Unknown routes answer 404. */
+export function mockApi(routes: Record<string, RouteHandler>): Call[] {
+  const calls: Call[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const url = new URL(request.url);
+    const text = request.method === "GET" ? "" : await request.text();
+    const body: unknown = text ? JSON.parse(text) : undefined;
+    calls.push({ method: request.method, path: url.pathname + url.search, body });
+    const handler = routes[`${request.method} ${url.pathname}`];
+    return handler ? handler(body, url) : json({ detail: "not found" }, 404);
+  });
+  return calls;
+}
+
+/** A controllable EventSource (jsdom has none). */
+export class FakeEventSource {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSED = 2;
+  static instances: FakeEventSource[] = [];
+
+  readonly url: string;
+  readyState = FakeEventSource.CONNECTING;
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent<string>) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  private listeners = new Map<string, ((event: Event) => void)[]>();
+
+  constructor(url: string) {
+    this.url = url;
+    FakeEventSource.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: Event) => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  close(): void {
+    this.readyState = FakeEventSource.CLOSED;
+  }
+
+  open(): void {
+    this.readyState = FakeEventSource.OPEN;
+    this.onopen?.(new Event("open"));
+  }
+
+  emit(event: ApiEvent): void {
+    this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(event) }));
+  }
+
+  dispatch(type: string): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(new MessageEvent(type));
+  }
+
+  fail(closed: boolean): void {
+    this.readyState = closed ? FakeEventSource.CLOSED : FakeEventSource.CONNECTING;
+    this.onerror?.(new Event("error"));
+  }
+}
+
+afterEach(() => {
+  FakeEventSource.instances = [];
+});
+
+export function latestSource(): FakeEventSource {
+  const source = FakeEventSource.instances.at(-1);
+  if (!source) throw new Error("no EventSource was opened");
+  return source;
+}
+
+function Where() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname}</div>;
+}
+
+/** Render `ui` at `path` (matched by `route`) with query client, live
+ * events (a FakeEventSource) and a router that reports navigations. */
+export function renderPage(
+  ui: ReactElement,
+  { path = "/", route = "/" }: { path?: string; route?: string } = {},
+) {
+  vi.stubGlobal("EventSource", FakeEventSource);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const result = render(
+    <QueryClientProvider client={client}>
+      <LiveEventsProvider flushMs={0} retryMs={10}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path={route} element={ui} />
+            <Route path="*" element={<p>elsewhere</p>} />
+          </Routes>
+          <Where />
+        </MemoryRouter>
+      </LiveEventsProvider>
+    </QueryClientProvider>,
+  );
+  return { client, ...result };
+}

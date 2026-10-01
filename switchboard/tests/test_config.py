@@ -4,11 +4,18 @@ import pytest
 from pydantic import ValidationError
 
 from switchboard.config import (
+    DEFAULT_DASHBOARD_DIR,
+    GOOGLE_CLIENT_SECRET_ENV,
+    SECRET_ENVS,
     TELEGRAM_TOKEN_ENV,
+    VAPID_PRIVATE_KEY_ENV,
     AccountConfig,
+    AuthConfig,
     Config,
+    PushConfig,
     Settings,
     load_config,
+    pop_secret,
     pop_telegram_token,
 )
 
@@ -128,3 +135,92 @@ def test_example_config_loads() -> None:
     assert cfg.settings.bind_socket == Path("/run/switchboard/switchboard.sock")
     assert cfg.settings.worker_user == "sbworker"
     assert cfg.orchestrator_account_config().alias == "claude-a"
+    # Access is Tailscale-only (user decision): the auth and push blocks are
+    # kept in the example, commented out, and nothing requires them.
+    assert cfg.settings.auth is None and cfg.settings.push is None
+
+
+def test_example_auth_block_still_loads_when_uncommented(tmp_path: Path) -> None:
+    # The unused auth model stays valid: a config that still has an auth block
+    # (an older deploy, or the example's block uncommented) must keep loading.
+    example = Path(__file__).parent.parent / "config.example"
+    text = (example / "switchboard.yaml").read_text()
+    lines = text.splitlines()
+    start = lines.index("# auth:")
+    block = ["auth:"]
+    for line in lines[start + 1 :]:
+        if not line.startswith("#   "):
+            break
+        block.append(line.removeprefix("#"))
+    assert len(block) > 1, "the example keeps a commented auth block"
+    for name in ("accounts.yaml", "repos.yaml"):
+        write(tmp_path, name, (example / name).read_text())
+    write(tmp_path, "switchboard.yaml", text + "\n".join(block) + "\n")
+    auth = load_config(tmp_path).settings.auth
+    assert auth is not None and auth.allowed_emails == ["you@example.com"]
+
+
+# M2b failure modes pinned below:
+# 1. An allowlist entry with different case or stray spaces ("Me@Example.com ")
+#    never matches the email Google returns -> the operator is locked out.
+# 2. An empty allowlist (or more than three entries) silently admits nobody
+#    (or more people than the design allows).
+# 3. A VAPID public key that is not a P-256 point is only noticed when every
+#    push fails; a subject that is not mailto:/https: is rejected by push
+#    services.
+# 4. A new secret env var is not in SECRET_ENVS, so it is neither popped nor
+#    blanked for agents.
+# 5. The dashboard path depends on the cwd instead of the checkout.
+
+VAPID_PUBLIC = (
+    "BEd8CdNDfNIft_lI4BtUxS6JB96XQBkKIO4be4KVkyBqLwSrSx0MctXP93DVYbdNdVpan9SXE3N"
+    "d_YupO_4tmdQ"
+)
+
+
+def test_auth_config_normalizes_and_bounds_the_allowlist() -> None:
+    auth = AuthConfig(
+        google_client_id="id.apps.googleusercontent.com",
+        allowed_emails=[" Me@Example.com", "other@example.org"],
+    )
+    assert auth.allowed_emails == ["me@example.com", "other@example.org"]
+    assert auth.allows("ME@example.COM") and not auth.allows("x@example.com")
+    assert auth.session_days == 30
+    for bad in ([], ["a@x.io", "b@x.io", "c@x.io", "d@x.io"], ["nope"],
+                ["a@x.io", "A@x.io"], ["@x.io"], ["a@localhost"]):  # fmt: skip
+        with pytest.raises(ValidationError):
+            AuthConfig(google_client_id="id", allowed_emails=bad)
+    with pytest.raises(ValidationError):
+        AuthConfig(google_client_id="", allowed_emails=["a@x.io"])
+    with pytest.raises(ValidationError):
+        AuthConfig(google_client_id="id", allowed_emails=["a@x.io"], session_days=0)
+
+
+def test_push_config_checks_key_and_subject() -> None:
+    push = PushConfig(vapid_public_key=VAPID_PUBLIC, subject="mailto:me@example.com")
+    assert push.vapid_public_key == VAPID_PUBLIC
+    with pytest.raises(ValidationError, match="P-256"):
+        PushConfig(vapid_public_key="AAAA", subject="mailto:me@example.com")
+    with pytest.raises(ValidationError, match="base64url"):
+        PushConfig(vapid_public_key="***", subject="mailto:me@example.com")
+    with pytest.raises(ValidationError, match="mailto"):
+        PushConfig(vapid_public_key=VAPID_PUBLIC, subject="me@example.com")
+
+
+def test_m2b_settings_defaults() -> None:
+    s = settings(web_base_url="https://box.ts.net/")
+    assert s.auth is None and s.push is None
+    assert s.redirect_uri == "https://box.ts.net/auth/callback"
+    assert s.dashboard_path == DEFAULT_DASHBOARD_DIR
+    assert Path(__file__).parent.parent / "web-ui" / "dist" == DEFAULT_DASHBOARD_DIR
+    assert settings(dashboard_dir=Path("/d")).dashboard_path == Path("/d")
+
+
+def test_every_secret_is_listed_and_popped() -> None:
+    assert set(SECRET_ENVS) == {
+        TELEGRAM_TOKEN_ENV, GOOGLE_CLIENT_SECRET_ENV, VAPID_PRIVATE_KEY_ENV
+    }  # fmt: skip
+    env = {GOOGLE_CLIENT_SECRET_ENV: "s3cret", "HOME": "/h"}
+    assert pop_secret(env, GOOGLE_CLIENT_SECRET_ENV) == "s3cret"
+    assert env == {"HOME": "/h"}
+    assert pop_secret({VAPID_PRIVATE_KEY_ENV: ""}, VAPID_PRIVATE_KEY_ENV) is None

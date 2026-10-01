@@ -190,3 +190,20 @@ def test_readme_keeps_clone_roots_read_only_for_workers() -> None:
     ) in readme
     assert "| `/srv/switchboard/repos` | switchboard:sbwork | 2750 |" in readme
     assert "| `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 |" in readme
+
+
+def test_readme_builds_the_dashboard_without_sign_in_or_push() -> None:
+    # M2b failure modes: a deploy (or an update) that skips the build serves no
+    # dashboard (`/` stays the M1 pages, /app/ is 404); install scripts running
+    # as root during `npm ci`; the checklist never proving that the dashboard
+    # loads through tailscale serve; setup steps for Google sign-in or Web Push
+    # that the daemon does not use (user decision: Tailscale only, no push).
+    readme = (DEPLOY / "README.md").read_text()
+    build = "npm ci --ignore-scripts && npm run build"
+    assert readme.count(build) == 2  # first deploy and every update
+    assert "npm ci &&" not in readme.replace(build, "")  # never without the flag
+    assert "https://<host>.<tailnet>.ts.net/app/" in readme
+    assert "/api/me" in readme
+    for gone in ("GOOGLE_CLIENT_SECRET", "VAPID", "vapid-keys", "/auth/callback",
+                 "Google", "sb_session"):  # fmt: skip
+        assert gone not in readme, gone

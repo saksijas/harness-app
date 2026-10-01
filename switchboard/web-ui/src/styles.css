@@ -1,0 +1,417 @@
+:root {
+  --bg: #f7f7f8;
+  --panel: #ffffff;
+  --text: #16181d;
+  --muted: #61656f;
+  --border: #dcdde1;
+  --accent: #2459d6;
+  --danger: #c0352b;
+  --ok: #1d7f45;
+  --warn: #a35f00;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --text: #e7e9ee;
+    --muted: #9aa0ab;
+    --border: #2b2f39;
+    --accent: #7aa2ff;
+    --danger: #ff7a6e;
+    --ok: #5cd08d;
+    --warn: #f0b45a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+a {
+  color: var(--accent);
+}
+
+main {
+  padding: 12px;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  padding-top: max(8px, env(safe-area-inset-top));
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.top nav {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  flex: 1;
+}
+
+.top nav a {
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.top nav a.active {
+  background: var(--bg);
+  font-weight: 600;
+}
+
+.count {
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.8rem;
+}
+
+.live {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.live-live::before {
+  content: "● ";
+  color: var(--ok);
+}
+
+.live-offline::before {
+  content: "● ";
+  color: var(--danger);
+}
+
+.panes {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 900px) {
+  .panes {
+    /* Overview: inbox, agents, queue and drafts. */
+    grid-template-columns: 1.2fr 2fr 1.2fr;
+    align-items: start;
+  }
+
+  .panes.two {
+    grid-template-columns: 3fr 2fr;
+  }
+}
+
+section,
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.card {
+  margin: 8px 0;
+}
+
+.card.focused {
+  outline: 2px solid var(--accent);
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 0 0 8px;
+}
+
+h3 {
+  font-size: 1rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.error,
+[role="alert"] {
+  color: var(--danger);
+}
+
+ul,
+ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.runs li,
+.queue li,
+.drafts li {
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.runs li.selected {
+  background: var(--bg);
+  outline: 1px solid var(--accent);
+}
+
+.latest {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.queue li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  margin-bottom: 6px;
+  background: var(--panel);
+}
+
+.queue li.dragging {
+  opacity: 0.5;
+}
+
+.handle {
+  cursor: grab;
+  color: var(--muted);
+}
+
+.badge {
+  font-size: 0.75rem;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.status-running {
+  color: var(--ok);
+}
+
+.status-waiting,
+.status-failed {
+  color: var(--warn);
+}
+
+.feed li {
+  display: grid;
+  grid-template-columns: 5.5em 1fr;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.feed time {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.feed code,
+pre.input {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.feed .message {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+pre.input {
+  background: var(--bg);
+  padding: 8px;
+  border-radius: 8px;
+  max-height: 20em;
+  overflow: auto;
+}
+
+.messages li {
+  max-width: 85%;
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+
+.messages li p {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.messages li.mine {
+  margin-left: auto;
+  background: var(--bg);
+}
+
+button,
+.button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+.button {
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+label {
+  display: block;
+  margin: 8px 0;
+}
+
+label.option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+label.option input {
+  width: auto;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 8px 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+kbd {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  opacity: 0.8;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.search {
+  margin-bottom: 8px;
+}
+
+@media (hover: none) {
+  .hint,
+  kbd {
+    display: none;
+  }
+}
+
+/* The inbox's groups sit inside its panel, not as panels of their own. */
+.inbox section {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-top: 12px;
+}
+
+.inbox ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.inbox li + li {
+  margin-top: 8px;
+}

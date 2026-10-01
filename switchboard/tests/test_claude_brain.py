@@ -211,6 +211,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     assert options.env == {
         "CLAUDE_CONFIG_DIR": str(tmp_path / "acct"),
         "SWITCHBOARD_TELEGRAM_TOKEN": "",
+        "SWITCHBOARD_GOOGLE_CLIENT_SECRET": "",
+        "SWITCHBOARD_VAPID_PRIVATE_KEY": "",
     }
     expected = isolation_options(tmp_path / "acct", SandboxConfig())
     assert options.env == expected["env"] and options.sandbox == expected["sandbox"]
@@ -450,3 +452,27 @@ async def test_can_use_tool_delegates_and_denies_on_policy_errors(
     denied = await brain._can_use_tool("Read", {"file_path": "/x"}, ctx)
     assert isinstance(denied, PermissionResultDeny)
     assert denied.interrupt is False
+
+
+async def test_built_in_tool_calls_are_reported(brain, tmp_path) -> None:
+    seen = []
+    brain.on_tool = lambda *args: seen.append(args)
+    ctx = ToolPermissionContext()
+    inside = str(tmp_path / "repo" / "README.md")
+    await brain._can_use_tool("Read", {"file_path": inside}, ctx)
+    await brain._can_use_tool("Bash", {"command": "cat /etc/passwd"}, ctx)
+    assert seen == [("Read", inside, True), ("Bash", "cat /etc/passwd", False)]
+
+    def broken(*args):
+        raise RuntimeError("log down")
+
+    brain.on_tool = broken
+    allowed = await brain._can_use_tool("Read", {"file_path": inside}, ctx)
+    assert isinstance(allowed, PermissionResultAllow)
+
+
+async def test_a_long_tool_name_is_capped_when_reported(brain) -> None:
+    seen = []
+    brain.on_tool = lambda *args: seen.append(args)
+    await brain._can_use_tool("mcp__" + "x" * 300, {}, ToolPermissionContext())
+    assert len(seen[0][0]) == 100

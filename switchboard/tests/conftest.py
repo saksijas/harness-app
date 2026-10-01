@@ -20,6 +20,9 @@ def config(tmp_path: Path) -> Config:
             worktree_root=tmp_path / "worktrees",
             tailscale_login="me@example.com",
             max_concurrent_runs=2,
+            # Never the checkout's web-ui/dist: a local dashboard build must
+            # not change what `/` serves in tests.
+            dashboard_dir=tmp_path / "no-dashboard",
         ),
         accounts=[
             AccountConfig(

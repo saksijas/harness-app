@@ -21,7 +21,13 @@ the verification checklist at the end. Paths in commands are relative to
 - The bot token lives only in `/etc/switchboard/env`. The daemon removes it from its
   environment at startup, and sudo's `env_reset` drops everything that is not in the
   sudoers `env_keep` list, so no agent sees it.
-- The web UI is reachable only through `tailscale serve`. Never use Funnel.
+- The web UI (the dashboard under `/app/`, the API and the M1 pages) is reachable only
+  through `tailscale serve`. Never use Funnel. Access is Tailscale only: every request
+  must carry the `Tailscale-User-Login` header, which Serve adds, equal to
+  `tailscale_login`, and state changes from another site are rejected (same-origin
+  check). There is no other sign-in and no Web Push; Telegram is the notification
+  channel. (`auth` and `push` in `switchboard.yaml` are unused; leave them commented
+  out.)
 
 ### Accepted risk: workers can write the repo's `.git`
 
@@ -110,6 +116,7 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/etc/sudoers.d/switchboard` | root:root | 0440 | `switchboard` may run only `claude-worker` as `sbworker` |
 | `/etc/switchboard/*.yaml` | root:switchboard | 0640 | configuration |
 | `/etc/switchboard/env` | root:root | 0600 | `SWITCHBOARD_TELEGRAM_TOKEN=…`, read by systemd |
+| `/opt/switchboard/app/switchboard/web-ui/dist` | root:root | 0755 | the built dashboard (step 3), served under `/app/` |
 | `/var/lib/switchboard` | switchboard:switchboard | 0700 | database (`StateDirectory`) |
 | `/run/switchboard` | switchboard:switchboard | 0700 | API socket (`RuntimeDirectory`) |
 | `/srv/switchboard/repos` | switchboard:sbwork | 2750 | clones; `sbwork` may enter, not rename |
@@ -123,6 +130,9 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 ```bash
 apt install git sudo python3 bubblewrap socat nftables curl
 curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+# Node.js 22.12 or later, only to build the dashboard (not needed at runtime):
+curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && apt install nodejs
+node --version    # v22.12 or later (web-ui/package.json: engines.node >=22.12.0)
 ```
 
 Install Tailscale from its documentation. `bubblewrap` and `socat` are what the Claude
@@ -160,10 +170,17 @@ cd /opt/switchboard/app/switchboard
 UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv sync --frozen --no-dev
 install -D -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/claude \
   /opt/switchboard/claude/claude
+(cd web-ui && npm ci --ignore-scripts && npm run build)
 ```
 
 The CLI is copied out of the virtualenv so `sbworker` runs a root-owned binary whose
-version matches the SDK.
+version matches the SDK. The dashboard is built into `web-ui/dist`, which the daemon
+serves under `/app/` (`dashboard_dir` in `switchboard.yaml` overrides the location);
+Node is needed only for this build. `--ignore-scripts`: no dependency needs an install
+script, so none runs as root. `npm run build` type-checks, builds, and fails if the
+service worker would ever answer `/api` requests (`scripts/check-sw.mjs`). Without a
+build the daemon still starts, `/` shows the M1 pages and `/app/` is 404;
+`switchboard doctor` FAILs its `dashboard` check.
 
 ## 4. Wrappers and sudoers
 
@@ -293,9 +310,13 @@ tailscale serve status
 
 It worked if `tailscale serve status` shows `https://<host>.<tailnet>.ts.net` proxying
 to `unix:/run/switchboard/switchboard.sock` and, from your phone or laptop on the
-tailnet, `curl -s https://<host>.<tailnet>.ts.net/api/inbox` returns JSON (Serve adds
-the `Tailscale-User-Login` header). Record the command that worked in the execution
-record.
+tailnet, `curl -s https://<host>.<tailnet>.ts.net/api/me` returns
+`{"email":"<your tailscale_login>",…}` (Serve adds the `Tailscale-User-Login` header;
+a login other than `tailscale_login` gets 403). The dashboard is then at
+`https://<host>.<tailnet>.ts.net/app/` (`/` redirects there). Its live updates are
+server-sent events, which pass through Serve unbuffered; if the dashboard's header
+badge keeps saying "reconnecting…" instead of "live", check that nothing else proxies in between. Record the command that
+worked in the execution record.
 
 Fallback, if Serve rejects the `unix:` target or status does not show it:
 
@@ -318,7 +339,7 @@ Fallback, if Serve rejects the `unix:` target or status does not show it:
 Run after the first deploy and after every update.
 
 1. `sudo /opt/switchboard/app/switchboard/.venv/bin/switchboard doctor --config /etc/switchboard --env-file /etc/switchboard/env`
-   → every line `PASS`. Doctor runs as root. Its `--python` (default
+   → every line `PASS` (`dashboard` FAILs until step 3's build ran). Doctor runs as root. Its `--python` (default
    `/usr/bin/python3`) runs the probes as root and as `sbworker`, so it must be a
    root-owned interpreter that is not group- or world-writable (and neither are its
    directories): check with `stat -L -c '%U %a' /usr/bin/python3` → `root 755`. Doctor
@@ -366,6 +387,14 @@ Run after the first deploy and after every update.
     directory. If every sandboxed Bash command now fails, the whole-directory `denyRead`
     is too broad: narrow it to `.credentials.json`, `projects/` and the other accounts'
     directories (see the M2 execution record, open issues).
+11. Dashboard through Serve: on the laptop and on the phone (both on the tailnet), open
+    `https://<host>.<tailnet>.ts.net/app/` → the Inbox loads (Needs you, Ready to
+    inspect, Failures) and Settings shows your login; `curl -s
+    https://<host>.<tailnet>.ts.net/api/me` from a tailnet device returns
+    `{"email":"<your tailscale_login>",…}`. From a device that is not on the tailnet the
+    name does not resolve at all. Ask an agent to run a command that needs approval: the
+    question appears under Needs you without a reload, and answering it on the dashboard
+    makes Telegram's copy say "Already answered by user via api." when tapped.
 
 ## Updating
 
@@ -374,8 +403,10 @@ cd /opt/switchboard/app && git pull
 cd switchboard && UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv sync --frozen --no-dev
 install -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/claude \
   /opt/switchboard/claude/claude
+(cd web-ui && npm ci --ignore-scripts && npm run build)
 systemctl restart switchboard
 ```
 
 If the update changed `deploy/` files, install them again (steps 4 and 9). Then
-checklist items 1 and 7.
+checklist items 1, 7 and 11. An installed dashboard (home-screen app) picks up the new
+build on its next load: the service worker updates itself.

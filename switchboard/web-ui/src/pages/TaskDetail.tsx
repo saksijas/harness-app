@@ -1,0 +1,152 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams } from "react-router";
+import { api, unwrap } from "../api/client";
+import { keys, useActivity, useTask } from "../api/queries";
+import type { Run } from "../api/types";
+import { ActivityFeed } from "../components/ActivityFeed";
+
+/** A task: its runs with the worker behind each, the newest run's activity,
+ * and its phase/status history. Outputs, validation, reviews and the PR
+ * arrive with M4; nothing stands in for them here. */
+export function TaskDetail() {
+  const { taskId = "" } = useParams();
+  const client = useQueryClient();
+  const task = useTask(taskId);
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: keys.task(taskId) });
+    void client.invalidateQueries({ queryKey: keys.overview });
+  };
+  const queue = useMutation({
+    mutationFn: () =>
+      unwrap(api.POST("/api/tasks/{task_id}/queue", { params: { path: { task_id: taskId } } })),
+    onSettled: refresh,
+  });
+  const close = useMutation({
+    mutationFn: (status: "done" | "cancelled") =>
+      unwrap(
+        api.POST("/api/tasks/{task_id}/close", {
+          params: { path: { task_id: taskId } },
+          body: { status },
+        }),
+      ),
+    onSettled: refresh,
+  });
+
+  if (task.isPending) return <p className="muted">Loading…</p>;
+  if (task.isError) return <p role="alert">{task.error.message}</p>;
+  const t = task.data;
+  const open = t.status !== "done" && t.status !== "cancelled";
+  const busy = queue.isPending || close.isPending;
+  const error = queue.error ?? close.error;
+  const newest = t.runs[0]; // the server lists runs newest first
+
+  return (
+    <div className="panes two">
+      <section aria-labelledby="task-heading">
+        <h2 id="task-heading">{t.title}</h2>
+        <p className="muted">
+          {t.id} · {t.repo} · <span className={`badge status-${t.status}`}>{t.status}</span>
+          {" · "}
+          <span>phase {t.phase}</span>
+          {t.branch && (
+            <>
+              {" · branch "}
+              <code>{t.branch}</code>
+            </>
+          )}
+        </p>
+        {t.body && <pre className="input">{t.body}</pre>}
+        <div className="actions">
+          {t.status === "draft" && (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => queue.mutate()}
+            >
+              Queue
+            </button>
+          )}
+          {open && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm("Close this task as done?")) close.mutate("done");
+                }}
+              >
+                Done
+              </button>
+              <button
+                type="button"
+                className="danger"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm("Cancel this task?")) close.mutate("cancelled");
+                }}
+              >
+                Cancel task
+              </button>
+            </>
+          )}
+        </div>
+        {error && <p role="alert">{error.message}</p>}
+        <h3 id="runs-heading">Runs</h3>
+        {t.runs.length === 0 && <p className="muted">No runs yet.</p>}
+        <ul className="runs" aria-labelledby="runs-heading">
+          {t.runs.map((run) => (
+            <li key={run.id}>
+              <div className="row">
+                <Link to={`/runs/${run.id}`}>{run.id}</Link>
+                <span className={`badge status-${run.status}`}>{run.status}</span>
+              </div>
+              <div className="muted small">{worker(run)}</div>
+            </li>
+          ))}
+        </ul>
+        {newest && <NewestActivity run={newest} />}
+      </section>
+      <section aria-labelledby="timeline-heading">
+        <h2 id="timeline-heading">Timeline</h2>
+        {t.events.length === 0 && <p className="muted">No events yet.</p>}
+        <ol className="feed">
+          {t.events.map((event, i) => (
+            // Task events have no id in this payload; the list only grows.
+            <li key={i}>
+              <time>{String(event.at).slice(0, 19).replace("T", " ")}</time>
+              <code>{describeTaskEvent(event)}</code>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
+}
+
+/** Who did the work: role, runtime, account and branch. */
+function worker(run: Run): string {
+  return [run.role, run.runtime, run.account ?? "no account", run.branch && `branch ${run.branch}`]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function describeTaskEvent(event: Record<string, unknown>): string {
+  let line = String(event.kind);
+  if (event.status) line += ` → ${String(event.status)}`;
+  if (event.phase) line += ` (phase ${String(event.phase)})`;
+  if (event.error) line += `: ${String(event.error)}`;
+  return line;
+}
+
+function NewestActivity({ run }: { run: Run }) {
+  const activity = useActivity(run.id);
+  return (
+    <>
+      <h3>Latest activity ({run.id})</h3>
+      {activity.isPending && <p className="muted">Loading…</p>}
+      {activity.isError && <p role="alert">{activity.error.message}</p>}
+      {activity.data && <ActivityFeed events={activity.data.events} />}
+    </>
+  );
+}

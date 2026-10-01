@@ -1,0 +1,159 @@
+import { type QueryClient, type QueryKey, useQueryClient } from "@tanstack/react-query";
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { keys } from "../api/queries";
+import type { ActivityPage, ApiEvent } from "../api/types";
+
+export type LiveStatus = "connecting" | "live" | "offline";
+type Listener = (event: ApiEvent) => void;
+
+interface Live {
+  status: LiveStatus;
+  subscribe: (listener: Listener) => () => void;
+}
+
+const LiveContext = createContext<Live>({ status: "offline", subscribe: () => () => {} });
+
+/** Which cached queries an event makes stale. */
+export function keysFor(event: ApiEvent): QueryKey[] {
+  const id = event.subject_id;
+  switch (event.subject_type) {
+    case "run": {
+      const stale: QueryKey[] = [keys.overview, keys.run(id)];
+      if (event.kind === "run.status") stale.push(keys.inbox, keys.files(id));
+      if (event.kind === "run.tool") stale.push(keys.files(id));
+      // The event names the run, not its task: refresh every open task view
+      // (inactive cached ones are only marked stale) so task detail stays live.
+      stale.push(keys.tasks);
+      return stale;
+    }
+    case "question":
+      return [keys.inbox, keys.overview, keys.question(id)];
+    case "task":
+      return [keys.overview, keys.task(id)];
+    case "queue":
+      return [keys.overview];
+    case "message":
+      return [keys.conversation];
+    case "account":
+      return [keys.accounts, keys.overview];
+    default:
+      return [];
+  }
+}
+
+/** The newest activity page holds at most this many events; older ones are
+ * reached through its `next_before` ("Load older"). */
+export const ACTIVITY_MAX = 500;
+
+/** Live run events go straight into that run's activity feed (no refetch). */
+export function appendActivity(client: QueryClient, event: ApiEvent): void {
+  if (event.subject_type !== "run") return;
+  client.setQueryData<ActivityPage>(keys.activity(event.subject_id), (page) => {
+    if (!page || page.events.some((e) => e.id === event.id)) return page;
+    const events = [...page.events, event];
+    if (events.length <= ACTIVITY_MAX) return { ...page, events };
+    const kept = events.slice(-ACTIVITY_MAX);
+    return { ...page, events: kept, next_before: kept[0]?.id ?? null };
+  });
+}
+
+interface Props {
+  children: ReactNode;
+  url?: string;
+  /** Invalidations are batched: a burst of tool calls refetches once. */
+  flushMs?: number;
+  /** Delay before reconnecting after the server closed the stream for good. */
+  retryMs?: number;
+}
+
+export function LiveEventsProvider({
+  children,
+  url = "/api/events/stream",
+  flushMs = 300,
+  retryMs = 5000,
+}: Props) {
+  const client = useQueryClient();
+  const [status, setStatus] = useState<LiveStatus>("connecting");
+  const listeners = useRef(new Set<Listener>());
+
+  useEffect(() => {
+    let source: EventSource | undefined;
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    const stale = new Map<string, QueryKey>();
+
+    const flush = () => {
+      flushTimer = undefined;
+      for (const key of stale.values()) void client.invalidateQueries({ queryKey: key });
+      stale.clear();
+    };
+
+    const connect = () => {
+      source = new EventSource(url);
+      source.onopen = () => setStatus("live");
+      source.onmessage = (message: MessageEvent<string>) => {
+        let event: ApiEvent;
+        try {
+          event = JSON.parse(message.data) as ApiEvent;
+        } catch {
+          return;
+        }
+        appendActivity(client, event);
+        for (const key of keysFor(event)) stale.set(JSON.stringify(key), key);
+        flushTimer ??= setTimeout(flush, flushMs);
+        for (const listener of listeners.current) listener(event);
+      };
+      // The server has no cursor for us (first connect, or we were away too
+      // long): refetch everything instead of replaying the backlog.
+      source.addEventListener("reset", () => void client.invalidateQueries());
+      source.onerror = () => {
+        if (source?.readyState === EventSource.CLOSED) {
+          // HTTP error (503: too many streams, 401/403: not via Tailscale):
+          // the browser gives up, so we retry.
+          setStatus("offline");
+          if (!closed) retryTimer = setTimeout(connect, retryMs);
+        } else {
+          setStatus("connecting"); // the browser reconnects by itself
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      source?.close();
+      clearTimeout(flushTimer);
+      clearTimeout(retryTimer);
+    };
+  }, [client, url, flushMs, retryMs]);
+
+  const subscribe = useCallback((listener: Listener) => {
+    listeners.current.add(listener);
+    return () => {
+      listeners.current.delete(listener);
+    };
+  }, []);
+
+  return <LiveContext.Provider value={{ status, subscribe }}>{children}</LiveContext.Provider>;
+}
+
+export function useLiveStatus(): LiveStatus {
+  return useContext(LiveContext).status;
+}
+
+/** Call `listener` for every live event while the component is mounted. */
+export function useLiveEvents(listener: Listener): void {
+  const { subscribe } = useContext(LiveContext);
+  const latest = useRef(listener);
+  latest.current = listener;
+  useEffect(() => subscribe((event) => latest.current(event)), [subscribe]);
+}

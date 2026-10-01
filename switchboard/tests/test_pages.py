@@ -114,6 +114,7 @@ def test_every_route_is_async_and_expected_routes_exist(env):
     seen = {(m, r.path) for r in routes for m in r.methods}
     assert seen == {
         ("GET", "/"),
+        ("GET", "/inbox"),
         ("GET", "/q/{question_id}"),
         ("POST", "/q/{question_id}"),
         ("GET", "/run/{run_id}"),
