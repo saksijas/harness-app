@@ -3,6 +3,7 @@ import { useOverview } from "./api/queries";
 import { useLiveStatus } from "./live/LiveEvents";
 import { Overview } from "./pages/Overview";
 import { QuestionPage, Questions } from "./pages/Questions";
+import { RunDetail } from "./pages/RunDetail";
 
 const LIVE_LABEL = { live: "live", connecting: "reconnecting…", offline: "offline" };
 
@@ -40,6 +41,7 @@ export function App() {
           <Route path="/" element={<Overview />} />
           <Route path="/questions" element={<Questions />} />
           <Route path="/questions/:questionId" element={<QuestionPage />} />
+          <Route path="/runs/:runId" element={<RunDetail />} />
           <Route path="*" element={<p className="muted">Not found.</p>} />
         </Routes>
       </main>
