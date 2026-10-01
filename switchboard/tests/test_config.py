@@ -135,8 +135,29 @@ def test_example_config_loads() -> None:
     assert cfg.settings.bind_socket == Path("/run/switchboard/switchboard.sock")
     assert cfg.settings.worker_user == "sbworker"
     assert cfg.orchestrator_account_config().alias == "claude-a"
-    # Server mode (bind_socket) requires Google sign-in; push stays optional.
-    assert cfg.settings.auth is not None and cfg.settings.push is None
+    # Access is Tailscale-only (user decision): the auth and push blocks are
+    # kept in the example, commented out, and nothing requires them.
+    assert cfg.settings.auth is None and cfg.settings.push is None
+
+
+def test_example_auth_block_still_loads_when_uncommented(tmp_path: Path) -> None:
+    # The unused auth model stays valid: a config that still has an auth block
+    # (an older deploy, or the example's block uncommented) must keep loading.
+    example = Path(__file__).parent.parent / "config.example"
+    text = (example / "switchboard.yaml").read_text()
+    lines = text.splitlines()
+    start = lines.index("# auth:")
+    block = ["auth:"]
+    for line in lines[start + 1 :]:
+        if not line.startswith("#   "):
+            break
+        block.append(line.removeprefix("#"))
+    assert len(block) > 1, "the example keeps a commented auth block"
+    for name in ("accounts.yaml", "repos.yaml"):
+        write(tmp_path, name, (example / name).read_text())
+    write(tmp_path, "switchboard.yaml", text + "\n".join(block) + "\n")
+    auth = load_config(tmp_path).settings.auth
+    assert auth is not None and auth.allowed_emails == ["you@example.com"]
 
 
 # M2b failure modes pinned below:

@@ -44,6 +44,11 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
 16. The `--python` interpreter that doctor runs as ROOT for control probes is
     not root-owned, or is group/world-writable: whoever can replace it runs
     code as root.
+17. (M2b) A deploy that never ran `npm run build` (or a half-finished one):
+    `/` silently keeps the M1 pages and `/app/` is 404. Doctor must FAIL the
+    `dashboard` check (no index.html or no sw.js in dashboard_path) and say how
+    to build it. Access stays Tailscale-only (user decision): doctor must not
+    check or require Google sign-in or Web Push, even in server mode.
 """
 
 import os
@@ -145,6 +150,10 @@ def host(config, tmp_path):
     s.worker_user, s.worker_cli = "sbworker", cli
     s.bind_socket = Path("/run/switchboard/switchboard.sock")
     s.telegram_chat_id = 42
+    s.dashboard_dir = tmp_path / "dist"
+    s.dashboard_dir.mkdir()
+    for name in ("index.html", "sw.js"):
+        (s.dashboard_dir / name).write_text("built")
     make_repo_layout(config.repos[0].path)
     return config
 
@@ -158,9 +167,9 @@ def test_isolated_host_passes(host) -> None:
     checks = run_checks(host, TOKEN, runner)
     assert all(c.ok for c in checks), format_report(checks)
     assert set(by_name(checks)) == {
-        "telegram", "sandbox", "sandbox exclusions", "sdk process", "worker user",
-        "worker cli", "probe python", "repo permissions", "database",
-        "state dir", "api socket",
+        "telegram", "dashboard", "sandbox", "sandbox exclusions", "sdk process",
+        "worker user", "worker cli", "probe python", "repo permissions",
+        "database", "state dir", "api socket",
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail
@@ -569,3 +578,42 @@ def test_missing_probe_python_fails(host, monkeypatch) -> None:
     monkeypatch.setattr(doctor, "stat_python", missing)
     check = by_name(run_checks(host, TOKEN, FakeRunner()))["probe python"]
     assert not check.ok and "No such file" in check.detail
+
+
+# M2b: the dashboard build (failure mode 17). No sign-in or push checks: the
+# host fixture is server mode (bind_socket) with no auth, no push and only the
+# Telegram token in the environment, and every check passes.
+
+
+@pytest.mark.parametrize(
+    "missing", [("sw.js",), ("index.html",), ("index.html", "sw.js")]
+)
+def test_dashboard_must_be_built(host, missing) -> None:
+    for name in missing:
+        (host.settings.dashboard_dir / name).unlink()
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["dashboard"]
+    assert not check.ok
+    assert "npm ci && npm run build" in check.detail and "web-ui" in check.detail
+    for name in missing:
+        assert name in check.detail
+
+
+def test_dashboard_dir_that_does_not_exist_fails(host, tmp_path) -> None:
+    host.settings.dashboard_dir = tmp_path / "never-built"
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["dashboard"]
+    assert not check.ok and str(tmp_path / "never-built") in check.detail
+
+
+def test_built_dashboard_passes_and_names_its_path(host) -> None:
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["dashboard"]
+    assert check.ok and str(host.settings.dashboard_dir) in check.detail
+
+
+def test_server_mode_needs_no_sign_in_or_push(host) -> None:
+    # Tailscale only (user decision): no Google secret, no VAPID key, no auth.
+    assert host.settings.bind_socket is not None
+    assert host.settings.auth is None and host.settings.push is None
+    checks = run_checks(host, {"SWITCHBOARD_TELEGRAM_TOKEN": "1:abc"}, FakeRunner())
+    assert all(c.ok for c in checks), format_report(checks)
+    names = set(by_name(checks))
+    assert not names & {"sign-in", "auth", "web push", "push"}

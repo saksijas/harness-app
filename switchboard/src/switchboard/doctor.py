@@ -198,6 +198,30 @@ def _telegram(config: Config, environ: Mapping[str, str]) -> Check:
     return Check("telegram", False, missing)
 
 
+# What a finished `npm run build` leaves in web-ui/dist: the app shell and the
+# service worker (written last; scripts/check-sw.mjs then verifies it).
+DASHBOARD_FILES = ("index.html", "sw.js")
+
+
+def _dashboard(config: Config) -> Check:
+    """The built dashboard the daemon serves under /app/.
+
+    Without it the daemon still starts, `/` stays the M1 pages and /app/ is
+    404, so a deploy that skipped the build would otherwise go unnoticed.
+    Access to it is Tailscale-only (no sign-in, no Web Push: user decision),
+    so there is nothing about auth or push to check here.
+    """
+    dist = config.settings.dashboard_path
+    missing = [n for n in DASHBOARD_FILES if not (dist / n).is_file()]
+    if missing:
+        return Check(
+            "dashboard", False,
+            f"{dist} has no {', '.join(missing)}: run `npm ci && npm run build` "
+            "in web-ui (deploy/README.md, step 3)",
+        )  # fmt: skip
+    return Check("dashboard", True, f"built at {dist} (served under /app/)")
+
+
 def _sandbox(config: Config) -> Check:
     """The effective worker sandbox, as ClaudeRuntime builds it for each account.
 
@@ -385,6 +409,7 @@ def run_checks(
     s = config.settings
     checks = [
         _telegram(config, environ),
+        _dashboard(config),
         _sandbox(config),
         _exclusions(config),
         _sdk_process(),
