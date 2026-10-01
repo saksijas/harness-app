@@ -218,7 +218,9 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     assert options.sandbox["autoAllowBashIfSandboxed"] is False
     assert options.sandbox["allowUnsandboxedCommands"] is False
     assert options.sandbox["failIfUnavailable"] is True
-    assert "filesystem" not in options.sandbox  # the orchestrator writes nothing
+    # The orchestrator writes nothing, and its sandbox (it has no Bash today)
+    # would not let a command read its own account's credentials/transcripts.
+    assert options.sandbox["filesystem"] == {"denyRead": [str(tmp_path / "acct")]}
     assert "reply_to_user" in options.system_prompt
     assert f"app = {tmp_path / 'repo'}" in options.system_prompt
     assert brain.options(None).resume is None

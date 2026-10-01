@@ -46,8 +46,9 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   from `git lfs install --system`) cannot be triggered by a `.gitattributes` a worker
   commits.
 - `switchboard doctor` checks all of this (`repo permissions`): no clone root or parent
-  is group- or world-writable, and `.git/config` and `.git/hooks` are neither writable
-  by group or others nor (on Linux) missing the immutable flag.
+  is group- or world-writable or owned by `sbworker` (an owner can chmod it back), and
+  `.git/config` and `.git/hooks` are neither writable by group or others nor (on Linux)
+  missing the immutable flag.
 - Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`
   and runs with `GIT_DIR` and `GIT_COMMON_DIR` pinned to the repo's own `.git`. A worker
   could otherwise create `.git/commondir` pointing at a git dir it controls, whose config
@@ -63,6 +64,23 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
 
 Refs and objects stay writable: review agent branches before merging them, and keep a
 remote copy of the default branch.
+
+### Accepted risk: one worker user for every account
+
+All accounts' config dirs (`/srv/switchboard/accounts/*`: OAuth credentials and session
+transcripts, including the orchestrator's) belong to `sbworker`, the same user every
+CLI runs as. Sandboxed Bash commands cannot read them: the sandbox denies reads of
+every account's config dir (`filesystem.denyRead`, built from `accounts.yaml`), and
+`switchboard doctor` FAILs `sandbox` if one is missing. What remains:
+
+- Tools that do not run in the sandbox (Read, Glob, Grep, Edit...) are governed only by
+  the permission policy: a worker's Read outside its worktree is not auto-allowed, so it
+  reaches you as a permission question. Deny reads of `/srv/switchboard/accounts`.
+- Commands in `sandbox.excluded_commands` run outside the sandbox (still behind the
+  permission prompt) and are not covered by `denyRead`.
+- The CLI itself, as `sbworker`, can read every account's credentials.
+
+Per-account OS users (one worker user per account) come in M3.
 
 ### Stopping agent processes
 
@@ -303,9 +321,10 @@ Run after the first deploy and after every update.
    → every line `PASS`. Doctor runs as root. Its `--python` (default
    `/usr/bin/python3`) runs the probes as root and as `sbworker`, so it must be a
    root-owned interpreter that is not group- or world-writable (and neither are its
-   directories): check with `stat -L -c '%U %a' /usr/bin/python3` → `root 755`. Never
-   point it at a virtualenv or anything under `/srv` or a home directory. `--daemon-user`
-   defaults to `switchboard`.
+   directories): check with `stat -L -c '%U %a' /usr/bin/python3` → `root 755`. Doctor
+   checks the file itself (`probe python`, following symlinks) and runs no probe when it
+   FAILs; it does not check the directories. Never point it at a virtualenv or anything
+   under `/srv` or a home directory. `--daemon-user` defaults to `switchboard`.
 2. `sudo -u sbworker curl --unix-socket /run/switchboard/switchboard.sock http://sb/api/inbox`
    → permission denied (fallback: `sudo -u sbworker curl -m 3 http://127.0.0.1:8700/api/inbox` times out).
 3. `sudo -u sbworker cat /var/lib/switchboard/switchboard.db` → permission denied.

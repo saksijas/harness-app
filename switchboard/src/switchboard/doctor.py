@@ -23,7 +23,7 @@ from pathlib import Path
 
 from switchboard.config import TELEGRAM_TOKEN_ENV, Config
 from switchboard.orchestrator import claude_brain
-from switchboard.runtimes.sandbox import sandbox_settings
+from switchboard.runtimes.claude import ClaudeRuntime
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 PROBE_RESULTS = ("DENIED", "OPEN", "MISSING", "UNREACHABLE")
@@ -92,6 +92,11 @@ class Check:
     name: str
     ok: bool
     detail: str
+
+
+def stat_python(path: str) -> os.stat_result:
+    """stat() of the probe interpreter (follows symlinks: the real binary)."""
+    return os.stat(path)
 
 
 def lookup_uid(user: str) -> int:
@@ -194,17 +199,40 @@ def _telegram(config: Config, environ: Mapping[str, str]) -> Check:
 
 
 def _sandbox(config: Config) -> Check:
-    settings = sandbox_settings(config.settings.sandbox)
-    if settings is None:
-        return Check("sandbox", False, "sandbox.enabled is false")
-    safe = (
-        settings.get("autoAllowBashIfSandboxed") is False
-        and settings.get("allowUnsandboxedCommands") is False
-        and settings.get("failIfUnavailable") is True
+    """The effective worker sandbox, as ClaudeRuntime builds it for each account.
+
+    Sandboxed commands must not read any account's CLAUDE_CONFIG_DIR (OAuth
+    credentials, session transcripts including the orchestrator's).
+    """
+    runtime = ClaudeRuntime.for_config(config)
+    git_dir = config.repos[0].path / ".git" if config.repos else None
+    config_dirs = [str(a.config_dir) for a in config.accounts]
+    problems: list[str] = []
+    for account in config.accounts:
+        settings = runtime.isolation(account.config_dir, git_dir)["sandbox"]
+        if settings is None:
+            return Check("sandbox", False, "sandbox.enabled is false")
+        safe = (
+            settings.get("autoAllowBashIfSandboxed") is False
+            and settings.get("allowUnsandboxedCommands") is False
+            and settings.get("failIfUnavailable") is True
+        )
+        if not safe:
+            return Check("sandbox", False, f"unsafe sandbox settings: {settings}")
+        denied = settings.get("filesystem", {}).get("denyRead", [])
+        if missing := [d for d in config_dirs if d not in denied]:
+            problems.append(
+                f"runs on {account.alias} can read {', '.join(missing)} "
+                "(not in filesystem.denyRead)"
+            )
+    if problems:
+        return Check("sandbox", False, "; ".join(problems))
+    return Check(
+        "sandbox",
+        True,
+        "enabled; Bash still goes through can_use_tool; denyRead "
+        + ", ".join(config_dirs),
     )
-    if safe:
-        return Check("sandbox", True, "enabled; Bash still goes through can_use_tool")
-    return Check("sandbox", False, f"unsafe sandbox settings: {settings}")
 
 
 def _program(command: str) -> str:
@@ -269,19 +297,33 @@ def _immutable(path: Path, runner: Runner, problems: list[str]) -> None:
         problems.append(f"{path} is not immutable (chattr +i)")
 
 
-def _repo_permissions(config: Config, runner: Runner, platform: str) -> Check:
+def _not_worker_owned(path: Path, worker_uid: int, problems: list[str]) -> None:
+    """Its owner can chmod a path back to writable, whatever its mode now."""
+    try:
+        owner = path.stat().st_uid
+    except OSError:
+        return  # already reported by _not_writable
+    if owner == worker_uid:
+        problems.append(f"{path} is owned by the worker user (uid {worker_uid})")
+
+
+def _repo_permissions(
+    config: Config, runner: Runner, platform: str, worker_uid: int
+) -> Check:
     """Workers must not be able to swap a clone's .git, config or hooks.
 
     A group-writable clone root (or its parent) lets sbworker rename .git (or
     the clone) away and drop in one whose config defines a filter driver; the
-    daemon's `git worktree add` would run it. .git itself stays group-writable
-    for commits, so config and hooks must be immutable (checked on Linux).
+    daemon's `git worktree add` would run it; a clone root sbworker owns it can
+    make writable again. .git itself stays group-writable for commits, so
+    config and hooks must be immutable (checked on Linux).
     """
     linux = platform.startswith("linux")
     problems: list[str] = []
     paths = [p for repo in config.repos for p in (repo.path, repo.path.parent)]
     for path in dict.fromkeys(paths):
         _not_writable(path, problems)
+        _not_worker_owned(path, worker_uid, problems)
     for repo in config.repos:
         for path in (repo.path / ".git" / "config", repo.path / ".git" / "hooks"):
             if _not_writable(path, problems) and linux:
@@ -292,6 +334,25 @@ def _repo_permissions(config: Config, runner: Runner, platform: str) -> Check:
     if not linux:
         return Check("repo permissions", True, f"{detail}; immutability not checked")
     return Check("repo permissions", True, f"{detail} immutable")
+
+
+def _probe_python(python: str) -> Check:
+    """Control probes run `python` as root: only root may be able to change it."""
+    try:
+        st = stat_python(python)
+    except OSError as exc:
+        return Check("probe python", False, f"{python}: {exc.strerror or exc}")
+    mode = stat.S_IMODE(st.st_mode)
+    if st.st_uid != 0:
+        problem = f"is not owned by root (uid {st.st_uid})"
+    elif mode & 0o022:
+        problem = f"is group/world-writable ({mode:04o})"
+    else:
+        problem = None
+    if problem is not None:
+        detail = f"{python} {problem}; doctor runs it as root"
+        return Check("probe python", False, detail)
+    return Check("probe python", True, f"{python} is root-owned ({mode:04o})")
 
 
 def _worker_cli(cli: Path, runner: Runner, daemon_user: str) -> Check:
@@ -338,7 +399,10 @@ def run_checks(
         return [*checks, Check("worker user", False, f"no such user: {user}")]
     checks.append(Check("worker user", True, f"{user} (uid {uid})"))
     checks.append(_worker_cli(s.worker_cli, runner, daemon_user))
-    checks.append(_repo_permissions(config, runner, platform))
+    checks.append(_repo_permissions(config, runner, platform, uid))
+    checks.append(probe_python := _probe_python(python))
+    if not probe_python.ok:
+        return checks  # never run an interpreter others can replace as root
 
     def probe(name: str, kind: str, target: str, what: str) -> None:
         # Control first (as root, i.e. the doctor's own user), then the worker.

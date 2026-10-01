@@ -359,16 +359,20 @@ async def test_stream_end_drops_only_its_own_session(tmp_path):
 # unsandboxed when bubblewrap is missing; unsandboxed retries allowed; git commit
 # blocked by the sandbox; a writable .git/hooks or .git/config; the bot token or
 # another SWITCHBOARD_* secret reaching the CLI env; worker_cli unused; a sandbox
-# dict sent although the sandbox is disabled.
+# dict sent although the sandbox is disabled; sandboxed commands able to read an
+# account's CLAUDE_CONFIG_DIR (OAuth credentials, session transcripts including
+# the orchestrator's) - ruling final #3.
 
 
 async def test_worker_isolation_options(tmp_path):
     FakeClient.instances.clear()
     cli = Path("/usr/local/libexec/switchboard/worker-cli")
+    orch_dir = tmp_path / "orch-acct"
     rt = ClaudeRuntime(
         client_factory=FakeClient,
         cli_path=cli,
         sandbox=SandboxConfig(network_allowed_domains=["pypi.org"]),
+        deny_read=[orch_dir, tmp_path / "cfg"],
     )
     rt.callbacks = Recorder()
     git_dir = tmp_path / "repo" / ".git"
@@ -385,6 +389,8 @@ async def test_worker_isolation_options(tmp_path):
         "filesystem": {
             "allowWrite": [str(git_dir)],
             "denyWrite": [str(git_dir / "hooks"), str(git_dir / "config")],
+            # The run's own account first, then every other account, once each.
+            "denyRead": [str(tmp_path / "cfg"), str(orch_dir)],
         },
     }
     assert options.env["SWITCHBOARD_TELEGRAM_TOKEN"] == ""
@@ -426,3 +432,23 @@ async def test_runtime_never_hands_switchboard_secrets_to_the_cli(
     merged = {**os.environ, **env}  # what the SDK hands the CLI process
     assert merged[TELEGRAM_TOKEN_ENV] == ""
     await rt.close("r_1")
+
+
+async def test_worker_sandbox_denies_reading_every_account_config_dir(
+    tmp_path, config
+):
+    """for_config (what app.build uses) hides all accounts' config dirs."""
+    FakeClient.instances.clear()
+    config.settings.worker_cli = Path("/usr/local/libexec/switchboard/worker-cli")
+    rt = ClaudeRuntime.for_config(config, client_factory=FakeClient)
+    assert rt.cli_path == config.settings.worker_cli
+    assert rt.sandbox is config.settings.sandbox
+    rt.callbacks = Recorder()
+    await rt.start(replace(spec(tmp_path), config_dir=tmp_path / "cb"), "go")
+    sandbox = FakeClient.instances[0].options.sandbox
+    assert sandbox["filesystem"] == {
+        "denyRead": [str(tmp_path / "cb"), str(tmp_path / "ca")],
+    }
+    await rt.close("r_1")
+    off = ClaudeRuntime(client_factory=FakeClient, deny_read=[tmp_path / "ca"])
+    assert off.isolation(tmp_path / "ca", None)["sandbox"] is None

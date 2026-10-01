@@ -151,6 +151,8 @@ class ClaudeBrain:
             cli_path=self.cli_path,
             # env (account, blanked bot token) and the bash sandbox, built the
             # same way as for workers. No git_dir: the orchestrator writes nothing.
+            # The sandbox denies reading its own config dir (it has no Bash
+            # today; defence in depth if a sandboxed tool is ever added).
             **isolation_options(self.config_dir, self.sandbox),
             # Constant for a given config, so the prompt prefix caches.
             system_prompt=system_prompt(self.repos),

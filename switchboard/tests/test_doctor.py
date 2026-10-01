@@ -36,6 +36,14 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
     driver, which the daemon's `git worktree add` runs. Same for a
     group/world-writable .git/config or .git/hooks, or (Linux) one that is not
     immutable. lsattr failing must FAIL ("could not verify"), not pass.
+14. The effective worker sandbox (what ClaudeRuntime.for_config builds) lets
+    sandboxed commands read an account's CLAUDE_CONFIG_DIR (credentials,
+    transcripts): every account's config dir must be in filesystem.denyRead.
+15. A clone root (or its parent) is owned by the worker uid: it is not
+    writable today, but its owner can chmod it back (ruling final minors).
+16. The `--python` interpreter that doctor runs as ROOT for control probes is
+    not root-owned, or is group/world-writable: whoever can replace it runs
+    code as root.
 """
 
 import os
@@ -58,6 +66,7 @@ from switchboard.doctor import (
     run_checks,
 )
 from switchboard.orchestrator import claude_brain
+from switchboard.runtimes import sandbox as sandbox_module
 
 TOKEN = {"SWITCHBOARD_TELEGRAM_TOKEN": "1:abc"}
 VERSION = CommandResult(0, "2.1.285 (Claude Code)\n", "")
@@ -89,6 +98,21 @@ def worker_uid(monkeypatch):
         return WORKER_UID
 
     monkeypatch.setattr(doctor, "lookup_uid", lookup)
+
+
+ROOT_PYTHON = os.stat_result((0o100755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+
+
+@pytest.fixture(autouse=True)
+def python_stat(monkeypatch):
+    """The probe interpreter looks root-owned 0755 unless a test says otherwise."""
+    seen: dict[str, os.stat_result] = {}
+
+    def fake(path: str) -> os.stat_result:
+        return seen.get(path, ROOT_PYTHON)
+
+    monkeypatch.setattr(doctor, "stat_python", fake)
+    return seen
 
 
 class FakeRunner:
@@ -135,8 +159,11 @@ def test_isolated_host_passes(host) -> None:
     assert all(c.ok for c in checks), format_report(checks)
     assert set(by_name(checks)) == {
         "telegram", "sandbox", "sandbox exclusions", "sdk process", "worker user",
-        "worker cli", "repo permissions", "database", "state dir", "api socket",
+        "worker cli", "probe python", "repo permissions", "database",
+        "state dir", "api socket",
     }  # fmt: skip
+    for account in host.accounts:
+        assert str(account.config_dir) in by_name(checks)["sandbox"].detail
     db = str(host.settings.db_path)
     sock = str(host.settings.bind_socket)
     assert [
@@ -232,7 +259,7 @@ def test_unsafe_sandbox_settings_fail(host, monkeypatch) -> None:
             "failIfUnavailable": True,
         }
 
-    monkeypatch.setattr(doctor, "sandbox_settings", unsafe)
+    monkeypatch.setattr(sandbox_module, "sandbox_settings", unsafe)
     checks = by_name(run_checks(host, TOKEN, FakeRunner()))
     assert not checks["sandbox"].ok
     assert "autoAllowBashIfSandboxed" in checks["sandbox"].detail
@@ -476,3 +503,69 @@ def test_immutability_is_only_checked_on_linux(host) -> None:
     check = repo_check(host, runner, platform="darwin")
     assert check.ok and "immutability not checked" in check.detail
     assert not [c for c in runner.calls if c[0] == LSATTR]
+
+
+def test_sandbox_fails_unless_every_account_config_dir_is_unreadable(
+    host, monkeypatch
+) -> None:
+    real = sandbox_module.sandbox_settings
+
+    def only_own_dir(cfg, *, git_dir=None, deny_read=()):
+        return real(cfg, git_dir=git_dir, deny_read=list(deny_read)[:1])
+
+    monkeypatch.setattr(sandbox_module, "sandbox_settings", only_own_dir)
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["sandbox"]
+    assert not check.ok and "denyRead" in check.detail
+    assert str(host.accounts[1].config_dir) in check.detail
+
+    def no_deny(cfg, *, git_dir=None, deny_read=()):
+        return real(cfg, git_dir=git_dir)
+
+    monkeypatch.setattr(sandbox_module, "sandbox_settings", no_deny)
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["sandbox"]
+    assert not check.ok and str(host.accounts[0].config_dir) in check.detail
+
+
+@pytest.mark.parametrize("target", ["repo", "parent"])
+def test_clone_root_owned_by_the_worker_fails(host, monkeypatch, target) -> None:
+    repo = host.repos[0].path
+    path = repo if target == "repo" else repo.parent
+    me = path.stat().st_uid
+    monkeypatch.setattr(doctor, "lookup_uid", lambda user: me)
+    check = repo_check(host)
+    assert not check.ok and str(path) in check.detail
+    assert "owned by the worker" in check.detail
+
+
+@pytest.mark.parametrize(
+    ("uid", "mode", "why"),
+    [
+        (1000, 0o100755, "not owned by root"),
+        (0, 0o100775, "group/world-writable"),
+        (0, 0o100757, "group/world-writable"),
+    ],
+)
+def test_probe_python_must_be_root_owned_and_not_writable(
+    host, python_stat, uid, mode, why
+) -> None:
+    python_stat["/opt/py/bin/python3"] = os.stat_result(
+        (mode, 0, 0, 1, uid, 0, 0, 0, 0, 0)
+    )
+    checks = by_name(
+        run_checks(host, TOKEN, FakeRunner(), python="/opt/py/bin/python3")
+    )
+    check = checks["probe python"]
+    assert not check.ok and why in check.detail
+    assert "/opt/py/bin/python3" in check.detail
+    assert "database" not in checks  # nothing was run with it as root
+    ok = by_name(run_checks(host, TOKEN, FakeRunner()))["probe python"]
+    assert ok.ok and "/usr/bin/python3" in ok.detail
+
+
+def test_missing_probe_python_fails(host, monkeypatch) -> None:
+    def missing(path: str) -> os.stat_result:
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(doctor, "stat_python", missing)
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["probe python"]
+    assert not check.ok and "No such file" in check.detail
