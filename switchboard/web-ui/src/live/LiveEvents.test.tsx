@@ -13,7 +13,11 @@ describe("keysFor", () => {
       keys.overview,
       keys.run("r_1"),
       keys.files("r_1"),
+      keys.tasks,
     ]);
+    // Run events refresh every open task view (the run's task id is not in
+    // the event), so task detail stays live.
+    expect(keysFor(event({ kind: "run.message" }))).toContainEqual(keys.tasks);
     expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.inbox);
     expect(keysFor(event({ subject_type: "question", subject_id: "q_1" }))).toEqual([
       keys.inbox,
@@ -77,6 +81,7 @@ test("events reach listeners and invalidations are batched", async () => {
     keys.overview,
     keys.run("r_1"),
     keys.files("r_1"),
+    keys.tasks,
   ]);
 });
 

@@ -11,6 +11,8 @@ export const keys = {
   files: (id: string) => ["files", id] as const,
   question: (id: string) => ["question", id] as const,
   task: (id: string) => ["task", id] as const,
+  /** Prefix of every task view: run events refresh them all. */
+  tasks: ["task"] as const,
   conversation: ["conversation"] as const,
   accounts: ["accounts"] as const,
   repos: ["repos"] as const,

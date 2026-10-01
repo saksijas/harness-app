@@ -29,6 +29,9 @@ export function keysFor(event: ApiEvent): QueryKey[] {
       const stale: QueryKey[] = [keys.overview, keys.run(id)];
       if (event.kind === "run.status") stale.push(keys.inbox, keys.files(id));
       if (event.kind === "run.tool") stale.push(keys.files(id));
+      // The event names the run, not its task: refresh every open task view
+      // (inactive cached ones are only marked stale) so task detail stays live.
+      stale.push(keys.tasks);
       return stale;
     }
     case "question":

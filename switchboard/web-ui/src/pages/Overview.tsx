@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { api, unwrap } from "../api/client";
 import { keys, useOverview } from "../api/queries";
 import type { Overview as OverviewData } from "../api/types";
+import { Inbox } from "../components/Inbox";
 import { QueueList } from "../components/QueueList";
 import { ago, describeEvent } from "../lib/format";
 import { step, useHotkeys } from "../lib/hotkeys";
@@ -61,6 +62,8 @@ export function Overview() {
 
   return (
     <div className="panes">
+      <Inbox overview={data} />
+
       <section aria-labelledby="runs-heading">
         <h2 id="runs-heading">Agents</h2>
         <input
@@ -128,18 +131,6 @@ export function Overview() {
         <Link className="button" to="/tasks/new">
           New task
         </Link>
-      </section>
-
-      <section aria-labelledby="inbox-heading">
-        <h2 id="inbox-heading">Waiting on you</h2>
-        <p>
-          <Link to="/questions">
-            {data.pending_questions} pending question{data.pending_questions === 1 ? "" : "s"}
-          </Link>
-        </p>
-        <p>
-          <Link to="/chat">Chat with the orchestrator</Link>
-        </p>
       </section>
     </div>
   );
