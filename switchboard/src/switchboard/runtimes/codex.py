@@ -10,6 +10,11 @@ run outside the workspace-write sandbox, with network and writes beyond the
 worktree. Command approvals are therefore never auto-accepted (the repo's
 `auto_allow_commands` does not apply to Codex); only file changes contained in
 the worktree are.
+
+A read-only role (M3b: plan/review) runs in the `read-only` sandbox: no command
+can write. Its only writes are `.switchboard/` artifacts through file-change
+approvals, accepted only when every path resolves inside `.switchboard/` and
+declined (never asked) otherwise. Command approvals stay the operator's call.
 """
 
 import asyncio
@@ -33,7 +38,7 @@ from switchboard.runtimes.codex_rpc import (
     CodexUnavailable,
 )
 from switchboard.runtimes.env import codex_env
-from switchboard.runtimes.policy import is_auto_allowed
+from switchboard.runtimes.policy import is_auto_allowed, is_path_in_artifacts
 
 log = logging.getLogger(__name__)
 
@@ -155,7 +160,7 @@ class CodexRuntime:
         params: dict[str, Any] = {
             "cwd": str(spec.cwd),
             "approvalPolicy": APPROVAL,
-            "sandbox": "workspace-write",
+            "sandbox": "workspace-write" if spec.capability == "build" else "read-only",
         }
         if spec.model:
             params["model"] = spec.model
@@ -187,6 +192,13 @@ class CodexRuntime:
                 "excludeTmpdirEnvVar": True,
             },
         }
+        if spec.capability != "build":
+            # Read-only role (M3b): the kernel sandbox writes nothing at all;
+            # .switchboard/ artifacts arrive as file-change approvals instead.
+            # readOnly has no writable roots (schema 0.159.3): the run's private
+            # TMPDIR is still set but not writable; tools that need a temp dir
+            # fail in the sandbox and their escalation goes to the operator.
+            params["sandboxPolicy"] = {"type": "readOnly", "networkAccess": False}
         if spec.model:
             params["model"] = spec.model
         if spec.effort:
@@ -438,6 +450,23 @@ class CodexRuntime:
                     well_formed = False  # unexpected shape: fail closed
                 elif move is not None:
                     touched.append(move)
+            if spec.capability != "build":
+                # Read-only role: only .switchboard/ artifacts, decided here and
+                # never asked (an edit to source is not the operator's to grant).
+                ok = (
+                    bool(paths)
+                    and well_formed
+                    and not params.get("grantRoot")
+                    and all(is_path_in_artifacts(spec.cwd, p) for p in touched)
+                )
+                if not ok:
+                    assert self.callbacks
+                    await self.callbacks.message(
+                        spec.run_id,
+                        "[switchboard] declined a file change outside .switchboard/ "
+                        "(read-only role)",
+                    )
+                return {"decision": "accept" if ok else "decline"}
             auto = (
                 bool(paths)
                 and well_formed

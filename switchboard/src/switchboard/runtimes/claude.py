@@ -11,6 +11,7 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookMatcher,
     PermissionResultAllow,
     PermissionResultDeny,
     ResultMessage,
@@ -23,7 +24,7 @@ from claude_agent_sdk import (
 from switchboard.config import Config, SandboxConfig
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
-from switchboard.runtimes.policy import is_auto_allowed
+from switchboard.runtimes.policy import decide
 from switchboard.runtimes.sandbox import isolation_options
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,38 @@ def _error_kind(msg: ResultMessage) -> str:
 
 def _stopped() -> PermissionResultDeny:
     return PermissionResultDeny(message="Run was stopped", interrupt=True)
+
+
+def _capability_hooks(spec: RunSpec) -> dict[str, list[HookMatcher]] | None:
+    """Read-only runs: decide every tool call BEFORE the CLI's own permission
+    rules, so a repo's `permissions.allow` cannot widen the role. `deny` and
+    `ask` here beat allow rules; an allowed call returns nothing and continues
+    through the normal flow (and `can_use_tool`, which applies `decide` again)."""
+    if spec.capability == "build":
+        return None
+
+    async def pre_tool_use(
+        input_data: Any, tool_use_id: str | None, context: Any
+    ) -> dict[str, Any]:
+        data = input_data if isinstance(input_data, dict) else {}
+        d = decide(
+            str(data.get("tool_name", "")),
+            data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {},
+            spec.cwd,
+            spec.auto_allow_commands,
+            spec.capability,
+        )
+        if d.kind == "allow":
+            return {}
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": d.kind,
+                "permissionDecisionReason": d.reason,
+            }
+        }
+
+    return {"PreToolUse": [HookMatcher(matcher=None, hooks=[pre_tool_use])]}
 
 
 class ClaudeRuntime:
@@ -141,6 +174,7 @@ class ClaudeRuntime:
             # auto-edit .claude/ (see policy.py).
             setting_sources=["project"],
             can_use_tool=partial(self._can_use_tool, spec),
+            hooks=_capability_hooks(spec),
         )
         client = self.client_factory(options=options)
         await client.connect()
@@ -226,8 +260,13 @@ class ClaudeRuntime:
             return PermissionResultAllow(
                 updated_input={**tool_input, "answers": answer.get("answers", {})}
             )
-        if is_auto_allowed(tool_name, tool_input, spec.cwd, spec.auto_allow_commands):
+        decision = decide(
+            tool_name, tool_input, spec.cwd, spec.auto_allow_commands, spec.capability
+        )
+        if decision.kind == "allow":
             return PermissionResultAllow()
+        if decision.kind == "deny":
+            return PermissionResultDeny(message=decision.reason)
         answer = await self._ask(
             spec,
             "permission",
