@@ -5,9 +5,13 @@ operator renamed, edited or archived is found by its key and left alone. A
 preset whose name an operator persona already holds is created as
 "<name> (preset)" (or "(preset 2)", ...) instead of failing startup. The seed
 is validated by the same PersonaSpec as the API, so a bad committed seed fails
-a test, never production.
+a test, never production. Seeding never fails startup: a preset another
+seeder created concurrently (the unique seed_key index fires) or one whose
+every fallback name is taken is skipped, the latter with a warning.
 """
 
+import logging
+import sqlite3
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -18,6 +22,8 @@ from pydantic import ValidationError
 from switchboard.core import persona_store
 from switchboard.core.personas import PersonaSpec
 from switchboard.core.service import Core
+
+log = logging.getLogger(__name__)
 
 SEED_PATH = Path(str(resources.files("switchboard") / "personas_seed.yaml"))
 MAX_NAME_TRIES = 10
@@ -81,10 +87,25 @@ def seed_personas(core: Core, path: Path = SEED_PATH) -> list[str]:
                 persona = persona_store.create_persona(core, attempt, seed_key=key)
             except persona_store.PersonaConflict:
                 continue
+            except sqlite3.IntegrityError:
+                if _seeded(core, key):
+                    break  # a concurrent seeder created this preset first
+                continue  # a name taken under a different case rule
             created.append(persona.name)
             break
         else:
-            raise persona_store.PersonaConflict(
-                f"seed persona {key!r}: every fallback name for {spec.name!r} is taken"
+            log.warning(
+                "seed persona %r skipped: every fallback name for %r is taken",
+                key,
+                spec.name,
             )
     return created
+
+
+def _seeded(core: Core, key: str) -> bool:
+    return (
+        core.conn.execute(
+            "SELECT 1 FROM personas WHERE seed_key = ?", (key,)
+        ).fetchone()
+        is not None
+    )

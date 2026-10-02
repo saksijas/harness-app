@@ -128,3 +128,50 @@ def test_the_seed_ships_as_package_data() -> None:
     assert SEED_PATH.is_file()
     pyproject = Path(__file__).parent.parent / "pyproject.toml"
     assert '"personas_seed.yaml"' in pyproject.read_text()
+
+
+def test_a_concurrent_seeder_does_not_crash_startup(
+    core: Core, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another daemon seeds "planner" after this one read the seed_keys but
+    before it creates the preset: the unique seed_key index fires and this
+    seeder skips the preset instead of failing startup."""
+    real_create = persona_store.create_persona
+    raced: list[str] = []
+
+    def racing_create(core_, spec, *, seed_key=None):
+        if seed_key == "planner" and not raced:
+            raced.append(seed_key)
+            core_.conn.execute(
+                "INSERT INTO personas (id, name, role, runtime, capability,"
+                " seed_key, created_at, updated_at)"
+                " VALUES ('p_other', 'Planner', 'plan', 'claude', 'read_only',"
+                " 'planner', '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z')"
+            )
+        return real_create(core_, spec, seed_key=seed_key)
+
+    monkeypatch.setattr(persona_store, "create_persona", racing_create)
+    created = seed_personas(core)
+    assert raced == ["planner"]
+    assert created == ["Builder", "Reviewer", "Stack Reviewer"]
+    planners = [p for p in persona_store.list_personas(core) if p.seed_key == "planner"]
+    assert [p.id for p in planners] == ["p_other"]
+    assert seed_personas(core) == []
+
+
+def test_every_fallback_name_taken_skips_the_preset_with_a_warning(
+    core: Core, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name in ["Planner", "Planner (preset)"] + [
+        f"Planner (preset {n})" for n in range(2, 11)
+    ]:
+        persona_store.create_persona(
+            core,
+            PersonaSpec(
+                name=name, role="plan", runtime="claude", capability="read_only"
+            ),
+        )
+    with caplog.at_level("WARNING"):
+        assert seed_personas(core) == ["Builder", "Reviewer", "Stack Reviewer"]
+    assert any("planner" in r.getMessage() for r in caplog.records), caplog.records
+    assert not any(p.seed_key == "planner" for p in persona_store.list_personas(core))
