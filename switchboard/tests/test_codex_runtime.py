@@ -1,0 +1,575 @@
+# switchboard/tests/test_codex_runtime.py
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from switchboard.core.runs import RunClosed
+from switchboard.runtimes.base import RunSpec
+from switchboard.runtimes.codex import CodexRuntime, error_kind, unwrap_shell
+from switchboard.runtimes.codex_rpc import CodexRpcError
+from tests.fakes.fake_codex import FakeCodex
+
+
+class Callbacks:
+    def __init__(self) -> None:
+        self.events: list[tuple[Any, ...]] = []
+        self.answers: list[dict[str, Any]] = []  # replies to question(), in order
+        self.raise_closed = False
+        self.hang = False
+
+    async def activity(self, run_id): ...
+    async def session_started(self, run_id, sid):
+        self.events.append(("session", sid))
+
+    async def message(self, run_id, text):
+        self.events.append(("message", text))
+
+    async def tool_use(self, run_id, tool, tool_input):
+        self.events.append(("tool", tool, tool_input))
+
+    async def turn_finished(self, run_id, summary):
+        self.events.append(("finished", summary))
+
+    async def failed(self, run_id, kind, detail):
+        self.events.append(("failed", kind, detail))
+
+    async def question(self, run_id, kind, body):
+        self.events.append(("question", kind, body))
+        if self.raise_closed:
+            raise RunClosed(run_id)
+        if self.hang:
+            await asyncio.Event().wait()
+        return self.answers.pop(0)
+
+    def kinds(self, name: str) -> list[tuple[Any, ...]]:
+        return [e for e in self.events if e[0] == name]
+
+
+def make(tmp_path: Path, script: dict[str, Any], *, session_id: str | None = None):
+    fake = FakeCodex(tmp_path, script)
+    wt = tmp_path / "wt"
+    wt.mkdir(exist_ok=True)
+    runtime = CodexRuntime(
+        fake.command, lambda config_dir: {**fake.env, "CODEX_HOME": str(config_dir)}
+    )
+    # the fake is `python <script>`: cli is the whole prefix; the runtime's extra
+    # app-server arguments are ignored by the fake
+    cb = Callbacks()
+    runtime.callbacks = cb
+    spec = RunSpec(
+        "r1",
+        wt,
+        tmp_path / "acct",
+        "gpt-x",
+        session_id,
+        ("uv run pytest", "git status"),
+        git_dir=tmp_path / "repo" / ".git",
+        runtime="codex",
+        instructions="Be terse.",
+    )
+    return fake, runtime, cb, spec
+
+
+async def settle(cb: Callbacks, name: str, count: int = 1) -> None:
+    for _ in range(200):
+        if len(cb.kinds(name)) >= count:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"no {name!r} event: {cb.events}")
+
+
+def item(kind: str, **fields: Any) -> dict[str, Any]:
+    return {"id": f"i_{kind}", "type": kind, **fields}
+
+
+async def test_start_normalizes_the_turn_and_sets_sandbox_params(tmp_path) -> None:
+    script = {
+        "turns": [
+            [
+                {
+                    "notify": "item/started",
+                    "params": {
+                        "item": item(
+                            "commandExecution",
+                            command="uv run pytest -q",
+                            cwd="/w",
+                            status="inProgress",
+                        )
+                    },
+                },
+                {
+                    "notify": "item/started",
+                    "params": {
+                        "item": item(
+                            "fileChange",
+                            changes=[
+                                {"path": "a.py", "kind": {"type": "add"}, "diff": ""}
+                            ],
+                        )
+                    },
+                },
+                {
+                    "notify": "item/completed",
+                    "params": {"item": item("agentMessage", text="Done: added a.py")},
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "do it")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert cb.events == [
+        ("session", "thr_fake_1"),
+        ("tool", "Bash", {"command": "uv run pytest -q"}),
+        ("tool", "Edit", {"file_path": "a.py"}),
+        ("message", "Done: added a.py"),
+        ("finished", "Done: added a.py"),
+    ]
+    [thread] = fake.received("thread/start")
+    assert thread["approvalPolicy"] == "on-request"
+    assert thread["sandbox"] == "workspace-write"
+    assert thread["cwd"] == str(spec.cwd) and thread["model"] == "gpt-x"
+    assert thread["developerInstructions"] == "Be terse."
+    [turn] = fake.received("turn/start")
+    assert turn["input"][0]["text"] == "do it" and turn["threadId"] == "thr_fake_1"
+    assert turn["sandboxPolicy"] == {
+        "type": "workspaceWrite",
+        "writableRoots": [str(spec.cwd), str(spec.git_dir)],
+        "networkAccess": False,
+    }
+    assert fake.records()[1]["codex_home"] == str(tmp_path / "acct")
+
+
+async def test_resume_uses_the_persisted_thread_id(tmp_path) -> None:
+    fake, rt, cb, spec = make(tmp_path, {}, session_id="thr_before_restart")
+    await rt.resume(spec, "continue")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert fake.received("thread/start") == []
+    assert fake.received("thread/resume")[0]["threadId"] == "thr_before_restart"
+    assert cb.kinds("session") == [("session", "thr_before_restart")]
+    assert fake.received("turn/start")[0]["threadId"] == "thr_before_restart"
+
+
+async def test_resume_without_a_thread_starts_one_and_missing_thread_raises(
+    tmp_path,
+) -> None:
+    fake, rt, _cb, spec = make(tmp_path, {})
+    await rt.resume(spec, "x")
+    assert fake.received("thread/start") and not fake.received("thread/resume")
+    await rt.close("r1")
+    (tmp_path / "b").mkdir()
+    _, rt2, _, spec2 = make(
+        tmp_path / "b", {"resume_error": "no rollout"}, session_id="gone"
+    )
+    with pytest.raises(CodexRpcError, match="no rollout"):
+        await rt2.resume(spec2, "x")
+    assert rt2.has_session("r1") is False
+
+
+@pytest.mark.parametrize(
+    ("command", "cwd", "auto"),
+    [
+        ("uv run pytest -q", "$WT", True),
+        ('bash -lc "uv run pytest -q"', "$WT", True),
+        ('bash -lc "uv run pytest; rm -rf ~"', "$WT", False),
+        ("rm -rf /", "$WT", False),
+        ("git status", "/etc", False),  # cwd outside the worktree
+        ("git status", "$WT/.git", False),  # cwd inside .git
+    ],
+)
+async def test_command_approvals_follow_the_auto_allow_policy(
+    tmp_path, command: str, cwd: str, auto: bool
+) -> None:
+    fake, rt, cb, spec = make(tmp_path, {})
+    cwd = cwd.replace("$WT", str(tmp_path / "wt"))
+    fake.script_path.write_text(
+        json.dumps(
+            {
+                "turns": [
+                    [
+                        {
+                            "request": "item/commandExecution/requestApproval",
+                            "name": "ap",
+                            "params": {
+                                "itemId": "c1",
+                                "command": command,
+                                "cwd": cwd,
+                                "threadId": "$thread",
+                                "turnId": "$turn",
+                                "startedAtMs": 1,
+                            },
+                        },
+                        {"complete": {"status": "completed"}},
+                    ]
+                ]
+            }
+        )
+    )
+    cb.answers = [{"allow": True}]
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    asked = cb.kinds("question")
+    assert (asked == []) is auto
+    reply = next(r for r in fake.records() if r.get("reply") == "ap")
+    assert reply["message"]["result"]["decision"] == "accept"
+    if not auto:
+        assert asked[0][1] == "permission" and asked[0][2]["tool"] == "Bash"
+
+
+async def test_denied_stopped_and_network_approvals(tmp_path) -> None:
+    approval = {
+        "request": "item/commandExecution/requestApproval",
+        "name": "ap",
+        "params": {
+            "itemId": "c1",
+            "command": "git status",
+            "cwd": "$CWD",
+            "networkApprovalContext": {"host": "evil.example"},
+        },
+    }
+    for setup, decision in (
+        (lambda cb: cb.answers.append({"allow": False}), "decline"),
+        (lambda cb: setattr(cb, "raise_closed", True), "cancel"),
+    ):
+        sub = tmp_path / decision
+        sub.mkdir()
+        fake, rt, cb, spec = make(sub, {})
+        approval["params"]["cwd"] = str(spec.cwd)
+        fake.script_path.write_text(
+            json.dumps({"turns": [[approval, {"complete": {"status": "completed"}}]]})
+        )
+        setup(cb)
+        await rt.start(spec, "go")
+        await settle(cb, "finished")
+        await rt.close("r1")
+        assert cb.kinds("question")  # network access is never auto-allowed
+        reply = next(r for r in fake.records() if r.get("reply") == "ap")
+        assert reply["message"]["result"]["decision"] == decision
+
+
+def file_turn(changes: list[dict[str, Any]], **approval: Any) -> dict[str, Any]:
+    return {
+        "turns": [
+            [
+                {
+                    "notify": "item/started",
+                    "params": {"item": item("fileChange", changes=changes)},
+                },
+                {
+                    "request": "item/fileChange/requestApproval",
+                    "name": "fc",
+                    "params": {
+                        "itemId": "i_fileChange",
+                        "threadId": "$thread",
+                        "turnId": "$turn",
+                        "startedAtMs": 1,
+                        **approval,
+                    },
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+
+
+def change(path: str) -> dict[str, Any]:
+    return {"path": path, "kind": {"type": "update"}, "diff": ""}
+
+
+@pytest.mark.parametrize(
+    ("changes", "approval", "auto"),
+    [
+        ([change("src/a.py")], {}, True),
+        ([change("src/a.py"), change("../outside.py")], {}, False),
+        ([change(".git/config")], {}, False),
+        ([change(".claude/settings.json")], {}, False),
+        ([change("/etc/hosts")], {}, False),
+        ([change("src/a.py")], {"grantRoot": "/srv"}, False),
+        ([], {}, False),  # nothing to contain: fail closed
+    ],
+)
+async def test_file_change_approvals_check_the_remembered_paths(
+    tmp_path, changes, approval, auto: bool
+) -> None:
+    fake, rt, cb, spec = make(tmp_path, file_turn(changes, **approval))
+    cb.answers = [{"allow": True}]
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert (cb.kinds("question") == []) is auto
+    reply = next(r for r in fake.records() if r.get("reply") == "fc")
+    assert reply["message"]["result"]["decision"] == "accept"
+
+
+async def test_file_change_approval_for_an_unknown_item_is_asked(tmp_path) -> None:
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/fileChange/requestApproval",
+                    "name": "fc",
+                    "params": {
+                        "itemId": "never-started",
+                        "threadId": "$thread",
+                        "turnId": "$turn",
+                        "startedAtMs": 1,
+                    },
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    _, rt, cb, spec = make(tmp_path, script)
+    cb.answers = [{"allow": False}]
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert cb.kinds("question")[0][1] == "permission"
+
+
+async def test_user_input_becomes_a_decision_and_secrets_are_not_asked(
+    tmp_path,
+) -> None:
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/tool/requestUserInput",
+                    "name": "ui",
+                    "params": {
+                        "itemId": "u1",
+                        "threadId": "$thread",
+                        "turnId": "$turn",
+                        "isBlocking": True,
+                        "questions": [
+                            {
+                                "id": "q1",
+                                "header": "Format",
+                                "question": "Which format?",
+                                "options": [
+                                    {"label": "md", "description": "Markdown"},
+                                    {"label": "rst", "description": "reST"},
+                                ],
+                            },
+                            {
+                                "id": "q2",
+                                "header": "Key",
+                                "question": "API key?",
+                                "isSecret": True,
+                            },
+                        ],
+                    },
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    cb.answers = [{"answers": {"Which format?": "rst"}}]
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    [(_, kind, body)] = cb.kinds("question")
+    assert kind == "decision"
+    assert [q["question"] for q in body["questions"]] == ["Which format?"]
+    reply = next(r for r in fake.records() if r.get("reply") == "ui")
+    assert reply["message"]["result"]["answers"] == {
+        "q1": {"answers": ["rst"]},
+        "q2": {"answers": []},
+    }
+
+
+async def test_other_server_requests_never_leave_the_agent_waiting(tmp_path) -> None:
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/permissions/requestApproval",
+                    "name": "perm",
+                    "params": {
+                        "itemId": "p",
+                        "threadId": "$thread",
+                        "turnId": "$turn",
+                        "cwd": "/w",
+                        "permissions": {},
+                        "startedAtMs": 1,
+                    },
+                },
+                {"request": "item/tool/call", "name": "dyn", "params": {"tool": "x"}},
+                {
+                    "request": "mcpServer/elicitation/request",
+                    "name": "mcp",
+                    "params": {"serverName": "s", "threadId": "$thread"},
+                },
+                {"request": "applyPatchApproval", "name": "legacy", "params": {}},
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    replies = {r["reply"]: r["message"] for r in fake.records() if "reply" in r}
+    assert replies["perm"]["result"]["permissions"] == {}
+    assert replies["dyn"]["error"]["code"] == -32601
+    assert replies["mcp"]["result"] == {"action": "decline"}
+    assert replies["legacy"]["error"]["code"] == -32601
+    assert cb.kinds("question") == []
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        ({"message": "limit", "codexErrorInfo": "usageLimitExceeded"}, "rate_limit"),
+        ({"message": "x", "codexErrorInfo": "rateLimitExceeded"}, "rate_limit"),
+        (
+            {
+                "message": "x",
+                "codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 429}},
+            },
+            "rate_limit",
+        ),
+        ({"message": "x", "codexErrorInfo": "unauthorized"}, "auth"),
+        (
+            {
+                "message": "x",
+                "codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}},
+            },
+            "auth",
+        ),
+        ({"message": "x", "codexErrorInfo": "other"}, "crash"),
+        ({"message": "x"}, "crash"),
+        (None, "crash"),
+    ],
+)
+def test_error_kind(error, kind: str) -> None:
+    assert error_kind(error) == kind
+
+
+async def test_failed_turn_reports_kind_and_detail(tmp_path) -> None:
+    err = {
+        "message": "You hit your usage limit",
+        "codexErrorInfo": "usageLimitExceeded",
+    }
+    script = {"turns": [[{"complete": {"status": "failed", "error": err}}]]}
+    _, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "go")
+    await settle(cb, "failed")
+    assert cb.kinds("failed") == [("failed", "rate_limit", "You hit your usage limit")]
+    assert cb.kinds("finished") == []
+
+
+@pytest.mark.parametrize("step", [{"exit": 7}, {"raw": "garbage"}])
+async def test_child_death_or_garbage_fails_the_run_instead_of_hanging(
+    tmp_path, step
+) -> None:
+    _, rt, cb, spec = make(tmp_path, {"turns": [[step]]})
+    await rt.start(spec, "go")
+    await settle(cb, "failed")
+    assert cb.kinds("failed")[0][1] == "crash"
+    assert rt.has_session("r1") is False
+    await rt.close("r1")
+
+
+async def test_stopping_while_an_approval_is_pending_does_not_hang(tmp_path) -> None:
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/commandExecution/requestApproval",
+                    "name": "ap",
+                    "params": {"itemId": "c", "command": "rm -rf /", "cwd": "$CWD"},
+                },
+            ]
+        ]
+    }
+    _, rt, cb, spec = make(tmp_path, script)
+    cb.hang = True  # the operator never answers
+    await rt.start(spec, "go")
+    await settle(cb, "question")
+    await asyncio.wait_for(rt.close("r1"), timeout=10)
+    assert rt.has_session("r1") is False
+
+
+async def test_queued_follow_up_runs_as_the_next_turn_without_going_idle(
+    tmp_path,
+) -> None:
+    script = {
+        "turns": [
+            [
+                {"sleep": 0.3},
+                {
+                    "notify": "item/completed",
+                    "params": {"item": item("agentMessage", text="first")},
+                },
+            ],
+            [
+                {
+                    "notify": "item/completed",
+                    "params": {"item": item("agentMessage", text="second")},
+                }
+            ],
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "one")
+    await rt.send("r1", "two", "queue")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert [t["input"][0]["text"] for t in fake.received("turn/start")] == [
+        "one",
+        "two",
+    ]
+    assert cb.kinds("finished") == [("finished", "second")]  # exactly one
+
+
+async def test_interrupt_mode_interrupts_then_starts_the_new_text(tmp_path) -> None:
+    script = {
+        "turns": [
+            [{"wait_interrupt": True}, {"complete": {"status": "interrupted"}}],
+            [],
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "one")
+    await rt.send("r1", "change of plan", "interrupt")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert fake.received("turn/interrupt")[0]["turnId"] == "turn_1"
+    assert [t["input"][0]["text"] for t in fake.received("turn/start")] == [
+        "one",
+        "change of plan",
+    ]
+    assert len(cb.kinds("finished")) == 1
+
+
+async def test_plain_interrupt_ends_the_turn_and_keeps_the_session(tmp_path) -> None:
+    script = {
+        "turns": [[{"wait_interrupt": True}, {"complete": {"status": "interrupted"}}]]
+    }
+    _, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "one")
+    await asyncio.sleep(0.1)  # the fake is now parked in wait_interrupt
+    await rt.interrupt("r1")
+    await settle(cb, "finished")
+    assert cb.kinds("finished") == [("finished", "Interrupted.")]
+    assert rt.has_session("r1") is True
+    await rt.close("r1")
+    await rt.close("r1")  # idempotent
+
+
+def test_unwrap_shell_only_unwraps_the_exact_wrapper_shape() -> None:
+    assert unwrap_shell('bash -lc "uv run pytest"') == "uv run pytest"
+    assert unwrap_shell("/bin/zsh -c 'git status'") == "git status"
+    assert unwrap_shell("uv run pytest") == "uv run pytest"
+    assert unwrap_shell("bash -lc a b") == "bash -lc a b"
+    assert unwrap_shell("python -c 'print(1)'") == "python -c 'print(1)'"
+    assert unwrap_shell('bash -lc "unterminated') == 'bash -lc "unterminated'

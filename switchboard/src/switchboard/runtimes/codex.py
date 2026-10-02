@@ -1,0 +1,403 @@
+"""Codex worker runtime: `codex app-server` over stdio JSON-RPC, one child per run.
+
+Switchboard owns the process and the thread; it never attaches to desktop-owned
+chats. The Codex sandbox (workspace-write, no network) and on-request approvals
+are set on every thread and turn; approvals become the same permission
+questions the Claude runtime raises, with the same auto-allow policy.
+"""
+
+import asyncio
+import logging
+import shlex
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+from typing import Any, Literal
+
+from switchboard.core.runs import RunClosed
+from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
+from switchboard.runtimes.codex_rpc import (
+    METHOD_NOT_FOUND,
+    CodexConnection,
+    CodexRpcError,
+)
+from switchboard.runtimes.policy import is_auto_allowed, is_path_inside
+
+log = logging.getLogger(__name__)
+
+APP_SERVER_ARGS = ("app-server", "--listen", "stdio://")
+RATE_LIMIT_INFOS = {"usageLimitExceeded", "rateLimitExceeded"}
+SHELLS = {"bash", "sh", "zsh"}
+APPROVAL = "on-request"
+
+
+@dataclass
+class _Session:
+    spec: RunSpec
+    conn: Any = None  # CodexConnection, set right after construction
+    thread_id: str = ""
+    turn_id: str | None = None
+    turn_active: bool = False
+    queued: list[str] = field(default_factory=list)
+    items: dict[str, dict[str, Any]] = field(default_factory=dict)
+    last_text: str = ""
+    error: dict[str, Any] | None = None
+
+
+def error_kind(error: dict[str, Any] | None) -> str:
+    info = (error or {}).get("codexErrorInfo")
+    names = {info} if isinstance(info, str) else set()
+    status = None
+    if isinstance(info, dict):
+        for value in info.values():
+            if isinstance(value, dict):
+                status = value.get("httpStatusCode")
+    if names & RATE_LIMIT_INFOS or status == 429:
+        return "rate_limit"
+    if "unauthorized" in names or status in (401, 403):
+        return "auth"
+    return "crash"
+
+
+def unwrap_shell(command: str) -> str:
+    """`bash -lc "x"` -> `x`: exactly that shape, nothing cleverer."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return command
+    if len(words) == 3 and Path(words[0]).name in SHELLS and words[1] in ("-c", "-lc"):
+        return words[2]
+    return command
+
+
+class CodexRuntime:
+    def __init__(
+        self, cli: Sequence[str], env_for: Callable[[Path], Mapping[str, str]]
+    ) -> None:
+        self.command = [*cli, *APP_SERVER_ARGS]
+        self.env_for = env_for
+        self.callbacks: RuntimeCallbacks | None = None
+        self._sessions: dict[str, _Session] = {}
+
+    def has_session(self, run_id: str) -> bool:
+        session = self._sessions.get(run_id)
+        return session is not None and session.conn.alive
+
+    # --- WorkerRuntime ---------------------------------------------------
+
+    async def start(self, spec: RunSpec, prompt: str) -> None:
+        session = await self._open(spec, resume=None)
+        await self._begin_turn(session, prompt)
+
+    async def resume(self, spec: RunSpec, prompt: str) -> None:
+        session = await self._open(spec, resume=spec.session_id)
+        await self._begin_turn(session, prompt)
+
+    async def send(
+        self, run_id: str, text: str, mode: Literal["queue", "interrupt"]
+    ) -> None:
+        session = self._sessions[run_id]
+        if not session.turn_active:
+            await self._begin_turn(session, text)
+        elif mode == "interrupt":
+            session.queued.insert(0, text)
+            await self._interrupt(session)
+        else:
+            session.queued.append(text)
+
+    async def interrupt(self, run_id: str) -> None:
+        await self._interrupt(self._sessions[run_id])
+
+    async def close(self, run_id: str) -> None:
+        session = self._sessions.pop(run_id, None)
+        if session is not None:
+            await session.conn.close()
+
+    # --- session ---------------------------------------------------------
+
+    @staticmethod
+    def _thread_params(spec: RunSpec) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "cwd": str(spec.cwd),
+            "approvalPolicy": APPROVAL,
+            "sandbox": "workspace-write",
+            "serviceName": "switchboard",
+        }
+        if spec.model:
+            params["model"] = spec.model
+        if spec.instructions:
+            params["developerInstructions"] = spec.instructions
+        return params
+
+    @staticmethod
+    def _turn_params(spec: RunSpec, thread_id: str, text: str) -> dict[str, Any]:
+        roots = [str(spec.cwd)] + ([str(spec.git_dir)] if spec.git_dir else [])
+        params: dict[str, Any] = {
+            "threadId": thread_id,
+            "input": [{"type": "text", "text": text, "text_elements": []}],
+            "cwd": str(spec.cwd),
+            "approvalPolicy": APPROVAL,
+            "sandboxPolicy": {
+                "type": "workspaceWrite",
+                "writableRoots": roots,
+                "networkAccess": False,
+            },
+        }
+        if spec.model:
+            params["model"] = spec.model
+        if spec.effort:
+            params["effort"] = spec.effort
+        return params
+
+    async def _open(self, spec: RunSpec, resume: str | None) -> _Session:
+        assert self.callbacks
+        if (existing := self._sessions.get(spec.run_id)) is not None:
+            return existing
+        session = _Session(spec)
+        session.conn = CodexConnection(
+            self.command,
+            self.env_for(spec.config_dir),
+            spec.cwd,
+            on_notification=partial(self._on_notification, session),
+            on_request=partial(self._on_request, session),
+            on_exit=partial(self._on_exit, session),
+        )
+        try:
+            await session.conn.start()
+            params = self._thread_params(spec)
+            if resume:
+                result = await session.conn.request(
+                    "thread/resume", {**params, "threadId": resume}
+                )
+            else:
+                result = await session.conn.request("thread/start", params)
+            session.thread_id = result["thread"]["id"]
+        except BaseException:
+            await session.conn.close()
+            raise
+        self._sessions[spec.run_id] = session
+        await self.callbacks.session_started(spec.run_id, session.thread_id)
+        return session
+
+    async def _begin_turn(self, session: _Session, text: str) -> None:
+        if session.turn_active:  # a start/resume on an already-open session
+            session.queued.append(text)
+            return
+        session.turn_active = True
+        await self._start_turn(session, text)
+
+    async def _start_turn(self, session: _Session, text: str) -> None:
+        session.last_text, session.error = "", None
+        session.turn_id = None
+        try:
+            result = await session.conn.request(
+                "turn/start",
+                self._turn_params(session.spec, session.thread_id, text),
+            )
+        except BaseException:
+            session.turn_active = False
+            raise
+        if session.turn_active:
+            session.turn_id = (result.get("turn") or {}).get("id")
+
+    async def _interrupt(self, session: _Session) -> None:
+        if session.turn_active and session.turn_id:
+            await session.conn.request(
+                "turn/interrupt",
+                {"threadId": session.thread_id, "turnId": session.turn_id},
+            )
+
+    # --- notifications -----------------------------------------------------
+
+    async def _on_notification(
+        self, session: _Session, method: str, params: dict[str, Any]
+    ) -> None:
+        assert self.callbacks
+        cb, run_id = self.callbacks, session.spec.run_id
+        if self._sessions.get(run_id) is not session:
+            return  # a closed or replaced session
+        await cb.activity(run_id)
+        if method == "turn/started":
+            session.turn_id = (params.get("turn") or {}).get("id") or session.turn_id
+        elif method == "item/started":
+            started = params.get("item") or {}
+            session.items[str(started.get("id"))] = started
+            await self._report_tool(run_id, started)
+        elif method == "item/completed":
+            done = params.get("item") or {}
+            session.items.pop(str(done.get("id")), None)
+            if done.get("type") == "agentMessage" and done.get("text"):
+                session.last_text = done["text"]
+                await cb.message(run_id, done["text"])
+        elif method == "error":
+            if not params.get("willRetry"):
+                session.error = params.get("error")
+        elif method == "turn/completed":
+            await self._turn_done(session, params.get("turn") or {})
+        # everything else (token usage, rate limits, plans, warnings): ignored
+
+    async def _report_tool(self, run_id: str, started: dict[str, Any]) -> None:
+        assert self.callbacks
+        kind = started.get("type")
+        if kind == "commandExecution":
+            name, tool_input = "Bash", {"command": started.get("command") or ""}
+        elif kind == "fileChange":
+            changes = started.get("changes") or []
+            path = changes[0].get("path", "") if changes else ""
+            name, tool_input = "Edit", {"file_path": path}
+        elif kind == "mcpToolCall":
+            name = f"mcp__{started.get('server')}__{started.get('tool')}"
+            tool_input = started.get("arguments") or {}
+        elif kind == "webSearch":
+            name, tool_input = "WebSearch", {"query": started.get("query") or ""}
+        else:
+            return
+        try:  # activity reporting must never break the stream
+            await self.callbacks.tool_use(run_id, name, tool_input)
+        except Exception:
+            log.exception("could not record a tool call for %s", run_id)
+
+    async def _turn_done(self, session: _Session, turn: dict[str, Any]) -> None:
+        assert self.callbacks
+        cb, run_id = self.callbacks, session.spec.run_id
+        status = turn.get("status")
+        if status == "failed":
+            session.turn_active, session.turn_id = False, None
+            error = turn.get("error") or session.error or {}
+            await cb.failed(run_id, error_kind(error), str(error.get("message", "")))
+            return
+        if session.queued:
+            # turn_active stays set: a concurrent send() must queue, not race us
+            try:
+                await self._start_turn(session, session.queued.pop(0))
+            except Exception as exc:
+                session.turn_active = False
+                await cb.failed(run_id, "crash", str(exc) or repr(exc))
+            return
+        session.turn_active, session.turn_id = False, None
+        summary = session.last_text if status == "completed" else "Interrupted."
+        await cb.turn_finished(run_id, summary)
+
+    async def _on_exit(self, session: _Session, reason: str) -> None:
+        assert self.callbacks
+        run_id = session.spec.run_id
+        if self._sessions.get(run_id) is not session:
+            return
+        del self._sessions[run_id]
+        await session.conn.close()
+        await self.callbacks.failed(run_id, "crash", reason)
+
+    # --- server requests (approvals, questions) -----------------------------
+
+    async def _ask(
+        self, session: _Session, kind: str, body: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Ask the operator; None means the run stopped while we waited."""
+        assert self.callbacks
+        try:
+            return await self.callbacks.question(session.spec.run_id, kind, body)
+        except RunClosed:
+            return None
+        except asyncio.CancelledError:
+            # RunManager cancels the waiter when the run stops or fails: that is
+            # not a cancellation of this task. A real one (the connection is
+            # closing) must propagate.
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise
+            return None
+
+    async def _decide(self, session: _Session, auto: bool, body: dict[str, Any]) -> str:
+        """accept / decline / cancel for a command or file-change approval."""
+        if auto:
+            return "accept"
+        answer = await self._ask(session, "permission", body)
+        if answer is None:
+            return "cancel"
+        return "accept" if answer.get("allow") else "decline"
+
+    async def _on_request(
+        self, session: _Session, method: str, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        spec = session.spec
+        if method == "item/commandExecution/requestApproval":
+            command = str(params.get("command") or "")
+            cwd = params.get("cwd")
+            inside = cwd is None or (
+                isinstance(cwd, str) and is_path_inside(spec.cwd, cwd)
+            )
+            auto = (
+                inside
+                and not params.get("networkApprovalContext")
+                and is_auto_allowed(
+                    "Bash",
+                    {"command": unwrap_shell(command)},
+                    spec.cwd,
+                    spec.auto_allow_commands,
+                )
+            )
+            body = {
+                "tool": "Bash",
+                "input": {"command": command, "cwd": cwd},
+                "title": params.get("reason") or f"Run: {command}",
+            }
+            return {"decision": await self._decide(session, auto, body)}
+        if method == "item/fileChange/requestApproval":
+            changes = (session.items.get(str(params.get("itemId"))) or {}).get(
+                "changes"
+            ) or []
+            paths = [c["path"] for c in changes if isinstance(c.get("path"), str)]
+            auto = (
+                bool(paths)
+                and len(paths) == len(changes)
+                and not params.get("grantRoot")
+                and all(
+                    is_auto_allowed("Edit", {"file_path": p}, spec.cwd, ())
+                    for p in paths
+                )
+            )
+            body = {
+                "tool": "Edit",
+                "input": {"files": paths, "grant_root": params.get("grantRoot")},
+                "title": params.get("reason") or "Change files",
+            }
+            return {"decision": await self._decide(session, auto, body)}
+        if method == "item/tool/requestUserInput":
+            return await self._user_input(session, params)
+        if method == "item/permissions/requestApproval":
+            assert self.callbacks
+            await self.callbacks.message(
+                spec.run_id,
+                "[switchboard] declined a request to widen the Codex sandbox: "
+                f"{params.get('reason') or 'no reason given'}",
+            )
+            return {"permissions": {}}
+        if method == "mcpServer/elicitation/request":
+            return {"action": "decline"}
+        raise CodexRpcError(METHOD_NOT_FOUND, f"{method} is not supported")
+
+    async def _user_input(
+        self, session: _Session, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        questions = params.get("questions") or []
+        asked = [q for q in questions if not q.get("isSecret")]
+        answers: dict[str, Any] = {q["id"]: {"answers": []} for q in questions}
+        if asked:
+            body = {
+                "questions": [
+                    {
+                        "header": q.get("header", ""),
+                        "question": q["question"],
+                        "options": q.get("options") or [],
+                        "multiSelect": False,
+                    }
+                    for q in asked
+                ]
+            }
+            reply = await self._ask(session, "decision", body)
+            given = (reply or {}).get("answers", {})
+            for q in asked:
+                label = given.get(q["question"])
+                answers[q["id"]] = {"answers": [str(label)] if label else []}
+        return {"answers": answers}
