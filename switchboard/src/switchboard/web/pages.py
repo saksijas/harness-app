@@ -9,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.web.answers import form_to_answer
+from switchboard.web.api import start_or_409
 from switchboard.web.auth import require_login, require_same_origin
 
 # Jinja2Templates autoescapes .html templates; agent text is untrusted, so
@@ -25,7 +26,7 @@ def pages_router(manager: RunManager, *, dashboard: bool = False) -> APIRouter:
         dependencies=[
             Depends(require_login(manager.config.settings)),
             Depends(require_same_origin),
-        ]
+        ],
     )
 
     def found(fn: Callable[..., Any], *args: Any) -> Any:
@@ -165,7 +166,7 @@ def pages_router(manager: RunManager, *, dashboard: bool = False) -> APIRouter:
             raise HTTPException(422, reason)
         task = core.create_task(title, repo, body=body, runtime="claude")
         if start:
-            await manager.start_task(task.id)
+            await start_or_409(manager, task.id)
         return RedirectResponse(f"/task/{task.id}", status_code=303)
 
     return router

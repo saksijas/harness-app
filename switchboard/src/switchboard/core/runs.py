@@ -32,6 +32,10 @@ class WorkspaceBusy(Exception):
         self.holder_run = holder_run
 
 
+class RuntimeUnavailable(Exception):
+    """The task's runtime is not registered in this daemon."""
+
+
 def build_prompt(task: Task) -> str:
     parts = [f"# Task: {task.title}"]
     if task.linear_id:
@@ -163,6 +167,8 @@ class RunManager:
     ) -> Run | None:
         task = self.core.get_task(task_id)
         runtime = runtime or task.default_runtime
+        if runtime not in self.runtimes:  # before any claim, worktree or run
+            raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)

@@ -169,6 +169,18 @@ async def test_start_run_only_for_open_claude_tasks(env) -> None:
     assert env.fake.started == []
 
 
+async def test_start_of_an_unregistered_runtime_is_a_tool_error(
+    env, monkeypatch
+) -> None:
+    """M7: even if the availability check is bypassed, start_task refuses an
+    unregistered runtime with an error result, not an exception."""
+    monkeypatch.setattr(env.manager, "unavailable_reason", lambda runtime: None)
+    codex = env.core.create_task("X", "app", runtime="codex")
+    text = error_text(await env.tools.start_run({"task_id": codex.id}))
+    assert "not available" in text
+    assert env.core.list_runs(task_id=codex.id) == []
+
+
 async def test_send_interrupt_stop_close(env) -> None:
     started = payload(await env.tools.create_task(new_task(start=True)))
     rid = started["run_id"]

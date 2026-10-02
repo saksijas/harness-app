@@ -195,3 +195,21 @@ async def test_orchestrator_start_run_reports_a_busy_workspace(harness) -> None:
     result = await tools._start(task.id)
     assert result["is_error"] is True
     assert "already has a run in progress" in result["content"][0]["text"]
+
+
+# M7 (final review): a runtime that is not registered must be a clean
+# RuntimeUnavailable, raised before any claim, worktree or run row exists, not
+# a KeyError from `self.runtimes[...]` after the run was created.
+async def test_start_with_an_unregistered_runtime_is_refused_cleanly(
+    harness,
+) -> None:
+    from switchboard.core.runs import RuntimeUnavailable
+
+    task = harness.core.create_task("X", "app", runtime="codex")
+    with pytest.raises(RuntimeUnavailable, match="not available"):
+        await harness.manager.start_task(task.id)
+    with pytest.raises(RuntimeUnavailable, match="'nope' is not available"):
+        await harness.manager.start_task(task.id, runtime="nope")
+    assert harness.core.held_reservation(task.id) is None
+    assert harness.core.list_runs(task_id=task.id) == []
+    assert harness.core.get_task(task.id).worktree is None

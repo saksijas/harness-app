@@ -209,3 +209,26 @@ def test_task_for_unavailable_runtime_is_422(env):
     r = client.post("/api/tasks", headers=H, json={"title": "T", "repo": "app"})
     assert r.status_code == 422
     assert core.list_tasks() == []
+
+
+# Final review I3/M7: a refused start through the API is a clear 409, never a
+# 500. Unreachable through today's routes (only new tasks start there), so the
+# start itself is forced to refuse.
+@pytest.mark.parametrize("refusal", ["busy", "runtime"])
+def test_refused_start_is_a_409(env, monkeypatch, refusal):
+    from switchboard.core.runs import RuntimeUnavailable, WorkspaceBusy
+
+    client, _core, manager, _ = env
+
+    async def refuse(task_id, **kw):
+        if refusal == "busy":
+            raise WorkspaceBusy(task_id, "r_other")
+        raise RuntimeUnavailable("runtime 'claude' is not available")
+
+    monkeypatch.setattr(manager, "start_task", refuse)
+    r = client.post(
+        "/api/tasks", headers=H, json={"title": "T", "repo": "app", "start": True}
+    )
+    assert r.status_code == 409
+    text = "already has a run in progress" if refusal == "busy" else "not available"
+    assert text in r.json()["detail"]
