@@ -145,8 +145,64 @@ async def test_start_normalizes_the_turn_and_sets_sandbox_params(tmp_path) -> No
         "type": "workspaceWrite",
         "writableRoots": [str(spec.cwd), str(spec.git_dir)],
         "networkAccess": False,
+        # /tmp and $TMPDIR are shared across runs and users: never writable
+        "excludeSlashTmp": True,
+        "excludeTmpdirEnvVar": True,
     }
     assert fake.records()[1]["codex_home"] == str(tmp_path / "acct")
+
+
+# Live finding (codex-cli 0.159.3): workspaceWrite leaves /tmp and $TMPDIR
+# writable by default, a cross-run channel on the server. Failure modes: the
+# excludes are not sent; TMPDIR is not set or points outside the worktree (or
+# at the shared /tmp); the private tmp dir is missing, so sandboxed tools that
+# need a temp dir break; `.switchboard/` shows up as an untracked change; the
+# exclude line is appended twice on resume; a worker-planted symlink
+# (`.switchboard` in the worktree, `info/exclude` in .git) makes the daemon
+# create or append outside the worktree / the exclude file.
+async def test_each_run_gets_a_private_tmpdir_inside_its_worktree(tmp_path) -> None:
+    fake, rt, cb, spec = make(tmp_path, {})
+    info = tmp_path / "repo" / ".git" / "info"
+    info.mkdir(parents=True)
+    (info / "exclude").write_text("# git ls-files --others --exclude-from=...\n")
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    private = spec.cwd / ".switchboard" / "tmp"
+    assert private.is_dir()
+    [env] = [r for r in fake.records() if "env_keys" in r]
+    assert env["tmpdir"] == str(private)
+    assert "TMP" not in env["env_keys"] and "TEMP" not in env["env_keys"]
+    [turn] = fake.received("turn/start")
+    assert turn["sandboxPolicy"]["writableRoots"][0] == str(spec.cwd)
+    # a resume (new process) reuses the dir and does not repeat the exclude
+    await rt.resume(spec, "again")
+    await settle(cb, "finished", 2)
+    await rt.close("r1")
+    lines = (info / "exclude").read_text().splitlines()
+    assert lines.count("/.switchboard/") == 1
+
+
+async def test_private_tmpdir_refuses_planted_symlinks(tmp_path) -> None:
+    _, rt, _cb, spec = make(tmp_path, {})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (spec.cwd / ".switchboard").symlink_to(outside)
+    with pytest.raises(OSError, match=r"\.switchboard"):
+        await rt.start(spec, "go")
+    assert list(outside.iterdir()) == []
+    assert rt.has_session("r1") is False
+
+    (tmp_path / "b").mkdir()
+    _, rt2, _cb2, spec2 = make(tmp_path / "b", {})
+    info = tmp_path / "b" / "repo" / ".git" / "info"
+    info.mkdir(parents=True)
+    victim = tmp_path / "b" / "victim"
+    victim.write_text("precious\n")
+    (info / "exclude").symlink_to(victim)
+    with pytest.raises(OSError, match="exclude"):
+        await rt2.start(spec2, "go")
+    assert victim.read_text() == "precious\n"
 
 
 async def test_resume_uses_the_persisted_thread_id(tmp_path) -> None:

@@ -7,8 +7,9 @@
 # PWD). Re-check this list against the SDK's subprocess_cli.py after an upgrade.
 Defaults!/usr/local/libexec/switchboard/claude-worker env_keep += "CLAUDE_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK_VERSION CLAUDE_CODE_SDK_READS_SESSION_STATE CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING PWD"
 switchboard ALL=(sbworker) NOPASSWD: /usr/local/libexec/switchboard/claude-worker
-# Codex: one more command, one more kept variable (the account's CODEX_HOME,
-# set by Switchboard). No OPENAI_API_KEY, no SWITCHBOARD_*: Codex authenticates
-# from the account's own CODEX_HOME/auth.json.
-Defaults!/usr/local/libexec/switchboard/codex-worker env_keep += "CODEX_HOME PWD"
+# Codex: one more command, two more kept variables (the account's CODEX_HOME
+# and the run's private TMPDIR, <worktree>/.switchboard/tmp, both set by
+# Switchboard and validated by codex-worker). No OPENAI_API_KEY, no
+# SWITCHBOARD_*: Codex authenticates from the account's own CODEX_HOME/auth.json.
+Defaults!/usr/local/libexec/switchboard/codex-worker env_keep += "CODEX_HOME PWD TMPDIR"
 switchboard ALL=(sbcodex) NOPASSWD: /usr/local/libexec/switchboard/codex-worker

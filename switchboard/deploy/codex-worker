@@ -8,6 +8,7 @@
 set -euo pipefail
 CODEX_BIN=/opt/switchboard/codex/codex
 ACCOUNTS_ROOT=/srv/switchboard/accounts
+WORKTREES_ROOT=/srv/switchboard/worktrees
 # sudo ORs its own default umask (0022) into the daemon's 0007; files the agent
 # creates would be 2750 and the daemon could not remove the worktree.
 if [[ $# -eq 1 && ( $1 == -V || $1 == --version ) ]]; then
@@ -44,5 +45,23 @@ if [[ ! -O "$real" ]]; then
   exit 64
 fi
 export CODEX_HOME="$real"
+# TMPDIR (optional, kept through sudo) is the run's private temp dir inside its
+# worktree, <worktrees>/<repo>/<task>/.switchboard/tmp, so Codex never uses the
+# shared /tmp. Anything else is refused, like CODEX_HOME.
+if [[ -n "${TMPDIR:-}" ]]; then
+  if [[ "$TMPDIR" == *..* ]] || ! tmp_real=$(realpath -- "$TMPDIR" 2>/dev/null) \
+      || [[ ! -d "$tmp_real" ]]; then
+    echo "codex-worker: TMPDIR does not exist or contains '..': $TMPDIR" >&2
+    exit 64
+  fi
+  task_dir=${tmp_real#"$WORKTREES_ROOT"/}
+  task_dir=${task_dir%/.switchboard/tmp}
+  if [[ "$tmp_real" != "$WORKTREES_ROOT"/*/.switchboard/tmp \
+      || "$task_dir" != ?*/?* || "$task_dir" == */*/* ]]; then
+    echo "codex-worker: TMPDIR must be $WORKTREES_ROOT/<repo>/<task>/.switchboard/tmp, got $tmp_real" >&2
+    exit 64
+  fi
+  export TMPDIR="$tmp_real"
+fi
 umask 0007
 exec "$CODEX_BIN" "$@"

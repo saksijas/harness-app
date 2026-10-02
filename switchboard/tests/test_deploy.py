@@ -89,7 +89,7 @@ def test_sudoers_allows_only_the_two_worker_wrappers() -> None:
     assert sorted(kept) == sorted(SDK_ENV)
     codex_line = defaults[f"Defaults!{CODEX_WORKER}"]
     codex_kept = codex_line.split('env_keep += "')[1].removesuffix('"').split()
-    assert sorted(codex_kept) == ["CODEX_HOME", "PWD"]
+    assert sorted(codex_kept) == ["CODEX_HOME", "PWD", "TMPDIR"]
     for text in lines:
         if CODEX_WORKER in text and text.startswith("Defaults"):
             assert "SETENV" not in text and "env_reset" not in text
@@ -195,6 +195,58 @@ def test_codex_worker_validates_codex_home(tmp_path: Path) -> None:
     # A valid home passes validation (the pinned binary is absent in the test).
     ok = run_copy(copy, str(root / "codex-a"))
     assert ok.returncode != 64, ok.stderr
+
+
+def wrapper_with_roots(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """codex-worker with temp accounts and worktrees roots, and a valid home."""
+    copy = wrapper_with_root(tmp_path)
+    worktrees = tmp_path.resolve() / "worktrees"
+    worktrees.mkdir()
+    text = copy.read_text()
+    line = "WORKTREES_ROOT=/srv/switchboard/worktrees"
+    assert line in text
+    copy.write_text(text.replace(line, f"WORKTREES_ROOT={worktrees}"))
+    home = tmp_path.resolve() / "accounts" / "codex-a"
+    home.mkdir()
+    return copy, worktrees, home
+
+
+def test_codex_worker_validates_tmpdir(tmp_path: Path) -> None:
+    """TMPDIR (kept through sudo) may only be a run's private
+    <worktrees>/<repo>/<task>/.switchboard/tmp, never the shared /tmp."""
+    copy, worktrees, home = wrapper_with_roots(tmp_path)
+    good = worktrees / "app" / "t1" / ".switchboard" / "tmp"
+    good.mkdir(parents=True)
+    (worktrees / "app" / "t1" / "deep" / ".switchboard" / "tmp").mkdir(parents=True)
+    (worktrees / "t2" / ".switchboard" / "tmp").mkdir(parents=True)
+    (worktrees / "app" / "t3" / ".switchboard").mkdir(parents=True)
+    (worktrees / "app" / "t3" / ".switchboard" / "tmp").symlink_to("/tmp")
+    bad = {
+        "/tmp": "/tmp",
+        "shallow": str(worktrees / "t2" / ".switchboard" / "tmp"),
+        "deep": str(worktrees / "app" / "t1" / "deep" / ".switchboard" / "tmp"),
+        "traversal": f"{good}/../tmp",
+        "symlink out": str(worktrees / "app" / "t3" / ".switchboard" / "tmp"),
+        "missing": str(worktrees / "app" / "t9" / ".switchboard" / "tmp"),
+        "worktree itself": str(worktrees / "app" / "t1"),
+    }
+    for label, tmpdir in bad.items():
+        proc = subprocess.run(
+            ["bash", str(copy), "app-server", "--listen", "stdio://"],
+            env={"PATH": "/usr/bin:/bin", "CODEX_HOME": str(home), "TMPDIR": tmpdir},
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 64, (label, proc.stderr)
+        assert "TMPDIR" in proc.stderr, label
+    for env in ({"TMPDIR": str(good)}, {}):  # valid, or not set at all
+        ok = subprocess.run(
+            ["bash", str(copy), "app-server", "--listen", "stdio://"],
+            env={"PATH": "/usr/bin:/bin", "CODEX_HOME": str(home), **env},
+            capture_output=True,
+            text=True,
+        )
+        assert ok.returncode != 64, ok.stderr
 
 
 def test_codex_worker_version_needs_no_home_and_sets_umask() -> None:

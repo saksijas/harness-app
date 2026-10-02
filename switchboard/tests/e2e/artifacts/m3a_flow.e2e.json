@@ -1,5 +1,6 @@
 [
   {
+    "child_tmpdir": ".switchboard/tmp",
     "deny_notes": [
       "[switchboard] operator declined: no network fetches; vendor it"
     ],
@@ -42,11 +43,14 @@
     "run_status": "idle",
     "runtime": "codex",
     "sandbox_policy": {
+      "excludeSlashTmp": true,
+      "excludeTmpdirEnvVar": true,
       "networkAccess": false,
       "type": "workspaceWrite"
     },
     "session_id": "thr_fake_1",
     "step": "1 codex task with approvals",
+    "switchboard_dir_excluded": true,
     "thread_has_model": false,
     "thread_start": {
       "approvalPolicy": "on-request",

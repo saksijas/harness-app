@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from switchboard.config import Config
+from switchboard.core import worktrees
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.codex_rpc import (
@@ -179,6 +180,11 @@ class CodexRuntime:
                 "type": "workspaceWrite",
                 "writableRoots": roots,
                 "networkAccess": False,
+                # /tmp and $TMPDIR default to writable: on the server they are
+                # shared across runs and users. The run's TMPDIR is its own
+                # <worktree>/.switchboard/tmp instead (inside the worktree).
+                "excludeSlashTmp": True,
+                "excludeTmpdirEnvVar": True,
             },
         }
         if spec.model:
@@ -191,10 +197,13 @@ class CodexRuntime:
         assert self.callbacks
         if (existing := self._sessions.get(spec.run_id)) is not None:
             return existing
+        tmp = worktrees.private_tmp(spec.cwd, spec.git_dir)
+        # TMPDIR only: TMP and TEMP are not in the env allowlist.
+        env = {**self.env_for(spec.config_dir), "TMPDIR": str(tmp)}
         session = _Session(spec)
         session.conn = CodexConnection(
             self.command,
-            self.env_for(spec.config_dir),
+            env,
             spec.cwd,
             on_notification=partial(self._on_notification, session),
             on_request=partial(self._on_request, session),

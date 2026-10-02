@@ -77,7 +77,11 @@ def handle(message: dict) -> None:
     if method == "initialize":
         time.sleep(SCRIPT.get("initialize_delay", 0))
         log(
-            {"env_keys": sorted(os.environ), "codex_home": os.environ.get("CODEX_HOME")}
+            {
+                "env_keys": sorted(os.environ),
+                "codex_home": os.environ.get("CODEX_HOME"),
+                "tmpdir": os.environ.get("TMPDIR"),
+            }
         )
         reply(
             message,

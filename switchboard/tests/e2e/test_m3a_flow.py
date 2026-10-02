@@ -11,8 +11,10 @@ Failure modes this flow exposes:
    not delivered as `decline` or the operator's reason is dropped; an unknown
    server request (`item/tool/call`) is left unanswered;
 2. the Codex run does not persist its thread id as `runs.session_id`, sends no
-   `approvalPolicy`/`sandboxPolicy`, passes the Claude model name to Codex, or
-   the child sees a daemon secret;
+   `approvalPolicy`/`sandboxPolicy`, leaves the shared /tmp and $TMPDIR
+   writable (no `excludeSlashTmp`/`excludeTmpdirEnvVar`), gives the child a
+   TMPDIR outside its worktree or lets `.switchboard/` show as a change, passes
+   the Claude model name to Codex, or the child sees a daemon secret;
 3. the Claude and Codex runtimes interfere (wrong runtime picked, wrong model
    per runtime);
 4. competing starts of one task (two `start_task` + the queue pump at once) make
@@ -252,7 +254,18 @@ def test_m3a_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         assert "run.session" in kinds_a and kinds_a[-1] == "run.status"
         [thread] = fake.received("thread/start")
         [turn] = fake.received("turn/start")
-        env_keys = next(r["env_keys"] for r in fake.records() if "env_keys" in r)
+        env_rec = next(r for r in fake.records() if "env_keys" in r)
+        env_keys = env_rec["env_keys"]
+        worktree_a = Path(final_a["worktree"])
+        tmpdir_a = Path(env_rec["tmpdir"]).relative_to(worktree_a).as_posix()
+        assert tmpdir_a == ".switchboard/tmp" and (worktree_a / tmpdir_a).is_dir()
+        excluded = (
+            "/.switchboard/"
+            in (tmp_path / "repo" / ".git" / "info" / "exclude")
+            .read_text()
+            .splitlines()
+        )
+        assert excluded
         assert replies(fake) == {
             "file_in_worktree": "accept",
             "cmd_listed_in_auto_allow": "accept",  # the operator allowed it
@@ -280,8 +293,16 @@ def test_m3a_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             thread_start={k: thread.get(k) for k in ("approvalPolicy", "sandbox")},
             thread_has_model="model" in thread,
             sandbox_policy={
-                k: turn["sandboxPolicy"][k] for k in ("type", "networkAccess")
+                k: turn["sandboxPolicy"][k]
+                for k in (
+                    "type",
+                    "networkAccess",
+                    "excludeSlashTmp",
+                    "excludeTmpdirEnvVar",
+                )
             },
+            child_tmpdir=tmpdir_a,
+            switchboard_dir_excluded=excluded,
             writable_roots=len(turn["sandboxPolicy"]["writableRoots"]),
             env_has_secret=TELEGRAM_TOKEN_ENV in env_keys,
             run_events=kinds_a,
