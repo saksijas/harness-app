@@ -7,11 +7,19 @@ from typing import Any, Literal, Protocol
 class RunSpec:
     run_id: str
     cwd: Path
-    config_dir: Path
-    model: str
-    session_id: str | None
+    config_dir: Path  # CLAUDE_CONFIG_DIR or CODEX_HOME of the run's account
+    model: str | None  # None = the runtime's own default
+    session_id: str | None  # Claude session id or Codex thread id
     auto_allow_commands: tuple[str, ...]
     git_dir: Path | None = None  # the repo's .git: writable by sandboxed commits
+    runtime: str = "claude"
+    effort: str | None = None
+    # Persona snapshot (filled by M3b; M3a runtimes read only `instructions`
+    # in Codex and ignore the rest):
+    instructions: str = ""
+    skills: tuple[str, ...] = ()
+    plugins: tuple[str, ...] = ()
+    capability: str = "build"
 
 
 class RuntimeCallbacks(Protocol):

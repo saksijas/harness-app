@@ -122,6 +122,8 @@ class Settings(BaseModel):
     max_concurrent_runs: int = 2
     stall_minutes: int = 20
     claude_model: str = "claude-opus-5-5"
+    # None: let the Codex app-server pick its own default model.
+    codex_model: str | None = Field(default=None, min_length=1)
     bind_host: str = "127.0.0.1"
     bind_port: int = 8700
     # When set, the app serves only on this owner-only Unix socket and
@@ -149,6 +151,14 @@ class Settings(BaseModel):
         if self.worker_user and self.worker_cli is None:
             raise ValueError("worker_cli is required when worker_user is set")
         return self
+
+    def default_model(self, runtime: str) -> str | None:
+        """The model a new run of `runtime` uses until personas choose one (M3b)."""
+        if runtime == "claude":
+            return self.claude_model
+        if runtime == "codex":
+            return self.codex_model
+        return None
 
     @property
     def orchestrator_on(self) -> bool:

@@ -67,10 +67,12 @@ class RunManager:
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
-            model=self.config.settings.claude_model,
+            model=self.config.settings.default_model(run.runtime),
             session_id=run.session_id,
             auto_allow_commands=tuple(repo.auto_allow_commands),
             git_dir=repo.path / ".git",
+            runtime=run.runtime,
+            capability=run.role,
         )
 
     def _closed(self, run_id: str) -> bool:
