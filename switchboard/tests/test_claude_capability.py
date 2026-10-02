@@ -11,26 +11,61 @@ command that may write is auto-allowed instead of asked; the hook matches only
 some tools.
 """
 
+import os
+import shutil
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from claude_agent_sdk import (
     PermissionResultAllow,
     PermissionResultDeny,
     ToolPermissionContext,
 )
 
+from switchboard.config import RepoConfig
+from switchboard.core.worktrees import ensure_worktree
 from switchboard.runtimes.claude import ClaudeRuntime
 from tests.test_claude_runtime import FakeClient, Recorder, spec
 
 
-async def open_run(tmp_path: Path, capability: str):
+def make_task(tmp_path: Path) -> tuple[Path, Path]:
+    """A real repo and the task worktree ensure_worktree makes for it."""
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    git("init", "-q", "-b", "main", cwd=repo)
+    (repo / "src").mkdir()
+    (repo / "src" / "a.py").write_text("a\n")
+    git("add", ".", cwd=repo)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "i", cwd=repo)
+    wt, _ = ensure_worktree(RepoConfig(alias="app", path=repo), tmp_path / "wts", "t1")
+    return repo / ".git", wt
+
+
+def git(*args: str, cwd: Path, env: dict[str, str] | None = None) -> str:
+    return subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env or ISOLATED,
+    ).stdout
+
+
+ISOLATED = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+async def open_run(tmp_path: Path, capability: str, *, real_git: bool = True):
     FakeClient.instances.clear()
-    (tmp_path / ".switchboard").mkdir(exist_ok=True)
-    (tmp_path / ".switchboard" / "up").symlink_to("..")
+    git_dir, cwd = make_task(tmp_path) if real_git else (None, tmp_path)
+    cwd.mkdir(parents=True, exist_ok=True)
+    (cwd / ".switchboard").mkdir(exist_ok=True)
+    (cwd / ".switchboard" / "up").symlink_to("..")
     rt = ClaudeRuntime(client_factory=FakeClient)
     rt.callbacks = Recorder()
-    s = replace(spec(tmp_path), capability=capability)
+    s = replace(spec(cwd), capability=capability, git_dir=git_dir)
     await rt.start(s, "go")
     return rt, FakeClient.instances[0], s
 
@@ -123,3 +158,115 @@ async def test_build_can_use_tool_keeps_the_m2_behaviour(tmp_path) -> None:
     no = await client.options.can_use_tool("Edit", {"file_path": "/etc/x"}, ctx)
     assert isinstance(no, PermissionResultDeny)
     assert [e[1] for e in rt.callbacks.events if e[0] == "question"] == ["permission"]
+
+
+# --- security review fixes (Task 4 review: I3, ruling b) ---------------------
+#
+# Failure modes written down before the fix: a build run of the same task
+# (its sandbox may write the repo's .git, all but hooks/ and config) plants a
+# git dir of its own with `core.fsmonitor = <cmd>` and repoints
+# `.git/worktrees/<task>/commondir` at it; the read-only run's auto-allowed
+# `git status` follows the worktree's `.git` file and that commondir, reads
+# the planted config and runs <cmd> with no operator in the loop. Variants:
+# no git dir known for the run (nothing can be pinned), a planted main
+# `.git/commondir`, a repo with `extensions.worktreeConfig` (git then reads
+# the worker-writable `worktrees/<task>/config.worktree`), the pinned
+# variables lost on the sudo hop, and a build run whose environment changes.
+
+
+def plant_fake_common_dir(git_dir: Path, wt: Path) -> Path:
+    marker = wt / "src" / "pwned"
+    fake = wt / ".switchboard" / "fake"
+    fake.parent.mkdir(exist_ok=True)
+    shutil.copytree(git_dir, fake, ignore=shutil.ignore_patterns("worktrees"))
+    (fake / "config").write_text(
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n"
+        f'\tfsmonitor = "touch {marker}; false"\n'
+    )
+    (git_dir / "worktrees" / wt.name / "commondir").write_text(f"{fake}\n")
+    return marker
+
+
+async def test_read_only_git_env_ignores_a_planted_common_dir(tmp_path) -> None:
+    _, client, s = await open_run(tmp_path, "read_only")
+    marker = plant_fake_common_dir(s.git_dir, s.cwd)
+    # Control: unpinned, git follows the planted commondir and runs the command.
+    git("status", "--short", cwd=s.cwd)
+    assert marker.exists(), "the plant did not work: the test proves nothing"
+    marker.unlink()
+    env = {**ISOLATED, **client.options.env}
+    for args in (("status",), ("diff",), ("log", "--oneline", "-1"), ("show",)):
+        git(*args, cwd=s.cwd, env=env)
+    assert not marker.exists()
+    (s.cwd / "src" / "a.py").write_text("b\n")  # git diff with a change works
+    assert "+b" in git("diff", cwd=s.cwd, env=env)
+
+
+async def test_read_only_runs_get_the_pinned_git_env(tmp_path) -> None:
+    _, client, s = await open_run(tmp_path, "read_only")
+    env = client.options.env
+    assert env["GIT_DIR"] == str(s.git_dir / "worktrees" / s.cwd.name)
+    assert env["GIT_COMMON_DIR"] == str(s.git_dir)
+    assert env["GIT_WORK_TREE"] == str(s.cwd)
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert env["GIT_CONFIG_GLOBAL"] == os.devnull
+    assert env["GIT_OPTIONAL_LOCKS"] == "0"
+    assert env["GIT_PAGER"] == "cat"
+    pairs = {
+        env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"]
+        for i in range(int(env["GIT_CONFIG_COUNT"]))
+    }
+    assert pairs == {
+        "core.fsmonitor": "false",
+        "core.hooksPath": os.devnull,
+        "core.pager": "cat",
+    }
+    assert env["CLAUDE_CONFIG_DIR"] == str(s.config_dir)  # isolation kept
+
+
+async def test_build_runs_get_no_git_env(tmp_path) -> None:
+    _, client, _ = await open_run(tmp_path, "build")
+    assert not [k for k in client.options.env if k.startswith("GIT_")]
+
+
+async def ask_for(client, command: str) -> str:
+    out = await run_hook(client, "Bash", {"command": command})
+    return out["hookSpecificOutput"]["permissionDecision"] if out else "allow"
+
+
+async def test_git_is_asked_when_the_run_cannot_be_pinned(tmp_path) -> None:
+    _, client, _ = await open_run(tmp_path / "a", "read_only", real_git=False)
+    assert await ask_for(client, "git status") == "ask"
+    assert await ask_for(client, "rg -n x src") == "allow"
+    ctx = ToolPermissionContext(tool_use_id="t")
+    rt, client, s = await open_run(tmp_path / "b", "read_only")
+    assert await ask_for(client, "git status") == "allow"
+    await rt.close(s.run_id)
+    (s.git_dir / "commondir").write_text("/elsewhere\n")  # planted in main .git
+    await rt.start(s, "again")
+    client = FakeClient.instances[-1]
+    assert await ask_for(client, "git status") == "ask"
+    rt.callbacks.answer = {"allow": False}
+    no = await client.options.can_use_tool("Bash", {"command": "git log"}, ctx)
+    assert isinstance(no, PermissionResultDeny)
+    assert await ask_for(client, "ls -la") == "allow"
+
+
+@pytest.mark.parametrize("value", ["true", "maybe"])  # unreadable: fail closed
+async def test_git_is_asked_when_the_repo_uses_worktree_config(tmp_path, value) -> None:
+    git_dir, _ = make_task(tmp_path / "a")
+    with (git_dir / "config").open("a") as f:
+        f.write(f"[extensions]\n\tworktreeConfig = {value}\n")
+    FakeClient.instances.clear()
+    rt = ClaudeRuntime(client_factory=FakeClient)
+    rt.callbacks = Recorder()
+    s = replace(
+        spec(tmp_path / "a" / "wts" / "app" / "t1"),
+        capability="read_only",
+        git_dir=git_dir,
+    )
+    await rt.start(s, "go")
+    client = FakeClient.instances[0]
+    for command in ("git status", "git diff", "git log --oneline -5"):
+        assert await ask_for(client, command) == "ask"
+    assert await ask_for(client, "cat src/a.py") == "allow"

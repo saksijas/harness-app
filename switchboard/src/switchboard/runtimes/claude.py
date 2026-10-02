@@ -22,6 +22,7 @@ from claude_agent_sdk import (
 )
 
 from switchboard.config import Config, SandboxConfig
+from switchboard.core import worktrees
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.policy import decide
@@ -48,7 +49,9 @@ def _stopped() -> PermissionResultDeny:
     return PermissionResultDeny(message="Run was stopped", interrupt=True)
 
 
-def _capability_hooks(spec: RunSpec) -> dict[str, list[HookMatcher]] | None:
+def _capability_hooks(
+    spec: RunSpec, allow_git: bool = True
+) -> dict[str, list[HookMatcher]] | None:
     """Read-only runs: decide every tool call BEFORE the CLI's own permission
     rules, so a repo's `permissions.allow` cannot widen the role. `deny` and
     `ask` here beat allow rules; an allowed call returns nothing and continues
@@ -66,6 +69,7 @@ def _capability_hooks(spec: RunSpec) -> dict[str, list[HookMatcher]] | None:
             spec.cwd,
             spec.auto_allow_commands,
             spec.capability,
+            allow_git=allow_git,
         )
         if d.kind == "allow":
             return {}
@@ -162,10 +166,20 @@ class ClaudeRuntime:
     async def _open(self, spec: RunSpec, resume: str | None) -> None:
         if spec.run_id in self._sessions:
             return
+        isolation = self.isolation(spec.config_dir, spec.git_dir)
+        allow_git = True
+        if spec.capability != "build":
+            # Read-only: the CLI and its commands run git pinned to the repo's
+            # real config, never a git dir a build run planted (M3b review I3);
+            # if that cannot hold, no git command is auto-allowed.
+            git_env, allow_git = await asyncio.to_thread(
+                worktrees.readonly_git_env, spec.git_dir, spec.cwd
+            )
+            isolation["env"] = {**isolation["env"], **git_env}
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
             cli_path=self.cli_path,
-            **self.isolation(spec.config_dir, spec.git_dir),
+            **isolation,
             model=spec.model,
             resume=resume,
             permission_mode="default",
@@ -173,8 +187,8 @@ class ClaudeRuntime:
             # .claude settings apply (and CLAUDE.md loads); the agent itself cannot
             # auto-edit .claude/ (see policy.py).
             setting_sources=["project"],
-            can_use_tool=partial(self._can_use_tool, spec),
-            hooks=_capability_hooks(spec),
+            can_use_tool=partial(self._can_use_tool, spec, allow_git=allow_git),
+            hooks=_capability_hooks(spec, allow_git),
         )
         client = self.client_factory(options=options)
         await client.connect()
@@ -250,6 +264,8 @@ class ClaudeRuntime:
         tool_name: str,
         tool_input: dict[str, Any],
         context: ToolPermissionContext,
+        *,
+        allow_git: bool = True,
     ) -> PermissionResultAllow | PermissionResultDeny:
         if tool_name == "AskUserQuestion":
             answer = await self._ask(
@@ -261,7 +277,12 @@ class ClaudeRuntime:
                 updated_input={**tool_input, "answers": answer.get("answers", {})}
             )
         decision = decide(
-            tool_name, tool_input, spec.cwd, spec.auto_allow_commands, spec.capability
+            tool_name,
+            tool_input,
+            spec.cwd,
+            spec.auto_allow_commands,
+            spec.capability,
+            allow_git=allow_git,
         )
         if decision.kind == "allow":
             return PermissionResultAllow()
