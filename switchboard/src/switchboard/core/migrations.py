@@ -1,0 +1,67 @@
+"""Versioned, additive schema changes (PRAGMA user_version).
+
+store.SCHEMA is the frozen version-0 baseline (CREATE ... IF NOT EXISTS, safe on
+any existing DB). Every later change is one entry in MIGRATIONS: new tables,
+new nullable/defaulted columns, new indexes. Never edit an applied entry and
+never drop anything. Each migration runs in one BEGIN IMMEDIATE transaction
+together with the version bump, so a crash leaves either all of it or none.
+"""
+
+import sqlite3
+from collections.abc import Sequence
+
+Migration = tuple[int, tuple[str, ...]]
+
+# (version, single statements). Task 3 (reservations) adds version 1.
+MIGRATIONS: list[Migration] = []
+
+
+class SchemaTooNew(RuntimeError):
+    pass
+
+
+def latest_version(migrations: Sequence[Migration]) -> int:
+    return migrations[-1][0] if migrations else 0
+
+
+LATEST_VERSION = latest_version(MIGRATIONS)
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+def _too_new(current: int, newest: int) -> SchemaTooNew:
+    return SchemaTooNew(
+        f"database is at schema version {current}; this build "
+        f"knows up to {newest}. Upgrade Switchboard."
+    )
+
+
+def migrate(
+    conn: sqlite3.Connection, migrations: Sequence[Migration] = MIGRATIONS
+) -> int:
+    versions = [v for v, _ in migrations]
+    if versions != sorted(set(versions)):
+        raise ValueError(f"migration versions must be strictly increasing: {versions}")
+    newest = latest_version(migrations)
+    for version, statements in migrations:
+        # Re-read inside the write lock: a second process may have migrated.
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            current = schema_version(conn)
+            if current > newest:
+                raise _too_new(current, newest)
+            if current < version:
+                for statement in statements:
+                    conn.execute(statement)
+                conn.execute(f"PRAGMA user_version = {int(version)}")
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+    current = schema_version(conn)
+    if current > newest:  # also covers an empty migration list
+        raise _too_new(current, newest)
+    return current
