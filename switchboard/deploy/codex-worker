@@ -1,0 +1,26 @@
+#!/bin/bash
+# Installed as /usr/local/libexec/switchboard/codex-worker (root:root 0755).
+# Runs as sbcodex (through sudo, see codex-worker-cli) and execs the pinned
+# Codex CLI. The binary path is fixed here and so are the arguments: the daemon
+# can only start `codex app-server --listen stdio://` (or ask for the version),
+# never `codex exec`, `codex login` or `-c sandbox_mode=...`. (M3c opens
+# `login` for `switchboard account login`.)
+set -euo pipefail
+CODEX_BIN=/opt/switchboard/codex/codex
+case "${1:-}" in
+  -V|--version) exec "$CODEX_BIN" "$@" ;;
+esac
+if [[ "$*" != "app-server --listen stdio://" ]]; then
+  echo "codex-worker: only 'app-server --listen stdio://' is allowed" >&2
+  exit 64
+fi
+# Without the account's CODEX_HOME Codex would fall back to sbcodex's own
+# ~/.codex (the wrong account, or a login nobody can answer): refuse.
+if [[ -z "${CODEX_HOME:-}" ]]; then
+  echo "codex-worker: CODEX_HOME was not passed through sudo; check env_keep in /etc/sudoers.d/switchboard" >&2
+  exit 64
+fi
+# sudo ORs its own default umask (0022) into the daemon's 0007; files the agent
+# creates would be 2750 and the daemon could not remove the worktree.
+umask 0007
+exec "$CODEX_BIN" "$@"

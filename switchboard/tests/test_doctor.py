@@ -53,6 +53,7 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
 
 import os
 import socket
+import stat as stat_module
 import subprocess
 import sys
 from pathlib import Path
@@ -62,6 +63,7 @@ import yaml
 
 from switchboard import doctor
 from switchboard.cli import main
+from switchboard.config import AccountConfig
 from switchboard.doctor import (
     LSATTR,
     PROBE,
@@ -617,3 +619,217 @@ def test_server_mode_needs_no_sign_in_or_push(host) -> None:
     assert all(c.ok for c in checks), format_report(checks)
     names = set(by_name(checks))
     assert not names & {"sign-in", "auth", "web push", "push"}
+
+
+# --- M3a Task 8: codex worker -------------------------------------------------
+# Failure modes: a codex wrapper that runs `exec` (PASS must need exit 64 with
+# "only"); codex running as the same uid as the Claude worker; the hop script
+# targeting a different user than codex_worker_user; a home owned by another
+# uid or group/other accessible; either runtime able to list the other's
+# directory (control as root must see OPEN first); laptop mode silently
+# passing with a codex account.
+
+CODEX_VERSION = CommandResult(0, "codex-cli 0.159.3\n", "")
+PINNED = CommandResult(64, "", "codex-worker: only 'app-server --listen stdio://'\n")
+CODEX_UID = 1002
+HOP = '#!/bin/bash\nexec /usr/bin/sudo -n -u sbcodex -- /x/codex-worker "$@"\n'
+
+
+def dir_stat(uid: int = CODEX_UID, mode: int = 0o700) -> os.stat_result:
+    return os.stat_result((stat_module.S_IFDIR | mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+
+
+class CodexRunner(FakeRunner):
+    def __init__(self, codex_version=CODEX_VERSION, pinned=PINNED, **kw) -> None:
+        super().__init__(**kw)
+        self.codex_version, self.pinned = codex_version, pinned
+
+    def __call__(self, argv: list[str]) -> CommandResult:
+        if argv[-1] == "--version" and "codex" in Path(argv[-2]).name:
+            self.calls.append(argv)
+            return self.codex_version
+        if argv[-2:] == ["exec", "hi"]:
+            self.calls.append(argv)
+            return self.pinned
+        return super().__call__(argv)
+
+
+@pytest.fixture
+def codex_homes(tmp_path) -> dict[str, os.stat_result]:
+    return {str(tmp_path / "cx"): dir_stat()}
+
+
+@pytest.fixture
+def codex_host(host, tmp_path, monkeypatch, codex_homes):
+    cli = tmp_path / "codex-worker-cli"
+    cli.write_text(HOP)
+    cli.chmod(0o755)
+    host.settings.codex_worker_cli = cli
+    host.settings.codex_worker_user = "sbcodex"
+    uids = {"sbworker": WORKER_UID, "sbcodex": CODEX_UID}
+
+    def lookup(user: str) -> int:
+        return uids[user]  # KeyError for anything else, like pwd.getpwnam
+
+    monkeypatch.setattr(doctor, "lookup_uid", lookup)
+    host.accounts.append(
+        AccountConfig(alias="codex-a", provider="codex", config_dir=tmp_path / "cx")
+    )
+    monkeypatch.setattr(doctor, "stat_path", lambda p: codex_homes[p])
+    return host
+
+
+def test_codex_checks_pass_on_a_correct_host(codex_host) -> None:
+    runner = CrossRunner()  # the codex user's probes must report its own uid
+    checks = run_checks(codex_host, TOKEN, runner)
+    assert all(c.ok for c in checks), format_report(checks)
+    names = by_name(checks)
+    expected = {"codex worker cli", "codex worker pinned", "codex worker user"}
+    assert expected | {"codex homes"} <= set(names)
+    cli = str(codex_host.settings.codex_worker_cli)
+    assert [SUDO, "-n", "-u", "switchboard", "--", cli, "--version"] in runner.calls
+    assert [SUDO, "-n", "-u", "switchboard", "--", cli, "exec", "hi"] in runner.calls
+
+
+def test_no_codex_account_means_no_codex_checks(host) -> None:
+    names = by_name(run_checks(host, TOKEN, FakeRunner()))
+    assert not [n for n in names if "codex" in n]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "check", "text"),
+    [
+        (
+            {"codex_version": CommandResult(1, "", "sudo: no tty\n")},
+            "codex worker cli",
+            "no tty",
+        ),
+        (
+            {"codex_version": CommandResult(0, "2.1.285 (Claude Code)\n", "")},
+            "codex worker cli",
+            "codex-cli",
+        ),
+        ({"pinned": CommandResult(0, "ran\n", "")}, "codex worker pinned", "unpinned"),
+        (
+            {"pinned": CommandResult(1, "", "sudo: a password is required\n")},
+            "codex worker pinned",
+            "password",
+        ),
+    ],
+)
+def test_codex_worker_failures_are_reported(codex_host, kwargs, check, text) -> None:
+    checks = by_name(run_checks(codex_host, TOKEN, CodexRunner(**kwargs)))
+    assert not checks[check].ok and text in checks[check].detail
+
+
+@pytest.mark.parametrize(
+    ("home", "text"),
+    [
+        (dir_stat(uid=0), "owned by uid 0"),
+        (dir_stat(mode=0o750), "mode 0750"),
+        (dir_stat(mode=0o707), "mode 0707"),
+        (None, "does not exist"),
+    ],
+)
+def test_codex_homes_must_be_private_to_the_worker(
+    codex_host, codex_homes, monkeypatch, home, text
+) -> None:
+    path = str(codex_host.accounts[-1].config_dir)
+    if home is None:
+
+        def missing(p: str) -> os.stat_result:
+            raise FileNotFoundError(p)
+
+        monkeypatch.setattr(doctor, "stat_path", missing)
+    else:
+        codex_homes[path] = home
+    check = by_name(run_checks(codex_host, TOKEN, CodexRunner()))["codex homes"]
+    assert not check.ok and text in check.detail
+    assert "install -d -o sbcodex -g sbcodex -m 0700" in check.detail
+
+
+class CrossRunner(CodexRunner):
+    """Like CodexRunner, but a chosen (user, dir) probe can read the directory."""
+
+    def __init__(self, leaks=(), **kw) -> None:
+        super().__init__(**kw)
+        self.leaks = set(leaks)  # {(user, directory), ...}
+
+    def __call__(self, argv: list[str]) -> CommandResult:
+        if (
+            argv[0] == SUDO
+            and argv[-2] == "list"
+            and argv[3] in ("sbcodex", "sbworker")
+        ):
+            uid = CODEX_UID if argv[3] == "sbcodex" else WORKER_UID
+            self.calls.append(argv)
+            leaked = (argv[3], argv[-1]) in self.leaks
+            return CommandResult(0, f"{'OPEN' if leaked else 'DENIED'} {uid}\n", "")
+        return super().__call__(argv)
+
+
+def test_cross_readability_is_probed_both_ways(codex_host) -> None:
+    runner = CrossRunner()
+    checks = run_checks(codex_host, TOKEN, runner)
+    assert all(c.ok for c in checks), format_report(checks)
+    claude_dir = str(codex_host.accounts[0].config_dir)
+    codex_home = str(codex_host.accounts[-1].config_dir)
+    py = ["/usr/bin/python3", "-I", "-c", PROBE, "list"]
+    assert [SUDO, "-n", "-u", "sbcodex", "--", *py, claude_dir] in runner.calls
+    assert [SUDO, "-n", "-u", "sbworker", "--", *py, codex_home] in runner.calls
+    names = by_name(checks)
+    assert names[f"sbcodex cannot read {codex_host.accounts[0].alias}"].ok
+    assert names["sbworker cannot read codex-a"].ok
+
+
+def test_a_leak_in_either_direction_fails(codex_host) -> None:
+    claude_dir = str(codex_host.accounts[0].config_dir)
+    codex_home = str(codex_host.accounts[-1].config_dir)
+    runner = CrossRunner(leaks={("sbcodex", claude_dir), ("sbworker", codex_home)})
+    names = by_name(run_checks(codex_host, TOKEN, runner))
+    bad = names[f"sbcodex cannot read {codex_host.accounts[0].alias}"]
+    assert not bad.ok and "worker CAN read" in bad.detail
+    assert not names["sbworker cannot read codex-a"].ok
+
+
+def test_codex_user_must_exist_and_differ_from_the_claude_worker(
+    codex_host, monkeypatch
+) -> None:
+    def only_worker(user: str) -> int:
+        if user == "sbworker":
+            return WORKER_UID
+        raise KeyError(user)
+
+    monkeypatch.setattr(doctor, "lookup_uid", only_worker)
+    checks = by_name(run_checks(codex_host, TOKEN, CodexRunner()))
+    gone = checks["codex worker user"]
+    assert not gone.ok and "no such user: sbcodex" in gone.detail
+    monkeypatch.setattr(doctor, "lookup_uid", lambda u: WORKER_UID)  # same uid
+    same = by_name(run_checks(codex_host, TOKEN, CodexRunner()))["codex worker user"]
+    assert not same.ok and "same uid" in same.detail
+
+
+def test_the_hop_must_target_codex_worker_user(codex_host, monkeypatch) -> None:
+    # The sudo hop hardcodes its target; codex_worker_user is only a name in
+    # the config, so doctor compares the two.
+    codex_host.settings.codex_worker_user = "othercodex"
+    uids = {"sbworker": WORKER_UID, "othercodex": CODEX_UID}
+    monkeypatch.setattr(doctor, "lookup_uid", uids.__getitem__)
+    checks = by_name(run_checks(codex_host, TOKEN, CodexRunner()))
+    bad = checks["codex worker user"]
+    assert not bad.ok and "targets sbcodex" in bad.detail
+
+
+def test_laptop_mode_checks_the_local_codex_binary(host, tmp_path) -> None:
+    host.settings.worker_user = None
+    host.settings.worker_cli = None
+    host.accounts.append(
+        AccountConfig(alias="codex-a", provider="codex", config_dir=tmp_path / "cx")
+    )
+    checks = by_name(run_checks(host, TOKEN, CodexRunner()))
+    assert checks["codex cli"].ok and "0.159.3" in checks["codex cli"].detail
+    risk = checks["codex read isolation"]
+    assert not risk.ok and "M3c" in risk.detail
+    gone = CommandResult(127, "", "no such file")
+    bad = by_name(run_checks(host, TOKEN, CodexRunner(codex_version=gone)))
+    assert not bad["codex cli"].ok

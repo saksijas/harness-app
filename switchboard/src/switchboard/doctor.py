@@ -26,6 +26,12 @@ from switchboard.orchestrator import claude_brain
 from switchboard.runtimes.claude import ClaudeRuntime
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
+CODEX_VERSION_RE = re.compile(r"codex-cli \d+\.\d+\.\d+")
+LAPTOP_CODEX_RISK = (
+    "laptop mode (no worker users): Codex sandboxed commands run as you and "
+    "can read Claude credentials and every account home; accepted risk, "
+    "M3c adds home read confinement"
+)
 PROBE_RESULTS = ("DENIED", "OPEN", "MISSING", "UNREACHABLE")
 SUDO = "/usr/bin/sudo"
 LSATTR = "/usr/bin/lsattr"
@@ -96,6 +102,11 @@ class Check:
 
 def stat_python(path: str) -> os.stat_result:
     """stat() of the probe interpreter (follows symlinks: the real binary)."""
+    return os.stat(path)
+
+
+def stat_path(path: str) -> os.stat_result:
+    """stat() of an account home (the real mode and owner)."""
     return os.stat(path)
 
 
@@ -392,6 +403,114 @@ def _worker_cli(cli: Path, runner: Runner, daemon_user: str) -> Check:
     )
 
 
+def _has_codex(config: Config) -> bool:
+    return any(a.provider == "codex" for a in config.accounts)
+
+
+def _codex_cli_local(config: Config, runner: Runner) -> Check:
+    cli = config.codex_cli_prefix()
+    result = runner([*cli, "--version"])
+    if result.returncode == 0 and CODEX_VERSION_RE.search(result.stdout):
+        return Check("codex cli", True, result.stdout.strip())
+    return Check(
+        "codex cli", False,
+        f"{' '.join(cli)} --version failed: {_reason(result)}; install codex or "
+        "set codex_cli in switchboard.yaml",
+    )  # fmt: skip
+
+
+def _codex_worker(cli: Path, runner: Runner, daemon_user: str) -> list[Check]:
+    if not cli.is_file() or not os.access(cli, os.X_OK):
+        return [Check("codex worker cli", False, f"{cli} is missing or not executable")]
+    sudo = [SUDO, "-n", "-u", daemon_user, "--", str(cli)]
+    version = runner([*sudo, "--version"])
+    if version.returncode == 0 and CODEX_VERSION_RE.search(version.stdout):
+        first = Check("codex worker cli", True, version.stdout.strip())
+    else:
+        first = Check(
+            "codex worker cli", False,
+            f"{cli} --version as {daemon_user} failed: {_reason(version)}; expected "
+            "codex-cli X.Y.Z",
+        )  # fmt: skip
+    pinned = runner([*sudo, "exec", "hi"])
+    if pinned.returncode == 64 and "only" in pinned.stderr:
+        second = Check("codex worker pinned", True, "refuses everything but app-server")
+    elif pinned.returncode == 0:
+        second = Check(
+            "codex worker pinned", False,
+            "the wrapper ran an unpinned codex command: reinstall deploy/codex-worker",
+        )  # fmt: skip
+    else:
+        second = Check(
+            "codex worker pinned", False,
+            f"could not reach the wrapper through sudo: {_reason(pinned)}",
+        )  # fmt: skip
+    return [first, second]
+
+
+def _codex_user(
+    config: Config, uid_of: Callable[[str], int]
+) -> tuple[Check, int | None]:
+    s = config.settings
+    user, claude_user = s.codex_worker_user or "", s.worker_user or ""
+    try:
+        uid = uid_of(user)
+        claude_uid = uid_of(claude_user)
+    except KeyError as exc:
+        fix = f"create it: useradd -r -m -g sbwork {user}"
+        return Check(
+            "codex worker user", False, f"no such user: {exc.args[0]}; {fix}"
+        ), None
+    if uid == claude_uid:
+        return Check(
+            "codex worker user", False,
+            f"{user} and {claude_user} have the same uid; Codex and Claude "
+            "credentials would be mutually readable",
+        ), None  # fmt: skip
+    # The hop script hardcodes its sudo target; codex_worker_user is only a
+    # name in the config, so every homes/probe check would test the wrong user.
+    hop = s.codex_worker_cli
+    try:
+        text = hop.read_text() if hop is not None else ""
+    except OSError:
+        text = ""
+    if f"-u {user} --" not in text:
+        found = re.search(r"-u (\S+) --", text)
+        target = found.group(1) if found else "an unknown user"
+        return Check(
+            "codex worker user", False,
+            f"{hop} targets {target}, not codex_worker_user {user}: "
+            "fix codex_worker_user or reinstall deploy/codex-worker-cli",
+        ), None  # fmt: skip
+    return Check("codex worker user", True, f"{user} (uid {uid})"), uid
+
+
+def _codex_homes(config: Config, worker_uid: int, user: str) -> Check:
+    problems = []
+    for account in config.accounts:
+        if account.provider != "codex":
+            continue
+        path = str(account.config_dir)
+        fix = f"fix: install -d -o {user} -g {user} -m 0700 {path}"
+        try:
+            st = stat_path(path)
+        except OSError:
+            problems.append(f"{account.alias}: {path} does not exist; {fix}")
+            continue
+        mode = stat.S_IMODE(st.st_mode)
+        if not stat.S_ISDIR(st.st_mode):
+            problems.append(f"{account.alias}: {path} is not a directory; {fix}")
+        elif st.st_uid != worker_uid:
+            problems.append(
+                f"{account.alias}: {path} is owned by uid {st.st_uid}; {fix}"
+            )
+        elif mode & 0o077:
+            problems.append(f"{account.alias}: {path} has mode {mode:04o}; {fix}")
+    if problems:
+        return Check("codex homes", False, "; ".join(problems))
+    return Check("codex homes", True, "private to the codex user (0700)")
+
+
 def run_checks(
     config: Config,
     environ: Mapping[str, str],
@@ -414,7 +533,11 @@ def run_checks(
         _exclusions(config),
         _sdk_process(),
     ]
-    if not s.worker_user or s.worker_cli is None:
+    laptop = not s.worker_user or s.worker_cli is None
+    if laptop and _has_codex(config):
+        checks.append(_codex_cli_local(config, runner))
+        checks.append(Check("codex read isolation", False, LAPTOP_CODEX_RISK))
+    if laptop:
         reason = "worker_user is not set: agents run as the daemon user"
         return [*checks, Check("worker user", False, reason)]
     user = s.worker_user
@@ -424,17 +547,33 @@ def run_checks(
         return [*checks, Check("worker user", False, f"no such user: {user}")]
     checks.append(Check("worker user", True, f"{user} (uid {uid})"))
     checks.append(_worker_cli(s.worker_cli, runner, daemon_user))
+    codex_uid: int | None = None
+    if _has_codex(config) and s.codex_worker_cli is not None:
+        checks.extend(_codex_worker(s.codex_worker_cli, runner, daemon_user))
+        user_check, codex_uid = _codex_user(config, uid_of or lookup_uid)
+        checks.append(user_check)
+        if codex_uid is not None:
+            codex_user = s.codex_worker_user or ""
+            checks.append(_codex_homes(config, codex_uid, codex_user))
     checks.append(_repo_permissions(config, runner, platform, uid))
     checks.append(probe_python := _probe_python(python))
     if not probe_python.ok:
         return checks  # never run an interpreter others can replace as root
 
-    def probe(name: str, kind: str, target: str, what: str) -> None:
+    def probe(
+        name: str,
+        kind: str,
+        target: str,
+        what: str,
+        *,
+        as_user: str = user,
+        as_uid: int = uid,
+    ) -> None:
         # Control first (as root, i.e. the doctor's own user), then the worker.
         argv = _probe_argv(python, kind, target)
         control = _outcome(runner(argv), "root", 0)
-        sudo = [SUDO, "-n", "-u", user, "--"]
-        outcome = _outcome(runner([*sudo, *argv]), user, uid)
+        sudo = [SUDO, "-n", "-u", as_user, "--"]
+        outcome = _outcome(runner([*sudo, *argv]), as_user, as_uid)
         checks.append(_isolation(name, control, outcome, what))
 
     db, state = str(s.db_path), str(s.db_path.parent)
@@ -449,6 +588,16 @@ def run_checks(
             checks.append(Check("api bind", False, detail))
         target = f"{s.bind_host}:{s.bind_port}"
         probe("api port", "tcp", target, f"connect to {target}")
+    if codex_uid is not None:
+        codex_user = s.codex_worker_user or ""
+        for a in config.accounts:
+            what = f"read {a.config_dir}"
+            if a.provider == "claude":
+                name = f"{codex_user} cannot read {a.alias}"
+                probe(name, "list", str(a.config_dir), what,
+                      as_user=codex_user, as_uid=codex_uid)  # fmt: skip
+            elif a.provider == "codex":
+                probe(f"{user} cannot read {a.alias}", "list", str(a.config_dir), what)
     return checks
 
 

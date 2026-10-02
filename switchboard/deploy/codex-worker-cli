@@ -1,0 +1,8 @@
+#!/bin/bash
+# Installed as /usr/local/libexec/switchboard/codex-worker-cli (root:root 0755)
+# and set as codex_worker_cli in switchboard.yaml. The daemon (user switchboard)
+# starts every Codex app-server through it: this re-executes codex-worker as
+# the codex worker user. exec, so sudo is the daemon's direct child and signals
+# reach the app-server without a shell in between.
+set -euo pipefail
+exec /usr/bin/sudo -n -u sbcodex -- /usr/local/libexec/switchboard/codex-worker "$@"

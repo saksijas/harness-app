@@ -27,7 +27,8 @@ import pytest
 
 DEPLOY = Path(__file__).parent.parent / "deploy"
 WORKER = "/usr/local/libexec/switchboard/claude-worker"
-SCRIPTS = ("worker-cli", "claude-worker")
+CODEX_WORKER = "/usr/local/libexec/switchboard/codex-worker"
+SCRIPTS = ("worker-cli", "claude-worker", "codex-worker-cli", "codex-worker")
 # Set by the SDK's SubprocessCLITransport.connect (claude-agent-sdk 0.2.162)
 # or by isolation_options (CLAUDE_CONFIG_DIR).
 SDK_ENV = (
@@ -73,16 +74,67 @@ def test_systemd_unit_isolation_settings() -> None:
     assert not [line for line in lines if line.startswith(implies_no_new_privileges)]
 
 
-def test_sudoers_allows_only_the_worker_wrapper() -> None:
+def test_sudoers_allows_only_the_two_worker_wrappers() -> None:
     lines = keys(DEPLOY / "sudoers")
     rules = [line for line in lines if not line.startswith("Defaults")]
-    assert rules == [f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}"]
-    [defaults] = [line for line in lines if line.startswith("Defaults")]
+    assert rules == [
+        f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}",
+        f"switchboard ALL=(sbcodex) NOPASSWD: {CODEX_WORKER}",
+    ]
+    defaults = {line.split()[0]: line for line in lines if line.startswith("Defaults")}
     prefix = f'Defaults!{WORKER} env_keep += "'
-    assert defaults.startswith(prefix) and defaults.endswith('"')
-    kept = defaults.removeprefix(prefix).removesuffix('"').split()
+    line = defaults[f"Defaults!{WORKER}"]
+    assert line.startswith(prefix) and line.endswith('"')
+    kept = line.removeprefix(prefix).removesuffix('"').split()
     assert sorted(kept) == sorted(SDK_ENV)
-    assert "SWITCHBOARD_TELEGRAM_TOKEN" not in defaults
+    codex_line = defaults[f"Defaults!{CODEX_WORKER}"]
+    codex_kept = codex_line.split('env_keep += "')[1].removesuffix('"').split()
+    assert sorted(codex_kept) == ["CODEX_HOME", "PWD"]
+    assert "SWITCHBOARD_TELEGRAM_TOKEN" not in "".join(lines)
+    assert "OPENAI_API_KEY" not in "".join(lines)
+
+
+def test_codex_wrappers_exec_fixed_paths_and_pin_the_arguments() -> None:
+    hop = keys(DEPLOY / "codex-worker-cli")
+    assert f'exec /usr/bin/sudo -n -u sbcodex -- {CODEX_WORKER} "$@"' in hop
+    worker = keys(DEPLOY / "codex-worker")
+    assert "CODEX_BIN=/opt/switchboard/codex/codex" in worker
+    assert 'exec "$CODEX_BIN" "$@"' in worker
+    assert 'if [[ "$*" != "app-server --listen stdio://" ]]; then' in worker
+    final = worker.index('exec "$CODEX_BIN" "$@"')
+    assert worker[final - 1] == "umask 0007"
+
+
+def run_codex_worker(*args: str, env: dict[str, str] | None = None):
+    return subprocess.run(
+        ["bash", str(DEPLOY / "codex-worker"), *args],
+        env={"PATH": "/usr/bin:/bin", **(env or {})},
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("exec", "hi"),
+        ("login",),
+        ("app-server",),
+        ("app-server", "--listen", "ws://0.0.0.0:1"),
+        ("app-server", "--listen", "stdio://", "-c", "sandbox_mode=danger-full-access"),
+        ("-c", "x=1", "app-server", "--listen", "stdio://"),
+        (),
+    ],
+)
+def test_codex_worker_refuses_anything_but_the_pinned_app_server(args) -> None:
+    proc = run_codex_worker(*args, env={"CODEX_HOME": "/tmp/h"})
+    assert proc.returncode == 64
+    assert "only 'app-server --listen stdio://'" in proc.stderr
+
+
+def test_codex_worker_refuses_without_codex_home() -> None:
+    proc = run_codex_worker("app-server", "--listen", "stdio://")
+    assert proc.returncode == 64 and "CODEX_HOME" in proc.stderr
 
 
 @pytest.mark.parametrize("name", SCRIPTS)

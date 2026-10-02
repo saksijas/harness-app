@@ -1,5 +1,5 @@
 # /etc/sudoers.d/switchboard  (root:root 0440; check with: visudo -cf <file>)
-# The daemon may run exactly one command as the worker user. env_reset drops
+# The daemon may run exactly two commands, one per worker user. env_reset drops
 # every other variable, including SWITCHBOARD_TELEGRAM_TOKEN. Kept: the
 # account's CLAUDE_CONFIG_DIR (set by Switchboard) and the variables the Claude
 # Agent SDK sets for its CLI (CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_VERSION,
@@ -7,3 +7,8 @@
 # PWD). Re-check this list against the SDK's subprocess_cli.py after an upgrade.
 Defaults!/usr/local/libexec/switchboard/claude-worker env_keep += "CLAUDE_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK_VERSION CLAUDE_CODE_SDK_READS_SESSION_STATE CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING PWD"
 switchboard ALL=(sbworker) NOPASSWD: /usr/local/libexec/switchboard/claude-worker
+# Codex: one more command, one more kept variable (the account's CODEX_HOME,
+# set by Switchboard). No OPENAI_API_KEY, no SWITCHBOARD_*: Codex authenticates
+# from the account's own CODEX_HOME/auth.json.
+Defaults!/usr/local/libexec/switchboard/codex-worker env_keep += "CODEX_HOME PWD"
+switchboard ALL=(sbcodex) NOPASSWD: /usr/local/libexec/switchboard/codex-worker
