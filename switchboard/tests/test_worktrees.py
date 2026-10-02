@@ -344,3 +344,26 @@ def test_changed_files_survives_a_path_that_is_not_utf8(tmp_path):
     raw("update-ref", f"refs/heads/{branch}", commit)
     result = changed_files(repo, path, branch)
     assert [(f.path, f.added) for f in result.files] == [("caf\ufffd", 1)]
+
+
+def test_artifacts_dir_is_excluded_from_git_status_once(tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    path, _ = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    ensure_worktree(repo, tmp_path / "wt", "t_1")  # idempotent
+    (path / ".switchboard").mkdir()
+    (path / ".switchboard" / "plan.md").write_text("x")
+    assert git("status", "--porcelain", cwd=path).strip() == ""
+    exclude = (repo.path / ".git" / "info" / "exclude").read_text()
+    assert exclude.count(".switchboard/") == 1
+
+
+def test_a_planted_exclude_symlink_does_not_stop_a_worktree(tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    target = tmp_path / "elsewhere"
+    target.write_text("keep\n")
+    exclude = repo.path / ".git" / "info" / "exclude"
+    exclude.unlink(missing_ok=True)
+    exclude.symlink_to(target)
+    path, _ = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    assert path.is_dir()
+    assert target.read_text() == "keep\n"  # never written through the link
