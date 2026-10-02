@@ -176,6 +176,18 @@ class ClaudeRuntime:
                 worktrees.readonly_git_env, spec.git_dir, spec.cwd
             )
             isolation["env"] = {**isolation["env"], **git_env}
+        # Persona (M3b): role text appended to the stock prompt, effort, and
+        # operator plugins (each becomes --plugin-dir). Unset stays the M2
+        # default.
+        extra: dict[str, Any] = {}
+        if spec.instructions:
+            extra["system_prompt"] = {
+                "type": "preset",
+                "preset": "claude_code",
+                "append": spec.instructions,
+            }
+        if spec.effort:
+            extra["effort"] = spec.effort
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
             cli_path=self.cli_path,
@@ -185,10 +197,18 @@ class ClaudeRuntime:
             permission_mode="default",
             # Repos listed in repos.yaml are operator-trusted, so their committed
             # .claude settings apply (and CLAUDE.md loads); the agent itself cannot
-            # auto-edit .claude/ (see policy.py).
+            # auto-edit .claude/ (see policy.py). Persona skills are never passed
+            # as `skills=`: that option filters context and would hide the repo's
+            # own skills (they are named in the instructions instead).
             setting_sources=["project"],
+            plugins=[{"type": "local", "path": p} for p in spec.plugins],
+            # Repo MCP servers are off unless the repo allows them: with
+            # mcp_servers left at {} the CLI ignores .mcp.json (whatever it
+            # contains), user and plugin MCP servers.
+            strict_mcp_config=not spec.allow_mcp,
             can_use_tool=partial(self._can_use_tool, spec, allow_git=allow_git),
             hooks=_capability_hooks(spec, allow_git),
+            **extra,
         )
         client = self.client_factory(options=options)
         await client.connect()

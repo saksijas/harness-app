@@ -27,7 +27,10 @@ class RunSpec:
     plugins: tuple[str, ...] = ()  # absolute plugin directories (M3b Task 5)
     capability: str = "build"
     # Repo MCP servers: Claude runs with strict_mcp_config unless allow_mcp;
-    # Codex disables each name in disable_mcp (core/agent_setup.py).
+    # Codex turns off every server in the project layer of its own config
+    # unless allow_mcp (runtimes/codex.py). disable_mcp is what detection
+    # found (core/agent_setup.py), for the setup report; Codex does not send
+    # it, since a name Codex cannot resolve fails the whole thread.
     allow_mcp: bool = False
     disable_mcp: tuple[str, ...] = ()
 

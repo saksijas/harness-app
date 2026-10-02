@@ -15,11 +15,22 @@ A read-only role (M3b: plan/review) runs in the `read-only` sandbox: no command
 can write. Its only writes are `.switchboard/` artifacts through file-change
 approvals, accepted only when every path resolves inside `.switchboard/` and
 declined (never asked) otherwise. Command approvals stay the operator's call.
+
+Repo MCP servers (M3b): unless the repo allows them, every server in the
+project layer of Codex's own configuration is turned off on the thread. The
+names come from `config/read` before the thread starts (Codex parses the
+repo's .codex/config.toml itself, whatever Switchboard's detection made of
+it), and each override repeats the server's transport key, because Codex
+rejects an override for a server it cannot resolve to a transport, and a
+`workspace-write` thread trusts the project, and loads its servers, only
+while it starts (codex-cli 0.159.3). If that view cannot be read and the
+worktree has a `.codex/`, the run is refused (fails closed).
 """
 
 import asyncio
 import contextlib
 import logging
+import os
 import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -59,6 +70,40 @@ ESCAPE = "OUTSIDE the Codex sandbox (network on, writes beyond the worktree)"
 # A read-only role's sandbox writes nothing, so an approved escape is the one
 # way its command could change product source: the title says so (M3b M3).
 ESCAPE_READ_ONLY = "OUTSIDE the Codex sandbox (network on, can write product source)"
+CONFIG_READ_TIMEOUT = 30.0
+TRUST_PROBE_TIMEOUT = 10.0
+
+
+class CodexSetupRefused(Exception):
+    """The run would start with repo MCP servers Switchboard cannot turn off."""
+
+
+def project_mcp_overrides(result: Any) -> dict[str, dict[str, Any]]:
+    """`config/read` result -> a thread override turning off each project MCP
+    server. Raises ValueError on any shape it does not understand."""
+    layers = result.get("layers") if isinstance(result, dict) else None
+    if not isinstance(layers, list):
+        raise ValueError("config/read returned no layers")
+    overrides: dict[str, dict[str, Any]] = {}
+    for layer in layers:
+        if not isinstance(layer, dict) or not isinstance(layer.get("name"), dict):
+            raise ValueError("config/read returned a malformed layer")
+        if layer["name"].get("type") != "project":
+            continue  # user / system layers are the operator's
+        config = layer.get("config") or {}
+        servers = config.get("mcp_servers") if isinstance(config, dict) else None
+        if not isinstance(config, dict) or not isinstance(servers, dict | None):
+            raise ValueError("config/read returned malformed mcp_servers")
+        for name, definition in (servers or {}).items():
+            off: dict[str, Any] = {}
+            if isinstance(definition, dict):
+                # Without a valid transport Codex rejects the whole thread:
+                # that also fails closed.
+                for key in ("command", "url"):
+                    if isinstance(definition.get(key), str):
+                        off[key] = definition[key]
+            overrides[str(name)] = {**off, "enabled": False}
+    return overrides
 
 
 @dataclass
@@ -177,6 +222,61 @@ class CodexRuntime:
         return {**cls._thread_params(spec), "serviceName": "switchboard"}
 
     @staticmethod
+    async def _mcp_config(conn: Any, spec: RunSpec) -> dict[str, Any]:
+        """The thread `config` turning off the repo's MCP servers ({} = none).
+
+        Structured, never dotted `-c` keys: server names are raw repo data
+        (`a.b` is one name). Raises CodexSetupRefused when Codex's view cannot
+        be read and the worktree has a .codex/ that could define servers."""
+        if spec.allow_mcp:
+            return {}
+        try:
+            result = await conn.request(
+                "config/read",
+                {"cwd": str(spec.cwd), "includeLayers": True},
+                CONFIG_READ_TIMEOUT,
+            )
+            overrides = project_mcp_overrides(result)
+        except (CodexRpcError, ValueError, TimeoutError) as exc:
+            if not os.path.lexists(spec.cwd / ".codex"):
+                return {}  # nothing in the worktree can define a project server
+            raise CodexSetupRefused(
+                "[switchboard] refused to start Codex: this repository has a "
+                ".codex/ directory and Codex's configuration could not be read "
+                f"({str(exc)[:200] or type(exc).__name__}), so its MCP servers "
+                "cannot be turned off. Fix the error, or set allow_mcp: true for "
+                "the repo in repos.yaml."
+            ) from exc
+        return {"config": {"mcp_servers": overrides}} if overrides else {}
+
+    async def _probe_project_trust(self, session: _Session) -> None:
+        """Say so when Codex skipped the repo's AGENTS.md / .codex/config.toml.
+        Best effort: never fails a run."""
+        assert self.callbacks
+        try:
+            result = await session.conn.request(
+                "config/read",
+                {"cwd": str(session.spec.cwd), "includeLayers": True},
+                TRUST_PROBE_TIMEOUT,
+            )
+            for layer in result.get("layers") or []:
+                name = layer.get("name") or {}
+                if name.get("type") == "project" and layer.get("disabledReason"):
+                    await self.callbacks.message(
+                        session.spec.run_id,
+                        "[switchboard] Codex did not load this repository's "
+                        "AGENTS.md / .codex/config.toml: "
+                        f"{str(layer['disabledReason'])[:300]}",
+                    )
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.debug(
+                "config/read probe failed for %s", session.spec.run_id, exc_info=True
+            )
+
+    @staticmethod
     def _turn_params(spec: RunSpec, thread_id: str, text: str) -> dict[str, Any]:
         roots = [str(spec.cwd)] + ([str(spec.git_dir)] if spec.git_dir else [])
         params: dict[str, Any] = {
@@ -226,21 +326,22 @@ class CodexRuntime:
         )
         try:
             await session.conn.start()
-            params = self._thread_params(spec)
+            mcp = await self._mcp_config(session.conn, spec)
             if resume:
-                result = await session.conn.request(
-                    "thread/resume", {**params, "threadId": resume}
-                )
+                params = {**self._thread_params(spec), **mcp, "threadId": resume}
+                result = await session.conn.request("thread/resume", params)
             else:
-                result = await session.conn.request(
-                    "thread/start", self._new_thread_params(spec)
-                )
+                params = {**self._new_thread_params(spec), **mcp}
+                result = await session.conn.request("thread/start", params)
             session.thread_id = result["thread"]["id"]
         except BaseException:
             await session.conn.close()
             raise
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
+        # After the thread exists: a workspace-write thread trusts the project
+        # while it starts, so only now does config/read say what was loaded.
+        await self._probe_project_trust(session)
         return session
 
     async def _begin_turn(self, session: _Session, text: str) -> None:

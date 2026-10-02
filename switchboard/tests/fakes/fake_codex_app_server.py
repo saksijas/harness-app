@@ -123,6 +123,10 @@ def handle(message: dict) -> None:
             return reply(message, error=SCRIPT["interrupt_error"])
         state["interrupted"] = True
         reply(message, {})
+    elif method == "config/read" and "config_read_error" in SCRIPT:
+        reply(message, error=SCRIPT["config_read_error"])
+    elif method == "config/read" and "config_read" in SCRIPT:
+        reply(message, SCRIPT["config_read"])
     else:
         send({"id": message["id"], "error": {"code": -32601, "message": method}})
 
