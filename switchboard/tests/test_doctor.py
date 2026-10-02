@@ -656,10 +656,22 @@ class CodexRunner(FakeRunner):
         return super().__call__(argv)
 
 
+ACCOUNTS = "/srv/switchboard/accounts"
+CODEX_HOME = f"{ACCOUNTS}/codex-a"  # the only shape codex-worker accepts
+
+
+def owned(uid: int, gid: int, mode: int) -> os.stat_result:
+    return os.stat_result((stat_module.S_IFDIR | mode, 0, 0, 1, uid, gid, 0, 0, 0, 0))
+
+
 @pytest.fixture
 def codex_homes(tmp_path) -> dict[str, os.stat_result]:
     binary = os.stat_result((stat_module.S_IFREG | 0o755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
-    return {str(tmp_path / "cx"): dir_stat(), CODEX_BIN: binary}
+    return {
+        CODEX_HOME: dir_stat(),
+        ACCOUNTS: owned(0, 0, 0o711),
+        CODEX_BIN: binary,
+    }
 
 
 @pytest.fixture
@@ -676,9 +688,15 @@ def codex_host(host, tmp_path, monkeypatch, codex_homes):
 
     monkeypatch.setattr(doctor, "lookup_uid", lookup)
     host.accounts.append(
-        AccountConfig(alias="codex-a", provider="codex", config_dir=tmp_path / "cx")
+        AccountConfig(alias="codex-a", provider="codex", config_dir=Path(CODEX_HOME))
     )
-    monkeypatch.setattr(doctor, "stat_path", lambda p: codex_homes[p])
+
+    def fake_stat(p: str) -> os.stat_result:
+        if p not in codex_homes:
+            raise FileNotFoundError(p)
+        return codex_homes[p]
+
+    monkeypatch.setattr(doctor, "stat_path", fake_stat)
     return host
 
 
@@ -749,6 +767,59 @@ def test_codex_homes_must_be_private_to_the_worker(
     check = by_name(run_checks(codex_host, TOKEN, CodexRunner()))["codex homes"]
     assert not check.ok and text in check.detail
     assert "install -d -o sbcodex -g sbcodex -m 0700" in check.detail
+
+
+# M1 (final review): doctor stayed green while every Codex start died in
+# codex-worker (exit 64). Failure modes: a home not named codex-<alias>
+# directly under the accounts root (wrong name, nested, elsewhere, a symlink
+# out); the accounts parent still sbworker:sbworker 0700 from M2 (sbcodex
+# cannot reach its home), writable or listable by others, or missing.
+@pytest.mark.parametrize(
+    "home",
+    [
+        f"{ACCOUNTS}/cx",  # not codex-*
+        f"{ACCOUNTS}/codex-",  # bare prefix
+        f"{ACCOUNTS}/codex-a/nested",
+        "/var/lib/codex-a",  # outside the accounts root
+        f"{ACCOUNTS}/../accounts/codex-a",
+    ],
+)
+def test_codex_homes_must_be_named_like_the_wrapper_expects(
+    codex_host, codex_homes, home
+) -> None:
+    codex_host.accounts[-1].config_dir = Path(home)
+    codex_homes[home] = dir_stat()  # otherwise a fine 0700 sbcodex dir
+    checks = by_name(run_checks(codex_host, TOKEN, CrossRunner()))
+    check = checks["codex homes"]
+    assert not check.ok
+    assert f"must be {ACCOUNTS}/codex-<alias>" in check.detail
+    assert "fix: " in check.detail
+
+
+@pytest.mark.parametrize(
+    ("parent", "text"),
+    [
+        (owned(WORKER_UID, WORKER_UID, 0o700), f"owned by uid {WORKER_UID}"),
+        (owned(0, 0, 0o700), "mode 0700"),
+        (owned(0, 0, 0o751), "mode 0751"),
+        (owned(0, 0, 0o731), "mode 0731"),
+        (owned(0, 5, 0o711), "group 5"),
+        (None, "does not exist"),
+    ],
+)
+def test_accounts_dir_must_be_root_0711(codex_host, codex_homes, parent, text) -> None:
+    if parent is None:
+        del codex_homes[ACCOUNTS]
+    else:
+        codex_homes[ACCOUNTS] = parent
+    check = by_name(run_checks(codex_host, TOKEN, CrossRunner()))["accounts dir"]
+    assert not check.ok and text in check.detail
+    assert f"fix: chown root:root {ACCOUNTS} && chmod 0711 {ACCOUNTS}" in check.detail
+
+
+def test_accounts_dir_check_passes_on_a_correct_host(codex_host) -> None:
+    check = by_name(run_checks(codex_host, TOKEN, CrossRunner()))["accounts dir"]
+    assert check.ok and "0711" in check.detail
 
 
 class CrossRunner(CodexRunner):

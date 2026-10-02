@@ -28,6 +28,7 @@ from switchboard.runtimes.claude import ClaudeRuntime
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 CODEX_VERSION_RE = re.compile(r"codex-cli \d+\.\d+\.\d+")
 CODEX_BIN = "/opt/switchboard/codex/codex"
+ACCOUNTS_ROOT = "/srv/switchboard/accounts"  # as in deploy/codex-worker
 HOP_LINE = (
     "exec /usr/bin/sudo -n -u {user} -- "
     '/usr/local/libexec/switchboard/codex-worker "$@"'
@@ -521,12 +522,58 @@ def _codex_binary() -> Check:
     )
 
 
+def _codex_home_shape(path: str) -> bool:
+    """What codex-worker accepts: no `..`, and (after realpath) exactly one
+    directory named codex-<something> directly under the accounts root."""
+    if ".." in path:
+        return False
+    real = Path(os.path.realpath(path))
+    return (
+        str(real.parent) == ACCOUNTS_ROOT
+        and real.name.startswith("codex-")
+        and len(real.name) > len("codex-")
+    )
+
+
+def _accounts_dir() -> Check:
+    """The accounts parent is root:root 0711: each worker user can reach its
+    own account dir, none can list or create entries. An M2 host upgraded in
+    place still has sbworker:sbworker 0700, and every Codex start fails."""
+    fix = f"fix: chown root:root {ACCOUNTS_ROOT} && chmod 0711 {ACCOUNTS_ROOT}"
+    try:
+        st = stat_path(ACCOUNTS_ROOT)
+    except OSError:
+        return Check("accounts dir", False, f"{ACCOUNTS_ROOT} does not exist; {fix}")
+    mode = stat.S_IMODE(st.st_mode)
+    if not stat.S_ISDIR(st.st_mode):
+        problem = "is not a directory"
+    elif st.st_uid != 0:
+        problem = f"is owned by uid {st.st_uid}"
+    elif st.st_gid != 0:
+        problem = f"has group {st.st_gid}"
+    elif mode != 0o711:
+        problem = f"has mode {mode:04o}"
+    else:
+        return Check("accounts dir", True, f"{ACCOUNTS_ROOT} is root:root 0711")
+    return Check("accounts dir", False, f"{ACCOUNTS_ROOT} {problem}; {fix}")
+
+
 def _codex_homes(config: Config, worker_uid: int, user: str) -> Check:
     problems = []
     for account in config.accounts:
         if account.provider != "codex":
             continue
         path = str(account.config_dir)
+        if not _codex_home_shape(path):
+            want = f"{ACCOUNTS_ROOT}/codex-<alias>"
+            alias = account.alias
+            name = alias if alias.startswith("codex-") else f"codex-{alias}"
+            problems.append(
+                f"{alias}: {path} must be {want} (codex-worker refuses "
+                f"anything else); fix: install -d -o {user} -g {user} -m 0700 "
+                f"{ACCOUNTS_ROOT}/{name} and set config_dir to it"
+            )
+            continue
         fix = f"fix: install -d -o {user} -g {user} -m 0700 {path}"
         try:
             st = stat_path(path)
@@ -592,6 +639,7 @@ def run_checks(
         if codex_uid is not None:
             codex_user = s.codex_worker_user or ""
             checks.append(_codex_homes(config, codex_uid, codex_user))
+        checks.append(_accounts_dir())
     checks.append(_repo_permissions(config, runner, platform, uid))
     checks.append(probe_python := _probe_python(python))
     if not probe_python.ok:
