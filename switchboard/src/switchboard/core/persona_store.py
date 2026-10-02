@@ -107,6 +107,9 @@ def patch_persona(
         spec = PersonaSpec(**merged)
         if check is not None:
             check(spec)
+        changed = [k for k in EDITABLE if getattr(spec, k) != getattr(current, k)]
+        if not changed:  # nothing to write: no updated_at bump, no event
+            return current
         if _name_taken(core, spec.name, except_id=persona_id):
             raise PersonaConflict(f"a persona named {spec.name!r} exists")
         core.conn.execute(
@@ -115,7 +118,7 @@ def patch_persona(
             " accounts_json=?, updated_at=? WHERE id=?",
             (*_values(spec), core.now(), persona_id),
         )
-        core._event("persona", persona_id, "persona.updated", fields=sorted(changes))
+        core._event("persona", persona_id, "persona.updated", fields=sorted(changed))
     return get_persona(core, persona_id)
 
 

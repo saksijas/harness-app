@@ -40,12 +40,19 @@ def test_pre_m3b_database_migrates_and_keeps_rows(tmp_path: Path) -> None:
         "default_runtime,created_at) VALUES "
         "('t1','old','','app','draft','brainstorm','claude','n')"
     )
+    raw.execute(
+        "INSERT INTO runs (id,task_id,runtime,role,status,last_activity_at,"
+        "created_at) VALUES ('r1','t1','claude','build','done','n','n')"
+    )
     raw.close()
     core = Core(connect(tmp_path / "old.db"))
     assert schema_version(core.conn) == migrations.LATEST_VERSION >= 2
     row = core.conn.execute("SELECT mode, persona_id FROM tasks").fetchone()
     assert (row["mode"], row["persona_id"]) == ("code", None)
-    assert core.conn.execute("SELECT persona_json FROM runs").fetchall() == []
+    runs = core.conn.execute(
+        "SELECT id, status, persona_json, setup_json FROM runs"
+    ).fetchall()
+    assert [tuple(r) for r in runs] == [("r1", "done", None, None)]
     assert core.get_task("t1").mode == "code"
 
 
@@ -120,6 +127,17 @@ def test_patch_revalidates_the_merged_row_and_ignores_nothing(core: Core) -> Non
         persona_store.patch_persona(core, p.id, {"id": "p_other"})
     assert persona_store.get_persona(core, p.id).capability == "read_only"
     assert core.events_for("persona", p.id)[-1]["fields"] == ["effort", "skills"]
+
+
+@pytest.mark.parametrize(
+    "noop", [{}, {"effort": None}, {"name": "Planner", "skills": []}]
+)
+def test_a_patch_that_changes_nothing_writes_nothing(core: Core, noop: dict) -> None:
+    p = persona_store.create_persona(core, spec())
+    events = len(core.events_for("persona", p.id))
+    assert persona_store.patch_persona(core, p.id, noop) == p
+    assert persona_store.get_persona(core, p.id).updated_at == p.updated_at
+    assert len(core.events_for("persona", p.id)) == events
 
 
 def test_concurrent_patches_of_different_fields_both_land(tmp_path: Path) -> None:
