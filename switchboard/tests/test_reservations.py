@@ -1,3 +1,4 @@
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -120,3 +121,56 @@ def test_reconcile_with_two_legacy_runs_on_one_task_keeps_the_oldest(
     assert held is not None and held.run_id == first.id
     kinds = [e["kind"] for e in core.events_for("task", task.id)]
     assert "reservation.conflict" in kinds
+
+
+def test_reconcile_prefers_a_live_run_over_an_older_failed_one(core: Core) -> None:
+    task = core.create_task("t", "app")
+    core.create_run(task.id, "claude", "build", "claude-a", "/w", "b")
+    failed = core.list_runs(task_id=task.id)[0]
+    core.set_run_status(failed.id, "failed")
+    running = core.create_run(task.id, "claude", "build", "claude-a", "/w", "b")
+    core.set_run_status(running.id, "running")
+    core.reconcile_reservations()
+    held = core.held_reservation(task.id)
+    assert held is not None and held.run_id == running.id
+
+
+def test_reconcile_releases_a_closed_tasks_held_row_with_reason(core: Core) -> None:
+    for status in ("done", "cancelled"):
+        task, run = _task_and_run(core, "failed")
+        # closed without the release (older build / crash)
+        core.conn.execute("UPDATE tasks SET status=? WHERE id=?", (status, task.id))
+        assert core.reconcile_reservations() == [task.id]
+        assert core.held_reservation(task.id) is None
+        row = core.conn.execute(
+            "SELECT release_reason FROM reservations WHERE task_id=?", (task.id,)
+        ).fetchone()
+        assert row["release_reason"] == "reconciled: task closed"
+        released = [
+            e
+            for e in core.events_for("task", task.id)
+            if e["kind"] == "reservation.released"
+        ]
+        assert released[-1]["reason"] == "reconciled: task closed"
+        assert released[-1]["run_id"] == run.id
+
+
+def test_raw_duplicate_held_row_violates_the_unique_index(core: Core) -> None:
+    task = core.create_task("t", "app")
+    core.claim_workspace(task.id, holder="start")
+    with pytest.raises(sqlite3.IntegrityError):
+        core.conn.execute(
+            "INSERT INTO reservations (id, task_id, holder, claimed_at)"
+            " VALUES ('dup', ?, 'start', 'now')",
+            (task.id,),
+        )
+
+
+def test_closing_a_task_keeps_the_hold_while_a_run_is_live(core: Core) -> None:
+    for status in ("running", "waiting", "starting"):
+        task, run = _task_and_run(core, status)
+        core.set_task_status(task.id, "cancelled")
+        held = core.held_reservation(task.id)
+        assert held is not None and held.run_id == run.id, status
+        core.set_run_status(run.id, "stopped")  # the run ending frees it
+        assert core.held_reservation(task.id) is None

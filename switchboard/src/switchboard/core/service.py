@@ -209,8 +209,13 @@ class Core:
                     (status, task_id),
                 )
             if status in ("done", "cancelled"):
+                # RunManager.close_task stops every live run first, which
+                # already released; this is the backstop. A claim whose run is
+                # still starting/running/waiting stays held until that run
+                # ends (set_run_status releases it), so a close can never let a
+                # second writer into a worktree a live run is using.
                 held = self.held_reservation(task_id)
-                if held is not None:
+                if held is not None and not self._run_is_active(held.run_id):
                     self._release(task_id, held.run_id, "task closed")
             self._event("task", task_id, "task.status", status=status)
         return self.get_task(task_id)
@@ -383,6 +388,14 @@ class Core:
             )
             return True
 
+    def _run_is_active(self, run_id: str | None) -> bool:
+        if run_id is None:
+            return False
+        row = self.conn.execute(
+            "SELECT status FROM runs WHERE id = ?", (run_id,)
+        ).fetchone()
+        return row is not None and row["status"] in ACTIVE_RUN_STATUSES
+
     def _release(self, task_id: str, run_id: str | None, reason: str) -> bool:
         """Inside a transaction. Releases the held row owned by `run_id`."""
         cur = self.conn.execute(
@@ -432,7 +445,9 @@ class Core:
             live = self.conn.execute(
                 "SELECT r.id, r.task_id FROM runs r JOIN tasks t ON t.id = r.task_id "
                 "WHERE r.status NOT IN ('done','stopped') "
-                "AND t.status NOT IN ('done','cancelled') ORDER BY r.rowid"
+                "AND t.status NOT IN ('done','cancelled') "
+                "ORDER BY r.task_id, "
+                "(r.status IN ('running','waiting')) DESC, r.rowid"
             ).fetchall()
             for run in live:
                 task_id = run["task_id"]
