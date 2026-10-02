@@ -64,6 +64,16 @@ def pick_account(
     return eligible[0] if eligible else None
 
 
+def has_usable_account(core: Core, provider: str) -> bool:
+    """Whether `provider` has an account that is not switched off. A cooling
+    down or full account still counts: that is capacity, worth waiting for."""
+    row = core.conn.execute(
+        "SELECT 1 FROM accounts WHERE provider = ? AND usable = 1 LIMIT 1",
+        (provider,),
+    ).fetchone()
+    return row is not None
+
+
 def has_global_slot(core: Core, max_concurrent: int) -> bool:
     row = core.conn.execute(
         f"SELECT COUNT(*) AS n FROM runs WHERE status IN ({_ACTIVE})"

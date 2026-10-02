@@ -196,8 +196,17 @@ class RunManager:
         snap = persona_resolve.snapshot_for(self.core, task, runtime)
         runtime = snap.runtime
         role = role or snap.role
-        if runtime not in self.runtimes:  # before any claim, worktree or run
+        # The runtime the run will use (the persona's, not the task's
+        # default_runtime), checked before any claim, worktree or run.
+        if runtime not in self.runtimes:
             raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
+        if reason := self.unavailable_reason(runtime):
+            raise RuntimeUnavailable(reason)
+        if not capacity.has_usable_account(self.core, runtime):
+            raise RuntimeUnavailable(
+                f"no usable account for runtime {runtime!r}; "
+                "enable one with `switchboard account enable`"
+            )
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)
@@ -257,9 +266,8 @@ class RunManager:
         started: list[Run] = []
         async with self._pump_lock:
             while (task := capacity.next_queued_task(self.core)) is not None:
-                if reason := self.unavailable_reason(task.default_runtime):
-                    await self._park(task.id, reason)
-                    continue
+                # start_task checks the runtime the persona resolves to and
+                # raises RuntimeUnavailable (parked below) when it cannot run.
                 try:
                     run = await self.start_task(task.id)
                 except (

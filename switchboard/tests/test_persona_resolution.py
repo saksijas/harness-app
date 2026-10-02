@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from switchboard.core.persona_resolve import (
 )
 from switchboard.core.persona_seed import seed_personas
 from switchboard.core.personas import PersonaSnapshot
-from switchboard.core.runs import RunManager
+from switchboard.core.runs import RunManager, RuntimeUnavailable
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.runtimes.fake import FakeRuntime
@@ -127,10 +128,18 @@ async def test_a_run_keeps_the_persona_it_started_with(duo) -> None:
         {"instructions": "NEW TEXT", "effort": "low", "model": "other-model"},
     )
     assert duo.manager._spec(duo.core.get_run(run.id)) == before
-    reborn = RunManager(
-        Core(connect(duo.db)), duo.config, {"claude": duo.claude}
-    )  # restart
-    assert reborn._spec(reborn.core.get_run(run.id)) == before
+    # Restart: a new daemon on the same database recovers the running run
+    # through the real recovery path; the resumed session gets the snapshot
+    # taken at start, not the edited persona.
+    fresh = FakeRuntime()
+    reborn = RunManager(Core(connect(duo.db)), duo.config, {"claude": fresh})
+    fresh.callbacks = reborn
+    await reborn.recover()
+    assert [s.run_id for s, _ in fresh.resumed] == [run.id]
+    resumed_spec, resumed_prompt = fresh.resumed[0]
+    assert resumed_spec == before
+    assert resumed_prompt == RunManager.RESTART_PROMPT
+    assert reborn.core.get_run(run.id).status == "running"
     later = await duo.manager.start_task(duo.core.create_task("u", "app").id)
     spec = duo.manager._spec(later)
     assert (spec.instructions, spec.effort, spec.model) == (
@@ -161,6 +170,11 @@ async def test_read_only_mode_with_no_persona_is_parked_not_started(duo) -> None
     )
     with pytest.raises(PersonaMismatch):
         await duo.manager.start_task(task.id)
+    # Refused before any claim, worktree or run row.
+    assert duo.core.list_runs(task_id=task.id) == []
+    assert duo.core.held_reservation(task.id) is None
+    assert duo.core.get_task(task.id).worktree is None
+    assert not (duo.config.settings.worktree_root / "app" / task.id).exists()
 
 
 async def test_preferred_account_first_then_fallback(duo) -> None:
@@ -207,3 +221,87 @@ async def test_a_persona_plugin_missing_on_this_host_does_not_stop_the_run(
     snap = PersonaSnapshot.from_json(duo.core.get_run(run.id).persona_json)
     assert snap.plugins == ("superpowers",)
     assert duo.core.events_for("task", task.id)[0]["mode"] == "code"
+
+
+# Review of Task 3 (ruling 1): the queue checks the runtime the run will
+# actually use (the persona's), not the task's default_runtime. A task whose
+# persona's provider has no usable account is parked with a readable reason
+# and the queue moves on; one whose accounts are only cooling down waits.
+def _drop_codex_account(duo) -> None:
+    duo.config.accounts[:] = [a for a in duo.config.accounts if a.provider != "codex"]
+    capacity.sync_accounts(duo.core, duo.config.accounts)
+
+
+def _queued_review_then_code(duo) -> tuple[str, str]:
+    review = duo.core.create_task(
+        "review it",
+        "app",
+        mode="review",
+        persona_id=pid(duo.core, "Reviewer"),
+        runtime="claude",
+        queued=True,
+    )
+    code = duo.core.create_task("build it", "app", mode="code", queued=True)
+    return review.id, code.id
+
+
+def _assert_refused_cleanly(duo, task_id: str) -> None:
+    assert duo.core.list_runs(task_id=task_id) == []
+    assert duo.core.held_reservation(task_id) is None
+    assert duo.core.get_task(task_id).worktree is None
+
+
+@pytest.mark.parametrize("how", ["not configured", "disabled"])
+async def test_persona_runtime_without_a_usable_account_parks_and_queue_moves_on(
+    duo, how
+) -> None:
+    if how == "not configured":
+        _drop_codex_account(duo)
+    else:  # configured, but switched off (e.g. after an auth failure)
+        capacity.mark_unusable(duo.core, "codex-a")
+    review_id, code_id = _queued_review_then_code(duo)
+    started = await duo.manager.pump_queue()
+    assert [r.task_id for r in started] == [code_id]
+    assert duo.core.get_task(review_id).status == "draft"
+    failed = [
+        e
+        for e in duo.core.events_for("task", review_id)
+        if e["kind"] == "task.start_failed"
+    ]
+    assert len(failed) == 1 and "codex" in failed[0]["error"]
+    _assert_refused_cleanly(duo, review_id)
+    assert duo.codex.started == []
+    with pytest.raises(RuntimeUnavailable, match="codex"):
+        await duo.manager.start_task(review_id)
+    _assert_refused_cleanly(duo, review_id)
+
+
+async def test_persona_runtime_accounts_cooling_down_keep_the_task_waiting(
+    duo,
+) -> None:
+    capacity.set_cooldown(duo.core, "codex-a", duo.core.clock() + timedelta(hours=1))
+    review_id, code_id = _queued_review_then_code(duo)
+    assert await duo.manager.pump_queue() == []
+    assert duo.core.get_task(review_id).status == "queued"
+    assert duo.core.get_task(code_id).status == "queued"
+    assert not any(
+        e["kind"] == "task.start_failed" for e in duo.core.events_for("task", review_id)
+    )
+    _assert_refused_cleanly(duo, review_id)
+
+
+async def test_task_default_runtime_unavailable_but_persona_runtime_available_starts(
+    duo,
+) -> None:
+    _drop_codex_account(duo)
+    task = duo.core.create_task(
+        "build it",
+        "app",
+        mode="code",
+        persona_id=pid(duo.core, "Builder"),
+        runtime="codex",
+        queued=True,
+    )
+    started = await duo.manager.pump_queue()
+    assert [(r.task_id, r.runtime) for r in started] == [(task.id, "claude")]
+    assert duo.core.get_task(task.id).status != "draft"
