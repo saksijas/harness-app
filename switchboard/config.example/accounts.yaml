@@ -3,3 +3,8 @@ accounts:
     provider: claude
     config_dir: /srv/switchboard/accounts/claude-a
     max_runs: 1
+  # A Codex account (log in as sbcodex, see deploy/README.md step 5b):
+  # - alias: codex-a
+  #   provider: codex
+  #   config_dir: /srv/switchboard/accounts/codex-a
+  #   max_runs: 1

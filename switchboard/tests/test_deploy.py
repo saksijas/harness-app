@@ -327,3 +327,44 @@ def test_readme_builds_the_dashboard_without_sign_in_or_push() -> None:
     for gone in ("GOOGLE_CLIENT_SECRET", "VAPID", "vapid-keys", "/auth/callback",
                  "Google", "sb_session"):  # fmt: skip
         assert gone not in readme, gone
+
+
+def test_readme_installs_and_verifies_the_codex_worker() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    for needle in (
+        "install -D -m 0755 deploy/codex-worker "
+        "/usr/local/libexec/switchboard/codex-worker",
+        "install -D -m 0755 deploy/codex-worker-cli "
+        "/usr/local/libexec/switchboard/codex-worker-cli",
+        "/opt/switchboard/codex/codex",
+        "codex_worker_cli: /usr/local/libexec/switchboard/codex-worker-cli",
+        "CODEX_HOME=/srv/switchboard/accounts/codex-a",
+        "codex_worker_user: sbcodex",
+        "--home-dir /home/sbcodex",
+        "install -d -o sbcodex -g sbcodex -m 0700 /srv/switchboard/accounts/codex-a",
+        "sudo -u sbcodex env HOME=/home/sbcodex CODEX_HOME=",
+        "codex login",
+        "switchboard doctor",
+    ):  # fmt: skip
+        assert needle in readme, needle
+    # the wrapper is pinned to app-server: the login must not go through it
+    login = readme[readme.index("## 5b. Codex accounts") :]
+    assert "/opt/switchboard/codex/codex login" in login.split("## 6.")[0]
+    assert "refuses everything but `app-server --listen stdio://`" in readme
+    assert readme.index("visudo -cf deploy/sudoers") > readme.index(
+        "deploy/codex-worker-cli /usr/local"
+    )
+    assert "root:root 0711" in readme or "root:root | 0711" in readme
+    assert "must resolve to `/srv/switchboard/accounts/codex-<alias>`" in readme
+
+
+def test_readme_states_the_codex_isolation_limits() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    risk = readme[readme.index("### Codex isolation") :]
+    risk = risk.split("\n### ")[0]
+    for needle in ("sbcodex", "sbworker", "workspace-write", "on-request",
+                   "networkAccess", "laptop", "accepted risk", "M3c",
+                   "always declined", "tests/live/test_codex_live.py"):  # fmt: skip
+        assert needle in risk, needle
+    assert "same user" not in risk.split("laptop")[0]  # server mode: two users
+    assert "workspace busy" in readme.lower() or "already has a run" in readme

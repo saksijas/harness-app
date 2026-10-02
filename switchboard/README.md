@@ -5,14 +5,16 @@ Telegram; it creates tasks and starts Claude agents, each in its own git worktre
 question or permission request an agent raises reaches your phone as a Telegram message
 with buttons (and the dashboard); the run blocks until that exact question is answered.
 
-Status: **milestone M2b** (a laptop and phone dashboard on top of M2's Telegram,
-orchestrator, worker isolation and deployment). Codex workers, routine questions
-answered by the orchestrator, Linear and PR creation come in M3–M4.
+Status: **milestone M3a** (runtime foundation on top of M2b's dashboard, Telegram,
+orchestrator, worker isolation and deployment): Codex workers, one writer per task
+workspace, versioned schema migrations. Personas and task modes (M3b), accounts and
+repo management (M3c), routine questions answered by the orchestrator, Linear and PR
+creation come later.
 
 - Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md)
 - Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md)
 - Roadmap: [docs/superpowers/specs/2026-10-01-switchboard-roadmap.md](../docs/superpowers/specs/2026-10-01-switchboard-roadmap.md)
-- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md) and [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md) and [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works
@@ -51,6 +53,37 @@ answered by the orchestrator, Linear and PR creation come in M3–M4.
   [Access](#access)).
 - **Dashboard** (`web-ui/`, React + Vite + TypeScript): the laptop and phone UI, built
   once and served by the daemon (see [Dashboard](#dashboard)).
+
+## Runtimes
+
+A task runs on one of two runtimes, chosen per task (`runtime: claude | codex`), each
+with accounts of its own provider in `accounts.yaml`:
+
+- **Claude** (`runtimes/claude.py`): the Claude Agent SDK. On the server it runs as
+  `sbworker` (`worker_cli`); model from `claude_model`.
+- **Codex** (`runtimes/codex.py`): `codex app-server --listen stdio://` over JSON-RPC,
+  one child per run; model from `codex_model` (unset = Codex's own default). On the
+  server it runs as its own user `sbcodex` through `codex_worker_cli` /
+  `codex_worker_user`; on a laptop (`codex_cli`, default `codex`) it runs as you and the
+  read risk documented in [deploy/README.md](deploy/README.md) ("Codex isolation")
+  remains. Codex runs with approval policy `on-request` and the `workspace-write`
+  sandbox limited to the worktree (and the repo's `.git`), network off. Approvals become
+  permission questions with the same auto-allow rules as Claude; network and
+  sandbox-widening requests are always declined.
+
+Both runtimes produce the same callbacks (`runtimes/base.py`: `RunSpec` in,
+`RuntimeCallbacks` out), so questions, activity and stall detection do not care which
+one runs.
+
+**One writer per workspace.** A task has one worktree and at most one run on it. A
+second start of the same task is refused (`already has a run in progress`: HTTP 409,
+tool error, or a skipped queue pump tick). Claims are journaled in the `reservations`
+table and as `reservation.*` task events, and reconciled at startup, so a crash
+between the claim and the run never blocks the task for good.
+
+**Schema.** `store.SCHEMA` is frozen; every later change is an entry in
+`core/migrations.py` keyed on `PRAGMA user_version` (additive only, one transaction per
+migration). A database newer than the code is refused with a clear error.
 
 ## Telegram
 
@@ -205,10 +238,16 @@ laptop without `worker_user`, agents run as you and can reach the local API.
 uv run pytest -q          # unit and end-to-end tests
 uv run ruff check .
 SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=~/.claude uv run pytest -m live -v   # real Claude session, uses your subscription
+SWITCHBOARD_LIVE_CODEX_HOME=<throwaway copy of a logged-in CODEX_HOME> \
+  uv run pytest tests/live/test_codex_live.py -m live -q -s   # real Codex; run once per Codex upgrade
 ```
 
-`tests/e2e/test_m1_flow.py` and `tests/e2e/test_m2_flow.py` drive the whole app and
-compare against `tests/e2e/artifacts/m1_flow.e2e.json` and `m2_flow.e2e.json`; set
+`tests/fakes/` holds the scripted fake Codex app-server (a real subprocess speaking the
+protocol) used by the Codex runtime tests and the M3a flow.
+
+`tests/e2e/test_m1_flow.py`, `test_m2_flow.py` and `test_m3a_flow.py` (Codex runtime,
+competing starts, restart recovery) drive the whole app and compare against
+`tests/e2e/artifacts/m1_flow.e2e.json`, `m2_flow.e2e.json` and `m3a_flow.e2e.json`; set
 `SWITCHBOARD_UPDATE_ARTIFACTS=1` to regenerate them after an intended change.
 
 Dashboard tests (from `web-ui/`):
