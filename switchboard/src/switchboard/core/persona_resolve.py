@@ -1,0 +1,129 @@
+"""Mode to persona resolution and the per-run persona snapshot.
+
+Mode picks the role, the persona picks runtime and config, and the capability
+is the stricter of the two. The snapshot is taken once, at run start, and is
+the only thing a run (or its resume after a restart) reads afterwards.
+"""
+
+from switchboard.core import persona_store
+from switchboard.core.models import Persona, Task
+from switchboard.core.personas import MODE_ROLE, MODES, READ_ONLY_MODES, PersonaSnapshot
+from switchboard.core.service import Core, NotFound
+
+
+class PersonaMismatch(ValueError):
+    """The persona cannot serve this mode/runtime (shown to the operator)."""
+
+
+def effective_capability(mode: str, capability: str) -> str:
+    """Mode can only narrow: read-only modes are read-only whatever the row says."""
+    if mode in READ_ONLY_MODES or capability == "read_only":
+        return "read_only"
+    return "build"
+
+
+def compatible(mode: str, persona: Persona) -> bool:
+    if persona.role == MODE_ROLE[mode]:
+        return True
+    return mode in ("code", "deliver") and persona.role == "qa"
+
+
+def default_persona(
+    core: Core, mode: str, runtime: str | None = None
+) -> Persona | None:
+    """First non-archived persona (creation order) for the mode's role."""
+    for p in persona_store.list_personas(core):
+        if compatible(mode, p) and (runtime is None or p.runtime == runtime):
+            return p
+    return None
+
+
+def _explicit(core: Core, mode: str, persona_id: str, runtime: str | None) -> Persona:
+    try:
+        p = persona_store.get_persona(core, persona_id)
+    except NotFound as exc:
+        raise PersonaMismatch(f"unknown persona {persona_id}") from exc
+    if not compatible(mode, p):
+        raise PersonaMismatch(
+            f"persona {p.name} has role {p.role}; "
+            f"mode {mode} needs role {MODE_ROLE[mode]}"
+        )
+    if runtime is not None and runtime != p.runtime:
+        raise PersonaMismatch(f"persona {p.name} runs on {p.runtime}, not {runtime}")
+    return p
+
+
+def choose_for_new_task(
+    core: Core, *, mode: str, persona_id: str | None, runtime: str | None
+) -> tuple[Persona | None, str]:
+    """The persona and the runtime a new task will use. Never substitutes:
+    an incompatible explicit choice raises PersonaMismatch."""
+    if mode not in MODES:
+        raise PersonaMismatch(f"unknown mode {mode!r}; one of {list(MODES)}")
+    if persona_id is not None:
+        p = _explicit(core, mode, persona_id, runtime)
+        if p.archived:
+            raise PersonaMismatch(f"persona {p.name} is archived")
+        return p, p.runtime
+    p = default_persona(core, mode, runtime)
+    if p is not None:
+        return p, p.runtime
+    if mode in READ_ONLY_MODES:
+        raise PersonaMismatch(
+            f"no persona for mode {mode}"
+            + (f" on {runtime}" if runtime else "")
+            + "; create or restore one on the Personas page"
+        )
+    return None, runtime or "claude"
+
+
+def legacy_snapshot(runtime: str, role: str, mode: str) -> PersonaSnapshot:
+    """No persona: empty instructions, the runtime defaults, M2 behaviour."""
+    return PersonaSnapshot(
+        None,
+        "(no persona)",
+        role,
+        runtime,
+        None,
+        None,
+        "",
+        (),
+        (),
+        effective_capability(mode, "build"),
+        (),
+        mode,
+    )
+
+
+def snapshot_for(core: Core, task: Task, runtime: str | None = None) -> PersonaSnapshot:
+    """Resolve the persona for a run starting now. An explicit (even archived)
+    persona on the task wins; otherwise the mode's default for the runtime.
+
+    Plugins and skills are copied as the persona names them: whether a plugin
+    is usable on this host is decided (and a dropped one reported) when the
+    run's effective setup is composed, never here, so a missing plugin cannot
+    stop a run from starting."""
+    if task.persona_id:
+        p = _explicit(core, task.mode, task.persona_id, runtime)
+    else:
+        rt = runtime or task.default_runtime
+        found = default_persona(core, task.mode, rt)
+        if found is None:
+            if task.mode in READ_ONLY_MODES:
+                raise PersonaMismatch(f"no persona for mode {task.mode} on {rt}")
+            return legacy_snapshot(rt, MODE_ROLE[task.mode], task.mode)
+        p = found
+    return PersonaSnapshot(
+        p.id,
+        p.name,
+        p.role,
+        p.runtime,
+        p.model,
+        p.effort,
+        p.instructions,
+        tuple(p.skills),
+        tuple(p.plugins),
+        effective_capability(task.mode, p.capability),
+        tuple(p.preferred_accounts),
+        task.mode,
+    )

@@ -7,8 +7,9 @@ from typing import Any, Literal
 
 from switchboard.activity import summarize_tool
 from switchboard.config import Config
-from switchboard.core import capacity, worktrees
+from switchboard.core import capacity, persona_resolve, worktrees
 from switchboard.core.models import Question, Run, Task
+from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.service import Core
 from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
 
@@ -36,17 +37,26 @@ class RuntimeUnavailable(Exception):
     """The task's runtime is not registered in this daemon."""
 
 
-def build_prompt(task: Task) -> str:
+def build_prompt(task: Task, capability: str = "build") -> str:
     parts = [f"# Task: {task.title}"]
     if task.linear_id:
         parts.append(f"Linear issue: {task.linear_id}")
     if task.body:
         parts.append(task.body)
-    parts.append(
-        "Work in the current directory (a git worktree on its own branch). "
-        "Commit your work with clear messages. Ask with AskUserQuestion when a "
-        "product decision is needed. When finished, summarize what you changed."
-    )
+    if capability == "read_only":
+        parts.append(
+            "Work in the current directory. You cannot change product source. "
+            "Write your output as files under .switchboard/ in the current "
+            "directory (create it if needed). Ask with AskUserQuestion when a "
+            "product decision is needed. When finished, summarize your result "
+            "and name the file."
+        )
+    else:
+        parts.append(
+            "Work in the current directory (a git worktree on its own branch). "
+            "Commit your work with clear messages. Ask with AskUserQuestion when a "
+            "product decision is needed. When finished, summarize what you changed."
+        )
     return "\n\n".join(parts)
 
 
@@ -70,8 +80,18 @@ class RunManager:
         for listener in self.listeners:
             await listener(kind, data)
 
+    def _snapshot(self, run: Run) -> PersonaSnapshot:
+        """The persona frozen at run start; never re-read from the personas
+        table. A pre-M3b run (no snapshot) gets the legacy one."""
+        if run.persona_json:
+            return PersonaSnapshot.from_json(run.persona_json)
+        return persona_resolve.legacy_snapshot(
+            run.runtime, run.role, self.core.get_task(run.task_id).mode
+        )
+
     def _spec(self, run: Run) -> RunSpec:
         task = self.core.get_task(run.task_id)
+        snap = self._snapshot(run)
         account = next(
             (a for a in self.config.accounts if a.alias == run.account), None
         )
@@ -82,12 +102,16 @@ class RunManager:
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
-            model=self.config.settings.default_model(run.runtime),
+            model=snap.model or self.config.settings.default_model(run.runtime),
             session_id=run.session_id,
             auto_allow_commands=tuple(repo.auto_allow_commands),
             git_dir=repo.path / ".git",
             runtime=run.runtime,
-            capability=run.role,
+            effort=snap.effort,
+            instructions=snap.instructions,
+            skills=snap.skills,
+            plugins=snap.plugins,
+            capability=snap.capability,
         )
 
     def _closed(self, run_id: str) -> bool:
@@ -113,7 +137,9 @@ class RunManager:
                 return
             if run.session_id is None:
                 # A fresh session knows nothing about the task: restate it.
-                text = f"{build_prompt(self.core.get_task(run.task_id))}\n\n{text}"
+                task = self.core.get_task(run.task_id)
+                capability = self._snapshot(run).capability
+                text = f"{build_prompt(task, capability)}\n\n{text}"
             if not self.core.claim_workspace(
                 run.task_id, holder="resume", run_id=run.id
             ):
@@ -162,18 +188,21 @@ class RunManager:
         task_id: str,
         *,
         runtime: str | None = None,
-        role: str = "build",
+        role: str | None = None,
         prompt: str | None = None,
     ) -> Run | None:
         task = self.core.get_task(task_id)
-        runtime = runtime or task.default_runtime
+        # PersonaMismatch here, before any claim, worktree or run.
+        snap = persona_resolve.snapshot_for(self.core, task, runtime)
+        runtime = snap.runtime
+        role = role or snap.role
         if runtime not in self.runtimes:  # before any claim, worktree or run
             raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)
         try:
-            account = capacity.pick_account(self.core, runtime)
+            account = capacity.pick_account(self.core, runtime, snap.preferred_accounts)
             if account is None or not capacity.has_global_slot(
                 self.core, self.config.settings.max_concurrent_runs
             ):
@@ -194,6 +223,7 @@ class RunManager:
                 str(path),
                 branch,
                 bind_reservation=True,
+                persona_json=snap.to_json(),
             )
         except BaseException:
             # Unbound claims only: a bound reservation belongs to its run.
@@ -203,7 +233,7 @@ class RunManager:
         run = self.core.get_run(run.id)
         try:
             await self.runtimes[runtime].start(
-                self._spec(run), prompt or build_prompt(task)
+                self._spec(run), prompt or build_prompt(task, snap.capability)
             )
         except Exception as exc:  # runtime could not open a session
             await self.failed(run.id, "crash", str(exc))
@@ -232,7 +262,11 @@ class RunManager:
                     continue
                 try:
                     run = await self.start_task(task.id)
-                except worktrees.WorktreeError as exc:
+                except (
+                    worktrees.WorktreeError,
+                    persona_resolve.PersonaMismatch,
+                    RuntimeUnavailable,
+                ) as exc:
                     await self._park(task.id, str(exc))
                     continue
                 except WorkspaceBusy:

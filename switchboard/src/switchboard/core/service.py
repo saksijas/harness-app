@@ -22,6 +22,7 @@ from switchboard.core.models import (
     Session,
     Task,
 )
+from switchboard.core.personas import MODES
 from switchboard.core.store import iso, new_id, utcnow
 
 MAX_ROWID = 2**63 - 1  # SQLite's largest INTEGER: "no cursor yet"
@@ -117,15 +118,19 @@ class Core:
         linear_id: str | None = None,
         runtime: str = "claude",
         queued: bool = False,
+        mode: str = "code",
+        persona_id: str | None = None,
     ) -> Task:
+        if mode not in MODES:
+            raise ValueError(f"unknown mode {mode!r}; one of {list(MODES)}")
         task_id = new_id("t")
         with self.tx():
             pos = self._next_queue_pos() if queued else None
             self.conn.execute(
                 "INSERT INTO tasks "
                 "(id, title, body, repo, linear_id, status, queue_pos, "
-                "phase, default_runtime, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "phase, default_runtime, created_at, mode, persona_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     task_id,
                     title,
@@ -137,9 +142,19 @@ class Core:
                     "brainstorm",
                     runtime,
                     self.now(),
+                    mode,
+                    persona_id,
                 ),
             )
-            self._event("task", task_id, "task.created", title=title, queued=queued)
+            self._event(
+                "task",
+                task_id,
+                "task.created",
+                title=title,
+                queued=queued,
+                mode=mode,
+                persona_id=persona_id,
+            )
         return self.get_task(task_id)
 
     def get_task(self, task_id: str) -> Task:
@@ -248,6 +263,8 @@ class Core:
         worktree: str,
         branch: str,
         bind_reservation: bool = False,
+        persona_json: str | None = None,
+        setup_json: str | None = None,
     ) -> Run:
         self.get_task(task_id)
         run_id = new_id("r")
@@ -255,8 +272,8 @@ class Core:
         with self.tx():
             self.conn.execute(
                 "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
-                " branch, status, last_activity_at, created_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " branch, status, last_activity_at, created_at, persona_json,"
+                " setup_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id,
                     task_id,
@@ -268,6 +285,8 @@ class Core:
                     "starting",
                     now,
                     now,
+                    persona_json,
+                    setup_json,
                 ),
             )
             self.conn.execute(
