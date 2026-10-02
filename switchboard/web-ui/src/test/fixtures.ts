@@ -102,3 +102,32 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
     ...overrides,
   };
 }
+
+// personas (Task 9)
+// Imported here (not in the list above) so this block merges as one piece.
+import type { Persona } from "../api/types";
+
+export function persona(overrides: Partial<Persona> = {}): Persona {
+  return {
+    id: "p_1",
+    name: "Planner",
+    description: "Plans",
+    role: "plan",
+    runtime: "claude",
+    model: null,
+    effort: "high",
+    instructions: "You are the Planner.",
+    skills: [],
+    plugins: [],
+    capability: "read_only",
+    preferred_accounts: [],
+    archived: false,
+    preset: true,
+    created_at: AT,
+    updated_at: AT,
+    available: true,
+    unavailable_reason: null,
+    warnings: [],
+    ...overrides,
+  };
+}
