@@ -18,6 +18,7 @@ tool is auto-allowed; a Skill name with shell junk is auto-allowed; the build
 capability drifts from the M2 policy; `.codex`/`.agents` are editable.
 """
 
+import os
 from pathlib import Path
 
 import pytest
@@ -211,3 +212,159 @@ def test_a_missing_artifacts_dir_can_be_created_but_a_file_cannot_stand_in(
     assert is_path_in_artifacts(tmp_path, ".switchboard/plan.md")
     (tmp_path / ".switchboard").write_text("not a dir")
     assert not is_path_in_artifacts(tmp_path, ".switchboard/plan.md")
+
+
+# --- security review fixes (Task 4 review: C1, M1, M2, I1, I2) --------------
+#
+# Failure modes written down before the fix:
+# - an option the old banned list did not know runs a program or writes a file:
+#   `git grep -O` hidden in combined short flags (`-iOsh`), an abbreviated long
+#   option (`--open-files=sh`), `file -bC` (combined -C compiles a magic file),
+#   `rg --hostname-bin` (runs a program), `rg -L` / `grep -R` (follow symlinks
+#   out of the worktree); any option not on a per-command allowed list must ask;
+# - zsh-only syntax that a POSIX tokenizer reads as plain words runs a program:
+#   `=(cmd)` process substitution, `(e:'cmd':)` glob qualifiers;
+# - a hard link (or symlink, dir, FIFO) planted at an artifacts path by an
+#   earlier build run makes a "write to .switchboard/plan.md" rewrite the inode
+#   a source file shares.
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git grep -iOsh PWN .switchboard",
+        "git grep --open-files=sh x .switchboard",
+        "git grep x",
+        "file -bC -m magic",
+        "rg --hostname-bin X --hyperlink-format default x",
+        "rg --hostname-bin=X x",
+        "rg -L x",
+        "rg -nL x src",
+        "grep -R x src",
+        "grep -rR x src",
+        "rg -z x",
+        "rg --pre-glob=x x",
+        "rg --ignore-file=x y",
+        "git log --ext-diff -p",
+        "git diff --textconv",
+        "git show --ext-diff",
+        "git log --outp=f",  # abbreviation of --output
+        "git diff --no-index a b",
+        "ls -la --color=always",  # not listed
+        "cat -nZ src/x.py",  # one unknown flag in a bundle
+        "head -n x src/x.py",  # non-numeric value
+        "grep -C x y src",
+        "tail -f src/x.py",
+        "git status --ignored=matching --untracked-files",
+        "stat -f %N src",
+    ],
+)
+def test_read_only_bash_only_allows_listed_options(cwd: Path, command: str) -> None:
+    d = decide("Bash", {"command": command}, cwd, CMDS, "read_only")
+    assert d.kind == "ask", command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rg -n foo src",
+        "rg -n -i foo src",
+        "rg -C 2 foo src",
+        "rg -t py foo",
+        "ls -la",
+        "ls -la src",
+        "ls -l -a",
+        "cat src/x.py",
+        "cat -n src/x.py",
+        "git diff",
+        "git diff --stat",
+        "git diff HEAD -- src",
+        "git log --oneline -5",
+        "git log -n 3 --stat",
+        "git show HEAD",
+        "git show --stat HEAD",
+        "git status",
+        "git status -sb",
+        "git ls-files",
+        "git rev-parse HEAD",
+        "git rev-parse --show-toplevel",
+        "git blame src/x.py",
+        "git merge-base HEAD main",
+        "head -n 20 src/x.py",
+        "head -20 src/x.py",
+        "tail -n 5 src/x.py",
+        "wc -l src/x.py",
+        "grep -rn foo src",
+        "grep -C 3 x src/x.py",
+        "file src/x.py",
+        "file -b src/x.py",
+        "stat src/x.py",
+        "pwd",
+    ],
+)
+def test_read_only_bash_ordinary_uses_are_still_allowed(
+    cwd: Path, command: str
+) -> None:
+    (cwd / "src" / "x.py").write_text("x\n")
+    d = decide("Bash", {"command": command}, cwd, CMDS, "read_only")
+    assert d.kind == "allow", command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ls =(touch src/p)",
+        "ls (src)(e:'touch p':)",
+        "ls src(e:touch:)",
+        "ls =ls",
+        "cat =cat",
+        "ls src#",
+        "ls ^src",
+        'rg "a$(touch p)" src',
+        "rg 'a(b)' src",
+        'rg "a!b" src',
+        "ls src\tx",
+    ],
+)
+def test_read_only_bash_refuses_zsh_syntax(cwd: Path, command: str) -> None:
+    d = decide("Bash", {"command": command}, cwd, CMDS, "read_only")
+    assert d.kind == "ask", command
+    assert not (cwd / "src" / "p").exists()
+
+
+def test_git_is_not_auto_allowed_when_the_runtime_cannot_pin_it(cwd: Path) -> None:
+    for command in ("git status", "git log --oneline -5", "git diff"):
+        assert decide("Bash", {"command": command}, cwd, CMDS, "read_only").kind == (
+            "allow"
+        )
+        d = decide(
+            "Bash", {"command": command}, cwd, CMDS, "read_only", allow_git=False
+        )
+        assert d.kind == "ask"
+    d = decide(
+        "Bash", {"command": "rg -n x src"}, cwd, CMDS, "read_only", allow_git=False
+    )
+    assert d.kind == "allow"
+
+
+@pytest.mark.parametrize("tool", ["Write", "Edit", "MultiEdit"])
+def test_a_hard_link_at_an_artifacts_path_is_denied(cwd: Path, tool: str) -> None:
+    source = cwd / "src" / "x.py"
+    source.write_text("original\n")
+    os.link(source, cwd / ".switchboard" / "plan.md")
+    d = decide(tool, {"file_path": ".switchboard/plan.md"}, cwd, CMDS, "read_only")
+    assert d.kind == "deny"
+    assert not is_path_in_artifacts(cwd, str(cwd / ".switchboard" / "plan.md"))
+    assert source.read_text() == "original\n"
+
+
+def test_other_non_regular_artifacts_targets_are_denied(cwd: Path) -> None:
+    art = cwd / ".switchboard"
+    (art / "notes.md").write_text("mine\n")
+    (art / "alias.md").symlink_to("notes.md")  # inside, but a symlink
+    (art / "dir.md").mkdir()
+    os.mkfifo(art / "fifo.md")
+    for name in ("alias.md", "dir.md", "fifo.md"):
+        assert not is_path_in_artifacts(cwd, f".switchboard/{name}"), name
+    assert is_path_in_artifacts(cwd, ".switchboard/notes.md")
+    assert is_path_in_artifacts(cwd, ".switchboard/new.md")
