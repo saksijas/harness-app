@@ -97,6 +97,7 @@ def handle(message: dict) -> None:
     elif method == "turn/start":
         state["turn"] += 1
         state["interrupted"] = False
+        time.sleep(SCRIPT.get("turn_start_delay", 0))
         reply(
             message,
             {
@@ -112,6 +113,8 @@ def handle(message: dict) -> None:
         state["turn_index"] += 1
         run_steps(steps)
     elif method == "turn/interrupt":
+        if SCRIPT.get("interrupt_error"):
+            return reply(message, error=SCRIPT["interrupt_error"])
         state["interrupted"] = True
         reply(message, {})
     else:

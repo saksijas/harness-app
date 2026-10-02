@@ -178,6 +178,11 @@ async def test_resume_without_a_thread_starts_one_and_missing_thread_raises(
         ("uv run pytest -q", "$WT", True),
         ('bash -lc "uv run pytest -q"', "$WT", True),
         ('bash -lc "uv run pytest; rm -rf ~"', "$WT", False),
+        ('/bin/bash -lc "uv run pytest -q"', "$WT", True),
+        ('/usr/bin/zsh -c "git status"', "$WT", True),
+        ('./bash -lc "uv run pytest -q"', "$WT", False),
+        ('/tmp/zsh -lc "uv run pytest -q"', "$WT", False),
+        ('bin/bash -lc "uv run pytest -q"', "$WT", False),
         ("rm -rf /", "$WT", False),
         ("git status", "/etc", False),  # cwd outside the worktree
         ("git status", "$WT/.git", False),  # cwd inside .git
@@ -223,16 +228,11 @@ async def test_command_approvals_follow_the_auto_allow_policy(
         assert asked[0][1] == "permission" and asked[0][2]["tool"] == "Bash"
 
 
-async def test_denied_stopped_and_network_approvals(tmp_path) -> None:
+async def test_denied_and_stopped_approvals(tmp_path) -> None:
     approval = {
         "request": "item/commandExecution/requestApproval",
         "name": "ap",
-        "params": {
-            "itemId": "c1",
-            "command": "git status",
-            "cwd": "$CWD",
-            "networkApprovalContext": {"host": "evil.example"},
-        },
+        "params": {"itemId": "c1", "command": "rm -rf /", "cwd": "$CWD"},
     }
     for setup, decision in (
         (lambda cb: cb.answers.append({"allow": False}), "decline"),
@@ -249,9 +249,38 @@ async def test_denied_stopped_and_network_approvals(tmp_path) -> None:
         await rt.start(spec, "go")
         await settle(cb, "finished")
         await rt.close("r1")
-        assert cb.kinds("question")  # network access is never auto-allowed
+        assert cb.kinds("question")
         reply = next(r for r in fake.records() if r.get("reply") == "ap")
         assert reply["message"]["result"]["decision"] == decision
+
+
+async def test_network_approvals_are_always_declined_never_asked(tmp_path) -> None:
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/commandExecution/requestApproval",
+                    "name": "ap",
+                    "params": {
+                        "itemId": "c1",
+                        "command": "git status",
+                        "cwd": str(tmp_path / "wt"),
+                        "networkApprovalContext": {"host": "evil.example"},
+                    },
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    cb.answers = [{"allow": True}]  # even a willing operator is never asked
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert cb.kinds("question") == []
+    reply = next(r for r in fake.records() if r.get("reply") == "ap")
+    assert reply["message"]["result"]["decision"] == "decline"
+    assert any("network" in e[1].lower() for e in cb.kinds("message"))
 
 
 def file_turn(changes: list[dict[str, Any]], **approval: Any) -> dict[str, Any]:
@@ -283,6 +312,10 @@ def change(path: str) -> dict[str, Any]:
     return {"path": path, "kind": {"type": "update"}, "diff": ""}
 
 
+def moved(path: str, to: str) -> dict[str, Any]:
+    return {"path": path, "kind": {"type": "update", "move_path": to}, "diff": ""}
+
+
 @pytest.mark.parametrize(
     ("changes", "approval", "auto"),
     [
@@ -293,6 +326,14 @@ def change(path: str) -> dict[str, Any]:
         ([change("/etc/hosts")], {}, False),
         ([change("src/a.py")], {"grantRoot": "/srv"}, False),
         ([], {}, False),  # nothing to contain: fail closed
+        ([moved("src/a.py", "src/b.py")], {}, True),
+        ([moved("src/a.py", "../x")], {}, False),
+        ([moved("src/a.py", ".git/hooks/pre-commit")], {}, False),
+        ([moved("src/a.py", ".claude/settings.json")], {}, False),
+        ([moved("src/a.py", ".CLAUDE/x")], {}, False),
+        ([moved("src/a.py", "/etc/x")], {}, False),
+        ([{"path": "a.py", "kind": "update", "diff": ""}], {}, False),
+        ([{"path": "a.py", "kind": {"type": "update", "move_path": 5}}], {}, False),
     ],
 )
 async def test_file_change_approvals_check_the_remembered_paths(
@@ -570,6 +611,116 @@ def test_unwrap_shell_only_unwraps_the_exact_wrapper_shape() -> None:
     assert unwrap_shell('bash -lc "uv run pytest"') == "uv run pytest"
     assert unwrap_shell("/bin/zsh -c 'git status'") == "git status"
     assert unwrap_shell("uv run pytest") == "uv run pytest"
+    for shell in (
+        "./bash",
+        "/tmp/zsh",
+        "bin/bash",
+        "/opt/bin/sh",
+        "/usr/local/bin/bash",
+    ):
+        cmd = f'{shell} -lc "uv run pytest"'
+        assert unwrap_shell(cmd) == cmd
     assert unwrap_shell("bash -lc a b") == "bash -lc a b"
     assert unwrap_shell("python -c 'print(1)'") == "python -c 'print(1)'"
     assert unwrap_shell('bash -lc "unterminated') == 'bash -lc "unterminated'
+
+
+class SlowActivity(Callbacks):
+    async def activity(self, run_id):
+        await asyncio.sleep(0.2)
+
+
+async def test_file_change_approval_racing_its_item_started_still_finds_it(
+    tmp_path,
+) -> None:
+    _, rt, _, spec = make(tmp_path, file_turn([change("../outside.py")]))
+    cb = SlowActivity()
+    cb.answers = [{"allow": True}]
+    rt.callbacks = cb
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    # the escaping path was known despite the slow activity callback: asked
+    assert cb.kinds("question")[0][2]["input"]["files"] == ["../outside.py"]
+
+
+async def test_interrupt_errors_are_ignored_and_text_is_queued_once(tmp_path) -> None:
+    script = {
+        "interrupt_error": "no active turn",
+        "turns": [
+            [
+                {"sleep": 0.3},
+                {
+                    "notify": "item/completed",
+                    "params": {"item": item("agentMessage", text="a")},
+                },
+            ],
+            [
+                {
+                    "notify": "item/completed",
+                    "params": {"item": item("agentMessage", text="b")},
+                }
+            ],
+        ],
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "one")
+    await rt.send("r1", "two", "interrupt")  # must not raise
+    await rt.interrupt("r1")  # nor this
+    await settle(cb, "finished")
+    await rt.close("r1")
+    texts = [t["input"][0]["text"] for t in fake.received("turn/start")]
+    assert texts == ["one", "two"]
+    assert cb.kinds("finished") == [("finished", "b")]
+
+
+async def test_interrupt_before_the_turn_id_is_known_is_sent_once_it_arrives(
+    tmp_path,
+) -> None:
+    script = {
+        "turn_start_delay": 0.4,
+        "turns": [[{"wait_interrupt": True}, {"complete": {"status": "interrupted"}}]],
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    starting = asyncio.create_task(rt.start(spec, "one"))
+    await asyncio.sleep(0.2)  # turn/start is in flight: turn_id unknown
+    await rt.interrupt("r1")
+    await starting
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert [i["turnId"] for i in fake.received("turn/interrupt")] == ["turn_1"]
+    assert cb.kinds("finished") == [("finished", "Interrupted.")]
+
+
+async def test_resume_does_not_send_service_name(tmp_path) -> None:
+    fake, rt, cb, spec = make(tmp_path, {}, session_id="thr_x")
+    await rt.resume(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert "serviceName" not in fake.received("thread/resume")[0]
+
+
+async def test_plain_interrupt_keeps_queued_follow_ups_like_claude(tmp_path) -> None:
+    # ClaudeRuntime.interrupt() only interrupts the current turn; text already
+    # queued with query() is still processed afterwards. Codex does the same.
+    script = {
+        "turns": [
+            [{"wait_interrupt": True}, {"complete": {"status": "interrupted"}}],
+            [
+                {
+                    "notify": "item/completed",
+                    "params": {"item": item("agentMessage", text="b")},
+                }
+            ],
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "one")
+    await rt.send("r1", "two", "queue")
+    await asyncio.sleep(0.1)
+    await rt.interrupt("r1")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    texts = [t["input"][0]["text"] for t in fake.received("turn/start")]
+    assert texts == ["one", "two"]
+    assert cb.kinds("finished") == [("finished", "b")]

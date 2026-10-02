@@ -7,6 +7,7 @@ questions the Claude runtime raises, with the same auto-allow policy.
 """
 
 import asyncio
+import contextlib
 import logging
 import shlex
 from collections.abc import Callable, Mapping, Sequence
@@ -21,6 +22,7 @@ from switchboard.runtimes.codex_rpc import (
     METHOD_NOT_FOUND,
     CodexConnection,
     CodexRpcError,
+    CodexUnavailable,
 )
 from switchboard.runtimes.policy import is_auto_allowed, is_path_inside
 
@@ -28,7 +30,14 @@ log = logging.getLogger(__name__)
 
 APP_SERVER_ARGS = ("app-server", "--listen", "stdio://")
 RATE_LIMIT_INFOS = {"usageLimitExceeded", "rateLimitExceeded"}
-SHELLS = {"bash", "sh", "zsh"}
+SHELL_NAMES = ("bash", "sh", "zsh")
+# Only these spellings are unwrapped: a relative or arbitrary path could be an
+# agent-written script, and auto-allowing it would run unsandboxed.
+SHELLS = {
+    *SHELL_NAMES,
+    *(f"/bin/{n}" for n in SHELL_NAMES),
+    *(f"/usr/bin/{n}" for n in SHELL_NAMES),
+}
 APPROVAL = "on-request"
 
 
@@ -43,6 +52,7 @@ class _Session:
     items: dict[str, dict[str, Any]] = field(default_factory=dict)
     last_text: str = ""
     error: dict[str, Any] | None = None
+    interrupt_pending: bool = False
 
 
 def error_kind(error: dict[str, Any] | None) -> str:
@@ -61,12 +71,12 @@ def error_kind(error: dict[str, Any] | None) -> str:
 
 
 def unwrap_shell(command: str) -> str:
-    """`bash -lc "x"` -> `x`: exactly that shape, nothing cleverer."""
+    """`bash -lc "x"` -> `x`: exactly that shape, bare or system-path shell only."""
     try:
         words = shlex.split(command)
     except ValueError:
         return command
-    if len(words) == 3 and Path(words[0]).name in SHELLS and words[1] in ("-c", "-lc"):
+    if len(words) == 3 and words[0] in SHELLS and words[1] in ("-c", "-lc"):
         return words[2]
     return command
 
@@ -101,12 +111,14 @@ class CodexRuntime:
         if not session.turn_active:
             await self._begin_turn(session, text)
         elif mode == "interrupt":
-            session.queued.insert(0, text)
+            session.queued.insert(0, text)  # queued exactly once, whatever follows
             await self._interrupt(session)
         else:
             session.queued.append(text)
 
     async def interrupt(self, run_id: str) -> None:
+        # Same as ClaudeRuntime.interrupt(): ends the current turn only. Text
+        # already queued is not discarded; it runs as the next turn.
         await self._interrupt(self._sessions[run_id])
 
     async def close(self, run_id: str) -> None:
@@ -122,13 +134,17 @@ class CodexRuntime:
             "cwd": str(spec.cwd),
             "approvalPolicy": APPROVAL,
             "sandbox": "workspace-write",
-            "serviceName": "switchboard",
         }
         if spec.model:
             params["model"] = spec.model
         if spec.instructions:
             params["developerInstructions"] = spec.instructions
         return params
+
+    @classmethod
+    def _new_thread_params(cls, spec: RunSpec) -> dict[str, Any]:
+        # serviceName is in ThreadStartParams only, not ThreadResumeParams
+        return {**cls._thread_params(spec), "serviceName": "switchboard"}
 
     @staticmethod
     def _turn_params(spec: RunSpec, thread_id: str, text: str) -> dict[str, Any]:
@@ -171,7 +187,9 @@ class CodexRuntime:
                     "thread/resume", {**params, "threadId": resume}
                 )
             else:
-                result = await session.conn.request("thread/start", params)
+                result = await session.conn.request(
+                    "thread/start", self._new_thread_params(spec)
+                )
             session.thread_id = result["thread"]["id"]
         except BaseException:
             await session.conn.close()
@@ -190,6 +208,7 @@ class CodexRuntime:
     async def _start_turn(self, session: _Session, text: str) -> None:
         session.last_text, session.error = "", None
         session.turn_id = None
+        session.interrupt_pending = False
         try:
             result = await session.conn.request(
                 "turn/start",
@@ -199,10 +218,20 @@ class CodexRuntime:
             session.turn_active = False
             raise
         if session.turn_active:
-            session.turn_id = (result.get("turn") or {}).get("id")
+            session.turn_id = (result.get("turn") or {}).get("id") or session.turn_id
+            if session.interrupt_pending:
+                await self._interrupt(session)
 
     async def _interrupt(self, session: _Session) -> None:
-        if session.turn_active and session.turn_id:
+        if not session.turn_active:
+            return
+        if not session.turn_id:
+            session.interrupt_pending = True  # sent once the turn id arrives
+            return
+        session.interrupt_pending = False
+        # An error means the turn already finished, or the child is gone (the
+        # exit handler reports that).
+        with contextlib.suppress(CodexRpcError, CodexUnavailable):
             await session.conn.request(
                 "turn/interrupt",
                 {"threadId": session.thread_id, "turnId": session.turn_id},
@@ -217,12 +246,18 @@ class CodexRuntime:
         cb, run_id = self.callbacks, session.spec.run_id
         if self._sessions.get(run_id) is not session:
             return  # a closed or replaced session
+        if method == "item/started":
+            # Before any await: an approval request is served concurrently and
+            # must find the item even if it races this notification.
+            started = params.get("item") or {}
+            session.items[str(started.get("id"))] = started
         await cb.activity(run_id)
         if method == "turn/started":
             session.turn_id = (params.get("turn") or {}).get("id") or session.turn_id
+            if session.interrupt_pending:
+                await self._interrupt(session)
         elif method == "item/started":
             started = params.get("item") or {}
-            session.items[str(started.get("id"))] = started
             await self._report_tool(run_id, started)
         elif method == "item/completed":
             done = params.get("item") or {}
@@ -327,15 +362,20 @@ class CodexRuntime:
             inside = cwd is None or (
                 isinstance(cwd, str) and is_path_inside(spec.cwd, cwd)
             )
-            auto = (
-                inside
-                and not params.get("networkApprovalContext")
-                and is_auto_allowed(
-                    "Bash",
-                    {"command": unwrap_shell(command)},
-                    spec.cwd,
-                    spec.auto_allow_commands,
+            if params.get("networkApprovalContext"):
+                # Network stays off in M3a: never auto-allowed, never asked.
+                assert self.callbacks
+                await self.callbacks.message(
+                    spec.run_id,
+                    "[switchboard] declined a network access request from Codex "
+                    "(network is off for workers)",
                 )
+                return {"decision": "decline"}
+            auto = inside and is_auto_allowed(
+                "Bash",
+                {"command": unwrap_shell(command)},
+                spec.cwd,
+                spec.auto_allow_commands,
             )
             body = {
                 "tool": "Bash",
@@ -348,18 +388,28 @@ class CodexRuntime:
                 "changes"
             ) or []
             paths = [c["path"] for c in changes if isinstance(c.get("path"), str)]
+            touched, well_formed = list(paths), len(paths) == len(changes)
+            for change in changes:
+                kind = change.get("kind")
+                move = kind.get("move_path") if isinstance(kind, dict) else None
+                if not isinstance(kind, dict) or not (
+                    move is None or isinstance(move, str)
+                ):
+                    well_formed = False  # unexpected shape: fail closed
+                elif move is not None:
+                    touched.append(move)
             auto = (
                 bool(paths)
-                and len(paths) == len(changes)
+                and well_formed
                 and not params.get("grantRoot")
                 and all(
                     is_auto_allowed("Edit", {"file_path": p}, spec.cwd, ())
-                    for p in paths
+                    for p in touched
                 )
             )
             body = {
                 "tool": "Edit",
-                "input": {"files": paths, "grant_root": params.get("grantRoot")},
+                "input": {"files": touched, "grant_root": params.get("grantRoot")},
                 "title": params.get("reason") or "Change files",
             }
             return {"decision": await self._decide(session, auto, body)}
