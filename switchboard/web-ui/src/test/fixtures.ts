@@ -105,7 +105,7 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
 
 // personas (Task 9)
 // Imported here (not in the list above) so this block merges as one piece.
-import type { Persona } from "../api/types";
+import type { Persona, PersonaSnapshot, Setup } from "../api/types";
 
 export function persona(overrides: Partial<Persona> = {}): Persona {
   return {
@@ -130,4 +130,20 @@ export function persona(overrides: Partial<Persona> = {}): Persona {
     warnings: [],
     ...overrides,
   };
+}
+
+// run setup fixtures (Task 10)
+export function personaSnapshot(overrides: Partial<PersonaSnapshot> = {}): PersonaSnapshot {
+  return { persona_id: "p_1", name: "Planner", role: "plan", runtime: "claude", model: null,
+    effort: "high", instructions: "", skills: [], plugins: [], capability: "read_only",
+    preferred_accounts: [], mode: "plan", ...overrides };
+}
+
+export function setupOut(overrides: Partial<Setup> = {}): Setup {
+  return { role: "plan", runtime: "claude", mapped_skill: null, mapped_skill_found: false,
+    listed_skills: [], plugins: [], plugins_dropped: [], allow_mcp: false, disable_mcp: [],
+    warnings: [], instructions: "",
+    repo: { claude_md: false, agents_md: false, claude_skills: [], agents_skills: [],
+      claude_agents: [], hooks: [], mcp_claude: [], mcp_codex: [], enabled_plugins: {}, problems: [] },
+    ...overrides };
 }
