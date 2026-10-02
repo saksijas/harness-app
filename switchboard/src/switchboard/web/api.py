@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from switchboard.core import worktrees
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Event
+from switchboard.core.persona_resolve import PersonaMismatch
 from switchboard.core.runs import (
     RunClosed,
     RunManager,
@@ -85,11 +86,11 @@ class ReorderBody(BaseModel):
 
 
 async def start_or_409(manager: RunManager, task_id: str) -> None:
-    """Start a task; a refused start (workspace busy, runtime not registered)
-    is a 409 with the reason, never a 500."""
+    """Start a task; a refused start (workspace busy, runtime unavailable, a
+    persona that cannot serve the mode) is a 409 with the reason, never a 500."""
     try:
         await manager.start_task(task_id)
-    except (WorkspaceBusy, RuntimeUnavailable) as exc:
+    except (WorkspaceBusy, RuntimeUnavailable, PersonaMismatch) as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
