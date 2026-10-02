@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 from switchboard.activity import summarize_tool
-from switchboard.config import Config
-from switchboard.core import capacity, persona_resolve, worktrees
+from switchboard.config import Config, RepoConfig
+from switchboard.core import agent_setup, capacity, persona_resolve, worktrees
+from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.service import Core
@@ -98,6 +99,11 @@ class RunManager:
         if account is None:
             raise KeyError(f"account {run.account!r} not in config")
         repo = self.config.repo(task.repo)
+        # The setup composed at run start (frozen like the snapshot). A run
+        # without one (started before M3b Task 5) keeps its old behaviour:
+        # the bare persona text, no plugins, repo MCP servers as the CLI loads
+        # them.
+        eff = EffectiveSetup.from_json(run.setup_json) if run.setup_json else None
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
@@ -108,11 +114,27 @@ class RunManager:
             git_dir=repo.path / ".git",
             runtime=run.runtime,
             effort=snap.effort,
-            instructions=snap.instructions,
-            skills=snap.skills,
-            plugins=snap.plugins,
+            instructions=eff.instructions if eff else snap.instructions,
+            skills=eff.listed_skills if eff else snap.skills,
+            plugins=eff.plugin_paths if eff else (),
             capability=snap.capability,
+            allow_mcp=eff.allow_mcp if eff else True,
+            disable_mcp=eff.disable_mcp if eff else (),
         )
+
+    def _effective_setup(
+        self, snap: PersonaSnapshot, worktree: Path, repo: RepoConfig
+    ) -> EffectiveSetup:
+        """Detect the worktree's own setup and compose the run's. Blocking
+        file IO (run it in a thread); never raises, so a run always starts."""
+        plugin_dir = self.config.settings.plugin_dir
+        try:
+            setup = agent_setup.detect_setup(worktree)
+            return agent_setup.effective_setup(snap, setup, repo, plugin_dir)
+        except Exception as exc:
+            log.exception("composing the setup for %s failed", worktree)
+            failed = RepoSetup(problems=(f"setup detection failed: {exc!r}"[:300],))
+            return agent_setup.effective_setup(snap, failed, repo, None)
 
     def _closed(self, run_id: str) -> bool:
         return self.core.get_run(run_id).status in ("done", "stopped")
@@ -224,6 +246,7 @@ class RunManager:
                 repo, self.config.settings.worktree_root, task.id
             )
             self.core.set_task_worktree(task.id, str(path), branch)
+            eff = await asyncio.to_thread(self._effective_setup, snap, path, repo)
             run = self.core.create_run(
                 task.id,
                 runtime,
@@ -233,6 +256,7 @@ class RunManager:
                 branch,
                 bind_reservation=True,
                 persona_json=snap.to_json(),
+                setup_json=eff.to_json(),
             )
         except BaseException:
             # Unbound claims only: a bound reservation belongs to its run.

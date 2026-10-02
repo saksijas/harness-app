@@ -16,3 +16,9 @@ repos:
     auto_allow_commands:
       - uv run pytest
       - git status
+    # Repo-native role skills (M3b): when this repo ships its own skill for a
+    # persona's role, the run is told to use it and the persona's fallback
+    # skills and plugins are not loaded. Keys: plan, build, review,
+    # review_stack, qa. Codex sees only skills under .agents/skills.
+    # roles: {plan: platform-spec, build: platform-implement, review: platform-review, qa: platform-qa}
+    # allow_mcp: false  # true lets this repo's .mcp.json / .codex MCP servers run

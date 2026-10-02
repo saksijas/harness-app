@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import os
 import stat
 import subprocess
@@ -6,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from switchboard.config import RepoConfig
+
+log = logging.getLogger(__name__)
 
 
 class WorktreeError(Exception):
@@ -238,6 +241,7 @@ def ensure_worktree(repo: RepoConfig, root: Path, task_id: str) -> tuple[Path, s
     branch = f"sb/{task_id}"
     path = root / repo.alias / task_id
     if path.exists():
+        exclude_artifacts(repo)
         return path, branch
     path.parent.mkdir(parents=True, exist_ok=True)
     # Drop registrations whose directory was deleted out from under git.
@@ -252,7 +256,20 @@ def ensure_worktree(repo: RepoConfig, root: Path, task_id: str) -> tuple[Path, s
             *("worktree", "add", "--no-track", "-b", branch),
             *(str(path), repo.default_branch),
         )
+    exclude_artifacts(repo)
     return path, branch
+
+
+def exclude_artifacts(repo: RepoConfig) -> None:
+    """Keep read-only roles' .switchboard/ out of `git status` and commits.
+
+    Best effort: a planted symlink or an unwritable info/ dir is refused by
+    _ensure_excluded and only logged (the artifacts may then show in
+    `git status`); it never stops a run from starting."""
+    try:
+        _ensure_excluded(repo.path / ".git" / "info", EXCLUDE_LINE)
+    except OSError as exc:
+        log.warning("could not keep .switchboard/ out of git in %s: %s", repo.path, exc)
 
 
 def release_worktree(repo: RepoConfig, path: Path) -> None:

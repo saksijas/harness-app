@@ -142,7 +142,9 @@ async def test_a_run_keeps_the_persona_it_started_with(duo) -> None:
     assert reborn.core.get_run(run.id).status == "running"
     later = await duo.manager.start_task(duo.core.create_task("u", "app").id)
     spec = duo.manager._spec(later)
-    assert (spec.instructions, spec.effort, spec.model) == (
+    # The persona text is the first block of the composed instructions
+    # (core/agent_setup.py adds the repo-first and role blocks after it).
+    assert (spec.instructions.split("\n\n")[0], spec.effort, spec.model) == (
         "NEW TEXT",
         "low",
         "other-model",
@@ -193,7 +195,11 @@ async def test_preferred_account_first_then_fallback(duo) -> None:
 async def test_a_pre_m3b_run_has_a_legacy_snapshot(duo) -> None:
     task = duo.core.create_task("t", "app")
     run = await duo.manager.start_task(task.id)
-    duo.core.conn.execute("UPDATE runs SET persona_json = NULL WHERE id = ?", (run.id,))
+    # A pre-M3b run has neither a persona snapshot nor a setup.
+    duo.core.conn.execute(
+        "UPDATE runs SET persona_json = NULL, setup_json = NULL WHERE id = ?",
+        (run.id,),
+    )
     spec = duo.manager._spec(duo.core.get_run(run.id))
     assert (spec.capability, spec.instructions) == ("build", "")
 

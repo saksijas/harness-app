@@ -24,8 +24,12 @@ class RunSpec:
     # in Codex and ignore the rest):
     instructions: str = ""
     skills: tuple[str, ...] = ()
-    plugins: tuple[str, ...] = ()
+    plugins: tuple[str, ...] = ()  # absolute plugin directories (M3b Task 5)
     capability: str = "build"
+    # Repo MCP servers: Claude runs with strict_mcp_config unless allow_mcp;
+    # Codex disables each name in disable_mcp (core/agent_setup.py).
+    allow_mcp: bool = False
+    disable_mcp: tuple[str, ...] = ()
 
 
 class RuntimeCallbacks(Protocol):
