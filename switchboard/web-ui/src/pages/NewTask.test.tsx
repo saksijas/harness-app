@@ -23,6 +23,7 @@ test("creates a task in the chosen mode and opens it", async () => {
     repo: "app",
     body: "Keep a Changelog",
     runtime: "claude",
+    mode: "code",
     start: false,
     queue: true,
   });

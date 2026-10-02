@@ -6,7 +6,7 @@ of the M1 endpoints is unchanged by typing them.
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class MeOut(BaseModel):
@@ -28,6 +28,8 @@ class TaskOut(BaseModel):
     worktree: str | None
     branch: str | None
     created_at: str
+    mode: str
+    persona_id: str | None
 
 
 class RunOut(BaseModel):
@@ -87,6 +89,8 @@ class TaskDetailOut(TaskOut):
 
 class RunDetailOut(RunOut):
     events: list[dict[str, Any]]
+    persona: "PersonaSnapshotOut"  # the legacy snapshot for a pre-M3b run
+    setup: "SetupOut | None" = None  # None: the run started before M3b
 
 
 class SentOut(BaseModel):
@@ -150,7 +154,135 @@ class CapacityOut(BaseModel):
 class RepoOut(BaseModel):
     alias: str
     default_branch: str
+    roles: dict[str, str]
+    allow_mcp: bool
 
 
 class QueueOut(BaseModel):
     queue: list[TaskOut]
+
+
+# --- M3b personas ------------------------------------------------------------
+
+
+class PersonaOut(BaseModel):
+    """A persona as the dashboard edits it: no seed_key (only `preset`)."""
+
+    id: str
+    name: str
+    description: str
+    role: str
+    runtime: str
+    model: str | None
+    effort: str | None
+    instructions: str
+    skills: list[str]
+    plugins: list[str]
+    capability: str
+    preferred_accounts: list[str]
+    archived: bool
+    preset: bool
+    created_at: str
+    updated_at: str
+    available: bool
+    unavailable_reason: str | None
+    warnings: list[str]
+
+
+class PersonaPatch(BaseModel):
+    """A merge patch: only the fields sent change. id, created_at, seed_key,
+    updated_at and unknown keys are refused (422) before any handler code."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = None
+    description: str | None = None
+    role: str | None = None
+    runtime: str | None = None
+    model: str | None = None
+    effort: str | None = None
+    instructions: str | None = None
+    skills: list[str] | None = None
+    plugins: list[str] | None = None
+    capability: str | None = None
+    preferred_accounts: list[str] | None = None
+    archived: bool | None = None
+
+
+class PluginOut(BaseModel):
+    name: str  # never the path
+    usable: bool
+    problems: list[str]
+
+
+class PersonaSnapshotOut(BaseModel):
+    persona_id: str | None
+    name: str
+    role: str
+    runtime: str
+    model: str | None
+    effort: str | None
+    instructions: str
+    skills: list[str]
+    plugins: list[str]
+    capability: str
+    preferred_accounts: list[str]
+    mode: str
+
+
+class DroppedPluginOut(BaseModel):
+    name: str
+    reason: str
+
+
+class HookOut(BaseModel):
+    source: str
+    event: str
+    matcher: str | None
+    command: str
+    binary: str
+    exists: bool | None
+
+
+class RepoSetupOut(BaseModel):
+    claude_md: bool
+    agents_md: bool
+    claude_skills: list[str]
+    agents_skills: list[str]
+    claude_agents: list[str]
+    hooks: list[HookOut]
+    mcp_claude: list[str]
+    mcp_codex: list[str]
+    enabled_plugins: dict[str, bool]
+    problems: list[str]
+
+
+class SetupOut(BaseModel):
+    role: str
+    runtime: str
+    mapped_skill: str | None
+    mapped_skill_found: bool
+    listed_skills: list[str]
+    plugins: list[str]  # names only, never paths
+    plugins_dropped: list[DroppedPluginOut]
+    allow_mcp: bool
+    disable_mcp: list[str]
+    warnings: list[str]
+    instructions: str
+    repo: RepoSetupOut
+
+
+class RoleMapOut(BaseModel):
+    role: str
+    skill: str
+    found_claude: bool
+    found_codex: bool
+
+
+class RepoSetupReport(BaseModel):
+    alias: str
+    allow_mcp: bool
+    roles: list[RoleMapOut]
+    setup: RepoSetupOut
+
+
+RunDetailOut.model_rebuild()

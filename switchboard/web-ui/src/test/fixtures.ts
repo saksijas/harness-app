@@ -25,6 +25,8 @@ export function task(overrides: Partial<Task> = {}): Task {
     worktree: null,
     branch: null,
     created_at: AT,
+    mode: "code",
+    persona_id: null,
     ...overrides,
   };
 }

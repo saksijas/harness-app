@@ -95,18 +95,21 @@ def patch_persona(
     persona_id: str,
     changes: dict[str, Any],
     *,
-    check: Callable[[PersonaSpec], None] | None = None,
+    check: Callable[[PersonaSpec, Persona], None] | None = None,
 ) -> Persona:
     """Merge `changes` into the stored row and re-validate the WHOLE persona,
     inside one write transaction (a concurrent patch cannot be lost). Raises
-    pydantic.ValidationError for an unknown/immutable field or a bad value."""
+    pydantic.ValidationError for an unknown/immutable field or a bad value.
+    `check(spec, current)` sees the merged spec and the row it replaces (so it
+    can tell newly added values apart); it runs inside the transaction, so it
+    must not do filesystem or network IO: scan first, pass the result in."""
     with core.tx():
         current = Persona.from_row(_row(core, persona_id))
         merged = {k: getattr(current, k) for k in EDITABLE} | changes
         # extra="forbid": id, created_at, archived fail here.
         spec = PersonaSpec(**merged)
         if check is not None:
-            check(spec)
+            check(spec, current)
         changed = [k for k in EDITABLE if getattr(spec, k) != getattr(current, k)]
         if not changed:  # nothing to write: no updated_at bump, no event
             return current

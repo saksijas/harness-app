@@ -297,6 +297,24 @@
         "title": "ConversationPage",
         "type": "object"
       },
+      "DroppedPluginOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "DroppedPluginOut",
+        "type": "object"
+      },
       "EventOut": {
         "properties": {
           "at": {
@@ -436,6 +454,58 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HookOut": {
+        "properties": {
+          "binary": {
+            "title": "Binary",
+            "type": "string"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "exists": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exists"
+          },
+          "matcher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matcher"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "event",
+          "matcher",
+          "command",
+          "binary",
+          "exists"
+        ],
+        "title": "HookOut",
+        "type": "object"
+      },
       "InboxOut": {
         "properties": {
           "questions": {
@@ -531,6 +601,29 @@
             "title": "Body",
             "type": "string"
           },
+          "mode": {
+            "default": "code",
+            "enum": [
+              "deliver",
+              "plan",
+              "code",
+              "review",
+              "review_stack"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "persona_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona Id"
+          },
           "queue": {
             "default": false,
             "title": "Queue",
@@ -541,13 +634,19 @@
             "type": "string"
           },
           "runtime": {
-            "default": "claude",
-            "enum": [
-              "claude",
-              "codex"
+            "anyOf": [
+              {
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Runtime",
-            "type": "string"
+            "title": "Runtime"
           },
           "start": {
             "default": false,
@@ -608,6 +707,521 @@
           "last_event_id"
         ],
         "title": "OverviewOut",
+        "type": "object"
+      },
+      "PersonaOut": {
+        "description": "A persona as the dashboard edits it: no seed_key (only `preset`).",
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "capability": {
+            "title": "Capability",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plugins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "preferred_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Preferred Accounts",
+            "type": "array"
+          },
+          "preset": {
+            "title": "Preset",
+            "type": "boolean"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "role",
+          "runtime",
+          "model",
+          "effort",
+          "instructions",
+          "skills",
+          "plugins",
+          "capability",
+          "preferred_accounts",
+          "archived",
+          "preset",
+          "created_at",
+          "updated_at",
+          "available",
+          "unavailable_reason",
+          "warnings"
+        ],
+        "title": "PersonaOut",
+        "type": "object"
+      },
+      "PersonaPatch": {
+        "additionalProperties": false,
+        "description": "A merge patch: only the fields sent change. id, created_at, seed_key,\nupdated_at and unknown keys are refused (422) before any handler code.",
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "capability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capability"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "plugins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugins"
+          },
+          "preferred_accounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Accounts"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "skills": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills"
+          }
+        },
+        "title": "PersonaPatch",
+        "type": "object"
+      },
+      "PersonaSnapshotOut": {
+        "properties": {
+          "capability": {
+            "title": "Capability",
+            "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "persona_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona Id"
+          },
+          "plugins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "preferred_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Preferred Accounts",
+            "type": "array"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "persona_id",
+          "name",
+          "role",
+          "runtime",
+          "model",
+          "effort",
+          "instructions",
+          "skills",
+          "plugins",
+          "capability",
+          "preferred_accounts",
+          "mode"
+        ],
+        "title": "PersonaSnapshotOut",
+        "type": "object"
+      },
+      "PersonaSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "capability": {
+            "enum": [
+              "build",
+              "read_only"
+            ],
+            "title": "Capability",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "plugins": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Plugins",
+            "type": "array"
+          },
+          "preferred_accounts": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Preferred Accounts",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "plan",
+              "build",
+              "review",
+              "review_stack",
+              "qa"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "runtime": {
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "title": "Runtime",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "runtime",
+          "capability"
+        ],
+        "title": "PersonaSpec",
+        "type": "object"
+      },
+      "PluginOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "usable": {
+            "title": "Usable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "usable",
+          "problems"
+        ],
+        "title": "PluginOut",
         "type": "object"
       },
       "QuestionOut": {
@@ -737,16 +1351,169 @@
             "title": "Alias",
             "type": "string"
           },
+          "allow_mcp": {
+            "title": "Allow Mcp",
+            "type": "boolean"
+          },
           "default_branch": {
             "title": "Default Branch",
             "type": "string"
+          },
+          "roles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "object"
           }
         },
         "required": [
           "alias",
-          "default_branch"
+          "default_branch",
+          "roles",
+          "allow_mcp"
         ],
         "title": "RepoOut",
+        "type": "object"
+      },
+      "RepoSetupOut": {
+        "properties": {
+          "agents_md": {
+            "title": "Agents Md",
+            "type": "boolean"
+          },
+          "agents_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agents Skills",
+            "type": "array"
+          },
+          "claude_agents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Claude Agents",
+            "type": "array"
+          },
+          "claude_md": {
+            "title": "Claude Md",
+            "type": "boolean"
+          },
+          "claude_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Claude Skills",
+            "type": "array"
+          },
+          "enabled_plugins": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Enabled Plugins",
+            "type": "object"
+          },
+          "hooks": {
+            "items": {
+              "$ref": "#/components/schemas/HookOut"
+            },
+            "title": "Hooks",
+            "type": "array"
+          },
+          "mcp_claude": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mcp Claude",
+            "type": "array"
+          },
+          "mcp_codex": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mcp Codex",
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "claude_md",
+          "agents_md",
+          "claude_skills",
+          "agents_skills",
+          "claude_agents",
+          "hooks",
+          "mcp_claude",
+          "mcp_codex",
+          "enabled_plugins",
+          "problems"
+        ],
+        "title": "RepoSetupOut",
+        "type": "object"
+      },
+      "RepoSetupReport": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "allow_mcp": {
+            "title": "Allow Mcp",
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleMapOut"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/RepoSetupOut"
+          }
+        },
+        "required": [
+          "alias",
+          "allow_mcp",
+          "roles",
+          "setup"
+        ],
+        "title": "RepoSetupReport",
+        "type": "object"
+      },
+      "RoleMapOut": {
+        "properties": {
+          "found_claude": {
+            "title": "Found Claude",
+            "type": "boolean"
+          },
+          "found_codex": {
+            "title": "Found Codex",
+            "type": "boolean"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "skill": {
+            "title": "Skill",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "skill",
+          "found_claude",
+          "found_codex"
+        ],
+        "title": "RoleMapOut",
         "type": "object"
       },
       "RunDetailOut": {
@@ -793,6 +1560,9 @@
             "title": "Last Activity At",
             "type": "string"
           },
+          "persona": {
+            "$ref": "#/components/schemas/PersonaSnapshotOut"
+          },
           "role": {
             "title": "Role",
             "type": "string"
@@ -811,6 +1581,16 @@
               }
             ],
             "title": "Session Id"
+          },
+          "setup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "title": "Status",
@@ -844,7 +1624,8 @@
           "status",
           "last_activity_at",
           "created_at",
-          "events"
+          "events",
+          "persona"
         ],
         "title": "RunDetailOut",
         "type": "object"
@@ -980,6 +1761,95 @@
         "title": "SentOut",
         "type": "object"
       },
+      "SetupOut": {
+        "properties": {
+          "allow_mcp": {
+            "title": "Allow Mcp",
+            "type": "boolean"
+          },
+          "disable_mcp": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Disable Mcp",
+            "type": "array"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "listed_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Listed Skills",
+            "type": "array"
+          },
+          "mapped_skill": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapped Skill"
+          },
+          "mapped_skill_found": {
+            "title": "Mapped Skill Found",
+            "type": "boolean"
+          },
+          "plugins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "plugins_dropped": {
+            "items": {
+              "$ref": "#/components/schemas/DroppedPluginOut"
+            },
+            "title": "Plugins Dropped",
+            "type": "array"
+          },
+          "repo": {
+            "$ref": "#/components/schemas/RepoSetupOut"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "role",
+          "runtime",
+          "mapped_skill",
+          "mapped_skill_found",
+          "listed_skills",
+          "plugins",
+          "plugins_dropped",
+          "allow_mcp",
+          "disable_mcp",
+          "warnings",
+          "instructions",
+          "repo"
+        ],
+        "title": "SetupOut",
+        "type": "object"
+      },
       "TaskDetailOut": {
         "properties": {
           "body": {
@@ -1028,6 +1898,10 @@
             ],
             "title": "Linear Id"
           },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -1038,6 +1912,17 @@
               }
             ],
             "title": "Parent Id"
+          },
+          "persona_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona Id"
           },
           "phase": {
             "title": "Phase",
@@ -1099,6 +1984,8 @@
           "worktree",
           "branch",
           "created_at",
+          "mode",
+          "persona_id",
           "runs",
           "events"
         ],
@@ -1145,6 +2032,10 @@
             ],
             "title": "Linear Id"
           },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -1155,6 +2046,17 @@
               }
             ],
             "title": "Parent Id"
+          },
+          "persona_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona Id"
           },
           "phase": {
             "title": "Phase",
@@ -1208,7 +2110,9 @@
           "default_runtime",
           "worktree",
           "branch",
-          "created_at"
+          "created_at",
+          "mode",
+          "persona_id"
         ],
         "title": "TaskOut",
         "type": "object"
@@ -1650,6 +2554,288 @@
         "summary": "Overview"
       }
     },
+    "/api/personas": {
+      "get": {
+        "operationId": "list_personas_api_personas_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonaOut"
+                  },
+                  "title": "Response List Personas Api Personas Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Personas"
+      },
+      "post": {
+        "operationId": "create_persona_api_personas_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonaSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Persona"
+      }
+    },
+    "/api/personas/{persona_id}": {
+      "get": {
+        "operationId": "get_persona_api_personas__persona_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "persona_id",
+            "required": true,
+            "schema": {
+              "title": "Persona Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Persona"
+      },
+      "patch": {
+        "operationId": "patch_persona_api_personas__persona_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "persona_id",
+            "required": true,
+            "schema": {
+              "title": "Persona Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonaPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonaOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Persona"
+      }
+    },
+    "/api/plugins": {
+      "get": {
+        "operationId": "plugins_api_plugins_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PluginOut"
+                  },
+                  "title": "Response Plugins Api Plugins Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plugins"
+      }
+    },
     "/api/questions/{question_id}": {
       "get": {
         "operationId": "question_api_questions__question_id__get",
@@ -1874,6 +3060,61 @@
           }
         },
         "summary": "Repos"
+      }
+    },
+    "/api/repos/{alias}/setup": {
+      "get": {
+        "operationId": "repo_setup_api_repos__alias__setup_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alias",
+            "required": true,
+            "schema": {
+              "title": "Alias",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoSetupReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repo Setup"
       }
     },
     "/api/runs/{run_id}": {

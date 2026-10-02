@@ -22,6 +22,8 @@ export function NewTask() {
             repo: repo || repos.data?.[0]?.alias || "",
             body,
             runtime: "claude",
+            // The M2 behaviour (Builder); Task 10 adds the mode and persona pickers.
+            mode: "code",
             start: then === "start",
             queue: then === "queue",
           },
