@@ -9,7 +9,7 @@
           "title": "Fix the README"
         },
         "is_error": false,
-        "result": "{\"run_id\": \"r1\", \"run_status\": \"running\", \"status\": \"active\", \"task_id\": \"t1\"}",
+        "result": "{\"mode\": \"code\", \"persona\": \"Builder\", \"run_id\": \"r1\", \"run_status\": \"running\", \"status\": \"active\", \"task_id\": \"t1\"}",
         "tool": "create_task"
       }
     ],
