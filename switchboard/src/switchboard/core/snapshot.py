@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from switchboard.core import persona_store
 from switchboard.core.service import Core
 from switchboard.text import truncate
 
@@ -41,6 +42,16 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
             for q in pending[:LIST_CAP]
         ],
         "pending_total": len(pending),
+        # Non-archived personas, so the orchestrator never invents a name.
+        "personas": [
+            {
+                "name": p.name,
+                "role": p.role,
+                "runtime": p.runtime,
+                "capability": p.capability,
+            }
+            for p in persona_store.list_personas(core)[:LIST_CAP]
+        ],
     }
 
 

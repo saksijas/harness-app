@@ -1,0 +1,266 @@
+"""The orchestrator's create_task/start_run with task modes and personas.
+
+Failure modes pinned here:
+1. An unknown or archived persona name creates a task anyway, or the error
+   does not name the valid personas, so the model guesses again.
+2. A persona of the wrong role for the mode (Builder for plan) is accepted.
+3. A non-string `persona`/`mode`, or an unknown mode, raises or creates a task.
+4. A mode whose default persona was archived silently runs without a role.
+5. A Codex persona while no Codex runtime is registered creates a task that
+   can never start.
+6. An explicit `runtime` that contradicts the persona is silently overridden.
+7. A tool-created task does not store the resolved persona id, or keeps a
+   `default_runtime` different from the persona's runtime.
+8. Old-style calls (no mode/persona) break, with or without personas seeded.
+9. start_run checks `task.default_runtime` instead of the runtime the persona
+   resolves to: a task whose default runtime is unavailable but whose persona's
+   is gets refused; one whose persona's runtime is unavailable gets past the
+   check.
+10. A PersonaMismatch at start comes back as a generic "failed: PersonaMismatch"
+    crash text instead of a readable tool error, or leaves a run behind.
+11. The tool list grows a persona CRUD tool, or the persona schema carries an
+    enum that goes stale when a persona is created.
+12. The status snapshot does not list the live personas (the model would
+    invent names), or lists archived ones.
+"""
+
+import pytest
+
+from switchboard.core import persona_resolve, persona_store
+from switchboard.core.persona_resolve import PersonaMismatch
+from switchboard.core.persona_seed import seed_personas
+from switchboard.core.personas import MODES
+from switchboard.core.snapshot import status_snapshot
+from switchboard.orchestrator.prompt import system_prompt
+from switchboard.orchestrator.tools import TOOL_SPECS, OrchestratorTools
+from tests.test_orchestrator_tools import (  # noqa: F401
+    env,
+    error_text,
+    new_task,
+    payload,
+)
+from tests.test_persona_resolution import duo, pid  # noqa: F401
+
+
+@pytest.fixture
+def seeded(env):  # noqa: F811
+    seed_personas(env.core)
+    return env
+
+
+@pytest.fixture
+def both(duo):  # noqa: F811
+    """Claude and Codex runtimes registered, personas seeded."""
+
+    async def send(text: str) -> None:
+        return None
+
+    duo.tools = OrchestratorTools(duo.manager, send)
+    return duo
+
+
+def is_error(result) -> bool:
+    return result.get("is_error") is True
+
+
+def test_the_status_snapshot_lists_active_personas(seeded) -> None:
+    rows = status_snapshot(seeded.core)["personas"]
+    assert [r["name"] for r in rows] == [
+        "Planner",
+        "Builder",
+        "Reviewer",
+        "Stack Reviewer",
+    ]
+    assert rows[0] == {
+        "name": "Planner",
+        "role": "plan",
+        "runtime": "claude",
+        "capability": "read_only",
+    }
+    builder = next(
+        p for p in persona_store.list_personas(seeded.core) if p.name == "Builder"
+    )
+    persona_store.set_archived(seeded.core, builder.id, True)
+    names = [r["name"] for r in status_snapshot(seeded.core)["personas"]]
+    assert "Builder" not in names
+
+
+def test_the_status_snapshot_without_personas(env) -> None:  # noqa: F811
+    assert status_snapshot(env.core)["personas"] == []
+
+
+def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
+    schema = dict((n, s) for n, _, s in TOOL_SPECS)["create_task"]
+    assert schema["properties"]["mode"]["enum"] == list(MODES)
+    assert schema["properties"]["persona"]["type"] == "string"
+    assert "enum" not in schema["properties"]["persona"]
+    assert schema["additionalProperties"] is False and "mode" not in schema["required"]
+    assert "persona" not in schema["required"]
+    assert len(TOOL_SPECS) == 9
+    assert not any("persona" in name for name, _, _ in TOOL_SPECS)
+
+
+def test_the_prompt_explains_mode_and_persona() -> None:
+    text = system_prompt([])
+    assert "mode" in text and "persona" in text
+    assert "cannot change product source" in text
+
+
+async def test_a_plan_task_gets_the_planner_and_a_read_only_run(seeded) -> None:
+    call = new_task(title="Plan it", mode="plan", start=True)
+    out = payload(await seeded.tools.create_task(call))
+    assert (out["mode"], out["persona"]) == ("plan", "Planner")
+    assert out["run_status"] == "running"
+    spec, prompt = seeded.fake.started[0]
+    assert spec.capability == "read_only" and ".switchboard/" in prompt
+    task = seeded.core.get_task(out["task_id"])
+    assert task.mode == "plan" and task.persona_id == pid(seeded.core, "Planner")
+    assert task.default_runtime == "claude"
+
+
+async def test_persona_names_are_matched_loosely(seeded) -> None:
+    out = payload(await seeded.tools.create_task(new_task(persona="  builder ")))
+    assert out["persona"] == "Builder"
+    assert out == {
+        "task_id": out["task_id"],
+        "status": "draft",
+        "mode": "code",
+        "persona": "Builder",
+    }
+    assert seeded.core.get_task(out["task_id"]).persona_id == pid(
+        seeded.core, "Builder"
+    )
+
+
+async def test_unknown_archived_and_wrong_role_personas_name_the_options(
+    seeded,
+) -> None:
+    text = error_text(await seeded.tools.create_task(new_task(persona="Wizard")))
+    assert "Wizard" in text and "Planner" in text and "Builder" in text
+    assert "role" in error_text(
+        await seeded.tools.create_task(new_task(persona="Builder", mode="plan"))
+    )
+    planner = pid(seeded.core, "Planner")
+    persona_store.set_archived(seeded.core, planner, True)
+    archived = error_text(
+        await seeded.tools.create_task(new_task(persona="Planner", mode="plan"))
+    )
+    assert "Planner" in archived and "archived" in archived
+    # The mode's only default persona is archived: refused, not run role-less.
+    assert "plan" in error_text(await seeded.tools.create_task(new_task(mode="plan")))
+    assert "mode" in error_text(await seeded.tools.create_task(new_task(mode="yolo")))
+    assert seeded.core.list_tasks() == []
+
+
+async def test_bad_argument_types_are_tool_errors(seeded) -> None:
+    for bad in (
+        {"persona": 7},
+        {"mode": 7},
+        {"persona": ["Planner"]},
+        {"persona": "x" * 61},
+    ):
+        assert is_error(await seeded.tools.create_task(new_task(**bad)))
+    assert seeded.core.list_tasks() == []
+
+
+async def test_a_codex_persona_without_a_codex_runtime_is_refused(seeded) -> None:
+    text = error_text(await seeded.tools.create_task(new_task(mode="review")))
+    assert "codex" in text
+    assert seeded.core.list_tasks() == []
+
+
+async def test_a_runtime_that_contradicts_the_persona_is_refused(seeded) -> None:
+    text = error_text(
+        await seeded.tools.create_task(new_task(persona="Builder", runtime="codex"))
+    )
+    assert "Builder" in text and "codex" in text
+    assert seeded.core.list_tasks() == []
+
+
+async def test_a_tool_created_task_syncs_its_runtime_to_the_persona(both) -> None:
+    out = payload(await both.tools.create_task(new_task(mode="review", start=True)))
+    assert (out["mode"], out["persona"]) == ("review", "Reviewer")
+    task = both.core.get_task(out["task_id"])
+    assert task.persona_id == pid(both.core, "Reviewer")
+    assert task.default_runtime == "codex"
+    assert both.core.get_run(out["run_id"]).runtime == "codex"
+    assert both.codex.started[0][0].capability == "read_only"
+    assert both.claude.started == []
+
+
+async def test_old_style_calls_keep_working_with_and_without_personas(
+    env,  # noqa: F811
+) -> None:
+    unseeded = payload(await env.tools.create_task(new_task()))  # no personas
+    assert unseeded == {
+        "task_id": unseeded["task_id"],
+        "status": "draft",
+        "mode": "code",
+        "persona": None,
+    }
+    assert env.core.get_task(unseeded["task_id"]).persona_id is None
+    seed_personas(env.core)
+    seeded_call = payload(await env.tools.create_task(new_task(title="B", start=True)))
+    assert (seeded_call["mode"], seeded_call["persona"]) == ("code", "Builder")
+    assert seeded_call["run_status"] == "running"
+    queued = payload(await env.tools.create_task(new_task(title="C", queue=True)))
+    assert queued["status"] == "queued" and queued["persona"] == "Builder"
+
+
+async def test_start_run_uses_the_personas_runtime_not_default_runtime(
+    seeded,
+) -> None:
+    """Reverse case: default_runtime is codex (not registered) but the task's
+    persona runs on Claude, so start_run must start it."""
+    task = seeded.core.create_task(
+        "X", "app", runtime="codex", persona_id=pid(seeded.core, "Builder")
+    )
+    out = payload(await seeded.tools.start_run({"task_id": task.id}))
+    assert out["run_status"] == "running"
+    assert seeded.core.get_run(out["run_id"]).runtime == "claude"
+
+
+async def test_start_run_refuses_a_persona_whose_runtime_is_unavailable(
+    seeded,
+) -> None:
+    """default_runtime is claude (available) but the persona runs on Codex."""
+    task = seeded.core.create_task(
+        "X", "app", mode="review", persona_id=pid(seeded.core, "Reviewer")
+    )
+    text = error_text(await seeded.tools.start_run({"task_id": task.id}))
+    assert "codex" in text and "failed:" not in text
+    assert seeded.core.list_runs(task_id=task.id) == []
+    assert seeded.core.get_task(task.id).status == "draft"
+
+
+async def test_a_persona_mismatch_on_start_run_is_a_readable_error(seeded) -> None:
+    # No review persona on claude (the Reviewer is Codex) and none chosen.
+    task = seeded.core.create_task("X", "app", mode="review")
+    text = error_text(await seeded.tools.start_run({"task_id": task.id}))
+    assert "could not start" in text and "no persona for mode review" in text
+    assert "PersonaMismatch" not in text
+    # An explicit persona of the wrong role for the task's mode.
+    wrong = seeded.core.create_task(
+        "Y", "app", mode="plan", persona_id=pid(seeded.core, "Builder")
+    )
+    text = error_text(await seeded.tools.start_run({"task_id": wrong.id}))
+    assert "could not start" in text and "role" in text
+    assert seeded.core.list_runs() == []
+    assert seeded.fake.started == []
+
+
+async def test_a_persona_mismatch_inside_start_is_a_readable_error(
+    seeded, monkeypatch
+) -> None:
+    """Even if resolution changes between create and start (a persona edited
+    concurrently), `_start` answers with a tool error, not a crash text."""
+
+    def refuse(*args, **kwargs):
+        raise PersonaMismatch("persona Builder has role plan; mode code needs build")
+
+    monkeypatch.setattr(persona_resolve, "snapshot_for", refuse)
+    result = await seeded.tools.create_task(new_task(start=True))
+    text = error_text(result)
+    assert "could not start" in text and "has role plan" in text
+    assert "create_task failed" not in text
+    assert seeded.core.list_runs() == []
