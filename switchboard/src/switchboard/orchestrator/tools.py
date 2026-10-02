@@ -17,7 +17,7 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from switchboard.activity import summarize_args
-from switchboard.core.runs import RunClosed, RunManager
+from switchboard.core.runs import RunClosed, RunManager, WorkspaceBusy
 from switchboard.core.service import NotFound
 from switchboard.core.snapshot import status_snapshot
 from switchboard.core.worktrees import WorktreeError
@@ -248,6 +248,8 @@ class OrchestratorTools:
     async def _start(self, task_id: str) -> ToolResult:
         try:
             run = await self.manager.start_task(task_id)
+        except WorkspaceBusy as exc:
+            return _error(str(exc))
         except WorktreeError as exc:
             return _error(f"task {task_id} could not start: {exc}")
         status = self.core.get_task(task_id).status
