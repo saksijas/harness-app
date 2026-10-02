@@ -632,7 +632,9 @@ def test_server_mode_needs_no_sign_in_or_push(host) -> None:
 CODEX_VERSION = CommandResult(0, "codex-cli 0.159.3\n", "")
 PINNED = CommandResult(64, "", "codex-worker: only 'app-server --listen stdio://'\n")
 CODEX_UID = 1002
-HOP = '#!/bin/bash\nexec /usr/bin/sudo -n -u sbcodex -- /x/codex-worker "$@"\n'
+HOP_LINE = doctor.HOP_LINE.format(user="sbcodex")
+HOP = f"#!/bin/bash\n# hop\nset -euo pipefail\n{HOP_LINE}\n"
+CODEX_BIN = "/opt/switchboard/codex/codex"
 
 
 def dir_stat(uid: int = CODEX_UID, mode: int = 0o700) -> os.stat_result:
@@ -656,7 +658,8 @@ class CodexRunner(FakeRunner):
 
 @pytest.fixture
 def codex_homes(tmp_path) -> dict[str, os.stat_result]:
-    return {str(tmp_path / "cx"): dir_stat()}
+    binary = os.stat_result((stat_module.S_IFREG | 0o755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+    return {str(tmp_path / "cx"): dir_stat(), CODEX_BIN: binary}
 
 
 @pytest.fixture
@@ -756,11 +759,7 @@ class CrossRunner(CodexRunner):
         self.leaks = set(leaks)  # {(user, directory), ...}
 
     def __call__(self, argv: list[str]) -> CommandResult:
-        if (
-            argv[0] == SUDO
-            and argv[-2] == "list"
-            and argv[3] in ("sbcodex", "sbworker")
-        ):
+        if argv[0] == SUDO and argv[3] in ("sbcodex", "sbworker") and PROBE in argv:
             uid = CODEX_UID if argv[3] == "sbcodex" else WORKER_UID
             self.calls.append(argv)
             leaked = (argv[3], argv[-1]) in self.leaks
@@ -833,3 +832,57 @@ def test_laptop_mode_checks_the_local_codex_binary(host, tmp_path) -> None:
     gone = CommandResult(127, "", "no such file")
     bad = by_name(run_checks(host, TOKEN, CodexRunner(codex_version=gone)))
     assert not bad["codex cli"].ok
+
+
+def test_codex_user_gets_the_same_core_probes_as_the_claude_worker(codex_host) -> None:
+    runner = CrossRunner()
+    checks = by_name(run_checks(codex_host, TOKEN, runner))
+    s = codex_host.settings
+    db, state, sock = str(s.db_path), str(s.db_path.parent), str(s.bind_socket)
+    py = ["/usr/bin/python3", "-I", "-c", PROBE]
+    for kind, target in (("read", db), ("list", state), ("unix", sock)):
+        assert [SUDO, "-n", "-u", "sbcodex", "--", *py, kind, target] in runner.calls
+    for name in ("database", "state dir", "api socket"):
+        assert checks[f"sbcodex {name}"].ok, checks[f"sbcodex {name}"]
+
+
+def test_a_codex_leak_into_core_state_fails(codex_host) -> None:
+    s = codex_host.settings
+    leaks = {("sbcodex", str(s.db_path)), ("sbcodex", str(s.bind_socket))}
+    checks = by_name(run_checks(codex_host, TOKEN, CrossRunner(leaks=leaks)))
+    assert not checks["sbcodex database"].ok
+    assert "worker CAN read" in checks["sbcodex database"].detail
+    assert not checks["sbcodex api socket"].ok
+    assert checks["sbcodex state dir"].ok
+    assert checks["database"].ok  # the Claude worker's own probe is unaffected
+
+
+def test_hop_comment_lines_do_not_count(codex_host) -> None:
+    cli = codex_host.settings.codex_worker_cli
+    wrong = HOP_LINE.replace("sbcodex", "sbworker")
+    cli.write_text(f"#!/bin/bash\n# {HOP_LINE}\nset -euo pipefail\n{wrong}\n")
+    bad = by_name(run_checks(codex_host, TOKEN, CrossRunner()))["codex worker user"]
+    assert not bad.ok and "targets sbworker" in bad.detail
+    cli.write_text("#!/bin/bash\n# " + HOP_LINE + "\n")
+    none = by_name(run_checks(codex_host, TOKEN, CrossRunner()))["codex worker user"]
+    assert not none.ok and "exact" in none.detail
+
+
+def regular(uid: int, mode: int) -> os.stat_result:
+    return os.stat_result((stat_module.S_IFREG | mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+
+
+@pytest.mark.parametrize(
+    ("st", "text"),
+    [
+        (regular(1002, 0o755), "not owned by root"),
+        (regular(0, 0o775), "group/world-writable"),
+        (regular(0, 0o757), "group/world-writable"),
+    ],
+)
+def test_pinned_codex_binary_must_be_root_owned_and_not_writable(
+    codex_host, codex_homes, st, text
+) -> None:
+    codex_homes[CODEX_BIN] = st
+    check = by_name(run_checks(codex_host, TOKEN, CrossRunner()))["codex binary"]
+    assert not check.ok and text in check.detail

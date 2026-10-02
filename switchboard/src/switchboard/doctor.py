@@ -27,6 +27,11 @@ from switchboard.runtimes.claude import ClaudeRuntime
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 CODEX_VERSION_RE = re.compile(r"codex-cli \d+\.\d+\.\d+")
+CODEX_BIN = "/opt/switchboard/codex/codex"
+HOP_LINE = (
+    "exec /usr/bin/sudo -n -u {user} -- "
+    '/usr/local/libexec/switchboard/codex-worker "$@"'
+)
 LAPTOP_CODEX_RISK = (
     "laptop mode (no worker users): Codex sandboxed commands run as you and "
     "can read Claude credentials and every account home; accepted risk, "
@@ -474,15 +479,46 @@ def _codex_user(
         text = hop.read_text() if hop is not None else ""
     except OSError:
         text = ""
-    if f"-u {user} --" not in text:
-        found = re.search(r"-u (\S+) --", text)
-        target = found.group(1) if found else "an unknown user"
+    code = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    exact = HOP_LINE.format(user=user)
+    if exact not in code:
+        found = next(
+            (m.group(1) for line in code if (m := re.search(r"-u (\S+) --", line))),
+            None,
+        )
+        why = (
+            f"targets {found}, not codex_worker_user {user}"
+            if found
+            else f"has no exact `{exact}` line"
+        )
         return Check(
             "codex worker user", False,
-            f"{hop} targets {target}, not codex_worker_user {user}: "
-            "fix codex_worker_user or reinstall deploy/codex-worker-cli",
+            f"{hop} {why}: fix codex_worker_user or reinstall "
+            "deploy/codex-worker-cli",
         ), None  # fmt: skip
     return Check("codex worker user", True, f"{user} (uid {uid})"), uid
+
+
+def _codex_binary() -> Check:
+    """The pinned codex runs as sbcodex: nobody but root may replace it."""
+    try:
+        st = stat_path(CODEX_BIN)
+    except OSError as exc:
+        return Check("codex binary", False, f"{CODEX_BIN}: {exc.strerror or exc}")
+    mode = stat.S_IMODE(st.st_mode)
+    if st.st_uid != 0:
+        problem = f"is not owned by root (uid {st.st_uid})"
+    elif mode & 0o022:
+        problem = f"is group/world-writable ({mode:04o})"
+    else:
+        return Check("codex binary", True, f"{CODEX_BIN} is root-owned ({mode:04o})")
+    return Check(
+        "codex binary", False, f"{CODEX_BIN} {problem}; chown root:root, chmod 0755"
+    )
 
 
 def _codex_homes(config: Config, worker_uid: int, user: str) -> Check:
@@ -550,6 +586,7 @@ def run_checks(
     codex_uid: int | None = None
     if _has_codex(config) and s.codex_worker_cli is not None:
         checks.extend(_codex_worker(s.codex_worker_cli, runner, daemon_user))
+        checks.append(_codex_binary())
         user_check, codex_uid = _codex_user(config, uid_of or lookup_uid)
         checks.append(user_check)
         if codex_uid is not None:
@@ -576,20 +613,24 @@ def run_checks(
         outcome = _outcome(runner([*sudo, *argv]), as_user, as_uid)
         checks.append(_isolation(name, control, outcome, what))
 
-    db, state = str(s.db_path), str(s.db_path.parent)
-    probe("database", "read", db, f"read {db}")
-    probe("state dir", "list", state, f"list {state}")
-    if s.bind_socket is not None:
-        sock = str(s.bind_socket)
-        probe("api socket", "unix", sock, f"connect to {sock}")
-    else:
-        if s.bind_host not in LOOPBACK:
-            detail = f"bind_host {s.bind_host} is not loopback"
-            checks.append(Check("api bind", False, detail))
-        target = f"{s.bind_host}:{s.bind_port}"
-        probe("api port", "tcp", target, f"connect to {target}")
+    def core_probes(prefix: str, **who) -> None:
+        db, state = str(s.db_path), str(s.db_path.parent)
+        probe(f"{prefix}database", "read", db, f"read {db}", **who)
+        probe(f"{prefix}state dir", "list", state, f"list {state}", **who)
+        if s.bind_socket is not None:
+            sock = str(s.bind_socket)
+            probe(f"{prefix}api socket", "unix", sock, f"connect to {sock}", **who)
+        else:
+            target = f"{s.bind_host}:{s.bind_port}"
+            probe(f"{prefix}api port", "tcp", target, f"connect to {target}", **who)
+
+    if s.bind_socket is None and s.bind_host not in LOOPBACK:
+        detail = f"bind_host {s.bind_host} is not loopback"
+        checks.append(Check("api bind", False, detail))
+    core_probes("")
     if codex_uid is not None:
         codex_user = s.codex_worker_user or ""
+        core_probes(f"{codex_user} ", as_user=codex_user, as_uid=codex_uid)
         for a in config.accounts:
             what = f"read {a.config_dir}"
             if a.provider == "claude":

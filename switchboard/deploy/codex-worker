@@ -7,20 +7,42 @@
 # `login` for `switchboard account login`.)
 set -euo pipefail
 CODEX_BIN=/opt/switchboard/codex/codex
-case "${1:-}" in
-  -V|--version) exec "$CODEX_BIN" "$@" ;;
-esac
-if [[ "$*" != "app-server --listen stdio://" ]]; then
+ACCOUNTS_ROOT=/srv/switchboard/accounts
+# sudo ORs its own default umask (0022) into the daemon's 0007; files the agent
+# creates would be 2750 and the daemon could not remove the worktree.
+if [[ $# -eq 1 && ( $1 == -V || $1 == --version ) ]]; then
+  umask 0007
+  exec "$CODEX_BIN" "$@"
+fi
+if [[ $# -ne 3 || "$1" != app-server || "$2" != --listen || "$3" != stdio:// ]]; then
   echo "codex-worker: only 'app-server --listen stdio://' is allowed" >&2
   exit 64
 fi
 # Without the account's CODEX_HOME Codex would fall back to sbcodex's own
-# ~/.codex (the wrong account, or a login nobody can answer): refuse.
+# ~/.codex (the wrong account, or a login nobody can answer): refuse. The value
+# comes from the daemon through sudo, so it is validated: it must resolve to
+# exactly one directory under the accounts root named codex-*, owned by us. A
+# `..`, a symlink out, another runtime's account or /etc are all refused.
 if [[ -z "${CODEX_HOME:-}" ]]; then
   echo "codex-worker: CODEX_HOME was not passed through sudo; check env_keep in /etc/sudoers.d/switchboard" >&2
   exit 64
 fi
-# sudo ORs its own default umask (0022) into the daemon's 0007; files the agent
-# creates would be 2750 and the daemon could not remove the worktree.
+if [[ "$CODEX_HOME" == *..* ]]; then
+  echo "codex-worker: CODEX_HOME must not contain '..'" >&2
+  exit 64
+fi
+if ! real=$(realpath -- "$CODEX_HOME" 2>/dev/null) || [[ ! -d "$real" ]]; then
+  echo "codex-worker: CODEX_HOME does not exist: $CODEX_HOME" >&2
+  exit 64
+fi
+if [[ "$real" != "$ACCOUNTS_ROOT"/codex-?* || "$real" == "$ACCOUNTS_ROOT"/*/* ]]; then
+  echo "codex-worker: CODEX_HOME must be $ACCOUNTS_ROOT/codex-<alias>, got $real" >&2
+  exit 64
+fi
+if [[ ! -O "$real" ]]; then
+  echo "codex-worker: CODEX_HOME $real is not owned by $(id -un)" >&2
+  exit 64
+fi
+export CODEX_HOME="$real"
 umask 0007
 exec "$CODEX_BIN" "$@"
