@@ -26,6 +26,29 @@ MIGRATIONS: list[Migration] = [
             "CREATE INDEX reservations_run ON reservations(run_id)",
         ),
     ),
+    (
+        # M3b: personas, task mode/persona, per-run persona and setup snapshots.
+        2,
+        (
+            "CREATE TABLE personas ("
+            " id TEXT PRIMARY KEY, name TEXT NOT NULL,"
+            " description TEXT NOT NULL DEFAULT '',"
+            " role TEXT NOT NULL, runtime TEXT NOT NULL, model TEXT, effort TEXT,"
+            " instructions TEXT NOT NULL DEFAULT '',"
+            " skills_json TEXT NOT NULL DEFAULT '[]',"
+            " plugins_json TEXT NOT NULL DEFAULT '[]', capability TEXT NOT NULL,"
+            " accounts_json TEXT NOT NULL DEFAULT '[]', seed_key TEXT,"
+            " archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,"
+            " updated_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX personas_name_ci ON personas(lower(name))",
+            "CREATE UNIQUE INDEX personas_seed_key ON personas(seed_key)"
+            " WHERE seed_key IS NOT NULL",
+            "ALTER TABLE tasks ADD COLUMN mode TEXT NOT NULL DEFAULT 'code'",
+            "ALTER TABLE tasks ADD COLUMN persona_id TEXT",
+            "ALTER TABLE runs ADD COLUMN persona_json TEXT",
+            "ALTER TABLE runs ADD COLUMN setup_json TEXT",
+        ),
+    ),
 ]
 
 

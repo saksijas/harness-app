@@ -1,0 +1,134 @@
+import json
+import sqlite3
+from collections.abc import Callable
+from typing import Any
+
+from switchboard.core.models import Persona
+from switchboard.core.personas import PersonaSpec
+from switchboard.core.service import Core, NotFound
+from switchboard.core.store import new_id
+
+EDITABLE = (
+    "name",
+    "description",
+    "role",
+    "runtime",
+    "model",
+    "effort",
+    "instructions",
+    "skills",
+    "plugins",
+    "capability",
+    "preferred_accounts",
+)
+
+
+class PersonaConflict(Exception):
+    pass
+
+
+def _row(core: Core, persona_id: str) -> sqlite3.Row:
+    row = core.conn.execute(
+        "SELECT * FROM personas WHERE id = ?", (persona_id,)
+    ).fetchone()
+    if row is None:
+        raise NotFound(persona_id)
+    return row
+
+
+def get_persona(core: Core, persona_id: str) -> Persona:
+    return Persona.from_row(_row(core, persona_id))
+
+
+def list_personas(core: Core, *, include_archived: bool = False) -> list[Persona]:
+    sql = "SELECT * FROM personas" + ("" if include_archived else " WHERE archived = 0")
+    return [
+        Persona.from_row(r)
+        for r in core.conn.execute(sql + " ORDER BY created_at, rowid")
+    ]
+
+
+def _name_taken(core: Core, name: str, *, except_id: str | None = None) -> bool:
+    folded = name.casefold()
+    return any(
+        r["name"].casefold() == folded and r["id"] != except_id
+        for r in core.conn.execute("SELECT id, name FROM personas")
+    )
+
+
+def _values(spec: PersonaSpec) -> tuple[Any, ...]:
+    return (
+        spec.name,
+        spec.description,
+        spec.role,
+        spec.runtime,
+        spec.model,
+        spec.effort,
+        spec.instructions,
+        json.dumps(spec.skills),
+        json.dumps(spec.plugins),
+        spec.capability,
+        json.dumps(spec.preferred_accounts),
+    )
+
+
+def create_persona(
+    core: Core, spec: PersonaSpec, *, seed_key: str | None = None
+) -> Persona:
+    persona_id, now = new_id("p"), core.now()
+    with core.tx():
+        if _name_taken(core, spec.name):
+            raise PersonaConflict(f"a persona named {spec.name!r} exists")
+        core.conn.execute(
+            "INSERT INTO personas (name, description, role, runtime, model, effort,"
+            " instructions, skills_json, plugins_json, capability, accounts_json,"
+            " id, seed_key, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (*_values(spec), persona_id, seed_key, now, now),
+        )
+        core._event("persona", persona_id, "persona.created", name=spec.name)
+    return get_persona(core, persona_id)
+
+
+def patch_persona(
+    core: Core,
+    persona_id: str,
+    changes: dict[str, Any],
+    *,
+    check: Callable[[PersonaSpec], None] | None = None,
+) -> Persona:
+    """Merge `changes` into the stored row and re-validate the WHOLE persona,
+    inside one write transaction (a concurrent patch cannot be lost). Raises
+    pydantic.ValidationError for an unknown/immutable field or a bad value."""
+    with core.tx():
+        current = Persona.from_row(_row(core, persona_id))
+        merged = {k: getattr(current, k) for k in EDITABLE} | changes
+        # extra="forbid": id, created_at, archived fail here.
+        spec = PersonaSpec(**merged)
+        if check is not None:
+            check(spec)
+        if _name_taken(core, spec.name, except_id=persona_id):
+            raise PersonaConflict(f"a persona named {spec.name!r} exists")
+        core.conn.execute(
+            "UPDATE personas SET name=?, description=?, role=?, runtime=?, model=?,"
+            " effort=?, instructions=?, skills_json=?, plugins_json=?, capability=?,"
+            " accounts_json=?, updated_at=? WHERE id=?",
+            (*_values(spec), core.now(), persona_id),
+        )
+        core._event("persona", persona_id, "persona.updated", fields=sorted(changes))
+    return get_persona(core, persona_id)
+
+
+def set_archived(core: Core, persona_id: str, archived: bool) -> Persona:
+    with core.tx():
+        _row(core, persona_id)
+        core.conn.execute(
+            "UPDATE personas SET archived=?, updated_at=? WHERE id=?",
+            (int(archived), core.now(), persona_id),
+        )
+        core._event(
+            "persona",
+            persona_id,
+            "persona.archived" if archived else "persona.restored",
+        )
+    return get_persona(core, persona_id)
