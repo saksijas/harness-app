@@ -1,0 +1,176 @@
+# switchboard/tests/fakes/fake_codex_app_server.py
+"""A scripted stand-in for `codex app-server --listen stdio://` (stdlib only)."""
+
+import json
+import os
+import sys
+import time
+
+with open(os.environ["FAKE_CODEX_SCRIPT"]) as _fh:
+    RAW = json.load(_fh)
+launch = 1
+if "launches" in RAW:  # one script per process launch, in launch order
+    counter = os.environ["FAKE_CODEX_LOG"] + ".launches"
+    with open(counter, "a") as fh:
+        fh.write("x")
+    launch = os.stat(counter).st_size  # 1-based launch number
+    SCRIPT = RAW["launches"][min(launch, len(RAW["launches"])) - 1]
+else:
+    SCRIPT = RAW
+LOG = open(os.environ["FAKE_CODEX_LOG"], "a", buffering=1)  # noqa: SIM115
+state = {
+    "thread": None,
+    "turn": 0,
+    "interrupted": False,
+    "server_id": 1000,
+    "turn_index": 0,
+}
+
+
+def log(record: dict) -> None:
+    LOG.write(json.dumps(record) + "\n")
+
+
+def send(message: dict) -> None:
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+
+
+def read_message() -> dict | None:
+    line = sys.stdin.readline()
+    if not line:
+        return None
+    message = json.loads(line)
+    log({"recv": message})
+    return message
+
+
+def subst(value):
+    if value == "$cwd":
+        return os.getcwd()
+    if value == "$thread":
+        return state["thread"]
+    if value == "$turn":
+        return f"turn_{state['turn']}"
+    if isinstance(value, dict):
+        return {k: subst(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [subst(v) for v in value]
+    return value
+
+
+def reply(message: dict, result: dict | None = None, error: str | None = None) -> None:
+    if error is not None:
+        send({"id": message["id"], "error": {"code": -32000, "message": error}})
+    else:
+        send({"id": message["id"], "result": result or {}})
+
+
+def handle(message: dict) -> None:
+    method = message.get("method")
+    if "id" not in message or method is None:
+        return  # notification or a response nobody waits for
+    if method == "initialize":
+        time.sleep(SCRIPT.get("initialize_delay", 0))
+        log(
+            {"env_keys": sorted(os.environ), "codex_home": os.environ.get("CODEX_HOME")}
+        )
+        reply(
+            message,
+            {
+                "userAgent": "fake-codex/0.0",
+                "codexHome": os.environ.get("CODEX_HOME", ""),
+            },
+        )
+    elif method == "thread/start":
+        if SCRIPT.get("thread_start_error"):
+            return reply(message, error=SCRIPT["thread_start_error"])
+        state["thread"] = f"thr_fake_{launch}"
+        reply(message, {"thread": {"id": state["thread"]}, "model": "fake"})
+    elif method == "thread/resume":
+        if SCRIPT.get("resume_error"):
+            return reply(message, error=SCRIPT["resume_error"])
+        state["thread"] = message["params"]["threadId"]
+        reply(message, {"thread": {"id": state["thread"]}, "model": "fake"})
+    elif method == "turn/start":
+        state["turn"] += 1
+        state["interrupted"] = False
+        reply(
+            message,
+            {
+                "turn": {
+                    "id": f"turn_{state['turn']}",
+                    "status": "inProgress",
+                    "items": [],
+                }
+            },
+        )
+        turns = SCRIPT.get("turns", [])
+        steps = turns[state["turn_index"]] if state["turn_index"] < len(turns) else []
+        state["turn_index"] += 1
+        run_steps(steps)
+    elif method == "turn/interrupt":
+        state["interrupted"] = True
+        reply(message, {})
+    else:
+        send({"id": message["id"], "error": {"code": -32601, "message": method}})
+
+
+def complete(spec: dict | None) -> None:
+    spec = spec or {}
+    turn = {
+        "id": f"turn_{state['turn']}",
+        "status": spec.get("status", "completed"),
+        "items": [],
+        "error": spec.get("error"),
+    }
+    send(
+        {
+            "method": "turn/completed",
+            "params": {"threadId": state["thread"], "turn": turn},
+        }
+    )
+
+
+def run_steps(steps: list) -> None:
+    done = False
+    for step in steps:
+        if "notify" in step:
+            send({"method": step["notify"], "params": subst(step.get("params", {}))})
+        elif "request" in step:
+            state["server_id"] += 1
+            rid = state["server_id"]
+            send(
+                {
+                    "id": rid,
+                    "method": step["request"],
+                    "params": subst(step.get("params", {})),
+                }
+            )
+            while (msg := read_message()) is not None:
+                if msg.get("id") == rid and "method" not in msg:
+                    log({"reply": step.get("name", step["request"]), "message": msg})
+                    break
+                handle(msg)
+        elif "sleep" in step:
+            time.sleep(step["sleep"])
+        elif step.get("wait_interrupt"):
+            while not state["interrupted"] and (msg := read_message()) is not None:
+                handle(msg)
+        elif "raw" in step:
+            sys.stdout.write(step["raw"] + "\n")
+            sys.stdout.flush()
+        elif "exit" in step:
+            sys.stdout.flush()
+            os._exit(step["exit"])
+        elif "complete" in step:
+            complete(step["complete"])
+            done = True
+    if not done:
+        complete(None)
+
+
+while (incoming := read_message()) is not None:
+    handle(incoming)
+if SCRIPT.get("ignore_eof"):
+    time.sleep(3600)

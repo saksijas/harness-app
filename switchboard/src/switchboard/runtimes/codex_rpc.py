@@ -1,0 +1,257 @@
+"""Codex app-server JSON-RPC over stdio: newline-delimited JSON, no "jsonrpc" key."""
+
+import asyncio
+import contextlib
+import json
+import logging
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from switchboard.activity import redact
+
+log = logging.getLogger(__name__)
+
+MAX_LINE_BYTES = 4 * 1024 * 1024
+METHOD_NOT_FOUND = -32601
+INTERNAL_ERROR = -32603
+CLIENT_INFO = {"name": "switchboard", "title": "Switchboard", "version": "0.1.0"}
+STDERR_TAIL = 1000
+
+Notify = Callable[[str, dict[str, Any]], Awaitable[None]]
+Serve = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+Exited = Callable[[str], Awaitable[None]]
+
+
+class CodexUnavailable(Exception):
+    pass
+
+
+class CodexRpcError(Exception):
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class CodexConnection:
+    def __init__(
+        self,
+        command: Sequence[str],
+        env: Mapping[str, str],
+        cwd: Path,
+        *,
+        on_notification: Notify,
+        on_request: Serve,
+        on_exit: Exited,
+        handshake_timeout: float = 20.0,
+    ) -> None:
+        self._command, self._env, self._cwd = list(command), dict(env), cwd
+        self._on_notification, self._on_request = on_notification, on_request
+        self._on_exit, self._handshake_timeout = on_exit, handshake_timeout
+        self._proc: asyncio.subprocess.Process | None = None
+        self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
+        self._next_id = 0
+        self._queue: asyncio.Queue[tuple[str, Any, Any]] = asyncio.Queue()
+        self._serving: set[asyncio.Task[None]] = set()
+        self._tasks: list[asyncio.Task[None]] = []
+        self._failure: str | None = None
+        self._closed = False
+        self._stderr = bytearray()
+
+    @property
+    def alive(self) -> bool:
+        return self._failure is None and not self._closed and self._proc is not None
+
+    async def start(self) -> None:
+        try:
+            self._proc = await asyncio.create_subprocess_exec(
+                *self._command,
+                env=self._env,
+                cwd=self._cwd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+                limit=MAX_LINE_BYTES,
+            )
+        except OSError as exc:
+            raise CodexUnavailable(f"cannot start codex: {exc}") from exc
+        self._tasks = [
+            asyncio.create_task(self._read_loop(self._proc)),
+            asyncio.create_task(self._drain_stderr(self._proc)),
+            asyncio.create_task(self._notifier()),
+        ]
+        try:
+            await self.request(
+                "initialize", {"clientInfo": CLIENT_INFO}, self._handshake_timeout
+            )
+            self._write({"method": "initialized", "params": {}})
+        except BaseException:
+            await self.close(grace=0.2)
+            raise
+
+    async def request(
+        self, method: str, params: dict[str, Any], timeout: float = 60.0
+    ) -> dict[str, Any]:
+        if self._failure is not None or self._closed:
+            raise CodexUnavailable(self._failure or "connection closed")
+        self._next_id += 1
+        request_id = self._next_id
+        future: asyncio.Future[dict[str, Any]] = (
+            asyncio.get_running_loop().create_future()
+        )
+        self._pending[request_id] = future
+        try:
+            self._write({"id": request_id, "method": method, "params": params})
+            response = await asyncio.wait_for(future, timeout)
+        finally:
+            self._pending.pop(request_id, None)
+        if "error" in response:
+            err = response["error"]
+            raise CodexRpcError(
+                int(err.get("code", INTERNAL_ERROR)), str(err.get("message", ""))
+            )
+        return response.get("result") or {}
+
+    def _write(self, message: dict[str, Any]) -> None:
+        proc = self._proc
+        if proc is None or proc.stdin is None or proc.stdin.is_closing():
+            raise CodexUnavailable(self._failure or "codex stdin is closed")
+        try:
+            proc.stdin.write(
+                json.dumps(message, separators=(",", ":")).encode() + b"\n"
+            )
+        except (OSError, RuntimeError) as exc:
+            raise CodexUnavailable(f"cannot write to codex: {exc}") from exc
+
+    def _tail(self) -> str:
+        text = redact(self._stderr.decode(errors="replace")).strip()
+        return f": {text}" if text else ""
+
+    def _fail(self, reason: str) -> None:
+        if self._failure is not None:
+            return
+        self._failure = reason
+        for future in self._pending.values():
+            if not future.done():
+                future.set_exception(CodexUnavailable(reason))
+        self._queue.put_nowait(("exit", reason, None))
+
+    def _fail_closed(self, reason: str) -> None:
+        self._fail(reason)
+        if self._proc is not None:
+            with contextlib.suppress(ProcessLookupError):
+                self._proc.kill()
+
+    async def _drain_stderr(self, proc: asyncio.subprocess.Process) -> None:
+        assert proc.stderr
+        while chunk := await proc.stderr.read(4096):
+            self._stderr = (self._stderr + chunk)[-STDERR_TAIL:]
+
+    async def _read_loop(self, proc: asyncio.subprocess.Process) -> None:
+        assert proc.stdout
+        try:
+            while True:
+                try:
+                    line = await proc.stdout.readline()
+                except (ValueError, asyncio.LimitOverrunError):
+                    return self._fail_closed("protocol violation: oversized line")
+                if not line:
+                    code = await proc.wait()
+                    return self._fail(
+                        f"codex app-server exited with code {code}{self._tail()}"
+                    )
+                try:
+                    message = json.loads(line)
+                    self._dispatch(message)
+                except ValueError as exc:
+                    return self._fail_closed(f"protocol violation: {exc}")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._fail_closed(f"protocol violation: {exc!r}")
+
+    def _dispatch(self, message: Any) -> None:
+        if not isinstance(message, dict):
+            raise ValueError("message is not an object")
+        method, ident = message.get("method"), message.get("id")
+        if method is not None and ident is not None:
+            task = asyncio.create_task(
+                self._serve(ident, str(method), message.get("params") or {})
+            )
+            self._serving.add(task)
+            task.add_done_callback(self._serving.discard)
+        elif method is not None:
+            self._queue.put_nowait(("note", str(method), message.get("params") or {}))
+        elif type(ident) is int and ("result" in message) != ("error" in message):
+            future = self._pending.get(ident)
+            if future is not None and not future.done():
+                future.set_result(message)
+        else:
+            raise ValueError("unrecognised message")
+
+    async def _notifier(self) -> None:
+        while True:
+            kind, a, b = await self._queue.get()
+            if kind == "exit":
+                if not self._closed:
+                    try:
+                        await self._on_exit(a)
+                    except Exception:
+                        log.exception("codex exit handler failed")
+                return
+            try:
+                await self._on_notification(a, b)
+            except Exception:
+                log.exception("handling codex notification %s failed", a)
+
+    async def _serve(self, ident: Any, method: str, params: dict[str, Any]) -> None:
+        try:
+            reply: dict[str, Any] = {
+                "id": ident,
+                "result": await self._on_request(method, params),
+            }
+        except CodexRpcError as exc:
+            reply = {"id": ident, "error": {"code": exc.code, "message": exc.message}}
+        except asyncio.CancelledError:
+            raise  # closing: nobody is listening for a reply
+        except Exception as exc:
+            log.exception("serving codex request %s failed", method)
+            reply = {
+                "id": ident,
+                "error": {"code": INTERNAL_ERROR, "message": type(exc).__name__},
+            }
+        with contextlib.suppress(CodexUnavailable):
+            self._write(reply)
+
+    async def close(self, grace: float = 3.0) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        proc = self._proc
+        for future in self._pending.values():
+            if not future.done():
+                future.set_exception(CodexUnavailable("connection closed"))
+        if proc is not None and proc.returncode is None:
+            with contextlib.suppress(Exception):
+                proc.stdin.close()  # EOF is the polite shutdown
+            try:
+                await asyncio.wait_for(proc.wait(), grace)
+            except TimeoutError:
+                for stop in (proc.terminate, proc.kill):
+                    with contextlib.suppress(ProcessLookupError):
+                        stop()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(proc.wait(), grace)
+                        break
+        # close() can be reached from inside the notifier (exit -> failed ->
+        # close): never cancel or await the task we are running in.
+        me = asyncio.current_task()
+        for task in [*self._tasks, *self._serving]:
+            if task is not me:
+                task.cancel()
+        await asyncio.gather(
+            *(t for t in [*self._tasks, *self._serving] if t is not me),
+            return_exceptions=True,
+        )
