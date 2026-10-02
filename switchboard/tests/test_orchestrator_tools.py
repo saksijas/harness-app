@@ -119,8 +119,11 @@ async def test_create_task_rejects_unknown_repo_and_runtime(env) -> None:
     assert "configured repos: app" in error_text(
         await env.tools.create_task(new_task(repo="nope"))
     )
-    assert "claude" in error_text(
+    assert "not available" in error_text(
         await env.tools.create_task(new_task(runtime="codex"))
+    )
+    assert "claude" in error_text(
+        await env.tools.create_task(new_task(runtime="gemini"))
     )
     assert "title" in error_text(await env.tools.create_task({"repo": "app"}))
     assert "title" in error_text(await env.tools.create_task(new_task(title=7)))
@@ -157,11 +160,25 @@ async def test_start_run_refuses_a_second_run(env) -> None:
 
 async def test_start_run_only_for_open_claude_tasks(env) -> None:
     codex = env.core.create_task("X", "app", runtime="codex")
-    assert "claude" in error_text(await env.tools.start_run({"task_id": codex.id}))
+    assert "not available" in error_text(
+        await env.tools.start_run({"task_id": codex.id})
+    )
     done = payload(await env.tools.create_task(new_task(title="Y")))["task_id"]
     payload(await env.tools.close_task({"task_id": done, "status": "done"}))
     assert "is done" in error_text(await env.tools.start_run({"task_id": done}))
     assert env.fake.started == []
+
+
+async def test_start_of_an_unregistered_runtime_is_a_tool_error(
+    env, monkeypatch
+) -> None:
+    """M7: even if the availability check is bypassed, start_task refuses an
+    unregistered runtime with an error result, not an exception."""
+    monkeypatch.setattr(env.manager, "unavailable_reason", lambda runtime: None)
+    codex = env.core.create_task("X", "app", runtime="codex")
+    text = error_text(await env.tools.start_run({"task_id": codex.id}))
+    assert "not available" in text
+    assert env.core.list_runs(task_id=codex.id) == []
 
 
 async def test_send_interrupt_stop_close(env) -> None:

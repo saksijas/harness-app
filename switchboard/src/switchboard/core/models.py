@@ -133,3 +133,18 @@ class PushSubscription:
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
         return cls(**dict(row))
+
+
+@dataclass(frozen=True)
+class Reservation:
+    id: str
+    task_id: str
+    run_id: str | None
+    holder: str
+    claimed_at: str
+    released_at: str | None
+    release_reason: str | None
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        return cls(**dict(row))

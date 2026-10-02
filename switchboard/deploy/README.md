@@ -18,6 +18,11 @@ the verification checklist at the end. Paths in commands are relative to
   the auto-allow list or your approval. Keep `sandbox.enabled: true`; set it to `false`
   only on a machine where the sandbox is unavailable (`switchboard doctor` then FAILs
   the `sandbox` check, on purpose).
+- Every Codex app-server runs as its own user, `sbcodex`, started through
+  `codex-worker-cli` → `sudo` → `codex-worker`. `sbcodex` is in `sbwork` (worktrees and
+  the repos' `.git` work as for `sbworker`) and in no other shared group. Each runtime's
+  account directories are 0700 to its own user, so Claude cannot read Codex credentials
+  and Codex cannot read Claude's. See "Codex isolation" below.
 - The bot token lives only in `/etc/switchboard/env`. The daemon removes it from its
   environment at startup, and sudo's `env_reset` drops everything that is not in the
   sudoers `env_keep` list, so no agent sees it.
@@ -71,11 +76,11 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
 Refs and objects stay writable: review agent branches before merging them, and keep a
 remote copy of the default branch.
 
-### Accepted risk: one worker user for every account
+### Accepted risk: one worker user for every Claude account
 
-All accounts' config dirs (`/srv/switchboard/accounts/*`: OAuth credentials and session
-transcripts, including the orchestrator's) belong to `sbworker`, the same user every
-CLI runs as. Sandboxed Bash commands cannot read them: the sandbox denies reads of
+All Claude accounts' config dirs (`/srv/switchboard/accounts/<claude alias>`: OAuth
+credentials and session transcripts, including the orchestrator's) belong to `sbworker`,
+the same user every Claude CLI runs as (Codex homes belong to `sbcodex`). Sandboxed Bash commands cannot read them: the sandbox denies reads of
 every account's config dir (`filesystem.denyRead`, built from `accounts.yaml`), and
 `switchboard doctor` FAILs `sandbox` if one is missing. What remains:
 
@@ -86,7 +91,72 @@ every account's config dir (`filesystem.denyRead`, built from `accounts.yaml`), 
   permission prompt) and are not covered by `denyRead`.
 - The CLI itself, as `sbworker`, can read every account's credentials.
 
-Per-account OS users (one worker user per account) come in M3.
+Claude and Codex have separate OS users from M3a; per-account users within one runtime
+are later.
+
+### Codex isolation
+
+Server mode: Codex runs as `sbcodex`, Claude as `sbworker`, and `codex_worker_user` must
+differ from `worker_user` (the daemon refuses to start otherwise). Each account dir is
+0700 to its own user, so a sandboxed command (or the agent itself) of one runtime cannot
+read the other's credentials and cannot copy a token into a worktree for the daemon to
+publish. `switchboard doctor` probes both directions (`sbcodex cannot read <claude
+alias>`, `sbworker cannot read <codex alias>`), that Codex homes are 0700, owned by
+`sbcodex` and named `/srv/switchboard/accounts/codex-<alias>` like `codex-worker`
+requires (`codex homes`), and that `/srv/switchboard/accounts` is `root:root 0711`
+(`accounts dir`). Both users can still read each other's worktrees (the shared
+`sbwork` group), by design.
+
+`codex-worker` also validates the account home it is given: `CODEX_HOME` (after
+`realpath`, so no `..` and no symlink out) must resolve to `/srv/switchboard/accounts/codex-<alias>`,
+exactly one path component below the accounts root, and be owned by the user running the
+wrapper (`sbcodex`). Anything else, including a Claude account dir or `/etc`, is refused.
+
+Within a run: approval policy `on-request`, thread `sandbox: workspace-write`, and the
+turn's `sandboxPolicy` has writable roots only the task worktree and the repo's `.git`,
+with `networkAccess: false` and `excludeSlashTmp` / `excludeTmpdirEnvVar` set: Codex
+leaves `/tmp` and `$TMPDIR` writable by default, and on the server `/tmp` is shared across
+runs and between `sbcodex` and `sbworker`. Each run gets its own temp dir instead,
+`<worktree>/.switchboard/tmp` (inside the writable roots; `/.switchboard/` is added to the
+repo's `.git/info/exclude`), passed as `TMPDIR`. The sudoers rule keeps `TMPDIR` and
+`codex-worker` accepts it only as `/srv/switchboard/worktrees/<repo>/<task>/.switchboard/tmp`.
+
+Inside the sandbox Codex runs commands without asking. A command approval
+(`item/commandExecution/requestApproval`) is Codex asking to run a command **outside**
+the sandbox, with network and writes beyond the worktree, so it is never auto-allowed:
+every one reaches you as a permission question titled "Run OUTSIDE the Codex sandbox
+(network on, writes beyond the worktree): <command>" (input to a running terminal,
+`writeStdin`, likewise). The repo's `auto_allow_commands` applies to Claude only; Claude's
+auto-allowed commands stay inside its own sandbox. File changes are auto-allowed when
+every path (and move target) is inside the worktree and not under `.git` or `.claude`;
+anything else is asked. Network approvals and requests to widen the sandbox
+(`item/permissions/requestApproval`) are always declined, never asked: you see a note in
+the run's activity. If you deny an approval with a message, Codex only gets `decline` (its
+approval response has no message field), so the message is posted as a note in the run's
+activity. Stopping a run while an approval is pending answers it with `cancel`. If Codex
+withdraws a pending approval (`serverRequest/resolved`, for example after you interrupt
+the turn), the question is cancelled in the inbox and the run carries on.
+
+In laptop mode (no worker users) Codex runs as you; sandboxed commands can read files
+outside the worktree, including Claude credentials and every account home. This is an
+accepted risk there; `switchboard doctor` reports it (`codex read isolation`, FAIL, like
+`worker user`), and M3c adds home read confinement.
+`tests/live/test_codex_live.py::test_unrelated_account_homes_are_readable_by_sandboxed_commands`
+characterizes it against a real Codex.
+
+### One writer per workspace
+
+A task has one worktree and at most one run holding it. Starting a task that already has
+a run, or whose start is still in flight, is refused: the API answers 409 (as it does
+for a runtime the daemon does not have), an
+orchestrator tool returns `task <id> already has a run in progress (<run id>|starting)`
+(`WorkspaceBusy`, shown to you as "workspace busy"), and the queue pump skips the task
+and tries it next tick. The claim is a row in the `reservations` table (journaled as
+`reservation.claimed`, `.bound`, `.released`, `.conflict` task events), made before any
+worktree or process exists. After a crash the startup reconcile releases a claim whose
+start never became a run and one whose run ended, so nothing stays blocked. `failed`
+and `idle` runs keep the claim (the task is retryable); `done` and `stopped` runs and
+closed tasks release it.
 
 ### Stopping agent processes
 
@@ -113,7 +183,10 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/opt/switchboard/claude/claude` | root:root | 0755 | the Claude Code CLI (copied from the SDK) |
 | `/usr/local/libexec/switchboard/worker-cli` | root:root | 0755 | `worker_cli`, the daemon's `cli_path` |
 | `/usr/local/libexec/switchboard/claude-worker` | root:root | 0755 | runs as `sbworker`, execs the CLI |
-| `/etc/sudoers.d/switchboard` | root:root | 0440 | `switchboard` may run only `claude-worker` as `sbworker` |
+| `/opt/switchboard/codex/codex` | root:root | 0755 | the pinned Codex CLI (`codex-cli 0.159.3` or newer) |
+| `/usr/local/libexec/switchboard/codex-worker-cli` | root:root | 0755 | `codex_worker_cli`, the daemon's sudo hop to `sbcodex` |
+| `/usr/local/libexec/switchboard/codex-worker` | root:root | 0755 | runs as `sbcodex`, validates `CODEX_HOME`, execs the pinned codex |
+| `/etc/sudoers.d/switchboard` | root:root | 0440 | `switchboard` may run only `claude-worker` as `sbworker` and `codex-worker` as `sbcodex` |
 | `/etc/switchboard/*.yaml` | root:switchboard | 0640 | configuration |
 | `/etc/switchboard/env` | root:root | 0600 | `SWITCHBOARD_TELEGRAM_TOKEN=…`, read by systemd |
 | `/opt/switchboard/app/switchboard/web-ui/dist` | root:root | 0755 | the built dashboard (step 3), served under `/app/` |
@@ -123,7 +196,9 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 | clone listed in `repos.yaml`; checkout files group-readable only |
 | `/srv/switchboard/repos/<alias>/.git` | switchboard:sbwork | 2770 | worktree commits write here; `config` and `hooks` immutable |
 | `/srv/switchboard/worktrees` | switchboard:sbwork | 2770 | task worktrees and `_orchestrator/` |
-| `/srv/switchboard/accounts/<alias>` | sbworker:sbworker | 0700 | Claude logins (`CLAUDE_CONFIG_DIR`) |
+| `/srv/switchboard/accounts` | root:root | 0711 | traversable parent of the account dirs, not listable, writable by nobody |
+| `/srv/switchboard/accounts/<claude alias>` | sbworker:sbworker | 0700 | Claude logins (`CLAUDE_CONFIG_DIR`) |
+| `/srv/switchboard/accounts/codex-<alias>` | sbcodex:sbcodex | 0700 | Codex logins (`CODEX_HOME`) |
 
 ## 1. Packages
 
@@ -142,6 +217,11 @@ user namespaces: on Ubuntu 23.10 and later, if sessions fail to start with a san
 error, check `sysctl kernel.apparmor_restrict_unprivileged_userns` and allow `bwrap`
 through AppArmor rather than turning the sandbox off.
 
+Install the Codex CLI pinned, root-owned, like the Claude CLI: put the release binary at
+`/opt/switchboard/codex/codex` (`install -D -m 0755 <downloaded codex> /opt/switchboard/codex/codex`);
+`/opt/switchboard/codex/codex --version` must print `codex-cli 0.159.3` or newer
+(doctor's `codex worker cli` checks the version line and `codex binary` its ownership).
+
 `/usr/bin/python3` (root-owned, from the `python3` package) is the interpreter
 `switchboard doctor` runs its probes with, as root and as `sbworker`.
 
@@ -153,11 +233,18 @@ useradd --system --user-group --home-dir /var/lib/switchboard --no-create-home \
   --shell /usr/sbin/nologin --groups sbwork switchboard
 useradd --system --user-group --create-home --home-dir /home/sbworker \
   --shell /usr/sbin/nologin --groups sbwork sbworker
+useradd --system --user-group --create-home --home-dir /home/sbcodex \
+  --shell /usr/sbin/nologin --groups sbwork sbcodex
 install -d -o root -g root -m 0755 /srv/switchboard
 install -d -o switchboard -g sbwork -m 2750 /srv/switchboard/repos
 install -d -o switchboard -g sbwork -m 2770 /srv/switchboard/worktrees
-install -d -o sbworker -g sbworker -m 0700 /srv/switchboard/accounts
+install -d -o root -g root -m 0711 /srv/switchboard/accounts   # was: sbworker:sbworker 0700
 ```
+
+`sbcodex` shares only `sbwork` with the others. `/srv/switchboard/accounts` is
+`root:root 0711` so each worker user can reach its own account dir but cannot list the
+others or create entries; the dirs themselves are 0700 to their runtime's user (steps 5
+and 5b). Leaving it `sbworker:sbworker 0700` locks `sbcodex` out of its home.
 
 The setgid bit on `worktrees` makes every task worktree and `_orchestrator/` (created
 by the daemon) belong to `sbwork`; the unit's `UMask=0007` keeps them group-writable.
@@ -187,6 +274,8 @@ build the daemon still starts, `/` shows the M1 pages and `/app/` is 404;
 ```bash
 install -D -m 0755 deploy/worker-cli /usr/local/libexec/switchboard/worker-cli
 install -D -m 0755 deploy/claude-worker /usr/local/libexec/switchboard/claude-worker
+install -D -m 0755 deploy/codex-worker /usr/local/libexec/switchboard/codex-worker
+install -D -m 0755 deploy/codex-worker-cli /usr/local/libexec/switchboard/codex-worker-cli
 visudo -cf deploy/sudoers    # check first: a broken file in sudoers.d breaks sudo
 install -m 0440 deploy/sudoers /etc/sudoers.d/switchboard
 ```
@@ -200,7 +289,13 @@ sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
 `~/.claude`. sudo also ORs its default umask (0022) into the daemon's `UMask=0007`, so
 `claude-worker` sets `umask 0007` itself before it starts the CLI; otherwise files the
 agent creates (a `.venv`, build output) would be 2750 and the daemon could not remove
-the worktree when the task closes. After an SDK upgrade, compare the list with the environment built in
+the worktree when the task closes. `codex-worker` refuses everything but `app-server --listen stdio://` (and `--version`
+on its own), so the daemon cannot make it run `codex exec`, `codex login` or `-c
+sandbox_mode=...`; it refuses without `CODEX_HOME`, validates it (see "Codex isolation")
+and sets `umask 0007`. Its sudoers rule keeps only `CODEX_HOME`, `PWD` and `TMPDIR` (the
+run's private temp dir, validated by the wrapper too): no
+`OPENAI_API_KEY` or anything else of the daemon's ever crosses. Always run `visudo -cf`
+on the file before installing it. After an SDK upgrade, compare the list with the environment built in
 `claude_agent_sdk/_internal/transport/subprocess_cli.py`.
 
 ## 5. Claude accounts
@@ -215,6 +310,28 @@ sudo -u sbworker env HOME=/home/sbworker CLAUDE_CONFIG_DIR=/srv/switchboard/acco
 
 After re-logging in an expired account:
 `sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard account enable claude-a --config /etc/switchboard`.
+
+## 5b. Codex accounts
+
+For each `provider: codex` account (its alias starts with `codex-`; logins are done as
+`sbcodex`, who owns them):
+
+```bash
+install -d -o sbcodex -g sbcodex -m 0700 /srv/switchboard/accounts/codex-a
+sudo -u sbcodex env HOME=/home/sbcodex CODEX_HOME=/srv/switchboard/accounts/codex-a \
+  /opt/switchboard/codex/codex login    # device-code login; the binary directly, not the wrapper
+```
+
+The login runs the binary directly because `codex-worker` is pinned to the app-server
+and refuses `login` on purpose (`switchboard account login` arrives in M3c). Then list it
+in `accounts.yaml`:
+
+```yaml
+  - alias: codex-a
+    provider: codex
+    config_dir: /srv/switchboard/accounts/codex-a
+    max_runs: 1
+```
 
 ## 6. Repositories
 
@@ -268,6 +385,18 @@ Edit `/etc/switchboard/switchboard.yaml`: `tailscale_login`, `web_base_url`
 `default_branch` must be a local branch (`main`, not `origin/main`).
 `orchestrator_account`
 defaults to the first `claude` account.
+
+Codex settings. In server mode (`worker_user` set) both of these are required as soon as
+a `codex` account exists, and `codex_worker_user` must differ from `worker_user`:
+
+```yaml
+codex_worker_cli: /usr/local/libexec/switchboard/codex-worker-cli
+codex_worker_user: sbcodex
+```
+
+On a laptop, `codex_cli` names the binary (default `codex` on `PATH`). `codex_model`
+picks the model for Codex runs (blank is not allowed; leave it out for the Codex
+default). `claude_model` applies to Claude runs only.
 
 ## 8. Telegram bot
 
@@ -396,6 +525,24 @@ Run after the first deploy and after every update.
     question appears under Needs you without a reload, and answering it on the dashboard
     makes Telegram's copy say "Already answered by user via api." when tapped.
 
+12. Codex (after step 5b and the config above). `switchboard doctor` shows PASS for
+    `codex worker cli`, `codex worker pinned`, `codex worker user`, `codex homes`,
+    `accounts dir`, `sbcodex cannot read <claude alias>` and `sbworker cannot read <codex
+    alias>`. Start a Codex task through the API (the dashboard's runtime picker arrives
+    with M3b; until then the dashboard and `/new` start Claude tasks only):
+    `sudo curl -s --unix-socket /run/switchboard/switchboard.sock -H 'Tailscale-User-Login: <you>'
+    -H 'Content-Type: application/json' -d '{"title":"codex check","repo":"<alias>","runtime":"codex","start":true}' http://sb/api/tasks`
+    (or ask the orchestrator in Telegram to start it with runtime codex). It reaches idle
+    and `runs.session_id` is a Codex thread id. Ask it to run a command that has to leave
+    the sandbox, for example to write a file under `/srv/switchboard/repos`: a permission
+    question titled "Run OUTSIDE the Codex sandbox ..." arrives (deny it). A request that
+    needs the network (`curl ...`) is declined without asking when Codex marks it as a
+    network approval; you see a note in the run's activity instead. Ask the orchestrator
+    to start the same task again while it runs: it answers `already has a run in
+    progress`. `kill -9` the daemon mid-run, restart it: the run resumes
+    (`thread/resume`), and a task whose start was interrupted starts on the next tick
+    (the reservations are reconciled: `GET /api/tasks/<id>` shows `reservation.*` events).
+
 ## Updating
 
 ```bash
@@ -407,6 +554,9 @@ install -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/cla
 systemctl restart switchboard
 ```
 
-If the update changed `deploy/` files, install them again (steps 4 and 9). Then
+If the update changed `deploy/` files, install them again (steps 4 and 9). Upgrading an
+M2 host to M3: also run `chown root:root /srv/switchboard/accounts && chmod 0711
+/srv/switchboard/accounts` (M2 made it `sbworker:sbworker 0700`, which locks `sbcodex`
+out of its home; doctor's `accounts dir` FAILs until then). After a Codex CLI upgrade, run the live test (`switchboard/README.md`, Tests). Then
 checklist items 1, 7 and 11. An installed dashboard (home-screen app) picks up the new
 build on its next load: the service worker updates itself.

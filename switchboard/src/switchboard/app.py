@@ -105,6 +105,10 @@ def build(
         from switchboard.runtimes.claude import ClaudeRuntime
 
         runtimes = {"claude": ClaudeRuntime.for_config(config)}
+        if any(a.provider == "codex" for a in config.accounts):
+            from switchboard.runtimes.codex import CodexRuntime
+
+            runtimes["codex"] = CodexRuntime.for_config(config)
     manager = RunManager(core, config, runtimes)
     live = streams or EventStreams(core)
     for runtime in runtimes.values():

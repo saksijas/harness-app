@@ -39,6 +39,16 @@ orchestrator_account: claude-a
 # worker_cli. Leave both unset on a laptop.
 worker_user: sbworker
 worker_cli: /usr/local/libexec/switchboard/worker-cli
+# Codex workers (only when accounts.yaml has a provider: codex account).
+# Server mode: Codex runs as its own user, through a second sudo hop (see
+# deploy/README.md); both are required there and must differ from worker_user.
+# codex_worker_user: sbcodex
+# codex_worker_cli: /usr/local/libexec/switchboard/codex-worker-cli
+# Laptop mode: the codex binary (default `codex` on PATH). Codex then runs as
+# you: sandboxed commands can read your Claude credentials (accepted risk).
+# codex_cli: codex
+# Model for Codex runs; leave unset for the Codex default.
+# codex_model:
 # Claude Code bash sandbox for every agent session: seatbelt on macOS,
 # bubblewrap (plus socat) on Linux. Sessions refuse to start when it is
 # unavailable. Set enabled: false only on a machine without it (doctor FAILs).

@@ -1,4 +1,6 @@
+import contextlib
 import os
+import stat
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -175,3 +177,62 @@ def release_worktree(repo: RepoConfig, path: Path) -> None:
     # config, all of which the worker can write. With --force git deletes the
     # directory without that check (the branch keeps every commit).
     _git(repo.path, "worktree", "remove", "--force", str(path))
+
+
+SWITCHBOARD_DIR = ".switchboard"  # per-worktree scratch (M3b artifacts, tmp)
+EXCLUDE_LINE = f"/{SWITCHBOARD_DIR}/"
+
+
+def private_tmp(worktree: Path, git_dir: Path | None) -> Path:
+    """`<worktree>/.switchboard/tmp`, created if needed: a run's own TMPDIR.
+
+    It sits inside the run's writable roots, so the sandbox can keep the shared
+    /tmp and $TMPDIR read-only. `.switchboard/` goes into the repo's
+    `info/exclude` (shared by all its worktrees) so it never shows as a change.
+    The worktree and `.git/info` are worker-writable: a planted symlink is
+    refused (OSError) instead of followed by the daemon.
+    """
+    base = worktree / SWITCHBOARD_DIR
+    tmp = base / "tmp"
+    for path in (base, tmp):
+        with contextlib.suppress(FileExistsError):  # a file: reported below
+            path.mkdir(exist_ok=True)
+        if path.is_symlink() or not path.is_dir():
+            raise OSError(f"{path} is not a plain directory; refusing to use it")
+    if git_dir is not None and git_dir.is_dir():
+        _ensure_excluded(git_dir / "info", EXCLUDE_LINE)
+    return tmp
+
+
+def _ensure_excluded(info: Path, line: str) -> None:
+    info.mkdir(exist_ok=True)
+    try:
+        dir_fd = os.open(info, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise OSError(f"{info}: not a plain directory ({exc.strerror})") from exc
+    try:
+        try:
+            fd = os.open(
+                "exclude",
+                os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
+                0o664,
+                dir_fd=dir_fd,
+            )
+        except OSError as exc:
+            raise OSError(f"{info}/exclude: refusing it ({exc.strerror})") from exc
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                raise OSError(f"{info}/exclude is not a plain file; refusing it")
+            chunks = []
+            while chunk := os.read(fd, 65536):
+                chunks.append(chunk)
+            data = b"".join(chunks)
+            if line.encode() in data.splitlines():
+                return
+            prefix = b"\n" if data and not data.endswith(b"\n") else b""
+            os.write(fd, prefix + line.encode() + b"\n")
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dir_fd)

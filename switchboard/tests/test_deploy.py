@@ -27,7 +27,8 @@ import pytest
 
 DEPLOY = Path(__file__).parent.parent / "deploy"
 WORKER = "/usr/local/libexec/switchboard/claude-worker"
-SCRIPTS = ("worker-cli", "claude-worker")
+CODEX_WORKER = "/usr/local/libexec/switchboard/codex-worker"
+SCRIPTS = ("worker-cli", "claude-worker", "codex-worker-cli", "codex-worker")
 # Set by the SDK's SubprocessCLITransport.connect (claude-agent-sdk 0.2.162)
 # or by isolation_options (CLAUDE_CONFIG_DIR).
 SDK_ENV = (
@@ -73,16 +74,187 @@ def test_systemd_unit_isolation_settings() -> None:
     assert not [line for line in lines if line.startswith(implies_no_new_privileges)]
 
 
-def test_sudoers_allows_only_the_worker_wrapper() -> None:
+def test_sudoers_allows_only_the_two_worker_wrappers() -> None:
     lines = keys(DEPLOY / "sudoers")
     rules = [line for line in lines if not line.startswith("Defaults")]
-    assert rules == [f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}"]
-    [defaults] = [line for line in lines if line.startswith("Defaults")]
+    assert rules == [
+        f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}",
+        f"switchboard ALL=(sbcodex) NOPASSWD: {CODEX_WORKER}",
+    ]
+    defaults = {line.split()[0]: line for line in lines if line.startswith("Defaults")}
     prefix = f'Defaults!{WORKER} env_keep += "'
-    assert defaults.startswith(prefix) and defaults.endswith('"')
-    kept = defaults.removeprefix(prefix).removesuffix('"').split()
+    line = defaults[f"Defaults!{WORKER}"]
+    assert line.startswith(prefix) and line.endswith('"')
+    kept = line.removeprefix(prefix).removesuffix('"').split()
     assert sorted(kept) == sorted(SDK_ENV)
-    assert "SWITCHBOARD_TELEGRAM_TOKEN" not in defaults
+    codex_line = defaults[f"Defaults!{CODEX_WORKER}"]
+    codex_kept = codex_line.split('env_keep += "')[1].removesuffix('"').split()
+    assert sorted(codex_kept) == ["CODEX_HOME", "PWD", "TMPDIR"]
+    for text in lines:
+        if CODEX_WORKER in text and text.startswith("Defaults"):
+            assert "SETENV" not in text and "env_reset" not in text
+    assert "SETENV" not in "".join(lines) and "!env_reset" not in "".join(lines)
+    assert "SWITCHBOARD_TELEGRAM_TOKEN" not in "".join(lines)
+    assert "OPENAI_API_KEY" not in "".join(lines)
+
+
+def test_codex_wrappers_exec_fixed_paths_and_pin_the_arguments() -> None:
+    hop = keys(DEPLOY / "codex-worker-cli")
+    assert f'exec /usr/bin/sudo -n -u sbcodex -- {CODEX_WORKER} "$@"' in hop
+    worker = keys(DEPLOY / "codex-worker")
+    assert "CODEX_BIN=/opt/switchboard/codex/codex" in worker
+    assert 'exec "$CODEX_BIN" "$@"' in worker
+    strict = (
+        'if [[ $# -ne 3 || "$1" != app-server || "$2" != --listen '
+        '|| "$3" != stdio:// ]]; then'
+    )
+    assert strict in worker
+    assert 'if [[ "$*"' not in "\n".join(worker)
+    assert "ACCOUNTS_ROOT=/srv/switchboard/accounts" in worker
+    final = worker.index('exec "$CODEX_BIN" "$@"')
+    assert worker[final - 1] == "umask 0007"
+
+
+def run_codex_worker(*args: str, env: dict[str, str] | None = None):
+    return subprocess.run(
+        ["bash", str(DEPLOY / "codex-worker"), *args],
+        env={"PATH": "/usr/bin:/bin", **(env or {})},
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("exec", "hi"),
+        ("login",),
+        ("app-server",),
+        ("app-server", "--listen", "ws://0.0.0.0:1"),
+        ("app-server", "--listen", "stdio://", "-c", "sandbox_mode=danger-full-access"),
+        ("-c", "x=1", "app-server", "--listen", "stdio://"),
+        ("app-server --listen", "stdio://"),
+        ("--version", "-c", "x=1"),
+        ("-V", "extra"),
+        (),
+    ],
+)
+def test_codex_worker_refuses_anything_but_the_pinned_app_server(args) -> None:
+    proc = run_codex_worker(*args, env={"CODEX_HOME": "/tmp/h"})
+    assert proc.returncode == 64
+    assert "only 'app-server --listen stdio://'" in proc.stderr
+
+
+def test_codex_worker_refuses_without_codex_home() -> None:
+    proc = run_codex_worker("app-server", "--listen", "stdio://")
+    assert proc.returncode == 64 and "CODEX_HOME" in proc.stderr
+
+
+def wrapper_with_root(tmp_path: Path) -> Path:
+    """A copy of codex-worker whose accounts root is a temp dir (the real one is
+    a constant in the script, never an environment variable)."""
+    root = tmp_path.resolve() / "accounts"
+    root.mkdir()
+    text = (DEPLOY / "codex-worker").read_text()
+    line = "ACCOUNTS_ROOT=/srv/switchboard/accounts"
+    assert line in text
+    copy = tmp_path / "codex-worker"
+    copy.write_text(text.replace(line, f"ACCOUNTS_ROOT={root}"))
+    return copy
+
+
+def run_copy(copy: Path, home: str):
+    return subprocess.run(
+        ["bash", str(copy), "app-server", "--listen", "stdio://"],
+        env={"PATH": "/usr/bin:/bin", "CODEX_HOME": home},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_codex_worker_validates_codex_home(tmp_path: Path) -> None:
+    copy = wrapper_with_root(tmp_path)
+    root = tmp_path.resolve() / "accounts"
+    (root / "codex-a" / "sub").mkdir(parents=True)
+    (root / "claude-a").mkdir()
+    (root / "codex-link").symlink_to("/etc")
+    bad = {
+        "/etc": "/etc",
+        "claude alias": str(root / "claude-a"),
+        "traversal": f"{root}/codex-a/../claude-a",
+        "symlink out": str(root / "codex-link"),
+        "nested": str(root / "codex-a" / "sub"),
+        "missing": str(root / "codex-nope"),
+        "bare prefix": str(root / "codex-"),
+        "empty": "",
+    }
+    for label, home in bad.items():
+        proc = run_copy(copy, home)
+        assert proc.returncode == 64, (label, proc.stderr)
+        assert "CODEX_HOME" in proc.stderr, label
+    # A valid home passes validation (the pinned binary is absent in the test).
+    ok = run_copy(copy, str(root / "codex-a"))
+    assert ok.returncode != 64, ok.stderr
+
+
+def wrapper_with_roots(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """codex-worker with temp accounts and worktrees roots, and a valid home."""
+    copy = wrapper_with_root(tmp_path)
+    worktrees = tmp_path.resolve() / "worktrees"
+    worktrees.mkdir()
+    text = copy.read_text()
+    line = "WORKTREES_ROOT=/srv/switchboard/worktrees"
+    assert line in text
+    copy.write_text(text.replace(line, f"WORKTREES_ROOT={worktrees}"))
+    home = tmp_path.resolve() / "accounts" / "codex-a"
+    home.mkdir()
+    return copy, worktrees, home
+
+
+def test_codex_worker_validates_tmpdir(tmp_path: Path) -> None:
+    """TMPDIR (kept through sudo) may only be a run's private
+    <worktrees>/<repo>/<task>/.switchboard/tmp, never the shared /tmp."""
+    copy, worktrees, home = wrapper_with_roots(tmp_path)
+    good = worktrees / "app" / "t1" / ".switchboard" / "tmp"
+    good.mkdir(parents=True)
+    (worktrees / "app" / "t1" / "deep" / ".switchboard" / "tmp").mkdir(parents=True)
+    (worktrees / "t2" / ".switchboard" / "tmp").mkdir(parents=True)
+    (worktrees / "app" / "t3" / ".switchboard").mkdir(parents=True)
+    (worktrees / "app" / "t3" / ".switchboard" / "tmp").symlink_to("/tmp")
+    bad = {
+        "/tmp": "/tmp",
+        "shallow": str(worktrees / "t2" / ".switchboard" / "tmp"),
+        "deep": str(worktrees / "app" / "t1" / "deep" / ".switchboard" / "tmp"),
+        "traversal": f"{good}/../tmp",
+        "symlink out": str(worktrees / "app" / "t3" / ".switchboard" / "tmp"),
+        "missing": str(worktrees / "app" / "t9" / ".switchboard" / "tmp"),
+        "worktree itself": str(worktrees / "app" / "t1"),
+    }
+    for label, tmpdir in bad.items():
+        proc = subprocess.run(
+            ["bash", str(copy), "app-server", "--listen", "stdio://"],
+            env={"PATH": "/usr/bin:/bin", "CODEX_HOME": str(home), "TMPDIR": tmpdir},
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 64, (label, proc.stderr)
+        assert "TMPDIR" in proc.stderr, label
+    for env in ({"TMPDIR": str(good)}, {}):  # valid, or not set at all
+        ok = subprocess.run(
+            ["bash", str(copy), "app-server", "--listen", "stdio://"],
+            env={"PATH": "/usr/bin:/bin", "CODEX_HOME": str(home), **env},
+            capture_output=True,
+            text=True,
+        )
+        assert ok.returncode != 64, ok.stderr
+
+
+def test_codex_worker_version_needs_no_home_and_sets_umask() -> None:
+    proc = run_codex_worker("--version")
+    assert proc.returncode != 64  # reaches the (absent) pinned binary
+    lines = keys(DEPLOY / "codex-worker")
+    version = lines.index("if [[ $# -eq 1 && ( $1 == -V || $1 == --version ) ]]; then")
+    assert lines[version + 1 : version + 3] == ["umask 0007", 'exec "$CODEX_BIN" "$@"']
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
@@ -207,3 +379,44 @@ def test_readme_builds_the_dashboard_without_sign_in_or_push() -> None:
     for gone in ("GOOGLE_CLIENT_SECRET", "VAPID", "vapid-keys", "/auth/callback",
                  "Google", "sb_session"):  # fmt: skip
         assert gone not in readme, gone
+
+
+def test_readme_installs_and_verifies_the_codex_worker() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    for needle in (
+        "install -D -m 0755 deploy/codex-worker "
+        "/usr/local/libexec/switchboard/codex-worker",
+        "install -D -m 0755 deploy/codex-worker-cli "
+        "/usr/local/libexec/switchboard/codex-worker-cli",
+        "/opt/switchboard/codex/codex",
+        "codex_worker_cli: /usr/local/libexec/switchboard/codex-worker-cli",
+        "CODEX_HOME=/srv/switchboard/accounts/codex-a",
+        "codex_worker_user: sbcodex",
+        "--home-dir /home/sbcodex",
+        "install -d -o sbcodex -g sbcodex -m 0700 /srv/switchboard/accounts/codex-a",
+        "sudo -u sbcodex env HOME=/home/sbcodex CODEX_HOME=",
+        "codex login",
+        "switchboard doctor",
+    ):  # fmt: skip
+        assert needle in readme, needle
+    # the wrapper is pinned to app-server: the login must not go through it
+    login = readme[readme.index("## 5b. Codex accounts") :]
+    assert "/opt/switchboard/codex/codex login" in login.split("## 6.")[0]
+    assert "refuses everything but `app-server --listen stdio://`" in readme
+    assert readme.index("visudo -cf deploy/sudoers") > readme.index(
+        "deploy/codex-worker-cli /usr/local"
+    )
+    assert "root:root 0711" in readme or "root:root | 0711" in readme
+    assert "must resolve to `/srv/switchboard/accounts/codex-<alias>`" in readme
+
+
+def test_readme_states_the_codex_isolation_limits() -> None:
+    readme = (DEPLOY / "README.md").read_text()
+    risk = readme[readme.index("### Codex isolation") :]
+    risk = risk.split("\n### ")[0]
+    for needle in ("sbcodex", "sbworker", "workspace-write", "on-request",
+                   "networkAccess", "laptop", "accepted risk", "M3c",
+                   "always declined", "tests/live/test_codex_live.py"):  # fmt: skip
+        assert needle in risk, needle
+    assert "same user" not in risk.split("laptop")[0]  # server mode: two users
+    assert "workspace busy" in readme.lower() or "already has a run" in readme

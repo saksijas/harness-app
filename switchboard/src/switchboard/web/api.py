@@ -10,7 +10,12 @@ from pydantic import BaseModel, Field
 
 from switchboard.core import worktrees
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Event
-from switchboard.core.runs import RunClosed, RunManager
+from switchboard.core.runs import (
+    RunClosed,
+    RunManager,
+    RuntimeUnavailable,
+    WorkspaceBusy,
+)
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.web.auth import (
@@ -77,6 +82,15 @@ class ChatBody(BaseModel):
 
 class ReorderBody(BaseModel):
     task_ids: list[str] = Field(max_length=500)
+
+
+async def start_or_409(manager: RunManager, task_id: str) -> None:
+    """Start a task; a refused start (workspace busy, runtime not registered)
+    is a 409 with the reason, never a 500."""
+    try:
+        await manager.start_task(task_id)
+    except (WorkspaceBusy, RuntimeUnavailable) as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 def event_out(event: Event) -> EventOut:
@@ -189,7 +203,7 @@ def api_router(
             queued=body.queue and not body.start,
         )
         if body.start:
-            await manager.start_task(task.id)
+            await start_or_409(manager, task.id)
         elif body.queue:
             await manager.pump_queue()
         return TaskOut(**asdict(core.get_task(task.id)))

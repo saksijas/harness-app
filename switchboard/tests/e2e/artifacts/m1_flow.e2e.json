@@ -152,8 +152,11 @@
     "step": "7 close task",
     "task_events": [
       "task.created",
+      "reservation.claimed",
       "task.worktree",
+      "reservation.bound",
       "task.status",
+      "reservation.released",
       "task.status"
     ],
     "task_status": "done",

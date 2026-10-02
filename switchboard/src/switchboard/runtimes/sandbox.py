@@ -8,7 +8,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from switchboard.config import SECRET_ENVS, SandboxConfig
+from switchboard.config import SandboxConfig
+from switchboard.runtimes.env import scrubbed_overrides
 
 
 def sandbox_settings(
@@ -79,7 +80,7 @@ def isolation_options(
     return {
         "env": {
             "CLAUDE_CONFIG_DIR": str(config_dir),
-            **{name: "" for name in SECRET_ENVS},
+            **scrubbed_overrides(),
         },
         "sandbox": (
             sandbox_settings(sandbox, git_dir=git_dir, deny_read=denied)

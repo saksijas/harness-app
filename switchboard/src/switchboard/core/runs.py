@@ -10,7 +10,7 @@ from switchboard.config import Config
 from switchboard.core import capacity, worktrees
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.service import Core
-from switchboard.runtimes.base import RunSpec, WorkerRuntime
+from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
 
 log = logging.getLogger(__name__)
 
@@ -19,6 +19,21 @@ Listener = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 class RunClosed(Exception):
     pass
+
+
+class WorkspaceBusy(Exception):
+    """Another run, or a start still in flight, holds this task's workspace."""
+
+    def __init__(self, task_id: str, holder_run: str | None = None) -> None:
+        super().__init__(
+            f"task {task_id} already has a run in progress ({holder_run or 'starting'})"
+        )
+        self.task_id = task_id
+        self.holder_run = holder_run
+
+
+class RuntimeUnavailable(Exception):
+    """The task's runtime is not registered in this daemon."""
 
 
 def build_prompt(task: Task) -> str:
@@ -67,10 +82,12 @@ class RunManager:
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
-            model=self.config.settings.claude_model,
+            model=self.config.settings.default_model(run.runtime),
             session_id=run.session_id,
             auto_allow_commands=tuple(repo.auto_allow_commands),
             git_dir=repo.path / ".git",
+            runtime=run.runtime,
+            capability=run.role,
         )
 
     def _closed(self, run_id: str) -> bool:
@@ -97,7 +114,15 @@ class RunManager:
             if run.session_id is None:
                 # A fresh session knows nothing about the task: restate it.
                 text = f"{build_prompt(self.core.get_task(run.task_id))}\n\n{text}"
+            if not self.core.claim_workspace(
+                run.task_id, holder="resume", run_id=run.id
+            ):
+                held = self.core.held_reservation(run.task_id)
+                raise WorkspaceBusy(run.task_id, held.run_id if held else None)
             await runtime.resume(self._spec(run), text)
+        except WorkspaceBusy as exc:
+            log.warning("delivering to run %s refused: %s", run.id, exc)
+            await self.failed(run.id, "crash", f"{failure_prefix}workspace busy: {exc}")
         except Exception as exc:
             log.exception("delivering to run %s failed", run.id)
             await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
@@ -112,6 +137,7 @@ class RunManager:
     )
 
     async def recover(self) -> None:
+        self.core.reconcile_reservations()
         for run in self.core.list_runs(statuses=("starting", "running")):
             try:
                 if run.session_id:
@@ -141,19 +167,38 @@ class RunManager:
     ) -> Run | None:
         task = self.core.get_task(task_id)
         runtime = runtime or task.default_runtime
-        account = capacity.pick_account(self.core, runtime)
-        if account is None or not capacity.has_global_slot(
-            self.core, self.config.settings.max_concurrent_runs
-        ):
-            if task.status != "queued":
-                self.core.queue_task(task_id)
-            return None
-        repo = self.config.repo(task.repo)
-        path, branch = worktrees.ensure_worktree(
-            repo, self.config.settings.worktree_root, task.id
-        )
-        self.core.set_task_worktree(task.id, str(path), branch)
-        run = self.core.create_run(task.id, runtime, role, account, str(path), branch)
+        if runtime not in self.runtimes:  # before any claim, worktree or run
+            raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
+        if not self.core.claim_workspace(task_id, holder="start"):
+            held = self.core.held_reservation(task_id)
+            raise WorkspaceBusy(task_id, held.run_id if held else None)
+        try:
+            account = capacity.pick_account(self.core, runtime)
+            if account is None or not capacity.has_global_slot(
+                self.core, self.config.settings.max_concurrent_runs
+            ):
+                self.core.release_workspace(task_id, run_id=None, reason="no capacity")
+                if task.status != "queued":
+                    self.core.queue_task(task_id)
+                return None
+            repo = self.config.repo(task.repo)
+            path, branch = worktrees.ensure_worktree(
+                repo, self.config.settings.worktree_root, task.id
+            )
+            self.core.set_task_worktree(task.id, str(path), branch)
+            run = self.core.create_run(
+                task.id,
+                runtime,
+                role,
+                account,
+                str(path),
+                branch,
+                bind_reservation=True,
+            )
+        except BaseException:
+            # Unbound claims only: a bound reservation belongs to its run.
+            self.core.release_workspace(task_id, run_id=None, reason="start aborted")
+            raise
         self.core.set_run_status(run.id, "running")
         run = self.core.get_run(run.id)
         try:
@@ -189,6 +234,13 @@ class RunManager:
                     run = await self.start_task(task.id)
                 except worktrees.WorktreeError as exc:
                     await self._park(task.id, str(exc))
+                    continue
+                except WorkspaceBusy:
+                    # Started elsewhere between our read and our claim. Still
+                    # queued and held: leave it for the next tick, no spin.
+                    again = capacity.next_queued_task(self.core)
+                    if again is not None and again.id == task.id:
+                        break
                     continue
                 if run is None:  # no capacity right now: keep FIFO order
                     break
@@ -237,6 +289,15 @@ class RunManager:
             await self._notify("question", {"question_id": q.id})
             try:
                 return await future
+            except asyncio.CancelledError as exc:
+                # The agent withdrew its request (Codex serverRequest/resolved,
+                # e.g. after an interrupt): withdraw the question so it cannot
+                # block the run's next one; the session carries on, running.
+                # Any other cancellation (shutdown, a dying session) keeps the
+                # question pending for the restart path.
+                if REQUEST_WITHDRAWN in exc.args:
+                    self.core.cancel_question(q.id, resume_run=True)
+                raise
             finally:
                 self._waiters.pop(q.id, None)
 
@@ -383,9 +444,7 @@ class RunManager:
             if run.status not in ("done", "stopped", "failed"):
                 await self.stop(run.id)
         if task.worktree:
-            worktrees.release_worktree(
-                self.config.repo(task.repo), Path(task.worktree)
-            )
+            worktrees.release_worktree(self.config.repo(task.repo), Path(task.worktree))
         return self.core.set_task_status(task_id, status)
 
     async def check_stalls(self) -> list[str]:
