@@ -152,6 +152,16 @@ class Settings(BaseModel):
     push: PushConfig | None = None
     # Where the built dashboard (web-ui/dist) is; default: the source checkout.
     dashboard_dir: Path | None = None
+    # Operator-owned Claude plugins that personas may use (core/plugins.py:
+    # no hooks, no .mcp.json, no symlinks out). None: no plugins.
+    plugin_dir: Path | None = None
+
+    @field_validator("plugin_dir")
+    @classmethod
+    def _plugin_dir_absolute(cls, v: Path | None) -> Path | None:
+        if v is not None and not v.is_absolute():
+            raise ValueError("plugin_dir must be an absolute path")
+        return v
 
     @model_validator(mode="after")
     def _worker_cli_with_worker_user(self) -> Self:

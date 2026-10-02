@@ -17,7 +17,7 @@ from switchboard.config import (
     pop_secret,
     pop_telegram_token,
 )
-from switchboard.core import capacity
+from switchboard.core import capacity, persona_seed
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
@@ -101,6 +101,7 @@ def build(
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     core = Core(connect(settings.db_path))
     capacity.sync_accounts(core, config.accounts)
+    persona_seed.seed_personas(core)
     if runtimes is None:
         from switchboard.runtimes.claude import ClaudeRuntime
 

@@ -403,3 +403,17 @@ def test_codex_runtime_env_never_carries_daemon_secrets(tmp_path, config) -> Non
         "HOME": "/h",
         "CODEX_HOME": str(tmp_path / "cx"),
     }
+
+
+def test_build_seeds_the_persona_presets_once(config) -> None:
+    from switchboard.core import persona_store
+
+    for _ in range(2):  # a restart does not duplicate them
+        build(config, runtimes={"claude": FakeRuntime()})
+    core = Core(connect(config.settings.db_path))
+    assert [p.name for p in persona_store.list_personas(core)] == [
+        "Planner",
+        "Builder",
+        "Reviewer",
+        "Stack Reviewer",
+    ]

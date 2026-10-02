@@ -1,0 +1,130 @@
+"""Seeded persona presets (M3b Task 2).
+
+Failure modes pinned here: the committed seed is invalid (caught here, never
+in production); seeding twice duplicates presets; reseeding recreates or
+overwrites a preset the operator renamed, edited or archived; an operator
+persona already holding a preset name (in any case) is overwritten or makes
+startup fail, including when "<name> (preset)" is taken too; a malformed seed
+(bad persona, duplicate or missing seed_key, wrong shape) passes silently.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from switchboard.core import persona_store
+from switchboard.core.persona_seed import SEED_PATH, load_seed, seed_personas
+from switchboard.core.personas import PersonaSpec
+from switchboard.core.service import Core
+
+PRESETS = ["Planner", "Builder", "Reviewer", "Stack Reviewer"]
+
+
+def test_the_committed_seed_is_valid_and_has_the_four_presets() -> None:
+    seed = load_seed()
+    assert [s.name for _, s in seed] == PRESETS
+    by_key = {k: s for k, s in seed}
+    assert by_key["planner"].capability == "read_only"
+    assert by_key["planner"].role == "plan"
+    assert by_key["builder"].capability == "build"
+    assert by_key["reviewer"].runtime == "codex" and by_key["reviewer"].plugins == []
+    assert by_key["stack_reviewer"].role == "review_stack"
+    assert all(s.model is None for s in by_key.values())  # runtime default
+    assert all(s.instructions for s in by_key.values())
+
+
+def test_seeding_is_idempotent(core: Core) -> None:
+    assert seed_personas(core) == PRESETS
+    assert seed_personas(core) == []
+    personas = persona_store.list_personas(core)
+    assert len(personas) == 4
+    assert {p.seed_key for p in personas} == {
+        "planner",
+        "builder",
+        "reviewer",
+        "stack_reviewer",
+    }
+
+
+def test_operator_edits_renames_and_archives_survive_reseeding(core: Core) -> None:
+    seed_personas(core)
+    planner = next(p for p in persona_store.list_personas(core) if p.name == "Planner")
+    persona_store.patch_persona(
+        core, planner.id, {"name": "Architect", "effort": "low"}
+    )
+    builder = next(p for p in persona_store.list_personas(core) if p.name == "Builder")
+    persona_store.set_archived(core, builder.id, True)
+    assert seed_personas(core) == []
+    names = {
+        p.name: p for p in persona_store.list_personas(core, include_archived=True)
+    }
+    assert set(names) == {"Architect", "Builder", "Reviewer", "Stack Reviewer"}
+    assert names["Architect"].effort == "low" and names["Builder"].archived
+
+
+def test_an_operator_persona_with_a_preset_name_is_not_overwritten(core: Core) -> None:
+    mine = persona_store.create_persona(
+        core,
+        PersonaSpec(
+            name="planner",
+            role="plan",
+            runtime="claude",
+            capability="read_only",
+            instructions="mine",
+        ),
+    )
+    assert "Planner (preset)" in seed_personas(core)
+    assert persona_store.get_persona(core, mine.id).instructions == "mine"
+    assert persona_store.get_persona(core, mine.id).seed_key is None
+
+
+def test_a_taken_preset_fallback_name_does_not_stop_startup(core: Core) -> None:
+    for name in ("Planner", "Planner (preset)"):
+        persona_store.create_persona(
+            core,
+            PersonaSpec(
+                name=name, role="plan", runtime="claude", capability="read_only"
+            ),
+        )
+    assert "Planner (preset 2)" in seed_personas(core)
+    assert seed_personas(core) == []
+
+
+@pytest.mark.parametrize(
+    "text, match",
+    [
+        (
+            "personas:\n  - seed_key: x\n    name: X\n    role: plan\n"
+            "    runtime: claude\n    capability: build\n",
+            "x",
+        ),
+        (
+            "personas:\n"
+            "  - {seed_key: a, name: A, role: build, runtime: claude,"
+            " capability: build}\n"
+            "  - {seed_key: a, name: B, role: build, runtime: claude,"
+            " capability: build}\n",
+            "twice",
+        ),
+        (
+            "personas:\n"
+            "  - {name: A, role: build, runtime: claude, capability: build}\n",
+            "seed_key",
+        ),
+        ("personas: nope\n", "list"),
+        ("- just a list\n", "personas"),
+        ("personas:\n  - just a string\n", "mapping"),
+        ("personas: [\n", "YAML"),
+    ],
+)
+def test_a_malformed_seed_fails_loudly(tmp_path: Path, text: str, match: str) -> None:
+    bad = tmp_path / "seed.yaml"
+    bad.write_text(text)
+    with pytest.raises(ValueError, match=match):
+        load_seed(bad)
+
+
+def test_the_seed_ships_as_package_data() -> None:
+    assert SEED_PATH.is_file()
+    pyproject = Path(__file__).parent.parent / "pyproject.toml"
+    assert '"personas_seed.yaml"' in pyproject.read_text()

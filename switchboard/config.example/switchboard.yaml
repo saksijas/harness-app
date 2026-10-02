@@ -49,6 +49,10 @@ worker_cli: /usr/local/libexec/switchboard/worker-cli
 # codex_cli: codex
 # Model for Codex runs; leave unset for the Codex default.
 # codex_model:
+# Operator-owned Claude plugins that personas may use (absolute path; each
+# plugin is a directory whose .claude-plugin/plugin.json name equals the
+# directory name; no hooks/, no .mcp.json, no symlinks pointing outside).
+# plugin_dir: /srv/switchboard/plugins
 # Claude Code bash sandbox for every agent session: seatbelt on macOS,
 # bubblewrap (plus socat) on Linux. Sessions refuse to start when it is
 # unavailable. Set enabled: false only on a machine without it (doctor FAILs).
