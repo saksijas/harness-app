@@ -449,7 +449,8 @@ M3a is the runtime foundation (details in the
   `Core.claim_workspace` before any worktree or process exists, bound to the run by
   `create_run(bind_reservation=True)`, released with `release_workspace`, and reconciled
   at startup (`reconcile_reservations`). A refused start raises `WorkspaceBusy` (API
-  409, orchestrator tool error, queue pump skip). Rows are journaled (`released_at`,
+  409, orchestrator tool error, queue pump skip); a runtime that is not registered raises
+  `RuntimeUnavailable` before any claim (API 409, tool error). Rows are journaled (`released_at`,
   `release_reason`) and as `reservation.*` task events, never deleted. `failed` and
   `idle` runs keep the claim; `done`/`stopped` runs and closed tasks release it.
 - **Codex runtime** (`runtimes/codex.py`, `CodexRuntime`) over `codex_rpc.CodexConnection`
@@ -457,14 +458,20 @@ M3a is the runtime foundation (details in the
   with `crash`, unknown server requests get a JSON-RPC error). Normalization:
   `item/started` -> tool-use activity (`commandExecution` as Bash, `fileChange` as Edit,
   `mcpToolCall`, `webSearch`); agent message items -> `message`; `turn/completed` ->
-  `turn_finished` or `failed`; `item/commandExecution/requestApproval` and
-  `item/fileChange/requestApproval` -> permission questions with the Claude auto-allow
-  policy (`bash -lc "<cmd>"` unwrapped; file-change paths remembered from `item/started`
-  because the approval carries none; `move_path` checked; `grantRoot` always asked);
-  `item/tool/requestUserInput` -> decision question; network approvals and
-  `item/permissions/requestApproval` always declined. Settings: approval policy
-  `on-request`, thread sandbox `workspace-write`, per-turn writable roots (worktree and
-  the repo `.git`), `networkAccess: false`.
+  `turn_finished` or `failed`; `item/commandExecution/requestApproval` -> always a
+  permission question titled "Run OUTSIDE the Codex sandbox (network on, writes beyond
+  the worktree)" (a command approval is a sandbox escape; `auto_allow_commands` is
+  Claude-only; `writeStdin` likewise); `item/fileChange/requestApproval` -> auto-allowed
+  only when every path is inside the worktree (paths remembered from `item/started`
+  because the approval carries none; `move_path` checked; `grantRoot` always asked),
+  else a permission question; a denial's message becomes a run note (the response has
+  no message field); `serverRequest/resolved` cancels the pending question (run back to
+  running); stop answers a pending approval with `cancel`; `item/tool/requestUserInput`
+  -> decision question; network approvals and `item/permissions/requestApproval` always
+  declined. Settings: approval policy `on-request`, thread sandbox `workspace-write`,
+  per-turn writable roots (worktree and the repo `.git`), `networkAccess: false`,
+  `excludeSlashTmp` and `excludeTmpdirEnvVar`; the run's `TMPDIR` is
+  `<worktree>/.switchboard/tmp` (excluded from git via the repo's `info/exclude`).
 - **Settings.** `codex_model`, `codex_cli` (laptop), `codex_worker_cli` and
   `codex_worker_user` (server; the latter must differ from `worker_user`).
   `runtimes/env.py` builds the worker env: Codex from an allowlist plus `CODEX_HOME`,
@@ -472,13 +479,16 @@ M3a is the runtime foundation (details in the
 - **Codex has its own OS user.** `sbcodex` (group `sbwork` only); account dirs are 0700 to
   their runtime's user, `/srv/switchboard/accounts` becomes `root:root 0711`. Deploy files:
   `deploy/codex-worker` (pins `app-server --listen stdio://`, validates `CODEX_HOME` as
-  `/srv/switchboard/accounts/codex-<alias>` owned by `sbcodex`), `deploy/codex-worker-cli`
-  (the sudo hop), a second sudoers rule. Doctor checks: `codex worker cli`, `codex worker
-  pinned`, `codex worker user`, `codex homes`, `codex binary`, `sbcodex database`/state/api
+  `/srv/switchboard/accounts/codex-<alias>` owned by `sbcodex` and an optional `TMPDIR` as
+  `/srv/switchboard/worktrees/<repo>/<task>/.switchboard/tmp`), `deploy/codex-worker-cli`
+  (the sudo hop), a second sudoers rule (`env_keep` `CODEX_HOME PWD TMPDIR`). Doctor
+  checks: `codex worker cli`, `codex worker pinned`, `codex worker user`, `codex homes`
+  (owner, 0700 and the wrapper's naming), `accounts dir` (`root:root 0711`), `codex binary`, `sbcodex database`/state/api
   probes, `<user> cannot read <alias>` in both directions, and in laptop mode `codex read
   isolation` (FAIL, accepted risk).
 - **Decisions:** reservations are per task and journaled, never deleted; claim before
   capacity (a start of an active task is `WorkspaceBusy`, not a silent re-queue); queued
   vs interrupt follow-ups map to "next turn after completion" vs `turn/interrupt`
   (Codex has no `turn/steer` in the stable set); orchestrator tools accept `codex` when the
-  runtime is registered.
+  runtime is registered. In M3a only the API and the orchestrator start Codex tasks; the
+  dashboard's runtime picker arrives with M3b.

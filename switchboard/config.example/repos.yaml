@@ -11,6 +11,8 @@ repos:
     # laptop without worker_user it runs as you and can reach the local API.
     # A program listed in sandbox.excluded_commands must not be auto-allowed
     # here (switchboard doctor fails the "sandbox exclusions" check).
+    # Claude only: a Codex command approval asks to run outside the Codex
+    # sandbox, so Codex always asks you (deploy/README.md, "Codex isolation").
     auto_allow_commands:
       - uv run pytest
       - git status

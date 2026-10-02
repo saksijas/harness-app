@@ -20,13 +20,22 @@ found, and what is still open. Keep it up to date when M3a code changes.
   `2c6b5e773e33b860c1f2fd59cf399036e55aa9f1`); `m1_flow.e2e.json` was re-recorded in Task
   4 (task events now include `reservation.*`). 12 files were already unformatted before
   M3a and are untouched.
-- Live test: pending operator run. From `switchboard/`:
+- Live test: first run by the controller against codex-cli 0.159.3 during the final fix
+  wave: `test_turn_write_inside_deny_outside_and_resume` FAILED (Codex wrote
+  `<pytest tmp>/outside.txt` under `$TMPDIR` although every approval was declined: the
+  `workspaceWrite` policy leaves `/tmp` and `$TMPDIR` writable by default; fixed in
+  `65dade3`), and `test_files_outside_the_worktree_are_readable_by_sandboxed_commands`
+  printed `readable = True` (the documented laptop-mode read risk). Re-run after
+  `65dade3`: pending operator run. From `switchboard/`:
   `SWITCHBOARD_LIVE_CODEX_HOME=/path/to/throwaway-codex-home uv run pytest tests/live/test_codex_live.py -m live -q -s`
   (optional `SWITCHBOARD_LIVE_CODEX_BIN`, `SWITCHBOARD_LIVE_CODEX_MODEL`). Expect 2
   passed; record the printed `readable = ...` line and the `codex-cli` version here.
   If `readable` is False, weaken the deploy README's laptop-mode claim to "not
   readable"; a field-name mismatch means fixing `codex.py` and the fake together.
-- Final review: pending.
+- Final review: done (Opus, read-only, range `3cba952..2fad938`): "Ready to PR: with
+  fixes". One critical (C1), three important (I1 to I3), eight minors (M1 to M8). The
+  single fix wave (below, "Final review and fix wave") fixed C1, I1, I3, M1, M3, M4 and M7
+  plus a live-test finding (item 8); the rest are open items.
 
 ## What shipped
 
@@ -46,6 +55,94 @@ Commits (`git log --oneline 3cba952..0a34c34`):
 | 9 | `e290d5f` | opt-in live Codex test (`-m live`) | controller review; live run pending |
 | 10 | `0a34c34` | M3a E2E and artifact | approve, 4/4 runs |
 | 11 | this commit | README, deploy README, config example, spec "As built (M3a)", this record | final review pending |
+
+## Final review and fix wave
+
+Controller rulings (binding for the wave):
+
+1. **C1 (critical, security)**: a Codex `item/commandExecution/requestApproval` is a
+   sandbox escape (the command would run outside `workspace-write`, network on, writes
+   beyond the worktree). It is never auto-accepted any more: every one is a permission
+   question titled "Run OUTSIDE the Codex sandbox (network on, writes beyond the
+   worktree): <command>". `auto_allow_commands` no longer affects Codex: no code path in
+   `runtimes/codex.py` consults it for commands (pinned by a test that fails if the Bash
+   auto-allow policy is called). `unwrap_shell`/`SHELLS` are marked UNUSED (kept, never
+   deleted), so the deferred Task 6 minor "bare `bash` resolves via `PATH`" is moot.
+   Network approvals stay always declined; file-change approvals keep worktree-contained
+   auto-allow.
+2. **I1**: `serverRequest/resolved {threadId, requestId}` is handled. `CodexConnection`
+   maps each server request id to its serving task and cancels it with
+   `REQUEST_WITHDRAWN` (`runtimes/base.py`); `RunManager.question` then cancels the
+   pending question through Core and moves the run from `waiting` back to `running`
+   (`Core.cancel_question(..., resume_run=True)`, one transaction with its events). No
+   reply goes to the resolved id. Done differently from the review's sketch: the
+   cancellation does not take the "run closed" path (`_ask` returning None would send a
+   `cancel` reply Codex no longer waits for), and only this tagged cancellation withdraws
+   the question; any other cancellation (daemon shutdown, a dying session) leaves it
+   pending, so the M2 restart path (restate on answer) keeps working (the M2 E2E pins it).
+3. **I3**: docs fixed (deploy README "Codex isolation", checklist 12, "Updating";
+   README "Runtimes"; spec "As built (M3a)"), and the 409 claim made true: `POST
+   /api/tasks` with `start` and the M1 `/new` page map `WorkspaceBusy` (and
+   `RuntimeUnavailable`) to 409 with the reason. Stop answers a pending approval with
+   `cancel` (docs said `decline`). Checklist 12 now starts the Codex task through the API
+   or the orchestrator and asks for an approval that is actually asked.
+4. **M1**: doctor `codex homes` also checks the wrapper's naming (no `..`; after
+   realpath, `codex-<alias>` directly under `/srv/switchboard/accounts`); new `accounts
+   dir` check requires `root:root 0711`. Both fail with a `fix:` line. "Updating" tells
+   M2 hosts to fix the accounts dir.
+5. **M3**: an approval `kind` other than `command` (`writeStdin`) is asked, with its own
+   title; moot for auto-accept after C1 but pinned by a test.
+6. **M4**: the codex-cli 0.159.3 schema's `CommandExecutionRequestApprovalResponse` and
+   `FileChangeRequestApprovalResponse` carry only `decision` (no message), so the
+   operator's deny message is posted as a run note: `[switchboard] operator declined:
+   <message>`.
+7. **M7**: `RunManager.start_task` raises `RuntimeUnavailable` for an unregistered runtime
+   before any claim, worktree or run row (was a `KeyError` after the run existed); API
+   409, orchestrator tool error.
+8. **Live finding** (added by the controller during the wave): every turn sends
+   `excludeSlashTmp: true` and `excludeTmpdirEnvVar: true`; each run gets a private
+   `TMPDIR`, `<worktree>/.switchboard/tmp` (created at session open, inside the writable
+   roots; `/.switchboard/` appended once to the repo's `.git/info/exclude`, the common
+   dir's, which M3b's artifacts dir reuses). Worker-planted symlinks (`.switchboard`,
+   `.git/info`, `info/exclude`) are refused rather than followed by the daemon. `TMP` and
+   `TEMP` are not in the Codex env allowlist and stay out. On the server, sudoers keeps
+   `TMPDIR` and `codex-worker` accepts it only as
+   `/srv/switchboard/worktrees/<repo>/<task>/.switchboard/tmp` (else exit 64), without
+   which sudo's `env_reset` would drop it.
+
+Fix-wave commits (all on `switchboard-m3`, after `8f0d406`):
+
+| commit | scope |
+| --- | --- |
+| `a8b5ea2` | C1, M3, M4: never auto-accept Codex command approvals; deny message as a note |
+| `7dd4b2d` | I1: `serverRequest/resolved` withdraws the pending question |
+| `65dade3` | item 8: `/tmp` and `$TMPDIR` excluded, private per-run `TMPDIR` |
+| `66cef4f` | I3 (code), M7: refused starts are 409 / tool errors |
+| `55e8270` | M1: doctor `codex homes` naming and `accounts dir` |
+| this commit | I3 docs, this record |
+
+Artifact: `tests/e2e/artifacts/m3a_flow.e2e.json` was re-recorded three times in the
+wave (byte-identical on a second run each time). Step 1: `cmd_auto_allowed` is renamed
+`cmd_listed_in_auto_allow` and is now asked (two permission questions, both titled "Run
+OUTSIDE the Codex sandbox ..."; the operator allows `uv run pytest -q` and denies `curl`
+with a message, recorded as `deny_notes`; `run_events` gains the extra
+waiting/running/message rows); `sandbox_policy` gains `excludeSlashTmp` and
+`excludeTmpdirEnvVar` (true), plus `child_tmpdir: .switchboard/tmp` and
+`switchboard_dir_excluded: true`. New step "1b interrupt during an approval": the old
+question ends `cancelled`, no late reply to the resolved request, the next approval (`git
+push`) is asked and answered, the run returns to idle. Steps 2 to 6 are unchanged.
+
+Open items after the wave (not fixed, as ruled):
+
+- I2: the live test re-run after `65dade3` (operator gate), including the real shape of
+  escalation requests and `serverRequest/resolved`.
+- M2: Codex touches the DB on every notification (token deltas); throttle it.
+- M5: an account's own `CODEX_HOME/config.toml` (MCP servers, `notify`, profiles) applies
+  to worker threads; account homes must be dedicated (operator-owned).
+- M6: `ruff format --check` is not clean: 10 pre-existing files (was 11;
+  `web/pages.py` was formatted because the wave changed it).
+- M8: Codex `requestUserInput` answers are keyed by question text.
+- The deferred minors triaged "can-wait" in the final review (below).
 
 ## Decisions as built
 
@@ -72,7 +169,8 @@ Taken in the plan (not fixed by the brief); all implemented as written unless no
    `grantRoot` always goes to the operator.
 8. **`bash -lc "<cmd>"` approvals are unwrapped** (exactly that shape) before the
    auto-allow check. Review tightened it: only bare `bash`/`sh`/`zsh` and the `/bin` and
-   `/usr/bin` spellings unwrap.
+   `/usr/bin` spellings unwrap. Superseded by the final review (C1): Codex command
+   approvals are never auto-accepted, so the unwrap is UNUSED.
 9. **Codex has its own OS user** (`sbcodex`, group `sbwork` only). Ownership, not groups,
    separates credentials; `/srv/switchboard/accounts` becomes `root:root 0711`. Doctor
    probes both directions. `codex-worker` pins the argument vector to
@@ -132,16 +230,15 @@ Rulings during execution:
 - Task 2: `capability=run.role` is not asserted in `test_run_spec`.
 - Task 3: `reservation.conflict` is re-emitted on every reconcile; a run that ends
   `failed` after its task closed keeps the hold until the next startup reconcile.
-- Task 4: the pump stops on a busy head task (per brief); the API `start_task` has no
-  `WorkspaceBusy` to 409 mapping (unreachable today, needed if a start-existing-task
-  route appears); `CancelledError` during `runtime.start` leaves the run running and
-  bound (recovery handles it).
+- Task 4: the pump stops on a busy head task (per brief); `CancelledError` during
+  `runtime.start` leaves the run running and bound (recovery handles it). (The missing
+  API `WorkspaceBusy` to 409 mapping was added in the final fix wave.)
 - Task 5: the grandchild pid-file wait (2 s) could flake under load; a cancelled first
   `close()` resolves `_closing` before the reap; a misleading test name
   (`..._after_a_polite_exit`).
 - Task 6: a non-dict entry in a `fileChange` `changes` list raises `AttributeError` (an
-  RPC error, not an allow; should be caught and asked); an empty path counts as inside;
-  bare `bash` resolves via `PATH`.
+  RPC error, not an allow; should be caught and asked); an empty path counts as inside.
+  (Bare `bash` resolving via `PATH` is moot since C1: no command is auto-accepted.)
 - Task 7: `codex_cli_prefix` falls back to unsandboxed `codex` when `worker_user` is set
   without `codex_worker_cli` (the validator blocks it); `web/pages.py:164` checks only
   Claude availability.

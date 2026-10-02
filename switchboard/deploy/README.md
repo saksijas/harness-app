@@ -101,8 +101,10 @@ differ from `worker_user` (the daemon refuses to start otherwise). Each account 
 0700 to its own user, so a sandboxed command (or the agent itself) of one runtime cannot
 read the other's credentials and cannot copy a token into a worktree for the daemon to
 publish. `switchboard doctor` probes both directions (`sbcodex cannot read <claude
-alias>`, `sbworker cannot read <codex alias>`) and that Codex homes are 0700 and owned by
-`sbcodex` (`codex homes`). Both users can still read each other's worktrees (the shared
+alias>`, `sbworker cannot read <codex alias>`), that Codex homes are 0700, owned by
+`sbcodex` and named `/srv/switchboard/accounts/codex-<alias>` like `codex-worker`
+requires (`codex homes`), and that `/srv/switchboard/accounts` is `root:root 0711`
+(`accounts dir`). Both users can still read each other's worktrees (the shared
 `sbwork` group), by design.
 
 `codex-worker` also validates the account home it is given: `CODEX_HOME` (after
@@ -112,14 +114,28 @@ wrapper (`sbcodex`). Anything else, including a Claude account dir or `/etc`, is
 
 Within a run: approval policy `on-request`, thread `sandbox: workspace-write`, and the
 turn's `sandboxPolicy` has writable roots only the task worktree and the repo's `.git`,
-with `networkAccess: false`. Anything that needs more (a write outside the roots) is an
-approval, which reaches you as a permission question and is auto-allowed only by the same
-policy Claude uses (a command listed in the repo's `auto_allow_commands`, run inside the
-worktree; `bash -lc "<cmd>"` is unwrapped, a compound command or a path outside the
-worktree, under `.git` or `.claude` is asked). Network approvals and requests to widen the
-sandbox (`item/permissions/requestApproval`) are always declined, never asked: you see a
-note in the run's activity. Stopping a run while an approval is pending answers it with
-`decline`.
+with `networkAccess: false` and `excludeSlashTmp` / `excludeTmpdirEnvVar` set: Codex
+leaves `/tmp` and `$TMPDIR` writable by default, and on the server `/tmp` is shared across
+runs and between `sbcodex` and `sbworker`. Each run gets its own temp dir instead,
+`<worktree>/.switchboard/tmp` (inside the writable roots; `/.switchboard/` is added to the
+repo's `.git/info/exclude`), passed as `TMPDIR`. The sudoers rule keeps `TMPDIR` and
+`codex-worker` accepts it only as `/srv/switchboard/worktrees/<repo>/<task>/.switchboard/tmp`.
+
+Inside the sandbox Codex runs commands without asking. A command approval
+(`item/commandExecution/requestApproval`) is Codex asking to run a command **outside**
+the sandbox, with network and writes beyond the worktree, so it is never auto-allowed:
+every one reaches you as a permission question titled "Run OUTSIDE the Codex sandbox
+(network on, writes beyond the worktree): <command>" (input to a running terminal,
+`writeStdin`, likewise). The repo's `auto_allow_commands` applies to Claude only; Claude's
+auto-allowed commands stay inside its own sandbox. File changes are auto-allowed when
+every path (and move target) is inside the worktree and not under `.git` or `.claude`;
+anything else is asked. Network approvals and requests to widen the sandbox
+(`item/permissions/requestApproval`) are always declined, never asked: you see a note in
+the run's activity. If you deny an approval with a message, Codex only gets `decline` (its
+approval response has no message field), so the message is posted as a note in the run's
+activity. Stopping a run while an approval is pending answers it with `cancel`. If Codex
+withdraws a pending approval (`serverRequest/resolved`, for example after you interrupt
+the turn), the question is cancelled in the inbox and the run carries on.
 
 In laptop mode (no worker users) Codex runs as you; sandboxed commands can read files
 outside the worktree, including Claude credentials and every account home. This is an
@@ -131,7 +147,8 @@ characterizes it against a real Codex.
 ### One writer per workspace
 
 A task has one worktree and at most one run holding it. Starting a task that already has
-a run, or whose start is still in flight, is refused: the API answers 409, an
+a run, or whose start is still in flight, is refused: the API answers 409 (as it does
+for a runtime the daemon does not have), an
 orchestrator tool returns `task <id> already has a run in progress (<run id>|starting)`
 (`WorkspaceBusy`, shown to you as "workspace busy"), and the queue pump skips the task
 and tries it next tick. The claim is a row in the `reservations` table (journaled as
@@ -275,7 +292,8 @@ agent creates (a `.venv`, build output) would be 2750 and the daemon could not r
 the worktree when the task closes. `codex-worker` refuses everything but `app-server --listen stdio://` (and `--version`
 on its own), so the daemon cannot make it run `codex exec`, `codex login` or `-c
 sandbox_mode=...`; it refuses without `CODEX_HOME`, validates it (see "Codex isolation")
-and sets `umask 0007`. Its sudoers rule keeps only `CODEX_HOME` and `PWD`: no
+and sets `umask 0007`. Its sudoers rule keeps only `CODEX_HOME`, `PWD` and `TMPDIR` (the
+run's private temp dir, validated by the wrapper too): no
 `OPENAI_API_KEY` or anything else of the daemon's ever crosses. Always run `visudo -cf`
 on the file before installing it. After an SDK upgrade, compare the list with the environment built in
 `claude_agent_sdk/_internal/transport/subprocess_cli.py`.
@@ -509,11 +527,19 @@ Run after the first deploy and after every update.
 
 12. Codex (after step 5b and the config above). `switchboard doctor` shows PASS for
     `codex worker cli`, `codex worker pinned`, `codex worker user`, `codex homes`,
-    `sbcodex cannot read <claude alias>` and `sbworker cannot read <codex alias>`. Start a
-    Codex task from the dashboard: it reaches idle, `runs.session_id` is a Codex thread
-    id, and an approval prompt for a command such as `curl ...` arrives as a permission
-    question. Start the same task twice at once: the second is refused with `already has
-    a run in progress`. `kill -9` the daemon mid-run, restart it: the run resumes
+    `accounts dir`, `sbcodex cannot read <claude alias>` and `sbworker cannot read <codex
+    alias>`. Start a Codex task through the API (the dashboard's runtime picker arrives
+    with M3b; until then the dashboard and `/new` start Claude tasks only):
+    `sudo curl -s --unix-socket /run/switchboard/switchboard.sock -H 'Tailscale-User-Login: <you>'
+    -H 'Content-Type: application/json' -d '{"title":"codex check","repo":"<alias>","runtime":"codex","start":true}' http://sb/api/tasks`
+    (or ask the orchestrator in Telegram to start it with runtime codex). It reaches idle
+    and `runs.session_id` is a Codex thread id. Ask it to run a command that has to leave
+    the sandbox, for example to write a file under `/srv/switchboard/repos`: a permission
+    question titled "Run OUTSIDE the Codex sandbox ..." arrives (deny it). A request that
+    needs the network (`curl ...`) is declined without asking when Codex marks it as a
+    network approval; you see a note in the run's activity instead. Ask the orchestrator
+    to start the same task again while it runs: it answers `already has a run in
+    progress`. `kill -9` the daemon mid-run, restart it: the run resumes
     (`thread/resume`), and a task whose start was interrupted starts on the next tick
     (the reservations are reconciled: `GET /api/tasks/<id>` shows `reservation.*` events).
 
@@ -528,6 +554,9 @@ install -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/cla
 systemctl restart switchboard
 ```
 
-If the update changed `deploy/` files, install them again (steps 4 and 9). After a Codex CLI upgrade, run the live test (`switchboard/README.md`, Tests). Then
+If the update changed `deploy/` files, install them again (steps 4 and 9). Upgrading an
+M2 host to M3: also run `chown root:root /srv/switchboard/accounts && chmod 0711
+/srv/switchboard/accounts` (M2 made it `sbworker:sbworker 0700`, which locks `sbcodex`
+out of its home; doctor's `accounts dir` FAILs until then). After a Codex CLI upgrade, run the live test (`switchboard/README.md`, Tests). Then
 checklist items 1, 7 and 11. An installed dashboard (home-screen app) picks up the new
 build on its next load: the service worker updates itself.

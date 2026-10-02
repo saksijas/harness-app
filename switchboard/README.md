@@ -56,8 +56,10 @@ creation come later.
 
 ## Runtimes
 
-A task runs on one of two runtimes, chosen per task (`runtime: claude | codex`), each
-with accounts of its own provider in `accounts.yaml`:
+A task runs on one of two runtimes, chosen per task (`runtime: claude | codex`) through
+the API or the orchestrator in M3a (the dashboard's runtime picker arrives with M3b; the
+dashboard and `/new` start Claude tasks until then), each with accounts of its own
+provider in `accounts.yaml`:
 
 - **Claude** (`runtimes/claude.py`): the Claude Agent SDK. On the server it runs as
   `sbworker` (`worker_cli`); model from `claude_model`.
@@ -67,9 +69,14 @@ with accounts of its own provider in `accounts.yaml`:
   `codex_worker_user`; on a laptop (`codex_cli`, default `codex`) it runs as you and the
   read risk documented in [deploy/README.md](deploy/README.md) ("Codex isolation")
   remains. Codex runs with approval policy `on-request` and the `workspace-write`
-  sandbox limited to the worktree (and the repo's `.git`), network off. Approvals become
-  permission questions with the same auto-allow rules as Claude; network and
-  sandbox-widening requests are always declined.
+  sandbox limited to the worktree (and the repo's `.git`), network off, `/tmp` and
+  `$TMPDIR` excluded; each run's `TMPDIR` is its own `<worktree>/.switchboard/tmp`.
+  Approvals become permission questions. A Codex command approval asks to run the
+  command outside the sandbox (network on, writes beyond the worktree), so it is never
+  auto-allowed: `auto_allow_commands` applies to Claude only. File changes inside the
+  worktree are auto-allowed like Claude's; network and sandbox-widening requests are
+  always declined; an approval Codex withdraws (`serverRequest/resolved`) is cancelled
+  in the inbox.
 
 Both runtimes produce the same callbacks (`runtimes/base.py`: `RunSpec` in,
 `RuntimeCallbacks` out), so questions, activity and stall detection do not care which
@@ -77,7 +84,8 @@ one runs.
 
 **One writer per workspace.** A task has one worktree and at most one run on it. A
 second start of the same task is refused (`already has a run in progress`: HTTP 409,
-tool error, or a skipped queue pump tick). Claims are journaled in the `reservations`
+tool error, or a skipped queue pump tick); so is a start on a runtime the daemon does
+not have (409 / tool error). Claims are journaled in the `reservations`
 table and as `reservation.*` task events, and reconciled at startup, so a crash
 between the claim and the run never blocks the task for good.
 
