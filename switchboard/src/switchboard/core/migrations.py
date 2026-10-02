@@ -12,8 +12,21 @@ from collections.abc import Sequence
 
 Migration = tuple[int, tuple[str, ...]]
 
-# (version, single statements). Task 3 (reservations) adds version 1.
-MIGRATIONS: list[Migration] = []
+# (version, single statements).
+MIGRATIONS: list[Migration] = [
+    (
+        1,
+        (
+            "CREATE TABLE reservations ("
+            " id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " run_id TEXT REFERENCES runs(id), holder TEXT NOT NULL,"
+            " claimed_at TEXT NOT NULL, released_at TEXT, release_reason TEXT)",
+            "CREATE UNIQUE INDEX one_held_reservation_per_task"
+            " ON reservations(task_id) WHERE released_at IS NULL",
+            "CREATE INDEX reservations_run ON reservations(run_id)",
+        ),
+    ),
+]
 
 
 class SchemaTooNew(RuntimeError):

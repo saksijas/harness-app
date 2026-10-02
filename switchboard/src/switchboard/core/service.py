@@ -17,6 +17,7 @@ from switchboard.core.models import (
     Message,
     PushSubscription,
     Question,
+    Reservation,
     Run,
     Session,
     Task,
@@ -207,6 +208,10 @@ class Core:
                     "UPDATE tasks SET status = ?, queue_pos = NULL WHERE id = ?",
                     (status, task_id),
                 )
+            if status in ("done", "cancelled"):
+                held = self.held_reservation(task_id)
+                if held is not None:
+                    self._release(task_id, held.run_id, "task closed")
             self._event("task", task_id, "task.status", status=status)
         return self.get_task(task_id)
 
@@ -237,6 +242,7 @@ class Core:
         account: str,
         worktree: str,
         branch: str,
+        bind_reservation: bool = False,
     ) -> Run:
         self.get_task(task_id)
         run_id = new_id("r")
@@ -263,6 +269,15 @@ class Core:
                 "UPDATE tasks SET status = 'active', queue_pos = NULL WHERE id = ?",
                 (task_id,),
             )
+            if bind_reservation:
+                cur = self.conn.execute(
+                    "UPDATE reservations SET run_id = ? WHERE task_id = ? "
+                    "AND released_at IS NULL AND run_id IS NULL",
+                    (run_id, task_id),
+                )
+                if cur.rowcount != 1:
+                    raise NotFound(f"no unbound reservation for {task_id}")
+                self._event("task", task_id, "reservation.bound", run_id=run_id)
             self._event(
                 "run",
                 run_id,
@@ -301,6 +316,9 @@ class Core:
                 "UPDATE runs SET status = ?, last_activity_at = ? WHERE id = ?",
                 (status, self.now(), run_id),
             )
+            if status in ("done", "stopped"):
+                run = self.get_run(run_id)
+                self._release(run.task_id, run_id, f"run {status}")
             self._event("run", run_id, "run.status", status=status, **data)
         return self.get_run(run_id)
 
@@ -333,6 +351,115 @@ class Core:
                 (self.now(), run_id),
             )
             self._event("run", run_id, "run.tool", tool=tool, summary=summary)
+
+    # --- execution reservations ------------------------------------------
+
+    def held_reservation(self, task_id: str) -> Reservation | None:
+        row = self.conn.execute(
+            "SELECT * FROM reservations WHERE task_id = ? AND released_at IS NULL",
+            (task_id,),
+        ).fetchone()
+        return Reservation.from_row(row) if row else None
+
+    def claim_workspace(
+        self, task_id: str, *, holder: str, run_id: str | None = None
+    ) -> bool:
+        self.get_task(task_id)
+        with self.tx():
+            held = self.conn.execute(
+                "SELECT run_id FROM reservations "
+                "WHERE task_id = ? AND released_at IS NULL",
+                (task_id,),
+            ).fetchone()
+            if held is not None:
+                return run_id is not None and held["run_id"] == run_id
+            self.conn.execute(
+                "INSERT INTO reservations (id, task_id, run_id, holder, claimed_at)"
+                " VALUES (?,?,?,?,?)",
+                (new_id("rsv"), task_id, run_id, holder, self.now()),
+            )
+            self._event(
+                "task", task_id, "reservation.claimed", holder=holder, run_id=run_id
+            )
+            return True
+
+    def _release(self, task_id: str, run_id: str | None, reason: str) -> bool:
+        """Inside a transaction. Releases the held row owned by `run_id`."""
+        cur = self.conn.execute(
+            "UPDATE reservations SET released_at = ?, release_reason = ? "
+            "WHERE task_id = ? AND released_at IS NULL AND run_id IS ?",
+            (self.now(), reason, task_id, run_id),
+        )
+        if cur.rowcount:
+            self._event(
+                "task", task_id, "reservation.released", reason=reason, run_id=run_id
+            )
+        return bool(cur.rowcount)
+
+    def release_workspace(
+        self, task_id: str, *, run_id: str | None, reason: str
+    ) -> bool:
+        with self.tx():
+            return self._release(task_id, run_id, reason)
+
+    def reconcile_reservations(self) -> list[str]:
+        """Startup repair: free stale claims, give live runs their claim back."""
+        touched: list[str] = []
+        with self.tx():
+            for r in self.conn.execute(
+                "SELECT * FROM reservations WHERE released_at IS NULL"
+            ).fetchall():
+                run = (
+                    self.conn.execute(
+                        "SELECT status FROM runs WHERE id = ?", (r["run_id"],)
+                    ).fetchone()
+                    if r["run_id"]
+                    else None
+                )
+                task = self.conn.execute(
+                    "SELECT status FROM tasks WHERE id = ?", (r["task_id"],)
+                ).fetchone()
+                reason = None
+                if r["run_id"] is None:
+                    reason = "reconciled: claim never became a run"
+                elif run is None or run["status"] in ("done", "stopped"):
+                    reason = "reconciled: run ended"
+                elif task["status"] in ("done", "cancelled"):
+                    reason = "reconciled: task closed"
+                if reason:
+                    self._release(r["task_id"], r["run_id"], reason)
+                    touched.append(r["task_id"])
+            live = self.conn.execute(
+                "SELECT r.id, r.task_id FROM runs r JOIN tasks t ON t.id = r.task_id "
+                "WHERE r.status NOT IN ('done','stopped') "
+                "AND t.status NOT IN ('done','cancelled') ORDER BY r.rowid"
+            ).fetchall()
+            for run in live:
+                task_id = run["task_id"]
+                held = self.held_reservation(task_id)
+                if held is None:
+                    self.conn.execute(
+                        "INSERT INTO reservations (id, task_id, run_id, holder,"
+                        " claimed_at) VALUES (?,?,?,?,?)",
+                        (new_id("rsv"), task_id, run["id"], "recovery", self.now()),
+                    )
+                    self._event(
+                        "task",
+                        task_id,
+                        "reservation.claimed",
+                        holder="recovery",
+                        run_id=run["id"],
+                    )
+                    touched.append(task_id)
+                elif held.run_id != run["id"]:
+                    self._event(
+                        "task",
+                        task_id,
+                        "reservation.conflict",
+                        holder_run=held.run_id,
+                        other_run=run["id"],
+                    )
+        return list(dict.fromkeys(touched))
 
     # --- questions -------------------------------------------------------
 
