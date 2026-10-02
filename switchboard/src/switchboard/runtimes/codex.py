@@ -56,6 +56,9 @@ SHELLS = {
 }
 APPROVAL = "on-request"
 ESCAPE = "OUTSIDE the Codex sandbox (network on, writes beyond the worktree)"
+# A read-only role's sandbox writes nothing, so an approved escape is the one
+# way its command could change product source: the title says so (M3b M3).
+ESCAPE_READ_ONLY = "OUTSIDE the Codex sandbox (network on, can write product source)"
 
 
 @dataclass
@@ -423,10 +426,11 @@ class CodexRuntime:
             # call, whatever the command, its cwd or `kind` (M3: `writeStdin`
             # is input to a terminal already running outside the sandbox).
             kind = params.get("kind") or "command"
+            escape = ESCAPE if spec.capability == "build" else ESCAPE_READ_ONLY
             if kind == "command":
-                title = f"Run {ESCAPE}: {command}"
+                title = f"Run {escape}: {command}"
             else:
-                title = f"Send input ({kind}) to a running terminal {ESCAPE}"
+                title = f"Send input ({kind}) to a running terminal {escape}"
             if reason := params.get("reason"):
                 title = f"{title} — Codex says: {reason}"
             body = {

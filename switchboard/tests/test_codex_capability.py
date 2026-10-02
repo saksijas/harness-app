@@ -15,6 +15,7 @@ runs.
 """
 
 import json
+import os
 from dataclasses import replace
 
 import pytest
@@ -169,3 +170,89 @@ async def test_read_only_network_and_permission_requests_are_still_declined(
     replies = {r["reply"]: r["message"] for r in fake.records() if "reply" in r}
     assert replies["net"]["result"] == {"decision": "decline"}
     assert replies["perm"]["result"] == {"permissions": {}}
+
+
+# --- security review fixes (Task 4 review: I2, M3) ---------------------------
+#
+# Failure modes: a build run (same worktree) planted `.switchboard/plan.md` as
+# a hard link to `src/x.py`; Codex's apply_patch rewrites the file in place, so
+# accepting "update .switchboard/plan.md" (or a move onto it) changes source.
+# A read-only command approval title reads like the build one, so the operator
+# does not see that approving lets the command write product source.
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        [change(".switchboard/plan.md")],
+        [change("$WT/.switchboard/plan.md")],
+        [moved(".switchboard/a.md", ".switchboard/plan.md")],
+    ],
+)
+async def test_read_only_file_change_through_a_planted_hard_link_is_declined(
+    tmp_path, changes
+) -> None:
+    fake, rt, cb, spec = make(tmp_path, {})
+    (spec.cwd / "src").mkdir()
+    source = spec.cwd / "src" / "x.py"
+    source.write_text("original\n")
+    (spec.cwd / ".switchboard").mkdir()
+    os.link(source, spec.cwd / ".switchboard" / "plan.md")
+    script = json.dumps(file_turn(changes)).replace("$WT", str(spec.cwd))
+    fake.script_path.write_text(script)
+    cb.answers = [{"allow": True}]
+    await rt.start(replace(spec, capability="read_only"), "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert cb.kinds("question") == []
+    reply = next(r for r in fake.records() if r.get("reply") == "fc")
+    assert reply["message"]["result"]["decision"] == "decline"
+    assert source.read_text() == "original\n"
+
+
+async def test_read_only_command_approval_title_says_it_can_write_source(
+    tmp_path,
+) -> None:
+    def script(kind: str | None) -> dict:
+        params = {"itemId": "c1", "command": "git status"}
+        if kind:
+            params["kind"] = kind
+        return {
+            "turns": [
+                [
+                    {
+                        "request": "item/commandExecution/requestApproval",
+                        "name": "ap",
+                        "params": params,
+                    },
+                    {"complete": {"status": "completed"}},
+                ]
+            ]
+        }
+
+    titles = {}
+    for capability in ("read_only", "build"):
+        for kind in (None, "writeStdin"):
+            root = tmp_path / capability / str(kind)
+            root.mkdir(parents=True)
+            _fake, rt, cb, spec = make(root, script(kind))
+            cb.answers = [{"allow": False}]
+            await rt.start(replace(spec, capability=capability), "go")
+            await settle(cb, "finished")
+            await rt.close("r1")
+            [(_, _, body)] = cb.kinds("question")
+            titles[capability, kind] = body["title"]
+    assert titles["read_only", None] == (
+        "Run OUTSIDE the Codex sandbox (network on, can write product source): "
+        "git status"
+    )
+    assert "can write product source" in titles["read_only", "writeStdin"]
+    # build titles unchanged (M3a)
+    assert titles["build", None] == (
+        "Run OUTSIDE the Codex sandbox (network on, writes beyond the worktree): "
+        "git status"
+    )
+    assert titles["build", "writeStdin"] == (
+        "Send input (writeStdin) to a running terminal OUTSIDE the Codex sandbox "
+        "(network on, writes beyond the worktree)"
+    )
