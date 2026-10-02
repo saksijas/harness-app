@@ -87,3 +87,12 @@ export const useRepos = () =>
     queryFn: () => unwrap(api.GET("/api/repos")),
     staleTime: Infinity,
   });
+
+// personas (Task 10) - same name and query key as Task 9's usePersonas
+// (keys.personas(includeArchived)); dedupe at merge.
+export const usePersonas = (includeArchived: boolean) =>
+  useQuery({
+    queryKey: ["personas", includeArchived] as const,
+    queryFn: () =>
+      unwrap(api.GET("/api/personas", { params: { query: { include_archived: includeArchived } } })),
+  });

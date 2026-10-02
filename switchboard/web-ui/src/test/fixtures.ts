@@ -102,3 +102,31 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
     ...overrides,
   };
 }
+
+// personas (Task 10) - persona() is the same as Task 9's; dedupe at merge.
+import type { Persona, PersonaSnapshot, Setup } from "../api/types";
+
+export function persona(overrides: Partial<Persona> = {}): Persona {
+  return {
+    id: "p_1", name: "Planner", description: "Plans", role: "plan", runtime: "claude",
+    model: null, effort: "high", instructions: "You are the Planner.", skills: [], plugins: [],
+    capability: "read_only", preferred_accounts: [], archived: false, preset: true,
+    created_at: AT, updated_at: AT, available: true, unavailable_reason: null, warnings: [],
+    ...overrides,
+  };
+}
+
+export function personaSnapshot(overrides: Partial<PersonaSnapshot> = {}): PersonaSnapshot {
+  return { persona_id: "p_1", name: "Planner", role: "plan", runtime: "claude", model: null,
+    effort: "high", instructions: "", skills: [], plugins: [], capability: "read_only",
+    preferred_accounts: [], mode: "plan", ...overrides };
+}
+
+export function setupOut(overrides: Partial<Setup> = {}): Setup {
+  return { role: "plan", runtime: "claude", mapped_skill: null, mapped_skill_found: false,
+    listed_skills: [], plugins: [], plugins_dropped: [], allow_mcp: false, disable_mcp: [],
+    warnings: [], instructions: "",
+    repo: { claude_md: false, agents_md: false, claude_skills: [], agents_skills: [],
+      claude_agents: [], hooks: [], mcp_claude: [], mcp_codex: [], enabled_plugins: {}, problems: [] },
+    ...overrides };
+}

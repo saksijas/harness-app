@@ -23,11 +23,14 @@
  *    a stale "Older activity" error outlives the pages it was about.
  * 9. "Sent." lingers while the user writes the next message; a 409 notice
  *    vanishes with the question card.
+ * M3b (Task 10):
+ * 10. The run's persona and effective setup are invisible on the run page; a
+ *     run from before M3b (setup: null) breaks it.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { event, question, run, task } from "../test/fixtures";
+import { event, personaSnapshot, question, run, setupOut, task } from "../test/fixtures";
 import { type Call, json, latestSource, mockApi, renderPage } from "../test/utils";
 import { RunDetail } from "./RunDetail";
 
@@ -419,4 +422,35 @@ test("a 409 notice outlives the question card", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent(
     "Claude wants to push: Already answered by mustafa via telegram.",
   );
+});
+
+test("shows the run's setup between steering and files", async () => {
+  api({
+    "GET /api/runs/r_1": () =>
+      json({
+        ...run(),
+        events: [],
+        persona: personaSnapshot(),
+        setup: setupOut({ instructions: "Persona text." }),
+      }),
+  });
+  open();
+  const heading = await screen.findByRole("heading", { name: "Setup" });
+  expect(screen.getByText("Persona text.", { selector: "pre" })).toBeInTheDocument();
+  const files = screen.getByRole("heading", { name: "Files changed" });
+  expect(heading.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("a run from before setup was recorded says so", async () => {
+  api({
+    "GET /api/runs/r_1": () =>
+      json({
+        ...run(),
+        events: [],
+        persona: personaSnapshot({ name: "(no persona)" }),
+        setup: null,
+      }),
+  });
+  open();
+  expect(await screen.findByText(/before setup was recorded/)).toBeInTheDocument();
 });

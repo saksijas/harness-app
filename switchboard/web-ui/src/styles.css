@@ -415,3 +415,27 @@ td {
 .inbox li + li {
   margin-top: 8px;
 }
+
+/* Run setup: long repo paths, hook commands and instructions wrap at phone
+   width instead of widening the page. */
+.setup p,
+.setup li,
+.setup code {
+  overflow-wrap: anywhere;
+}
+
+.setup ul {
+  padding-left: 1.2em;
+}
+
+.setup pre {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 8px;
+  border-radius: 8px;
+  max-height: 24em;
+  overflow: auto;
+}

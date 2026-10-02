@@ -18,3 +18,7 @@ export type TaskDetail = Schemas["TaskDetailOut"];
 export type RunDetail = Schemas["RunDetailOut"];
 export type Me = Schemas["MeOut"];
 export type NewTask = Schemas["NewTask"];
+// personas (Task 10) - same names as Task 9; dedupe at merge.
+export type Persona = Schemas["PersonaOut"];
+export type Setup = Schemas["SetupOut"];
+export type PersonaSnapshot = Schemas["PersonaSnapshotOut"];
