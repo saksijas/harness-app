@@ -49,6 +49,12 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
     `dashboard` check (no index.html or no sw.js in dashboard_path) and say how
     to build it. Access stays Tailscale-only (user decision): doctor must not
     check or require Google sign-in or Web Push, even in server mode.
+18. (M3b review I3) A repo enables `extensions.worktreeConfig`: git then reads
+    the worker-writable `.git/worktrees/<task>/config.worktree` (a filter or
+    fsmonitor) in the daemon's own task-worktree queries and in read-only
+    runs, which lose git auto-allow. Or a main `.git/commondir` was planted:
+    every daemon git call refuses until it is removed. `repo permissions`
+    must FAIL and say which.
 """
 
 import os
@@ -484,6 +490,28 @@ def test_writable_repo_paths_fail(host, target, mode) -> None:
     path.chmod(mode)
     check = repo_check(host)
     assert not check.ok and str(path) in check.detail and "writable" in check.detail
+
+
+@pytest.mark.parametrize(
+    ("plant", "why"),
+    [
+        ("[extensions]\n\tworktreeConfig = true\n", "extensions.worktreeConfig"),
+        ("[extensions]\n\tworktreeConfig = maybe\n", "extensions.worktreeConfig"),
+        (None, "commondir"),
+    ],
+)
+def test_worktree_config_and_planted_commondir_fail(host, plant, why) -> None:
+    git = host.repos[0].path / ".git"
+    if plant is None:
+        (git / "commondir").write_text("/elsewhere\n")
+    else:
+        mode = (git / "config").stat().st_mode
+        (git / "config").chmod(0o644)
+        with (git / "config").open("a") as f:
+            f.write(plant)
+        (git / "config").chmod(stat_module.S_IMODE(mode))
+    check = repo_check(host)
+    assert not check.ok and why in check.detail, check.detail
 
 
 def test_missing_git_dir_fails(host) -> None:

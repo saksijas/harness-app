@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from switchboard.config import TELEGRAM_TOKEN_ENV, Config
+from switchboard.core.worktrees import worktree_config_enabled
 from switchboard.orchestrator import claude_brain
 from switchboard.runtimes.claude import ClaudeRuntime
 
@@ -358,6 +359,11 @@ def _repo_permissions(
     daemon's `git worktree add` would run it; a clone root sbworker owns it can
     make writable again. .git itself stays group-writable for commits, so
     config and hooks must be immutable (checked on Linux).
+
+    Also refused: `extensions.worktreeConfig` (git would read the
+    worker-writable `.git/worktrees/<task>/config.worktree` in the daemon's
+    task-worktree queries and in read-only runs, see
+    core.worktrees.readonly_git_env) and a planted main `.git/commondir`.
     """
     linux = platform.startswith("linux")
     problems: list[str] = []
@@ -369,6 +375,14 @@ def _repo_permissions(
         for path in (repo.path / ".git" / "config", repo.path / ".git" / "hooks"):
             if _not_writable(path, problems) and linux:
                 _immutable(path, runner, problems)
+        git_dir = repo.path / ".git"
+        if os.path.lexists(git_dir / "commondir"):
+            problems.append(f"{git_dir}/commondir exists (planted): remove it")
+        elif (git_dir / "config").is_file() and worktree_config_enabled(git_dir):
+            problems.append(
+                f"{git_dir}/config enables extensions.worktreeConfig (or it cannot "
+                "be read): workers can write each task's config.worktree; turn it off"
+            )
     if problems:
         return Check("repo permissions", False, "; ".join(problems))
     detail = f"{len(config.repos)} repo(s): clone roots and .git config/hooks"

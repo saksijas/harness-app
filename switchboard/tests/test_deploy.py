@@ -16,6 +16,9 @@ Failure modes pinned here:
    survives a daemon restart.
 7. The nftables fallback rejects instead of dropping: doctor's probe would see
    "connection refused" (UNREACHABLE) instead of a timeout (DENIED).
+8. The pinned git variables of a read-only Claude run (GIT_DIR,
+   GIT_COMMON_DIR, GIT_CONFIG_*, ...) are dropped by sudo's env_reset: on the
+   server its `git status` would follow a planted commondir again.
 """
 
 import os
@@ -39,6 +42,14 @@ SDK_ENV = (
     "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
     "PWD",
 )
+
+
+def readonly_git_names() -> list[str]:
+    """Every variable a read-only Claude run sets to pin git."""
+    from switchboard.core.worktrees import readonly_git_env
+
+    env, _ = readonly_git_env(Path("/srv/repo/.git"), Path("/srv/wt/app/t1"))
+    return sorted(env)
 
 
 def keys(path: Path) -> list[str]:
@@ -86,7 +97,7 @@ def test_sudoers_allows_only_the_two_worker_wrappers() -> None:
     line = defaults[f"Defaults!{WORKER}"]
     assert line.startswith(prefix) and line.endswith('"')
     kept = line.removeprefix(prefix).removesuffix('"').split()
-    assert sorted(kept) == sorted(SDK_ENV)
+    assert sorted(kept) == sorted([*SDK_ENV, *readonly_git_names()])
     codex_line = defaults[f"Defaults!{CODEX_WORKER}"]
     codex_kept = codex_line.split('env_keep += "')[1].removesuffix('"').split()
     assert sorted(codex_kept) == ["CODEX_HOME", "PWD", "TMPDIR"]
@@ -420,3 +431,16 @@ def test_readme_states_the_codex_isolation_limits() -> None:
         assert needle in risk, needle
     assert "same user" not in risk.split("laptop")[0]  # server mode: two users
     assert "workspace busy" in readme.lower() or "already has a run" in readme
+
+
+def test_sudo_keeps_the_read_only_git_pin() -> None:
+    names = readonly_git_names()
+    assert {"GIT_DIR", "GIT_COMMON_DIR", "GIT_CONFIG_COUNT"} <= set(names)
+    line = next(
+        x for x in keys(DEPLOY / "sudoers") if x.startswith(f"Defaults!{WORKER} ")
+    )
+    kept = line.split('env_keep += "')[1].removesuffix('"').split()
+    assert not [n for n in names if n not in kept]
+    assert not [n for n in kept if "*" in n]  # explicit names, no wildcards
+    readme = (DEPLOY / "README.md").read_text()
+    assert all(n in readme for n in names)

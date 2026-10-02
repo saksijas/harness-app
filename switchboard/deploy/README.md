@@ -59,7 +59,9 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
 - `switchboard doctor` checks all of this (`repo permissions`): no clone root or parent
   is group- or world-writable or owned by `sbworker` (an owner can chmod it back), and
   `.git/config` and `.git/hooks` are neither writable by group or others nor (on Linux)
-  missing the immutable flag.
+  missing the immutable flag. It also fails a repo whose config enables
+  `extensions.worktreeConfig` (workers can write each task's `config.worktree`) and a
+  planted `.git/commondir`.
 - Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`
   and runs with `GIT_DIR` and `GIT_COMMON_DIR` pinned to the repo's own `.git`. A worker
   could otherwise create `.git/commondir` pointing at a git dir it controls, whose config
@@ -67,6 +69,17 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   still follows that file, the daemon also refuses to run any git command while
   `<repo>/.git/commondir` exists (a main repository never has one): creating and closing
   tasks then fail with a `commondir` error until you remove the file and review the repo.
+- A read-only (plan/review) Claude run gets the same pin for its own git commands,
+  which Switchboard may auto-allow (`git status`, `git diff`, ...): `GIT_DIR` is the
+  task's `.git/worktrees/<task>`, `GIT_COMMON_DIR` the real `.git`, plus `GIT_WORK_TREE`,
+  `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
+  `GIT_PAGER=cat` and `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` forcing
+  `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `core.pager=cat`. A build run of
+  the same task could otherwise plant a git dir (a `core.fsmonitor` command) and point
+  the task's `commondir` at it. The sudoers rule keeps these variables (section 4). If
+  the pin cannot hold (a planted `.git/commondir`, or the repo enables
+  `extensions.worktreeConfig`, whose `config.worktree` the worker can write), every git
+  command of a read-only run goes to you instead.
 - Worktree branches are created with `--no-track`, so the daemon never writes
   `.git/config`.
 - Worktree removal uses `git worktree remove --force`, which does not run
@@ -284,7 +297,12 @@ Variables cross sudo only through `env_keep` in `/etc/sudoers.d/switchboard`:
 `CLAUDE_CONFIG_DIR` (the account, set by Switchboard) and what the Claude Agent SDK
 sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
 `CLAUDE_CODE_SDK_READS_SESSION_STATE`, `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`,
-`PWD`). `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
+`PWD`), plus the git pin of a read-only (plan/review) run: `GIT_DIR`, `GIT_COMMON_DIR`,
+`GIT_WORK_TREE`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, `GIT_OPTIONAL_LOCKS`,
+`GIT_PAGER`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`,
+`GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GIT_CONFIG_KEY_2` and `GIT_CONFIG_VALUE_2`
+(see "Accepted risk: workers can write the repo's `.git`" above; build runs set none of
+them). `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
 `--version`), so a missing `env_keep` fails loudly instead of using `sbworker`'s own
 `~/.claude`. sudo also ORs its default umask (0022) into the daemon's `UMask=0007`, so
 `claude-worker` sets `umask 0007` itself before it starts the CLI; otherwise files the
