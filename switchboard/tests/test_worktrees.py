@@ -278,11 +278,16 @@ def test_changed_files_ignores_worker_planted_git_pointers(tmp_path):
         f"[core]\n\tfsmonitor = touch {marker}\n\thooksPath = {tmp_path}\n"
     )
     admin = repo.path / ".git" / "worktrees" / "t_1"
-    (admin / "commondir").write_text(str(evil))
     (path / ".git").write_text(f"gitdir: {evil}\n")
     (path / "x.txt").write_text("x\n")
-    result = changed_files(repo, path, branch)
+    result = changed_files(repo, path, branch)  # the .git file is never followed
     assert [f.path for f in result.files] == ["x.txt"]
+    assert not marker.exists()
+    # A planted admin-dir commondir is refused outright (M3b re-review A1):
+    # git's ref store follows it even under the pin.
+    (admin / "commondir").write_text(str(evil))
+    with pytest.raises(WorktreeError, match="commondir"):
+        changed_files(repo, path, branch)
     assert not marker.exists()
 
 
@@ -367,3 +372,72 @@ def test_a_planted_exclude_symlink_does_not_stop_a_worktree(tmp_path):
     path, _ = ensure_worktree(repo, tmp_path / "wt", "t_1")
     assert path.is_dir()
     assert target.read_text() == "keep\n"  # never written through the link
+
+
+# M3b security re-review A1. Failure modes: GIT_COMMON_DIR pins config, but
+# git's ref store still follows `.git/worktrees/<task>/commondir` (git 2.54),
+# so a build run that points it at a git dir of its own makes
+# `refs/heads/<branch>` (and HEAD) resolve there: the daemon's query and a
+# reviewer's `git log`/`diff` see a commit that is not the branch's. Variants:
+# commondir missing, a symlink, an absolute path to the real .git (legitimate),
+# `../..` with surrounding whitespace (legitimate), a relative path elsewhere.
+
+
+def plant_fake_branch(tmp_path: Path, repo: RepoConfig, worktree: Path) -> str:
+    """Point the task's admin commondir at a git dir whose sb/<task> ref names a
+    commit that exists in the real object store but is not the branch's."""
+    tree = git("rev-parse", "main^{tree}", cwd=repo.path)
+    fake = git(
+        "-c", "user.email=t@t", "-c", "user.name=t",
+        "commit-tree", "-m", "FAKE", tree,
+        cwd=repo.path,
+    )  # fmt: skip
+    other = tmp_path / "other.git"
+    git("init", "-q", "--bare", str(other), cwd=tmp_path)
+    (other / "refs" / "heads" / "sb").mkdir(parents=True)
+    (other / "refs" / "heads" / "sb" / worktree.name).write_text(fake + "\n")
+    admin = repo.path / ".git" / "worktrees" / worktree.name
+    (admin / "commondir").write_text(f"{other}\n")
+    return fake
+
+
+def test_admin_commondir_is_checked_before_the_pin_is_trusted(tmp_path):
+    from switchboard.core.worktrees import _pinned_env, admin_commondir_ok
+
+    repo = make_repo(tmp_path / "repo")
+    path, branch = ensure_worktree(repo, tmp_path / "wt", "t_1")
+    git_dir = (repo.path / ".git").absolute()
+    admin = git_dir / "worktrees" / "t_1"
+    assert admin_commondir_ok(git_dir, admin)  # git writes `../..`
+    real = git("rev-parse", branch, cwd=repo.path)
+    fake = plant_fake_branch(tmp_path, repo, path)
+    # Control: under the full pin the branch resolves to the planted commit.
+    env = {**_ENV, **_pinned_env(git_dir, admin, path)}
+    shown = subprocess.run(
+        ["git", "-C", str(path), "rev-parse", branch],
+        env=env, capture_output=True, text=True, check=True,
+    ).stdout.strip()  # fmt: skip
+    assert shown == fake != real, "the plant did not work: the test proves nothing"
+    assert not admin_commondir_ok(git_dir, admin)
+    with pytest.raises(WorktreeError, match="commondir"):
+        changed_files(repo, path, branch)
+    for content, ok in (
+        ("../..", True),
+        ("  ../..\n\n", True),
+        (f"{git_dir}\n", True),  # absolute, resolves to the real .git
+        ("../../../../repo/.git", True),
+        ("..", False),
+        ("../../worktrees", False),
+        ("", False),
+        ("../..\n" + "x" * 5000, False),
+    ):
+        (admin / "commondir").write_text(content)
+        assert admin_commondir_ok(git_dir, admin) is ok, content
+    (admin / "commondir").unlink()
+    assert not admin_commondir_ok(git_dir, admin)  # missing: never legitimate
+    (tmp_path / "cd").write_text("../..\n")
+    (admin / "commondir").symlink_to(tmp_path / "cd")
+    assert not admin_commondir_ok(git_dir, admin)  # a symlink: refused
+    (admin / "commondir").unlink()
+    (admin / "commondir").write_text("../..\n")
+    assert changed_files(repo, path, branch).total == 0

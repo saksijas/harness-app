@@ -270,3 +270,37 @@ async def test_git_is_asked_when_the_repo_uses_worktree_config(tmp_path, value) 
     for command in ("git status", "git diff", "git log --oneline -5"):
         assert await ask_for(client, command) == "ask"
     assert await ask_for(client, "cat src/a.py") == "allow"
+
+
+# M3b security re-review A1: the read-only pin keeps config on the real
+# .git, but refs still follow a planted admin commondir. Then the pin cannot
+# be trusted: git is not auto-allowed (the operator decides).
+
+
+async def test_git_is_asked_when_the_admin_commondir_was_repointed(tmp_path) -> None:
+    rt, client, s = await open_run(tmp_path, "read_only")
+    assert await ask_for(client, "git log --oneline -1") == "allow"
+    await rt.close(s.run_id)
+    git("checkout", "-q", "-b", "other", cwd=s.cwd)  # a commit not on sb/t1
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q",
+        "--allow-empty", "-m", "FAKE", cwd=s.cwd)  # fmt: skip
+    fake = git("rev-parse", "HEAD", cwd=s.cwd).strip()
+    git("checkout", "-q", "sb/t1", cwd=s.cwd)
+    other = tmp_path / "other.git"
+    git("init", "-q", "--bare", str(other), cwd=tmp_path)
+    (other / "refs" / "heads" / "sb").mkdir(parents=True)
+    (other / "refs" / "heads" / "sb" / "t1").write_text(fake + "\n")
+    admin = s.git_dir / "worktrees" / s.cwd.name
+    (admin / "commondir").write_text(f"{other}\n")
+    env = {**ISOLATED, **client.options.env}
+    log = git("log", "-1", "--format=%s", "sb/t1", cwd=s.cwd, env=env).strip()
+    assert log == "FAKE", "the plant did not work: the test proves nothing"
+    await rt.start(s, "again")
+    client = FakeClient.instances[-1]
+    for command in ("git log --oneline -1", "git status", "git show"):
+        assert await ask_for(client, command) == "ask"
+    assert await ask_for(client, "cat src/a.py") == "allow"
+    (admin / "commondir").write_text(f"{s.git_dir}\n")  # absolute, real: fine
+    await rt.close(s.run_id)
+    await rt.start(s, "again")
+    assert await ask_for(FakeClient.instances[-1], "git status") == "allow"

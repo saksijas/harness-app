@@ -53,11 +53,20 @@ def _run_git(
     # worktree's own `.git` file and the admin dir's `commondir`/`gitdir`
     # files, all writable by the worker, are never followed, and
     # GIT_OPTIONAL_LOCKS=0 keeps `git diff` from rewriting the index.
+    #
+    # git's ref store also follows the admin dir's `commondir` (git 2.54, M3b
+    # re-review A1): one repointed at another git dir makes the branch (and
+    # HEAD) resolve there. Such a query is refused, like a main commondir.
     git_dir = repo.absolute() / ".git"
     if os.path.lexists(git_dir / "commondir"):
         raise WorktreeError(
             f"{git_dir}/commondir exists: a main repository never has one, so "
             "it was planted; remove it (and review the repo) before continuing"
+        )
+    if admin_dir is not None and not admin_commondir_ok(git_dir, admin_dir):
+        raise WorktreeError(
+            f"{admin_dir}/commondir does not point at {git_dir} (planted?): "
+            "write `../..` into it (and review the task) before continuing"
         )
     env = {**os.environ, **_pinned_env(git_dir, admin_dir, work_tree)}
     try:
@@ -76,6 +85,65 @@ def _run_git(
     if proc.returncode != 0:
         raise WorktreeError(proc.stderr.strip() or f"git {' '.join(args)} failed")
     return proc.stdout.strip()
+
+
+MAX_COMMONDIR_BYTES = 4096
+
+
+def admin_commondir_ok(git_dir: Path, admin_dir: Path) -> bool:
+    """True if `<admin_dir>/commondir` points at the real `git_dir`.
+
+    git writes `../..`; an absolute path that resolves to `git_dir` is also
+    accepted. Missing, a symlink, not a plain file, oversized, unreadable or
+    pointing anywhere else: False. GIT_COMMON_DIR does not beat this file for
+    refs (git 2.54), so a repointed one makes the task's branch and HEAD
+    resolve in a git dir the worker controls. Never raises."""
+    try:
+        fd = os.open(admin_dir / "commondir", os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_COMMONDIR_BYTES:
+            return False
+        raw = os.read(fd, MAX_COMMONDIR_BYTES + 1)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    try:
+        text = raw.decode().strip()
+    except UnicodeDecodeError:
+        return False
+    if text == "../..":
+        return True
+    if not text or "\n" in text or "\0" in text:
+        return False
+    try:
+        target = Path(text) if Path(text).is_absolute() else admin_dir / text
+        return target.resolve() == git_dir.resolve()
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def pin_problem(git_dir: Path, worktree: Path) -> str | None:
+    """Why git cannot be pinned to the real `git_dir` for `worktree`, or None.
+
+    Blocking (runs `git config`). The pin (`_pinned_env`) keeps config on the
+    real .git; it does not hold when the task's admin dir is missing, the main
+    .git has a (planted) commondir, the admin dir's commondir points elsewhere
+    (refs follow it), or the repo enables `extensions.worktreeConfig` (git then
+    also reads the worker-writable `worktrees/<task>/config.worktree`)."""
+    admin = git_dir / "worktrees" / worktree.name
+    if not admin.is_dir():
+        return f"{admin} is missing"
+    if os.path.lexists(git_dir / "commondir"):
+        return f"{git_dir}/commondir exists (a main repository never has one)"
+    if not admin_commondir_ok(git_dir, admin):
+        return f"{admin}/commondir does not point at {git_dir}"
+    if worktree_config_enabled(git_dir):
+        return f"{git_dir}/config enables extensions.worktreeConfig"
+    return None
 
 
 def _pinned_env(
@@ -126,10 +194,10 @@ def readonly_git_env(
     hooks/fsmonitor/pager forced off.
 
     `pinned` is False when the pin cannot hold, and then no `git` command may
-    be auto-allowed: no git dir known, the admin dir is missing, the main
-    .git has a (planted) commondir, or the repo enables
-    `extensions.worktreeConfig` (git then also reads the worker-writable
-    `worktrees/<task>/config.worktree`). Blocking (runs `git config`).
+    be auto-allowed: no git dir known, or `pin_problem` names a reason (the
+    admin dir is missing, the main .git has a (planted) commondir, the admin
+    dir's commondir points elsewhere (M3b re-review A1: refs follow it), or
+    the repo enables `extensions.worktreeConfig`). Blocking.
     """
     if git_dir is None:
         return {}, False
@@ -142,12 +210,7 @@ def readonly_git_env(
     for i, (key, value) in enumerate(READONLY_GIT_CONFIG):
         env[f"GIT_CONFIG_KEY_{i}"] = key
         env[f"GIT_CONFIG_VALUE_{i}"] = value
-    pinned = (
-        admin.is_dir()
-        and not os.path.lexists(git_dir / "commondir")
-        and not worktree_config_enabled(git_dir)
-    )
-    return env, pinned
+    return env, pin_problem(git_dir, worktree) is None
 
 
 def worktree_config_enabled(git_dir: Path) -> bool:
