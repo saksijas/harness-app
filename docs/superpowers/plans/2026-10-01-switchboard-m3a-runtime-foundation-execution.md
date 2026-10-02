@@ -26,7 +26,9 @@ found, and what is still open. Keep it up to date when M3a code changes.
   `workspaceWrite` policy leaves `/tmp` and `$TMPDIR` writable by default; fixed in
   `65dade3`), and `test_files_outside_the_worktree_are_readable_by_sandboxed_commands`
   printed `readable = True` (the documented laptop-mode read risk). Re-run after
-  `65dade3`: pending operator run. From `switchboard/`:
+  `65dade3` (2026-10-02, codex-cli 0.159.3, throwaway `CODEX_HOME` holding only a copied
+  `auth.json`): 2 passed, `readable = True` (laptop-mode claim in the deploy README stands).
+  Command, from `switchboard/`:
   `SWITCHBOARD_LIVE_CODEX_HOME=/path/to/throwaway-codex-home uv run pytest tests/live/test_codex_live.py -m live -q -s`
   (optional `SWITCHBOARD_LIVE_CODEX_BIN`, `SWITCHBOARD_LIVE_CODEX_MODEL`). Expect 2
   passed; record the printed `readable = ...` line and the `codex-cli` version here.
@@ -134,8 +136,9 @@ push`) is asked and answered, the run returns to idle. Steps 2 to 6 are unchange
 
 Open items after the wave (not fixed, as ruled):
 
-- I2: the live test re-run after `65dade3` (operator gate), including the real shape of
-  escalation requests and `serverRequest/resolved`.
+- I2: the live re-run after `65dade3` passed (2026-10-02). Still not seen live: the real
+  shape of a command escalation request and of `serverRequest/resolved` (the live test
+  never triggers either); checklist item 12 on the server covers the first.
 - M2: Codex touches the DB on every notification (token deltas); throttle it.
 - M5: an account's own `CODEX_HOME/config.toml` (MCP servers, `notify`, profiles) applies
   to worker threads; account homes must be dedicated (operator-owned).
