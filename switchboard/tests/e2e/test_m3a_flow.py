@@ -21,7 +21,10 @@ Failure modes this flow exposes:
    persisted thread id) or leaves a claim made just before the crash blocking
    the queued task forever;
 6. a stopped or closed run keeps its reservation (the task could never start
-   again), or released rows are deleted instead of journaled.
+   again), or released rows are deleted instead of journaled;
+7. an approval pending when the operator interrupts the turn stays in the inbox
+   after Codex resolves it (`serverRequest/resolved`), blocking every later
+   approval of the run, or gets a late reply.
 """
 
 import asyncio
@@ -105,7 +108,38 @@ SCRIPTS = {
                     ask("dynamic_tool", "item/tool/call", tool="x"),
                     say("Added src/new.py"),
                     DONE,
-                ]
+                ],
+                # follow-up: an approval the operator interrupts; Codex resolves it
+                [
+                    {
+                        **ask(
+                            "cmd_interrupted",
+                            "item/commandExecution/requestApproval",
+                            itemId="c3",
+                            command="make deploy",
+                            cwd="$cwd",
+                        ),
+                        "wait": False,
+                    },
+                    {"wait_interrupt": True},
+                    {
+                        "notify": "serverRequest/resolved",
+                        "params": {"threadId": "$thread", "requestId": "$request"},
+                    },
+                    {"complete": {"status": "interrupted"}},
+                ],
+                # the interrupting text runs next: its approval must be asked
+                [
+                    ask(
+                        "cmd_after_interrupt",
+                        "item/commandExecution/requestApproval",
+                        itemId="c4",
+                        command="git push",
+                        cwd="$cwd",
+                    ),
+                    say("Skipped the deploy"),
+                    DONE,
+                ],
             ]
         },
         # 2: the competing-starts task (must be launched exactly once)
@@ -252,6 +286,65 @@ def test_m3a_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             env_has_secret=TELEGRAM_TOKEN_ENV in env_keys,
             run_events=kinds_a,
             reservation=reservations(core, a["id"]),
+        )
+
+        # 1b. interrupt while an approval is pending: Codex resolves the request,
+        # the question is withdrawn, and the next approval is asked normally
+        def inbox() -> list[dict[str, Any]]:
+            return api(client, "GET", "/api/inbox").json()["questions"]
+
+        sent = api(
+            client,
+            "POST",
+            f"/api/runs/{ra['id']}/send",
+            json={"text": "deploy it", "mode": "queue"},
+        )
+        assert sent.status_code == 200
+        old_q = wait_for(inbox, "approval before the interrupt")[0]
+        assert old_q["body"]["input"]["command"] == "make deploy"
+        assert run(client, ra["id"])["status"] == "waiting"
+        sent = api(
+            client,
+            "POST",
+            f"/api/runs/{ra['id']}/send",
+            json={"text": "never mind, skip the deploy", "mode": "interrupt"},
+        )
+        assert sent.status_code == 200
+        new_q = wait_for(
+            lambda: [q for q in inbox() if q["id"] != old_q["id"]],
+            "approval after the interrupt",
+        )[0]
+        assert new_q["body"]["input"]["command"] == "git push"
+        old_status = api(client, "GET", f"/api/questions/{old_q['id']}").json()
+        answered = api(
+            client,
+            "POST",
+            f"/api/questions/{new_q['id']}/answer",
+            json={"answer": {"allow": False}},
+        )
+        assert answered.status_code == 200
+        wait_for(lambda: run(client, ra["id"])["status"] == "idle", "run A idle again")
+        [old_rid] = [
+            r["id"] for r in fake.records() if r.get("sent") == "cmd_interrupted"
+        ]
+        late_reply = any(
+            r.get("recv", {}).get("id") == old_rid and "method" not in r["recv"]
+            for r in fake.records()
+        )
+        assert old_status["status"] == "cancelled" and not late_reply
+        assert [p["turnId"] for p in fake.received("turn/interrupt")] == ["turn_2"]
+        events_1b = [
+            e["kind"] for e in run(client, ra["id"])["events"][len(final_a["events"]) :]
+        ]
+        tr.add(
+            "1b interrupt during an approval",
+            old_question=old_status["status"],
+            late_reply_to_resolved_request=late_reply,
+            new_question_command=new_q["body"]["input"]["command"],
+            replies=replies(fake),
+            run_status=run(client, ra["id"])["status"],
+            run_events=events_1b,
+            turn_starts=len(fake.received("turn/start")),
         )
 
         # 2. a Claude task next to it: each runtime gets its own default model

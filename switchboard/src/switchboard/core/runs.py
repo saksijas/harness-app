@@ -10,7 +10,7 @@ from switchboard.config import Config
 from switchboard.core import capacity, worktrees
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.service import Core
-from switchboard.runtimes.base import RunSpec, WorkerRuntime
+from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
 
 log = logging.getLogger(__name__)
 
@@ -283,6 +283,15 @@ class RunManager:
             await self._notify("question", {"question_id": q.id})
             try:
                 return await future
+            except asyncio.CancelledError as exc:
+                # The agent withdrew its request (Codex serverRequest/resolved,
+                # e.g. after an interrupt): withdraw the question so it cannot
+                # block the run's next one; the session carries on, running.
+                # Any other cancellation (shutdown, a dying session) keeps the
+                # question pending for the restart path.
+                if REQUEST_WITHDRAWN in exc.args:
+                    self.core.cancel_question(q.id, resume_run=True)
+                raise
             finally:
                 self._waiters.pop(q.id, None)
 

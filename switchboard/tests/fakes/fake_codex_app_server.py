@@ -54,6 +54,8 @@ def subst(value):
         return state["thread"]
     if value == "$turn":
         return f"turn_{state['turn']}"
+    if value == "$request":  # the id of the last server request sent
+        return state["server_id"]
     if isinstance(value, dict):
         return {k: subst(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -152,6 +154,9 @@ def run_steps(steps: list) -> None:
                     "params": subst(step.get("params", {})),
                 }
             )
+            log({"sent": step.get("name", step["request"]), "id": rid})
+            if step.get("wait") is False:  # leave it pending (e.g. to resolve it)
+                continue
             while (msg := read_message()) is not None:
                 if msg.get("id") == rid and "method" not in msg:
                     log({"reply": step.get("name", step["request"]), "message": msg})

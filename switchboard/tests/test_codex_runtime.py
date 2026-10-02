@@ -41,7 +41,11 @@ class Callbacks:
         if self.raise_closed:
             raise RunClosed(run_id)
         if self.hang:
-            await asyncio.Event().wait()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                self.events.append(("withdrawn", kind, body))
+                raise
         return self.answers.pop(0)
 
     def kinds(self, name: str) -> list[tuple[Any, ...]]:
@@ -804,3 +808,74 @@ async def test_plain_interrupt_keeps_queued_follow_ups_like_claude(tmp_path) -> 
     texts = [t["input"][0]["text"] for t in fake.received("turn/start")]
     assert texts == ["one", "two"]
     assert cb.kinds("finished") == [("finished", "b")]
+
+
+async def test_resolved_server_request_withdraws_its_question_without_a_reply(
+    tmp_path,
+) -> None:
+    """I1: Codex sends serverRequest/resolved when a pending approval stops
+    mattering (here: the turn was interrupted). The waiting question is
+    withdrawn (its task cancelled) and no late reply goes to the resolved id."""
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/commandExecution/requestApproval",
+                    "name": "old",
+                    "wait": False,
+                    "params": {"itemId": "c1", "command": "make deploy"},
+                },
+                {"wait_interrupt": True},
+                {
+                    "notify": "serverRequest/resolved",
+                    "params": {"threadId": "$thread", "requestId": "$request"},
+                },
+                {"complete": {"status": "interrupted"}},
+            ]
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    cb.hang = True
+    await rt.start(spec, "go")
+    await settle(cb, "question")
+    await rt.interrupt("r1")
+    await settle(cb, "withdrawn")
+    await settle(cb, "finished")
+    assert rt.has_session("r1")  # only the request ended, not the session
+    await rt.close("r1")
+    [sent] = [r["id"] for r in fake.records() if r.get("sent") == "old"]
+    late = [
+        r
+        for r in fake.records()
+        if r.get("recv", {}).get("id") == sent and "method" not in r["recv"]
+    ]
+    assert late == []
+
+
+async def test_resolved_for_an_unknown_or_finished_request_is_harmless(
+    tmp_path,
+) -> None:
+    script = {
+        "turns": [
+            [
+                {
+                    "notify": "serverRequest/resolved",
+                    "params": {"threadId": "$thread", "requestId": 4242},
+                },
+                {
+                    "notify": "serverRequest/resolved",
+                    "params": {"threadId": "$thread", "requestId": {"odd": 1}},
+                },
+                {
+                    "notify": "item/completed",
+                    "params": {"item": item("agentMessage", text="fine")},
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    _, rt, cb, spec = make(tmp_path, script)
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert cb.kinds("finished") == [("finished", "fine")]

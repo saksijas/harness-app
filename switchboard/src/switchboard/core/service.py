@@ -539,7 +539,10 @@ class Core:
             raise AlreadyAnswered(self.get_question(question_id))
         return self.get_question(question_id)
 
-    def cancel_question(self, question_id: str) -> None:
+    def cancel_question(self, question_id: str, *, resume_run: bool = False) -> None:
+        """Cancel a pending question. `resume_run`: the agent carries on without
+        an answer (its request was withdrawn), so a run still `waiting` on this
+        question goes back to `running`."""
         with self.tx():
             cur = self.conn.execute(
                 "UPDATE questions SET status = 'cancelled' WHERE id = ?"
@@ -548,6 +551,21 @@ class Core:
             )
             if cur.rowcount == 1:
                 self._event("question", question_id, "question.cancelled")
+                if resume_run:
+                    run_id = self.get_question(question_id).run_id
+                    resumed = self.conn.execute(
+                        "UPDATE runs SET status = 'running', last_activity_at = ?"
+                        " WHERE id = ? AND status = 'waiting'",
+                        (self.now(), run_id),
+                    )
+                    if resumed.rowcount == 1:
+                        self._event(
+                            "run",
+                            run_id,
+                            "run.status",
+                            status="running",
+                            question_id=question_id,
+                        )
 
     def get_question(self, question_id: str) -> Question:
         row = self.conn.execute(

@@ -7,10 +7,12 @@ import logging
 import os
 import signal
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from switchboard.activity import redact
+from switchboard.runtimes.base import REQUEST_WITHDRAWN
 
 log = logging.getLogger(__name__)
 
@@ -19,6 +21,7 @@ METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 CLIENT_INFO = {"name": "switchboard", "title": "Switchboard", "version": "0.1.0"}
+RESOLVED = "serverRequest/resolved"
 STDERR_TAIL = 1000
 
 Notify = Callable[[str, dict[str, Any]], Awaitable[None]]
@@ -57,6 +60,8 @@ class CodexConnection:
         self._next_id = 0
         self._queue: asyncio.Queue[tuple[str, Any, Any]] = asyncio.Queue()
         self._serving: set[asyncio.Task[None]] = set()
+        # server request id -> the task serving it, until it replies
+        self._serving_ids: dict[int | str, asyncio.Task[None]] = {}
         self._tasks: list[asyncio.Task[None]] = []
         self._failure: str | None = None
         self._closed = False
@@ -207,7 +212,12 @@ class CodexConnection:
             task = asyncio.create_task(self._serve(ident, str(method), params))
             self._serving.add(task)
             task.add_done_callback(self._serving.discard)
+            if isinstance(ident, int | str) and not isinstance(ident, bool):
+                self._serving_ids[ident] = task
+                task.add_done_callback(partial(self._forget, ident))
         elif method is not None:
+            if method == RESOLVED:
+                self._resolved(params.get("requestId"))
             self._queue.put_nowait(("note", str(method), params))
         elif type(ident) is int and ("result" in message) != ("error" in message):
             future = self._pending.get(ident)
@@ -215,6 +225,20 @@ class CodexConnection:
                 future.set_result(message)
         else:
             raise ValueError("unrecognised message")
+
+    def _forget(self, ident: int | str, task: asyncio.Task[None]) -> None:
+        if self._serving_ids.get(ident) is task:
+            del self._serving_ids[ident]
+
+    def _resolved(self, ident: Any) -> None:
+        """Codex no longer needs an answer (e.g. the turn was interrupted):
+        stop serving it. The cancelled task sends no reply; whoever was asked
+        (the operator) sees the question withdrawn."""
+        if not isinstance(ident, int | str) or isinstance(ident, bool):
+            return
+        task = self._serving_ids.pop(ident, None)
+        if task is not None and not task.done():
+            task.cancel(REQUEST_WITHDRAWN)
 
     async def _notifier(self) -> None:
         while True:

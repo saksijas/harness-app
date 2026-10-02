@@ -2,6 +2,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+# Cancel message for a question() call whose request the agent withdrew (Codex
+# `serverRequest/resolved`). Only this cancellation withdraws the question; any
+# other (daemon shutdown, a dying session) leaves it pending, to be restated on
+# answer after a restart.
+REQUEST_WITHDRAWN = "switchboard: request withdrawn by the agent"
+
 
 @dataclass(frozen=True)
 class RunSpec:

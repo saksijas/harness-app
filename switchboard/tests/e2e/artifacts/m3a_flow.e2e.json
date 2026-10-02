@@ -55,6 +55,32 @@
     "writable_roots": 2
   },
   {
+    "late_reply_to_resolved_request": false,
+    "new_question_command": "git push",
+    "old_question": "cancelled",
+    "replies": {
+      "cmd_after_interrupt": "decline",
+      "cmd_listed_in_auto_allow": "accept",
+      "cmd_needs_operator": "decline",
+      "dynamic_tool": -32601,
+      "file_in_worktree": "accept"
+    },
+    "run_events": [
+      "run.status",
+      "run.message",
+      "run.status",
+      "run.message",
+      "run.status",
+      "run.status",
+      "run.status",
+      "run.message",
+      "run.status"
+    ],
+    "run_status": "idle",
+    "step": "1b interrupt during an approval",
+    "turn_starts": 3
+  },
+  {
     "claude_model": "claude-opus-5-5",
     "claude_runtime": "claude",
     "codex_gets_a_model": false,
