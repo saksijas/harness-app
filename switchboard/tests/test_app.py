@@ -261,6 +261,30 @@ def test_messages_answered_while_off_are_not_replayed(config):
     assert len(brain.prompts) == 1 and "anyone there?" not in brain.prompts[0]
 
 
+def test_a_refused_body_is_never_echoed_back(config):
+    """The app answers every refused request body with loc/msg/type only:
+    200 KB of instructions must not come back as a 200 KB error."""
+    app, _ = build(config, runtimes={"claude": FakeRuntime()})
+    huge = "x" * 200_000
+    with TestClient(app) as client:
+        for url, body in [
+            (
+                "/api/personas",
+                {"name": "N", "role": "build", "runtime": "claude",
+                 "capability": "build", "instructions": huge},
+            ),
+            ("/api/tasks", {"title": "T", "repo": "app", "body": huge}),
+            ("/api/chat", {"text": huge}),
+        ]:  # fmt: skip
+            r = client.post(url, headers=H, json=body)
+            assert r.status_code == 422, url
+            assert len(r.content) < 4_000, url
+            detail = r.json()["detail"]
+            assert detail and all(set(d) == {"loc", "msg", "type"} for d in detail)
+        # The M1 form pages keep their 422 too.
+        assert client.post("/new", headers=H, data={"repo": "app"}).status_code == 422
+
+
 def test_chat_endpoint_wakes_the_orchestrator(config):
     brain = IdleBrain()
     app, manager = build(

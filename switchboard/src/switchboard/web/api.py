@@ -4,8 +4,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from switchboard.core import worktrees
@@ -52,7 +53,7 @@ from switchboard.web.models import (
     TaskDetailOut,
     TaskOut,
 )
-from switchboard.web.personas_api import persona_router, setup_out
+from switchboard.web.personas_api import error_item, persona_router, setup_out
 from switchboard.web.stream import EventStreams
 
 PAGE_MAX = 200
@@ -94,6 +95,21 @@ class ChatBody(BaseModel):
 
 class ReorderBody(BaseModel):
     task_ids: list[str] = Field(max_length=500)
+
+
+async def refused_request(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """FastAPI's 422 without `input`/`ctx` and with each `msg` capped: a 200 KB
+    body must not come back as a 200 KB error."""
+    detail = [error_item(e["loc"], e["msg"], e["type"]) for e in exc.errors()]
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    """App-wide (an APIRouter cannot carry exception handlers): every route,
+    the API and the M1 form pages alike."""
+    app.add_exception_handler(RequestValidationError, refused_request)
 
 
 async def start_or_409(manager: RunManager, task_id: str) -> None:
@@ -295,7 +311,7 @@ def api_router(
     @router.get("/runs/{run_id}")
     async def run(run_id: str) -> RunDetailOut:
         r = found(core.get_run, run_id)
-        snap = manager._snapshot(r)  # the legacy snapshot for a pre-M3b run
+        snap = manager.snapshot_of(r)  # the legacy snapshot for a pre-M3b run
         eff = EffectiveSetup.from_json(r.setup_json) if r.setup_json else None
         data = {
             k: v

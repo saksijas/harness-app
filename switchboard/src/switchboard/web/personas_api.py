@@ -39,18 +39,28 @@ from switchboard.web.models import (
     SetupOut,
 )
 
+MAX_ERROR_MSG = 300
+
+
+def error_item(loc: Any, msg: Any, type_: Any) -> dict[str, Any]:
+    """One 422 entry: `loc`, `msg` (capped: a validator message may quote the
+    refused value) and `type`. Never `input` or `ctx`, so a refused body is
+    not echoed back."""
+    text = str(msg)
+    if len(text) > MAX_ERROR_MSG:
+        text = text[: MAX_ERROR_MSG - 3] + "..."
+    where = [x if isinstance(x, int) else str(x) for x in loc]
+    return {"loc": where, "msg": text, "type": str(type_)}
+
 
 def unprocessable(exc: ValidationError | PersonaInvalid) -> HTTPException:
-    """The same `{"detail": [{"loc", "msg", "type"}]}` shape FastAPI uses for
+    """The same `{"detail": [{"loc", "msg", "type"}]}` shape the app uses for
     a request body it refuses, so the dashboard renders both alike."""
     if isinstance(exc, PersonaInvalid):
-        detail = [
-            {"loc": ["body"], "msg": p, "type": "value_error"} for p in exc.problems
-        ]
+        detail = [error_item(["body"], p, "value_error") for p in exc.problems]
     else:
         detail = [
-            {"loc": ["body", *e["loc"]], "msg": str(e["msg"]), "type": e["type"]}
-            for e in exc.errors()
+            error_item(["body", *e["loc"]], e["msg"], e["type"]) for e in exc.errors()
         ]
     return HTTPException(422, detail)
 
@@ -158,11 +168,14 @@ def persona_router(manager: RunManager) -> APIRouter:
         def check(spec: PersonaSpec, current: Persona) -> None:
             # Only NEWLY added plugins must be usable now: a preset naming a
             # plugin this host rejects (the stock superpowers ships hooks/)
-            # stays editable; the run drops it and says why.
+            # stays editable; the run drops it and says why. Accounts alike:
+            # an alias the operator removed later does not block an unrelated
+            # edit (the run skips it); a configured one must still match.
             check_context(
                 spec,
                 plugins_available=have | set(current.plugins),
                 accounts=known,
+                accounts_kept=set(current.preferred_accounts),
             )
 
         try:

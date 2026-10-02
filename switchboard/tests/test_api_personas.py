@@ -29,6 +29,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from switchboard.config import AccountConfig
 from switchboard.core import capacity, persona_store
 from switchboard.core.persona_seed import seed_personas
 from switchboard.core.runs import RunManager
@@ -36,7 +37,7 @@ from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.runtimes.fake import FakeRuntime
 from switchboard.web import personas_api
-from switchboard.web.api import api_router
+from switchboard.web.api import api_router, install_error_handlers
 from tests.test_plugins import make_plugin
 from tests.test_worktrees import make_repo
 
@@ -56,6 +57,7 @@ def env(tmp_path, config):
     manager = RunManager(core, config, {"claude": fake})  # no codex runtime
     fake.callbacks = manager
     app = FastAPI()
+    install_error_handlers(app)  # as `build()` does
     app.include_router(api_router(manager), prefix="/api")
     return TestClient(app), core, manager, fake
 
@@ -139,6 +141,11 @@ def test_create_get_patch_archive(env):
         {"unknown_field": 1},
         {"id": "p_1"},
         {"effort": "ludicrous"},
+        {"skills": ["a b" * 70_000]},  # the validator's message names it
+        {"instructions": "a\x00b"},  # NUL fails the Claude CLI at spawn
+        {"instructions": "bell\x07"},
+        {"description": "esc\x1b[31m"},
+        {"name": "\uff30lanner"},  # fullwidth P: NFKC folds it to Planner
     ],
 )
 def test_hostile_bodies_are_refused_and_nothing_is_stored(env, bad):
@@ -148,6 +155,10 @@ def test_hostile_bodies_are_refused_and_nothing_is_stored(env, bad):
     assert r.status_code == (409 if bad.get("name") else 422), r.json()
     if r.status_code == 422:
         assert all({"msg", "type"} <= set(d) for d in r.json()["detail"])
+        # The body is never echoed back: only loc/msg/type, msg capped.
+        assert all(set(d) == {"loc", "msg", "type"} for d in r.json()["detail"])
+        assert all(len(d["msg"]) <= 300 for d in r.json()["detail"])
+        assert len(r.content) < 4_000
     else:
         assert "exists" in r.json()["detail"]
     assert rows(core) == before
@@ -209,6 +220,63 @@ def test_store_patch_errors_are_readable_422s(env, monkeypatch):
     assert detail and all({"loc", "msg", "type"} <= set(d) for d in detail)
     assert "malformed" in str(detail)
     assert persona_store.get_persona(core, planner) == before
+    # A message naming a huge value is capped on this path too.
+    huge = client.patch(
+        f"/api/personas/{planner}", headers=H, json={"skills": ["a b" * 70_000]}
+    )
+    assert huge.status_code == 422 and len(huge.content) < 4_000
+    assert all(len(d["msg"]) <= 300 for d in huge.json()["detail"])
+    assert persona_store.get_persona(core, planner) == before
+
+
+def test_text_keeps_newlines_tabs_and_carriage_returns(env):
+    client, *_ = env
+    body = {**NEW, "instructions": "a\n\tb\r\nc", "description": "one\ttwo"}
+    r = client.post("/api/personas", headers=H, json=body)
+    assert r.status_code == 201, r.json()
+    assert r.json()["instructions"] == "a\n\tb\r\nc"
+    bad = client.patch(
+        f"/api/personas/{r.json()['id']}", headers=H, json={"instructions": "x\x00"}
+    )
+    assert bad.status_code == 422 and "control" in str(bad.json())
+
+
+def test_a_removed_account_does_not_block_unrelated_edits(env, config):
+    client, *_ = env
+    planner = by_name(client, "Planner")["id"]
+    r = client.patch(
+        f"/api/personas/{planner}", headers=H, json={"preferred_accounts": ["claude-a"]}
+    )
+    assert r.status_code == 200
+    config.accounts[:] = [a for a in config.accounts if a.alias != "claude-a"]
+    ok = client.patch(f"/api/personas/{planner}", headers=H, json={"description": "x"})
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["preferred_accounts"] == ["claude-a"]
+    # A NEWLY added alias must still be configured...
+    new = client.patch(
+        f"/api/personas/{planner}",
+        headers=H,
+        json={"preferred_accounts": ["claude-a", "ghost"]},
+    )
+    assert new.status_code == 422 and "ghost" in str(new.json())
+    assert "claude-a" not in str(new.json()["detail"])
+    # ...and a configured alias still has to match the persona's runtime.
+    config.accounts.append(
+        AccountConfig(
+            alias="codex-a", provider="codex", config_dir=config.accounts[0].config_dir
+        )
+    )
+    wrong = client.patch(
+        f"/api/personas/{planner}",
+        headers=H,
+        json={"preferred_accounts": ["claude-a", "codex-a"]},
+    )
+    assert wrong.status_code == 422 and "codex-a" in str(wrong.json())
+    # Dropping the removed alias is always allowed.
+    gone = client.patch(
+        f"/api/personas/{planner}", headers=H, json={"preferred_accounts": []}
+    )
+    assert gone.status_code == 200 and gone.json()["preferred_accounts"] == []
 
 
 @pytest.fixture
@@ -369,7 +437,7 @@ def test_queue_checks_the_persona_runtime_not_default_runtime(env):
 
 
 def test_run_detail_shows_snapshot_and_effective_setup(env):
-    client, core, *_ = env
+    client, core, manager, _ = env
     t = client.post(
         "/api/tasks",
         headers=H,
@@ -394,6 +462,8 @@ def test_run_detail_shows_snapshot_and_effective_setup(env):
     )
     old = client.get(f"/api/runs/{run_id}", headers=H).json()
     assert old["setup"] is None and old["persona"]["name"] == "(no persona)"
+    run = core.get_run(run_id)
+    assert manager.snapshot_of(run) == manager._snapshot(run)  # the public name
 
 
 def test_repo_setup_report(env, config):

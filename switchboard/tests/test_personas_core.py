@@ -84,6 +84,10 @@ def test_pre_m3b_database_migrates_and_keeps_rows(tmp_path: Path) -> None:
         {"unknown_field": 1},
         {"id": "p_x"},
         {"created_at": "now"},
+        {"instructions": "a\x00b"},
+        {"instructions": "bell\x07"},
+        {"description": "esc\x1b[31m"},
+        {"description": "nul\x00"},
     ],
 )
 def test_hostile_or_sloppy_input_is_rejected(bad: dict) -> None:
@@ -108,7 +112,7 @@ def test_context_checks_plugins_and_accounts() -> None:
 def test_create_get_list_and_case_insensitive_name_clash(core: Core) -> None:
     p = persona_store.create_persona(core, spec())
     assert persona_store.get_persona(core, p.id).name == "Planner"
-    for clash in ("planner", "PLANNER"):
+    for clash in ("planner", "PLANNER", "\uff30lanner", "\uff50\uff4c\uff41nner"):
         with pytest.raises(PersonaConflict):
             persona_store.create_persona(core, spec(name=clash))
     assert [x.name for x in persona_store.list_personas(core)] == ["Planner"]

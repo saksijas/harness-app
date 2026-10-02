@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -48,10 +49,16 @@ def list_personas(core: Core, *, include_archived: bool = False) -> list[Persona
     ]
 
 
+def name_key(name: str) -> str:
+    """What two persona names must not share: NFKC (a fullwidth P, U+FF30,
+    folds to a plain P, so it cannot sit next to "Planner") then case-folded."""
+    return unicodedata.normalize("NFKC", name).casefold()
+
+
 def _name_taken(core: Core, name: str, *, except_id: str | None = None) -> bool:
-    folded = name.casefold()
+    folded = name_key(name)
     return any(
-        r["name"].casefold() == folded and r["id"] != except_id
+        name_key(r["name"]) == folded and r["id"] != except_id
         for r in core.conn.execute("SELECT id, name FROM personas")
     )
 
