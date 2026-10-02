@@ -3,7 +3,13 @@
 Switchboard owns the process and the thread; it never attaches to desktop-owned
 chats. The Codex sandbox (workspace-write, no network) and on-request approvals
 are set on every thread and turn; approvals become the same permission
-questions the Claude runtime raises, with the same auto-allow policy.
+questions the Claude runtime raises.
+
+Unlike Claude, a Codex command approval is a sandbox escape: the command would
+run outside the workspace-write sandbox, with network and writes beyond the
+worktree. Command approvals are therefore never auto-accepted (the repo's
+`auto_allow_commands` does not apply to Codex); only file changes contained in
+the worktree are.
 """
 
 import asyncio
@@ -26,21 +32,24 @@ from switchboard.runtimes.codex_rpc import (
     CodexUnavailable,
 )
 from switchboard.runtimes.env import codex_env
-from switchboard.runtimes.policy import is_auto_allowed, is_path_inside
+from switchboard.runtimes.policy import is_auto_allowed
 
 log = logging.getLogger(__name__)
 
 APP_SERVER_ARGS = ("app-server", "--listen", "stdio://")
 RATE_LIMIT_INFOS = {"usageLimitExceeded", "rateLimitExceeded"}
 SHELL_NAMES = ("bash", "sh", "zsh")
-# Only these spellings are unwrapped: a relative or arbitrary path could be an
-# agent-written script, and auto-allowing it would run unsandboxed.
+# UNUSED since the M3a final review (C1): command approvals are never
+# auto-accepted, so nothing unwraps shells for the auto-allow check any more.
+# Kept (never delete) with its tests. Only these spellings were unwrapped: a
+# relative or arbitrary path could be an agent-written script.
 SHELLS = {
     *SHELL_NAMES,
     *(f"/bin/{n}" for n in SHELL_NAMES),
     *(f"/usr/bin/{n}" for n in SHELL_NAMES),
 }
 APPROVAL = "on-request"
+ESCAPE = "OUTSIDE the Codex sandbox (network on, writes beyond the worktree)"
 
 
 @dataclass
@@ -72,7 +81,7 @@ def error_kind(error: dict[str, Any] | None) -> str:
     return "crash"
 
 
-def unwrap_shell(command: str) -> str:
+def unwrap_shell(command: str) -> str:  # UNUSED (see SHELL_NAMES)
     """`bash -lc "x"` -> `x`: exactly that shape, bare or system-path shell only."""
     try:
         words = shlex.split(command)
@@ -362,7 +371,16 @@ class CodexRuntime:
         answer = await self._ask(session, "permission", body)
         if answer is None:
             return "cancel"
-        return "accept" if answer.get("allow") else "decline"
+        if answer.get("allow"):
+            return "accept"
+        # The approval response has no message field (codex-cli 0.159.3
+        # schema): the operator's reason goes to the run as a note instead.
+        if message := str(answer.get("message") or "").strip():
+            assert self.callbacks
+            await self.callbacks.message(
+                session.spec.run_id, f"[switchboard] operator declined: {message}"
+            )
+        return "decline"
 
     async def _on_request(
         self, session: _Session, method: str, params: dict[str, Any]
@@ -371,9 +389,6 @@ class CodexRuntime:
         if method == "item/commandExecution/requestApproval":
             command = str(params.get("command") or "")
             cwd = params.get("cwd")
-            inside = cwd is None or (
-                isinstance(cwd, str) and is_path_inside(spec.cwd, cwd)
-            )
             if params.get("networkApprovalContext"):
                 # Network stays off in M3a: never auto-allowed, never asked.
                 assert self.callbacks
@@ -383,18 +398,22 @@ class CodexRuntime:
                     "(network is off for workers)",
                 )
                 return {"decision": "decline"}
-            auto = inside and is_auto_allowed(
-                "Bash",
-                {"command": unwrap_shell(command)},
-                spec.cwd,
-                spec.auto_allow_commands,
-            )
+            # A command approval is a sandbox escape: always the operator's
+            # call, whatever the command, its cwd or `kind` (M3: `writeStdin`
+            # is input to a terminal already running outside the sandbox).
+            kind = params.get("kind") or "command"
+            if kind == "command":
+                title = f"Run {ESCAPE}: {command}"
+            else:
+                title = f"Send input ({kind}) to a running terminal {ESCAPE}"
+            if reason := params.get("reason"):
+                title = f"{title} — Codex says: {reason}"
             body = {
                 "tool": "Bash",
-                "input": {"command": command, "cwd": cwd},
-                "title": params.get("reason") or f"Run: {command}",
+                "input": {"command": command, "cwd": cwd, "kind": kind},
+                "title": title,
             }
-            return {"decision": await self._decide(session, auto, body)}
+            return {"decision": await self._decide(session, False, body)}
         if method == "item/fileChange/requestApproval":
             changes = (session.items.get(str(params.get("itemId"))) or {}).get(
                 "changes"

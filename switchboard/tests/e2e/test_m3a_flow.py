@@ -4,10 +4,12 @@ Fakes only at external boundaries: the Claude runtime (FakeRuntime) and the
 Codex app-server (a scripted subprocess behind the real CodexRuntime).
 
 Failure modes this flow exposes:
-1. a Codex approval for a command/file inside the worktree prompts the operator,
-   or one outside it (here `curl ...`) is auto-allowed; a denied approval is not
-   delivered as `decline`; an unknown server request (`item/tool/call`) is left
-   unanswered;
+1. a Codex file change inside the worktree prompts the operator; a Codex command
+   approval (a sandbox escape: network on, writes beyond the worktree) is
+   auto-accepted, even one listed in `auto_allow_commands` (`uv run pytest`), or
+   its question does not say it runs outside the sandbox; a denied approval is
+   not delivered as `decline` or the operator's reason is dropped; an unknown
+   server request (`item/tool/call`) is left unanswered;
 2. the Codex run does not persist its thread id as `runs.session_id`, sends no
    `approvalPolicy`/`sandboxPolicy`, passes the Claude model name to Codex, or
    the child sees a daemon secret;
@@ -87,7 +89,7 @@ SCRIPTS = {
                         turnId="$turn",
                     ),
                     ask(
-                        "cmd_auto_allowed",
+                        "cmd_listed_in_auto_allow",
                         "item/commandExecution/requestApproval",
                         itemId="c1",
                         command="uv run pytest -q",
@@ -190,18 +192,26 @@ def test_m3a_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         tr.alias(a["id"], "tA")
         [ra] = task_runs(client, a["id"])
         tr.alias(ra["id"], "rA")
-        q = wait_for(
-            lambda: api(client, "GET", "/api/inbox").json()["questions"], "approval"
-        )[0]
-        assert q["kind"] == "permission" and q["body"]["tool"] == "Bash"
-        assert "curl" in q["body"]["input"]["command"]
-        answered = api(
-            client,
-            "POST",
-            f"/api/questions/{q['id']}/answer",
-            json={"answer": {"allow": False}},
-        )
-        assert answered.status_code == 200
+        asked = []
+        for allow, needle in ((True, "uv run pytest"), (False, "curl")):
+            q = wait_for(
+                lambda: api(client, "GET", "/api/inbox").json()["questions"],
+                "approval",
+            )[0]
+            assert q["kind"] == "permission" and q["body"]["tool"] == "Bash"
+            assert needle in q["body"]["input"]["command"]
+            assert "OUTSIDE the Codex sandbox" in q["body"]["title"]
+            asked.append(q)
+            answer = {"allow": allow}
+            if not allow:
+                answer["message"] = "no network fetches; vendor it"
+            answered = api(
+                client,
+                "POST",
+                f"/api/questions/{q['id']}/answer",
+                json={"answer": answer},
+            )
+            assert answered.status_code == 200
         wait_for(lambda: run(client, ra["id"])["status"] == "idle", "run A idle")
         final_a = run(client, ra["id"])
         kinds_a = [e["kind"] for e in final_a["events"]]
@@ -211,14 +221,24 @@ def test_m3a_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         env_keys = next(r["env_keys"] for r in fake.records() if "env_keys" in r)
         assert replies(fake) == {
             "file_in_worktree": "accept",
-            "cmd_auto_allowed": "accept",
+            "cmd_listed_in_auto_allow": "accept",  # the operator allowed it
             "cmd_needs_operator": "decline",
             "dynamic_tool": -32601,
         }
+        notes = [
+            e["text"]
+            for e in final_a["events"]
+            if e["kind"] == "run.message" and "[switchboard]" in e["text"]
+        ]
+        assert notes == [
+            "[switchboard] operator declined: no network fetches; vendor it"
+        ]
         assert TELEGRAM_TOKEN_ENV not in env_keys and "CODEX_HOME" in env_keys
         tr.add(
             "1 codex task with approvals",
-            questions_asked=[q["kind"]],
+            questions_asked=[q["kind"] for q in asked],
+            question_titles=[q["body"]["title"] for q in asked],
+            deny_notes=notes,
             replies=replies(fake),
             run_status=final_a["status"],
             session_id=final_a["session_id"],

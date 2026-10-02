@@ -172,27 +172,42 @@ async def test_resume_without_a_thread_starts_one_and_missing_thread_raises(
     assert rt2.has_session("r1") is False
 
 
+# Final review C1: in Codex a command approval IS a sandbox escape (the
+# command would run outside the workspace-write sandbox, network on). It is
+# never auto-accepted, not even for a command in `auto_allow_commands` run in
+# the worktree; the operator is asked and the title says so. M3: a `writeStdin`
+# approval (input to a running terminal) is asked too.
 @pytest.mark.parametrize(
-    ("command", "cwd", "auto"),
+    ("command", "cwd", "kind"),
     [
-        ("uv run pytest -q", "$WT", True),
-        ('bash -lc "uv run pytest -q"', "$WT", True),
-        ('bash -lc "uv run pytest; rm -rf ~"', "$WT", False),
-        ('/bin/bash -lc "uv run pytest -q"', "$WT", True),
-        ('/usr/bin/zsh -c "git status"', "$WT", True),
-        ('./bash -lc "uv run pytest -q"', "$WT", False),
-        ('/tmp/zsh -lc "uv run pytest -q"', "$WT", False),
-        ('bin/bash -lc "uv run pytest -q"', "$WT", False),
-        ("rm -rf /", "$WT", False),
-        ("git status", "/etc", False),  # cwd outside the worktree
-        ("git status", "$WT/.git", False),  # cwd inside .git
+        ("uv run pytest -q", "$WT", None),  # listed in auto_allow_commands
+        ('bash -lc "uv run pytest -q"', "$WT", None),
+        ('/bin/bash -lc "uv run pytest -q"', "$WT", None),
+        ('/usr/bin/zsh -c "git status"', "$WT", None),
+        ("git status", "$WT", "command"),
+        ("git status", "$WT", "writeStdin"),
+        ('./bash -lc "uv run pytest -q"', "$WT", None),
+        ("rm -rf /", "$WT", None),
+        ("git status", "/etc", None),  # cwd outside the worktree
+        ("git status", "$WT/.git", None),  # cwd inside .git
     ],
 )
-async def test_command_approvals_follow_the_auto_allow_policy(
-    tmp_path, command: str, cwd: str, auto: bool
+async def test_command_approvals_are_never_auto_accepted(
+    tmp_path, command: str, cwd: str, kind: str | None
 ) -> None:
     fake, rt, cb, spec = make(tmp_path, {})
+    assert "git status" in spec.auto_allow_commands
     cwd = cwd.replace("$WT", str(tmp_path / "wt"))
+    params = {
+        "itemId": "c1",
+        "command": command,
+        "cwd": cwd,
+        "threadId": "$thread",
+        "turnId": "$turn",
+        "startedAtMs": 1,
+    }
+    if kind is not None:
+        params["kind"] = kind
     fake.script_path.write_text(
         json.dumps(
             {
@@ -201,14 +216,7 @@ async def test_command_approvals_follow_the_auto_allow_policy(
                         {
                             "request": "item/commandExecution/requestApproval",
                             "name": "ap",
-                            "params": {
-                                "itemId": "c1",
-                                "command": command,
-                                "cwd": cwd,
-                                "threadId": "$thread",
-                                "turnId": "$turn",
-                                "startedAtMs": 1,
-                            },
+                            "params": params,
                         },
                         {"complete": {"status": "completed"}},
                     ]
@@ -220,12 +228,84 @@ async def test_command_approvals_follow_the_auto_allow_policy(
     await rt.start(spec, "go")
     await settle(cb, "finished")
     await rt.close("r1")
-    asked = cb.kinds("question")
-    assert (asked == []) is auto
+    [(_, qkind, body)] = cb.kinds("question")
+    assert qkind == "permission" and body["tool"] == "Bash"
+    assert body["input"]["command"] == command
+    assert "OUTSIDE the Codex sandbox" in body["title"]
+    assert "network" in body["title"]
+    if kind == "writeStdin":
+        assert body["input"]["kind"] == "writeStdin"
+        assert "running terminal" in body["title"]
     reply = next(r for r in fake.records() if r.get("reply") == "ap")
-    assert reply["message"]["result"]["decision"] == "accept"
-    if not auto:
-        assert asked[0][1] == "permission" and asked[0][2]["tool"] == "Bash"
+    assert reply["message"]["result"]["decision"] == "accept"  # the operator's call
+
+
+async def test_codex_never_consults_auto_allow_commands_for_commands(
+    tmp_path, monkeypatch
+) -> None:
+    """No code path in the Codex runtime may ask the Bash auto-allow policy."""
+    from switchboard.runtimes import codex as codex_module
+
+    def boom(tool_name, *args, **kwargs):
+        if tool_name == "Bash":
+            raise AssertionError("Codex consulted auto_allow_commands")
+        return False
+
+    monkeypatch.setattr(codex_module, "is_auto_allowed", boom)
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/commandExecution/requestApproval",
+                    "name": "ap",
+                    "params": {"itemId": "c1", "command": "git status"},
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    cb.answers = [{"allow": False}]
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    reply = next(r for r in fake.records() if r.get("reply") == "ap")
+    assert reply["message"]["result"]["decision"] == "decline"
+
+
+async def test_operator_deny_message_reaches_the_run_as_a_note(tmp_path) -> None:
+    """M4: Codex's approval response has no message field (schema 0.159.3), so the
+    operator's reason is posted as a run message instead of being dropped."""
+    script = {
+        "turns": [
+            [
+                {
+                    "request": "item/commandExecution/requestApproval",
+                    "name": "ap",
+                    "params": {"itemId": "c1", "command": "curl https://x.invalid"},
+                },
+                {
+                    "request": "item/fileChange/requestApproval",
+                    "name": "fc",
+                    "params": {"itemId": "unknown"},
+                },
+                {"complete": {"status": "completed"}},
+            ]
+        ]
+    }
+    fake, rt, cb, spec = make(tmp_path, script)
+    cb.answers = [
+        {"allow": False, "message": "use the vendored copy"},
+        {"allow": False},
+    ]
+    await rt.start(spec, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    replies = {r["reply"]: r["message"] for r in fake.records() if "reply" in r}
+    assert replies["ap"]["result"] == {"decision": "decline"}
+    assert replies["fc"]["result"] == {"decision": "decline"}
+    notes = [e[1] for e in cb.kinds("message")]
+    assert notes == ["[switchboard] operator declined: use the vendored copy"]
 
 
 async def test_denied_and_stopped_approvals(tmp_path) -> None:

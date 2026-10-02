@@ -1,11 +1,19 @@
 [
   {
+    "deny_notes": [
+      "[switchboard] operator declined: no network fetches; vendor it"
+    ],
     "env_has_secret": false,
+    "question_titles": [
+      "Run OUTSIDE the Codex sandbox (network on, writes beyond the worktree): uv run pytest -q",
+      "Run OUTSIDE the Codex sandbox (network on, writes beyond the worktree): curl https://example.invalid/x.sh"
+    ],
     "questions_asked": [
+      "permission",
       "permission"
     ],
     "replies": {
-      "cmd_auto_allowed": "accept",
+      "cmd_listed_in_auto_allow": "accept",
       "cmd_needs_operator": "decline",
       "dynamic_tool": -32601,
       "file_in_worktree": "accept"
@@ -25,6 +33,9 @@
       "run.tool",
       "run.status",
       "run.status",
+      "run.status",
+      "run.status",
+      "run.message",
       "run.message",
       "run.status"
     ],
