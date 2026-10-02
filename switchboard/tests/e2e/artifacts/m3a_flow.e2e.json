@@ -1,0 +1,135 @@
+[
+  {
+    "env_has_secret": false,
+    "questions_asked": [
+      "permission"
+    ],
+    "replies": {
+      "cmd_auto_allowed": "accept",
+      "cmd_needs_operator": "decline",
+      "dynamic_tool": -32601,
+      "file_in_worktree": "accept"
+    },
+    "reservation": [
+      {
+        "held": 1,
+        "holder": "start",
+        "release_reason": null,
+        "run_id": "rA"
+      }
+    ],
+    "run_events": [
+      "run.created",
+      "run.status",
+      "run.session",
+      "run.tool",
+      "run.status",
+      "run.status",
+      "run.message",
+      "run.status"
+    ],
+    "run_status": "idle",
+    "runtime": "codex",
+    "sandbox_policy": {
+      "networkAccess": false,
+      "type": "workspaceWrite"
+    },
+    "session_id": "thr_fake_1",
+    "step": "1 codex task with approvals",
+    "thread_has_model": false,
+    "thread_start": {
+      "approvalPolicy": "on-request",
+      "sandbox": "workspace-write"
+    },
+    "writable_roots": 2
+  },
+  {
+    "claude_model": "claude-opus-5-5",
+    "claude_runtime": "claude",
+    "codex_gets_a_model": false,
+    "run_status": "running",
+    "step": "2 claude task alongside"
+  },
+  {
+    "app_server_launches": 2,
+    "outcomes": [
+      "Run",
+      "WorkspaceBusy",
+      "list"
+    ],
+    "reservation": [
+      {
+        "held": 1,
+        "holder": "start",
+        "release_reason": null,
+        "run_id": "r3"
+      }
+    ],
+    "runs": 1,
+    "step": "3 competing starts"
+  },
+  {
+    "r4_status": "running",
+    "r4_thread": "thr_fake_3",
+    "step": "4 before restart",
+    "t5_reservation": [
+      {
+        "held": 0,
+        "holder": "start",
+        "release_reason": "no capacity",
+        "run_id": null
+      },
+      {
+        "held": 1,
+        "holder": "start",
+        "release_reason": null,
+        "run_id": null
+      }
+    ],
+    "t5_status": "queued"
+  },
+  {
+    "claude_resumed": 0,
+    "r4_status": "idle",
+    "resume_count": 1,
+    "resumed_thread_matches": true,
+    "step": "5 after restart",
+    "t5_reservation": [
+      {
+        "held": 0,
+        "holder": "start",
+        "release_reason": "no capacity",
+        "run_id": null
+      },
+      {
+        "held": 0,
+        "holder": "start",
+        "release_reason": "reconciled: claim never became a run",
+        "run_id": null
+      },
+      {
+        "held": 0,
+        "holder": "start",
+        "release_reason": "no capacity",
+        "run_id": null
+      },
+      {
+        "held": 1,
+        "holder": "start",
+        "release_reason": null,
+        "run_id": "r5"
+      }
+    ],
+    "t5_runs": 1
+  },
+  {
+    "held": 0,
+    "journaled_rows": 8,
+    "reasons": [
+      "no capacity",
+      "reconciled: claim never became a run",
+      "run stopped"
+    ],
+    "step": "6 closed"
+  }
+]
