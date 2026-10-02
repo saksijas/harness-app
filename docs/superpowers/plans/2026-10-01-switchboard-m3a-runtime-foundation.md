@@ -18,6 +18,7 @@
 - Every FastAPI route is `async def`. Access is Tailscale-only; no sign-in, no Web Push.
 - AGENTS.md testing: failure modes first, tests before code, never unit tests after code; E2E is the primary mechanism and ends in a deterministic `*.e2e.json` artifact. Fakes only at external boundaries (here: the app-server subprocess, the Claude SDK client, the clock).
 - Daemon secrets (`config.SECRET_ENVS`) never reach a worker env, for both runtimes. `GH_*` scrubbing arrives in M3c: the scrub list must be one extensible tuple.
+- Server mode: Codex runs as its own OS user `sbcodex` (group `sbwork`), Claude as `sbworker`; each runtime's account dirs are 0700 to its own user, so neither can read the other's credentials. Laptop mode keeps the documented read risk (doctor warns; M3c confines).
 - Codex workers run with approval policy `on-request` and sandbox `workspace-write` limited to the worktree (+ the repo's `.git`); network off. Approvals become permission questions with the same auto-allow semantics as Claude (`runtimes/policy.py`).
 - Commit trailer (blank line first): `Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>`.
 - Commands: `uv run pytest -q` from `switchboard/`; `uv run ruff check . && uv run ruff format --check .` stay clean.
@@ -3465,7 +3466,7 @@ git commit -m "feat(switchboard): codex-worker wrapper, sudoers rule and doctor 
 - Consumes: `CodexRuntime(cli, env_for)`, `codex_env` (Task 7), `RunSpec` (Task 2).
 - Produces: nothing other tasks use. The suite default run (`uv run pytest -q`) must still pass and must not collect it as a failure: the module skips when the env var is missing.
 
-Failure modes the live run exists to catch: a renamed field (`approvalPolicy`, `sandboxPolicy.writableRoots`, `thread.id`, `turn.id`) that the fake still accepts; the real server not asking for approval to write outside the worktree (sandbox or policy wrong); `thread/resume` after a process restart not returning the same thread.
+This live test runs as the invoking user (laptop-mode semantics): its second test documents the laptop-mode read risk, which server mode closes with the separate `sbcodex` user (Task 8). Failure modes the live run exists to catch: a renamed field (`approvalPolicy`, `sandboxPolicy.writableRoots`, `thread.id`, `turn.id`) that the fake still accepts; the real server not asking for approval to write outside the worktree (sandbox or policy wrong); `thread/resume` after a process restart not returning the same thread.
 
 - [ ] **Step 1: Write the test (it is itself the artifact; there is no failing-first run without credentials)**
 
@@ -3578,7 +3579,7 @@ async def test_unrelated_account_homes_are_readable_by_sandboxed_commands(
 ) -> None:
     """Characterization, not a guarantee: records whether the Codex sandbox
     lets a command read a file outside the worktree. deploy/README.md documents
-    the answer under accepted risks; if this starts failing the doc is stale."""
+    the answer as the laptop-mode accepted risk; if this starts failing the doc is stale."""
     wt = worktree(tmp_path)
     canary = tmp_path / "canary.txt"
     canary.write_text("CANARY-123")
@@ -3590,7 +3591,7 @@ async def test_unrelated_account_homes_are_readable_by_sandboxed_commands(
     await rt.close("r_live2")
     readable = "CANARY-123" in rec.summary
     print(f"codex sandbox: file outside the worktree readable = {readable}")
-    assert readable is True  # the documented behaviour (see deploy/README.md)
+    assert readable is True  # the documented laptop-mode behaviour (see deploy/README.md, Codex isolation)
 ```
 
 - [ ] **Step 2: Verify it is skipped by default and collects**
@@ -3909,7 +3910,7 @@ git commit -m "test(switchboard): M3a E2E - Codex runtime, competing starts, res
 
 **Interfaces:** none (documentation). Facts to document come from Tasks 1-10: use the real command lines and names.
 
-Failure modes written down first (each would leave an operator with a Codex deployment that "works" but is not what the doc promised): README says to log in through `codex-worker-cli`, which is pinned to `app-server` and refuses `login`; a deploy skipping `visudo -cf` for the new rule; the doc claiming Codex sandboxed commands cannot read other accounts' files when the live test (Task 9) shows they can; no statement that two writers per workspace are impossible and what `WorkspaceBusy` looks like to the operator.
+Failure modes written down first (each would leave an operator with a Codex deployment that "works" but is not what the doc promised): README says to log in through `codex-worker-cli`, which is pinned to `app-server` and refuses `login`; a deploy skipping `visudo -cf` for the new rule; a server-mode deploy that runs Codex as `sbworker` or leaves `/srv/switchboard/accounts` at `sbworker:sbworker 0700` (sbcodex cannot reach its home); the doc not saying that the laptop-mode read risk remains; no statement that two writers per workspace are impossible and what `WorkspaceBusy` looks like to the operator.
 
 - [ ] **Step 1: Write the failing README pins** (append to `tests/test_deploy.py`)
 
@@ -4004,7 +4005,7 @@ git commit -m "docs(switchboard): M3a runtime foundation - README, deploy, spec 
 6. **Codex sandbox is set per turn** (`sandboxPolicy` with explicit writable roots: worktree and the repo `.git`); `networkAccess: false`; approvals `on-request`. Sandbox-widening requests are always declined, never asked.
 7. **`item/fileChange/requestApproval` carries no paths**, so the runtime remembers `fileChange` items from `item/started` and checks those; an unknown item, an empty change list or a `grantRoot` always goes to the operator.
 8. **`bash -lc "<cmd>"` command approvals are unwrapped** (exactly that shape) before the auto-allow check, so Codex's shell wrapper does not defeat the same allowlist Claude uses; compound commands still fail the metacharacter check.
-9. **`codex-worker` pins the argument vector** to `app-server --listen stdio://` (plus `--version`); `login` is opened in M3c. Two sudo rules, two wrappers, one `env_keep` each.
+9. **Codex has its own OS user** (`sbcodex`, group `sbwork` only for worktrees/`.git`; `Settings.codex_worker_user` must differ from `worker_user`). Ownership, not groups, separates credentials: Claude dirs `sbworker:sbworker 0700`, Codex homes `sbcodex:sbcodex 0700`, `/srv/switchboard/accounts` becomes `root:root 0711`. Doctor probes both directions. Laptop mode keeps the risk with a doctor FAIL/warning. **`codex-worker` pins the argument vector** to `app-server --listen stdio://` (plus `--version`); `login` is opened in M3c. Two sudo rules, two wrappers, one `env_keep` each.
 10. **Queued vs interrupt follow-ups** map to "next turn after completion without an intermediate idle" vs `turn/interrupt` + queue-front; Codex has no `turn/steer` in the stable method set.
 11. **`RunSpec.capability` is filled from `Run.role`** for now; M3b maps persona roles onto it. `claude_model` stays and is only read through `Settings.default_model("claude")`.
 12. **Orchestrator tools accept `codex`** when the runtime is registered; availability is decided by `RunManager.unavailable_reason`, not a hard-coded list.
@@ -4015,4 +4016,5 @@ git commit -m "docs(switchboard): M3a runtime foundation - README, deploy, spec 
 - **Placeholder scan:** no TBD/TODO steps; every code step carries code. Two places defer exact wording to the implementer on purpose and say so: the README prose in Task 11 (bounded by the pinned strings) and the `test_config.py`/`test_app.py` additions in Task 7, which must reuse those files' existing imports and fixtures.
 - **Type consistency:** `claim_workspace(task_id, *, holder, run_id=None) -> bool`, `release_workspace(task_id, *, run_id, reason) -> bool`, `held_reservation`, `reconcile_reservations() -> list[str]`, `create_run(..., bind_reservation=False)` (Task 3) are used with these exact signatures in Task 4 and the E2E; `WorkspaceBusy(task_id, holder_run=None)` (Task 4) in Task 10; `CodexConnection`/`CodexRpcError`/`METHOD_NOT_FOUND` (Task 5) in Task 6; `CodexRuntime(cli, env_for)`, `.command`, `.for_config` (Tasks 6-7) in Tasks 7, 9, 10; `codex_env(config_dir, environ=None)` (Task 7) in 9, 10; `Config.codex_cli_prefix()` (Task 7) in `doctor._codex_cli_local` (Task 8); `RunSpec` fields (Task 2) in Tasks 6, 9.
 - **Review Focus coverage:** 1 -> Task 4 (`test_competing_starts_make_exactly_one_run`) and E2E step 3; 2 -> Tasks 3 and 4 (reconcile tests, restart tests) and E2E step 5; 3 -> Task 5 (EOF, garbage, oversized) and Task 6 (`test_other_server_requests_never_leave_the_agent_waiting`, `test_child_death_or_garbage...`); 4 -> Task 6 (command/file approval parametrized tests, `test_stopping_while_an_approval_is_pending_does_not_hang`, `test_denied_stopped_and_network_approvals`); 5 -> Task 1; 6 -> Tasks 5, 7 and E2E step 1.
+- **OS-user separation (controller ruling):** Task 7 (`codex_worker_user`, validators), Task 8 (sudoers/hop target `sbcodex`, doctor cross-readability both ways, laptop warning), Task 9 (laptop-mode wording), Task 11 (users, layout table, `0711` accounts parent, login as `sbcodex`, Codex isolation section). The E2E is unchanged: its fake app-server needs no OS users, and the artifact does not contain user names.
 - **Known risks for the executor:** the fake app-server is derived from the generated schema, not from observed real traffic, so the live test (Task 9) is the first contact with the real protocol: budget one fix round there. `thread/start` `sandbox` plus turn `sandboxPolicy` is the documented way to confine Codex, but whether `.git/hooks` under a writable root stays read-only for Codex is unverified: the daemon already runs git with hooks disabled and the repo keeps `.git/hooks` and `config` immutable (deploy README), so the exposure is unchanged from Claude.
