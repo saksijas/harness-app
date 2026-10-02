@@ -3,6 +3,8 @@
 
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 
@@ -152,6 +154,13 @@ def run_steps(steps: list) -> None:
                     log({"reply": step.get("name", step["request"]), "message": msg})
                     break
                 handle(msg)
+        elif "spawn" in step:  # a long-lived grandchild; its pid goes to a file
+            cmd = "exec sleep 60"
+            if step.get("ignore_term"):
+                cmd = 'trap "" TERM; ' + cmd
+            child = subprocess.Popen(["sh", "-c", cmd])
+            with open(step["spawn"], "w") as fh:
+                fh.write(str(child.pid))
         elif "sleep" in step:
             time.sleep(step["sleep"])
         elif step.get("wait_interrupt"):
@@ -169,6 +178,9 @@ def run_steps(steps: list) -> None:
     if not done:
         complete(None)
 
+
+if SCRIPT.get("ignore_term"):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
 while (incoming := read_message()) is not None:
     handle(incoming)

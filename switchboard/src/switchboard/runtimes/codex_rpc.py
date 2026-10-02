@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
+import signal
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,7 @@ log = logging.getLogger(__name__)
 
 MAX_LINE_BYTES = 4 * 1024 * 1024
 METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 CLIENT_INFO = {"name": "switchboard", "title": "Switchboard", "version": "0.1.0"}
 STDERR_TAIL = 1000
@@ -57,6 +60,8 @@ class CodexConnection:
         self._tasks: list[asyncio.Task[None]] = []
         self._failure: str | None = None
         self._closed = False
+        self._closing: asyncio.Future[None] | None = None
+        self._pgid: int | None = None
         self._stderr = bytearray()
 
     @property
@@ -77,6 +82,7 @@ class CodexConnection:
             )
         except OSError as exc:
             raise CodexUnavailable(f"cannot start codex: {exc}") from exc
+        self._pgid = self._proc.pid  # start_new_session: pid == pgid
         self._tasks = [
             asyncio.create_task(self._read_loop(self._proc)),
             asyncio.create_task(self._drain_stderr(self._proc)),
@@ -140,6 +146,7 @@ class CodexConnection:
 
     def _fail_closed(self, reason: str) -> None:
         self._fail(reason)
+        self._signal_group(signal.SIGKILL)
         if self._proc is not None:
             with contextlib.suppress(ProcessLookupError):
                 self._proc.kill()
@@ -176,14 +183,32 @@ class CodexConnection:
         if not isinstance(message, dict):
             raise ValueError("message is not an object")
         method, ident = message.get("method"), message.get("id")
+        params = message.get("params")
+        if params is None:
+            params = {}
+        if method is not None and not isinstance(params, dict):
+            if ident is None:
+                log.warning(
+                    "dropping codex notification %s: params not an object", method
+                )
+            else:
+                with contextlib.suppress(CodexUnavailable):
+                    self._write(
+                        {
+                            "id": ident,
+                            "error": {
+                                "code": INVALID_PARAMS,
+                                "message": "params must be an object",
+                            },
+                        }
+                    )
+            return
         if method is not None and ident is not None:
-            task = asyncio.create_task(
-                self._serve(ident, str(method), message.get("params") or {})
-            )
+            task = asyncio.create_task(self._serve(ident, str(method), params))
             self._serving.add(task)
             task.add_done_callback(self._serving.discard)
         elif method is not None:
-            self._queue.put_nowait(("note", str(method), message.get("params") or {}))
+            self._queue.put_nowait(("note", str(method), params))
         elif type(ident) is int and ("result" in message) != ("error" in message):
             future = self._pending.get(ident)
             if future is not None and not future.done():
@@ -194,6 +219,8 @@ class CodexConnection:
     async def _notifier(self) -> None:
         while True:
             kind, a, b = await self._queue.get()
+            if kind == "stop":
+                return
             if kind == "exit":
                 if not self._closed:
                     try:
@@ -222,36 +249,81 @@ class CodexConnection:
                 "id": ident,
                 "error": {"code": INTERNAL_ERROR, "message": type(exc).__name__},
             }
-        with contextlib.suppress(CodexUnavailable):
+        try:
             self._write(reply)
+        except (TypeError, ValueError):  # result not JSON-serialisable
+            log.exception("codex request %s result cannot be encoded", method)
+            error = {"code": INTERNAL_ERROR, "message": "unserialisable result"}
+            with contextlib.suppress(CodexUnavailable):
+                self._write({"id": ident, "error": error})
+        except CodexUnavailable:
+            pass
 
     async def close(self, grace: float = 3.0) -> None:
-        if self._closed:
+        if self._closing is not None:
+            # Another close() is in flight: wait until the process is reaped.
+            me = asyncio.current_task()
+            if me in self._tasks:
+                return  # the notifier waiting on itself would deadlock
+            await asyncio.shield(self._closing)
             return
         self._closed = True
+        self._closing = asyncio.get_running_loop().create_future()
+        try:
+            await self._shutdown(grace)
+        finally:
+            if not self._closing.done():
+                self._closing.set_result(None)
+
+    def _signal_group(self, sig: int) -> None:
+        if self._pgid is not None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(self._pgid, sig)
+
+    def _group_alive(self) -> bool:
+        if self._pgid is None:
+            return False
+        try:
+            os.killpg(self._pgid, 0)
+        except (ProcessLookupError, PermissionError):
+            return False
+        return True
+
+    async def _wait_group_gone(self, grace: float) -> bool:
+        deadline = asyncio.get_running_loop().time() + grace
+        while self._group_alive():
+            if asyncio.get_running_loop().time() >= deadline:
+                return False
+            await asyncio.sleep(0.02)
+        return True
+
+    async def _shutdown(self, grace: float) -> None:
         proc = self._proc
         for future in self._pending.values():
             if not future.done():
                 future.set_exception(CodexUnavailable("connection closed"))
-        if proc is not None and proc.returncode is None:
-            with contextlib.suppress(Exception):
-                proc.stdin.close()  # EOF is the polite shutdown
-            try:
-                await asyncio.wait_for(proc.wait(), grace)
-            except TimeoutError:
-                for stop in (proc.terminate, proc.kill):
-                    with contextlib.suppress(ProcessLookupError):
-                        stop()
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(proc.wait(), grace)
-                        break
+        self._queue.put_nowait(("stop", None, None))  # release the notifier
+        if proc is not None:
+            if proc.returncode is None:
+                with contextlib.suppress(Exception):
+                    proc.stdin.close()  # EOF is the polite shutdown
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(proc.wait(), grace)
+            # Whatever Codex spawned shares its session: stop the whole group,
+            # SIGTERM first, SIGKILL after the grace period.
+            if self._group_alive():
+                self._signal_group(signal.SIGTERM)
+                if not await self._wait_group_gone(grace):
+                    self._signal_group(signal.SIGKILL)
+                    await self._wait_group_gone(grace)
+            if proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                await proc.wait()
         # close() can be reached from inside the notifier (exit -> failed ->
         # close): never cancel or await the task we are running in.
         me = asyncio.current_task()
-        for task in [*self._tasks, *self._serving]:
-            if task is not me:
-                task.cancel()
-        await asyncio.gather(
-            *(t for t in [*self._tasks, *self._serving] if t is not me),
-            return_exceptions=True,
-        )
+        others = [t for t in [*self._tasks, *self._serving] if t is not me]
+        for task in others:
+            task.cancel()
+        await asyncio.gather(*others, return_exceptions=True)
