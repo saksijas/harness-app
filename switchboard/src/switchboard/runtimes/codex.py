@@ -16,6 +16,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
+from switchboard.config import Config
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.codex_rpc import (
@@ -24,6 +25,7 @@ from switchboard.runtimes.codex_rpc import (
     CodexRpcError,
     CodexUnavailable,
 )
+from switchboard.runtimes.env import codex_env
 from switchboard.runtimes.policy import is_auto_allowed, is_path_inside
 
 log = logging.getLogger(__name__)
@@ -89,6 +91,16 @@ class CodexRuntime:
         self.env_for = env_for
         self.callbacks: RuntimeCallbacks | None = None
         self._sessions: dict[str, _Session] = {}
+
+    @classmethod
+    def for_config(
+        cls, config: Config, environ: Mapping[str, str] | None = None
+    ) -> "CodexRuntime":
+        """The Codex runtime as the daemon builds it (app.build, doctor)."""
+        return cls(
+            config.codex_cli_prefix(),
+            lambda config_dir: codex_env(config_dir, environ),
+        )
 
     def has_session(self, run_id: str) -> bool:
         session = self._sessions.get(run_id)

@@ -29,7 +29,8 @@ ToolResult = dict[str, Any]
 SendToUser = Callable[[str], Awaitable[None]]
 Handler = Callable[["OrchestratorTools", dict[str, Any]], Awaitable[ToolResult]]
 CLOSED_RUN_STATUSES = ("done", "stopped")
-M2_RUNTIME = "claude"  # no Codex runtime in M2
+M2_RUNTIME = "claude"  # the default runtime
+RUNTIMES = ("claude", "codex")
 TITLE_MAX = 200
 TEXT_MAX = 32000  # task body, follow-ups, replies to the user
 # A run in these states is blocked on a question only the user may answer.
@@ -131,7 +132,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                 "title": _TITLE,
                 "body": _TEXT,
                 "repo": _STR,
-                "runtime": {"type": "string", "enum": [M2_RUNTIME]},
+                "runtime": {"type": "string", "enum": list(RUNTIMES)},
                 "queue": {"type": "boolean"},
                 "start": {"type": "boolean"},
             },
@@ -229,8 +230,8 @@ class OrchestratorTools:
         repo = _str_arg(args, "repo")
         runtime = _str_arg(args, "runtime", M2_RUNTIME)
         queue, start = _bool_arg(args, "queue"), _bool_arg(args, "start")
-        if runtime != M2_RUNTIME:
-            return _error(f"only the {M2_RUNTIME} runtime is available")
+        if runtime not in RUNTIMES:
+            return _error("runtime must be one of: " + ", ".join(RUNTIMES))
         try:
             self.manager.config.repo(repo)
         except KeyError:
@@ -294,11 +295,8 @@ class OrchestratorTools:
             return _error(f"no task {task_id}")
         if task.status in ("done", "cancelled"):
             return _error(f"task {task_id} is {task.status}")
-        if task.default_runtime != M2_RUNTIME:
-            return _error(
-                f"task {task_id} uses runtime {task.default_runtime!r}; "
-                f"only {M2_RUNTIME} runs can start"
-            )
+        if task.default_runtime not in RUNTIMES:
+            return _error("runtime must be one of: " + ", ".join(RUNTIMES))
         for run in self.core.list_runs(task_id=task_id):
             if run.status == "idle":
                 return _error(

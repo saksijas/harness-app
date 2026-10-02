@@ -136,6 +136,13 @@ class Settings(BaseModel):
     orchestrator_account: str | None = None
     worker_user: str | None = None
     worker_cli: Path | None = None
+    # Codex workers. Laptop mode: the codex binary (None = `codex` on PATH).
+    # Server mode (worker_user set): the sudo hop deploy/codex-worker-cli.
+    codex_cli: Path | None = None
+    codex_worker_cli: Path | None = None
+    # Server mode: Codex runs as this OS user (sbcodex), not as worker_user, so
+    # Claude credentials and Codex credentials are unreadable to each other.
+    codex_worker_user: str | None = None
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header
@@ -200,6 +207,33 @@ class Config(BaseModel):
         ):
             raise ValueError(f"orchestrator_account {alias!r} is not a claude account")
         return self
+
+    @model_validator(mode="after")
+    def _codex_wrapper_in_server_mode(self) -> Self:
+        s = self.settings
+        if (
+            s.worker_user
+            and (s.codex_worker_cli is None or not s.codex_worker_user)
+            and any(a.provider == "codex" for a in self.accounts)
+        ):
+            which = (
+                "codex_worker_cli"
+                if s.codex_worker_cli is None
+                else "codex_worker_user"
+            )
+            raise ValueError(
+                f"{which} is required when worker_user is set and a codex "
+                "account is configured"
+            )
+        if s.codex_worker_user and s.codex_worker_user == s.worker_user:
+            raise ValueError("codex_worker_user must differ from worker_user")
+        return self
+
+    def codex_cli_prefix(self) -> list[str]:
+        s = self.settings
+        if s.worker_user and s.codex_worker_cli is not None:
+            return [str(s.codex_worker_cli)]
+        return [str(s.codex_cli or "codex")]
 
     def repo(self, alias: str) -> RepoConfig:
         for repo in self.repos:

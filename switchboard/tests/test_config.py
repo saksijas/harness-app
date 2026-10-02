@@ -224,3 +224,55 @@ def test_every_secret_is_listed_and_popped() -> None:
     assert pop_secret(env, GOOGLE_CLIENT_SECRET_ENV) == "s3cret"
     assert env == {"HOME": "/h"}
     assert pop_secret({VAPID_PRIVATE_KEY_ENV: ""}, VAPID_PRIVATE_KEY_ENV) is None
+
+
+def test_server_mode_with_a_codex_account_needs_the_codex_wrapper(tmp_path) -> None:
+    base = dict(
+        db_path=tmp_path / "d",
+        worktree_root=tmp_path / "w",
+        tailscale_login="me@example.com",
+        worker_user="sbworker",
+        worker_cli=Path("/x/worker-cli"),
+    )
+    codex = AccountConfig(alias="cx", provider="codex", config_dir=tmp_path / "cx")
+    with pytest.raises(ValidationError, match="codex_worker_cli"):
+        Config(settings=Settings(**base), accounts=[codex], repos=[])
+    with pytest.raises(ValidationError, match="codex_worker_user"):
+        Config(
+            settings=Settings(**base, codex_worker_cli=Path("/x/codex-worker-cli")),
+            accounts=[codex],
+            repos=[],
+        )
+    with pytest.raises(ValidationError, match="must differ"):
+        Config(
+            settings=Settings(
+                **base, codex_worker_cli=Path("/x/c"), codex_worker_user="sbworker"
+            ),
+            accounts=[codex],
+            repos=[],
+        )
+    ok = Config(
+        settings=Settings(
+            **base,
+            codex_worker_cli=Path("/x/codex-worker-cli"),
+            codex_worker_user="sbcodex",
+        ),
+        accounts=[codex],
+        repos=[],
+    )
+    assert ok.codex_cli_prefix() == ["/x/codex-worker-cli"]
+    claude_only = AccountConfig(alias="c", provider="claude", config_dir=tmp_path / "c")
+    Config(settings=Settings(**base), accounts=[claude_only], repos=[])  # no error
+
+
+def test_laptop_mode_codex_prefix(tmp_path) -> None:
+    s = Settings(
+        db_path=tmp_path / "d",
+        worktree_root=tmp_path / "w",
+        tailscale_login="me@example.com",
+    )
+    assert Config(settings=s, accounts=[], repos=[]).codex_cli_prefix() == ["codex"]
+    s2 = s.model_copy(update={"codex_cli": Path("/opt/codex")})
+    assert Config(settings=s2, accounts=[], repos=[]).codex_cli_prefix() == [
+        "/opt/codex"
+    ]

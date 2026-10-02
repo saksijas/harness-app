@@ -21,7 +21,12 @@ from fastapi.testclient import TestClient
 
 import switchboard.app as app_module
 from switchboard.app import build
-from switchboard.config import AuthConfig, PushConfig
+from switchboard.config import (
+    TELEGRAM_TOKEN_ENV,
+    AccountConfig,
+    AuthConfig,
+    PushConfig,
+)
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.orchestrator.agent import (
@@ -369,3 +374,32 @@ def test_the_orchestrator_brain_records_its_tool_calls(config):
     brain = claude_brain_factory(config)(tools)
     assert brain.on_tool == tools.record_tool
     manager.core.conn.close()
+
+
+def test_build_registers_codex_only_with_a_codex_account(tmp_path, config) -> None:
+    _app, manager = build(config, environ={})
+    assert set(manager.runtimes) == {"claude"}
+    config.accounts.append(
+        AccountConfig(alias="cx", provider="codex", config_dir=tmp_path / "cx")
+    )
+    _app, manager = build(config, environ={})
+    assert set(manager.runtimes) == {"claude", "codex"}
+    assert manager.runtimes["codex"].command[-3:] == [
+        "app-server",
+        "--listen",
+        "stdio://",
+    ]
+    assert manager.runtimes["codex"].callbacks is manager
+
+
+def test_codex_runtime_env_never_carries_daemon_secrets(tmp_path, config) -> None:
+    from switchboard.runtimes.codex import CodexRuntime
+
+    rt = CodexRuntime.for_config(
+        config, {"PATH": "/b", TELEGRAM_TOKEN_ENV: "tok", "HOME": "/h"}
+    )
+    assert rt.env_for(tmp_path / "cx") == {
+        "PATH": "/b",
+        "HOME": "/h",
+        "CODEX_HOME": str(tmp_path / "cx"),
+    }
