@@ -25,9 +25,24 @@ Failure modes pinned here:
    (threads live in the home that created them); expected a fresh thread and
    a handoff prompt with the last summary.
 9. Anything happens without the operator's answer.
+
+M3c Task 7 fixes (review findings):
+10. A message sent during the copy opens the old session after the
+    `has_session()` check: two live sessions, one untracked. Expected: the
+    message is held and delivered after the move, on the new account; a
+    session already mid-open when the move would switch refuses the switch.
+    Either way exactly one live session, on the account the DB names.
+11. The target is checked before the copy only: it becomes disabled,
+    flagged, cooling down or full during the copy and the run moves anyway.
+12. After a refused move the new question offers no second choice
+    (`retry_other_account` is gone because the new kind is "crash").
+13. A -> B -> A loses the history added on B (A holds an older prefix).
+14. The daemon restarts mid-move: the run silently resumes on the old
+    account, as if the operator had never answered.
 """
 
 import asyncio
+import contextlib
 import dataclasses
 from datetime import timedelta
 from types import SimpleNamespace
@@ -446,14 +461,18 @@ async def test_a_run_stopped_while_copying_is_not_switched(env):
     assert len(events(core, run, "run.account_switch_refused")) == 1
 
 
-async def test_a_session_reopened_while_copying_is_not_switched(env):
+async def test_a_message_sent_while_copying_waits_for_the_new_account(env):
+    # M3c Task 7 fixes (ruling 1): this test pinned "a message reopens the
+    # session on the old account and the switch is skipped". A message sent
+    # during the move no longer opens anything: it is held and delivered
+    # after the move, on the new account.
     core, manager = env.core, env.manager
     run = await failed_run(env)
     real = manager.move_session
 
     async def message_meanwhile(r, old, new):
         mode = await real(r, old, new)
-        await manager.send(r.id, "are you there?")  # reopens on claude-a
+        await manager.send(r.id, "are you there?")  # held, not opened on claude-a
         return mode
 
     manager.move_session = message_meanwhile
@@ -461,12 +480,251 @@ async def test_a_session_reopened_while_copying_is_not_switched(env):
         question(core, run).id, {"action": "retry_other_account"}, via="api"
     )
     after = core.get_run(run.id)
-    assert after.account == "claude-a"
-    assert events(core, run, "run.account_switched") == []
-    # Only the operator's message resumed the session, on the old account.
+    assert after.account == "claude-b"
+    assert len(events(core, run, "run.account_switched")) == 1
+    # Only the move resumed the session, on the new account; the message
+    # went into that session afterwards.
     assert [s.config_dir for s, _ in env.fake.resumed] == [
-        env.config.accounts[0].config_dir
+        env.config.accounts[1].config_dir
     ]
+    assert env.fake.sent == [(run.id, "are you there?", "queue")]
+
+
+# --- M3c Task 7 fixes --------------------------------------------------------
+
+
+def opened(env, run):
+    """The account dirs the run's session was (re)opened on, in order.
+    FakeRuntime records an open when it completes, like a real session that
+    only counts once it is connected."""
+    return [s.config_dir for s, _ in env.fake.resumed if s.run_id == run.id]
+
+
+def slow_open_on(env, account):
+    """Make opening a session on `account` slow (ClaudeRuntime._open connects
+    before the session is registered, so `has_session()` is False for that
+    long). Returns an event set when such an open begins."""
+    real = env.fake.resume
+    began = asyncio.Event()
+
+    async def slow(spec, prompt):
+        if spec.config_dir == account.config_dir:
+            began.set()
+            await asyncio.sleep(0.2)
+        return await real(spec, prompt)
+
+    env.fake.resume = slow
+    return began
+
+
+async def test_the_reviewers_race_a_message_during_the_copy_is_held(env):
+    # The review's race probe: a steer message sent during the copy opened
+    # the old session after the `has_session()` check, and the run switched
+    # anyway: two live sessions, the one on claude-a untracked.
+    core, manager = env.core, env.manager
+    run = await failed_run(env)
+    a, b = env.config.accounts
+    began = slow_open_on(env, a)
+    real = manager.move_session
+    sends = []
+
+    async def move(r, old, new):
+        sends.append(asyncio.create_task(manager.send(r.id, "steer")))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(began.wait(), 0.1)  # an open on claude-a
+        return await real(r, old, new)
+
+    manager.move_session = move
+    await manager.answer(
+        question(core, run).id, {"action": "retry_other_account"}, via="api"
+    )
+    await sends[0]
+    await asyncio.sleep(0.3)  # any open on claude-a would have finished
+    assert not began.is_set()
+    # Exactly one live session, on the account the DB names.
+    assert core.get_run(run.id).account == "claude-b"
+    assert opened(env, run) == [b.config_dir] and env.fake.has_session(run.id)
+    assert len(events(core, run, "run.account_switched")) == 1
+    # The message reached the new session, after the move's own prompt.
+    assert env.fake.sent == [(run.id, "steer", "queue")]
+    assert events(core, run, "run.message")[-1]["text"] == "[operator] steer"
+
+
+async def test_a_session_mid_open_refuses_the_switch(env):
+    # A message reopened the session on claude-a just before the answer; the
+    # open is still connecting when the move would switch.
+    core, manager = env.core, env.manager
+    run = await failed_run(env)
+    a = env.config.accounts[0]
+    began = slow_open_on(env, a)
+    send = asyncio.create_task(manager.send(run.id, "are you there?"))
+    await began.wait()
+    await manager.answer(
+        question(core, run).id, {"action": "retry_other_account"}, via="api"
+    )
+    await send
+    after = core.get_run(run.id)
+    assert (after.account, after.session_id, after.status) == (
+        "claude-a",
+        SID,
+        "running",
+    )
+    assert opened(env, run) == [a.config_dir] and env.fake.has_session(run.id)
+    assert events(core, run, "run.account_switched") == []
+    refused = events(core, run, "run.account_switch_refused")
+    assert len(refused) == 1 and "reopen" in refused[0]["reason"]
+    assert not transcript(env.config.accounts[1]).exists()  # nothing copied
+
+
+def fill(core):
+    task = core.create_task("B", "app")
+    core.create_run(task.id, "claude", "build", "claude-b", "/wt-b", "b")
+
+
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [(disable, "disabled"), (cool, "cooldown"), (flag, "same login"), (fill, "busy")],
+)
+async def test_a_target_that_became_unavailable_during_the_copy_is_refused(
+    env, change, word
+):
+    core, manager = env.core, env.manager
+    run = await failed_run(env)
+    reservation = held(core, run)
+    real = manager.move_session
+
+    async def change_meanwhile(r, old, new):
+        mode = await real(r, old, new)
+        change(core)  # while the session was being copied
+        return mode
+
+    manager.move_session = change_meanwhile
+    await manager.answer(
+        question(core, run).id, {"action": "retry_other_account"}, via="api"
+    )
+    after = core.get_run(run.id)
+    assert (after.account, after.session_id, after.status) == (
+        "claude-a",
+        SID,
+        "waiting",
+    )
+    assert events(core, run, "run.account_switched") == []
+    refused = events(core, run, "run.account_switch_refused")
+    assert len(refused) == 1 and word in refused[0]["reason"]
+    new = question(core, run)
+    assert "refused" in new.body["detail"] and word in new.body["detail"]
+    assert held(core, run) == reservation and env.fake.resumed == []
+
+
+async def test_a_refused_move_still_offers_another_account(env):
+    core, manager = env.core, env.manager
+    run = await failed_run(env)
+    real = manager.move_session
+
+    async def broken(r, old, new):
+        raise SessionMoveError("copying the session timed out")
+
+    manager.move_session = broken
+    await manager.answer(
+        question(core, run).id, {"action": "retry_other_account"}, via="api"
+    )
+    new = question(core, run)
+    assert "refused" in new.body["detail"]
+    assert "retry_other_account" in new.body["actions"]
+    assert new.body["other_accounts"] == ["claude-b"]
+    # The second choice works.
+    manager.move_session = real
+    await manager.answer(new.id, {"action": "retry_other_account"}, via="api")
+    assert core.get_run(run.id).account == "claude-b"
+    assert len(events(core, run, "run.account_switched")) == 1
+
+
+async def test_moving_back_to_an_earlier_account_keeps_the_newer_history(env):
+    core, manager = env.core, env.manager
+    a, b = env.config.accounts
+    run = await failed_run(env)
+    await manager.answer(
+        question(core, run).id, {"action": "retry_other_account"}, via="api"
+    )
+    assert core.get_run(run.id).account == "claude-b"
+    with transcript(b).open("a") as f:  # the agent works on claude-b
+        f.write("more on b\n")
+    stamp = transcript(a).stat()
+    capacity.enable_account(core, "claude-a")  # its cooldown is over
+    await manager.failed(run.id, "rate_limit", "429")
+    q = question(core, run)
+    assert q.body["other_accounts"] == ["claude-a"]
+    await manager.answer(q.id, {"action": "retry_other_account"}, via="api")
+    back = core.get_run(run.id)
+    assert (back.account, back.session_id) == ("claude-a", SID)
+    # The tail was appended to claude-a's older copy, in place.
+    assert transcript(a).read_text() == "history\nmore on b\n"
+    assert transcript(a).stat().st_ino == stamp.st_ino
+    switched = events(core, run, "run.account_switched")
+    assert [e["mode"] for e in switched] == ["session_copy", "session_copy"]
+    assert opened(env, run)[-1] == a.config_dir
+
+
+async def test_a_daemon_restart_mid_move_raises_a_new_question(env, tmp_path):
+    core, manager = env.core, env.manager
+    run = await failed_run(env)
+    never = asyncio.Event()
+
+    async def hung(r, old, new):
+        await never.wait()  # the daemon dies during the copy
+        return "session_copy"
+
+    manager.move_session = hung
+    answering = asyncio.create_task(
+        manager.answer(
+            question(core, run).id, {"action": "retry_other_account"}, via="api"
+        )
+    )
+    await asyncio.sleep(0.01)
+    assert core.get_run(run.id).status == "running"
+    try:
+        core2 = Core(connect(tmp_path / "db.sqlite"))  # the restarted daemon
+        fake2 = FakeRuntime()
+        manager2 = RunManager(core2, env.config, {"claude": fake2})
+        fake2.callbacks = manager2
+        await manager2.recover()
+    finally:
+        answering.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await answering
+    after = core2.get_run(run.id)
+    assert (after.account, after.session_id, after.status) == (
+        "claude-a",
+        SID,
+        "waiting",
+    )
+    assert fake2.resumed == []  # not silently resumed on claude-a
+    refused = events(core2, run, "run.account_switch_refused")
+    assert [e["reason"] for e in refused] == ["daemon restarted during the move"]
+    new = core2.pending_question_for(run.id)
+    assert "daemon restarted during the move" in new.body["detail"]
+    assert "retry_other_account" in new.body["actions"]
+    assert new.body["other_accounts"] == ["claude-b"]
+
+
+async def test_a_restart_after_the_switch_resumes_on_the_new_account(env, tmp_path):
+    core, manager = env.core, env.manager
+    run = await failed_run(env)
+    await manager.answer(
+        question(core, run).id, {"action": "retry_other_account"}, via="api"
+    )
+    core2 = Core(connect(tmp_path / "db.sqlite"))
+    fake2 = FakeRuntime()
+    manager2 = RunManager(core2, env.config, {"claude": fake2})
+    fake2.callbacks = manager2
+    await manager2.recover()
+    spec, prompt = fake2.resumed[0]
+    assert spec.config_dir == env.config.accounts[1].config_dir
+    assert prompt.startswith("The daemon restarted")
+    assert events(core2, run, "run.account_switch_refused") == []
+
+
+# end M3c Task 7 fixes
 
 
 # --- Codex: a handoff, never a cross-home thread resume ----------------------
