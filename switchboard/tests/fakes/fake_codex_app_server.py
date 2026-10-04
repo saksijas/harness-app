@@ -159,6 +159,8 @@ def handle(message: dict) -> None:
             time.sleep(3600)
         if SCRIPT.get("account_error"):
             return reply(message, error=SCRIPT["account_error"])
+        if SCRIPT.get("account_null"):  # a JSON null result
+            return send({"id": message["id"], "result": None})
         reply(
             message,
             SCRIPT.get("account")
@@ -172,6 +174,8 @@ def handle(message: dict) -> None:
             },
         )
     elif method == "account/rateLimits/read":
+        if SCRIPT.get("rate_limits_exit"):  # the app-server dies mid-probe
+            os._exit(1)
         if SCRIPT.get("rate_limits_error"):
             return reply(message, error=SCRIPT["rate_limits_error"])
         reply(message, SCRIPT.get("rate_limits") or {"rateLimits": {}})

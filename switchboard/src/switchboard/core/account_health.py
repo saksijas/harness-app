@@ -22,6 +22,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import signal
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -61,7 +62,11 @@ except ImportError:  # pragma: no cover - until Task 1 is merged
 
 OUT_MAX = 20000
 ERR_MAX = 2000
-REAP_SECONDS = 5.0
+TERM_GRACE = 1.0  # SIGTERM -> SIGKILL, so sudo can relay the SIGTERM
+REAP_SECONDS = 0.5
+# The CLI's own form ("Not logged in" or "Not logged in. Run claude auth
+# login ..."), at the start of a line; anything looser is an `error`.
+NOT_LOGGED_IN = re.compile(r"^Not logged in(?:\.|$)", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -75,20 +80,58 @@ class CmdResult:
 Runner = Callable[[Sequence[str], Mapping[str, str], float], Awaitable[CmdResult]]
 
 
-def _kill_group(proc: asyncio.subprocess.Process) -> None:
-    # start_new_session: pid == pgid, so grandchildren holding the pipes die too.
+class _Group:
+    """A process group stopped with codex_rpc's logic (reused, not copied):
+    `_signal_group` / `_group_alive` / `_wait_group_gone` only need `_pgid`."""
+
+    _signal_group = CodexConnection._signal_group
+    _group_alive = CodexConnection._group_alive
+    _wait_group_gone = CodexConnection._wait_group_gone
+
+    def __init__(self, pgid: int) -> None:
+        self._pgid = pgid
+
+
+_REAPING: set[asyncio.Future[None]] = set()  # strong refs while a reap runs
+
+
+async def _stop(proc: asyncio.subprocess.Process) -> None:
+    # start_new_session: pid == pgid, so grandchildren holding the pipes stop
+    # too. SIGTERM first: in server mode the leader is sudo, which relays
+    # SIGTERM to the CLI it runs as sbworker; a SIGKILL is not relayed and
+    # killpg cannot reach sbworker's process (EPERM), so the CLI would live on.
+    group = _Group(proc.pid)
+    group._signal_group(signal.SIGTERM)
+    if not await group._wait_group_gone(TERM_GRACE):
+        group._signal_group(signal.SIGKILL)
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(proc.pid, signal.SIGKILL)
-    with contextlib.suppress(ProcessLookupError):
         proc.kill()
+    # A grandchild that left the group (setsid) can hold the pipes, and wait()
+    # waits for them: close them so the reap is bounded.
+    transport = getattr(proc, "_transport", None)
+    if transport is not None:
+        with contextlib.suppress(Exception):
+            transport.close()
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(proc.wait(), REAP_SECONDS)
+
+
+async def _reap(proc: asyncio.subprocess.Process) -> None:
+    """Stop and reap proc. A cancel of the caller does not cut the reap short
+    (the task finishes on its own: no zombie, no unclosed transport)."""
+    task = asyncio.ensure_future(_stop(proc))
+    _REAPING.add(task)
+    task.add_done_callback(_REAPING.discard)
+    await asyncio.shield(task)
 
 
 async def run_cmd(
     argv: Sequence[str], env: Mapping[str, str], timeout: float
 ) -> CmdResult:
     """Run argv in its own process group with exactly `env`. On timeout (or
-    when the caller cancels) the whole group is SIGKILLed. Never raises except
-    CancelledError; a binary that cannot start is code 127."""
+    when the caller cancels) the whole group is stopped (SIGTERM, then SIGKILL
+    after TERM_GRACE) and reaped within about TERM_GRACE + REAP_SECONDS.
+    Never raises except CancelledError; a binary that cannot start is 127."""
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -104,12 +147,11 @@ async def run_cmd(
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
-        _kill_group(proc)
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(proc.wait(), REAP_SECONDS)
+        await _reap(proc)
         return CmdResult(124, "", "", timed_out=True)
     except asyncio.CancelledError:
-        _kill_group(proc)
+        with contextlib.suppress(asyncio.CancelledError):
+            await _reap(proc)
         raise
     return CmdResult(
         proc.returncode or 0,
@@ -199,7 +241,7 @@ class AccountProber:
         try:
             # The calls inside have their own timeouts; this one also bounds an
             # injected runner that ignores its timeout argument.
-            async with asyncio.timeout(self.timeout + 1):
+            async with asyncio.timeout(self.timeout + TERM_GRACE + REAP_SECONDS + 1):
                 if account.provider == "claude":
                     return await self._claude(account)
                 return await self._codex(account)
@@ -228,7 +270,9 @@ class AccountProber:
         except ValueError:
             data = None
         if not isinstance(data, dict) or not isinstance(data.get("loggedIn"), bool):
-            if res.code != 0 and "not logged in" in (res.out + res.err).lower():
+            # Only the CLI's own failure: exit 1 and its "Not logged in"
+            # line. A proxy or network error that mentions it is an error.
+            if res.code == 1 and NOT_LOGGED_IN.search(f"{res.out}\n{res.err}"):
                 return ProbeResult("auth", "not logged in")
             return ProbeResult("error", f"unreadable auth status (exit {res.code})")
         if not data["loggedIn"]:
@@ -268,9 +312,15 @@ class AccountProber:
             self.codex_command
             or [*self.config.codex_cli_prefix(), "app-server", "--listen", "stdio://"]
         )
+        # codex-worker refuses TMPDIR (exit 64); a probe needs no temp dir.
+        env = {
+            k: v
+            for k, v in self.codex_env_for(account.config_dir).items()
+            if k != "TMPDIR"
+        }
         conn = CodexConnection(
             command,
-            self.codex_env_for(account.config_dir),
+            env,
             Path("/"),
             on_notification=_ignore,
             on_request=_refuse,
@@ -282,20 +332,26 @@ class AccountProber:
             acct = await conn.request(
                 "account/read", {"refreshToken": False}, self._left(deadline)
             )
-            info = acct.get("account") if isinstance(acct, dict) else None
-            if info is None and isinstance(acct, dict):
-                if acct.get("requiresOpenaiAuth") is False:
-                    # A provider that needs no OpenAI login: nothing to fix.
-                    return ProbeResult("ok", "no OpenAI login required")
-                return ProbeResult("auth", "not logged in")
+            if not isinstance(acct, dict):
+                return ProbeResult("error", "unreadable account/read reply")
+            info, needs = acct.get("account"), acct.get("requiresOpenaiAuth")
+            if info is None and "account" in acct and needs is True:
+                return ProbeResult("auth", "not logged in")  # the definite form
+            if info is None and needs is False:
+                # A provider that needs no OpenAI login: nothing to fix.
+                return ProbeResult("ok", "no OpenAI login required")
             if not isinstance(info, dict):
+                # A missing key, a non-bool flag, a null result (`{}` from
+                # codex_rpc): unreadable, never a logout.
                 return ProbeResult("error", "unreadable account/read reply")
             try:
                 limits = await conn.request(
                     "account/rateLimits/read", {}, self._left(deadline)
                 )
-            except (CodexRpcError, TimeoutError):
-                limits = {}  # API-key accounts have no limits: still ok
+            except (CodexRpcError, TimeoutError, CodexUnavailable):
+                # API-key accounts have no limits, and an app-server that
+                # exits here already confirmed the login: still ok.
+                limits = {}
         except TimeoutError:
             return ProbeResult(
                 "error", f"codex app-server timed out after {self.timeout:g}s"

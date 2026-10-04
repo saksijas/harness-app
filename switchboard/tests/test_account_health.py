@@ -601,3 +601,250 @@ async def test_run_cmd_missing_binary_and_output_caps(tmp_path):
     )
     res = await run_cmd([str(big)], {}, 5)
     assert (res.code, len(res.out), len(res.err)) == (0, 20000, 2000)
+
+
+# --- Task 2 review fixes ------------------------------------------------------
+# Failure modes (written before the fixes):
+# 9. Server mode: a SIGKILL to the probe's group kills sudo but not the CLI it
+#    started as sbworker (SIGKILL is not relayed, killpg on sbworker's process
+#    is EPERM): a hung CLI outlives every timeout. SIGTERM first (sudo relays
+#    it), wait for the group, SIGKILL only after that.
+# 10. Codex `account/read` with a missing key, a non-bool flag or a null
+#    result is read as "not logged in" and disables a good account: only
+#    `account: null` + `requiresOpenaiAuth: true` is `auth`.
+# 11. Claude output that merely contains "not logged in" (a proxy error) on a
+#    failing exit is read as a logout: only exit 1 with the CLI's own
+#    "Not logged in" line is `auth`.
+# 12. A setsid grandchild holding the pipes keeps run_cmd ~5 s past its
+#    timeout.
+# 13. The Codex probe passes the daemon's TMPDIR, which codex-worker refuses
+#    (exit 64): every server-mode Codex probe fails.
+# 14. The app-server exiting during `account/rateLimits/read` turns a good
+#    login into `error`.
+# 15. A caller cancel leaves the transport unclosed: "loop is closed" and
+#    unclosed-transport warnings, and the process is not reaped by us.
+
+RELAY_WRAPPER = """\
+import os, signal, subprocess, sys, time
+# Like sudo: the command runs as a process the daemon cannot SIGKILL (here:
+# its own session, so a group SIGKILL misses it); SIGTERM is relayed.
+child = subprocess.Popen([sys.executable, "-c", CHILD], start_new_session=True)
+open(PIDFILE, "w").write(str(child.pid))
+signal.signal(signal.SIGTERM, lambda *_: child.send_signal(signal.SIGTERM))
+while child.poll() is None:
+    time.sleep(0.02)
+"""
+RELAY_CHILD = """\
+import signal, time
+for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGQUIT, signal.SIGUSR1):
+    signal.signal(sig, signal.SIG_IGN)
+time.sleep(30)
+"""
+
+
+def relay_cli(tmp_path, pidfile) -> Path:
+    body = f"CHILD = {RELAY_CHILD!r}\nPIDFILE = {str(pidfile)!r}\n" + RELAY_WRAPPER
+    return script(tmp_path / "worker-cli", body)
+
+
+def kill_leftover(pidfile) -> None:
+    if pidfile.exists() and pidfile.read_text():
+        pid = int(pidfile.read_text())
+        if not pid_gone(pid):
+            os.kill(pid, 9)
+
+
+async def test_run_cmd_timeout_stops_a_child_behind_a_sudo_like_relay(tmp_path):
+    pidfile = tmp_path / "pid"
+    try:
+        res = await run_cmd(
+            [str(relay_cli(tmp_path, pidfile))], {"PATH": os.environ["PATH"]}, 1.0
+        )
+        assert res.timed_out and res.code == 124
+        assert await wait_gone(int(pidfile.read_text()), 1.0)
+    finally:
+        kill_leftover(pidfile)
+
+
+async def test_server_mode_probe_timeout_stops_the_worker_side_cli(tmp_path):
+    pidfile = tmp_path / "pid"
+    cfg = make_config(tmp_path, **server(tmp_path, relay_cli(tmp_path, pidfile)))
+    try:
+        r = await AccountProber(cfg, timeout=1.0).probe(acct(cfg, "claude-a"))
+        assert r.status == "error" and "timed out" in r.detail
+        assert await wait_gone(int(pidfile.read_text()), 1.0)
+    finally:
+        kill_leftover(pidfile)
+
+
+@pytest.mark.parametrize(
+    "data,status",
+    [
+        ({"account": {"account": None, "requiresOpenaiAuth": True}}, "auth"),
+        ({"account": {"account": None, "requiresOpenaiAuth": False}}, "ok"),
+        ({"account": {"requiresOpenaiAuth": False, "x": 1}}, "ok"),
+        # Not a definite "not logged in": unreadable, so `error`.
+        ({"account": {"account": None, "x": 1}}, "error"),
+        ({"account": {"requiresOpenaiAuth": True, "x": 1}}, "error"),
+        ({"account": {"account": None, "requiresOpenaiAuth": "yes"}}, "error"),
+        ({"account": {"account": None, "requiresOpenaiAuth": 1}}, "error"),
+        ({"account": {"account": None, "requiresOpenaiAuth": None}}, "error"),
+        ({"account_null": True}, "error"),  # null result: {} from codex_rpc
+        ({"account": {"account": "chatgpt", "requiresOpenaiAuth": True}}, "error"),
+    ],
+)
+async def test_codex_account_read_classification(tmp_path, data, status):
+    p, cfg, _ = codex_prober(tmp_path, data)
+    r = await p.probe(acct(cfg, "codex-a"))
+    assert r.status == status, r
+    if status == "error":
+        assert r.detail == "unreadable account/read reply"
+
+
+@pytest.mark.parametrize(
+    "body,status",
+    [
+        (
+            'import sys;print("Error: proxy said user not logged in to corp VPN");'
+            "sys.exit(2)",
+            "error",
+        ),
+        (
+            'import sys;sys.stderr.write("proxy: user not logged in to VPN");'
+            "sys.exit(1)",
+            "error",
+        ),
+        ('import sys;sys.stderr.write("Not logged in");sys.exit(2)', "error"),
+        (
+            'import sys;print("Not logged in. Run claude auth login to '
+            'authenticate.");sys.exit(1)',
+            "auth",
+        ),
+        (
+            'import sys;sys.stderr.write("warn: x\\nNot logged in\\n");sys.exit(1)',
+            "auth",
+        ),
+    ],
+)
+async def test_claude_not_logged_in_needs_the_cli_form(tmp_path, body, status):
+    cfg = make_config(tmp_path, script(tmp_path / "claude", body))
+    assert (await AccountProber(cfg).probe(acct(cfg, "claude-a"))).status == status
+
+
+async def test_run_cmd_setsid_grandchild_holding_stdout_does_not_overrun(tmp_path):
+    pidfile = tmp_path / "gpid"
+    s = script(
+        tmp_path / "x",
+        "import os,time\n"
+        "if os.fork() == 0:\n"
+        "    os.setsid()\n"
+        f"    open({str(pidfile)!r},'w').write(str(os.getpid()))\n"
+        "    time.sleep(30)\n"
+        "else:\n"
+        "    time.sleep(30)\n",
+    )
+    start = time.monotonic()
+    try:
+        res = await run_cmd([str(s)], {"PATH": os.environ["PATH"]}, 0.5)
+        assert res.timed_out and time.monotonic() - start < 1.5
+    finally:
+        kill_leftover(pidfile)
+
+
+async def test_codex_probe_drops_tmpdir_but_run_envs_keep_it(tmp_path, monkeypatch):
+    from switchboard.runtimes.env import codex_env
+
+    seen = {}
+
+    class Conn:
+        def __init__(self, command, env, cwd, **kw):
+            seen.update(env=dict(env))
+
+        async def start(self):
+            raise __import__(
+                "switchboard.runtimes.codex_rpc", fromlist=["x"]
+            ).CodexUnavailable("nope")
+
+        async def close(self, grace=0):
+            pass
+
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
+    monkeypatch.setattr("switchboard.core.account_health.CodexConnection", Conn)
+    cfg = make_config(tmp_path, codex_cli=tmp_path / "codex")
+    await AccountProber(cfg).probe(acct(cfg, "codex-a"))
+    assert "TMPDIR" not in seen["env"]
+    assert seen["env"]["CODEX_HOME"] == str(tmp_path / "xa")
+    # Runs still get it: only the probe drops it.
+    assert codex_env(tmp_path / "xa").get("TMPDIR") == str(tmp_path / "tmp")
+
+
+async def test_codex_probe_tmpdir_never_reaches_the_app_server(tmp_path):
+    fake = FakeCodex(tmp_path, {})
+    cfg = make_config(tmp_path)
+    p = AccountProber(
+        cfg,
+        timeout=5,
+        codex_command=fake.command,
+        codex_env_for=lambda d: {**fake.env, "CODEX_HOME": str(d), "TMPDIR": "/t"},
+    )
+    assert (await p.probe(acct(cfg, "codex-a"))).status == "ok"
+    starts = [r for r in fake.records() if "env_keys" in r]
+    assert starts and not [r for r in starts if "TMPDIR" in r["env_keys"]]
+
+
+async def test_codex_app_server_exit_during_rate_limits_keeps_ok(tmp_path):
+    p, cfg, _ = codex_prober(tmp_path, {"rate_limits_exit": True})
+    r = await p.probe(acct(cfg, "codex-a"))
+    assert (r.status, r.windows) == ("ok", ())
+    assert r.fingerprint == fingerprint_of("fake@example.com")
+
+
+CANCEL_SCRIPT = """\
+import asyncio, os, subprocess, sys, time
+from switchboard.core.account_health import run_cmd
+pidfile = sys.argv[1]
+child = f"import os,time;open({pidfile!r},'w').write(str(os.getpid()));time.sleep(30)"
+
+
+def ready():
+    if not os.path.exists(pidfile):
+        return False
+    with open(pidfile) as fh:
+        return bool(fh.read())
+
+
+async def main():
+    t = asyncio.create_task(run_cmd([sys.executable, "-c", child], {}, 30))
+    while not ready():
+        await asyncio.sleep(0.05)
+    t.cancel()
+    try:
+        await t
+    except asyncio.CancelledError:
+        pass
+
+
+asyncio.run(main())
+time.sleep(0.3)
+with open(pidfile) as fh:
+    pid = fh.read()
+ps = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True)
+print("STAT=" + ps.stdout.strip())
+"""
+
+
+def test_run_cmd_cancel_reaps_without_loop_closed_warnings(tmp_path):
+    import subprocess
+
+    runner = tmp_path / "cancel.py"
+    runner.write_text(CANCEL_SCRIPT)
+    proc = subprocess.run(
+        [sys.executable, "-W", "default", str(runner), str(tmp_path / "pid")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "STAT=", proc.stdout  # gone, not a zombie
+    assert "is closed" not in proc.stderr, proc.stderr
+    assert "ResourceWarning" not in proc.stderr, proc.stderr
