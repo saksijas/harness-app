@@ -517,6 +517,29 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         "nosystem": {**ro, "GIT_CONFIG_NOSYSTEM": "0"},
         "pager": {**ro, "GIT_PAGER": "less"},
         "locks": {**ro, "GIT_OPTIONAL_LOCKS": "1"},
+        # M3b final security review S3: a pin without both safety pairs
+        # leaves fsmonitor or hooks on for git in the pinned dirs.
+        "pin without config": {
+            k: v for k, v in build.items() if not k.startswith("GIT_CONFIG_")
+        },
+        "pin with fsmonitor only": {**build, "GIT_CONFIG_COUNT": "1"},
+        "pin with hooksPath only": {
+            **build,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.hooksPath",
+            "GIT_CONFIG_VALUE_0": os.devnull,
+        },
+        "fsmonitor twice": {
+            **build,
+            "GIT_CONFIG_KEY_1": "core.fsmonitor",
+            "GIT_CONFIG_VALUE_1": "false",
+        },
+        "read-only pin with pager only": {
+            **ro,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.pager",
+            "GIT_CONFIG_VALUE_0": "cat",
+        },
     }
     for label, env in bad.items():
         proc = run_git_copy(copy, home, env)

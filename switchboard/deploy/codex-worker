@@ -115,6 +115,8 @@ fi
 if [[ -n "${GIT_PAGER+x}" && "$GIT_PAGER" != cat ]]; then
   git_refuse "GIT_PAGER may only be cat"
 fi
+fsmonitor_off=0
+hooks_off=0
 if [[ -n "${GIT_CONFIG_COUNT+x}" ]]; then
   if [[ ! "$GIT_CONFIG_COUNT" =~ ^[1-3]$ ]]; then
     git_refuse "GIT_CONFIG_COUNT must be 1 to 3, got $GIT_CONFIG_COUNT"
@@ -123,10 +125,17 @@ if [[ -n "${GIT_CONFIG_COUNT+x}" ]]; then
     key_var="GIT_CONFIG_KEY_$i"
     value_var="GIT_CONFIG_VALUE_$i"
     case "${!key_var:-}=${!value_var:-}" in
-      core.fsmonitor=false | core.hooksPath=/dev/null | core.pager=cat) ;;
+      core.fsmonitor=false) fsmonitor_off=1 ;;
+      core.hooksPath=/dev/null) hooks_off=1 ;;
+      core.pager=cat) ;;
       *) git_refuse "GIT_CONFIG_KEY_$i/GIT_CONFIG_VALUE_$i may only set core.fsmonitor=false, core.hooksPath=/dev/null or core.pager=cat" ;;
     esac
   done
+fi
+# A pin always turns fsmonitor and hooks off (both pins in core/worktrees.py
+# do): pinned without them, git would still run the dirs' fsmonitor or hooks.
+if [[ -n "${GIT_DIR:-}" && ( $fsmonitor_off != 1 || $hooks_off != 1 ) ]]; then
+  git_refuse "with GIT_DIR set, GIT_CONFIG_COUNT pairs must include core.fsmonitor=false and core.hooksPath=/dev/null"
 fi
 umask 0007
 exec "$CODEX_BIN" "$@"
