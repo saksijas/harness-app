@@ -103,15 +103,20 @@ Personas, task modes and repo-native setup ([plan](../plans/2026-10-02-switchboa
 account items above (login helper, health checks, usage-aware selection) remain for M3c.
 
 - **Schema**: migration version 2 on the M3a mechanism. New `personas` table (name unique
-  case-insensitively, NFKC-folded on write; unique `seed_key`; `archived`, never deleted);
-  defaulted columns `tasks.mode` (`code`), `tasks.persona_id`, `runs.persona_json`,
-  `runs.setup_json`. Pre-M3b rows keep working: tasks are `code`, runs have NULL snapshots.
+  case-insensitively: clash-checked NFKC + casefold; stored as entered; unique
+  `seed_key`; `archived`, never deleted); defaulted columns `tasks.mode` (`code`),
+  `tasks.persona_id`, `runs.persona_json`, `runs.setup_json`. Pre-M3b rows keep working:
+  tasks are `code`, runs have NULL snapshots.
 - **Presets** (committed YAML, seeded once per database by `seed_key`): Planner (Claude,
   read-only), Builder (Claude, build), Reviewer (Codex, read-only), Stack Reviewer
   (Claude, read-only).
 - **Modes** `deliver | plan | code | review | review_stack` pick the role; the persona picks
   runtime, model, effort and instructions; capability is the stricter of the two. A `qa`
-  persona may have either capability. A NULL-persona `code` task runs as the Builder.
+  persona may have either capability. A NULL-persona `code` task runs as the Builder
+  (Claude); a pre-M3b Codex task keeps running with no persona unless a Codex build
+  (or `qa`) persona exists. Without an explicit persona a new task gets the mode's first
+  persona whose runtime has a configured account, else the first in creation order. A
+  persona's role cannot change while open tasks name it.
 - **Per-run snapshot**: persona and composed setup are frozen on the run at start; edits
   affect future runs; resumes (also after a restart) read the snapshot. Resumed runs
   re-check their plugins.
@@ -147,8 +152,9 @@ account items above (login helper, health checks, usage-aware selection) remain 
   `switchboard codex-trust` and doctor's `codex trust` check cover accounts that have not.
 - **What M3c must keep**: `capacity.pick_account(core, provider, preferred)` (persona
   `preferred_accounts`), and the `RunSpec` fields `instructions`, `skills`, `plugins`,
-  `capability`, `effort`, `allow_mcp`, `disable_mcp`, `legacy_setup`. Disabling every
-  account of a provider parks that runtime's queued tasks.
+  `capability`, `effort`, `allow_mcp`, `disable_mcp`, `legacy_setup`. A runtime with no
+  configured account is refused at task creation; disabling every account of a provider
+  is capacity: its tasks stay queued (and "Start now" queues them) until one is enabled.
 
 ### M4 — Automatic task-to-reviewed-PR delivery
 

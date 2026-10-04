@@ -74,6 +74,23 @@ def has_usable_account(core: Core, provider: str) -> bool:
     return row is not None
 
 
+def waiting_note(core: Core, provider: str) -> str:
+    """Why a task for `provider` that was asked to start now is queued
+    instead (M3b final review P1): no usable account is capacity, not a
+    refusal, so the caller is told it waits rather than retrying."""
+    if not has_usable_account(core, provider):
+        return (
+            f"queued: waiting for a usable account; every {provider} account is "
+            "disabled (enable one with `switchboard account enable`)"
+        )
+    if pick_account(core, provider) is None:
+        return (
+            f"queued: waiting for a usable account; every {provider} account is "
+            "cooling down or busy"
+        )
+    return "no free capacity; it starts when a slot frees"
+
+
 def has_global_slot(core: Core, max_concurrent: int) -> bool:
     row = core.conn.execute(
         f"SELECT COUNT(*) AS n FROM runs WHERE status IN ({_ACTIVE})"

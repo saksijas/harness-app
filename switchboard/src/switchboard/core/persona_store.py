@@ -63,6 +63,16 @@ def _name_taken(core: Core, name: str, *, except_id: str | None = None) -> bool:
     )
 
 
+def _open_tasks_using(core: Core, persona_id: str) -> int:
+    """Tasks that name this persona and are not closed (done/cancelled)."""
+    row = core.conn.execute(
+        "SELECT COUNT(*) AS n FROM tasks WHERE persona_id = ?"
+        " AND status NOT IN ('done', 'cancelled')",
+        (persona_id,),
+    ).fetchone()
+    return int(row["n"])
+
+
 def _values(spec: PersonaSpec) -> tuple[Any, ...]:
     return (
         spec.name,
@@ -122,6 +132,16 @@ def patch_persona(
             return current
         if _name_taken(core, spec.name, except_id=persona_id):
             raise PersonaConflict(f"a persona named {spec.name!r} exists")
+        if spec.role != current.role:
+            # An open task naming this persona would no longer fit its mode
+            # (PersonaMismatch at start): refuse instead of breaking it.
+            n = _open_tasks_using(core, persona_id)
+            if n:
+                raise PersonaConflict(
+                    f"persona {current.name!r} is used by {n} open "
+                    f"task{'s' if n != 1 else ''}; its role cannot change until "
+                    "they are closed (archive it and create a new one instead)"
+                )
         core.conn.execute(
             "UPDATE personas SET name=?, description=?, role=?, runtime=?, model=?,"
             " effort=?, instructions=?, skills_json=?, plugins_json=?, capability=?,"

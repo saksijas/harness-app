@@ -526,6 +526,41 @@ export interface components {
             /** Orchestrator On */
             orchestrator_on: boolean;
         };
+        /** CreatedTaskOut */
+        CreatedTaskOut: {
+            /** Body */
+            body: string;
+            /** Branch */
+            branch: string | null;
+            /** Created At */
+            created_at: string;
+            /** Default Runtime */
+            default_runtime: string;
+            /** Id */
+            id: string;
+            /** Linear Id */
+            linear_id: string | null;
+            /** Mode */
+            mode: string;
+            /** Note */
+            note?: string | null;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Persona Id */
+            persona_id: string | null;
+            /** Phase */
+            phase: string;
+            /** Queue Pos */
+            queue_pos: number | null;
+            /** Repo */
+            repo: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Worktree */
+            worktree: string | null;
+        };
         /** DroppedPluginOut */
         DroppedPluginOut: {
             /** Name */
@@ -1930,7 +1965,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskOut"];
+                    "application/json": components["schemas"]["CreatedTaskOut"];
                 };
             };
             /** @description Validation Error */

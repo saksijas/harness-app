@@ -129,3 +129,51 @@ def test_task_add_prefers_an_active_persona_and_refuses_an_archived_one(
     assert main([*base, "--mode", "plan", "--persona", "PLANNER"]) == 2
     assert "archived" in capsys.readouterr().err
     assert core_of(tmp_path).list_tasks() == []
+
+
+# M3b final review P2: `task add` prefers a persona whose runtime has a
+# configured account (no Codex account here), as the API does.
+def test_task_add_review_prefers_a_persona_with_a_configured_account(
+    tmp_path, capsys
+) -> None:
+    from switchboard.core.personas import PersonaSpec
+
+    d = write_config(tmp_path)
+    assert main(["persona", "list", "--config", str(d)]) == 0
+    capsys.readouterr()
+    mine = persona_store.create_persona(
+        core_of(tmp_path),
+        PersonaSpec(
+            name="Claude Reviewer",
+            role="review",
+            runtime="claude",
+            capability="read_only",
+            instructions="Review it.",
+        ),
+    )
+    base = ["task", "add", "--config", str(d), "--repo", "app", "--title", "X"]
+    assert main([*base, "--mode", "review"]) == 0
+    task = core_of(tmp_path).get_task(capsys.readouterr().out.strip())
+    assert task.persona_id == mine.id and task.default_runtime == "claude"
+
+
+# M3b final review P8: a configured repo whose path is gone says so instead
+# of printing an empty-looking setup line.
+def test_repo_setup_reports_a_missing_path(tmp_path, capsys) -> None:
+    import shutil
+
+    d = write_config(tmp_path)
+    shutil.move(tmp_path / "repo", tmp_path / "moved")  # never deleted
+    assert main(["repo", "setup", "--config", str(d)]) == 0
+    out = capsys.readouterr().out
+    assert out == f"app: path does not exist ({tmp_path / 'repo'})\n"
+
+
+# M3b final review P9.
+def test_persona_list_help_says_it_seeds(capsys) -> None:
+    import pytest
+
+    with pytest.raises(SystemExit):
+        main(["persona", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "list personas (seeds the presets on a new database)" in out

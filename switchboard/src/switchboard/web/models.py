@@ -82,6 +82,12 @@ class InboxOut(BaseModel):
     runs: list[RunOut]
 
 
+class CreatedTaskOut(TaskOut):
+    # Set when "start now" queued the task instead (no free slot, or every
+    # account of its runtime disabled or cooling down): why it waits.
+    note: str | None = None
+
+
 class TaskDetailOut(TaskOut):
     runs: list[RunOut]
     events: list[dict[str, Any]]

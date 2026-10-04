@@ -107,16 +107,19 @@ edited or archived preset is never recreated. Personas are archived, never delet
 archived persona cannot be chosen for a new task, but a task that already names it still
 runs with it. Each run stores a **snapshot** of its persona and of its composed setup
 when it starts, so an edit affects future runs only (a resumed run, also after a
-restart, keeps its snapshot).
+restart, keeps its snapshot). A persona's role cannot change while a task that is not
+done or cancelled names it (409 with the count): archive it and create a new one.
 
 **Modes.** A task has a mode: `deliver | plan | code | review | review_stack`. Existing
 (pre-M3b) tasks are `code`. The mode picks the role (`plan` needs a `plan` persona,
 `code`/`deliver` a `build` one or a `qa` one, `review` a `review` one, `review_stack` a
 `review_stack` one); the persona picks runtime, model and instructions. Without an
-explicit persona a task gets the mode's first non-archived persona. Capability is the
-stricter of the two: `plan`, `review` and `review_stack` are read-only whatever the
-persona says. A `qa` persona may have either capability. A pre-M3b `code` task with no
-persona now runs as the Builder.
+explicit persona a task gets the mode's first non-archived persona, preferring one
+whose runtime has a configured account (with no Codex account, a Claude review persona
+you created beats the Codex Reviewer). Capability is the stricter of the two: `plan`,
+`review` and `review_stack` are read-only whatever the persona says. A `qa` persona may have either capability. A pre-M3b `code` task with no
+persona now runs as the Builder (Claude); a pre-M3b Codex task keeps running with no
+persona unless a Codex `build` (or `qa`) persona exists.
 
 **Role capabilities** are enforced in code, not by prompt text:
 
@@ -195,11 +198,16 @@ to what fits the mode; the server derives the runtime from the persona). Run det
 a Setup section: persona, mapped repo skill and whether the runtime sees it, plugins
 loaded and dropped with reasons, the MCP policy, warnings, the repo's setup and the
 instructions sent. The orchestrator's `create_task` takes `mode` and `persona` (by
-name), and its status snapshot lists the personas.
+name), and its status snapshot lists the personas (at most 20, with `personas_total`)
+and the mode and persona of each queued task and run.
 
-**Accounts.** When every account of a provider is disabled (`unusable`), queued tasks for
-that runtime are parked as drafts with the reason instead of blocking the queue; re-queue
-them after `switchboard account enable`.
+**Accounts.** A runtime with no account configured is refused when a task is created
+(422; nothing is created). When every configured account of a provider is disabled
+(`unusable`) or cooling down, that is capacity, not a refusal: "Start now" queues the
+task (201 with a `note` saying it waits for a usable account) and the queue keeps it
+queued until `switchboard account enable` (or the cooldown ending) makes one usable. Like
+any task waiting for capacity at the head of the queue, it holds back the tasks behind
+it.
 
 ## Telegram
 
@@ -334,7 +342,9 @@ switchboard openapi [--out FILE]                   # the API schema for web-ui
 `task add` resolves the persona like the API (any case; an active persona wins over an
 archived one of the same name) and refuses, creating nothing, a persona that does not fit
 the mode, an unknown one, or a runtime with no configured account (`--mode review` picks
-the Reviewer, a Codex persona). `codex-trust` prints a
+the Reviewer, a Codex persona, unless a review persona on a runtime with a configured
+account exists). `repo setup` says "path does not exist" for a repo whose path is gone.
+`codex-trust` prints a
 `[projects."<repo>"] trust_level = "trusted"` block per repo on stdout and a note on
 stderr: append the blocks to a Codex account's `config.toml` only if that account has
 not run a build in the repo yet (Codex writes the entry itself on the first one).

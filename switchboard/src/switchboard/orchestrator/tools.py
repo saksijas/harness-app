@@ -17,7 +17,8 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from switchboard.activity import summarize_args
-from switchboard.core import persona_store
+from switchboard.core import capacity, persona_resolve, persona_store
+from switchboard.core.models import Task
 from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
 from switchboard.core.personas import MODES
 from switchboard.core.runs import (
@@ -41,6 +42,8 @@ M2_RUNTIME = "claude"  # UNUSED since M3b: the runtime follows the persona
 RUNTIMES = ("claude", "codex")
 TITLE_MAX = 200
 PERSONA_NAME_MAX = 60
+MODE_MAX = 32  # the longest mode is 12 characters
+PERSONA_LIST_MAX = 20  # names listed in an unknown-persona error
 TEXT_MAX = 32000  # task body, follow-ups, replies to the user
 # A run in these states is blocked on a question only the user may answer.
 USER_ONLY_RUN_STATUSES = ("failed", "waiting")
@@ -249,7 +252,8 @@ class OrchestratorTools:
             raise ToolInputError("title is empty")
         body = _str_arg(args, "body", "", max_length=TEXT_MAX)
         repo = _str_arg(args, "repo")
-        mode = _str_arg(args, "mode", "code")
+        # Capped so an error never echoes a huge value (Task 8 minor).
+        mode = _str_arg(args, "mode", "code", max_length=MODE_MAX)
         runtime_arg = args.get("runtime")
         if runtime_arg is not None and not isinstance(runtime_arg, str):
             raise ToolInputError("runtime must be a string")
@@ -276,7 +280,16 @@ class OrchestratorTools:
             persona_id = found
         try:
             persona, runtime = choose_for_new_task(
-                self.core, mode=mode, persona_id=persona_id, runtime=runtime_arg
+                self.core,
+                mode=mode,
+                persona_id=persona_id,
+                runtime=runtime_arg,
+                # Prefer a persona whose runtime can run here (P2).
+                available={
+                    rt
+                    for rt in self.manager.runtimes
+                    if not self.manager.unavailable_reason(rt)
+                },
             )
         except PersonaMismatch as exc:
             return _error(str(exc))
@@ -298,12 +311,17 @@ class OrchestratorTools:
         return _merge_payload(await self._start(task.id), extra)
 
     def _persona_named(self, name: str) -> str | ToolResult:
-        """The id of the non-archived persona called `name` (trimmed, any
-        case), or an error result that lists the names the model may use."""
-        wanted = name.strip().casefold()
+        """The id of the non-archived persona called `name` (trimmed, matched
+        by `persona_store.name_key`: NFKC then casefold, as the store's clash
+        check, the API and the CLI), or an error result that lists the names
+        the model may use (at most PERSONA_LIST_MAX)."""
+        wanted = persona_store.name_key(name.strip())
         everyone = persona_store.list_personas(self.core, include_archived=True)
-        active = ", ".join(p.name for p in everyone if not p.archived) or "(none)"
-        named = [p for p in everyone if p.name.casefold() == wanted]
+        usable = [p.name for p in everyone if not p.archived]
+        active = ", ".join(usable[:PERSONA_LIST_MAX]) or "(none)"
+        if len(usable) > PERSONA_LIST_MAX:
+            active += f" …and {len(usable) - PERSONA_LIST_MAX} more"
+        named = [p for p in everyone if persona_store.name_key(p.name) == wanted]
         # An active persona wins over an archived one of the same name.
         match = next((p for p in named if not p.archived), named[0] if named else None)
         if match is None:
@@ -319,23 +337,33 @@ class OrchestratorTools:
             return _error(str(exc))
         except (WorktreeError, PersonaMismatch) as exc:
             return _error(f"task {task_id} could not start: {exc}")
-        status = self.core.get_task(task_id).status
+        task = self.core.get_task(task_id)
         if run is None:
+            # Queued instead (a full queue, or every account of the runtime
+            # disabled or cooling down): say why, so the model does not retry.
             return _ok(
                 {
                     "task_id": task_id,
-                    "status": status,
-                    "note": "no free capacity; it starts when a slot frees",
+                    "status": task.status,
+                    "note": capacity.waiting_note(self.core, self._runtime_of(task)),
                 }
             )
         return _ok(
             {
                 "task_id": task_id,
-                "status": status,
+                "status": task.status,
                 "run_id": run.id,
                 "run_status": run.status,
             }
         )
+
+    def _runtime_of(self, task: Task) -> str:
+        """The runtime the task's persona resolves to (default_runtime if it
+        no longer resolves)."""
+        try:
+            return persona_resolve.snapshot_for(self.core, task).runtime
+        except PersonaMismatch:
+            return task.default_runtime
 
     @_guarded
     async def reorder_queue(self, args: dict[str, Any]) -> ToolResult:

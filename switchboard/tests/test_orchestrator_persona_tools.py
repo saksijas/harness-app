@@ -264,3 +264,106 @@ async def test_a_persona_mismatch_inside_start_is_a_readable_error(
     assert "could not start" in text and "has role plan" in text
     assert "create_task failed" not in text
     assert seeded.core.list_runs() == []
+
+
+async def test_the_default_persona_prefers_a_runtime_that_can_run(seeded) -> None:
+    """M3b final review P2: no Codex runtime or account here, so a default
+    review task picks an operator-created Claude review persona over the
+    seeded Codex Reviewer (created first)."""
+    from switchboard.core.personas import PersonaSpec
+
+    persona_store.create_persona(
+        seeded.core,
+        PersonaSpec(
+            name="Claude Reviewer",
+            role="review",
+            runtime="claude",
+            capability="read_only",
+            instructions="Review it.",
+        ),
+    )
+    out = payload(await seeded.tools.create_task(new_task(mode="review")))
+    assert out["persona"] == "Claude Reviewer"
+
+
+# M3b final review P5 (and the Task 8 minors).
+async def test_persona_names_use_the_stores_name_key(seeded) -> None:
+    """NFKC then casefold, as the store's clash check, the API and the CLI:
+    a fullwidth P (U+FF30) names the Planner."""
+    out = payload(
+        await seeded.tools.create_task(new_task(mode="plan", persona="\uff30lanner"))
+    )
+    assert out["persona"] == "Planner"
+
+
+async def test_a_huge_mode_is_refused_without_echoing_it(seeded) -> None:
+    text = error_text(await seeded.tools.create_task(new_task(mode="m" * 20000)))
+    assert len(text) < 200 and "mode" in text
+    assert seeded.core.list_tasks() == []
+
+
+async def test_the_unknown_persona_error_lists_at_most_20_names(seeded) -> None:
+    from switchboard.core.personas import PersonaSpec
+
+    for i in range(25):
+        persona_store.create_persona(
+            seeded.core,
+            PersonaSpec(
+                name=f"Builder {i:02d}",
+                role="build",
+                runtime="claude",
+                capability="build",
+                instructions="",
+            ),
+        )
+    text = error_text(await seeded.tools.create_task(new_task(persona="Wizard")))
+    names = text.split("personas: ", 1)[1]
+    assert names.count(", ") == 19  # 20 names
+    assert "Planner" in names and "Builder 15" in names
+    assert "Builder 16" not in names
+    assert names.endswith("…and 9 more")  # 29 active personas
+
+
+# M3b final review P7: the snapshot says what each queued task and run is
+# for (mode, persona), and how many personas there are beyond the cap.
+async def test_the_snapshot_shows_mode_and_persona_of_queue_and_runs(
+    seeded,
+) -> None:
+    run = payload(
+        await seeded.tools.create_task(new_task(title="P", mode="plan", start=True))
+    )
+    queued = payload(await seeded.tools.create_task(new_task(title="Q", queue=True)))
+    old = seeded.core.create_task("Old", "app", queued=True)  # pre-M3b shape
+    snap = status_snapshot(seeded.core)
+    by_task = {r["task_id"]: r for r in snap["runs"]}
+    assert by_task[run["task_id"]]["mode"] == "plan"
+    assert by_task[run["task_id"]]["persona"] == "Planner"
+    queue = {t["task_id"]: t for t in snap["queue"]}
+    assert (queue[queued["task_id"]]["mode"], queue[queued["task_id"]]["persona"]) == (
+        "code",
+        "Builder",
+    )
+    assert (queue[old.id]["mode"], queue[old.id]["persona"]) == ("code", None)
+    assert snap["personas_total"] == 4
+
+
+def test_the_snapshot_caps_personas_and_the_prompt_says_so(seeded) -> None:
+    from switchboard.core.personas import PersonaSpec
+    from switchboard.core.snapshot import LIST_CAP
+
+    for i in range(LIST_CAP):
+        persona_store.create_persona(
+            seeded.core,
+            PersonaSpec(
+                name=f"Builder {i:02d}",
+                role="build",
+                runtime="claude",
+                capability="build",
+                instructions="",
+            ),
+        )
+    snap = status_snapshot(seeded.core)
+    assert len(snap["personas"]) == LIST_CAP
+    assert snap["personas_total"] == LIST_CAP + 4
+    text = " ".join(system_prompt([]).split())
+    assert f"at most {LIST_CAP} personas" in text and "personas_total" in text

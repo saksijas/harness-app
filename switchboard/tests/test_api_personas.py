@@ -486,3 +486,81 @@ def test_repo_setup_report(env, config):
     listed = client.get("/api/repos", headers=H).json()[0]
     assert listed["roles"] == {"plan": "spec", "build": "missing"}
     assert listed["allow_mcp"] is False
+
+
+# M3b final review P2: the mode's default persona prefers one whose runtime
+# can run here (a configured account, a registered runtime), then falls back
+# to creation order. No Codex account here, so the seeded Codex Reviewer is
+# skipped for an operator-created Claude review persona.
+def test_default_persona_prefers_a_runtime_with_a_configured_account(env):
+    client, core, *_ = env
+    made = client.post(
+        "/api/personas",
+        headers=H,
+        json={
+            "name": "Claude Reviewer",
+            "role": "review",
+            "runtime": "claude",
+            "capability": "read_only",
+            "instructions": "Review it.",
+        },
+    )
+    assert made.status_code == 201, made.text
+    r = client.post(
+        "/api/tasks",
+        headers=H,
+        json={"title": "R", "repo": "app", "mode": "review", "start": True},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["persona_id"] == made.json()["id"]
+    assert r.json()["default_runtime"] == "claude"
+    assert core.list_runs(task_id=r.json()["id"])[0].runtime == "claude"
+    # The Reviewer (codex, created first) is still refused when asked for.
+    reviewer = by_name(client, "Reviewer")["id"]
+    explicit = client.post(
+        "/api/tasks",
+        headers=H,
+        json={"title": "X", "repo": "app", "mode": "review", "persona_id": reviewer},
+    )
+    assert explicit.status_code == 422 and "codex" in explicit.text
+
+
+# M3b final review P6: changing the role of a persona that open tasks name
+# would silently break them (their mode no longer fits: PersonaMismatch at
+# start). The PATCH is a 409 naming how many open tasks use it; other edits
+# and archiving stay allowed, and a closed task does not count.
+def test_role_change_is_refused_while_open_tasks_use_the_persona(env):
+    client, *_ = env
+    made = client.post("/api/personas", headers=H, json=NEW).json()
+    tasks = [
+        client.post(
+            "/api/tasks",
+            headers=H,
+            json={"title": t, "repo": "app", "persona_id": made["id"], **extra},
+        ).json()
+        for t, extra in [("A", {}), ("B", {"queue": True}), ("C", {})]
+    ]
+    assert [t["persona_id"] for t in tasks] == [made["id"]] * 3
+    url = f"/api/personas/{made['id']}"
+    to_qa = {"role": "qa"}
+    r = client.patch(url, headers=H, json=to_qa)
+    assert r.status_code == 409, r.text
+    assert "3 open tasks" in r.json()["detail"]
+    assert client.get(url, headers=H).json()["role"] == "build"  # not written
+    # Other edits, the same role and archiving are fine.
+    assert client.patch(url, headers=H, json={"effort": "high"}).status_code == 200
+    assert client.patch(url, headers=H, json={"role": "build"}).status_code == 200
+    for t in tasks[:2]:
+        closed = client.post(
+            f"/api/tasks/{t['id']}/close", headers=H, json={"status": "done"}
+        )
+        assert closed.status_code == 200
+    r = client.patch(url, headers=H, json=to_qa)
+    assert r.status_code == 409 and "1 open task" in r.json()["detail"]
+    archived = client.patch(url, headers=H, json={"archived": True})
+    assert archived.status_code == 200 and archived.json()["archived"] is True
+    client.post(
+        f"/api/tasks/{tasks[2]['id']}/close", headers=H, json={"status": "cancelled"}
+    )
+    r = client.patch(url, headers=H, json=to_qa)
+    assert r.status_code == 200 and r.json()["role"] == "qa"
