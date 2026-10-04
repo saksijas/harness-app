@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -73,6 +74,11 @@ class _Waiting:
 
     runtime: str
     cause: Literal["account", "slot"]
+
+
+def _reason_rows(refusals: tuple[capacity.Refusal, ...]) -> list[dict[str, str]]:
+    """Refusals as event data (M3c Task 5)."""
+    return [{"alias": r.alias, "reason": r.reason} for r in refusals]
 
 
 def build_prompt(task: Task, capability: str = "build") -> str:
@@ -355,17 +361,26 @@ class RunManager:
         if reason := self.unavailable_reason(runtime):
             raise RuntimeUnavailable(reason)
         # Configured accounts that are all disabled or cooling down are
-        # capacity, not a refusal (M3b final review P1): pick_account finds
+        # capacity, not a refusal (M3b final review P1): select_account finds
         # none below, so the task is queued and waits like any full queue.
+        # Usage over the limit never makes it wait (M3c Task 5).
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)
         try:
-            account = capacity.pick_account(self.core, runtime, snap.preferred_accounts)
+            # M3c Task 5: the choice and its refusal reasons go to events.
+            selection = capacity.select_account(
+                self.core,
+                runtime,
+                snap.preferred_accounts,
+                skip_percent=self.config.settings.usage_skip_percent,
+            )
+            account = selection.alias
             full = not capacity.has_global_slot(
                 self.core, self.config.settings.max_concurrent_runs
             )
             if account is None or full:
+                self._record_no_capacity(task_id, runtime, selection, not full)
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
                 if task.status != "queued":
                     self.core.queue_task(task_id)
@@ -392,6 +407,14 @@ class RunManager:
             # Unbound claims only: a bound reservation belongs to its run.
             self.core.release_workspace(task_id, run_id=None, reason="start aborted")
             raise
+        self.core.record_event(
+            "run",
+            run.id,
+            "run.account_chosen",
+            account=account,
+            refused=_reason_rows(selection.refusals),
+            over_limit=_reason_rows(selection.over_limit),
+        )
         self.core.set_run_status(run.id, "running")
         run = self.core.get_run(run.id)
         try:
@@ -401,6 +424,40 @@ class RunManager:
         except Exception as exc:  # runtime could not open a session
             await self.failed(run.id, "crash", str(exc))
         return self.core.get_run(run.id)
+
+    def _record_no_capacity(
+        self, task_id: str, provider: str, selection: capacity.Selection, slot: bool
+    ) -> None:
+        """One `task.no_capacity` event per distinct wait (M3c Task 5): the
+        pump retries every tick, so an unchanged (reasons, global_slot) since
+        the task's last wait is not written again. A wait after the task's
+        latest run started is new and is written."""
+        reasons = _reason_rows(selection.refusals)
+        last = self.core.conn.execute(
+            "SELECT id, data_json FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = 'task.no_capacity'"
+            " ORDER BY id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        if last is not None:
+            started = self.core.conn.execute(
+                "SELECT MAX(e.id) AS id FROM events e JOIN runs r"
+                " ON e.subject_type = 'run' AND e.subject_id = r.id"
+                " WHERE r.task_id = ? AND e.kind = 'run.account_chosen'",
+                (task_id,),
+            ).fetchone()["id"]
+            old = json.loads(last["data_json"])
+            same = old.get("reasons") == reasons and old.get("global_slot") == slot
+            if same and (started is None or started < last["id"]):
+                return
+        self.core.record_event(
+            "task",
+            task_id,
+            "task.no_capacity",
+            provider=provider,
+            reasons=reasons,
+            global_slot=slot,
+        )
 
     def unavailable_reason(self, runtime: str) -> str | None:
         """Why tasks for `runtime` can never start with this config, or None."""

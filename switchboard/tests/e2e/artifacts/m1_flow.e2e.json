@@ -137,6 +137,7 @@
     "http": "POST /api/tasks/{task_id}/close",
     "run_events": [
       "run.created",
+      "run.account_chosen",
       "run.status",
       "run.session",
       "run.status",
