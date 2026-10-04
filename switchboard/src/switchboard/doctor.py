@@ -537,7 +537,11 @@ def _codex_worker(cli: Path, runner: Runner, daemon_user: str) -> list[Check]:
         )  # fmt: skip
     pinned = runner([*sudo, "exec", "hi"])
     if pinned.returncode == 64 and "only" in pinned.stderr:
-        second = Check("codex worker pinned", True, "refuses everything but app-server")
+        # M3c integration fixes: `login --device-auth` (account login) too.
+        second = Check(
+            "codex worker pinned", True,
+            "refuses everything but app-server and login --device-auth",
+        )  # fmt: skip
     elif pinned.returncode == 0:
         second = Check(
             "codex worker pinned", False,
@@ -689,6 +693,45 @@ def _codex_homes(config: Config, worker_uid: int, user: str) -> Check:
     if problems:
         return Check("codex homes", False, "; ".join(problems))
     return Check("codex homes", True, "private to the codex user (0700)")
+
+
+# M3c integration fixes: since the Task 6 fixes every claude-worker call but
+# --version refuses a CLAUDE_CONFIG_DIR that does not resolve to a directory
+# directly under the accounts root owned by the worker user.
+def _claude_homes(config: Config, worker_uid: int, user: str) -> Check:
+    problems = []
+    for account in config.accounts:
+        if account.provider != "claude":
+            continue
+        path, alias = str(account.config_dir), account.alias
+        real = Path(os.path.realpath(path))
+        if ".." in path or str(real.parent) != ACCOUNTS_ROOT:
+            problems.append(
+                f"{alias}: {path} must be directly under {ACCOUNTS_ROOT} "
+                f"(claude-worker refuses anything else); fix: install -d -o "
+                f"{user} -g {user} -m 0700 {ACCOUNTS_ROOT}/{alias} and set "
+                "config_dir to it"
+            )
+            continue
+        fix = f"fix: install -d -o {user} -g {user} -m 0700 {path}"
+        try:
+            st = stat_path(path)
+        except OSError:
+            problems.append(f"{alias}: {path} does not exist; {fix}")
+            continue
+        mode = stat.S_IMODE(st.st_mode)
+        if not stat.S_ISDIR(st.st_mode):
+            problems.append(f"{alias}: {path} is not a directory; {fix}")
+        elif st.st_uid != worker_uid:
+            problems.append(f"{alias}: {path} is owned by uid {st.st_uid}; {fix}")
+        elif mode != 0o700:
+            problems.append(f"{alias}: {path} has mode {mode:04o}; {fix}")
+    if problems:
+        return Check("claude homes", False, "; ".join(problems))
+    return Check("claude homes", True, "private to the worker user (0700)")
+
+
+# end M3c integration fixes
 
 
 def _repo_setups(config: Config) -> list[Check]:
@@ -1029,7 +1072,10 @@ def run_checks(
         if codex_uid is not None:
             codex_user = s.codex_worker_user or ""
             checks.append(_codex_homes(config, codex_uid, codex_user))
-        checks.append(_accounts_dir())
+    # M3c integration fixes: every claude-worker call needs these too, so a
+    # server always checks the accounts root, Codex configured or not.
+    checks.append(_accounts_dir())
+    checks.append(_claude_homes(config, uid, user))
     checks.append(_repo_permissions(config, runner, platform, uid))
     checks.append(probe_python := _probe_python(python))
     if not probe_python.ok:

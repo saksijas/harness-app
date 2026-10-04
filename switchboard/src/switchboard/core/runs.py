@@ -643,12 +643,20 @@ class RunManager:
                 return  # stopped, failed or restarted while probing
             if limit is None:
                 error_kind = "auth"
-                if not probed_auth:  # the monitor already switched it off
-                    # M3c Task 4 fixes: the monitor's reason, so a probe
-                    # that later says "logged in" brings the account back.
-                    from switchboard.core.health_monitor import LOGGED_OUT
+                # M3c integration fixes (ruling): the monitor may re-enable
+                # this account only when a probe confirmed the logout.
+                if probed_auth:
+                    # The monitor's `_apply` already recorded LOGGED_OUT (or
+                    # kept "not in config"); only fill it in if that failed.
+                    if st.get_state(self.core, run.account).usable:
+                        from switchboard.core.health_monitor import LOGGED_OUT
 
-                    st.set_usable(self.core, run.account, False, LOGGED_OUT)
+                        st.set_usable(self.core, run.account, False, LOGGED_OUT)
+                else:
+                    # Auth from the text alone (probe failed or hung): the
+                    # run's switch-off, like an `auth` failure. It stays off
+                    # until the operator acts (account login / enable).
+                    capacity.mark_unusable(self.core, run.account)
             else:
                 until = cooldowns.apply_limit(self.core, run.account, limit)
                 # M3c Task 4 fixes: the effective cooldown's stored kind; a

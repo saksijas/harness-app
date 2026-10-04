@@ -149,8 +149,41 @@ class FakeRunner:
         return self.probes.get(argv[-2], DENIED)
 
 
+SERVER_ACCOUNTS = "/srv/switchboard/accounts"
+
+
+def claude_home_stat(uid: int = WORKER_UID, mode: int = 0o700) -> os.stat_result:
+    return os.stat_result((stat_module.S_IFDIR | mode, 0, 0, 1, uid, uid, 0, 0, 0, 0))
+
+
 @pytest.fixture
-def host(config, tmp_path):
+def claude_homes() -> dict[str, os.stat_result]:
+    """M3c integration fixes: what a server's Claude account dirs look like
+    (claude-worker refuses any other CLAUDE_CONFIG_DIR), and their parent."""
+    root = os.stat_result((stat_module.S_IFDIR | 0o711, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+    return {
+        SERVER_ACCOUNTS: root,
+        f"{SERVER_ACCOUNTS}/claude-a": claude_home_stat(),
+        f"{SERVER_ACCOUNTS}/claude-b": claude_home_stat(),
+    }
+
+
+@pytest.fixture
+def host(config, tmp_path, monkeypatch, claude_homes):
+    # M3c integration fixes: a server's Claude accounts live directly under
+    # the accounts root, owned by the worker (doctor now always checks it).
+    for account in config.accounts:
+        account.config_dir = Path(f"{SERVER_ACCOUNTS}/{account.alias}")
+    real_stat = doctor.stat_path
+
+    def server_stat(p: str) -> os.stat_result:
+        if p in claude_homes:
+            return claude_homes[p]
+        if p.startswith(SERVER_ACCOUNTS):
+            raise FileNotFoundError(p)
+        return real_stat(p)
+
+    monkeypatch.setattr(doctor, "stat_path", server_stat)
     cli = tmp_path / "worker-cli"
     cli.write_text("#!/bin/sh\n")
     cli.chmod(0o755)
@@ -182,6 +215,8 @@ def test_isolated_host_passes(host) -> None:
         "repo setup app", "plugin dir",
         # M3c Task 8: always reported (no gh_config_dir: PASS "not configured")
         "github",
+        # M3c integration fixes: always on a server (claude-worker needs them)
+        "accounts dir", "claude homes",
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail
@@ -703,9 +738,10 @@ def owned(uid: int, gid: int, mode: int) -> os.stat_result:
 
 
 @pytest.fixture
-def codex_homes(tmp_path) -> dict[str, os.stat_result]:
+def codex_homes(tmp_path, claude_homes) -> dict[str, os.stat_result]:
     binary = os.stat_result((stat_module.S_IFREG | 0o755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
     return {
+        **claude_homes,  # M3c integration fixes: the server's Claude homes
         CODEX_HOME: dir_stat(),
         ACCOUNTS: owned(0, 0, 0o711),
         CODEX_BIN: binary,
@@ -748,6 +784,14 @@ def test_codex_checks_pass_on_a_correct_host(codex_host) -> None:
     cli = str(codex_host.settings.codex_worker_cli)
     assert [SUDO, "-n", "-u", "switchboard", "--", cli, "--version"] in runner.calls
     assert [SUDO, "-n", "-u", "switchboard", "--", cli, "exec", "hi"] in runner.calls
+
+
+def test_codex_worker_pinned_names_both_allowed_commands(codex_host) -> None:
+    """M3c integration fixes: the wrapper also allows `login --device-auth`
+    (account login); the PASS text must not say app-server only."""
+    check = by_name(run_checks(codex_host, TOKEN, CrossRunner()))["codex worker pinned"]
+    assert check.ok
+    assert "app-server" in check.detail and "login --device-auth" in check.detail
 
 
 def test_no_codex_account_means_no_codex_checks(host) -> None:
@@ -858,6 +902,78 @@ def test_accounts_dir_must_be_root_0711(codex_host, codex_homes, parent, text) -
 def test_accounts_dir_check_passes_on_a_correct_host(codex_host) -> None:
     check = by_name(run_checks(codex_host, TOKEN, CrossRunner()))["accounts dir"]
     assert check.ok and "0711" in check.detail
+
+
+# --- M3c integration fixes: Claude account dirs on a server ----------------
+# Since the Task 6 fixes every claude-worker call but --version refuses a
+# CLAUDE_CONFIG_DIR that is not directly under the accounts root and owned by
+# the worker user. Failure modes: a Claude-only server never checks the
+# accounts root or the homes (doctor green, every run exit 64); a config_dir
+# outside the root, nested, or a `..` path; a home owned by another uid or
+# open to group/other; a missing home.
+
+
+def test_a_claude_only_server_checks_the_accounts_dir_and_homes(host) -> None:
+    checks = run_checks(host, TOKEN, FakeRunner())
+    assert all(c.ok for c in checks), format_report(checks)
+    names = by_name(checks)
+    assert names["accounts dir"].ok and "0711" in names["accounts dir"].detail
+    assert names["claude homes"].ok and "0700" in names["claude homes"].detail
+    assert not [n for n in names if "codex" in n]
+
+
+def test_a_claude_only_server_with_a_bad_accounts_root_fails(
+    host, claude_homes
+) -> None:
+    claude_homes[SERVER_ACCOUNTS] = claude_home_stat()  # M2: sbworker 0700
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["accounts dir"]
+    assert not check.ok and f"owned by uid {WORKER_UID}" in check.detail
+    assert "fix: chown root:root" in check.detail
+
+
+@pytest.mark.parametrize(
+    "home",
+    [
+        "/var/lib/claude-a",  # outside the accounts root
+        f"{SERVER_ACCOUNTS}/claude-a/nested",
+        f"{SERVER_ACCOUNTS}/../accounts/claude-a",
+        SERVER_ACCOUNTS,  # the root itself
+    ],
+)
+def test_claude_homes_outside_the_accounts_root_fail(host, claude_homes, home) -> None:
+    host.accounts[0].config_dir = Path(home)
+    claude_homes[home] = claude_home_stat()  # otherwise a fine 0700 home
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["claude homes"]
+    assert not check.ok
+    assert f"must be directly under {SERVER_ACCOUNTS}" in check.detail
+    assert (
+        f"fix: install -d -o sbworker -g sbworker -m 0700 {SERVER_ACCOUNTS}/claude-a"
+        in check.detail
+    )
+    assert "claude-b" not in check.detail  # only the bad one is named
+
+
+@pytest.mark.parametrize(
+    ("home", "text"),
+    [
+        (claude_home_stat(uid=0), "owned by uid 0"),
+        (claude_home_stat(uid=CODEX_UID), f"owned by uid {CODEX_UID}"),
+        (claude_home_stat(mode=0o750), "mode 0750"),
+        (claude_home_stat(mode=0o500), "mode 0500"),
+        (None, "does not exist"),
+    ],
+)
+def test_claude_homes_must_be_owned_by_the_worker_0700(
+    host, claude_homes, home, text
+) -> None:
+    path = f"{SERVER_ACCOUNTS}/claude-b"
+    if home is None:
+        del claude_homes[path]
+    else:
+        claude_homes[path] = home
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["claude homes"]
+    assert not check.ok and text in check.detail and "claude-b" in check.detail
+    assert f"fix: install -d -o sbworker -g sbworker -m 0700 {path}" in check.detail
 
 
 class CrossRunner(CodexRunner):

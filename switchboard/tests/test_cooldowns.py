@@ -765,8 +765,13 @@ async def test_a_429_with_login_text_and_no_monitor_is_a_limit(harness):
     assert st.get_state(core, a.account).usable
 
 
+# M3c integration fixes (ruling): the monitor re-enables a run's login
+# failure only when a probe confirmed the logout. Changed deliberately: this
+# test used to expect LOGGED_OUT and a re-login recovery from the text alone,
+# which loops on a revoked token (the local status check still says "logged
+# in", the account is re-enabled, the next run fails the same way).
 @pytest.mark.parametrize("probe", ["error", "hang"])
-async def test_login_text_when_the_probe_fails_is_auth_and_a_relogin_recovers(
+async def test_login_text_when_the_probe_fails_is_auth_and_stays_off(
     harness, config, probe
 ):
     from switchboard.core.health_monitor import LOGGED_OUT
@@ -788,8 +793,47 @@ async def test_login_text_when_the_probe_fails_is_auth_and_a_relogin_recovers(
     assert body["error_kind"] == "auth" and "limit" not in body
     s = st.get_state(core, "claude-a")
     assert not s.usable and s.cooldown_until is None
+    # The run's switch-off (reason ""), never the monitor's LOGGED_OUT.
+    assert st.last_unusable_reason(core, "claude-a") == ""
+    # A later probe that says logged in does NOT bring it back, and pumps
+    # nothing: a revoked token still reads "logged in" locally.
+    pumps = []
+
+    async def pump():
+        pumps.append(1)
+
+    manager.health.on_recovered = pump
+    await manager.stop(a.id)
+    capacity.mark_unusable(core, "claude-b")
+    queued = core.create_task("Q", "app", runtime="claude", queued=True)
+    results["claude-a"] = ProbeResult("ok", "logged in")
+    await manager.health.check()
+    assert not st.get_state(core, "claude-a").usable
+    assert st.last_unusable_reason(core, "claude-a") != LOGGED_OUT
+    assert pumps == []
+    assert core.get_task(queued.id).status == "queued"
+    # The operator (`account login` / `account enable`) is what brings it back.
+    assert "usable" in st.operator_enable(core, "claude-a", logged_out=LOGGED_OUT)
+    assert capacity.pick_account(core, "claude") == "claude-a"
+
+
+async def test_a_probe_confirmed_logout_is_reenabled_by_a_relogin(harness, config):
+    from switchboard.core.health_monitor import LOGGED_OUT
+
+    results = {
+        "claude-a": ProbeResult("auth", "not logged in"),
+        "claude-b": ProbeResult("ok", "logged in"),
+    }
+    core, manager, _ = _with_monitor(harness, config, results)
+    a = await manager.start_task(core.create_task("A", "app").id)
+    assert a.account == "claude-a"
+    await manager.failed(
+        a.id, "rate_limit", "Your login has expired. Please run /login"
+    )
+    assert core.pending_question_for(a.id).body["error_kind"] == "auth"
     assert st.last_unusable_reason(core, "claude-a") == LOGGED_OUT
-    # A later probe that says logged in brings it back.
+    assert not st.get_state(core, "claude-a").usable
+    # The operator logs in again; the next probe says ok and re-enables it.
     results["claude-a"] = ProbeResult("ok", "logged in")
     await manager.health.check()
     assert st.get_state(core, "claude-a").usable
