@@ -154,7 +154,17 @@ def _update(
 
 
 def record_health(core: Core, alias: str, health: Health, detail: str) -> None:
+    """An unchanged (health, detail) only moves `health_at` and writes no
+    event (M3c Task 3), so the health ticker does not flood the event log."""
     detail = detail[:_DETAIL_MAX]
+    cur = get_state(core, alias)  # KeyError for an unknown alias, before a write
+    if (cur.health, cur.health_detail) == (health, detail):
+        with core.tx():
+            core.conn.execute(
+                "UPDATE accounts SET health_at = ? WHERE alias = ?",
+                (core.now(), alias),
+            )
+        return
     _update(
         core,
         alias,
@@ -233,3 +243,36 @@ def set_typed_cooldown(
         cooldown_kind=kind,
         reason=reason,
     )
+
+
+# M3c Task 3: usable flag with a reason, and the reason of the last switch-off.
+def set_usable(core: Core, alias: str, usable: bool, reason: str = "") -> None:
+    _update(
+        core,
+        alias,
+        "usable = ?",
+        (int(usable),),
+        "account.usable" if usable else "account.unusable",
+        reason=reason[:_REASON_MAX],
+    )
+
+
+def last_unusable_reason(core: Core, alias: str) -> str | None:
+    """The `reason` of the alias's latest `account.unusable` event ("" when
+    it had none, e.g. a run that failed with `auth`); None when there is no
+    such event."""
+    row = core.conn.execute(
+        "SELECT data_json FROM events WHERE subject_type = 'account'"
+        " AND subject_id = ? AND kind = 'account.unusable' ORDER BY id DESC LIMIT 1",
+        (alias,),
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        reason = json.loads(row["data_json"]).get("reason", "")
+    except (ValueError, AttributeError):
+        return ""
+    return reason if isinstance(reason, str) else ""
+
+
+# end M3c Task 3

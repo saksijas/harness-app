@@ -7,6 +7,12 @@ from switchboard.core.models import ACTIVE_RUN_STATUSES, Task
 from switchboard.core.service import Core
 
 _ACTIVE = ",".join(f"'{s}'" for s in ACTIVE_RUN_STATUSES)
+# M3c Task 3: a login the health monitor flagged (the same account under two
+# aliases, or an alias re-logged into another account) is never picked; it
+# needs the operator (`fix:` in health_detail).
+FLAGGED_HEALTH = ("duplicate", "drift")
+_FLAGGED = ",".join(f"'{h}'" for h in FLAGGED_HEALTH)
+# end M3c Task 3
 
 
 def sync_accounts(core: Core, accounts: list[AccountConfig]) -> None:
@@ -47,12 +53,14 @@ def pick_account(
     core: Core, provider: str, preferred: Sequence[str] = ()
 ) -> str | None:
     """The first eligible account in `preferred` order, else the first eligible
-    by alias. An unknown, unusable, operator-disabled, cooling-down or full
-    preferred account is skipped, never waited for."""
+    by alias. An unknown, unusable, operator-disabled, flagged (duplicate or
+    drift login), cooling-down or full preferred account is skipped, never
+    waited for."""
     rows = core.conn.execute(
         f"""
         SELECT a.alias FROM accounts a
         WHERE a.provider = ? AND a.usable = 1 AND a.disabled = 0
+          AND a.health NOT IN ({_FLAGGED})
           AND (a.cooldown_until IS NULL OR a.cooldown_until <= ?)
           AND (SELECT COUNT(*) FROM runs r
                WHERE r.account = a.alias AND r.status IN ({_ACTIVE})) < a.max_runs
@@ -68,13 +76,13 @@ def pick_account(
 
 
 def has_usable_account(core: Core, provider: str) -> bool:
-    """Whether `provider` has an account that is not switched off (unusable or
-    operator-disabled). A cooling down or full account still counts: that is
-    capacity, worth waiting for. Either way the task waits queued; this only
-    picks the note that says why."""
+    """Whether `provider` has an account that is not switched off (unusable,
+    operator-disabled, or a duplicate / drifted login). A cooling down or full
+    account still counts: that is capacity, worth waiting for. Either way the
+    task waits queued; this only picks the note that says why."""
     row = core.conn.execute(
         "SELECT 1 FROM accounts WHERE provider = ? AND usable = 1 AND disabled = 0"
-        " LIMIT 1",
+        f" AND health NOT IN ({_FLAGGED}) LIMIT 1",
         (provider,),
     ).fetchone()
     return row is not None
@@ -87,7 +95,8 @@ def waiting_note(core: Core, provider: str) -> str:
     if not has_usable_account(core, provider):
         return (
             f"queued: waiting for a usable account; every {provider} account is "
-            "disabled (enable one with `switchboard account enable`)"
+            "disabled, logged out or a flagged login (enable one with "
+            "`switchboard account enable`, or fix the login its health names)"
         )
     if pick_account(core, provider) is None:
         return (

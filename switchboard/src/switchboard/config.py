@@ -204,6 +204,11 @@ class Settings(BaseModel):
 
     # end M3c Task 8
 
+    # M3c Task 3: how often the health monitor probes every account (it also
+    # probes once at startup, in the background).
+    health_interval_minutes: int = Field(default=30, ge=1)
+    # end M3c Task 3
+
     @field_validator("plugin_dir")
     @classmethod
     def _plugin_dir_absolute(cls, v: Path | None) -> Path | None:

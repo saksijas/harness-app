@@ -3,6 +3,7 @@ import contextlib
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
+from datetime import timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -18,6 +19,8 @@ from switchboard.config import (
     pop_telegram_token,
 )
 from switchboard.core import capacity, persona_seed
+from switchboard.core.account_health import AccountProber  # M3c Task 3
+from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
@@ -34,6 +37,9 @@ from switchboard.web.pages import pages_router
 from switchboard.web.stream import EventStreams
 
 TICK_SECONDS = 10
+# M3c Task 3: how often the health loop asks the monitor whether a check is
+# due (health_interval_minutes decides when one actually runs).
+HEALTH_TICK_SECONDS = 10
 log = logging.getLogger(__name__)
 
 BrainFactory = Callable[[OrchestratorTools], OrchestratorBrain]
@@ -82,6 +88,7 @@ def build(
     environ: MutableMapping[str, str] | None = None,
     telegram_min_interval: float = 1.0,
     streams: EventStreams | None = None,
+    prober: AccountProber | None = None,  # M3c Task 3
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -111,6 +118,9 @@ def build(
     core = Core(connect(settings.db_path))
     capacity.sync_accounts(core, config.accounts)
     persona_seed.seed_personas(core)
+    # M3c Task 3: probing is on in production (no injected runtimes) or when a
+    # prober is injected; a test with injected runtimes never runs `claude`.
+    probing = runtimes is None or prober is not None
     if runtimes is None:
         from switchboard.runtimes.claude import ClaudeRuntime
 
@@ -140,6 +150,32 @@ def build(
             await telegram.send_to_user(text)
         else:
             core.record_message("orch_to_user", "web", text)
+
+    # M3c Task 3: account health. Notices go where the orchestrator's go
+    # (Telegram, else the web messages); a recovery pumps the queue.
+    monitor: HealthMonitor | None = None
+    if probing:
+        monitor = HealthMonitor(
+            core,
+            config.accounts,
+            prober or AccountProber(config),
+            interval=timedelta(minutes=settings.health_interval_minutes),
+            notify=send_to_user,
+            on_recovered=manager.pump_queue,
+        )
+
+    async def health_forever(hm: HealthMonitor) -> None:
+        # Its own loop, not the queue tick: a check can take up to its cap,
+        # and the queue and stall checks must not wait for it. The first
+        # check runs at once, so startup never waits for a probe.
+        while True:
+            try:
+                await hm.tick()
+            except Exception:
+                log.exception("account health check failed; will retry")
+            await asyncio.sleep(HEALTH_TICK_SECONDS)
+
+    # end M3c Task 3
 
     orchestrator: Orchestrator | None = None
     chat: Callable[[str], Awaitable[None]] | None = None
@@ -191,6 +227,8 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        if monitor is not None:  # M3c Task 3; cancelled (probes killed) on exit
+            background.append(asyncio.create_task(health_forever(monitor)))
         if telegram is not None:
             background.append(asyncio.create_task(telegram.send_loop()))
             background.append(asyncio.create_task(telegram.poll_loop()))
@@ -234,4 +272,5 @@ def build(
     app.state.telegram = telegram
     app.state.orchestrator = orchestrator
     app.state.streams = live
+    app.state.health = monitor  # M3c Task 3
     return app, manager
