@@ -76,6 +76,17 @@
             ],
             "title": "Fix"
           },
+          "fix_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fix Warning"
+          },
           "health": {
             "default": "unknown",
             "title": "Health",
@@ -1743,10 +1754,19 @@
             ],
             "title": "Reason"
           },
+          "root_steps": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Root Steps",
+            "type": "array"
+          },
           "state": {
             "enum": [
               "cloning",
               "added",
+              "needs_root",
               "failed",
               "unknown"
             ],

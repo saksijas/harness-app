@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -72,6 +73,9 @@ MAX_TEXT = 32000
 # `checking: true` (the probe goes on; its result lands in Core). A probe can
 # queue behind a running full check, each bounded by the monitor's cap.
 CHECK_WAIT = 20.0
+# M3c Task 10 fixes: a "Check now" within this many seconds of the last probe
+# answers from the row (repeated clicks do not hammer the provider).
+CHECK_MIN_INTERVAL = 30.0
 
 
 class NewTask(BaseModel):
@@ -150,6 +154,9 @@ def api_router(
     github: GitHubAuth | None = None,
     gh_runner: Runner = run_cmd,
     repo_adds: RepoAdds | None = None,
+    # M3c Task 10 fixes: the `--config <abs dir>` the fix lines name (the
+    # CLI's and the health monitor's); None: no flag.
+    config_hint: str | None = None,
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
     when the orchestrator is off. The only locks are the Tailscale header and
@@ -158,6 +165,9 @@ def api_router(
     core = manager.core
     settings = manager.config.settings
     live = streams or EventStreams(core)
+    # M3c Task 10 fixes: shutdown (RepoAdds.stop) cancels clones, "Check now"
+    # probes and the picker's listing.
+    adds = repo_adds if repo_adds is not None else RepoAdds()
     router = APIRouter(
         dependencies=[
             Depends(require_login(settings)),
@@ -456,7 +466,7 @@ def api_router(
         now = core.clock()
         rows = []
         for s in account_state.list_states(core):
-            status = account_status(s, now)
+            status = account_status(s, now, config_hint)  # M3c Task 10 fixes
             rows.append(
                 AccountOut(
                     alias=s.alias,
@@ -470,6 +480,7 @@ def api_router(
                     active_runs=active.get(s.alias, 0),
                     status=status.label,
                     fix=status.fix,
+                    fix_warning=status.warning,  # M3c Task 10 fixes
                     health=s.health,
                     health_detail=s.health_detail,
                     health_at=s.health_at,
@@ -519,8 +530,12 @@ def api_router(
             )
         task = checks.get(alias)
         if task is None or task.done():
+            # M3c Task 10 fixes: probed moments ago: answer from the row.
+            if _recent(account_state.get_state(core, alias).health_at, core):
+                return next(a for a in account_rows() if a.alias == alias)
             # pump=True: a recovered account starts the tasks waiting for it.
             task = checks[alias] = asyncio.create_task(health.check({alias}))
+            adds.track(task)  # M3c Task 10 fixes: cancelled at shutdown
         # asyncio.wait never cancels the probe; a client that goes away
         # leaves it running too.
         await asyncio.wait({task}, timeout=CHECK_WAIT)
@@ -543,11 +558,24 @@ def api_router(
     router.include_router(persona_router(manager))
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
-    add_routes(router, manager, github, gh_runner, repo_adds)
+    add_routes(router, manager, github, gh_runner, adds)
     return router
 
 
 # M3c Task 10
+def _recent(health_at: str | None, core: Any) -> bool:
+    """Whether the last probe is younger than CHECK_MIN_INTERVAL."""
+    if not health_at:
+        return False
+    try:
+        at = datetime.fromisoformat(health_at)
+    except ValueError:
+        return False
+    at = at if at.tzinfo else at.replace(tzinfo=UTC)
+    age = (core.clock() - at).total_seconds()
+    return 0 <= age < CHECK_MIN_INTERVAL
+
+
 def _utc(when: Any) -> str | None:
     """A usage reset time as UTC ISO; None when absent or naive (unknown
     offset)."""

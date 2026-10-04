@@ -185,6 +185,12 @@ def test_picker_cache_expires(api, monkeypatch):
     n = len(calls(ghcfg))
     monkeypatch.setattr(github_api, "CACHE_SECONDS", 0.0)
     client.get("/api/github/repos", headers=H)
+    # M3c Task 10 fixes: the refresh runs in the background (stale-while-
+    # revalidate), so wait for it rather than for the response.
+    for _ in range(100):
+        if len(calls(ghcfg)) > n:
+            break
+        time.sleep(0.05)
     assert len(calls(ghcfg)) > n
 
 
@@ -289,7 +295,7 @@ def test_post_clones_in_the_background_and_reports_through_events(api):
     r = client.post("/api/repos", headers=H, json={"slug": "octo/app"})
     assert r.status_code == 202 and r.json() == {"status": "accepted", "alias": "app"}
     s = wait_state(client, "app")
-    assert s == {"alias": "app", "state": "added", "reason": None}
+    assert s == {"alias": "app", "state": "added", "reason": None, "root_steps": []}
     assert "app" in [x["alias"] for x in client.get("/api/repos", headers=H).json()]
     assert (
         yaml.safe_load((cfg / "repos.yaml").read_text())["repos"][0]["alias"] == "app"
@@ -362,7 +368,12 @@ def test_a_failure_inside_the_lock_is_recorded_once(api, monkeypatch):
         == 202
     )
     s = wait_state(client, "app")
-    assert s == {"alias": "app", "state": "failed", "reason": "repos_root vanished"}
+    assert s == {
+        "alias": "app",
+        "state": "failed",
+        "reason": "repos_root vanished",
+        "root_steps": [],
+    }
     kinds = [e["kind"] for e in core.events_for("repo", "app")]
     assert kinds == ["repo.add_requested", "repo.add_failed"]
 
@@ -397,7 +408,12 @@ def test_a_retry_after_a_failure_reads_cloning_not_failed(api, monkeypatch):
 def test_status_of_unknown_and_hand_registered_aliases(api, tmp_path):
     client, config, *_ = api
     s = client.get("/api/repos/nothing/add-status", headers=H).json()
-    assert s == {"alias": "nothing", "state": "unknown", "reason": None}
+    assert s == {
+        "alias": "nothing",
+        "state": "unknown",
+        "reason": None,
+        "root_steps": [],
+    }
     from switchboard.config import RepoConfig
 
     config.repos.append(RepoConfig(alias="byhand", path=tmp_path / "byhand"))
@@ -410,7 +426,8 @@ def test_repos_root_unset_is_422(api):
     client, config, *_ = api
     config.settings.repos_root = None
     r = client.post("/api/repos", headers=H, json={"slug": "octo/app"})
-    assert r.status_code == 422 and "repos_root" in r.json()["detail"]
+    # M3c Task 10 fixes: the app handler's list shape.
+    assert r.status_code == 422 and "repos_root" in r.json()["detail"][0]["msg"]
 
 
 def test_cross_site_post_is_refused(api):

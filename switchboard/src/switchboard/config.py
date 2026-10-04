@@ -523,10 +523,14 @@ def check_new_repo_paths(candidate: Config, repos: list[RepoConfig]) -> None:
     entries of `candidate` that a hand edit of the repo list added or changed.
     Raise ValueError to refuse the reload (the old list stays, logged).
 
-    TODO(M3c controller, once the Task 8/11 security fixes merge): call
-    `switchboard.runtimes.home_confine.check_read_allow(candidate, repo.path)`
-    for each repo in `repos` here (not on this branch yet)."""
-    return None
+    M3c Task 10 fixes: each path is vetted like `repo add` vets it
+    (`home_confine.check_read_allow`: laptop mode only)."""
+    # Imported here: home_confine imports this module.
+    from switchboard.runtimes.home_confine import check_read_allow
+
+    for repo in repos:
+        if problem := check_read_allow(candidate, repo.path):
+            raise ValueError(f"repo {repo.alias}: {problem}")
 
 
 # end M3c Task 9 fixes

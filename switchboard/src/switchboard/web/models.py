@@ -158,13 +158,20 @@ class AccountOut(BaseModel):
     max_runs: int
     cooldown_until: str | None
     # M3c Task 10: switched on (not disabled, logged out or a flagged login).
-    # A cooling-down or full account is still usable; `status` says which.
+    # A cooling-down or full account is still usable. `status` says cooling;
+    # full is `active_runs >= max_runs` (M3c Task 10 fixes: not a status, the
+    # same as `switchboard account list`).
     usable: bool
     active_runs: int
     # M3c Task 10 (additive, defaulted). Never config_dir; the fingerprint
     # is cut to 8 characters.
-    status: str = ""  # core.account_status label: ready, disabled, ...
+    # core.account_status label: ready, disabled, needs login, duplicate
+    # login, login changed, cooling (<kind>) until <time>, probe error.
+    status: str = ""
     fix: str | None = None  # a ready-to-run command, None when ready
+    # M3c Task 10 fixes: set when `fix` is only an optional override (e.g.
+    # `--clear-cooldown`), saying what it costs; show it with the command.
+    fix_warning: str | None = None
     health: str = "unknown"
     health_detail: str | None = None
     health_at: str | None = None

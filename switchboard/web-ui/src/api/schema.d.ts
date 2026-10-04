@@ -521,6 +521,8 @@ export interface components {
             fingerprint?: string | null;
             /** Fix */
             fix?: string | null;
+            /** Fix Warning */
+            fix_warning?: string | null;
             /**
              * Health
              * @default unknown
@@ -1038,10 +1040,15 @@ export interface components {
             /** Reason */
             reason?: string | null;
             /**
+             * Root Steps
+             * @default []
+             */
+            root_steps: string[];
+            /**
              * State
              * @enum {string}
              */
-            state: "cloning" | "added" | "failed" | "unknown";
+            state: "cloning" | "added" | "needs_root" | "failed" | "unknown";
         };
         /** RepoOut */
         RepoOut: {

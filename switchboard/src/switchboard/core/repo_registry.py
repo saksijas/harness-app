@@ -225,7 +225,8 @@ def _appended_text(path: Path, text: str, repo: RepoConfig) -> str:
     except Exception as exc:
         raise RepoError(f"{path} has an invalid repo entry. {fix_hand}") from exc
     if any(isinstance(r, dict) and r.get("alias") == repo.alias for r in old):
-        raise RepoError(f"alias {repo.alias!r} is already registered in {path}")
+        # M3c Task 10 fixes: a conflict (409 / repo.add_refused).
+        raise _conflict(f"alias {repo.alias!r} is already registered in {path}")
 
     body = text if not text or text.endswith("\n") else text + "\n"
     if "repos" not in data:
@@ -436,7 +437,7 @@ def harden(path: Path, group: str | None) -> list[str]:
 # --- add --------------------------------------------------------------------
 
 
-def _event(core: Core | None, kind: str, alias: str, **data: str) -> None:
+def _event(core: Core | None, kind: str, alias: str, **data: Any) -> None:
     if core is None:
         return
     try:
@@ -630,12 +631,12 @@ async def add_repo(
         path, group = _preflight(config, alias)  # again: the file may have changed
         for r in config.repos:
             if r.alias == alias or _same_path(r.path, path):
-                raise RepoError(
+                raise _conflict(
                     f"{'alias ' + repr(alias) if r.alias == alias else str(path)} is "
                     f"already registered (as {r.alias!r}); nothing was changed"
                 )
         if os.path.lexists(path):
-            raise RepoError(
+            raise _conflict(
                 f"{path} already exists; pick another --alias or move it away "
                 "(nothing was changed)"
             )
@@ -702,45 +703,113 @@ async def add_repo(
                 failed("interrupted")
             raise
         config.reload_repos(force=True, in_use=in_use)
-        _event(core, "repo.added", alias, slug=full, path=str(path), branch=branch)
+        # M3c Task 10 fixes: the root steps travel with the event (the API's
+        # add-status shows them; RepoGuard decides whether they are pending).
+        _event(
+            core,
+            "repo.added",
+            alias,
+            slug=full,
+            path=str(path),
+            branch=branch,
+            root_steps=list(steps),
+        )
         return AddResult(repo, tuple(steps))
 
 
 # M3c Task 10: the API validates before it answers 202 and starts the clone
 # in the background.
 def preflight(
-    config: Config, slug: str, alias: str | None, default_branch: str | None = None
+    config: Config,
+    slug: str,
+    alias: str | None,
+    default_branch: str | None = None,
+    core: Core | None = None,
 ) -> str:
     """Every check `add_repo` makes before its lock, plus the taken-alias and
     taken-path checks it repeats under the lock. Starts no process and
     changes nothing on disk. Returns the alias; RepoError otherwise, with
-    `conflict = True` when the alias, its path or its directory is taken.
-    `add_repo` checks all of it again under the registry lock (the race
-    guard): this only makes the common refusals synchronous."""
-    _, name = parse_slug(slug)
-    alias = check_alias(alias if alias is not None else name)
+    `conflict = True` when the alias, its path or its directory is taken,
+    or (with `core`) the repo was already added under an alias that is still
+    configured. `add_repo` checks all of it again under the registry lock
+    (the race guard): this only makes the common refusals synchronous."""
+    owner, name = parse_slug(slug)
+    # M3c Task 10 fixes: the default alias gets the --alias hint.
+    alias = check_alias(alias) if alias is not None else _default_alias(name)
     if default_branch is not None:
         check_branch(default_branch)
     config.reload_repos()
+    if core is not None:
+        # M3c Task 10 fixes: the same repo under a second alias.
+        other = registered_slugs(core, config).get(f"{owner}/{name}".lower())
+        if other is not None:
+            raise _conflict(
+                f"{owner}/{name} is already registered (as {other!r}); "
+                "nothing was changed"
+            )
     root = config.settings.repos_root
     path = root / alias if root is not None else None
     for r in config.repos if path is not None else ():
         if r.alias == alias or _same_path(r.path, path):
-            err = RepoError(
+            raise _conflict(
                 f"{'alias ' + repr(alias) if r.alias == alias else str(path)} is "
                 f"already registered (as {r.alias!r}); nothing was changed"
             )
-            err.conflict = True
-            raise err
     if path is not None and os.path.lexists(path):
-        err = RepoError(
+        raise _conflict(
             f"{path} already exists; pick another alias or move it away "
             "(nothing was changed)"
         )
-        err.conflict = True
-        raise err
     _preflight(config, alias)  # settings, permissions, the repos.yaml dry run
     return alias
+
+
+# M3c Task 10 fixes
+def _conflict(message: str) -> RepoError:
+    """A refusal because the alias, its path, its directory or the repo is
+    taken: an API 409, recorded as `repo.add_refused` (never `add_failed`,
+    which would make an added alias read as failed)."""
+    err = RepoError(message)
+    err.conflict = True
+    return err
+
+
+def registered_slugs(core: Core, config: Config) -> dict[str, str]:
+    """Lower-cased `owner/name` -> alias, for `repo.added` events whose alias
+    is still in the repo list."""
+    aliases = {r.alias for r in config.repos}
+    out: dict[str, str] = {}
+    for row in core.conn.execute(
+        "SELECT subject_id, data_json FROM events WHERE kind = 'repo.added'"
+        " AND subject_type = 'repo' ORDER BY id"
+    ):
+        try:
+            slug = json.loads(row["data_json"]).get("slug")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(slug, str) and row["subject_id"] in aliases:
+            out[slug.lower()] = row["subject_id"]
+    return out
+
+
+def lock_free(config: Config) -> bool:
+    """Whether nobody holds the registry lock now (no `repo add` runs in any
+    process). Takes the flock without waiting and releases it at once."""
+    lp = lock_path(config)
+    try:
+        fd = os.open(lp, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        return False  # cannot tell: assume someone does
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)  # releases the flock, if taken
+    return True
+
+
+# end M3c Task 10 fixes
 
 
 # end M3c Task 10

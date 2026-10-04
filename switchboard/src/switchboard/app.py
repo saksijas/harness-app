@@ -157,6 +157,9 @@ def build(
 
     # M3c Task 3: account health. Notices go where the orchestrator's go
     # (Telegram, else the web messages); a recovery pumps the queue.
+    # M3c Task 6 fixes: fix lines name this config dir (--config); M3c Task
+    # 10 fixes: the dashboard's too.
+    config_hint = os.path.abspath(config.config_dir) if config.config_dir else None
     monitor: HealthMonitor | None = None
     if probing:
         monitor = HealthMonitor(
@@ -166,10 +169,7 @@ def build(
             interval=timedelta(minutes=settings.health_interval_minutes),
             notify=send_to_user,
             on_recovered=manager.pump_queue,
-            # M3c Task 6 fixes: fix lines name this config dir (--config).
-            config_hint=(
-                os.path.abspath(config.config_dir) if config.config_dir else None
-            ),
+            config_hint=config_hint,
         )
         manager.health = monitor  # M3c Task 4: auth vs limit on a run failure
 
@@ -260,7 +260,8 @@ def build(
             for task in background:
                 await _stop(task)
             # M3c Task 10: a clone in flight is cancelled (moved aside, and
-            # recorded as failed), not left running past shutdown.
+            # recorded as failed), not left running past shutdown; M3c Task 10
+            # fixes: "Check now" probes and the picker's listing too.
             await repo_adds.stop()
             if orchestrator is not None:
                 await orchestrator.close()
@@ -291,6 +292,7 @@ def build(
             health=monitor,
             github=github_auth(config),
             repo_adds=repo_adds,
+            config_hint=config_hint,  # M3c Task 10 fixes
         ),
         prefix="/api",
     )

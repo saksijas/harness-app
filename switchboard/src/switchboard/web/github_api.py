@@ -6,15 +6,22 @@
   one listing (single flight) and the result is cached CACHE_SECONDS. Only
   slug, visibility and default branch leave this module; names that are not
   a valid `owner/name` are dropped. A gh failure is a short 502 (gh's stderr
-  is never read back: it can carry token fragments); with an older listing
-  in memory a non-forced request gets that one, marked `stale`.
-- `POST /repos`: validated synchronously (`repo_registry.preflight`; 422, or
-  409 for a taken alias / directory), then 202 and the clone runs as a
-  background task (`repo_registry.add_repo`, which re-checks under its lock).
-  One add per alias and per repo at a time (409). Progress is the `repo.*`
-  events (subject `repo`, id alias), which the live stream carries.
-- `GET /repos/{alias}/add-status`: an add in flight here is `cloning`;
-  otherwise the newest `repo.*` event decides.
+  is never read back: it can carry token fragments). M3c Task 10 fixes:
+  stale-while-revalidate - an expired listing is answered at once, marked
+  `stale`, while one background refresh runs; a failure is remembered for
+  FAIL_SECONDS (no gh run per request); `refresh=true` always asks gh.
+- `POST /repos`: validated synchronously (`repo_registry.preflight`; 422 in
+  the app's list shape, or 409 for a taken alias / directory / repo), then
+  202 and the clone runs as a background task (`repo_registry.add_repo`,
+  which re-checks under its lock; a conflict found there is
+  `repo.add_refused`). One add per alias and per repo at a time (409).
+  Progress is the `repo.*` events (subject `repo`, id alias), which the live
+  stream carries.
+- `GET /repos/{alias}/add-status`: an add in flight here is `cloning`; an
+  alias in the repo list is `added`, or `needs_root` while RepoGuard refuses
+  tasks on it (server mode on Linux: root has not run `root_steps` yet);
+  otherwise the newest `repo.*` event decides (a `cloning` that nothing runs
+  and nobody holds the registry lock for is `failed`: interrupted).
 
 The orchestrator has no route or tool here: it asks the operator.
 """
@@ -32,6 +39,7 @@ from fastapi import APIRouter, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, Field
 
 from switchboard.activity import redact
+from switchboard.core import repo_guard
 from switchboard.core.github import (
     GitHubAuth,
     GitHubError,
@@ -39,14 +47,23 @@ from switchboard.core.github import (
     gh_json,
     run_cmd,
 )
-from switchboard.core.repo_registry import RepoError, add_repo, parse_slug, preflight
+from switchboard.core.repo_registry import (
+    RepoError,
+    add_repo,
+    lock_free,
+    parse_slug,
+    preflight,
+    registered_slugs,
+)
 from switchboard.core.runs import RunManager
+from switchboard.web.personas_api import error_item
 
 log = logging.getLogger(__name__)
 
 # Read at call time (tests shorten them).
 GH_TIMEOUT = 30.0
 CACHE_SECONDS = 300.0
+FAIL_SECONDS = 60.0  # M3c Task 10 fixes: a failed listing is remembered
 MAX_ORGS = 10
 LIST_LIMIT = 200
 _FIELDS = "nameWithOwner,visibility,defaultBranchRef,isArchived"
@@ -60,13 +77,20 @@ NOT_SET_UP = (
 )
 _GH_FIX = "fix: run `switchboard doctor` (GitHub checks), then refresh"
 
-# Event kind -> add-status state. `repo.add_requested` is this API's own.
+# Event kind -> add-status state. `repo.add_requested` and (M3c Task 10
+# fixes) `repo.add_refused` are this API's own.
 _STATES: dict[str, Literal["cloning", "added", "failed"]] = {
     "repo.add_requested": "cloning",
     "repo.clone_started": "cloning",
     "repo.added": "added",
     "repo.add_failed": "failed",
+    "repo.add_refused": "failed",
 }
+_INTERRUPTED = "interrupted: the daemon stopped"
+_NEEDS_ROOT = (
+    "registered, but no task starts on it until root runs root_steps "
+    "(server mode: chattr +i)"
+)
 
 
 class GithubRepoOut(BaseModel):
@@ -82,7 +106,9 @@ class GithubRepoOut(BaseModel):
 class GithubReposOut(BaseModel):
     repos: list[GithubRepoOut]
     cached_at: str  # UTC, when gh was asked
-    stale: bool  # True: refreshing failed; this is the previous listing
+    # True: older than the cache window; a refresh runs in the background or
+    # the last one failed (M3c Task 10 fixes: stale-while-revalidate).
+    stale: bool
 
 
 class NewRepo(BaseModel):
@@ -99,8 +125,13 @@ class RepoAddOut(BaseModel):
 
 class RepoAddStatusOut(BaseModel):
     alias: str
-    state: Literal["cloning", "added", "failed", "unknown"]
+    # M3c Task 10 fixes: `needs_root` - in the repo list, but RepoGuard
+    # refuses tasks on it until root ran `root_steps` (server mode, Linux).
+    state: Literal["cloning", "added", "needs_root", "failed", "unknown"]
     reason: str | None = None
+    # The commands only root can run (`chattr +i`), from the `repo.added`
+    # event; [] in laptop mode. Pending only while `state` is `needs_root`.
+    root_steps: list[str] = []
 
 
 @dataclass(frozen=True)
@@ -137,12 +168,18 @@ def _retrieve(task: asyncio.Task[Any]) -> None:
 
 
 class _Picker:
-    def __init__(self, auth: GitHubAuth, runner: Runner) -> None:
+    def __init__(
+        self, auth: GitHubAuth, runner: Runner, adds: "RepoAdds | None" = None
+    ) -> None:
         self.auth, self.runner = auth, runner
+        self.adds = adds  # M3c Task 10 fixes: shutdown cancels the listing
         self._rows: list[_Row] | None = None
         self._at = 0.0
         self._wall = ""
         self._inflight: asyncio.Task[list[_Row]] | None = None
+        # M3c Task 10 fixes: the last failure (message, monotonic time).
+        self._failure: str | None = None
+        self._failed_at = 0.0
 
     async def _gh(self, *args: str) -> Any:
         return await gh_json(self.auth, list(args), GH_TIMEOUT, self.runner)
@@ -166,6 +203,15 @@ class _Picker:
         ]
 
     async def _fetch(self) -> list[_Row]:
+        try:
+            rows = await self._fetch_rows()
+        except GitHubError as exc:
+            self._failure, self._failed_at = str(exc), time.monotonic()
+            raise
+        self._failure = None
+        return rows
+
+    async def _fetch_rows(self) -> list[_Row]:
         try:
             async with asyncio.timeout(2 * GH_TIMEOUT + 5):
                 mine, orgs = await asyncio.gather(
@@ -201,42 +247,63 @@ class _Picker:
         self._wall = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         return rows
 
-    async def rows(self, refresh: bool) -> tuple[list[_Row], str, bool]:
-        """(rows, cached_at, stale). Raises GitHubError when gh cannot be
-        read and there is no listing to fall back on (or `refresh`)."""
-        cached = self._rows
-        if (
-            cached is not None
-            and not refresh
-            and time.monotonic() - self._at < CACHE_SECONDS
-        ):
-            return cached, self._wall, False
+    def _start(self) -> asyncio.Task[list[_Row]]:
+        """The listing in flight, or a new one (single flight)."""
         task = self._inflight
         if task is None or task.done():
             task = self._inflight = asyncio.create_task(self._fetch())
             task.add_done_callback(_retrieve)
-        try:
-            # Shielded: a client that disconnects does not cancel the listing
-            # the other requests are waiting for.
-            rows = await asyncio.shield(task)
-        except GitHubError:
-            if cached is not None and not refresh:
+            if self.adds is not None:
+                self.adds.track(task)
+        return task
+
+    def _failed_recently(self) -> bool:
+        return (
+            self._failure is not None
+            and time.monotonic() - self._failed_at < FAIL_SECONDS
+        )
+
+    async def rows(self, refresh: bool) -> tuple[list[_Row], str, bool]:
+        """(rows, cached_at, stale). Raises GitHubError when gh cannot be
+        read and there is no listing to fall back on (or `refresh`).
+
+        M3c Task 10 fixes: without `refresh`, an expired listing is returned
+        at once (`stale`) and one background refresh starts, unless the last
+        listing failed less than FAIL_SECONDS ago; with no listing at all, a
+        recent failure is answered again without running gh."""
+        cached = self._rows
+        if not refresh:
+            if cached is not None:
+                if time.monotonic() - self._at < CACHE_SECONDS:
+                    return cached, self._wall, False
+                if not self._failed_recently():
+                    self._start()
                 return cached, self._wall, True
-            raise
+            if self._failed_recently():
+                raise GitHubError(self._failure or "listing failed")
+        # Shielded: a client that disconnects does not cancel the listing
+        # the other requests are waiting for.
+        rows = await asyncio.shield(self._start())
         return rows, self._wall, False
 
 
 class RepoAdds:
     """The clones started by `POST /repos`, by alias and by repo. `stop()`
     cancels them at shutdown (add_repo then moves a partial clone aside and
-    records `repo.add_failed`)."""
+    records `repo.add_failed`). M3c Task 10 fixes: also the API's other
+    background work (`track`): "Check now" probes and the picker's listing."""
 
     def __init__(self) -> None:
         self.by_alias: dict[str, asyncio.Task[None]] = {}
         self.by_slug: dict[str, str] = {}
+        self.background: set[asyncio.Task[Any]] = set()
+
+    def track(self, task: asyncio.Task[Any]) -> None:
+        self.background.add(task)
+        task.add_done_callback(self.background.discard)
 
     async def stop(self) -> None:
-        tasks = list(self.by_alias.values())
+        tasks = [*self.by_alias.values(), *self.background]
         for task in tasks:
             task.cancel()
         for task in tasks:
@@ -252,8 +319,8 @@ def add_routes(
     adds: RepoAdds | None = None,
 ) -> RepoAdds:
     core, config = manager.core, manager.config
-    picker = _Picker(auth, runner) if auth is not None else None
     adds = adds if adds is not None else RepoAdds()
+    picker = _Picker(auth, runner, adds) if auth is not None else None
 
     def newest(alias: str) -> tuple[str, dict[str, Any]] | None:
         row = core.conn.execute(
@@ -269,21 +336,20 @@ def add_routes(
             data = {}
         return row["kind"], data if isinstance(data, dict) else {}
 
-    def registered_slugs() -> dict[str, str]:
-        """lower-cased slug -> alias, for adds whose alias is still configured."""
-        aliases = {r.alias for r in config.repos}
-        out: dict[str, str] = {}
-        for r in core.conn.execute(
-            "SELECT subject_id, data_json FROM events WHERE kind = 'repo.added'"
-            " AND subject_type = 'repo' ORDER BY id"
-        ):
-            try:
-                slug = json.loads(r["data_json"]).get("slug")
-            except (ValueError, AttributeError):
-                continue
-            if isinstance(slug, str) and r["subject_id"] in aliases:
-                out[slug.lower()] = r["subject_id"]
-        return out
+    def added_steps(alias: str) -> list[str]:
+        """`root_steps` of the alias's newest `repo.added` event."""
+        row = core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = 'repo'"
+            " AND subject_id = ? AND kind = 'repo.added' ORDER BY id DESC LIMIT 1",
+            (alias,),
+        ).fetchone()
+        try:
+            steps = json.loads(row["data_json"]).get("root_steps") if row else None
+        except (ValueError, AttributeError):
+            steps = None
+        if not isinstance(steps, list):
+            return []
+        return [x for x in steps if isinstance(x, str)][:10]
 
     @router.get(
         "/github/repos",
@@ -300,7 +366,7 @@ def add_routes(
             raise HTTPException(
                 502, f"GitHub could not be read: {msg}. {_GH_FIX}"
             ) from None
-        known = registered_slugs()
+        known = registered_slugs(core, config)
         aliases = {r.alias for r in config.repos}
         out = []
         for row in rows:
@@ -328,10 +394,18 @@ def add_routes(
         # Synchronous from here to the task start: no other request can slip
         # between the checks and the in-flight registration.
         try:
-            alias = preflight(config, body.slug, body.alias, body.default_branch)
+            alias = preflight(
+                config, body.slug, body.alias, body.default_branch, core=core
+            )
             owner, name = parse_slug(body.slug)
         except RepoError as exc:
-            raise HTTPException(409 if exc.conflict else 422, str(exc)[:500]) from None
+            if exc.conflict:
+                raise HTTPException(409, str(exc)[:500]) from None
+            # M3c Task 10 fixes: the app handler's 422 shape. The message is
+            # ours (no request input in it), so it keeps up to 500 characters
+            # and its `fix:`.
+            item = error_item(["body"], "", "value_error") | {"msg": str(exc)[:500]}
+            raise HTTPException(422, [item]) from None
         slug = f"{owner}/{name}"
         if alias in adds.by_alias or slug.lower() in adds.by_slug:
             other = adds.by_slug.get(slug.lower(), alias)
@@ -352,10 +426,13 @@ def add_routes(
                 )
             except RepoError as exc:
                 if not exc.recorded:
+                    # M3c Task 10 fixes: a conflict found under the lock (the
+                    # CLI added this alias meanwhile) is a refusal, not a
+                    # failure of the alias that is now registered.
                     core.record_event(
                         "repo",
                         alias,
-                        "repo.add_failed",
+                        "repo.add_refused" if exc.conflict else "repo.add_failed",
                         slug=slug,
                         reason=redact(str(exc))[:_REASON_MAX],
                     )
@@ -379,7 +456,7 @@ def add_routes(
                             alias,
                             "repo.add_failed",
                             slug=slug,
-                            reason="interrupted: the daemon stopped",
+                            reason=_INTERRUPTED,
                         )
                 raise
             finally:
@@ -394,25 +471,40 @@ def add_routes(
     async def add_status(alias: str = Path(max_length=100)) -> RepoAddStatusOut:
         if alias in adds.by_alias:
             return RepoAddStatusOut(alias=alias, state="cloning")
+        # M3c Task 10 fixes: an alias in the repo list is added (here, by the
+        # CLI or by hand), whatever a later refusal recorded; `needs_root`
+        # while RepoGuard would refuse a task on it.
+        config.reload_repos()
+        repo = next((r for r in config.repos if r.alias == alias), None)
+        if repo is not None:
+            steps = added_steps(alias)
+            if await manager.repo_guard.problem(repo) is not None:
+                return RepoAddStatusOut(
+                    alias=alias,
+                    state="needs_root",
+                    reason=_NEEDS_ROOT,
+                    root_steps=steps or repo_guard.chattr_steps(repo.path),
+                )
+            return RepoAddStatusOut(alias=alias, state="added", root_steps=steps)
         last = newest(alias)
         if last is None:
-            state = (
-                "added" if any(r.alias == alias for r in config.repos) else "unknown"
-            )
-            return RepoAddStatusOut(alias=alias, state=state)
+            return RepoAddStatusOut(alias=alias, state="unknown")
         kind, data = last
         state = _STATES.get(kind, "unknown")
         if kind == "repo.add_requested":
             # Requested here, but no add is running in this process: the
             # daemon stopped before add_repo started.
-            return RepoAddStatusOut(
-                alias=alias, state="failed", reason="interrupted: the daemon stopped"
-            )
+            return RepoAddStatusOut(alias=alias, state="failed", reason=_INTERRUPTED)
+        if state == "cloning" and lock_free(config):
+            # M3c Task 10 fixes: no add runs here and nobody holds the
+            # registry lock: the cloning process was killed (SIGKILL).
+            return RepoAddStatusOut(alias=alias, state="failed", reason=_INTERRUPTED)
         reason = data.get("reason") if state == "failed" else None
         return RepoAddStatusOut(
             alias=alias,
             state=state,
             reason=str(reason)[:_REASON_MAX] if reason is not None else None,
+            root_steps=added_steps(alias) if state == "added" else [],
         )
 
     return adds
