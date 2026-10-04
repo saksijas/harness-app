@@ -2,6 +2,8 @@ import contextlib
 import os
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -12,6 +14,7 @@ from switchboard.core.worktrees import (
     MAX_CHANGED_FILES,
     WorktreeError,
     _git,
+    _run_git,
     changed_files,
     ensure_worktree,
     release_worktree,
@@ -321,10 +324,12 @@ def test_changed_files_is_bounded(tmp_path, monkeypatch):
     result = changed_files(repo, path, branch)
     assert len(result.files) == MAX_CHANGED_FILES and result.total == 205
 
-    def hang(*args, **kwargs):
-        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+    # M3c security review: _run_git uses Popen (to kill the process group on
+    # timeout), so the timeout is injected there instead of subprocess.run.
+    def hang(self, *args, timeout=None, **kwargs):
+        raise subprocess.TimeoutExpired(self.args, timeout)
 
-    monkeypatch.setattr(subprocess, "run", hang)
+    monkeypatch.setattr(subprocess.Popen, "communicate", hang)
     with pytest.raises(WorktreeError, match="timed out"):
         changed_files(repo, path, branch)
 
@@ -441,3 +446,50 @@ def test_admin_commondir_is_checked_before_the_pin_is_trusted(tmp_path):
     (admin / "commondir").unlink()
     (admin / "commondir").write_text("../..\n")
     assert changed_files(repo, path, branch).total == 0
+
+
+# M3c security review: `subprocess.run(timeout=...)` kills git only; a
+# credential helper git started (git-remote-https -> gh auth git-credential)
+# survives and keeps the pipes open. _run_git puts git in its own session and
+# kills the whole process group (SIGTERM, then SIGKILL) on timeout.
+FORKER = """#!{py}
+import os, signal, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)  # inherited: needs SIGKILL
+if os.fork() == 0:
+    with open({pidfile!r}, "w") as f:
+        f.write(str(os.getpid()))
+    time.sleep(300)
+    os._exit(0)
+time.sleep(300)
+"""
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_a_timed_out_git_takes_its_helpers_with_it(tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    pidfile = tmp_path / "grandchild.pid"
+    helper = tmp_path / "helper.py"
+    helper.write_text(FORKER.format(py=sys.executable, pidfile=str(pidfile)))
+    helper.chmod(0o755)
+    started = time.monotonic()
+    with pytest.raises(WorktreeError, match="timed out"):
+        _run_git(
+            repo.path, ["hang"], timeout=1, config_args=["-c", f"alias.hang=!{helper}"]
+        )
+    assert time.monotonic() - started < 30  # did not wait for the helper
+    deadline = time.monotonic() + 10
+    while not pidfile.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    pid = int(pidfile.read_text())
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if _alive(pid):  # never leave it behind, even when the test fails
+        os.kill(pid, 9)
+        pytest.fail("the forked helper survived the timeout")

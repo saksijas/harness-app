@@ -204,3 +204,186 @@ def test_a_bad_allow_entry_refuses_startup(tmp_path, home):
     )
     with pytest.raises(ValueError, match="home_read_allow"):
         build(cfg, {}, environ={})
+
+
+# M3c security review (Tasks 8 and 11). Claude Code 2.1.287 emits the macOS
+# read rules in this order: allow all, deny denyRead, allow allowRead, then
+# re-deny every plain denyRead path inside or equal to an allowRead path. A
+# deny inside an allow wins; an allow strictly inside a deny re-opens it.
+# Failure modes pinned here:
+# 8. A repo or worktree_root at ~/.config (or a dir holding ~/.ssh, or one
+#    inside ~/.ssh) re-opens ~/.config/gh/hosts.yml: run paths are never
+#    checked against credential locations, and credential locations are not
+#    explicit denies (which would win inside any allow).
+# 9. CREDENTIAL_PATHS misses ~/.claude, ~/.claude.json, ~/.codex,
+#    ~/Library/Keychains, the git and uv credential stores, so
+#    `home_read_allow: ["~/.claude"]` or a symlink to ~/.codex is honoured;
+#    DEFAULT_ALLOW's .config/git and .local/share/uv expose the credential
+#    files inside them.
+# 10. An allow inside (or holding) a sandbox_deny_read() path (an account
+#     dir's projects, the gh dir) re-opens it.
+# 11. sandbox_deny_read() names /tmp/x but not /private/tmp/x.
+# 12. Task 9 cannot vet a single new repo path before registering it.
+from switchboard.runtimes.home_confine import (  # noqa: E402
+    CREDENTIAL_PATHS,
+    DENY_INSIDE_ALLOW,
+    check_read_allow,
+)
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [".claude", ".claude.json", ".codex", "Library/Keychains", ".git-credentials",
+     ".config/git/credentials", ".config/gh", ".local/share/uv/credentials"],
+)  # fmt: skip
+def test_credential_locations_are_listed_and_always_denied(tmp_path, home, rel):
+    assert rel in CREDENTIAL_PATHS
+    c = home_confinement(laptop(tmp_path, home), home)
+    assert home / rel in c.deny
+
+
+@pytest.mark.parametrize(
+    "rel", [".config/git/credentials", ".local/share/uv/credentials"]
+)
+def test_default_allows_keep_their_credential_files_denied(tmp_path, home, rel):
+    assert rel in DENY_INSIDE_ALLOW
+    parent = (home / rel).parent
+    parent.mkdir(parents=True)
+    c = home_confinement(laptop(tmp_path, home), home)
+    assert parent in c.allow and home / rel in c.deny
+
+
+@pytest.mark.parametrize("bad", ["claude", "codex-symlink", "keychains"])
+def test_reviewer_probe_allow_entries_are_refused(tmp_path, home, bad):
+    (home / ".codex").mkdir()
+    (home / "lnk").symlink_to(home / ".codex", target_is_directory=True)
+    path = {
+        "claude": Path("~/.claude"),
+        "codex-symlink": Path("~/lnk"),
+        "keychains": Path("~/Library/Keychains/login.keychain-db"),
+    }[bad]
+    cfg = laptop(tmp_path, home, home_read_allow=[path])
+    with pytest.raises(ValueError, match=r"home_read_allow.*credential"):
+        home_confinement(cfg, home)
+
+
+@pytest.mark.parametrize(
+    ("where", "rel"),
+    [("repo", ".config"), ("repo", ".config/gh"), ("repo", ".ssh/sub"),
+     ("repo", "Library"), ("worktree_root", ".config"),
+     ("worktree_root", ".codex/wt")],
+)  # fmt: skip
+def test_run_paths_overlapping_a_credential_location_refuse(tmp_path, home, where, rel):
+    target = home / rel
+    if where == "repo":
+        cfg = laptop(tmp_path, home)
+        cfg.repos.append(RepoConfig(alias="dot", path=target))
+    else:
+        cfg = laptop(tmp_path, home, worktree_root=target)
+    with pytest.raises(ValueError, match=rf"{where}.*credential location"):
+        home_confinement(cfg, home)
+
+
+def test_a_symlinked_repo_into_a_credential_location_refuses(tmp_path, home):
+    (home / ".config" / "gh").mkdir(parents=True)
+    link = home / "Repos" / "sneaky"
+    link.symlink_to(home / ".config", target_is_directory=True)
+    cfg = laptop(tmp_path, home)
+    cfg.repos.append(RepoConfig(alias="sneaky", path=link))
+    with pytest.raises(ValueError, match=r"repo sneaky.*credential location"):
+        home_confinement(cfg, home)
+
+
+@pytest.mark.parametrize("which", ["account", "account-projects", "gh", "gh-file"])
+def test_allows_inside_a_sandbox_deny_read_path_refuse(tmp_path, home, which):
+    gh = home / ".sb" / "gh"
+    target = {
+        "account": home / ".sb" / "ca",
+        "account-projects": home / ".sb" / "ca" / "projects",
+        "gh": gh,
+        "gh-file": gh / "hosts.yml",
+    }[which]
+    # home_read_allow, a repo and worktree_root are all refused.
+    cfg = laptop(tmp_path, home, gh_config_dir=gh, home_read_allow=[target])
+    with pytest.raises(ValueError, match=r"home_read_allow.*never read"):
+        home_confinement(cfg, home)
+    cfg = laptop(tmp_path, home, gh_config_dir=gh)
+    cfg.repos.append(RepoConfig(alias="x", path=target))
+    with pytest.raises(ValueError, match=r"repo x.*never read"):
+        home_confinement(cfg, home)
+    cfg = laptop(tmp_path, home, gh_config_dir=gh, worktree_root=target)
+    with pytest.raises(ValueError, match=r"worktree_root.*never read"):
+        home_confinement(cfg, home)
+
+
+@pytest.mark.parametrize("where", ["inside", "holding"])
+def test_account_dirs_outside_home_are_checked_too(tmp_path, home, where):
+    outside = tmp_path / "accounts" / "cb"
+    cfg = laptop(tmp_path, home)
+    cfg.accounts.append(AccountConfig(alias="b", provider="claude", config_dir=outside))
+    path = outside / "projects" / "r" if where == "inside" else outside.parent
+    cfg.repos.append(RepoConfig(alias="r", path=path))
+    with pytest.raises(ValueError, match=r"repo r.*never read"):
+        home_confinement(cfg, home)
+
+
+def test_check_read_allow_vets_one_path(tmp_path, home):
+    cfg = laptop(tmp_path, home, gh_config_dir=home / ".sb" / "gh")
+    (home / "Repos" / "ok").mkdir()
+    assert check_read_allow(cfg, home / "Repos" / "ok", home=home) is None
+    assert "credential location" in check_read_allow(cfg, home / ".config", home=home)
+    assert "$HOME" in check_read_allow(cfg, home, home=home)
+    assert "$HOME" in check_read_allow(cfg, Path("/"), home=home)
+    assert "never read" in check_read_allow(cfg, home / ".sb" / "gh" / "x", home=home)
+    server = laptop(tmp_path, home, worker_user="sbworker", worker_cli=tmp_path / "w")
+    assert check_read_allow(server, home / ".config", home=home) is None
+
+
+def test_reviewer_probe2_policy(tmp_path, home):
+    """c811_probe2: none of its allows survive; the clean parts still build,
+    and no allowRead path lies inside a credential or account deny."""
+    (home / ".config" / "gh").mkdir(parents=True)
+    (home / ".config" / "git").mkdir(parents=True)
+    (home / ".local" / "share" / "uv" / "credentials").mkdir(parents=True)
+    (home / ".codex").mkdir()
+    (home / "lnk").symlink_to(home / ".codex", target_is_directory=True)
+    gh = home / ".sb" / "gh"
+    for allow in (Path("~/lnk"), Path("~/.claude"), home / ".sb" / "ca" / "projects"):
+        cfg = laptop(tmp_path, home, gh_config_dir=gh, home_read_allow=[allow])
+        with pytest.raises(ValueError):
+            home_confinement(cfg, home)
+    cfg = laptop(tmp_path, home, gh_config_dir=gh)
+    cfg.repos.append(RepoConfig(alias="dot", path=home / ".config"))
+    with pytest.raises(ValueError, match="repo dot"):
+        home_confinement(cfg, home)
+    cfg.repos.pop()
+    fs = ClaudeRuntime.for_config(cfg, home=home).isolation(
+        cfg.accounts[0].config_dir, None
+    )["sandbox"]["filesystem"]
+    for rel in (".config/gh", ".config/git/credentials", ".codex", ".claude",
+                ".local/share/uv/credentials"):  # fmt: skip
+        assert str(home / rel) in fs["denyRead"]
+    assert str(home / ".config" / "git") in fs["allowRead"]
+    by_design = {str(home), str(cfg.settings.db_path.parent)}  # root, state dir
+    for allowed in fs["allowRead"]:
+        for denied in set(fs["denyRead"]) - by_design:
+            assert not Path(allowed).is_relative_to(denied), (allowed, denied)
+
+
+def test_sandbox_deny_read_adds_resolved_forms(tmp_path):
+    real = tmp_path / "real"
+    (real / "ca").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(real, target_is_directory=True)
+    cfg = Config(
+        settings=Settings(
+            db_path=tmp_path / "d", worktree_root=tmp_path / "w",
+            tailscale_login="m@e.c", gh_config_dir=tmp_path / "link" / "gh",
+        ),
+        accounts=[AccountConfig(alias="a", provider="claude",
+                                config_dir=tmp_path / "link" / "ca")],
+        repos=[],
+    )  # fmt: skip
+    assert cfg.sandbox_deny_read() == [
+        tmp_path / "link" / "ca", real / "ca",
+        tmp_path / "link" / "gh", real / "gh",
+    ]  # fmt: skip

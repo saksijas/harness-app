@@ -337,11 +337,17 @@ class Config(BaseModel):
     # M3c Task 8
     def sandbox_deny_read(self) -> list[Path]:
         """Paths sandboxed commands may never read: every account's config dir
-        (credentials, transcripts), then the gh config dir when set."""
+        (credentials, transcripts), then the gh config dir when set. Each is
+        followed by its resolved form when that differs (M3c security review:
+        `/tmp/x` must also deny `/private/tmp/x`, a symlink its target)."""
         paths = [a.config_dir for a in self.accounts]
         if self.settings.gh_config_dir is not None:
             paths.append(self.settings.gh_config_dir)
-        return paths
+        expanded: list[Path] = []
+        for p in paths:
+            real = p.resolve()
+            expanded += [p] if real == p else [p, real]
+        return list(dict.fromkeys(expanded))
 
     # M3c Task 9: repos.yaml is re-read on the daemon's tick, so `repo add`
     # (CLI or dashboard) reaches a running daemon without a restart.

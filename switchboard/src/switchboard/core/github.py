@@ -119,6 +119,11 @@ class GitHubAuth:
             GH_NO_UPDATE_NOTIFIER="1",
             NO_COLOR="1",
             GIT_TERMINAL_PROMPT="0",
+            # M3c security review: when the helper has no answer, git asks
+            # GIT_ASKPASS, then core.askPass, then SSH_ASKPASS. An empty
+            # GIT_ASKPASS ends that search (git_args blanks core.askPass too).
+            GIT_ASKPASS="",
+            SSH_ASKPASS="",
             # A system-wide config is never needed for a GitHub call.
             GIT_CONFIG_NOSYSTEM="1",
         )
@@ -131,6 +136,8 @@ class GitHubAuth:
             "credential.helper=",
             "-c",
             f"credential.https://{GH_HOST}.helper={helper}",
+            "-c",
+            "core.askPass=",
         ]
 
     def git_argv(self, args: Sequence[str]) -> list[str]:
@@ -176,8 +183,10 @@ def run_git_authed(
     timeout: float = REMOTE_GIT_TIMEOUT_SECONDS,
 ) -> str:
     """git in an existing repo with the GitHub helper (fetch, push: M4), still
-    pinned to the repo's real .git like every other daemon git call. Blocking;
-    raises worktrees.WorktreeError."""
+    pinned to the repo's real .git like every other daemon git call. The
+    daemon's own GH_* / GITHUB_* names are dropped from the inherited
+    environment (_run_git does so whenever extra_env is set). Blocking, never
+    on the event loop; raises worktrees.WorktreeError."""
     return _run_git(
         repo,
         args,
