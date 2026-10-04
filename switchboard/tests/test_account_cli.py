@@ -32,6 +32,7 @@ import json
 import stat
 import sys
 
+import pytest
 import yaml
 
 from switchboard import account_cli
@@ -152,7 +153,13 @@ def test_same_account_under_two_aliases_is_refused(tmp_path, monkeypatch, capsys
     assert login(tmp_path, cfg, "claude-a", "uuid-1", monkeypatch) == 0
     assert login(tmp_path, cfg, "claude-b", "uuid-1", monkeypatch) == 1
     out = capsys.readouterr().out
-    assert "same login as claude-a" in out and "fix:" in out
+    # M3c Task 6 fixes: only the status label before the fix line (the
+    # monitor's detail, "same login as claude-a; fix: ...", carried a second
+    # fix command); the detail stays in the row.
+    assert "claude-b: duplicate login\n  fix: switchboard account login" in out
+    assert out.count("fix:") == 1
+    s = st.get_state(db(tmp_path), "claude-b")
+    assert "same login as claude-a" in s.health_detail
     assert st.get_state(db(tmp_path), "claude-b").health == "duplicate"
     assert capacity.pick_account(db(tmp_path), "claude", ["claude-b"]) == "claude-a"
 
@@ -419,3 +426,284 @@ def test_server_mode_logs_in_through_the_sudo_wrappers(tmp_path, monkeypatch):
     assert codex_env["CODEX_HOME"] == str(tmp_path / "codex-a")
     # codex-worker only accepts a run's own temp dir as TMPDIR.
     assert "TMPDIR" not in codex_env
+
+
+# M3c Task 6 fixes. Failure modes pinned here (written before the code):
+# 11. a fix line printed by the monitor or the CLI cannot be run as written:
+#     no `--config` (and `--config` has no default), or an unquoted path;
+# 12. `account check` prints two fix commands for one account (the monitor's
+#     detail and the status's own fix line);
+# 13. `enable` makes a logged-out, duplicate or drifted login usable, or
+#     silently clears a cooldown (a weekly limit hits again at once);
+# 14. `--accept-login` half-applies (baseline moved, health still `drift`)
+#     when its second write fails; a `drift` with no pending login offers
+#     `--accept-login`, which can only fail;
+# 15. a missing account dir with a space or `;` gives an `install -d` hint
+#     that runs something else;
+# 16. a cooling account whose login is fine fails `account check` (exit 1).
+
+
+def test_config_defaults_to_the_env_then_etc(tmp_path, monkeypatch, capsys):
+    from switchboard import config as config_module
+
+    cfg = setup(tmp_path)
+    monkeypatch.setattr(config_module, "DEFAULT_CONFIG_DIR", tmp_path / "no-etc")
+    monkeypatch.delenv("SWITCHBOARD_CONFIG", raising=False)
+    # Neither set: still required, as before.
+    with pytest.raises(SystemExit) as exc:
+        main(["account", "list"])
+    assert exc.value.code == 2
+    assert "--config" in capsys.readouterr().err
+    # SWITCHBOARD_CONFIG, for every subcommand that takes --config.
+    monkeypatch.setenv("SWITCHBOARD_CONFIG", str(cfg))
+    assert main(["account", "disable", "claude-b"]) == 0
+    assert main(["account", "list"]) == 0
+    assert f"fix: switchboard account enable claude-b --config {cfg}" in (
+        capsys.readouterr().out
+    )
+    assert main(["persona", "list"]) == 0
+    assert main(["repo", "list"]) == 0
+    assert main(["codex-trust"]) == 0
+    # /etc/switchboard when it exists and the env is not set.
+    monkeypatch.delenv("SWITCHBOARD_CONFIG")
+    monkeypatch.setattr(config_module, "DEFAULT_CONFIG_DIR", cfg)
+    capsys.readouterr()
+    assert main(["account", "list"]) == 0
+    assert f"--config {cfg}" in capsys.readouterr().out
+    # An explicit --config still wins over both.
+    other = tmp_path / "other"
+    other.mkdir()
+    o = setup(other)
+    monkeypatch.setenv("SWITCHBOARD_CONFIG", str(cfg))
+    assert main(["account", "disable", "claude-a", "--config", str(o)]) == 0
+    assert main(["account", "list", "--config", str(o)]) == 0
+    assert f"--config {o}" in capsys.readouterr().out
+
+
+def test_monitor_fix_lines_carry_the_config_dir(tmp_path):
+    import asyncio
+
+    from switchboard.app import build
+    from switchboard.config import load_config
+    from switchboard.core.account_state import ProbeResult
+    from switchboard.runtimes.fake import FakeRuntime
+    from tests.test_health_monitor import FakeProber, ok
+
+    cfg = setup(tmp_path)
+    prober = FakeProber(
+        {"claude-a": ProbeResult("auth", "not logged in"), "claude-b": ok("b" * 16)}
+    )
+    app, manager = build(
+        load_config(cfg), runtimes={"claude": FakeRuntime()}, prober=prober
+    )
+    asyncio.run(app.state.health.check())
+    notes = [
+        r[0]
+        for r in manager.core.conn.execute(
+            "SELECT text FROM messages WHERE direction = 'orch_to_user'"
+        )
+    ]
+    assert any(
+        n.endswith(f"fix: switchboard account login claude-a --config {cfg}")
+        for n in notes
+    ), notes
+    # duplicate and drift details name the config dir too
+    prober.results["claude-a"] = ok("b" * 16)
+    asyncio.run(app.state.health.check())
+    detail = st.get_state(manager.core, "claude-a").health_detail
+    assert f"switchboard account login claude-a --config {cfg} with" in detail
+    prober.results["claude-a"] = ok("a" * 16)
+    prober.results["claude-b"] = ok("c" * 16)
+    asyncio.run(app.state.health.check())
+    detail = st.get_state(manager.core, "claude-b").health_detail
+    # (the long test path runs past the stored detail's 300 characters, so
+    # only the first command is checked whole)
+    assert f"account check claude-b --accept-login --config {cfg}," in detail
+    manager.core.conn.close()
+
+
+def test_check_prints_one_fix_command_per_account(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    login(tmp_path, cfg, "claude-a", "uuid-1", monkeypatch)
+    # The duplicate's detail carries the monitor's own fix; check prints only
+    # the status label before its fix line.
+    assert login(tmp_path, cfg, "claude-b", "uuid-1", monkeypatch) == 1
+    capsys.readouterr()
+    assert main(["account", "check", "--config", str(cfg)]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert "claude-b: duplicate login" in lines
+    b = lines[lines.index("claude-b: duplicate login") :]
+    assert b[1] == f"  fix: switchboard account login claude-b --config {cfg}"
+    assert sum("switchboard account" in line for line in lines) == 1
+    assert lines[0] == "claude-a: ok - logged in"
+
+
+def logged_in(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    login(tmp_path, cfg, "claude-a", "uuid-1", monkeypatch)
+    login(tmp_path, cfg, "claude-b", "uuid-2", monkeypatch)
+    capsys.readouterr()
+    return cfg, db(tmp_path)
+
+
+def enable(cfg, *extra):
+    return main(["account", "enable", "claude-a", *extra, "--config", str(cfg)])
+
+
+def test_enable_refuses_a_logged_out_account(tmp_path, monkeypatch, capsys):
+    cfg, core = logged_in(tmp_path, monkeypatch, capsys)
+    (tmp_path / "claude-a" / ".claude.json").unlink()  # logged out
+    assert main(["account", "check", "claude-a", "--config", str(cfg)]) == 1
+    st.set_disabled(core, "claude-a", True, "billing")
+    capsys.readouterr()
+    assert enable(cfg) == 1
+    out = capsys.readouterr().out
+    assert "claude-a: needs login" in out
+    assert f"fix: switchboard account login claude-a --config {cfg}" in out
+    s = st.get_state(core, "claude-a")
+    # the operator flag is what `disable` set: cleared; the login is not
+    assert (s.disabled, s.usable, s.health) == (False, False, "auth")
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+
+
+def test_enable_refuses_a_duplicate_or_drifted_login(tmp_path, monkeypatch, capsys):
+    cfg, core = logged_in(tmp_path, monkeypatch, capsys)
+    st.record_health(core, "claude-a", "duplicate", "same login as claude-b")
+    assert enable(cfg) == 1
+    out = capsys.readouterr().out
+    assert "claude-a: duplicate login" in out and "account login claude-a" in out
+    st.set_fingerprint(core, "claude-a", "d" * 16, drift=True)
+    st.record_health(core, "claude-a", "drift", "the login changed")
+    assert enable(cfg) == 1
+    out = capsys.readouterr().out
+    assert "claude-a: login changed" in out and "--accept-login" in out
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+    # a run's switch-off on a flagged login stays off
+    capacity.mark_unusable(core, "claude-a")
+    for health in ("duplicate", "drift"):
+        st.record_health(core, "claude-a", health, "flagged")
+        assert enable(cfg) == 1
+        assert "fix: switchboard account login claude-a" in capsys.readouterr().out
+        s = st.get_state(core, "claude-a")
+        assert (s.usable, s.health) == (False, health)
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+
+
+def test_enable_brings_back_a_run_switch_off(tmp_path, monkeypatch, capsys):
+    cfg, core = logged_in(tmp_path, monkeypatch, capsys)
+    capacity.mark_unusable(core, "claude-a")  # a run failed with `auth`
+    assert enable(cfg) == 0
+    assert "enabled claude-a" in capsys.readouterr().out
+    assert st.get_state(core, "claude-a").usable
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-a"
+
+
+def test_enable_keeps_a_cooldown_unless_cleared(tmp_path, monkeypatch, capsys):
+    from datetime import timedelta
+
+    cfg, core = logged_in(tmp_path, monkeypatch, capsys)
+    until = core.clock() + timedelta(days=3)
+    st.set_typed_cooldown(core, "claude-a", until, "weekly", "weekly limit")
+    st.set_disabled(core, "claude-a", True)
+    assert enable(cfg) == 0
+    out = capsys.readouterr().out
+    assert "enabled claude-a" in out and "cooling (weekly)" in out
+    override = f"switchboard account enable claude-a --clear-cooldown --config {cfg}"
+    assert f"override: {override}" in out and "weekly limit" in out
+    s = st.get_state(core, "claude-a")
+    assert not s.disabled and s.cooldown_until is not None
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+    # list shows the same override, never as a plain fix
+    main(["account", "list", "--config", str(cfg)])
+    out = capsys.readouterr().out
+    assert f"override: {override}" in out
+    assert "fix: switchboard account enable" not in out
+    assert enable(cfg, "--clear-cooldown") == 0
+    out = capsys.readouterr().out
+    assert "cooldown cleared" in out and "weekly limit" in out
+    s = st.get_state(core, "claude-a")
+    assert (s.cooldown_until, s.cooldown_kind) == (None, None)
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-a"
+
+
+def test_accept_login_is_one_transaction(tmp_path, monkeypatch, capsys):
+    cfg, core = logged_in(tmp_path, monkeypatch, capsys)
+    first = st.get_state(core, "claude-a").fingerprint
+    assert login(tmp_path, cfg, "claude-a", "uuid-3", monkeypatch) == 1
+    before = st.get_state(core, "claude-a")
+    assert (before.health, before.fingerprint) == ("drift", first)
+    seen = []
+    real_event = Core._event
+
+    def failing_event(self, *a, **kw):
+        seen.append(a)
+        if len(seen) == 2:
+            raise RuntimeError("disk full")
+        return real_event(self, *a, **kw)
+
+    monkeypatch.setattr(Core, "_event", failing_event)
+    with pytest.raises(RuntimeError):
+        st.accept_drift(core, "claude-a")
+    assert st.get_state(core, "claude-a") == before  # nothing half-applied
+    monkeypatch.setattr(Core, "_event", real_event)
+    st.accept_drift(core, "claude-a")
+    s = st.get_state(core, "claude-a")
+    assert (s.health, s.fingerprint, s.drift_fingerprint) == (
+        "unknown",
+        before.drift_fingerprint,
+        None,
+    )
+
+
+def test_drift_without_a_pending_login_says_run_check(tmp_path, monkeypatch, capsys):
+    cfg, core = logged_in(tmp_path, monkeypatch, capsys)
+    st.record_health(core, "claude-a", "drift", "the login changed")
+    main(["account", "list", "--config", str(cfg)])
+    out = capsys.readouterr().out
+    assert f"fix: switchboard account check claude-a --config {cfg}" in out
+    assert "--accept-login" not in out
+    assert (
+        main(["account", "check", "claude-a", "--accept-login", "--config", str(cfg)])
+        == 2
+    )
+    err = capsys.readouterr().err
+    assert "no login change" in err and "account check claude-a" in err
+
+
+def test_install_hint_quotes_the_path(tmp_path, monkeypatch, capsys):
+    cfg = server_config(tmp_path)
+    odd = tmp_path / "acc dir; touch x" / "claude-a"
+    accounts = [{"alias": "claude-a", "provider": "claude", "config_dir": str(odd)}]
+    (cfg / "accounts.yaml").write_text(yaml.safe_dump({"accounts": accounts}))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    assert main(["account", "login", "claude-a", "--config", str(cfg)]) == 2
+    err = capsys.readouterr().err
+    assert f"install -d -o sbworker -m 0700 '{odd}'" in err
+
+
+def test_check_passes_a_cooling_account_with_a_good_login(
+    tmp_path, monkeypatch, capsys
+):
+    from datetime import timedelta
+
+    cfg, core = logged_in(tmp_path, monkeypatch, capsys)
+    until = core.clock() + timedelta(hours=2)
+    st.set_typed_cooldown(core, "claude-a", until, "session", "5-hour limit")
+    assert main(["account", "check", "claude-a", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert "claude-a: cooling (session)" in out and "override:" in out
+    # a cooling account with a bad login still fails
+    (tmp_path / "claude-a" / ".claude.json").unlink()
+    assert main(["account", "check", "claude-a", "--config", str(cfg)]) == 1
+
+
+def test_account_help_documents_exit_codes(capsys):
+    for cmd in ("check", "login", "enable"):
+        with pytest.raises(SystemExit):
+            main(["account", cmd, "--help"])
+        out = capsys.readouterr().out
+        assert "exit codes" in out.lower(), cmd
+    with pytest.raises(SystemExit):
+        main(["account", "check", "--help"])
+    out = capsys.readouterr().out
+    assert "cooling" in out  # a cooling account with a good login is 0

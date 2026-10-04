@@ -9,16 +9,21 @@
   server's sudo wrapper, never a shell function) with an allowlisted
   environment, then probes and applies the result like `check`.
 - `disable` sets the operator flag, which no probe clears; `enable` clears it
-  (and any cooldown, and the usable switch-off).
+  and a run's usable switch-off, never a login that needs a fix (needs
+  login, duplicate, changed login), and a cooldown only with
+  `--clear-cooldown` (M3c Task 6 fixes).
 
-Exit codes: 0 ok; 1 an account is not healthy or the login failed; 2 a usage
-error (unknown alias, no terminal, nothing to accept, missing directory).
+Exit codes: 0 ok (a cooling account whose login is fine is ok); 1 an account
+is not healthy or the login failed; 2 a usage error (unknown alias, no
+terminal, nothing to accept, missing directory). Each command's --help
+lists its own (DESCRIPTIONS).
 """
 
 import argparse
 import asyncio
 import json
 import os
+import shlex  # M3c Task 6 fixes
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -28,14 +33,44 @@ from switchboard.config import AccountConfig, Config
 from switchboard.core import account_state as st
 from switchboard.core import capacity
 from switchboard.core.account_health import AccountProber
-from switchboard.core.account_status import account_status
-from switchboard.core.health_monitor import HealthMonitor
+from switchboard.core.account_status import AccountStatus, account_status
+from switchboard.core.health_monitor import LOGGED_OUT, HealthMonitor
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 
 Interactive = Callable[[Sequence[str], Mapping[str, str]], int]
 
 LOGIN_VERIFIED = "login verified by the operator"
+
+# M3c Task 6 fixes: each command's --help text, with its exit codes.
+DESCRIPTIONS = {
+    "list": "Show each account's status, usage and fix line. Never probes.\n\n"
+    "exit codes: 0 always (2 on a usage error)",
+    "check": "Probe logins now (all accounts, or ALIAS) and print each status.\n\n"
+    "exit codes:\n"
+    "  0  every checked account is logged in and verified (a cooling account\n"
+    "     counts: it comes back by itself when the cooldown ends)\n"
+    "  1  an account needs a fix (disabled, needs login, duplicate, changed\n"
+    "     login, probe error); its fix line is printed\n"
+    "  2  unknown alias, or --accept-login without an alias or without a\n"
+    "     pending login change",
+    "login": "Run the provider's own login for ALIAS in this terminal, then\n"
+    "verify it (on a server: Codex uses device auth).\n\n"
+    "exit codes:\n"
+    "  0  logged in and verified\n"
+    "  1  the provider's login failed, or the account still needs a fix\n"
+    "     (duplicate, changed login, disabled); its fix line is printed\n"
+    "  2  unknown alias, no terminal, or (server) a missing account directory",
+    "disable": "Stop using ALIAS until `account enable`. No probe clears it.\n\n"
+    "exit codes: 0 disabled; 2 unknown alias",
+    "enable": "Clear `account disable` and a run's switch-off of ALIAS. A login\n"
+    "that needs a fix (needs login, duplicate, changed login) stays off, and a\n"
+    "cooldown stays unless --clear-cooldown.\n\n"
+    "exit codes:\n"
+    "  0  enabled (it may still be cooling)\n"
+    "  1  the login needs its own fix first; the status and fix line are printed\n"
+    "  2  unknown alias",
+}
 
 
 def _interactive(argv: Sequence[str], env: Mapping[str, str]) -> int:
@@ -78,25 +113,46 @@ def _rows(core: Core, configured: set[str], hint: str) -> list[dict[str, str | N
                 "health": s.health,
                 "usage": _usage_text(s),
                 "fix": status.fix,
+                "warning": status.warning,  # M3c Task 6 fixes
                 "fingerprint": (s.fingerprint or "")[:8] or None,
             }
         )
     return rows
 
 
+# M3c Task 6 fixes
+def _fix_lines(status: AccountStatus) -> list[str]:
+    """`fix: <cmd>`, or for a cooldown `override: <cmd>` plus its warning."""
+    if not status.fix:
+        return []
+    if status.warning:
+        return [f"  override: {status.fix}", f"  warning: {status.warning}"]
+    return [f"  fix: {status.fix}"]
+
+
 def _print_check(core: Core, aliases: Sequence[str], hint: str) -> bool:
+    """One status per account. When a fix line follows, only the status label
+    is printed: the health detail may carry the monitor's own fix command,
+    and the operator must see one command (M3c Task 6 fixes). A cooling
+    account whose login is fine is ok (it comes back by itself)."""
     all_ok = True
     for alias in aliases:
         s = st.get_state(core, alias)
         status = account_status(s, core.clock(), hint)
-        ok = status.label == "ready" and s.health == "ok"
+        cooling = status.warning is not None
+        ok = s.health == "ok" and (status.label == "ready" or cooling)
         all_ok &= ok
-        print(
-            f"{alias}: {'ok' if ok else status.label} - {s.health_detail or s.health}"
-        )
-        if status.fix and not ok:
-            print(f"  fix: {status.fix}")
+        lines = _fix_lines(status)
+        if lines:
+            print(f"{alias}: {status.label}")
+            print("\n".join(lines))
+        else:
+            label = "ok" if ok else status.label
+            print(f"{alias}: {label} - {s.health_detail or s.health}")
     return all_ok
+
+
+# end M3c Task 6 fixes
 
 
 def login_command(
@@ -175,17 +231,16 @@ def run(
         acct = known[alias]
         owner = _owner(config, acct)
         if owner and _missing(acct.config_dir):
+            path = shlex.quote(str(acct.config_dir))  # M3c Task 6 fixes
             print(
                 f"{acct.config_dir} does not exist. fix: install -d -o {owner} "
-                f"-m 0700 {acct.config_dir}",
+                f"-m 0700 {path}",
                 file=sys.stderr,
             )
             return 2
     core = _open(config)
     if cmd == "enable":
-        capacity.enable_account(core, alias)
-        print(f"enabled {alias}")
-        return 0
+        return _enable(core, alias, args.clear_cooldown, config_hint)
     if cmd == "disable":
         st.set_disabled(core, alias, True, args.reason or "")
         print(f"disabled {alias}")
@@ -197,17 +252,21 @@ def run(
             return 0
         for r in rows:
             print(f"{r['alias']:<14}{r['provider']:<8}{r['status']:<40}{r['usage']}")
-            if r["fix"]:
-                print(f"  fix: {r['fix']}")
+            lines = _fix_lines(AccountStatus(r["status"], r["fix"], r["warning"]))
+            if lines:
+                print("\n".join(lines))
         return 0
     prober = prober or AccountProber(config)
-    monitor = HealthMonitor(core, config.accounts, prober)
+    # M3c Task 6 fixes: the monitor's fix lines name this config dir.
+    monitor = HealthMonitor(core, config.accounts, prober, config_hint=config_hint)
     if cmd == "check":
         if args.accept_login:
             try:
                 st.accept_drift(core, alias)
             except ValueError as exc:
-                print(str(exc), file=sys.stderr)
+                # M3c Task 6 fixes: nothing to accept: say what to run.
+                fix = f"account check {alias} --config {shlex.quote(config_hint)}"
+                print(f"{exc}; run switchboard {fix}", file=sys.stderr)
                 return 2
         aliases = [alias] if alias else sorted(known)
         asyncio.run(monitor.check(set(aliases)))
@@ -221,6 +280,42 @@ def run(
         config_hint,
         run_interactive or _interactive,
     )
+
+
+# M3c Task 6 fixes
+CLEARED_COOLDOWN = (
+    "cooldown cleared: the account is picked again now; if its limit has not "
+    "reset, the next run hits it again (a weekly limit will hit again at once)"
+)
+
+
+def _enable(core: Core, alias: str, clear_cooldown: bool, hint: str) -> int:
+    """Clear what `disable` set and a run's switch-off (st.operator_enable).
+    A login that needs a fix stays off: its status and own fix line are
+    printed, exit 1. A cooldown stays unless clear_cooldown."""
+    cleared = st.operator_enable(
+        core, alias, clear_cooldown=clear_cooldown, logged_out=LOGGED_OUT
+    )
+    s = st.get_state(core, alias)
+    status = account_status(s, core.clock(), hint)
+    if s.health in st.ENABLE_BLOCKED_HEALTH or not s.usable:
+        note = " (the disable flag is cleared)" if "disabled" in cleared else ""
+        print(f"{alias} is not usable until its login is fixed{note}")
+        print(f"{alias}: {status.label}")
+        print("\n".join(_fix_lines(status)))
+        return 1
+    print(f"enabled {alias}")
+    if "cooldown" in cleared:
+        print(CLEARED_COOLDOWN)
+    if status.label != "ready":
+        print(f"{alias}: {status.label}")
+        lines = _fix_lines(status)
+        if lines:
+            print("\n".join(lines))
+    return 0
+
+
+# end M3c Task 6 fixes
 
 
 def _login(

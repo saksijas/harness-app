@@ -283,12 +283,79 @@ def accept_drift(core: Core, alias: str) -> None:
     """Make the pending (drifted) login the alias's baseline. ValueError when
     there is none: a check without a pending change accepts nothing. Health
     goes to `unknown` (out of `capacity.FLAGGED_HEALTH`) until the next
-    probe, which the CLI runs at once; that probe still flags a duplicate."""
-    cur = get_state(core, alias)  # KeyError for an unknown alias
-    if not cur.drift_fingerprint:
-        raise ValueError(f"{alias} has no login change to accept")
-    set_fingerprint(core, alias, cur.drift_fingerprint)  # baseline; drift cleared
-    record_health(core, alias, "unknown", "login change accepted; run account check")
+    probe, which the CLI runs at once; that probe still flags a duplicate.
+    M3c Task 6 fixes: the row is read and both writes (baseline, health) are
+    made in one transaction, so a failure never leaves half of it."""
+    detail = "login change accepted; run account check"
+    with core.tx():
+        row = core.conn.execute(
+            "SELECT drift_fingerprint FROM accounts WHERE alias = ?", (alias,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(alias)
+        fp = row["drift_fingerprint"]
+        if not fp:
+            raise ValueError(f"{alias} has no login change to accept")
+        fp = _fingerprint(fp)
+        core.conn.execute(
+            "UPDATE accounts SET fingerprint = ?, drift_fingerprint = NULL,"
+            " health = 'unknown', health_detail = ?, health_at = ? WHERE alias = ?",
+            (fp, detail, core.now(), alias),
+        )
+        # The same two events set_fingerprint and record_health write.
+        core._event("account", alias, "account.fingerprint", fingerprint=fp)
+        core._event("account", alias, "account.health", health="unknown", detail=detail)
 
 
 # end M3c Task 6
+
+
+# M3c Task 6 fixes: the operator's `switchboard account enable`, narrower than
+# capacity.enable_account (which the run manager tests and older callers
+# keep using unchanged).
+ENABLE_BLOCKED_HEALTH = ("auth", "duplicate", "drift")
+
+
+def operator_enable(
+    core: Core, alias: str, *, clear_cooldown: bool = False, logged_out: str
+) -> list[str]:
+    """Clear what `account disable` set (the operator flag) and a run's
+    usable switch-off, in one transaction. Never makes usable an account
+    whose health is in ENABLE_BLOCKED_HEALTH or that the health monitor
+    switched off as logged out (last switch-off reason `logged_out`): those
+    need their own fix. A cooldown is cleared only with `clear_cooldown`.
+    Returns what was cleared ("disabled", "usable", "cooldown")."""
+    with core.tx():
+        row = core.conn.execute(
+            "SELECT usable, disabled, health, cooldown_until FROM accounts"
+            " WHERE alias = ?",
+            (alias,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(alias)
+        cleared: list[str] = []
+        sets: list[str] = []
+        if row["disabled"]:
+            cleared.append("disabled")
+            sets.append("disabled = 0")
+        if (
+            not row["usable"]
+            and row["health"] not in ENABLE_BLOCKED_HEALTH
+            and last_unusable_reason(core, alias) != logged_out
+        ):
+            cleared.append("usable")
+            sets.append("usable = 1")
+        if clear_cooldown and row["cooldown_until"] is not None:
+            cleared.append("cooldown")
+            sets.append(
+                "cooldown_until = NULL, cooldown_kind = NULL, cooldown_reason = NULL"
+            )
+        if sets:
+            core.conn.execute(
+                f"UPDATE accounts SET {', '.join(sets)} WHERE alias = ?", (alias,)
+            )
+            core._event("account", alias, "account.enabled", cleared=cleared)
+    return cleared
+
+
+# end M3c Task 6 fixes

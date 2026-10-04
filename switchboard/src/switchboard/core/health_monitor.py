@@ -28,6 +28,7 @@ queue pump) runs, so tasks queued behind it start without the operator.
 
 import asyncio
 import logging
+import shlex  # M3c Task 6 fixes
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -51,8 +52,13 @@ class Prober(Protocol):
     async def probe(self, account: AccountConfig) -> ProbeResult: ...
 
 
-def _login_fix(alias: str) -> str:
-    return f"fix: switchboard account login {alias}"
+# M3c Task 6 fixes: `--config <dir>` when known, so the line runs as written.
+def _config_flag(config_hint: str | None) -> str:
+    return f" --config {shlex.quote(config_hint)}" if config_hint else ""
+
+
+def _login_fix(alias: str, config_hint: str | None = None) -> str:
+    return f"fix: switchboard account login {alias}{_config_flag(config_hint)}"
 
 
 class HealthMonitor:
@@ -66,8 +72,10 @@ class HealthMonitor:
         cap: float | None = None,
         notify: Callable[[str], Awaitable[None]] | None = None,
         on_recovered: Callable[[], Awaitable[Any]] | None = None,
+        config_hint: str | None = None,  # M3c Task 6 fixes
     ) -> None:
         self.core, self.accounts, self.prober = core, list(accounts), prober
+        self.config_hint = config_hint  # M3c Task 6 fixes
         self.interval = interval or DEFAULT_INTERVAL
         self.cap = cap if cap is not None else prober.timeout + 10
         self.notify = notify
@@ -151,7 +159,8 @@ class HealthMonitor:
                 # so a re-login brings it back.
                 st.set_usable(core, alias, False, LOGGED_OUT)
             if cur.health != "auth":
-                await self._say(f"{alias} needs a new login. {_login_fix(alias)}")
+                fix = _login_fix(alias, self.config_hint)  # M3c Task 6 fixes
+                await self._say(f"{alias} needs a new login. {fix}")
             return False
         if r.status != "ok":  # "error"
             if cur.health in FLAGGED_HEALTH:
@@ -177,7 +186,8 @@ class HealthMonitor:
             if holder is not None:
                 health = "duplicate"
                 detail = (
-                    f"same login as {holder.alias}; {_login_fix(alias)} with a "
+                    f"same login as {holder.alias}; "
+                    f"{_login_fix(alias, self.config_hint)} with a "  # M3c Task 6 fixes
                     "different account"
                 )
             elif cur.fingerprint is None:
@@ -187,7 +197,8 @@ class HealthMonitor:
                 detail = (
                     "the login changed since it was verified; fix: if this is "
                     f"still your account run switchboard account check {alias} "
-                    f"--accept-login, else {_login_fix(alias)}"
+                    f"--accept-login{_config_flag(self.config_hint)}, else "
+                    f"{_login_fix(alias, self.config_hint)}"  # M3c Task 6 fixes
                 )
                 if cur.drift_fingerprint != fp:
                     st.set_fingerprint(core, alias, fp, drift=True)

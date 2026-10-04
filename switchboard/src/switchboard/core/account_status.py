@@ -5,6 +5,7 @@ monitor's notices (`switchboard account login <alias>`, `switchboard account
 check <alias> --accept-login`), so the operator sees one command everywhere.
 """
 
+import shlex
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -15,10 +16,21 @@ from switchboard.core.account_state import AccountState
 class AccountStatus:
     label: str
     fix: str | None
+    # M3c Task 6 fixes: set when `fix` is only an optional override (a
+    # cooldown ends by itself), with what overriding costs.
+    warning: str | None = None
+
+
+COOLING_WARNING = (
+    "not needed: the account comes back by itself when the cooldown ends; "
+    "cleared early, the limit hits again (a weekly limit will hit again at "
+    "once and stays for days)"
+)
 
 
 def _cmd(text: str, hint: str | None) -> str:
-    return f"switchboard {text}" + (f" --config {hint}" if hint else "")
+    # M3c Task 6 fixes: quoted, so a copied line runs as written.
+    return f"switchboard {text}" + (f" --config {shlex.quote(hint)}" if hint else "")
 
 
 def _cooling_until(s: AccountState, now: datetime) -> datetime | None:
@@ -46,15 +58,18 @@ def account_status(
     if s.health == "duplicate":
         return AccountStatus("duplicate login", _cmd(f"account login {a}", config_hint))
     if s.health == "drift":
+        # M3c Task 6 fixes: nothing to accept without a pending login: probe.
+        accept = " --accept-login" if s.drift_fingerprint else ""
         return AccountStatus(
-            "login changed", _cmd(f"account check {a} --accept-login", config_hint)
+            "login changed", _cmd(f"account check {a}{accept}", config_hint)
         )
     until = _cooling_until(s, now)
     if until is not None:
         kind = s.cooldown_kind or "other"
         return AccountStatus(
             f"cooling ({kind}) until {until.astimezone(UTC):%b %d %H:%M}Z",
-            _cmd(f"account enable {a}", config_hint),
+            _cmd(f"account enable {a} --clear-cooldown", config_hint),
+            COOLING_WARNING,  # M3c Task 6 fixes: an override, not a fix
         )
     if s.health == "error":
         return AccountStatus("probe error", _cmd(f"account check {a}", config_hint))
