@@ -87,3 +87,33 @@ export const useRepos = () =>
     queryFn: () => unwrap(api.GET("/api/repos")),
     staleTime: Infinity,
   });
+
+// personas (Task 9)
+/** Persona query keys, kept apart from `keys` so this block stays contiguous. */
+export const personaKeys = {
+  personas: (includeArchived: boolean) => ["personas", includeArchived] as const,
+  /** Prefix of both persona lists (active only, and with archived). */
+  personasAll: ["personas"] as const,
+  plugins: ["plugins"] as const,
+  repoSetup: (alias: string) => ["repo-setup", alias] as const,
+};
+
+export const usePersonas = (includeArchived: boolean) =>
+  useQuery({
+    queryKey: personaKeys.personas(includeArchived),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/personas", { params: { query: { include_archived: includeArchived } } }),
+      ),
+  });
+
+export const usePlugins = () =>
+  useQuery({ queryKey: personaKeys.plugins, queryFn: () => unwrap(api.GET("/api/plugins")) });
+
+export const useRepoSetup = (alias: string) =>
+  useQuery({
+    queryKey: personaKeys.repoSetup(alias),
+    queryFn: () =>
+      unwrap(api.GET("/api/repos/{alias}/setup", { params: { path: { alias } } })),
+    enabled: alias !== "",
+  });

@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -48,10 +49,16 @@ def list_personas(core: Core, *, include_archived: bool = False) -> list[Persona
     ]
 
 
+def name_key(name: str) -> str:
+    """What two persona names must not share: NFKC (a fullwidth P, U+FF30,
+    folds to a plain P, so it cannot sit next to "Planner") then case-folded."""
+    return unicodedata.normalize("NFKC", name).casefold()
+
+
 def _name_taken(core: Core, name: str, *, except_id: str | None = None) -> bool:
-    folded = name.casefold()
+    folded = name_key(name)
     return any(
-        r["name"].casefold() == folded and r["id"] != except_id
+        name_key(r["name"]) == folded and r["id"] != except_id
         for r in core.conn.execute("SELECT id, name FROM personas")
     )
 
@@ -95,18 +102,21 @@ def patch_persona(
     persona_id: str,
     changes: dict[str, Any],
     *,
-    check: Callable[[PersonaSpec], None] | None = None,
+    check: Callable[[PersonaSpec, Persona], None] | None = None,
 ) -> Persona:
     """Merge `changes` into the stored row and re-validate the WHOLE persona,
     inside one write transaction (a concurrent patch cannot be lost). Raises
-    pydantic.ValidationError for an unknown/immutable field or a bad value."""
+    pydantic.ValidationError for an unknown/immutable field or a bad value.
+    `check(spec, current)` sees the merged spec and the row it replaces (so it
+    can tell newly added values apart); it runs inside the transaction, so it
+    must not do filesystem or network IO: scan first, pass the result in."""
     with core.tx():
         current = Persona.from_row(_row(core, persona_id))
         merged = {k: getattr(current, k) for k in EDITABLE} | changes
         # extra="forbid": id, created_at, archived fail here.
         spec = PersonaSpec(**merged)
         if check is not None:
-            check(spec)
+            check(spec, current)
         changed = [k for k in EDITABLE if getattr(spec, k) != getattr(current, k)]
         if not changed:  # nothing to write: no updated_at bump, no event
             return current

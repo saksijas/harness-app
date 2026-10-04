@@ -27,6 +27,7 @@ SKILL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 PLUGIN_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # a directory name, no dots
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 ACCOUNT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")  # C0 but \t \n \r
 
 
 class PersonaInvalid(ValueError):
@@ -55,6 +56,18 @@ class PersonaSpec(BaseModel):
     def _name_is_one_clean_line(cls, v: str) -> str:
         if not v.isprintable():
             raise ValueError("name must be one line of printable characters")
+        return v
+
+    @field_validator("instructions", "description")
+    @classmethod
+    def _no_control_characters(cls, v: str) -> str:
+        # The Claude SDK passes instructions as a CLI argument: a NUL fails
+        # the spawn. Other C0 controls are terminal junk; keep \n, \t, \r.
+        if CONTROL_RE.search(v):
+            raise ValueError(
+                "text must not contain control characters (other than newline, "
+                "tab and carriage return)"
+            )
         return v
 
     @field_validator("model")
@@ -113,12 +126,20 @@ def _unique(values: list[str], what: str) -> list[str]:
 
 
 def check_context(
-    spec: PersonaSpec, *, plugins_available: set[str] | None, accounts: dict[str, str]
+    spec: PersonaSpec,
+    *,
+    plugins_available: set[str] | None,
+    accounts: dict[str, str],
+    accounts_kept: set[str] | None = None,
 ) -> None:
     """Write-time checks that need the operator's config. Run-time resolution
-    tolerates a plugin or account that disappeared later (Task 3)."""
+    tolerates a plugin or account that disappeared later (Task 3).
+    `accounts_kept`: aliases the stored persona already lists; one of those
+    that is no longer configured is not a problem (only newly added aliases
+    must be configured). A configured one must still match the runtime."""
     problems = []
     have = plugins_available or set()
+    kept = accounts_kept or set()
     problems += [
         f"plugin {p!r} is not in the operator plugin directory"
         for p in spec.plugins
@@ -127,7 +148,8 @@ def check_context(
     for alias in spec.preferred_accounts:
         provider = accounts.get(alias)
         if provider is None:
-            problems.append(f"account {alias!r} is not configured")
+            if alias not in kept:
+                problems.append(f"account {alias!r} is not configured")
         elif provider != spec.runtime:
             problems.append(
                 f"account {alias!r} is a {provider} account but the "

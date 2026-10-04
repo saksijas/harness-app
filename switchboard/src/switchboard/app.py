@@ -27,7 +27,7 @@ from switchboard.orchestrator.tools import (
     allowed_tool_names,
     build_server,
 )
-from switchboard.web.api import api_router
+from switchboard.web.api import api_router, install_error_handlers
 from switchboard.web.dashboard import dashboard_built, dashboard_router
 from switchboard.web.pages import pages_router
 from switchboard.web.stream import EventStreams
@@ -212,6 +212,7 @@ def build(
         redoc_url=None,
         openapi_url=None,
     )
+    install_error_handlers(app)
     app.include_router(api_router(manager, chat=chat, streams=live), prefix="/api")
     dist = settings.dashboard_path
     built = dashboard_built(dist)

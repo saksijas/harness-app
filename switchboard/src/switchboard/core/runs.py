@@ -95,6 +95,10 @@ class RunManager:
             run.runtime, run.role, self.core.get_task(run.task_id).mode
         )
 
+    def snapshot_of(self, run: Run) -> PersonaSnapshot:
+        """The run's persona snapshot (the legacy one for a pre-M3b run)."""
+        return self._snapshot(run)
+
     def _spec(self, run: Run) -> RunSpec:
         task = self.core.get_task(run.task_id)
         snap = self._snapshot(run)

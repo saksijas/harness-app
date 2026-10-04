@@ -220,6 +220,64 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
       .sort(),
   });
 
+  // 9. Still on a phone: no page widens the viewport (a dropped `}` in
+  //    styles.css once nested every Setup rule, so long hook commands and the
+  //    instructions overflowed), and Inbox stays in reach after Personas.
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  /** Whether the link's whole box is on screen (not scrolled out of the nav). */
+  const onScreen = async (name: string | RegExp) => {
+    const box = await nav.getByRole("link", { name }).boundingBox();
+    const width = page.viewportSize()?.width ?? 0;
+    return box !== null && box.x >= 0 && box.x + box.width <= width;
+  };
+  await nav.getByRole("link", { name: "Inbox" }).click();
+  await page
+    .getByRole("region", { name: "Ready to inspect" })
+    .getByRole("link", { name: "Fix the README" })
+    .click();
+  const setup = page.getByRole("region", { name: "Setup" });
+  await expect(setup).toBeVisible();
+  for (const summary of ["What the repository ships", "Instructions sent"]) {
+    await setup.getByText(summary).click();
+  }
+  const hook = setup.getByText(/^Hook Stop: /);
+  await expect(hook).toBeVisible();
+  await expect(setup.locator("pre")).toBeVisible();
+  const hookText = await hook.innerText();
+  const runOverflow = await overflow();
+  expect(runOverflow, "the run page is wider than the phone").toBeLessThanOrEqual(0);
+  await page.screenshot({ path: "test-results/m2b-phone-run.png", fullPage: true });
+  await nav.getByRole("link", { name: "Personas" }).click();
+  await expect(page.getByRole("list", { name: "Personas" }).getByRole("listitem").first()).toBeVisible();
+  const personasOverflow = await overflow();
+  expect(personasOverflow, "the Personas page is wider than the phone").toBeLessThanOrEqual(0);
+  const inboxOnScreen = await onScreen("Inbox");
+  expect(inboxOnScreen, "Inbox scrolled out of the nav").toBe(true);
+  await page.screenshot({ path: "test-results/m2b-phone-personas.png", fullPage: true });
+  await nav.getByRole("link", { name: "New task" }).click();
+  await expect(page.getByRole("heading", { name: "New task", level: 2 })).toBeVisible();
+  // One control per label: a select wrapped in its label once matched
+  // getByLabel("Mode") twice ("Default for this mode" is a Persona option).
+  await expect(page.getByLabel("Mode")).toHaveCount(1);
+  await expect(page.getByLabel("Persona")).toHaveCount(1);
+  const newTaskOverflow = await overflow();
+  expect(newTaskOverflow, "New task is wider than the phone").toBeLessThanOrEqual(0);
+  steps.push({
+    step: "9 on a phone no page is wider than the screen and Inbox stays in reach",
+    hook: hookText,
+    overflow_px: { run: runOverflow, personas: personasOverflow, new_task: newTaskOverflow },
+    inbox_on_screen_after_personas: inboxOnScreen,
+    nav_on_screen: Object.fromEntries(
+      await Promise.all(
+        ["Inbox", "Questions", "Chat", "New task", "Personas", "Settings"].map(
+          async (name) => [name, await onScreen(new RegExp(`^${name}`))],
+        ),
+      ),
+    ),
+  });
+
   const result = await control(page.request, "/_test/finish", { steps });
   expect(
     result.match,

@@ -4,13 +4,19 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from switchboard.core import worktrees
+from switchboard.core.agent_setup import EffectiveSetup
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Event
-from switchboard.core.persona_resolve import PersonaMismatch
+from switchboard.core.persona_resolve import (
+    PersonaMismatch,
+    choose_for_new_task,
+    snapshot_for,
+)
 from switchboard.core.runs import (
     RunClosed,
     RunManager,
@@ -37,6 +43,7 @@ from switchboard.web.models import (
     MeOut,
     MessageOut,
     OverviewOut,
+    PersonaSnapshotOut,
     QuestionOut,
     QueueOut,
     RepoOut,
@@ -46,6 +53,7 @@ from switchboard.web.models import (
     TaskDetailOut,
     TaskOut,
 )
+from switchboard.web.personas_api import error_item, persona_router, setup_out
 from switchboard.web.stream import EventStreams
 
 PAGE_MAX = 200
@@ -59,7 +67,11 @@ class NewTask(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     repo: str
     body: str = Field(default="", max_length=MAX_TEXT)
-    runtime: Literal["claude", "codex"] = "claude"
+    # None: the persona's runtime (the mode's default persona when no
+    # persona_id is given). A runtime the persona does not run on is a 422.
+    runtime: Literal["claude", "codex"] | None = None
+    mode: Literal["deliver", "plan", "code", "review", "review_stack"] = "code"
+    persona_id: str | None = None
     start: bool = False
     queue: bool = False
 
@@ -83,6 +95,21 @@ class ChatBody(BaseModel):
 
 class ReorderBody(BaseModel):
     task_ids: list[str] = Field(max_length=500)
+
+
+async def refused_request(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """FastAPI's 422 without `input`/`ctx` and with each `msg` capped: a 200 KB
+    body must not come back as a 200 KB error."""
+    detail = [error_item(e["loc"], e["msg"], e["type"]) for e in exc.errors()]
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    """App-wide (an APIRouter cannot carry exception handlers): every route,
+    the API and the M1 form pages alike."""
+    app.add_exception_handler(RequestValidationError, refused_request)
 
 
 async def start_or_409(manager: RunManager, task_id: str) -> None:
@@ -194,13 +221,22 @@ def api_router(
             manager.config.repo(body.repo)
         except KeyError as exc:
             raise HTTPException(422, f"unknown repo {body.repo}") from exc
-        if reason := manager.unavailable_reason(body.runtime):
+        try:
+            persona, runtime = choose_for_new_task(
+                core, mode=body.mode, persona_id=body.persona_id, runtime=body.runtime
+            )
+        except PersonaMismatch as exc:
+            raise HTTPException(422, str(exc)) from exc
+        # The runtime the persona runs on; stored as default_runtime too.
+        if reason := manager.unavailable_reason(runtime):
             raise HTTPException(422, reason)
         task = core.create_task(
             body.title,
             body.repo,
             body=body.body,
-            runtime=body.runtime,
+            runtime=runtime,
+            mode=body.mode,
+            persona_id=persona.id if persona else None,
             queued=body.queue and not body.start,
         )
         if body.start:
@@ -223,7 +259,13 @@ def api_router(
         t = found(core.get_task, task_id)
         if t.status != "draft":
             raise HTTPException(409, f"task is {t.status}, not a draft")
-        if reason := manager.unavailable_reason(t.default_runtime):
+        # The runtime the task's persona resolves to, not default_runtime
+        # (start_task checks the same one again when the queue reaches it).
+        try:
+            runtime = snapshot_for(core, t).runtime
+        except PersonaMismatch as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if reason := manager.unavailable_reason(runtime):
             raise HTTPException(422, reason)
         core.queue_task(task_id)
         await manager.pump_queue()
@@ -269,7 +311,19 @@ def api_router(
     @router.get("/runs/{run_id}")
     async def run(run_id: str) -> RunDetailOut:
         r = found(core.get_run, run_id)
-        return RunDetailOut(**asdict(r), events=core.events_for("run", run_id)[-50:])
+        snap = manager.snapshot_of(r)  # the legacy snapshot for a pre-M3b run
+        eff = EffectiveSetup.from_json(r.setup_json) if r.setup_json else None
+        data = {
+            k: v
+            for k, v in asdict(r).items()
+            if k not in ("persona_json", "setup_json")
+        }
+        return RunDetailOut(
+            **data,
+            events=core.events_for("run", run_id)[-50:],
+            persona=PersonaSnapshotOut(**asdict(snap)),
+            setup=setup_out(eff, snap) if eff else None,
+        )
 
     @router.get("/runs/{run_id}/activity")
     async def run_activity(
@@ -367,10 +421,16 @@ def api_router(
     @router.get("/repos")
     async def repos() -> list[RepoOut]:
         return [
-            RepoOut(alias=r.alias, default_branch=r.default_branch)
+            RepoOut(
+                alias=r.alias,
+                default_branch=r.default_branch,
+                roles=dict(r.roles),
+                allow_mcp=r.allow_mcp,
+            )
             for r in manager.config.repos
         ]
 
+    router.include_router(persona_router(manager))
     return router
 
 
