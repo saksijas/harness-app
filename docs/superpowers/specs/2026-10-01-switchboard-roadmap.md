@@ -218,16 +218,23 @@ yet (the execution record lists each item).
 
 ### M4 — Automatic task-to-reviewed-PR delivery
 
+Design: [M4 delivery design](2026-10-04-switchboard-m4-delivery-design.md) (2026-10-04;
+it wins over this section where they differ).
+
 ```text
-Plan → Build → Validate → Independent review
-           ↑                    ↓
-           └──── Corrections ────┘
-                                ↓
-                         Open reviewed PR
+Conversation → Plan → Plan gate (operator) → Build → Validate → Independent review
+                                               ↑                         ↓
+                                               └─────── Corrections ─────┘ (max 5)
+                                                                         ↓
+                                                                  Open reviewed PR
 ```
 
-- Start explicitly admitted tasks automatically through the recipe. Ask only for unresolved
-  product decisions, permissions, or failures.
+- Intake is a conversation with the orchestrator (Telegram or dashboard chat): the
+  orchestrator creates a `deliver` task whose brief is that conversation (captured by Core),
+  and a Planner writes the plan. The intake interface takes a second source (Linear, M4L).
+- The plan gate always asks the operator to approve or edit the plan before building.
+- Start explicitly admitted tasks automatically through the recipe. After the plan gate, ask
+  only for unresolved product decisions, permissions, or failures.
 - Record structured phase outputs. An idle session or prose summary does not establish phase
   completion.
 - Freeze a clean committed candidate with base/head SHAs and validation evidence. Review it
@@ -236,7 +243,8 @@ Plan → Build → Validate → Independent review
   Never silently substitute an unavailable runtime.
 - Bind the verdict to the candidate SHA. Every correction produces a new candidate and
   requires fresh validation and review.
-- Allow three correction cycles, then raise a failure question for the operator.
+- Allow five correction cycles (operator decision 2026-10-04; this section said three), then
+  raise a failure question for the operator.
 - Publish automatically after approval by the reviewer and successful required validation.
   Core performs branch publication and PR creation, records receipts, and reconciles
   uncertain outcomes before retrying.
@@ -245,6 +253,14 @@ Plan → Build → Validate → Independent review
 
 Add routine-question support in both runtimes. Only questions explicitly classified as
 routine may be answered by the orchestrator.
+
+### M4L — Linear intake
+
+A small milestone right after M4 that reuses the delivery pipeline. A Linear source behind
+the M4 intake interface: pick an assigned issue (or paste an ID/URL), capture its title,
+description and comments as the brief, admit it through the same plan gate, and comment the
+PR link on the issue when the delivery opens it. One delivery per issue; Linear state is
+never changed, and nothing starts because an issue was assigned.
 
 ### M4b — Read-only existing PR-stack review
 
@@ -300,8 +316,8 @@ Defaults: one operator, existing server deployment, native account sessions, edi
 without cross-task persona memory, automatic PR publication, read-only stack review, and no
 automatic merge.
 
-## Open point
+## Open point (resolved 2026-10-04)
 
-The earlier spec placed Linear integration in M4 (pick assigned issues, link, comment). This
-roadmap does not mention Linear. Until decided otherwise, Linear stays an optional M4 item
-behind the delivery recipe.
+The earlier spec placed Linear integration in M4 (pick assigned issues, link, comment). The
+operator decided (2026-10-04) that Linear is not in M4: it is M4L, the milestone right after
+M4, reusing the delivery pipeline.
