@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from switchboard.config import TELEGRAM_TOKEN_ENV, Config
-from switchboard.core.worktrees import worktree_config_enabled
+from switchboard.core.worktrees import config_includes, worktree_config_enabled
 from switchboard.orchestrator import claude_brain
 from switchboard.runtimes.claude import ClaudeRuntime
 
@@ -363,7 +363,8 @@ def _repo_permissions(
     Also refused: `extensions.worktreeConfig` (git would read the
     worker-writable `.git/worktrees/<task>/config.worktree` in the daemon's
     task-worktree queries and in read-only runs, see
-    core.worktrees.readonly_git_env) and a planted main `.git/commondir`.
+    core.worktrees.readonly_git_env), a planted main `.git/commondir`, and
+    `include.path` / `includeIf.*` in `.git/config` (re-review A5).
     """
     linux = platform.startswith("linux")
     problems: list[str] = []
@@ -383,6 +384,16 @@ def _repo_permissions(
                 f"{git_dir}/config enables extensions.worktreeConfig (or it cannot "
                 "be read): workers can write each task's config.worktree; turn it off"
             )
+        if (git_dir / "config").is_file():
+            includes = config_includes(git_dir)
+            if includes is None:
+                problems.append(f"{git_dir}/config could not be read for includes")
+            elif includes:
+                problems.append(
+                    f"{git_dir}/config has include.path/includeIf entries "
+                    f"({', '.join(sorted(set(includes))[:5])[:300]}): the included "
+                    "file may be one workers can write; inline or remove them"
+                )
     if problems:
         return Check("repo permissions", False, "; ".join(problems))
     detail = f"{len(config.repos)} repo(s): clone roots and .git config/hooks"

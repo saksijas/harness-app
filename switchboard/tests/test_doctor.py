@@ -498,6 +498,12 @@ def test_writable_repo_paths_fail(host, target, mode) -> None:
         ("[extensions]\n\tworktreeConfig = true\n", "extensions.worktreeConfig"),
         ("[extensions]\n\tworktreeConfig = maybe\n", "extensions.worktreeConfig"),
         (None, "commondir"),
+        # M3b re-review A5: an include pulls config (a filter driver, an
+        # fsmonitor) from a file that may be worker-writable (inside .git).
+        ("[include]\n\tpath = worktrees/t1/inc\n", "include"),
+        ("[INCLUDE]\n\tPath = /tmp/inc\n", "include"),
+        ('[includeIf "gitdir:/srv/"]\n\tpath = inc\n', "includeIf"),
+        ('[includeif "onbranch:main"]\n\tpath = inc\n', "includeIf"),
     ],
 )
 def test_worktree_config_and_planted_commondir_fail(host, plant, why) -> None:

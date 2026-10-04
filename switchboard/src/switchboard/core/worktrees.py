@@ -304,6 +304,41 @@ def worktree_config_enabled(git_dir: Path) -> bool:
     return proc.returncode != 0 or proc.stdout.strip() != "false"
 
 
+def config_includes(git_dir: Path) -> list[str] | None:
+    """The `include.path` / `includeIf.*` keys in <git_dir>/config (names
+    only, includes not followed), or None if the file cannot be read. An
+    include pulls config (a filter driver, an fsmonitor) from another file,
+    which may be one a worker can write (anything inside .git but config and
+    hooks/). Doctor flags them (M3b re-review A5)."""
+    env = {
+        **os.environ,
+        **_pinned_env(git_dir, None, None),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+    }
+    try:
+        proc = subprocess.run(
+            [
+                *("git", "config", "--file", str(git_dir / "config")),
+                *("--no-includes", "--name-only", "--list"),
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env=env,
+            cwd=git_dir,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    return [
+        name
+        for name in proc.stdout.splitlines()
+        if name.lower() == "include.path" or name.lower().startswith("includeif.")
+    ]
+
+
 @dataclass(frozen=True)
 class FileChange:
     path: str

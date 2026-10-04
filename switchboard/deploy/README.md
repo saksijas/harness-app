@@ -60,8 +60,9 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   is group- or world-writable or owned by `sbworker` (an owner can chmod it back), and
   `.git/config` and `.git/hooks` are neither writable by group or others nor (on Linux)
   missing the immutable flag. It also fails a repo whose config enables
-  `extensions.worktreeConfig` (workers can write each task's `config.worktree`) and a
-  planted `.git/commondir`.
+  `extensions.worktreeConfig` (workers can write each task's `config.worktree`), a
+  planted `.git/commondir`, and `include.path` / `includeIf.*` entries in `.git/config`
+  (the included file may be one workers can write: inline or remove them).
 - Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`
   and runs with `GIT_DIR` and `GIT_COMMON_DIR` pinned to the repo's own `.git`. A worker
   could otherwise create `.git/commondir` pointing at a git dir it controls, whose config
