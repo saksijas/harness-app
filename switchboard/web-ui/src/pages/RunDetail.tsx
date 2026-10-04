@@ -5,6 +5,7 @@ import { ApiError, api, unwrap } from "../api/client";
 import { keys, useActivity, useFiles, useInbox, useRun, useTask } from "../api/queries";
 import type { ActivityPage, ApiEvent, Files, Question } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
+import { EffectiveSetup } from "../components/EffectiveSetup";
 import { QuestionCard, answerErrorMessage, questionLabel } from "../components/QuestionCard";
 
 type Mode = "queue" | "interrupt";
@@ -295,6 +296,9 @@ function RunView({ runId }: { runId: string }) {
             {sent}
           </p>
         )}
+
+        {/* Older payloads (and fixtures) carry no persona. */}
+        {r.persona && <EffectiveSetup persona={r.persona} setup={r.setup ?? null} />}
 
         <h2>Files changed</h2>
         {files.isError && <p className="muted">Files unavailable: {reason(files.error)}</p>}

@@ -1,13 +1,28 @@
+/*
+ * Failure modes for mode and persona (written before the code):
+ * 1. A persona chosen for one mode survives a mode change and the server
+ *    refuses it (422 "role").
+ * 2. The form sends runtime "claude" next to a Codex persona (422 "runs on
+ *    codex, not claude"): the runtime must follow the persona, so the form
+ *    never sends one.
+ * 3. A read-only mode whose personas are all archived submits and fails
+ *    with a 422 the operator did not expect: say so and disable submit.
+ * 4. An older /api/repos payload without `roles` crashes the page.
+ * 5. An unavailable persona can be chosen, or is hidden without a reason.
+ * 6. Personas fail to load and the page blocks or silently pretends a
+ *    choice was made: the mode's default is used and the page says so.
+ */
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { task } from "../test/fixtures";
+import { persona, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { NewTask } from "./NewTask";
 
 test("creates a task in the chosen mode and opens it", async () => {
   const calls = mockApi({
     "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
     "POST /api/tasks": () => json(task({ id: "t_new", status: "queued" }), 201),
   });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
@@ -22,7 +37,6 @@ test("creates a task in the chosen mode and opens it", async () => {
     title: "Add a changelog",
     repo: "app",
     body: "Keep a Changelog",
-    runtime: "claude",
     mode: "code",
     start: false,
     queue: true,
@@ -32,6 +46,7 @@ test("creates a task in the chosen mode and opens it", async () => {
 test("server validation errors are shown", async () => {
   mockApi({
     "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
     "POST /api/tasks": () => json({ detail: "no account configured for runtime 'claude'" }, 422),
   });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
@@ -48,6 +63,7 @@ test("start and draft send exactly one mode, for the chosen repository", async (
         { alias: "app", default_branch: "main" },
         { alias: "docs", default_branch: "trunk" },
       ]),
+    "GET /api/personas": () => json([]),
     "POST /api/tasks": () => json(task({ id: "t_new" }), 201),
   });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
@@ -66,6 +82,7 @@ test("start and draft send exactly one mode, for the chosen repository", async (
 test("start now sends start without queue", async () => {
   const calls = mockApi({
     "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
     "POST /api/tasks": () => json(task({ id: "t_new", status: "active" }), 201),
   });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
@@ -77,7 +94,10 @@ test("start now sends start without queue", async () => {
 });
 
 test("without a title nothing can be sent", async () => {
-  const calls = mockApi({ "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]) });
+  const calls = mockApi({
+    "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
+  });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
   await screen.findByRole("option", { name: "app (main)" });
   for (const name of ["Start now", "Add to queue", "Save as draft"]) {
@@ -89,10 +109,201 @@ test("without a title nothing can be sent", async () => {
 });
 
 test("the body is bounded and a missing repository list is explained", async () => {
-  mockApi({ "GET /api/repos": () => json([]) });
+  mockApi({ "GET /api/repos": () => json([]), "GET /api/personas": () => json([]) });
   renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
   expect(await screen.findByText("No repositories configured.")).toBeInTheDocument();
   expect(screen.getByLabelText("What should the agent do?")).toHaveAttribute("maxLength", "32000");
   await userEvent.type(screen.getByLabelText("Title"), "X");
   expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
+});
+
+const PERSONAS = [
+  persona({ id: "p_plan", name: "Planner", role: "plan" }),
+  persona({ id: "p_build", name: "Builder", role: "build", capability: "build" }),
+  persona({ id: "p_codex", name: "Codex Builder", role: "build", runtime: "codex", capability: "build" }),
+  persona({ id: "p_old", name: "Old Planner", role: "plan", archived: true }),
+  persona({ id: "p_rev", name: "Reviewer", role: "review", runtime: "codex", available: false,
+    unavailable_reason: "no account configured for runtime 'codex'" }),
+];
+const REPOS = [{ alias: "app", default_branch: "main", roles: { plan: "platform-spec" }, allow_mcp: false }];
+
+function setup(extra: Parameters<typeof mockApi>[0] = {}) {
+  return mockApi({
+    "GET /api/repos": () => json(REPOS),
+    "GET /api/personas": () => json(PERSONAS),
+    "POST /api/tasks": () => json(task({ id: "t_new" }), 201),
+    ...extra,
+  });
+}
+const open = () => renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+const posted = (calls: ReturnType<typeof mockApi>) =>
+  calls.find((c) => c.method === "POST")?.body as Record<string, unknown>;
+
+test("mode filters the persona choices and plan sends mode and persona_id, never runtime", async () => {
+  const calls = setup();
+  open();
+  await screen.findByRole("option", { name: "app (main)" });
+  expect(await screen.findByRole("option", { name: "Builder (claude)" })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "Planner (claude)" })).not.toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "plan");
+  expect(screen.queryByRole("option", { name: "Builder (claude)" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: /Old Planner/ })).not.toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_plan");
+  await userEvent.type(screen.getByLabelText("Title"), "Plan the export");
+  await userEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+  const body = posted(calls);
+  expect(body).toMatchObject({ mode: "plan", persona_id: "p_plan", start: false, queue: false });
+  expect("runtime" in body).toBe(false);
+});
+
+test("a codex persona is sent without a runtime, so the server derives codex", async () => {
+  const calls = setup();
+  open();
+  await screen.findByRole("option", { name: "Codex Builder (codex)" });
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_codex");
+  await userEvent.type(screen.getByLabelText("Title"), "T");
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+  const body = posted(calls);
+  expect(body).toMatchObject({ mode: "code", persona_id: "p_codex", start: true });
+  expect("runtime" in body).toBe(false);
+});
+
+test("changing the mode drops a persona that no longer fits", async () => {
+  const calls = setup();
+  open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_build");
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "plan");
+  expect(screen.getByLabelText("Persona")).toHaveValue("");
+  await userEvent.type(screen.getByLabelText("Title"), "T");
+  await userEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+  expect("persona_id" in posted(calls)).toBe(false);
+});
+
+test("unavailable personas are disabled with the reason; the repo skill hint is shown", async () => {
+  setup();
+  open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "review");
+  const option = screen.getByRole("option", { name: /Reviewer \(codex\)/ });
+  expect(option).toBeDisabled();
+  expect(option).toHaveTextContent("unavailable");
+  expect(option).toHaveTextContent("no account configured for runtime 'codex'");
+  expect(screen.getByText(/cannot change source/)).toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "plan");
+  expect(await screen.findByText(/maps the plan role to its own skill/)).toHaveTextContent("platform-spec");
+});
+
+test("a read-only mode with no persona cannot be submitted", async () => {
+  setup({ "GET /api/personas": () => json([persona({ id: "p_build", name: "Builder", role: "build", capability: "build" })]) });
+  open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "plan");
+  await userEvent.type(screen.getByLabelText("Title"), "T");
+  expect(screen.getByText(/No persona for this mode/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save as draft" })).toBeDisabled();
+});
+
+test("an older repos payload without roles does not break the page", async () => {
+  setup({ "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]) });
+  open();
+  expect(await screen.findByRole("option", { name: "app (main)" })).toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "plan");
+  expect(screen.queryByText(/maps the plan role/)).not.toBeInTheDocument();
+});
+
+test("personas that fail to load leave the mode's default and say so", async () => {
+  const calls = setup({ "GET /api/personas": () => json({ detail: "boom" }, 500) });
+  open();
+  await screen.findByRole("option", { name: "app (main)" });
+  expect(await screen.findByText(/Personas could not be loaded/)).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Title"), "T");
+  await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+  expect(posted(calls)).toEqual({ title: "T", repo: "app", body: "", mode: "code", start: false, queue: true });
+});
+
+// Review fixes: the repo skill hint must match what the server will do, a
+// picked persona must never fall back silently, and the selects need clean
+// accessible names (Playwright's getByLabel("Mode") is a substring match).
+const PLAN_CODEX = persona({ id: "p_plan_codex", name: "Codex Planner", role: "plan", runtime: "codex" });
+const repoSetup = (foundClaude: boolean, foundCodex: boolean) => () =>
+  json({
+    alias: "app",
+    allow_mcp: false,
+    roles: [{ role: "plan", skill: "platform-spec", found_claude: foundClaude, found_codex: foundCodex }],
+    setup: {},
+  });
+
+test("the repo skill hint says whether the chosen persona's runtime can see the skill", async () => {
+  setup({
+    "GET /api/personas": () => json([...PERSONAS, PLAN_CODEX]),
+    "GET /api/repos/app/setup": repoSetup(true, false),
+  });
+  open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "plan");
+  // Default: the server picks the persona, so the hint is conditional.
+  const hint = () => screen.getByText(/maps the plan role to its own skill/);
+  await waitFor(() => expect(hint()).toHaveTextContent(/Claude personas can see it; Codex personas cannot/));
+  expect(hint()).not.toHaveTextContent(/is used instead/);
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_plan");
+  expect(hint()).toHaveTextContent(/it is used instead of the persona's default skills/);
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_plan_codex");
+  expect(hint()).toHaveTextContent(/Codex cannot see it/);
+  expect(hint()).not.toHaveTextContent(/is used instead/);
+});
+
+/** Pick Builder, then refetch the personas with Builder archived. */
+async function loseThePickedPersona() {
+  let personas = [...PERSONAS];
+  const calls = setup({ "GET /api/personas": () => json(personas) });
+  const { client } = open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_build");
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  personas = PERSONAS.map((p) => (p.id === "p_build" ? { ...p, archived: true } : p));
+  await client.refetchQueries();
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    /Builder is no longer available.*default persona for this mode/,
+  );
+  // The select still shows what was picked, so choosing the default is a change.
+  expect(screen.getByLabelText("Persona")).toHaveValue("p_build");
+  expect(screen.getByRole("option", { name: "Builder (no longer available)" })).toBeDisabled();
+  return calls;
+}
+
+test("a picked persona that leaves the list is announced, not dropped silently", async () => {
+  const calls = await loseThePickedPersona();
+  await userEvent.type(screen.getByLabelText("Title"), "T");
+  await userEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+  expect("persona_id" in posted(calls)).toBe(false);
+});
+
+test("choosing the default after a persona left clears the notice", async () => {
+  await loseThePickedPersona();
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "");
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Persona")).toHaveValue("");
+});
+
+test("Mode and Persona have exact accessible names, matched by one label each", async () => {
+  setup();
+  open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  expect(screen.getByRole("combobox", { name: "Mode" })).toHaveValue("code");
+  expect(screen.getByRole("combobox", { name: "Persona" })).toHaveValue("");
+  // Each label holds its text only: wrapping the select would pull the option
+  // texts ("Default for this mode") into the label Playwright matches against.
+  for (const name of ["Mode", "Persona"]) {
+    const select = screen.getByRole("combobox", { name }) as HTMLSelectElement;
+    expect([...(select.labels ?? [])].map((l) => l.textContent)).toEqual([name]);
+  }
+  expect(screen.getAllByLabelText(/mode/i)).toHaveLength(1);
+  expect(screen.getAllByLabelText(/persona/i)).toHaveLength(1);
 });
