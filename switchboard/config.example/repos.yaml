@@ -1,3 +1,12 @@
+# `switchboard repo add owner/name` (and the dashboard's Settings > Add repo)
+# clones the repo and appends its entry here, keeping these comments, the
+# file's line endings and a `repos.yaml.bak-<UTC time>` copy of the old file
+# (kept; delete old copies yourself). Keep `repos:` the last top-level key.
+# A running daemon re-reads this file within about 10 seconds: new repos are
+# added live; an entry an open task uses is never dropped or changed until a
+# restart. On a server this file lives where `repos_file` in switchboard.yaml
+# points (e.g. /var/lib/switchboard/repos.yaml), so /etc/switchboard stays
+# root-owned.
 repos:
   - alias: app
     path: /srv/switchboard/repos/app

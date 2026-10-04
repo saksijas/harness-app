@@ -60,6 +60,50 @@ worker_cli: /usr/local/libexec/switchboard/worker-cli
 # Server: /etc/switchboard stays root-owned, so point it at a file in the
 # daemon's state directory, which `switchboard repo add` can write.
 # repos_file: /var/lib/switchboard/repos.yaml
+#
+# --- Accounts (M3c) ---------------------------------------------------------
+# Laptop mode: the `claude` binary for login probes and `switchboard account
+# login` (default `claude` on PATH). Server mode uses worker_cli instead.
+# claude_cli: /usr/local/bin/claude
+# Every login probe (`claude auth status`, Codex account/read) is killed after
+# this many seconds (0 < x <= 120); a timeout is a probe error, never a logout.
+# probe_timeout_seconds: 20
+# How often every account is probed (also once at startup, in the background).
+# health_interval_minutes: 30
+# An account whose fresh usage (any window) is at or above this percent is
+# passed over while another account is under it; when all are over, the
+# least used one still runs. Codex reports usage; Claude does not (1-100).
+# usage_skip_percent: 90
+# "Retry on another account": the Claude transcript copy is killed after this
+# many seconds (sessions over 512 MB are refused).
+# session_copy_timeout_seconds: 120
+#
+# --- GitHub and repo registration (M3c) -------------------------------------
+# The gh binary (default `gh` on PATH).
+# gh_cli: /usr/bin/gh
+# The daemon user's own gh config dir (absolute; 0700, owned by the daemon
+# user). Unset: `repo add` and the dashboard's Add repo are off; ~/.config/gh
+# is never used. Never set GH_TOKEN, GITHUB_TOKEN or GH_CONFIG_DIR in the unit
+# or /etc/switchboard/env (doctor FAILs `github env`).
+# gh_config_dir: /srv/switchboard/gh
+# `switchboard repo add` clones into repos_root/<alias>. Server: exactly
+# /srv/switchboard/repos when a Codex account exists (codex-worker checks it).
+# repos_root: /srv/switchboard/repos
+# Server mode: the group `repo add` gives each clone to (the deploy step 6
+# modes), so worker users can reach it.
+# worker_group: sbwork
+#
+# --- Laptop read confinement (M3c; ignored when worker_user is set) ---------
+# auto: sandboxed Bash may not read $HOME except the worktrees, registered
+# repos, existing toolchain dirs (~/.local/bin, ~/.cargo, ~/.nvm, ...) and
+# home_read_allow; credential locations (~/.ssh, ~/.aws, ~/.claude, ~/.codex,
+# ~/.config/gh, ...) stay denied inside them. Best effort: the CLI's own
+# tools and Codex are not confined. off: no confinement.
+# home_confinement: auto
+# Extra paths sandboxed Bash may read (absolute or ~/...). $HOME, its parents,
+# credential locations, account dirs and gh_config_dir are refused at startup.
+# home_read_allow:
+#   - ~/Library/Caches/pip
 # Claude Code bash sandbox for every agent session: seatbelt on macOS,
 # bubblewrap (plus socat) on Linux. Sessions refuse to start when it is
 # unavailable. Set enabled: false only on a machine without it (doctor FAILs).
