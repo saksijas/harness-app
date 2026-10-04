@@ -2,9 +2,9 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from switchboard.config import AccountConfig
+from switchboard.core.account_state import utc_iso
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Task
 from switchboard.core.service import Core
-from switchboard.core.store import iso
 
 _ACTIVE = ",".join(f"'{s}'" for s in ACTIVE_RUN_STATUSES)
 
@@ -111,14 +111,16 @@ def next_queued_task(core: Core) -> Task | None:
 
 def set_cooldown(core: Core, alias: str, until: datetime) -> None:
     """The M1 untyped cooldown: clears any typed kind, so it reads as `other`
-    (see account_state.set_typed_cooldown for weekly/session)."""
+    (see account_state.set_typed_cooldown for weekly/session). Stored as UTC;
+    a naive `until` is refused before the write."""
+    stamp = utc_iso(until)
     with core.tx():
         core.conn.execute(
             "UPDATE accounts SET cooldown_until = ?, cooldown_kind = NULL,"
             " cooldown_reason = NULL WHERE alias = ?",
-            (iso(until), alias),
+            (stamp, alias),
         )
-        core._event("account", alias, "account.cooldown", until=iso(until))
+        core._event("account", alias, "account.cooldown", until=stamp)
 
 
 def mark_unusable(core: Core, alias: str) -> None:

@@ -7,15 +7,17 @@ never reaches the table or an event.
 """
 
 import json
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from switchboard.core.service import Core
 from switchboard.core.store import iso
 
+log = logging.getLogger(__name__)
 Kind = Literal["session", "weekly", "other"]
 Health = Literal["unknown", "ok", "auth", "error", "duplicate", "drift"]
 
@@ -62,30 +64,46 @@ class AccountState:
     usage_at: str | None
 
 
+def utc_iso(when: datetime) -> str:
+    """`when` as a UTC ISO string. Cooldowns are compared as strings against
+    `core.now()` (UTC), so every stored time must be UTC: a "-04:00" value
+    would otherwise expire hours early. A naive time has no defined offset
+    and is refused (ValueError) before any write."""
+    if when.tzinfo is None or when.utcoffset() is None:
+        raise ValueError("a stored time must be timezone-aware")
+    return iso(when.astimezone(UTC))
+
+
 def _dump(windows: Sequence[UsageWindow]) -> str:
     return json.dumps(
         [
             {
                 "kind": w.kind,
                 "used_percent": w.used_percent,
-                "resets_at": iso(w.resets_at) if w.resets_at else None,
+                "resets_at": utc_iso(w.resets_at) if w.resets_at else None,
             }
             for w in windows
         ]
     )
 
 
-def _load(text: str | None) -> tuple[UsageWindow, ...]:
+def _load(text: str | None, alias: str = "") -> tuple[UsageWindow, ...]:
+    """A malformed reading yields no usage for that row (and a warning), so
+    one bad row never breaks `list_states` for every account."""
     if not text:
         return ()
-    return tuple(
-        UsageWindow(
-            d["kind"],
-            d["used_percent"],
-            datetime.fromisoformat(d["resets_at"]) if d["resets_at"] else None,
+    try:
+        return tuple(
+            UsageWindow(
+                d["kind"],
+                d["used_percent"],
+                datetime.fromisoformat(d["resets_at"]) if d["resets_at"] else None,
+            )
+            for d in json.loads(text)
         )
-        for d in json.loads(text)
-    )
+    except (ValueError, KeyError, TypeError):
+        log.warning("account %s: ignoring malformed usage_json", alias)
+        return ()
 
 
 def _state(row: Any) -> AccountState:
@@ -104,7 +122,7 @@ def _state(row: Any) -> AccountState:
         cooldown_until=row["cooldown_until"],
         cooldown_kind=row["cooldown_kind"],
         cooldown_reason=row["cooldown_reason"],
-        usage=_load(row["usage_json"]),
+        usage=_load(row["usage_json"], row["alias"]),
         usage_at=row["usage_at"],
     )
 
@@ -150,10 +168,11 @@ def record_health(core: Core, alias: str, health: Health, detail: str) -> None:
 
 def record_usage(core: Core, alias: str, windows: Sequence[UsageWindow]) -> None:
     # A usage reading is a measurement, not a transition: no event row.
+    usage_json = _dump(windows)  # a naive resets_at is refused before the tx
     with core.tx():
         cur = core.conn.execute(
             "UPDATE accounts SET usage_json = ?, usage_at = ? WHERE alias = ?",
-            (_dump(windows), core.now(), alias),
+            (usage_json, core.now(), alias),
         )
         if cur.rowcount != 1:
             raise KeyError(alias)
@@ -201,14 +220,15 @@ def set_disabled(core: Core, alias: str, disabled: bool, reason: str = "") -> No
 def set_typed_cooldown(
     core: Core, alias: str, until: datetime, kind: Kind, reason: str
 ) -> None:
+    stamp = utc_iso(until)
     reason = reason[:_REASON_MAX]
     _update(
         core,
         alias,
         "cooldown_until = ?, cooldown_kind = ?, cooldown_reason = ?",
-        (iso(until), kind, reason),
+        (stamp, kind, reason),
         "account.cooldown",
-        until=iso(until),
+        until=stamp,
         # Not `kind`: Core.events_for merges data under the event's own kind.
         cooldown_kind=kind,
         reason=reason,

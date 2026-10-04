@@ -22,7 +22,7 @@ Failure modes, written before the code:
 
 import json
 import sqlite3
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -280,3 +280,99 @@ async def test_disabled_accounts_queue_and_enable_starts_the_task(harness):
     capacity.enable_account(harness.core, "claude-b")
     started = await harness.manager.pump_queue()
     assert [(r.task_id, r.account) for r in started] == [(draft.id, "claude-b")]
+
+
+# Review fix wave (Task 1). Failure modes, written before the fix:
+# 10. a cooldown given with a non-UTC offset is stored as given and compared
+#     as a string against a UTC `now`, so "resets 3pm -04:00" expires 3 hours
+#     early (or late);
+# 11. a naive datetime is stored and silently read as UTC (or compared
+#     against an aware string), so its meaning depends on the host clock;
+# 12. a usage `resets_at` keeps its offset, so the dashboard and later
+#     comparisons disagree with the cooldown column;
+# 13. one row with a malformed usage_json makes `list_states` fail for every
+#     account.
+
+EDT = timezone(timedelta(hours=-4))
+
+
+def test_a_non_utc_cooldown_is_stored_as_utc_and_compares_correctly(core, config):
+    capacity.sync_accounts(core, config.accounts)
+    now = datetime(2026, 10, 4, 17, 0, tzinfo=UTC)  # 13:00 at -04:00
+    core.clock = lambda: now
+    resets = datetime(2026, 10, 4, 15, 0, tzinfo=EDT)  # 19:00 UTC, 2h from now
+    st.set_typed_cooldown(core, "claude-a", resets, "session", "resets 3pm")
+    s = st.get_state(core, "claude-a")
+    assert s.cooldown_until == "2026-10-04T19:00:00+00:00"
+    event = core.events_for("account", "claude-a")[-1]
+    assert event["until"] == "2026-10-04T19:00:00+00:00"
+    # Still cooling at 18:30 UTC (a string compare against the -04:00 value
+    # would have released it at 15:00 UTC).
+    core.clock = lambda: datetime(2026, 10, 4, 18, 30, tzinfo=UTC)
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+    core.clock = lambda: datetime(2026, 10, 4, 19, 0, tzinfo=UTC)
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-a"
+
+
+def test_m1_set_cooldown_also_stores_utc(core, config):
+    capacity.sync_accounts(core, config.accounts)
+    capacity.set_cooldown(core, "claude-a", datetime(2026, 10, 4, 15, 0, tzinfo=EDT))
+    assert st.get_state(core, "claude-a").cooldown_until == (
+        "2026-10-04T19:00:00+00:00"
+    )
+    event = core.events_for("account", "claude-a")[-1]
+    assert (event["kind"], event["until"]) == (
+        "account.cooldown",
+        "2026-10-04T19:00:00+00:00",
+    )
+
+
+def test_a_naive_datetime_is_refused_before_any_write(core, config):
+    capacity.sync_accounts(core, config.accounts)
+    before = core.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    naive = datetime(2026, 10, 4, 15, 0)
+    with pytest.raises(ValueError):
+        st.set_typed_cooldown(core, "claude-a", naive, "session", "5h")
+    with pytest.raises(ValueError):
+        capacity.set_cooldown(core, "claude-a", naive)
+    with pytest.raises(ValueError):
+        st.record_usage(core, "claude-a", [st.UsageWindow("weekly", 50, naive)])
+    assert not core.conn.in_transaction
+    s = st.get_state(core, "claude-a")
+    assert (s.cooldown_until, s.usage, s.usage_at) == (None, (), None)
+    assert core.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == before
+
+
+def test_usage_resets_at_is_stored_as_utc(core, config):
+    capacity.sync_accounts(core, config.accounts)
+    resets = datetime(2026, 10, 4, 15, 0, tzinfo=EDT)
+    st.record_usage(core, "claude-a", [st.UsageWindow("session", 80, resets)])
+    raw = core.conn.execute(
+        "SELECT usage_json FROM accounts WHERE alias = 'claude-a'"
+    ).fetchone()[0]
+    assert json.loads(raw)[0]["resets_at"] == "2026-10-04T19:00:00+00:00"
+    (w,) = st.get_state(core, "claude-a").usage
+    assert w.resets_at == resets and w.resets_at.utcoffset() == timedelta(0)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "not json",
+        '{"kind": "weekly"}',
+        '[{"kind": "weekly"}]',
+        '[{"kind": "weekly", "used_percent": 1, "resets_at": "yesterday"}]',
+        '[{"kind": "weekly", "used_percent": 1, "resets_at": 5}]',
+        "[1]",
+    ],
+)
+def test_one_malformed_usage_row_does_not_break_the_list(core, config, bad):
+    capacity.sync_accounts(core, config.accounts)
+    st.record_usage(core, "claude-b", [st.UsageWindow("weekly", 10, None)])
+    core.conn.execute(
+        "UPDATE accounts SET usage_json = ? WHERE alias = 'claude-a'", (bad,)
+    )
+    states = {s.alias: s for s in st.list_states(core)}
+    assert states["claude-a"].usage == ()
+    assert states["claude-b"].usage == (st.UsageWindow("weekly", 10, None),)
+    assert st.get_state(core, "claude-a").usage == ()
