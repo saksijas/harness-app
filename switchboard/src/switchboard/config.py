@@ -1,11 +1,18 @@
 import base64
 import binascii
+import logging
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,  # M3c Task 9
+    field_validator,
+    model_validator,
+)
 
 from switchboard.core.personas import ROLES, SKILL_RE
 
@@ -204,6 +211,22 @@ class Settings(BaseModel):
 
     # end M3c Task 8
 
+    # M3c Task 9: `switchboard repo add` clones into repos_root/<alias>
+    # (server: /srv/switchboard/repos, where codex-worker expects every repo)
+    # and, in server mode, gives the clone to worker_group (sbwork) with the
+    # deploy step 6 modes. None: `repo add` refuses with a fix.
+    repos_root: Path | None = None
+    worker_group: str | None = Field(default=None, min_length=1)
+
+    @field_validator("repos_root")
+    @classmethod
+    def _repos_root_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("repos_root must be an absolute path")
+        return value
+
+    # end M3c Task 9
+
     @field_validator("plugin_dir")
     @classmethod
     def _plugin_dir_absolute(cls, v: Path | None) -> Path | None:
@@ -316,6 +339,60 @@ class Config(BaseModel):
             paths.append(self.settings.gh_config_dir)
         return paths
 
+    # M3c Task 9: repos.yaml is re-read on the daemon's tick, so `repo add`
+    # (CLI or dashboard) reaches a running daemon without a restart.
+    _config_dir: Path | None = PrivateAttr(default=None)
+    _repos_sig: tuple[int, int, int] | None = PrivateAttr(default=None)
+
+    @property
+    def config_dir(self) -> Path | None:
+        """The directory load_config read; None for a Config built in code."""
+        return self._config_dir
+
+    def reload_repos(self, force: bool = False) -> bool:
+        """Re-read repos.yaml when it changed (inode, mtime, size) and update
+        `self.repos` in place, so every holder of the list sees it. True if
+        the list was replaced. A missing, unreadable or invalid file keeps
+        the old list (logged once per file version): a half-written file
+        never empties it."""
+        if self._config_dir is None:
+            return False
+        path = self._config_dir / "repos.yaml"
+        try:
+            info = path.stat()
+            sig = (info.st_ino, info.st_mtime_ns, info.st_size)
+        except OSError:
+            sig = (0, 0, -1)  # missing: keep the list, log once
+        if not force and sig == self._repos_sig:
+            return False
+        self._repos_sig = sig
+        try:
+            data = _read(path)
+            if not isinstance(data, dict):
+                raise ValueError("it is not a mapping")
+            entries = data.get("repos") or []
+            if not isinstance(entries, list):
+                raise ValueError("`repos:` is not a list")
+            repos = [RepoConfig.model_validate(r) for r in entries]
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "%s could not be re-read (%s); keeping the old list of %d repo(s)",
+                path,
+                str(exc).splitlines()[0][:200] if str(exc) else type(exc).__name__,
+                len(self.repos),
+            )
+            return False
+        if repos == self.repos:
+            return False
+        self.repos[:] = repos
+        return True
+
+    def _remember_dir(self, config_dir: Path, sig: tuple[int, int, int] | None) -> None:
+        self._config_dir = config_dir
+        self._repos_sig = sig
+
+    # end M3c Task 9
+
 
 def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
     """Take a secret out of the environment so no child process inherits it."""
@@ -332,8 +409,17 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 def load_config(config_dir: Path) -> Config:
-    return Config(
+    # M3c Task 9: repos.yaml's signature is taken before it is read, so a
+    # change racing the read is picked up by the next reload_repos().
+    try:
+        info = (config_dir / "repos.yaml").stat()
+        repos_sig = (info.st_ino, info.st_mtime_ns, info.st_size)
+    except OSError:
+        repos_sig = None
+    config = Config(
         settings=Settings(**_read(config_dir / "switchboard.yaml")),
         accounts=_read(config_dir / "accounts.yaml").get("accounts", []),
         repos=_read(config_dir / "repos.yaml").get("repos", []),
     )
+    config._remember_dir(config_dir, repos_sig)
+    return config
