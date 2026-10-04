@@ -92,6 +92,28 @@ def test_failure_buttons_follow_actions() -> None:
     assert render_question(empty, RUN, TASK, BASE).buttons is None
 
 
+# M3c Task 12: the button said "Retry_other_account" (the raw action name).
+def test_retry_other_account_has_a_readable_label() -> None:
+    q = question(
+        "failure",
+        {
+            "error_kind": "rate_limit",
+            "detail": "429",
+            "actions": ["retry", "requeue", "stop", "retry_other_account"],
+            "other_accounts": ["claude-b"],
+        },
+    )
+    r = render_question(q, RUN, TASK, BASE)
+    assert labels(r) == [["Retry", "Requeue", "Stop", "Retry on another account"]]
+    assert "retry_other_account" not in r.text.lower().replace(" ", "_")
+    # No account: "the best other account" (the dashboard lets the operator pick).
+    assert callback_to_answer(q, "3") == (
+        {"action": "retry_other_account"},
+        "Retry on another account",
+    )
+    assert callback_to_answer(q, "0") == ({"action": "retry"}, "retry")
+
+
 def test_single_choice_decision() -> None:
     q = question(
         "decision",
