@@ -23,7 +23,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from switchboard.config import TELEGRAM_TOKEN_ENV, Config
-from switchboard.core.agent_setup import codex_trust_toml, describe_setup, detect_setup
+from switchboard.core.agent_setup import (
+    claude_env_problem,
+    codex_trust_toml,
+    describe_setup,
+    detect_setup,
+)
 from switchboard.core.plugins import scan_plugins
 from switchboard.core.worktrees import config_includes, worktree_config_enabled
 from switchboard.orchestrator import claude_brain
@@ -625,7 +630,9 @@ def _codex_homes(config: Config, worker_uid: int, user: str) -> Check:
 def _repo_setups(config: Config) -> list[Check]:
     """What a worker will find in each repo (M3b). FAILs only for an operator
     error doctor can name: `roles:` mapping a role to a skill the repo does
-    not have. A missing hook binary is a WARNING in a PASS: the run starts."""
+    not have, or a `.claude/settings.json` `env` block that refuses every
+    Claude run (M3b final security review S1b). A missing hook binary is a
+    WARNING in a PASS: the run starts."""
     checks = []
     for repo in config.repos:
         setup = detect_setup(repo.path)
@@ -634,6 +641,7 @@ def _repo_setups(config: Config) -> list[Check]:
             for role, skill in sorted(repo.roles.items())
             if skill not in setup.claude_skills and skill not in setup.agents_skills
         ]
+        env_problem = claude_env_problem(repo.path)
         detail = describe_setup(repo, setup)
         if missing:
             detail += (
@@ -641,7 +649,11 @@ def _repo_setups(config: Config) -> list[Check]:
                 "(skills live in .claude/skills/<name>/SKILL.md for Claude, "
                 ".agents/skills/<name>/SKILL.md for Codex)"
             )
-        checks.append(Check(f"repo setup {repo.alias}", not missing, detail))
+        if env_problem:
+            # Its own text ends in the fix.
+            detail += f"; Claude runs are refused: {env_problem}"
+        ok = not missing and env_problem is None
+        checks.append(Check(f"repo setup {repo.alias}", ok, detail))
     return checks
 
 

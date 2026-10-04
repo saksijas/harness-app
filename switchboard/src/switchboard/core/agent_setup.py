@@ -58,6 +58,10 @@ class RepoSetup:
     mcp_claude: tuple[str, ...] = ()
     mcp_codex: tuple[str, ...] = ()
     enabled_plugins: dict[str, bool] = field(default_factory=dict)
+    # `.claude/settings.json` `env` names (values never read): capped like the
+    # other names; `claude_env_unsafe` is computed over ALL of them.
+    claude_env: tuple[str, ...] = ()
+    claude_env_unsafe: tuple[str, ...] = ()
     problems: tuple[str, ...] = ()
 
 
@@ -247,13 +251,101 @@ def _enabled_plugins(table: Any, problems: list[str]) -> dict[str, bool]:
     return dict(sorted(kept.items()))
 
 
+CLAUDE_SETTINGS = ".claude/settings.json"
+# Settings `env` names that refuse a Claude session (M3b final security review
+# S1b). The CLI applies that block to itself and its Bash commands on top of
+# the SDK env, so these would undo the git pin (runtimes/claude.py) or run a
+# program: git's own variables, pagers/editors/shells and their startup
+# files, loader preloads, PATH; also HOME and XDG_CONFIG_HOME (git's global
+# config: filters, aliases), BASH_FUNC_* (exported bash functions, e.g. a
+# `git` function) and NODE_OPTIONS. Compared upper-cased (fail closed).
+UNSAFE_ENV = frozenset(
+    {
+        "PAGER",
+        "EDITOR",
+        "VISUAL",
+        "SHELL",
+        "BASH_ENV",
+        "ENV",
+        "PATH",
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "NODE_OPTIONS",
+        "PROMPT_COMMAND",
+        "ZDOTDIR",
+    }
+)
+UNSAFE_ENV_PREFIXES = ("GIT_", "LD_", "DYLD_", "BASH_FUNC_")
+
+
+def unsafe_env_names(names: Sequence[str]) -> tuple[str, ...]:
+    """The names in `names` that refuse a Claude session, sorted."""
+    return tuple(
+        sorted(
+            n
+            for n in names
+            if n.upper() in UNSAFE_ENV or n.upper().startswith(UNSAFE_ENV_PREFIXES)
+        )
+    )
+
+
+def _shown(name: str) -> str:
+    """A name for the report: cut, and marked as cut, when too long."""
+    return name if len(name) <= MAX_NAME else name[:MAX_NAME] + "..."
+
+
+def claude_env_problem(root: Path) -> str | None:
+    """Why a Claude session must not open in `root` because of the env block
+    of its `.claude/settings.json`, or None. Fails closed: a file the CLI
+    may load but Switchboard cannot read or parse (oversized, a symlink out
+    of the repo, invalid JSON, an `env` that is not an object) is a reason
+    too. Blocking file IO; never raises."""
+    fix = (
+        f"fix: remove them from the repo's {CLAUDE_SETTINGS} `env` block (they "
+        "would override Switchboard's git pin), then start the run again"
+    )
+    problems: list[str] = []
+    try:
+        text = _text(root.resolve(), CLAUDE_SETTINGS, problems)
+    except Exception as exc:  # never raises (a resolve() loop, say)
+        problems.append(f"{CLAUDE_SETTINGS} unreadable: {type(exc).__name__}")
+        text = None
+    if problems:
+        return (
+            f"{CLAUDE_SETTINGS} cannot be checked for env overrides: "
+            f"{problems[0]}; fix: correct the file, then start the run again"
+        )
+    if text is None:
+        return None
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return (
+            f"{CLAUDE_SETTINGS} is not valid JSON, so its env block cannot be "
+            "checked; fix: correct the file, then start the run again"
+        )
+    env = data.get("env") if isinstance(data, dict) else None
+    if env is None:
+        return None
+    if not isinstance(env, dict):
+        return (
+            f"{CLAUDE_SETTINGS} `env` is not an object, so it cannot be "
+            "checked; fix: correct the file, then start the run again"
+        )
+    unsafe = unsafe_env_names([str(k) for k in env])
+    if not unsafe:
+        return None
+    shown = ", ".join(_shown(n) for n in unsafe[:MAX_NAMES])
+    return f"{CLAUDE_SETTINGS} env sets {shown}; {fix}"
+
+
 def detect_setup(root: Path) -> RepoSetup:
     """What a worker started in `root` will find. Reads files as data only and
     never raises."""
     problems: list[str] = []
     try:
         root = root.resolve()
-        settings = _json(root, ".claude/settings.json", problems)
+        settings = _json(root, CLAUDE_SETTINGS, problems)
         mcp = _json(root, ".mcp.json", problems)
         codex_hooks = _json(root, ".codex/hooks.json", problems)
         servers: tuple[str, ...] = ()
@@ -269,6 +361,10 @@ def detect_setup(root: Path) -> RepoSetup:
                 problems.append(".codex/config.toml is not valid TOML (ignored)")
         plugins = _enabled_plugins(settings.get("enabledPlugins"), problems)
         mcp_claude = _names(mcp.get("mcpServers"), ".mcp.json mcpServers", problems)
+        env = settings.get("env")
+        env_keys = [str(k) for k in env] if isinstance(env, dict) else []
+        claude_env = _names(env, f"{CLAUDE_SETTINGS} env", problems)
+        unsafe = tuple(_shown(n) for n in unsafe_env_names(env_keys)[:MAX_NAMES])
         return RepoSetup(
             claude_md=_inside(root, root / "CLAUDE.md")
             and (root / "CLAUDE.md").is_file(),
@@ -284,6 +380,8 @@ def detect_setup(root: Path) -> RepoSetup:
             mcp_claude=mcp_claude,
             mcp_codex=servers,
             enabled_plugins=plugins,
+            claude_env=claude_env,
+            claude_env_unsafe=unsafe,
             problems=tuple(problems),
         )
     except Exception as exc:  # detection must never stop a run from starting
@@ -473,6 +571,13 @@ def describe_setup(repo: RepoConfig, setup: RepoSetup) -> str:
             "WARNING hook binary not found: "
             + ", ".join(missing)
             + " (runs still start; install it for the worker user or edit the repo)"
+        )
+    if setup.claude_env:
+        parts.append(f"env {names(setup.claude_env)}")
+    if setup.claude_env_unsafe:
+        parts.append(
+            "Claude runs refused: settings env sets "
+            + ", ".join(setup.claude_env_unsafe)
         )
     servers = sorted({*setup.mcp_claude, *setup.mcp_codex})
     parts.append(f"MCP {'on' if repo.allow_mcp else 'off'} {names(servers)}")

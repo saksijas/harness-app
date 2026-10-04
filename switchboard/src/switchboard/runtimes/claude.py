@@ -22,7 +22,7 @@ from claude_agent_sdk import (
 )
 
 from switchboard.config import Config, SandboxConfig
-from switchboard.core import worktrees
+from switchboard.core import agent_setup, worktrees
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.policy import decide
@@ -166,6 +166,13 @@ class ClaudeRuntime:
     async def _open(self, spec: RunSpec, resume: str | None) -> None:
         if spec.run_id in self._sessions:
             return
+        # The repo's .claude/settings.json `env` reaches the CLI and its Bash
+        # commands on top of options.env, so it could undo the git pin below
+        # (M3b final security review S1b). Checked at every open, resume too.
+        if problem := await asyncio.to_thread(agent_setup.claude_env_problem, spec.cwd):
+            raise worktrees.WorktreeError(
+                f"[switchboard] refused to start a Claude session: {problem}"
+            )
         isolation = self.isolation(spec.config_dir, spec.git_dir)
         allow_git = True
         if spec.capability == "build":
