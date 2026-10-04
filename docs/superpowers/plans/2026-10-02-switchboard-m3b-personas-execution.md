@@ -28,7 +28,8 @@ differ, the code is what is described here. Keep it up to date when M3b code cha
   `ruff check` clean. After Task 12 (`m3b-task12`): 1316 passed, 4 skipped, 8 deselected.
   Task 11 alone (on `switchboard-m3b`): 1282 passed. Final merged count (Tasks 1 to 12,
   `switchboard-m3b` at `5234969`): 1317 passed, 4 skipped, 8 deselected. After the final
-  review's product fixes (`m3b-final-product`, below): see "Final review and fix wave".
+  review's fix wave and its last fixes (see "Final review and fix wave"): 1393 passed,
+  4 skipped, 8 deselected; web-ui unchanged since the product fixes (130 passed).
 - E2E artifact (Task 11): `switchboard/tests/e2e/artifacts/m3b_flow.e2e.json`.
 
   sha1 `7eaeeecb76de54bab9a626c9afdee4c6dd059e0a`, byte-identical across three
@@ -153,6 +154,10 @@ Task 6 fixes (Codex review rulings and the system-prompt discovery):
 
 ## Final review and fix wave
 
+The final review of `switchboard-m3b` at `5234969` (1317 passed, 4 skipped, 8 deselected)
+ruled one product round and one security round, applied in parallel on separate branches
+and merged by the controller.
+
 ### Final review: security fixes
 
 Controller rulings S1 to S4 from the final security review, fixed on `switchboard-m3b`
@@ -221,7 +226,7 @@ Deviations from the rulings, and why:
   `RuntimeLocked` (tested); `POST /tasks/{id}/queue` still answers 200 and the queue
   parks the task with the reason (`task.start_failed`), because `web/api.py` belongs to
   the parallel product fix wave. A pre-check there (`queue` refusing a locked task with
-  409) is a small follow-up.
+  409) is a small follow-up (done in "Last fixes", `df89805`).
 
 Unverified:
 
@@ -230,6 +235,52 @@ Unverified:
   way (no Claude session opens with such a key).
 - `shellcheck` is not installed on the Mac; the changed `codex-worker` passed `bash -n`
   and its tests only.
+
+### Final review: product fixes
+
+On `m3b-final-product` (off `5234969`). Tests first for every item (each new test failed
+before its fix). Result: 1337 passed, 4 skipped, 8 deselected; `ruff check` clean; web-ui
+130 passed and `npm run build` ok (the OpenAPI schema and `schema.d.ts` were regenerated
+for the new `note` field).
+
+| commit | item | scope |
+| --- | --- | --- |
+| `2a6541c` | P1 (Important, regression from M3a) | "Start now" with every account of the runtime disabled answered 409 and left a draft, one more per retry. Now (ruling 9): no account configured is refused before the task exists; configured but all disabled or cooling down queues the task (201 with `note`; the orchestrator's result has the same note) and the pump leaves it queued. `start_task` lost its `has_usable_account` refusal (a small local edit in `core/runs.py`); `capacity.waiting_note` words the note |
+| `30eea79` | P2 | `default_persona` prefers personas whose runtime can run here (a configured account; for the API and the orchestrator also a registered runtime), then creation order |
+| `5e34765` | P8, P9, P2 (CLI) | `repo setup` prints "path does not exist (<path>)"; `persona list` help "list personas (seeds the presets on a new database)"; `task add` passes the configured providers |
+| `546e026` | P5 | the orchestrator's persona lookup uses `persona_store.name_key`; `mode` capped at 32 characters; the unknown-persona list capped at 20 names with "…and N more" |
+| `5fbf1f9` | P6 | a PATCH that changes the `role` of a persona named by tasks that are not done or cancelled is a 409 naming the count (checked inside the write transaction); other edits and archive stay allowed |
+| `7249f19` | P7 | snapshot queue and run entries carry `mode` and `persona`; `personas_total`; the prompt states the 20-persona cap. No E2E artifact changed (regenerated: no diff) |
+| this commit | P3, P4, P10 | README Modes and Accounts, roadmap "As built (M3b)" (NFKC wording, pre-M3b Codex task, default persona preference, disabled accounts), this record |
+
+Existing tests changed deliberately:
+- `test_persona_resolution.py`: `test_persona_runtime_without_a_usable_account_parks_and_queue_moves_on[disabled]`
+  pinned the reversed rule; the test keeps only "not configured"
+  (`..._without_a_configured_account_parks_...`) and the "disabled" case moved into the
+  cooling-down test, now parametrized (`..._cooling_down_or_disabled_keep_it_waiting`).
+- `test_render.py::test_status_snapshot_and_format`: pins exact snapshot entries; gains
+  the `mode` and `persona` keys (P7).
+
+Notes:
+- P3: the code was checked. A NULL-persona task resolves the mode's default for its
+  `default_runtime` at start, and `code` accepts a `qa` persona too, so the docs say "a
+  Codex `build` (or `qa`) persona".
+- P1 consequence: the queue is one FIFO, so a task waiting for a disabled provider at
+  the head holds back the tasks behind it, as a cooldown already did (open item for M3c;
+  since lifted, the queue is FIFO per runtime: see the last fixes below).
+- P2 test that did not fail first: the CLI test, because the CLI change went in with the
+  core change; the API, orchestrator and core tests for P2 failed first.
+
+### Last fixes
+
+- `7a2d703` the queue is FIFO per runtime (a runtime with no pickable account holds back
+  only its own later tasks; the global slot limit still stops the whole queue);
+  `df89805` `POST /api/tasks/{id}/queue` answers 409 with the lock reason for a task
+  locked to another runtime (the S1a follow-up); this commit merges the two "Final
+  review and fix wave" sections. Result: 1393 passed, 4 skipped, 8 deselected; `ruff
+  check` clean; no E2E artifact or API schema changed. Changed deliberately:
+  `test_persona_resolution.py::test_persona_runtime_accounts_cooling_down_or_disabled_keep_it_waiting`
+  pinned that the Claude task behind a waiting Codex task stays queued; it now starts.
 
 ## Decisions as built
 
@@ -455,44 +506,3 @@ variable is missing (pre-existing).
   until an operator re-enables one. The queue is FIFO per runtime (final fixes), so such
   a task holds back only its own runtime's later tasks; health checks that re-enable
   accounts would let it start without the operator.
-
-## Final review and fix wave
-
-The final review of `switchboard-m3b` at `5234969` (1317 passed, 4 skipped, 8 deselected)
-ruled one product round and one security round, applied in parallel on separate branches
-and merged by the controller.
-
-### Final review: product fixes
-
-On `m3b-final-product` (off `5234969`). Tests first for every item (each new test failed
-before its fix). Result: 1337 passed, 4 skipped, 8 deselected; `ruff check` clean; web-ui
-130 passed and `npm run build` ok (the OpenAPI schema and `schema.d.ts` were regenerated
-for the new `note` field).
-
-| commit | item | scope |
-| --- | --- | --- |
-| `2a6541c` | P1 (Important, regression from M3a) | "Start now" with every account of the runtime disabled answered 409 and left a draft, one more per retry. Now (ruling 9): no account configured is refused before the task exists; configured but all disabled or cooling down queues the task (201 with `note`; the orchestrator's result has the same note) and the pump leaves it queued. `start_task` lost its `has_usable_account` refusal (a small local edit in `core/runs.py`); `capacity.waiting_note` words the note |
-| `30eea79` | P2 | `default_persona` prefers personas whose runtime can run here (a configured account; for the API and the orchestrator also a registered runtime), then creation order |
-| `5e34765` | P8, P9, P2 (CLI) | `repo setup` prints "path does not exist (<path>)"; `persona list` help "list personas (seeds the presets on a new database)"; `task add` passes the configured providers |
-| `546e026` | P5 | the orchestrator's persona lookup uses `persona_store.name_key`; `mode` capped at 32 characters; the unknown-persona list capped at 20 names with "…and N more" |
-| `5fbf1f9` | P6 | a PATCH that changes the `role` of a persona named by tasks that are not done or cancelled is a 409 naming the count (checked inside the write transaction); other edits and archive stay allowed |
-| `7249f19` | P7 | snapshot queue and run entries carry `mode` and `persona`; `personas_total`; the prompt states the 20-persona cap. No E2E artifact changed (regenerated: no diff) |
-| this commit | P3, P4, P10 | README Modes and Accounts, roadmap "As built (M3b)" (NFKC wording, pre-M3b Codex task, default persona preference, disabled accounts), this record |
-
-Existing tests changed deliberately:
-- `test_persona_resolution.py`: `test_persona_runtime_without_a_usable_account_parks_and_queue_moves_on[disabled]`
-  pinned the reversed rule; the test keeps only "not configured"
-  (`..._without_a_configured_account_parks_...`) and the "disabled" case moved into the
-  cooling-down test, now parametrized (`..._cooling_down_or_disabled_keep_it_waiting`).
-- `test_render.py::test_status_snapshot_and_format`: pins exact snapshot entries; gains
-  the `mode` and `persona` keys (P7).
-
-Notes:
-- P3: the code was checked. A NULL-persona task resolves the mode's default for its
-  `default_runtime` at start, and `code` accepts a `qa` persona too, so the docs say "a
-  Codex `build` (or `qa`) persona".
-- P1 consequence: the queue is one FIFO, so a task waiting for a disabled provider at
-  the head holds back the tasks behind it, as a cooldown already did (open item for M3c;
-  since lifted, the queue is FIFO per runtime: see the last fixes below).
-- P2 test that did not fail first: the CLI test, because the CLI change went in with the
-  core change; the API, orchestrator and core tests for P2 failed first.
