@@ -1,7 +1,9 @@
+import argparse  # M3c Task 6 fixes
 import base64
 import binascii
 import logging
-from collections.abc import Collection, MutableMapping
+import os  # M3c Task 6 fixes
+from collections.abc import Collection, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -550,3 +552,36 @@ def load_config(config_dir: Path) -> Config:
     )
     config._remember_dir(config_dir, repos_sig)
     return config
+
+
+# M3c Task 6 fixes: `--config` defaults, so a printed fix line runs as
+# written on the server. Read when the parser is built (each `main` call).
+CONFIG_ENV = "SWITCHBOARD_CONFIG"
+DEFAULT_CONFIG_DIR = Path("/etc/switchboard")
+
+
+def default_config_dir(environ: Mapping[str, str] | None = None) -> Path | None:
+    """$SWITCHBOARD_CONFIG when set, else /etc/switchboard when it exists,
+    else None (the flag stays required)."""
+    env = os.environ if environ is None else environ
+    if env.get(CONFIG_ENV):
+        return Path(env[CONFIG_ENV])
+    return DEFAULT_CONFIG_DIR if DEFAULT_CONFIG_DIR.is_dir() else None
+
+
+def add_config_argument(parser: argparse.ArgumentParser) -> None:
+    """Every subcommand's `--config`, with the same default."""
+    default = default_config_dir()
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=default,
+        required=default is None,
+        help=(
+            f"config directory (default: ${CONFIG_ENV}, else "
+            f"{DEFAULT_CONFIG_DIR} if it exists)"
+        ),
+    )
+
+
+# end M3c Task 6 fixes

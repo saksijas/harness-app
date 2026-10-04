@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from switchboard.config import Config, load_config
+from switchboard.config import Config, add_config_argument, load_config
 from switchboard.core import persona_seed, persona_store
 from switchboard.core.agent_setup import codex_trust_toml, describe_setup, detect_setup
 from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
@@ -30,10 +30,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="switchboard")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve")
-    serve.add_argument("--config", type=Path, required=True)
+    add_config_argument(serve)  # M3c Task 6 fixes
     task = sub.add_parser("task").add_subparsers(dest="task_command", required=True)
     add = task.add_parser("add")
-    add.add_argument("--config", type=Path, required=True)
+    add_config_argument(add)  # M3c Task 6 fixes
     add.add_argument("--repo", required=True)
     add.add_argument("--title", required=True)
     add.add_argument("--body", default="")
@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     plist = persona.add_parser(
         "list", help="list personas (seeds the presets on a new database)"
     )
-    plist.add_argument("--config", type=Path, required=True)
+    add_config_argument(plist)  # M3c Task 6 fixes
     plist.add_argument("--all", action="store_true", help="include archived ones")
     repo = sub.add_parser("repo", help="repository setup").add_subparsers(
         dest="repo_command", required=True
@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
         "setup", help="what a worker finds in each repo (skills, hooks, MCP, roles)"
     )
     rsetup.add_argument("alias", nargs="?", default=None)
-    rsetup.add_argument("--config", type=Path, required=True)
+    add_config_argument(rsetup)  # M3c Task 6 fixes
     # M3c Task 9
     from switchboard import repo_cli
 
@@ -75,10 +75,12 @@ def main(argv: list[str] | None = None) -> int:
         help="print the Codex trust blocks for every repo",
         description=CODEX_TRUST_HELP,
     )
-    trust.add_argument("--config", type=Path, required=True)
+    add_config_argument(trust)  # M3c Task 6 fixes
     # M3c Task 6: account list|check|login|disable|enable (account_cli.py).
     account = sub.add_parser("account", help="accounts and their logins")
     account = account.add_subparsers(dest="account_command", required=True)
+    from switchboard.account_cli import DESCRIPTIONS  # M3c Task 6 fixes
+
     for name, help_text in (
         ("list", "show accounts, status and usage (no probes)"),
         ("check", "probe logins now"),
@@ -86,7 +88,21 @@ def main(argv: list[str] | None = None) -> int:
         ("disable", "stop using an account until `account enable`"),
         ("enable", "make an account usable again"),
     ):
-        p = account.add_parser(name, help=help_text)
+        # M3c Task 6 fixes: each command's exit codes in its --help.
+        p = account.add_parser(
+            name,
+            help=help_text,
+            description=DESCRIPTIONS[name],
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+        if name == "enable":
+            p.add_argument(
+                "--clear-cooldown",
+                action="store_true",
+                help="also end a rate-limit cooldown now (an override: the "
+                "limit hits again; a weekly one stays for days)",
+            )
+        # end M3c Task 6 fixes
         if name == "check":
             p.add_argument("alias", nargs="?", default=None)
             p.add_argument(
@@ -96,14 +112,14 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif name != "list":
             p.add_argument("alias")
-        p.add_argument("--config", type=Path, required=True)
+        add_config_argument(p)  # M3c Task 6 fixes
         if name == "list":
             p.add_argument("--json", action="store_true")
         if name == "disable":
             p.add_argument("--reason", default="")
     # end M3c Task 6
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
-    doctor_cmd.add_argument("--config", type=Path, required=True)
+    add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
     doctor_cmd.add_argument("--daemon-user", default="switchboard")
     doctor_cmd.add_argument("--python", default="/usr/bin/python3")
@@ -203,7 +219,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "account":
         from switchboard import account_cli
 
-        return account_cli.run(args, config, str(args.config))
+        # M3c Task 6 fixes: absolute, so a fix line runs from any directory.
+        return account_cli.run(args, config, os.path.abspath(args.config))
     # end M3c Task 6
 
     try:

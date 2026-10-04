@@ -163,6 +163,10 @@ def build(
             interval=timedelta(minutes=settings.health_interval_minutes),
             notify=send_to_user,
             on_recovered=manager.pump_queue,
+            # M3c Task 6 fixes: fix lines name this config dir (--config).
+            config_hint=(
+                os.path.abspath(config.config_dir) if config.config_dir else None
+            ),
         )
         manager.health = monitor  # M3c Task 4: auth vs limit on a run failure
 

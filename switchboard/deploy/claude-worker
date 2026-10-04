@@ -9,28 +9,44 @@ CLAUDE_BIN=/opt/switchboard/claude/claude
 case "${1:-}" in
   -v|--version) exec "$CLAUDE_BIN" "$@" ;;
 esac
+# Every invocation but --version (doctor's `worker cli` check) runs for one
+# account, and every account directory the daemon names comes through sudo,
+# so all of them pass one check (M3c Task 6 fixes; M3c Task 2 did it for
+# --sb-fingerprint only): it must resolve (realpath: no '..', no symlink out)
+# to exactly one directory directly under the accounts root
+# (/srv/switchboard/accounts/<alias>, any alias), owned by us. sudo's
+# env_reset strips SB_ACCOUNTS_ROOT in production (it is not in env_keep), so
+# the default holds; the variable exists for tests. Constant messages: never
+# echo a path or the user (the daemon reads them).
+ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"
+refuse() {
+  echo "claude-worker: $1" >&2
+  exit 64
+}
+# account_dir_check VALUE NAME: refuse unless VALUE is an account directory;
+# sets `real` to its resolved path. NAME is a literal at every call site, so
+# the messages stay constant.
+account_dir_check() {
+  local dir="$1" name="$2" root_real
+  [[ -n "$dir" && "$dir" != *..* ]] || refuse "bad $name"
+  root_real=$(realpath -- "$ROOT" 2>/dev/null) || refuse "the accounts root does not exist"
+  real=$(realpath -- "$dir" 2>/dev/null) || refuse "$name does not exist"
+  [[ -d "$real" ]] || refuse "$name does not exist"
+  [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || refuse "$name must be a directory directly under the accounts root"
+  [[ -O "$real" ]] || refuse "$name is not owned by the worker user"
+}
+# Without the account's config dir the CLI would fall back to sbworker's own
+# ~/.claude (the wrong account, or a login prompt nobody answers): refuse.
+[[ -n "${CLAUDE_CONFIG_DIR:-}" ]] || refuse "CLAUDE_CONFIG_DIR was not passed through sudo; check env_keep in the switchboard sudoers file"
+account_dir_check "$CLAUDE_CONFIG_DIR" CLAUDE_CONFIG_DIR
+export CLAUDE_CONFIG_DIR="$real"
 # `switchboard account check` (M3c) needs the account's identity, but the
 # daemon user cannot read sbworker's config dirs. Print exactly one field,
 # oauthAccount.accountUuid from <CLAUDE_CONFIG_DIR>/.claude.json, and nothing
-# else, and only for a directory directly under the accounts root that we own
-# (no '..', no symlink out, no nested dir). sudo's env_reset strips
-# SB_ACCOUNTS_ROOT in production (it is not in env_keep), so the default
-# holds; the variable exists for tests. Never runs the Claude binary.
+# else (CLAUDE_CONFIG_DIR passed the check above). Never runs the Claude
+# binary.
 if [[ "${1:-}" == --sb-fingerprint ]]; then
-  fp_refuse() {
-    echo "claude-worker: $1" >&2
-    exit 64
-  }
-  ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"
-  DIR="${CLAUDE_CONFIG_DIR:-}"
-  [[ $# -eq 1 ]] || fp_refuse "--sb-fingerprint takes no arguments"
-  [[ -n "$DIR" && "$DIR" != *..* ]] || fp_refuse "bad CLAUDE_CONFIG_DIR"
-  # Constant messages: never echo a path or the user (the daemon reads them).
-  root_real=$(realpath -- "$ROOT" 2>/dev/null) || fp_refuse "the accounts root does not exist"
-  real=$(realpath -- "$DIR" 2>/dev/null) || fp_refuse "CLAUDE_CONFIG_DIR does not exist"
-  [[ -d "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR does not exist"
-  [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || fp_refuse "CLAUDE_CONFIG_DIR must be a directory directly under the accounts root"
-  [[ -O "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR is not owned by the worker user"
+  [[ $# -eq 1 ]] || refuse "--sb-fingerprint takes no arguments"
   exec /usr/bin/python3 -I -c 'import json, sys
 try:
     u = json.load(open(sys.argv[1] + "/.claude.json"))["oauthAccount"]["accountUuid"]
@@ -39,36 +55,26 @@ except Exception:
     ok = False
 if not ok:
     sys.exit("claude-worker: no account uuid in .claude.json")
-print(u)' "$real"
+print(u)' "$CLAUDE_CONFIG_DIR"
 fi
 # M3c Task 7: "retry on another account" copies one Claude session between
 # two account dirs: --sb-session-copy FROM TO ID. Pinned like --sb-fingerprint:
-# exactly three arguments, FROM and TO directories directly under the accounts
-# root that we own (realpath, no '..', no symlink out, not nested, not the
-# same), ID a UUID. The copy program (identical to COPY_PROGRAM in
+# exactly three arguments; FROM and TO pass account_dir_check, are not the
+# same, and TO is the CLAUDE_CONFIG_DIR checked above (the daemon passes the
+# target there); ID a UUID. The copy program (identical to COPY_PROGRAM in
 # core/session_move.py) copies only projects/*/ID.jsonl and its ID/ sibling:
 # never overwrites, never deletes, never follows a symlink, never touches
 # credentials. Exit 3: not found, 4: the target has a different copy.
 # Constant messages, no path echo. Never runs the Claude binary.
 if [[ "${1:-}" == --sb-session-copy ]]; then
-  sc_refuse() {
-    echo "claude-worker: $1" >&2
-    exit 64
-  }
-  ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"
-  [[ $# -eq 4 ]] || sc_refuse "--sb-session-copy takes FROM TO ID"
-  [[ "$4" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]] || sc_refuse "bad session id"
-  root_real=$(realpath -- "$ROOT" 2>/dev/null) || sc_refuse "the accounts root does not exist"
-  dirs=()
-  for d in "$2" "$3"; do
-    [[ -n "$d" && "$d" != *..* ]] || sc_refuse "bad account directory"
-    real=$(realpath -- "$d" 2>/dev/null) || sc_refuse "an account directory does not exist"
-    [[ -d "$real" ]] || sc_refuse "an account directory does not exist"
-    [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || sc_refuse "account directories must be directly under the accounts root"
-    [[ -O "$real" ]] || sc_refuse "an account directory is not owned by the worker user"
-    dirs+=("$real")
-  done
-  [[ "${dirs[0]}" != "${dirs[1]}" ]] || sc_refuse "the two accounts are the same directory"
+  [[ $# -eq 4 ]] || refuse "--sb-session-copy takes FROM TO ID"
+  [[ "$4" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]] || refuse "bad session id"
+  account_dir_check "$2" FROM
+  from="$real"
+  account_dir_check "$3" TO
+  to="$real"
+  [[ "$from" != "$to" ]] || refuse "the two accounts are the same directory"
+  [[ "$to" == "$CLAUDE_CONFIG_DIR" ]] || refuse "TO is not CLAUDE_CONFIG_DIR"
   umask 0077
   exec /usr/bin/python3 -I -c 'import os, re, stat, sys
 
@@ -182,15 +188,9 @@ try:
     main(sys.argv[1], sys.argv[2], sys.argv[3])
 except OSError:
     fail(1, "copying the session failed")
-' "${dirs[0]}" "${dirs[1]}" "$4"
+' "$from" "$to" "$4"
 fi
 # end M3c Task 7
-# Without the account's config dir the CLI would fall back to sbworker's own
-# ~/.claude (the wrong account, or a login prompt nobody answers): refuse.
-if [[ -z "${CLAUDE_CONFIG_DIR:-}" ]]; then
-  echo "claude-worker: CLAUDE_CONFIG_DIR was not passed through sudo; check env_keep in /etc/sudoers.d/switchboard" >&2
-  exit 64
-fi
 # sudo ORs its own default umask (0022) into the daemon's 0007, which would
 # leave files the CLI and its commands create (a .venv, build output) at
 # 2750: the daemon could not remove the worktree and closing the task fails.

@@ -3,9 +3,8 @@
 import argparse
 import asyncio
 import sys
-from pathlib import Path
 
-from switchboard.config import Config
+from switchboard.config import Config, add_config_argument  # M3c Task 6 fixes
 from switchboard.core import repo_guard
 from switchboard.core.github import github_auth
 from switchboard.core.repo_registry import AddProgress, RepoError, add_repo
@@ -28,7 +27,7 @@ def add_parsers(repo: argparse._SubParsersAction) -> None:
     )
     rlist = repo.add_parser("list", help="show registered repos")
     for p in (radd, rlist):
-        p.add_argument("--config", type=Path, required=True)
+        add_config_argument(p)  # M3c Task 6 fixes
 
 
 def run(args: argparse.Namespace, config: Config) -> int:
