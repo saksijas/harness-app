@@ -24,6 +24,12 @@ record. A probe result is applied with these rules:
   `drift_fingerprint`). Else it matches: `ok`, and a pending drift value is
   cleared. `duplicate` and `drift` are excluded from selection
   (`capacity.FLAGGED_HEALTH`) until fixed, and the operator hears it once.
+- `ok` without a fingerprint on an account that has one to verify against
+  (a baseline, a pending drift, or a duplicate / drift verdict that a later
+  `auth` replaced; `needs_fingerprint`), M3c final fixes: never recorded as
+  `ok` over `auth` (health stays `auth`, detail LOGIN_NOT_VERIFIED) and
+  never re-enables; only `health_at`, usage and a limit cooldown are
+  recorded. `account login` follows the same rule.
 - `ok` re-enables an account only when a probe confirmed its logout (the
   reason is LOGGED_OUT): the re-login is the verification. That is the one
   rule (M3c integration fixes). A run's login failure decided without a
@@ -71,6 +77,29 @@ def _config_flag(config_hint: str | None) -> str:
 
 def _login_fix(alias: str, config_hint: str | None = None) -> str:
     return f"fix: switchboard account login {alias}{_config_flag(config_hint)}"
+
+
+# M3c final fixes
+LOGIN_NOT_VERIFIED = (
+    "login not verified: the check returned no account id to compare with "
+    "the verified login"
+)
+
+
+def needs_fingerprint(core: Core, s: st.AccountState) -> bool:
+    """Whether a login check of `s` must carry a fingerprint before the
+    account is trusted again: it has a baseline or a pending drift, or it
+    is (or was, before a logout replaced the health) flagged duplicate /
+    drift."""
+    return (
+        s.fingerprint is not None
+        or s.drift_fingerprint is not None
+        or s.health in FLAGGED_HEALTH
+        or st.pending_flag(core, s.alias) is not None
+    )
+
+
+# end M3c final fixes
 
 
 class HealthMonitor:
@@ -244,6 +273,18 @@ class HealthMonitor:
             if (limit := cooldowns.limit_from_probe(r, core.clock())) is not None:
                 cooldowns.apply_limit(core, alias, limit)
             return False
+        # M3c final fixes: nothing verifies a re-login of an account that has
+        # a login to compare with: never `ok` over `auth`, never re-enabled.
+        unverified = r.fingerprint is None and needs_fingerprint(core, cur)
+        if unverified and cur.health == "auth":
+            fix = _login_fix(alias, self.config_hint)
+            st.record_health(core, alias, "auth", f"{LOGIN_NOT_VERIFIED}; {fix}")
+            if r.windows:
+                st.record_usage(core, alias, r.windows)
+            if (limit := cooldowns.limit_from_probe(r, core.clock())) is not None:
+                cooldowns.apply_limit(core, alias, limit)
+            return False
+        # end M3c final fixes
 
         health, detail = "ok", r.detail
         fp = r.fingerprint
@@ -297,7 +338,7 @@ class HealthMonitor:
         if (limit := cooldowns.limit_from_probe(r, core.clock())) is not None:
             cooldowns.apply_limit(core, alias, limit)
         recovered = False
-        if health == "ok":
+        if health == "ok" and not unverified:  # M3c final fixes: `unverified`
             if not cur.usable and st.last_unusable_reason(core, alias) == LOGGED_OUT:
                 st.set_usable(core, alias, True, "login verified")
                 recovered = True

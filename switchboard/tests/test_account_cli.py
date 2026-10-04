@@ -707,3 +707,36 @@ def test_account_help_documents_exit_codes(capsys):
         main(["account", "check", "--help"])
     out = capsys.readouterr().out
     assert "cooling" in out  # a cooling account with a good login is 0
+
+
+# M3c final fixes: `account login` follows the monitor's rule. A drifted (or
+# duplicate) login that a run switched off is not brought back by a login
+# whose check carries no fingerprint (nothing to verify it against).
+def test_login_without_a_fingerprint_does_not_bring_back_a_drifted_account(
+    tmp_path, monkeypatch, capsys
+):
+    cfg = setup(tmp_path)
+    core = db(tmp_path)
+    assert login(tmp_path, cfg, "claude-a", "uuid-1", monkeypatch) == 0
+    assert login(tmp_path, cfg, "claude-a", "uuid-2", monkeypatch) == 1
+    assert st.get_state(core, "claude-a").health == "drift"
+    capacity.mark_unusable(core, "claude-a")  # a run failed with `auth`
+    login(tmp_path, cfg, "claude-a", "", monkeypatch)  # no account id
+    s = st.get_state(core, "claude-a")
+    assert not s.usable and s.health != "ok"
+    assert capacity.pick_account(core, "claude", ["claude-a"]) != "claude-a"
+
+
+def test_login_without_a_fingerprint_does_not_bring_back_a_baseline_account(
+    tmp_path, monkeypatch, capsys
+):
+    cfg = setup(tmp_path)
+    core = db(tmp_path)
+    assert login(tmp_path, cfg, "claude-a", "uuid-1", monkeypatch) == 0
+    capacity.mark_unusable(core, "claude-a")  # a run failed with `auth`
+    assert login(tmp_path, cfg, "claude-a", "", monkeypatch) == 1
+    s = st.get_state(core, "claude-a")
+    assert not s.usable
+    assert "login not verified" in capsys.readouterr().out
+    assert login(tmp_path, cfg, "claude-a", "uuid-1", monkeypatch) == 0
+    assert st.get_state(core, "claude-a").usable

@@ -34,7 +34,12 @@ from switchboard.core import account_state as st
 from switchboard.core import capacity
 from switchboard.core.account_health import AccountProber
 from switchboard.core.account_status import AccountStatus, account_status
-from switchboard.core.health_monitor import LOGGED_OUT, HealthMonitor
+from switchboard.core.health_monitor import (  # M3c final fixes
+    LOGGED_OUT,
+    LOGIN_NOT_VERIFIED,
+    HealthMonitor,
+    needs_fingerprint,
+)
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 
@@ -344,9 +349,18 @@ def _login(
         return 1
     results = asyncio.run(monitor.check({acct.alias}))
     s = st.get_state(core, acct.alias)
+    result = results.get(acct.alias)
+    # M3c final fixes: the monitor's rule. A check without a fingerprint
+    # verifies nothing on an account that has a login to compare with.
+    unverified = (
+        result is not None and result.fingerprint is None and needs_fingerprint(core, s)
+    )
+    if unverified and not s.usable:
+        print(f"{acct.alias}: {LOGIN_NOT_VERIFIED}; it stays off", flush=True)
     if (
-        results.get(acct.alias) is not None
-        and results[acct.alias].status == "ok"
+        result is not None
+        and result.status == "ok"
+        and not unverified
         and s.health == "ok"
         and not s.usable
         and not s.disabled

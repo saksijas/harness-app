@@ -312,6 +312,32 @@ def last_unusable_reason(core: Core, alias: str) -> str | None:
 # end M3c Task 3
 
 
+# M3c final fixes: an `auth` probe replaces a `duplicate` / `drift` health, so
+# the flag survives a logout only in the event log.
+def pending_flag(core: Core, alias: str) -> str | None:
+    """`duplicate` or `drift` when that is the alias's latest recorded login
+    verdict (its latest `account.health` event other than `auth` / `error`,
+    which say nothing about whose login it is), else None. `accept_drift`
+    writes `unknown`, and a verified login `ok`, so both clear it."""
+    rows = core.conn.execute(
+        "SELECT data_json FROM events WHERE subject_type = 'account'"
+        " AND subject_id = ? AND kind = 'account.health' ORDER BY id DESC",
+        (alias,),
+    )
+    for row in rows:
+        try:
+            health = json.loads(row["data_json"]).get("health")
+        except (ValueError, AttributeError):
+            continue
+        if health in ("auth", "error"):
+            continue
+        return health if health in ("duplicate", "drift") else None
+    return None
+
+
+# end M3c final fixes
+
+
 # M3c Task 6: the operator's `switchboard account check <alias> --accept-login`.
 def accept_drift(core: Core, alias: str) -> None:
     """Make the pending (drifted) login the alias's baseline. ValueError when

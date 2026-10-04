@@ -654,3 +654,97 @@ async def test_result_for_an_unknown_alias_is_none(core, config):
     m, prober = monitor(core, config, {"claude-a": ok(), "claude-b": ok()})
     assert await m.result_for("nope") is None
     assert prober.calls == []
+
+
+# --- M3c final fixes: a login check without a fingerprint after a logout ------
+# Failure modes (written before the code):
+# - drift -> auth -> ok(no fingerprint): the auth probe overwrote `drift`, the
+#   fingerprint-less ok re-enabled the account, and the unverified (drifted)
+#   login is picked again;
+# - duplicate -> auth -> ok(no fingerprint): the same, double-spending a quota
+#   (with or without a baseline of its own);
+# - a baseline account logged out and back in with a check that cannot read
+#   the account id: re-enabled on a login nobody verified;
+# - the guard also blocks a later probe that does carry the fingerprint.
+
+
+async def _logout_then_unverified_ok(m, results, alias):
+    results[alias] = ProbeResult("auth", "not logged in")
+    await m.check({alias})
+    results[alias] = ok(None)
+    await m.check({alias})
+
+
+async def test_drift_then_auth_then_ok_without_fingerprint_stays_unpickable(
+    core, config
+):
+    calls, pump = counting_pump()
+    results = {"claude-a": ok("a" * 16), "claude-b": ok("b" * 16)}
+    m, _ = monitor(core, config, results, on_recovered=pump)
+    await m.check()
+    results["claude-a"] = ok("c" * 16)
+    await m.check({"claude-a"})
+    assert st.get_state(core, "claude-a").health == "drift"
+    await _logout_then_unverified_ok(m, results, "claude-a")
+    a = st.get_state(core, "claude-a")
+    assert a.health != "ok" and a.usable is False
+    assert (a.fingerprint, a.drift_fingerprint) == ("a" * 16, "c" * 16)
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+    assert calls == []
+
+
+async def test_duplicate_then_auth_then_ok_without_fingerprint_stays_unpickable(
+    core, config
+):
+    calls, pump = counting_pump()
+    results = {"claude-a": ok("a" * 16), "claude-b": ok("b" * 16)}
+    m, _ = monitor(core, config, results, on_recovered=pump)
+    await m.check()
+    results["claude-a"] = ok("b" * 16)  # claude-a now holds claude-b's login
+    await m.check({"claude-a"})
+    assert st.get_state(core, "claude-a").health == "duplicate"
+    await _logout_then_unverified_ok(m, results, "claude-a")
+    a = st.get_state(core, "claude-a")
+    assert a.health != "ok" and a.usable is False
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+    assert calls == []
+
+
+async def test_fresh_duplicate_without_baseline_keeps_its_flag_through_a_logout(
+    core, config
+):
+    results = {"claude-a": ok("f" * 16), "claude-b": ok("f" * 16)}
+    m, _ = monitor(core, config, results)
+    await m.check()
+    b = st.get_state(core, "claude-b")
+    assert (b.health, b.fingerprint) == ("duplicate", None)
+    await _logout_then_unverified_ok(m, results, "claude-b")
+    b = st.get_state(core, "claude-b")
+    assert b.health != "ok" and b.usable is False
+    assert capacity.pick_account(core, "claude", ["claude-b"]) == "claude-a"
+
+
+async def test_baseline_relogin_needs_the_fingerprint_to_come_back(core, config):
+    calls, pump = counting_pump()
+    results = {"claude-a": ok("a" * 16), "claude-b": ok("b" * 16)}
+    m, _ = monitor(core, config, results, on_recovered=pump)
+    await m.check()
+    await _logout_then_unverified_ok(m, results, "claude-a")
+    a = st.get_state(core, "claude-a")
+    assert (a.health, a.usable) == ("auth", False)
+    assert "login not verified" in a.health_detail
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+    # Limits from that probe still apply.
+    reset = core.clock() + timedelta(hours=2)
+    results["claude-a"] = ProbeResult(
+        "ok", "logged in", windows=(st.UsageWindow("session", 100, reset),)
+    )
+    await m.check({"claude-a"})
+    a = st.get_state(core, "claude-a")
+    assert a.cooldown_until == st.utc_iso(reset) and a.usable is False
+    # The fingerprint verifies the login: back, and the queue is pumped.
+    results["claude-a"] = ok("a" * 16)
+    await m.check({"claude-a"})
+    a = st.get_state(core, "claude-a")
+    assert (a.health, a.usable) == ("ok", True)
+    assert calls == [1]
