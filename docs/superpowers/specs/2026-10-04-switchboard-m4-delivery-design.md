@@ -1,9 +1,10 @@
 # Switchboard M4: automatic task-to-reviewed-PR delivery (design)
 
-Status: design for operator review (2026-10-04), branch `switchboard-m4-plan` off main
-`cf99afb` (M3c merged). Extends the [roadmap](2026-10-01-switchboard-roadmap.md) M4 section
-and the [Switchboard design spec](2026-09-30-phone-first-agent-workload-design.md); where they
-differ on M4, this document wins. The implementation plan is a later, separate document.
+Status: design, operator questions resolved (2026-10-04; §21), branch `switchboard-m4-plan`
+off main `cf99afb` (M3c merged). Extends the [roadmap](2026-10-01-switchboard-roadmap.md) M4
+section and the [Switchboard design spec](2026-09-30-phone-first-agent-workload-design.md);
+where they differ on M4, this document wins. The implementation plan is
+[`plans/2026-10-04-switchboard-m4-delivery.md`](../plans/2026-10-04-switchboard-m4-delivery.md).
 
 Inputs: the operator decisions (2026-10-01 and 2026-10-04, below), research on Harness's
 reviewer (`prompts/claude-merger.md`, `prompts/review-contract.md`,
@@ -60,6 +61,10 @@ and the code disagree, the code was taken as the truth; file references are unde
 | D9 | Routine-question support in both runtimes; only questions explicitly classified as routine may be answered by the orchestrator. | roadmap |
 | D10 | Never delete anything; additive migrations (version 4+); existing tasks stay manual workflows. | standing |
 | D11 | The PR reviewer bot and M4b stack review are out of scope. | 2026-10-01 |
+| D12 | When the cycle cap is reached, the failure question also offers **publish as a draft PR marked not approved**. That PR's body says plainly that review did not approve it and lists the unresolved packets; it goes through the same publication journal and receipts (§7.4, §8). | 2026-10-04 (§21 Q1) |
+| D13 | Approved deliveries open **ready-for-review** PRs; a per-repo `publish.draft: true` switch opens them as drafts (§8.6). | 2026-10-04 (§21 Q2) |
+| D14 | The orchestrator may **start planning straight from a chat request** (a user-message wake); building still waits for the operator's plan approval (§11.4). | 2026-10-04 (§21 Q3) |
+| D15 | Telegram carries **only what needs the operator** (the plan gate, workflow failures and the cap question, run questions, escalated routine questions) **plus "PR opened"**. Everything else (validation results, review rounds, capacity waits) is on the dashboard only (§14.3). | 2026-10-04 (§21 Q4) |
 
 ## The design in one picture
 
@@ -735,19 +740,29 @@ a workflow question of kind `failure`:
   "detail": "Review r6 still requires 2 corrections after 5 correction cycles.",
   "summary_plain": "…from the latest verdict…",
   "packets": [{"id": "vd_…/p1", "summary_plain": "…", "file": "…", "line_start": 10}],
-  "actions": ["one_more_cycle", "manual", "cancel"]
+  "actions": ["one_more_cycle", "publish_draft", "manual", "cancel"]
 }
 ```
 
 - `one_more_cycle`: `cycle_cap += 1` (event `workflow.cap_extended`, by the operator) and the
   pending correction proceeds.
+- `publish_draft` (D12): publish the **latest candidate** as a **draft PR marked not
+  approved**. It is a normal publish step (§8) with `input_json.not_approved = true`: the same
+  `push` and `pr` operations, journal, reconciliation and receipts; the draft flag is forced on
+  whatever `publish.draft` says. The PR body (§8.7) opens with a "Not approved by review"
+  block that names the reason (the cap, after k cycles), lists every unresolved packet (its
+  `summary_plain`, `file:line` and severity) and any required validation command that failed
+  on that candidate. The preconditions of §8.2 are relaxed only as §8.2 states; nothing else
+  (the agent-config approval, base freshness, the exactly-one-PR rule) is skipped. The workflow
+  ends `delivered` with `not_approved: true` on the PR receipt, and the dashboard and the
+  "PR opened" notice say "draft, not approved".
 - `manual`: workflow `manual`; the task stays open with its branch, candidates and verdicts;
   the operator steers it as a manual task (a `code` run on the build worktree). Nothing is
   published.
 - `cancel`: close the task `cancelled`.
 
 The same closed action set (with `retry_step` / `retry_validation` where they apply) is used
-by every workflow failure question.
+by every workflow failure question. `publish_draft` is offered only on the cap question.
 
 ---
 
@@ -761,6 +776,13 @@ The publish step is next only if: the candidate is the latest and `approved`; it
 verdict binds `reviewed_sha = head_sha`, `base_sha`, and the current `evidence_digest`; its
 validation `passed` with every required command exit 0; the workflow is `active`; no other
 candidate of this workflow has a publication operation.
+
+A **not-approved draft** (D12, the cap question's `publish_draft`) checks instead: the
+candidate is the latest frozen one of the workflow (any validation or review state); the cap
+question that offered `publish_draft` was answered with it by the operator (the answer id is
+stored in the publish step's `input_json`); the workflow is `active`; no other candidate has
+a publication operation. Its PR is always a draft and its receipt carries `not_approved:
+true`.
 
 ### 8.3 Operations and journal
 
@@ -841,9 +863,10 @@ merge result (CI custody is out of scope).
   unique, already in every event; readability comes from the PR title. Fixed on the workflow at
   admission.
 - **Title**: the task title (≤ 200 characters).
-- **Draft vs ready**: ready for review by default — the delivery is already reviewed and the
-  operator merges; `publish.draft: true` per repo for repos whose CI or reviewers treat drafts
-  differently.
+- **Draft vs ready** (D13): an approved delivery opens **ready for review** by default — it is
+  already reviewed and the operator merges; `publish.draft: true` per repo opens drafts for
+  repos whose CI or reviewers treat drafts differently. A not-approved publish (D12) is always
+  a draft.
 
 ### 8.7 PR body (Harness `publication_content` style, a pure function `body.render(view)`)
 
@@ -872,6 +895,20 @@ Reviewed by <persona> (<runtime>) at `abc1234`: approved after <k> correction cy
 task t_…, workflow wf_…, candidate cd_… (`<head_sha>` on `<base_sha>`),
 verdict vd_…, plan po_… (sha256 …), brief source conversation
 </details>
+```
+
+A not-approved draft (D12) puts this block first, before the plan summary, and adds
+`not approved` to the identity block:
+
+```markdown
+> **Not approved by review.** Switchboard stopped after <k> correction cycles (the cap) and
+> the operator chose to publish this as a draft. Do not merge without reviewing it.
+
+**Unresolved review findings** (review r<n> at `abc1234`):
+- **Critical** `path/to/file.py:41-58` — <packet summary_plain>
+- **Important** (no file) — <packet summary_plain>
+
+**Failed required checks** (candidate `abc1234`): unit (exit 1)
 ```
 
 A missing field leaves its section out with a one-line note; it never fails publication.
@@ -1082,7 +1119,9 @@ A delivery is admitted when an operator-attributed action starts it, recorded on
   failed) the call creates a draft at most.
 
 This keeps "nothing starts because a ticket was assigned" while letting a chat request start
-planning; the plan gate (operator-only) is the binding confirmation before code is written.
+planning (D14: the operator confirmed that the orchestrator may start the plan step straight
+from a chat request); the plan gate (operator-only) is the binding confirmation before code is
+written, so building always waits for the operator.
 
 Admission checks (all before any row is written; each refusal names the fix):
 
@@ -1158,7 +1197,7 @@ reviewer holds back only later Codex work.
 
 | option | verdict |
 |---|---|
-| **A. Wait: the review step stays `waiting_capacity`; the task shows "Review waiting for a Codex account: codex-1 cooling until 14:30 (weekly)"; after `delivery.capacity_notice_hours` (default 6) Telegram gets one notice (not a question)** | **Chosen.** Capacity resolves itself (cooldowns have reset times); M3b/M3c already treat disabled or cooling accounts as capacity, not refusal. The operator can still choose `manual` or cancel from the task. |
+| **A. Wait: the review step stays `waiting_capacity`; the task and the dashboard's overview show "Review waiting for a Codex account: codex-1 cooling until 14:30 (weekly)"; no Telegram message (D15: a wait needs nothing from the operator)** | **Chosen.** Capacity resolves itself (cooldowns have reset times); M3b/M3c already treat disabled or cooling accounts as capacity, not refusal. The operator can still choose `manual` or cancel from the task. |
 | B. Raise a failure question at once | Rejected: an interruption with nothing to decide. |
 | C. Fall back to a Claude reviewer | Rejected by D3 (never substitute). |
 
@@ -1218,10 +1257,14 @@ hold it with no run; they are short and bounded (timeouts), and recovery re-driv
 - **Plan gate**: task title, `summary_plain` (≤ 800 characters), acceptance criteria count,
   buttons **Approve** · **Request changes** · **Open plan** (URL to the dashboard). A reply to
   the message is "request changes" with that text. Editing is dashboard-only.
-- **Workflow failure / approval questions**: one button per action (as run failure questions).
-- **Notices** (`core_to_user`, at most one per step transition, rate-limited as today): "Plan
-  ready: <task>", "Review r2: 3 corrections (cycle 2 of 5)", "Validation failed: unit (cycle
-  1 of 5)", "Review waiting for a Codex account until 14:30", "PR opened: <url>".
+- **Workflow failure / approval questions**: one button per action (as run failure questions),
+  the cap question included (`publish_draft` is labelled "Publish draft (not approved)").
+- **Run questions** (permission, decision, failure) as today; **routine questions only once
+  escalated** (§10.4).
+- **One notice** (D15; `core_to_user`, rate-limited as today): "PR opened: <title> <url>"
+  ("draft, not approved" when D12 applied). Nothing else is sent: plan readiness arrives as
+  the plan-gate question itself; validation results, review rounds, correction cycles and
+  capacity waits are dashboard-only (the task timeline and the overview).
 - Callback data stays under 64 bytes (question id + token, as today).
 
 ---
@@ -1361,7 +1404,7 @@ New event kinds: `workflow.created|admitted|status|cap_extended|delivered`,
 
 Configuration added: `RepoConfig.github`, `.validation`, `.review.checklist`,
 `.publish.draft`; `Settings.delivery` (`max_correction_cycles: 5`, `output_retries: 2`,
-`capacity_notice_hours: 6`, `routine_answer_minutes: 10`, `check_worker_cli`). The repo
+`routine_answer_minutes: 10`, `check_worker_cli`). The repo
 registry writer (`repo add`) learns to write `github:`; existing entries are untouched.
 
 ---
@@ -1401,16 +1444,16 @@ paths), rewritten only with `SWITCHBOARD_UPDATE_ARTIFACTS=1`.
 | # | scenario (`test_m4_*.py`) | proves | artifact |
 |---|---|---|---|
 | 1 | **plan gate**: conversation → `create_delivery` (user wake) → Planner output → gate; request changes → revised plan → gate; operator edit → approve the edited version; a stale approve (older version) is 409; `create_delivery` in a `run_idle` wake only drafts | D1, D2, §9.2, §11 | `m4_plan_gate` |
-| 2 | **happy path**: approve → build → freeze (fetch, clean, SHAs) → validate (receipts, digest) → Codex review approved (bound) → push + PR (fake gh) → delivered, task done; PR body snapshot | the whole recipe, exactly the reviewed SHA pushed | `m4_delivery` |
+| 2 | **happy path**: approve → build → freeze (fetch, clean, SHAs) → validate (receipts, digest) → Codex review approved (bound) → push + PR (fake gh) → delivered, task done; PR body snapshot; the PR opens ready for review and a repo with `publish.draft: true` opens a draft (D13); Telegram received exactly the plan gate and "PR opened" (D15) | the whole recipe, exactly the reviewed SHA pushed | `m4_delivery` |
 | 3 | **corrections**: review r1 with 2 packets (file/line) → correction build resumes the builder session, `addressed` covers both → c2 → r2 verifies only the set (a new packet outside the delta without `regression_of` is rejected) → approved → PR | D7, §6.6, §7.2 | `m4_corrections` |
 | 4 | **failed validation**: a required command fails → Core packet with tail → cycle 1 → fix → passes; an advisory failure does not block; a wrapper refusal is `infra_error` with no cycle | §5.5 | `m4_validation` |
 | 5 | **stale verdict**: a verdict with the wrong `reviewed_sha`, wrong `evidence_digest`, or an old `step_id` is rejected with a follow-up; a verdict landing after its candidate was superseded is stored `stale` and ignored | §6.5 | `m4_stale_verdict` |
-| 6 | **cap reached**: 5 correction cycles, the 6th review still requires corrections → failure question; `one_more_cycle` continues; a second run of the scenario takes `manual` and nothing is published | D4, §7.4 | `m4_cap` |
+| 6 | **cap reached**: 5 correction cycles, the 6th review still requires corrections → failure question; `one_more_cycle` continues; a second run of the scenario takes `manual` and nothing is published; a third takes `publish_draft`: one draft PR whose body says "Not approved by review" and lists the unresolved packets, through the same journal and receipts | D4, D12, §7.4 | `m4_cap` |
 | 7 | **exactly one PR**: the fake gh times out after creating → `uncertain` → reconcile adopts it; a pre-existing PR by another author → failure question; the fake remote already has the SHA → push adopted | §8.3 | `m4_one_pr` |
 | 8 | **restart mid-publication**: the app is rebuilt on the same state dir with an op `attempted` (push done, PR unknown), and again with push `succeeded` and no PR op; one PR results each time | §12 | `m4_restart_publication` |
 | 9 | **restart mid-steps**: restart during a build turn, between `turn_finished` and the output read, during freeze, during validation (fresh attempt), with a gate pending | §12 | `m4_restart_steps` |
 | 10 | **routine question**: a Claude builder calls `ask_orchestrator` → orchestrator `answer_question` → the run continues; a Codex reviewer's dynamic tool call; escalation to the operator; `answer_question` on a permission question and on a workflow question is refused; auto-escalation after the timeout; Codex without `experimentalApi` falls back | D9, §10 | `m4_routine` |
-| 11 | **capacity**: the Codex account cools during review → `waiting_capacity` with reason, no substitution, one notice after the threshold, review starts when the cooldown ends (clock) | D3, §13.3 | `m4_capacity` |
+| 11 | **capacity**: the Codex account cools during review → `waiting_capacity` with reason, no substitution, no Telegram message (D15), review starts when the cooldown ends (clock) | D3, D15, §13.3 | `m4_capacity` |
 | 12 | **agent-config gate**: a candidate that changes `.codex/config.toml` raises the approval; deny becomes a correction | §4.4 | `m4_agent_config` |
 | 13 | **independence and admission**: a Claude reviewer override with one Claude account is refused at admission; a repo without `validation` or `github` is refused; a pre-M4 `deliver` task still runs manually | §6.8, §11.4, D10 | `m4_admission` |
 | 14 | **carry-overs**: `create_task(start=True)` refused after creation returns the task id; `/queue` on a runtime-locked task is 409 (already fixed in `df89805`; asserted here) | §19 | `m4_carryovers` |
@@ -1472,18 +1515,21 @@ bwrap on the host; `safe.directory` for read-only runs (§19).
 
 ---
 
-## 21. Open questions for the operator
+## 21. Resolved decisions (were open questions; operator, 2026-10-04)
 
-1. **Cap reached: should one action be "publish as a draft PR marked not approved"?** This
-   design offers only `one_more_cycle`, `manual` and `cancel`, so nothing unreviewed is ever
-   published by Switchboard.
-2. **Ready or draft PRs by default?** The design opens ready-for-review PRs (the delivery is
-   already reviewed) with a per-repo `publish.draft` switch.
-3. **May the orchestrator start planning straight from a chat request**, or should every
-   delivery wait for a tap on "Start delivery"? The design lets a user-message wake start the
-   plan step, since the plan gate is operator-only.
-4. **Telegram verbosity**: one notice per correction cycle and validation failure (as
-   designed), or only the plan gate, failures and the PR link?
+1. **Cap reached → also "publish as a draft PR marked not approved"** (D12). The cap
+   question's actions are `one_more_cycle`, `publish_draft`, `manual`, `cancel`.
+   `publish_draft` publishes the latest candidate as a draft PR through the same journal and
+   receipts; its body says plainly that review did not approve it and lists the unresolved
+   packets and failed required checks (§7.4, §8.2, §8.7). Nothing unreviewed is ever published
+   without that operator answer.
+2. **Approved PRs open ready for review**, with a per-repo `publish.draft` switch (D13, §8.6).
+3. **The orchestrator may start planning straight from a chat request** (a user-message wake;
+   §11.4). Building still waits for the operator's plan approval (D14).
+4. **Telegram sends only what needs the operator plus "PR opened"** (D15, §14.3): the plan
+   gate, workflow failures and the cap question, run questions and escalated routine
+   questions. Validation results, review rounds, correction cycles and capacity waits are on
+   the dashboard only; `delivery.capacity_notice_hours` is dropped (§13.3, §15).
 
 ---
 
