@@ -29,6 +29,13 @@ inside a deny re-opens that subtree. Hence:
   `check_read_allow` vets a single path the same way (repo registration).
   A default toolchain path inside one of those is simply not allowed.
 
+Case (M3c final fixes): macOS APFS is case-insensitive by default, and so is
+what the sandbox denies: `~/.SSH` IS `~/.ssh`. Every check compares
+case-folded paths when the home volume is case-insensitive
+(`case_insensitive`: `pathconf(PC_CASE_SENSITIVE)` where the platform has
+it, else assumed on darwin), so a differently-cased allow, repo or
+worktree_root is refused like the original spelling.
+
 `allowRead` needs Claude Code >= 2.1.246; `switchboard doctor --canary`
 proves the re-allow on this machine with one real sandboxed `cat`.
 
@@ -44,6 +51,7 @@ whether such an item exists.
 """
 
 import os
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,13 +99,39 @@ def _forms(p: Path) -> list[Path]:
     return [p] if real == p else [p, real]
 
 
-def _covers(a: Path, b: Path) -> bool:
-    """a is b or one of its parents (allowing a re-exposes b)."""
-    return a == b or a in b.parents
+# M3c final fixes
+def case_insensitive(path: Path) -> bool:
+    """Whether the volume holding `path` (its nearest existing ancestor)
+    ignores case: `pathconf(PC_CASE_SENSITIVE)` where available, else True
+    on darwin (APFS default), else False. Erring towards True only refuses
+    more allow paths."""
+    if "PC_CASE_SENSITIVE" in getattr(os, "pathconf_names", {}):
+        probe = path
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        try:
+            return os.pathconf(probe, "PC_CASE_SENSITIVE") == 0
+        except (OSError, ValueError):
+            pass
+    return sys.platform == "darwin"
 
 
-def _overlaps(a: Path, b: Path) -> bool:
-    return _covers(a, b) or _covers(b, a)
+def _parts(p: Path, fold: bool) -> tuple[str, ...]:
+    return tuple(x.casefold() for x in p.parts) if fold else p.parts
+
+
+def _covers(a: Path, b: Path, fold: bool = False) -> bool:
+    """a is b or one of its parents (allowing a re-exposes b); compared
+    case-folded when `fold` (a case-insensitive volume)."""
+    pa, pb = _parts(a, fold), _parts(b, fold)
+    return len(pa) <= len(pb) and pb[: len(pa)] == pa
+
+
+def _overlaps(a: Path, b: Path, fold: bool = False) -> bool:
+    return _covers(a, b, fold) or _covers(b, a, fold)
+
+
+# end M3c final fixes
 
 
 def _expand(entry: Path, home: Path) -> Path:
@@ -111,19 +145,21 @@ def _expand(entry: Path, home: Path) -> Path:
     return Path(os.path.normpath(entry))
 
 
-def _problem(path: Path, home: Path, never_read: Sequence[Path]) -> str | None:
+def _problem(
+    path: Path, home: Path, never_read: Sequence[Path], fold: bool = False
+) -> str | None:
     """Why re-allowing `path` would undo the confinement, or None (the
-    predicate of "<subject> <problem>")."""
+    predicate of "<subject> <problem>"). `fold`: compare case-folded."""
     homes = _forms(home)
     for form in _forms(path):
-        if any(_covers(form, h) for h in homes):
+        if any(_covers(form, h, fold) for h in homes):
             return "is $HOME or a parent of it: it would undo the confinement"
         for cred in CREDENTIAL_PATHS:
             for target in (t for h in homes for t in _forms(h / cred)):
-                if _overlaps(form, target):
+                if _overlaps(form, target, fold):
                     return f"overlaps {target}, a credential location"
         for target in (t for p in never_read for t in _forms(p)):
-            if _overlaps(form, target):
+            if _overlaps(form, target, fold):
                 return (
                     f"overlaps {target}, which sandboxed commands may never read "
                     "(an account config dir or gh_config_dir)"
@@ -147,7 +183,8 @@ def check_read_allow(
     if not _active(config):
         return None
     home = (home or Path.home()).absolute()
-    problem = _problem(path, home, config.sandbox_deny_read())
+    fold = case_insensitive(home)  # M3c final fixes
+    problem = _problem(path, home, config.sandbox_deny_read(), fold)
     return f"{path} {problem}" if problem else None
 
 
@@ -162,14 +199,15 @@ def home_confinement(
     if not _active(config):
         return None
     home = (home or Path.home()).absolute()
+    fold = case_insensitive(home)  # M3c final fixes
     state_dir = s.db_path.parent
     never_read = config.sandbox_deny_read()
     allow: list[Path] = []
     for extra in s.home_read_allow:
         entry = _expand(extra, home)
-        if problem := _problem(entry, home, never_read):
+        if problem := _problem(entry, home, never_read, fold):
             raise ValueError(f"home_read_allow entry {entry} {problem}")
-        if any(_covers(f, d) for f in _forms(entry) for d in _forms(state_dir)):
+        if any(_covers(f, d, fold) for f in _forms(entry) for d in _forms(state_dir)):
             raise ValueError(
                 f"home_read_allow entry {entry} contains the state directory "
                 f"{state_dir} (the database)"
@@ -185,17 +223,17 @@ def home_confinement(
     for rel in DEFAULT_ALLOW:
         default = home / rel
         if default.exists() and not any(
-            _covers(t, f) for f in _forms(default) for t in closed
+            _covers(t, f, fold) for f in _forms(default) for t in closed
         ):
             allow.append(default)
-    if problem := _problem(s.worktree_root, home, never_read):
+    if problem := _problem(s.worktree_root, home, never_read, fold):
         raise ValueError(
             f"worktree_root {s.worktree_root} {problem}; home read confinement "
             "cannot work: move it or set home_confinement: off"
         )
     allow.append(s.worktree_root)
     for repo in config.repos:
-        if problem := _problem(repo.path, home, never_read):
+        if problem := _problem(repo.path, home, never_read, fold):
             raise ValueError(
                 f"repo {repo.alias} path {repo.path} {problem}; home read "
                 "confinement cannot work: move the repo or set "

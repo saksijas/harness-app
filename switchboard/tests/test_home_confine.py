@@ -387,3 +387,84 @@ def test_sandbox_deny_read_adds_resolved_forms(tmp_path):
         tmp_path / "link" / "ca", real / "ca",
         tmp_path / "link" / "gh", real / "gh",
     ]  # fmt: skip
+
+
+# M3c final fixes: macOS APFS (and so the sandbox) is case-insensitive, the
+# checks were not. Failure modes (written before the code):
+# 13. `home_read_allow: [~/.SSH]` is honoured: it names ~/.ssh on disk but
+#     differs from ".ssh" as a string, so no credential check matches;
+# 14. an upper-cased $HOME (allow, repo or worktree_root) re-allows all of it;
+# 15. `~/.Cargo` re-opens ~/.cargo/credentials; `~/.SB` re-opens the state
+#     directory or an account dir;
+# 16. `check_read_allow` (repo registration) and a reload miss the same forms;
+# 17. on a case-sensitive volume a differently-cased path is a different
+#     directory and must stay allowed (no false refusal on Linux).
+# The volume's case-sensitivity is monkeypatched, so these run on Linux too.
+from switchboard.runtimes import home_confine  # noqa: E402
+
+
+@pytest.fixture
+def insensitive(monkeypatch):
+    monkeypatch.setattr(home_confine, "case_insensitive", lambda path: True)
+
+
+@pytest.fixture
+def sensitive(monkeypatch):
+    monkeypatch.setattr(home_confine, "case_insensitive", lambda path: False)
+
+
+@pytest.mark.parametrize("bad", ["ssh", "home", "cargo", "claude", "state"])
+def test_case_variants_of_closed_paths_are_refused(tmp_path, home, insensitive, bad):
+    path = {
+        "ssh": Path("~/.SSH"),
+        "home": Path(str(home).upper()),
+        "cargo": Path("~/.Cargo"),
+        "claude": Path("~/.CLAUDE"),
+        "state": home / ".SB",
+    }[bad]
+    cfg = laptop(tmp_path, home, home_read_allow=[path])
+    with pytest.raises(ValueError, match="home_read_allow"):
+        home_confinement(cfg, home)
+
+
+@pytest.mark.parametrize("where", ["worktree_root", "repo"])
+def test_case_variants_of_run_paths_are_refused(tmp_path, home, insensitive, where):
+    if where == "worktree_root":
+        cfg = laptop(tmp_path, home, worktree_root=home / ".SSH" / "wt")
+    else:
+        cfg = laptop(tmp_path, home)
+        cfg.repos.append(RepoConfig(alias="all", path=Path(str(home).upper())))
+    with pytest.raises(ValueError, match=where):
+        home_confinement(cfg, home)
+
+
+def test_check_read_allow_folds_case(tmp_path, home, insensitive):
+    cfg = laptop(tmp_path, home, gh_config_dir=home / ".sb" / "gh")
+    assert "credential" in check_read_allow(cfg, home / ".SSH" / "x", home=home)
+    assert "credential" in check_read_allow(cfg, home / ".CLAUDE", home=home)
+    assert "$HOME" in check_read_allow(cfg, Path(str(home).upper()), home=home)
+    assert "never read" in check_read_allow(cfg, home / ".SB" / "GH", home=home)
+    assert check_read_allow(cfg, home / "Repos" / "OK", home=home) is None
+
+
+def test_case_sensitive_volume_keeps_case_distinct_paths(tmp_path, home, sensitive):
+    # A different directory on such a volume (not created: this host's own
+    # volume may be case-insensitive).
+    cfg = laptop(tmp_path, home, home_read_allow=[home / ".SSH"])
+    assert home / ".SSH" in home_confinement(cfg, home).allow
+
+
+def test_case_insensitivity_detection(monkeypatch, tmp_path):
+    names = dict(getattr(home_confine.os, "pathconf_names", {}))
+    names.pop("PC_CASE_SENSITIVE", None)
+    monkeypatch.setattr(home_confine.os, "pathconf_names", names, raising=False)
+    monkeypatch.setattr(home_confine.sys, "platform", "darwin")
+    assert home_confine.case_insensitive(tmp_path) is True
+    monkeypatch.setattr(home_confine.sys, "platform", "linux")
+    assert home_confine.case_insensitive(tmp_path) is False
+    names["PC_CASE_SENSITIVE"] = 999
+    monkeypatch.setattr(home_confine.os, "pathconf", lambda p, n: 0)
+    assert home_confine.case_insensitive(tmp_path / "missing" / "x") is True
+    monkeypatch.setattr(home_confine.os, "pathconf", lambda p, n: 1)
+    monkeypatch.setattr(home_confine.sys, "platform", "darwin")
+    assert home_confine.case_insensitive(tmp_path) is False
