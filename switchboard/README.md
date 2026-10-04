@@ -266,6 +266,20 @@ lives at `repos_file` (e.g. `/var/lib/switchboard/repos.yaml`) so `/etc/switchbo
 root-owned, and no task starts on a new repo until root ran the two `chattr +i` lines
 that `repo add` and the dashboard print. The orchestrator never registers a repo itself.
 
+<!-- M3c github login -->
+**GitHub login.** `switchboard github login --config <dir>` signs the daemon in: it picks
+`gh_config_dir` (default: `/srv/switchboard/gh` on a server, `<state dir>/gh` on a
+laptop), creates it 0700, runs gh's own login there (browser or one-time code, works over
+SSH; no `GH_TOKEN` / `GITHUB_TOKEN` passed on), verifies it, prints `signed in as
+<login>` (never the token) and adds `gh_config_dir` to `switchboard.yaml`, or prints the
+line to add when the file is root's. On a server run it as the daemon user (`sudo -u
+switchboard switchboard github login`); root and other users are refused with that
+command. `switchboard github status` shows the login, scopes and problems with `fix:`
+lines; `switchboard github logout --yes` signs out and keeps the directory. Settings on
+the dashboard shows "GitHub: signed in as …" or the command to run (`GET /api/github`);
+the login never goes through the browser. Doctor's GitHub fix line is the same command.
+<!-- end M3c github login -->
+
 **Laptop read confinement.** Without `worker_user`, `home_confinement: auto` (default)
 gives Claude's sandboxed Bash `denyRead` on your home with `allowRead` for worktrees,
 registered repos, toolchain directories and `home_read_allow`; credential locations

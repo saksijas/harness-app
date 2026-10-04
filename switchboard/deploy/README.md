@@ -628,13 +628,47 @@ git pin's paths, section 4).
 
 ### GitHub login for the daemon (M3c)
 
+<!-- M3c github login -->
 The daemon's own gh login, in the directory from step 2 (`/srv/switchboard/gh`,
-`switchboard:switchboard` 0700):
+`switchboard:switchboard` 0700), as the daemon user:
+
+```bash
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard github login --config /etc/switchboard
+```
+
+`github login` runs gh's own login (`gh auth login --hostname github.com --git-protocol
+https --insecure-storage`) in this terminal with `GH_CONFIG_DIR` set to `gh_config_dir`
+(or, when that is unset, `/srv/switchboard/gh`). gh offers a browser or a one-time code at
+github.com/login/device; both work over SSH. When gh asks "Authenticate Git with your
+GitHub credentials?", answer No: Yes edits the daemon user's `~/.gitconfig`, and Core's git
+brings its own helper (below). The environment passed to gh is an
+allowlist: a `GH_TOKEN` / `GITHUB_TOKEN` in your shell is never passed on (a warning says
+so). It then verifies the login with `gh auth status` and prints `signed in as <login>`;
+the token is never printed. It refuses to run as root or as any user but the daemon user
+(`--daemon-user`, default `switchboard`), and when the directory is missing and the daemon
+user cannot create it, it prints the `install -d -o switchboard -g switchboard -m 0700
+/srv/switchboard/gh` line for root (exit 2). When `gh_config_dir` is not in
+`switchboard.yaml`, `github login` appends it if the file is writable (keeping every byte
+before it and a `switchboard.yaml.bak-<time>` copy); on a server root owns
+`/etc/switchboard`, so it prints the exact line to add instead (`gh_config_dir:
+"/srv/switchboard/gh"`); add it as root and restart the daemon. Exit codes are in
+`switchboard github login --help` (0 signed in, 1 login failed, 2 wrong user / no terminal /
+directory problem, 130 Ctrl-C).
+
+`switchboard github status` shows the login, the directory, the token scopes and any
+problem with its `fix:` line (directory mode or owner, a token variable in the
+environment); exit 0 when signed in. `switchboard github logout --yes` runs `gh auth
+logout` for github.com in that directory and keeps the directory. The dashboard's Settings
+shows "GitHub: signed in as …" or the command to run; the login itself never goes through
+the browser.
+
+By hand (the fallback; what `github login` runs):
 
 ```bash
 sudo -u switchboard env GH_CONFIG_DIR=/srv/switchboard/gh \
   gh auth login --hostname github.com --git-protocol https --insecure-storage
 ```
+<!-- end M3c github login -->
 
 `--insecure-storage`: a headless server has no keyring, so the token sits in `hosts.yml`
 inside the 0700 directory, which only `switchboard` can open. Then set in
@@ -1105,3 +1139,15 @@ in server mode, where the worker users are the read boundary):
   accepted laptop risk). The same check as a test:
   `SWITCHBOARD_LIVE_CONFIG=<laptop config dir> uv run pytest -m live tests/live/test_home_confinement_live.py`.
   Neither has been run yet (see the M3c execution record).
+
+<!-- M3c github login -->
+GitHub on a laptop: off until you sign the daemon in (`~/.config/gh` is never used).
+`switchboard github login --config <dir>` creates `<state dir>/gh` (the directory of
+`db_path`, 0700, which the sandbox already denies), runs gh's own login there (browser or
+one-time code; your shell's `GH_TOKEN` / `GITHUB_TOKEN` is not passed on), verifies it,
+and appends `gh_config_dir` to your `switchboard.yaml` (a `switchboard.yaml.bak-<time>`
+copy is kept); restart the daemon to use it. `switchboard github status` and `switchboard
+github logout --yes` work as on a server. By hand (fallback): `GH_CONFIG_DIR=<dir> gh auth
+login --hostname github.com --git-protocol https --insecure-storage`, then set
+`gh_config_dir: <dir>`. As noted above, laptop-mode Codex can still read that directory.
+<!-- end M3c github login -->
