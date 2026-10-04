@@ -17,7 +17,8 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from switchboard.activity import summarize_args
-from switchboard.core import persona_store
+from switchboard.core import capacity, persona_resolve, persona_store
+from switchboard.core.models import Task
 from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
 from switchboard.core.personas import MODES
 from switchboard.core.runs import (
@@ -319,23 +320,33 @@ class OrchestratorTools:
             return _error(str(exc))
         except (WorktreeError, PersonaMismatch) as exc:
             return _error(f"task {task_id} could not start: {exc}")
-        status = self.core.get_task(task_id).status
+        task = self.core.get_task(task_id)
         if run is None:
+            # Queued instead (a full queue, or every account of the runtime
+            # disabled or cooling down): say why, so the model does not retry.
             return _ok(
                 {
                     "task_id": task_id,
-                    "status": status,
-                    "note": "no free capacity; it starts when a slot frees",
+                    "status": task.status,
+                    "note": capacity.waiting_note(self.core, self._runtime_of(task)),
                 }
             )
         return _ok(
             {
                 "task_id": task_id,
-                "status": status,
+                "status": task.status,
                 "run_id": run.id,
                 "run_status": run.status,
             }
         )
+
+    def _runtime_of(self, task: Task) -> str:
+        """The runtime the task's persona resolves to (default_runtime if it
+        no longer resolves)."""
+        try:
+            return persona_resolve.snapshot_for(self.core, task).runtime
+        except PersonaMismatch:
+            return task.default_runtime
 
     @_guarded
     async def reorder_queue(self, args: dict[str, Any]) -> ToolResult:

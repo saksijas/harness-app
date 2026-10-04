@@ -9,9 +9,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from switchboard.core import worktrees
+from switchboard.core import capacity, worktrees
 from switchboard.core.agent_setup import EffectiveSetup
-from switchboard.core.models import ACTIVE_RUN_STATUSES, Event
+from switchboard.core.models import ACTIVE_RUN_STATUSES, Event, Run
 from switchboard.core.persona_resolve import (
     PersonaMismatch,
     choose_for_new_task,
@@ -36,6 +36,7 @@ from switchboard.web.models import (
     ActivityPage,
     CapacityOut,
     ConversationPage,
+    CreatedTaskOut,
     EventOut,
     FileChangeOut,
     FilesOut,
@@ -112,11 +113,13 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, refused_request)
 
 
-async def start_or_409(manager: RunManager, task_id: str) -> None:
+async def start_or_409(manager: RunManager, task_id: str) -> Run | None:
     """Start a task; a refused start (workspace busy, runtime unavailable, a
-    persona that cannot serve the mode) is a 409 with the reason, never a 500."""
+    persona that cannot serve the mode) is a 409 with the reason, never a 500.
+    None: no capacity (a full queue, or every account of the runtime disabled
+    or cooling down), so the task was queued instead."""
     try:
-        await manager.start_task(task_id)
+        return await manager.start_task(task_id)
     except (WorkspaceBusy, RuntimeUnavailable, PersonaMismatch) as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -216,7 +219,7 @@ def api_router(
         return [TaskOut(**asdict(t)) for t in core.list_tasks()]
 
     @router.post("/tasks", status_code=201)
-    async def create_task(body: NewTask) -> TaskOut:
+    async def create_task(body: NewTask) -> CreatedTaskOut:
         try:
             manager.config.repo(body.repo)
         except KeyError as exc:
@@ -239,11 +242,14 @@ def api_router(
             persona_id=persona.id if persona else None,
             queued=body.queue and not body.start,
         )
+        note = None
         if body.start:
-            await start_or_409(manager, task.id)
+            if await start_or_409(manager, task.id) is None:
+                # Queued instead: say why, so the caller does not retry.
+                note = capacity.waiting_note(core, runtime)
         elif body.queue:
             await manager.pump_queue()
-        return TaskOut(**asdict(core.get_task(task.id)))
+        return CreatedTaskOut(**asdict(core.get_task(task.id)), note=note)
 
     @router.get("/tasks/{task_id}")
     async def task(task_id: str) -> TaskDetailOut:

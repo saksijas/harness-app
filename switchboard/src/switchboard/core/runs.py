@@ -286,11 +286,9 @@ class RunManager:
             raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
         if reason := self.unavailable_reason(runtime):
             raise RuntimeUnavailable(reason)
-        if not capacity.has_usable_account(self.core, runtime):
-            raise RuntimeUnavailable(
-                f"no usable account for runtime {runtime!r}; "
-                "enable one with `switchboard account enable`"
-            )
+        # Configured accounts that are all disabled or cooling down are
+        # capacity, not a refusal (M3b final review P1): pick_account finds
+        # none below, so the task is queued and waits like any full queue.
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)
@@ -353,7 +351,9 @@ class RunManager:
         async with self._pump_lock:
             while (task := capacity.next_queued_task(self.core)) is not None:
                 # start_task checks the runtime the persona resolves to and
-                # raises RuntimeUnavailable (parked below) when it cannot run.
+                # raises RuntimeUnavailable (parked below) when it can never
+                # run (no configured account); disabled or cooling accounts
+                # return None and the task stays queued.
                 try:
                     run = await self.start_task(task.id)
                 except (

@@ -231,8 +231,10 @@ async def test_a_persona_plugin_missing_on_this_host_does_not_stop_the_run(
 
 # Review of Task 3 (ruling 1): the queue checks the runtime the run will
 # actually use (the persona's), not the task's default_runtime. A task whose
-# persona's provider has no usable account is parked with a readable reason
-# and the queue moves on; one whose accounts are only cooling down waits.
+# persona's provider has no CONFIGURED account is parked with a readable
+# reason and the queue moves on; one whose accounts are only cooling down, or
+# (M3b final review P1, reversing the Task 3 "all disabled -> park" rule) all
+# disabled, waits queued: that is capacity, not a refusal.
 def _drop_codex_account(duo) -> None:
     duo.config.accounts[:] = [a for a in duo.config.accounts if a.provider != "codex"]
     capacity.sync_accounts(duo.core, duo.config.accounts)
@@ -257,14 +259,10 @@ def _assert_refused_cleanly(duo, task_id: str) -> None:
     assert duo.core.get_task(task_id).worktree is None
 
 
-@pytest.mark.parametrize("how", ["not configured", "disabled"])
-async def test_persona_runtime_without_a_usable_account_parks_and_queue_moves_on(
-    duo, how
+async def test_persona_runtime_without_a_configured_account_parks_and_queue_moves_on(
+    duo,
 ) -> None:
-    if how == "not configured":
-        _drop_codex_account(duo)
-    else:  # configured, but switched off (e.g. after an auth failure)
-        capacity.mark_unusable(duo.core, "codex-a")
+    _drop_codex_account(duo)
     review_id, code_id = _queued_review_then_code(duo)
     started = await duo.manager.pump_queue()
     assert [r.task_id for r in started] == [code_id]
@@ -282,10 +280,15 @@ async def test_persona_runtime_without_a_usable_account_parks_and_queue_moves_on
     _assert_refused_cleanly(duo, review_id)
 
 
-async def test_persona_runtime_accounts_cooling_down_keep_the_task_waiting(
-    duo,
+@pytest.mark.parametrize("how", ["cooling down", "disabled"])
+async def test_persona_runtime_accounts_cooling_down_or_disabled_keep_it_waiting(
+    duo, how
 ) -> None:
-    capacity.set_cooldown(duo.core, "codex-a", duo.core.clock() + timedelta(hours=1))
+    if how == "cooling down":
+        until = duo.core.clock() + timedelta(hours=1)
+        capacity.set_cooldown(duo.core, "codex-a", until)
+    else:  # configured, but switched off (e.g. after an auth failure)
+        capacity.mark_unusable(duo.core, "codex-a")
     review_id, code_id = _queued_review_then_code(duo)
     assert await duo.manager.pump_queue() == []
     assert duo.core.get_task(review_id).status == "queued"
