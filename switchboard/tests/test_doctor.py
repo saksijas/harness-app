@@ -1459,8 +1459,10 @@ def test_expired_login_fails_with_the_login_command(tmp_path) -> None:
     )  # fmt: skip
     bad = next(c for c in checks if not c.ok)
     assert bad.name == "github auth"
-    assert "gh auth login" in bad.detail and "--insecure-storage" in bad.detail
-    assert f"GH_CONFIG_DIR={config.settings.gh_config_dir}" in bad.detail
+    # M3c github login (deliberate change): the fix is `switchboard github
+    # login` as the daemon user, not the raw gh incantation.
+    assert "sudo -u switchboard switchboard github login" in bad.detail
+    assert "gh auth login" not in bad.detail
 
 
 @pytest.mark.parametrize(

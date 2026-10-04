@@ -118,6 +118,11 @@ def main(argv: list[str] | None = None) -> int:
         if name == "disable":
             p.add_argument("--reason", default="")
     # end M3c Task 6
+    # M3c github login: github login|status|logout (github_cli.py).
+    from switchboard import github_cli
+
+    github_cli.add_parsers(sub)
+    # end M3c github login
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -222,6 +227,11 @@ def main(argv: list[str] | None = None) -> int:
         # M3c Task 6 fixes: absolute, so a fix line runs from any directory.
         return account_cli.run(args, config, os.path.abspath(args.config))
     # end M3c Task 6
+
+    # M3c github login
+    if args.command == "github":
+        return github_cli.run(args, config, os.path.abspath(args.config))
+    # end M3c github login
 
     try:
         config.repo(args.repo)

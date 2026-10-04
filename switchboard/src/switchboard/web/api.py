@@ -559,6 +559,11 @@ def api_router(
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)
+    # M3c github login: GET /api/github (signed in or the CLI command to run).
+    from switchboard.web.github_status import add_status_route
+
+    add_status_route(router, manager.config, github, gh_runner, config_hint)
+    # end M3c github login
     return router
 
 

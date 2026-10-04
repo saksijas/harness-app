@@ -96,6 +96,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Github Status */
+        get: operations["github_status_api_github_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/github/repos": {
         parameters: {
             query?: never;
@@ -731,6 +748,17 @@ export interface components {
             repos: components["schemas"]["GithubRepoOut"][];
             /** Stale */
             stale: boolean;
+        };
+        /** GithubStatusOut */
+        GithubStatusOut: {
+            /** Configured */
+            configured: boolean;
+            /** Fix */
+            fix: string | null;
+            /** Login */
+            login: string | null;
+            /** Signed In */
+            signed_in: boolean;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1481,6 +1509,37 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    github_status_api_github_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubStatusOut"];
                 };
             };
             /** @description Validation Error */
