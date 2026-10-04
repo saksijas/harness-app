@@ -1,9 +1,14 @@
+# Log each account in with `switchboard account login <alias>` (needs a
+# terminal; on a server run it as the daemon user, deploy/README.md step 5).
+# It verifies the login and refuses a second alias on the same provider login
+# (duplicate). `switchboard account list` shows each one's status and fix line.
 accounts:
   - alias: claude-a
     provider: claude
     config_dir: /srv/switchboard/accounts/claude-a
     max_runs: 1
-  # A Codex account (log in as sbcodex, see deploy/README.md step 5b):
+  # A Codex account (on a server its dir belongs to sbcodex and is named
+  # codex-<...>; deploy/README.md step 5b):
   # - alias: codex-a
   #   provider: codex
   #   config_dir: /srv/switchboard/accounts/codex-a

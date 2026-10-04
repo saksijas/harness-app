@@ -26,6 +26,12 @@ the verification checklist at the end. Paths in commands are relative to
 - The bot token lives only in `/etc/switchboard/env`. The daemon removes it from its
   environment at startup, and sudo's `env_reset` drops everything that is not in the
   sudoers `env_keep` list, so no agent sees it.
+- GitHub (M3c) is the daemon's alone. Its token sits in the daemon user's gh config
+  dir (`gh_config_dir`, `/srv/switchboard/gh`, 0700, owned by `switchboard`), which
+  `sbworker` and `sbcodex` cannot open and the Claude sandbox denies (`denyRead`).
+  Every `GH_*` and `GITHUB_*` variable is scrubbed from both workers' environments,
+  and only Core's own git calls (clone today, fetch and push in M4) get the token,
+  through `gh auth git-credential`. Worker `git push` stays blocked.
 - The web UI (the dashboard under `/app/`, the API and the M1 pages) is reachable only
   through `tailscale serve`. Never use Funnel. Access is Tailscale only: every request
   must carry the `Tailscale-User-Login` header, which Serve adds, equal to
@@ -112,8 +118,13 @@ remote copy of the default branch.
 All Claude accounts' config dirs (`/srv/switchboard/accounts/<claude alias>`: OAuth
 credentials and session transcripts, including the orchestrator's) belong to `sbworker`,
 the same user every Claude CLI runs as (Codex homes belong to `sbcodex`). Sandboxed Bash commands cannot read them: the sandbox denies reads of
-every account's config dir (`filesystem.denyRead`, built from `accounts.yaml`), and
-`switchboard doctor` FAILs `sandbox` if one is missing. What remains:
+every account's config dir (`filesystem.denyRead`, built from `accounts.yaml`) and, since
+M3c, of the gh config dir (`gh_config_dir`), and `switchboard doctor` FAILs `sandbox` if
+one is missing. The gh config dir is also unreadable to `sbworker` and `sbcodex` by
+ownership (`switchboard`, 0700; doctor's `gh config isolation` and `sbcodex gh config
+isolation` probe it). Codex's own sandbox cannot restrict reads at all (its sandbox
+policy has no read paths), which is why server mode keeps Codex on its own user,
+`sbcodex`. What remains:
 
 - Tools that do not run in the sandbox (Read, Glob, Grep, Edit...) are governed only by
   the permission policy: a worker's Read outside its worktree is not auto-allowed, so it
@@ -172,7 +183,8 @@ the turn), the question is cancelled in the inbox and the run carries on.
 In laptop mode (no worker users) Codex runs as you; sandboxed commands can read files
 outside the worktree, including Claude credentials and every account home. This is an
 accepted risk there; `switchboard doctor` reports it (`codex read isolation`, FAIL, like
-`worker user`), and M3c adds home read confinement.
+`worker user`, and names the gh config dir when `gh_config_dir` is set). M3c's home read
+confinement covers Claude only, not Codex (see "Appendix: laptop mode").
 `tests/live/test_codex_live.py::test_unrelated_account_homes_are_readable_by_sandboxed_commands`
 characterizes it against a real Codex.
 
@@ -243,18 +255,21 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/opt/switchboard/app` | root:root | 0755 | git checkout, `switchboard/.venv` inside |
 | `/opt/switchboard/claude/claude` | root:root | 0755 | the Claude Code CLI (copied from the SDK) |
 | `/usr/local/libexec/switchboard/worker-cli` | root:root | 0755 | `worker_cli`, the daemon's `cli_path` |
-| `/usr/local/libexec/switchboard/claude-worker` | root:root | 0755 | runs as `sbworker`, execs the CLI |
+| `/usr/local/libexec/switchboard/claude-worker` | root:root | 0755 | runs as `sbworker`, checks `CLAUDE_CONFIG_DIR`, execs the CLI; also `--sb-fingerprint` and `--sb-session-copy` (M3c) |
 | `/opt/switchboard/codex/codex` | root:root | 0755 | the pinned Codex CLI (`codex-cli 0.159.3` or newer) |
 | `/usr/local/libexec/switchboard/codex-worker-cli` | root:root | 0755 | `codex_worker_cli`, the daemon's sudo hop to `sbcodex` |
-| `/usr/local/libexec/switchboard/codex-worker` | root:root | 0755 | runs as `sbcodex`, validates `CODEX_HOME`, execs the pinned codex |
+| `/usr/local/libexec/switchboard/codex-worker` | root:root | 0755 | runs as `sbcodex`, validates `CODEX_HOME`, execs the pinned codex (`app-server --listen stdio://` or `login --device-auth` only) |
 | `/etc/sudoers.d/switchboard` | root:root | 0440 | `switchboard` may run only `claude-worker` as `sbworker` and `codex-worker` as `sbcodex` |
-| `/etc/switchboard/*.yaml` | root:switchboard | 0640 | configuration |
-| `/etc/switchboard/env` | root:root | 0600 | `SWITCHBOARD_TELEGRAM_TOKEN=…`, read by systemd |
+| `/etc/switchboard` | root:switchboard | 0750 | configuration directory; never writable by the daemon |
+| `/etc/switchboard/switchboard.yaml`, `accounts.yaml` | root:switchboard | 0640 | configuration |
+| `/etc/switchboard/env` | root:root | 0600 | `SWITCHBOARD_TELEGRAM_TOKEN=…`, read by systemd; never `GH_TOKEN`/`GITHUB_TOKEN`/`GH_CONFIG_DIR` |
 | `/opt/switchboard/app/switchboard/web-ui/dist` | root:root | 0755 | the built dashboard (step 3), served under `/app/` |
-| `/var/lib/switchboard` | switchboard:switchboard | 0700 | database (`StateDirectory`) |
+| `/var/lib/switchboard` | switchboard:switchboard | 0700 | database (`StateDirectory`), `repo-add.lock` |
+| `/var/lib/switchboard/repos.yaml` | switchboard:switchboard | 0600 | the repo list (`repos_file`, M3c): `switchboard repo add` rewrites it atomically and keeps `repos.yaml.bak-*` beside it |
+| `/srv/switchboard/gh` | switchboard:switchboard | 0700 | the daemon's GitHub login (`gh_config_dir`, M3c); unreadable to the worker users |
 | `/run/switchboard` | switchboard:switchboard | 0700 | API socket (`RuntimeDirectory`) |
 | `/srv/switchboard/repos` | switchboard:sbwork | 2750 | clones; `sbwork` may enter, not rename |
-| `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 | clone listed in `repos.yaml`; checkout files group-readable only |
+| `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 | clone listed in the repo list (made by `repo add`, step 6); checkout files group-readable only. A failed add leaves `<alias>.failed-<time>` beside it (kept) |
 | `/srv/switchboard/repos/<alias>/.git` | switchboard:sbwork | 2770 | worktree commits write here; `config` and `hooks` immutable |
 | `/srv/switchboard/worktrees` | switchboard:sbwork | 2770 | task worktrees and `_orchestrator/` |
 | `/srv/switchboard/accounts` | root:root | 0711 | traversable parent of the account dirs, not listable, writable by nobody |
@@ -284,6 +299,10 @@ Install the Codex CLI pinned, root-owned, like the Claude CLI: put the release b
 `/opt/switchboard/codex/codex --version` must print `codex-cli 0.159.3` or newer
 (doctor's `codex worker cli` checks the version line and `codex binary` its ownership).
 
+Install the GitHub CLI `gh` from its documentation (the cli.github.com apt repository) for
+`switchboard repo add` and the dashboard's Add repo (M3c, step 6; built against gh
+2.74.2). Only the daemon user uses it.
+
 `/usr/bin/python3` (root-owned, from the `python3` package) is the interpreter
 `switchboard doctor` runs its probes with, as root and as `sbworker`.
 
@@ -301,6 +320,7 @@ install -d -o root -g root -m 0755 /srv/switchboard
 install -d -o switchboard -g sbwork -m 2750 /srv/switchboard/repos
 install -d -o switchboard -g sbwork -m 2770 /srv/switchboard/worktrees
 install -d -o root -g root -m 0711 /srv/switchboard/accounts   # was: sbworker:sbworker 0700
+install -d -o switchboard -g switchboard -m 0700 /srv/switchboard/gh   # M3c: gh_config_dir
 ```
 
 `sbcodex` shares only `sbwork` with the others. `/srv/switchboard/accounts` is
@@ -358,58 +378,226 @@ the same git names; `codex-worker` validates them: the three paths must name one
 `GIT_PAGER=cat`, and each `GIT_CONFIG_KEY_n`/`VALUE_n` pair only `core.fsmonitor=false`,
 `core.hooksPath=/dev/null` or `core.pager=cat`, so the daemon cannot use them to run a
 program as `sbcodex`. Codex runs therefore need their repos under
-`/srv/switchboard/repos`. `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
-`--version`), so a missing `env_keep` fails loudly instead of using `sbworker`'s own
-`~/.claude`. sudo also ORs its default umask (0022) into the daemon's `UMask=0007`, so
+`/srv/switchboard/repos`. `claude-worker` refuses every call but `--version` without
+`CLAUDE_CONFIG_DIR`, so a missing `env_keep` fails loudly instead of using `sbworker`'s
+own `~/.claude`, and (M3c) checks it on every call: after `realpath` it must be a
+directory directly under `/srv/switchboard/accounts`, owned by `sbworker` (doctor's
+`claude homes` also wants 0700). sudo also ORs its default umask (0022) into the daemon's `UMask=0007`, so
 `claude-worker` sets `umask 0007` itself before it starts the CLI; otherwise files the
 agent creates (a `.venv`, build output) would be 2750 and the daemon could not remove
-the worktree when the task closes. `codex-worker` refuses everything but `app-server --listen stdio://` (and `--version`
-on its own), so the daemon cannot make it run `codex exec`, `codex login` or `-c
-sandbox_mode=...`; it refuses without `CODEX_HOME`, validates it (see "Codex isolation")
-and sets `umask 0007`. Its sudoers rule keeps only `CODEX_HOME`, `PWD` and `TMPDIR` (the
-run's private temp dir, validated by the wrapper too): no
-`OPENAI_API_KEY` or anything else of the daemon's ever crosses. Always run `visudo -cf`
-on the file before installing it. After an SDK upgrade, compare the list with the environment built in
+the worktree when the task closes. `codex-worker` refuses everything but `app-server --listen stdio://`,
+`login --device-auth` (M3c, for `switchboard account
+login`; compared word by word, so not bare `login`, `login status`, `login
+--with-api-key` or extra words) and `--version` on its own, so the daemon cannot make it
+run `codex exec` or `-c sandbox_mode=...`; it refuses without `CODEX_HOME`, validates it
+(see "Codex isolation") and sets `umask 0007`. Its sudoers rule keeps only `CODEX_HOME`,
+`PWD`, `TMPDIR` (the run's private temp dir, validated by the wrapper too) and the git
+pin's names: no `OPENAI_API_KEY` or anything else of the daemon's ever crosses. Always
+run `visudo -cf` on the file before installing it. After an SDK upgrade, compare the
+list with the environment built in
 `claude_agent_sdk/_internal/transport/subprocess_cli.py`.
 
-## 5. Claude accounts
+M3c added two helpers to `claude-worker`, both pinned and neither running the Claude
+binary (the daemon user cannot read `sbworker`'s account dirs, so a root-owned wrapper
+does the one read it needs):
 
-For each account alias in `accounts.yaml` (logins are done as `sbworker`, who owns them):
+- `--sb-fingerprint` (no arguments) prints only `oauthAccount.accountUuid` from
+  `$CLAUDE_CONFIG_DIR/.claude.json`, for the login health check (duplicate and drift
+  detection, step 5).
+- `--sb-session-copy FROM TO ID` copies one Claude session (`projects/*/ID.jsonl` and its
+  `ID/` directory) for "retry on another account". FROM and TO must each pass the
+  account-dir check above, differ, and TO must be the `CLAUDE_CONFIG_DIR` passed; ID must
+  be a UUID. The copy never rewrites an existing byte or deletes anything but its own
+  temp files, never follows a symlink and never touches credentials; an older copy in
+  the target (a move back, A to B to A) gets the missing tail appended; a session over
+  512 MB is refused.
+
+Both use `/usr/bin/python3 -I`. No sudoers change is needed for M3c (same two commands,
+same `env_keep`), but reinstall both wrappers and re-run `visudo -cf` after an update.
+
+## 5. Accounts: login and health (M3c)
+
+The commands in steps 5 and 6 read the configuration and the state directory: do step 7
+first (the daemon itself need not run yet), then come back. Below, `switchboard` stands for
+`sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard` (the daemon
+user). `--config` defaults to `$SWITCHBOARD_CONFIG`, else `/etc/switchboard` when that
+directory exists, so on the host it may be left out (sudo drops `SWITCHBOARD_CONFIG`; the
+`/etc/switchboard` default is what applies). Every printed `fix:` line carries
+`--config <dir>`, quoted, so it runs as written.
+
+For each Claude account in `accounts.yaml`, create its directory as root, then log it in:
 
 ```bash
 install -d -o sbworker -g sbworker -m 0700 /srv/switchboard/accounts/claude-a
-sudo -u sbworker env HOME=/home/sbworker CLAUDE_CONFIG_DIR=/srv/switchboard/accounts/claude-a \
-  /opt/switchboard/claude/claude    # run /login, then /exit
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard account login claude-a --config /etc/switchboard
 ```
+
+`account login` needs a terminal (exit 2 without one); the browser step can be finished on
+any device. It runs the provider's own login as the user that owns the directory
+(Claude: `worker-cli auth login`, i.e. `claude auth login` as `sbworker` through
+`claude-worker`; Codex: step 5b), with an allowlisted environment (no `SWITCHBOARD_*`, no
+`GH_*`), then probes the login and records its fingerprint. A login that turns out to be
+the same provider account as another alias is refused as a duplicate (exit 1, with the
+fix line). On a server the directory must exist (exit 2 prints the `install -d` line); on a
+laptop it is created 0700.
 
 `claude-worker` refuses every call but `--version` unless `CLAUDE_CONFIG_DIR` resolves to a
 directory directly under `/srv/switchboard/accounts` owned by `sbworker`, so on a server
 `switchboard doctor` always checks the account dirs (`claude homes`: that location,
 `sbworker`, 0700) and their parent (`accounts dir`: `root:root 0711`), Codex or not.
 
-After re-logging in an expired account:
-`sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard account enable claude-a --config /etc/switchboard`.
+### Account commands
+
+| command | what it does | exit codes |
+| --- | --- | --- |
+| `switchboard account list [--json]` | each account's status, usage and fix line, from the database; never probes (works while a provider is down) | 0 |
+| `switchboard account check [ALIAS]` | probes now (all accounts, or ALIAS) and prints each status | 0 every checked account is logged in and verified (a cooling account counts); 1 one needs a fix (printed); 2 unknown alias |
+| `switchboard account check ALIAS --accept-login` | the alias's changed login is yours: make it the new baseline, then probe | as `check`; 2 without an alias or without a pending change |
+| `switchboard account login ALIAS` | the provider's login, then a probe | 0 verified; 1 the login failed or still needs a fix (duplicate, changed login, disabled); 2 unknown alias, no terminal, missing directory |
+| `switchboard account disable ALIAS [--reason TEXT]` | stop using it; no probe clears it | 0; 2 unknown alias |
+| `switchboard account enable ALIAS [--clear-cooldown]` | clear `disable` and a run's switch-off | 0 enabled (it may still be cooling); 1 the login needs its own fix first; 2 unknown alias |
+
+`enable` clears only what `disable` set and a run's switch-off. It refuses (exit 1, with
+the status and its own fix line) for an account that needs login, is a duplicate or has a
+changed login. A cooldown stays unless you add `--clear-cooldown`, which prints a
+warning: the limit hits again if it has not reset, and a weekly one stays for days.
+
+Statuses, in priority order, each with one command:
+
+| status | fix line |
+| --- | --- |
+| `disabled` | `fix: switchboard account enable ALIAS` |
+| `needs login` | `fix: switchboard account login ALIAS` |
+| `duplicate login` | `fix: switchboard account login ALIAS` (with a different provider account) |
+| `login changed` | `fix: switchboard account check ALIAS --accept-login` (if it is still yours; else `account login`) |
+| `cooling (<kind>) until <UTC>Z` (kind `weekly`, `session` or `other`) | `override: switchboard account enable ALIAS --clear-cooldown` plus `warning: not needed: ...` (it comes back by itself) |
+| `probe error` | `fix: switchboard account check ALIAS` |
+| `ready` | none |
+
+### Health checks
+
+- The daemon probes every configured account once at startup and then every
+  `health_interval_minutes` (default 30), in the background: startup never waits for a
+  probe. Probes run concurrently, each killed (process group) after
+  `probe_timeout_seconds` (default 20), so one hung account never delays another or the
+  tick. Notices go where the orchestrator's go (Telegram, the dashboard's Chat page), once
+  per change.
+- Claude: `claude auth status --json` (through `worker-cli`), and the fingerprint from
+  `claude-worker --sb-fingerprint` (`oauthAccount.accountUuid`). Codex: a short-lived
+  app-server answering `account/read` and `account/rateLimits/read` (usage and reset
+  times). The Codex fingerprint is the `account/read` email; trade-off: two ChatGPT
+  workspaces on one email are not told apart. Fingerprints are hashes, stored only and
+  shown by `account list --json` cut to 8 characters; no token is ever read, stored or
+  logged.
+- Only a definite "not logged in" disables an account (`needs login`). A timeout, garbage,
+  a crash or a network error is recorded as `probe error` and changes nothing else.
+- Duplicate: an alias whose login equals another configured alias's (same provider) is
+  `duplicate login` and is not picked; the alias that had it first keeps working.
+- Drift: an alias whose login changed since it was verified is `login changed` and is not
+  picked until you accept it (`--accept-login`) or log it in again; a login that goes back
+  to the original clears it.
+- Re-enabling: the monitor brings an account back only when a probe had confirmed its
+  logout and a later probe finds it logged in again; tasks queued for it then start
+  without you. A run's login failure judged from the error text alone (the probe failed or
+  hung), and an `auth` run failure, stay off until you act (`account login`, or `account
+  enable` once the login is fine): a local status check can still say "logged in" for a
+  revoked token. A probe never touches `disable`.
+
+### Cooldowns
+
+When a run hits a rate limit, the account is probed first: a probe that says "not logged
+in" makes it a login problem (no cooldown, `needs login`); an `ok` probe makes it a limit,
+and an exhausted Codex window gives its exact kind and reset time. The error text decides
+only when the probe fails or hangs, and an HTTP 429 is never read as a logout by its text.
+
+- Kinds: `weekly` (the provider says weekly, 7-day), `session` (the 5-hour window) and
+  `other` (cannot tell; never guessed as weekly).
+- Where the reset time comes from: Codex, `account/rateLimits/read` (also on every health
+  probe: an exhausted window becomes a cooldown); Claude, the 429 text only (`5-hour limit
+  reached ∙ resets 3pm (Europe/Berlin)`, `Weekly limit reached ∙ resets Oct 9, 9am`, the
+  legacy `...|<epoch>`). Switchboard never reads a Claude token, so it has no Claude usage.
+- A time without a zone is read in the operator's local timezone (the daemon's `TZ`, else
+  `/etc/localtime`) and stored as UTC (shown with `Z`).
+- Ceilings: a `session` cooldown is at most 5 hours, the others at most 8 days; at least
+  one minute. A past, absurd or unparseable time (or an unknown zone) falls back by kind:
+  weekly 7 days, session 1 hour, other 30 minutes.
+- Extend-only: a shorter limit never shortens a standing cooldown.
+- Escalation: a limit with no reset time that arrives within an hour after the previous
+  limit cooldown ended doubles that cooldown (at least the fallback, at most the ceiling).
+
+### Which account a run gets
+
+`usage_skip_percent` (default 90): an account whose fresh usage in any window is at or
+above it is passed over while another account is under it; when every free account is
+over it, the least used one still runs (usage is a preference, never a refusal). Only
+Codex reports usage. Otherwise a run gets its persona's preferred account, else the least
+used one. Each account's refusal reason (disabled, needs login, duplicate, login changed,
+cooling until, at max_runs, usage over the limit) is recorded: `run.account_chosen` on a
+start, a `task.no_capacity` event when nothing can run, and the "queued: waiting for a
+usable account ... Why: claude-a: ..." note that "Start now" returns.
+
+### Retry on another account
+
+A run that fails with a rate limit or a login problem gets a failure question that also
+offers "Retry on another account" when another account of the same provider can take it
+now. It is your choice only, never automatic; every move or refusal is an event.
+
+- Dashboard: the button opens one button per offered account. Telegram: one "Retry on
+  another account" button, which means "the best other account".
+- The target is picked again when you answer and checked once more as the run switches;
+  one that became disabled, cooling, flagged or full is refused with its reason
+  (`run.account_switch_refused`) and you get a new failure question.
+- The run keeps everything else: run, worktree, reservation, persona snapshot, git pin
+  and runtime (the target is always the same provider).
+- Claude: the session transcript is copied to the new account (server: `claude-worker
+  --sb-session-copy`, killed after `session_copy_timeout_seconds`, default 120) and the
+  session resumes there with its history; a later move back appends what is missing. With
+  no transcript yet, or a different copy already in the target (kept), the run starts a
+  fresh session with the task restated (`run.session_not_copied`).
+- Codex: always a fresh thread with a handoff prompt (the task, the last summary quoted
+  as unverified agent output, `git status` / `git log` first): a Codex thread cannot
+  leave its `CODEX_HOME`.
+- Messages you send while the session moves are held and delivered afterwards (to the new
+  account, or to the old one after a refusal).
+- A daemon restart during a move does not resume the run on the old account: it records
+  `run.account_switch_refused` ("daemon restarted during the move") and asks again.
+
+Not done, on purpose: no Keychain or credential swapping, no automatic account
+switching, no automatic re-login, no shared refresh tokens.
 
 ## 5b. Codex accounts
 
-For each `provider: codex` account (its alias starts with `codex-`; logins are done as
-`sbcodex`, who owns them):
-
-```bash
-install -d -o sbcodex -g sbcodex -m 0700 /srv/switchboard/accounts/codex-a
-sudo -u sbcodex env HOME=/home/sbcodex CODEX_HOME=/srv/switchboard/accounts/codex-a \
-  /opt/switchboard/codex/codex login    # device-code login; the binary directly, not the wrapper
-```
-
-The login runs the binary directly because `codex-worker` is pinned to the app-server
-and refuses `login` on purpose (`switchboard account login` arrives in M3c). Then list it
-in `accounts.yaml`:
+For each `provider: codex` account (its alias starts with `codex-`; the directory belongs
+to `sbcodex`), list it in `accounts.yaml` first (`account login` refuses an alias it does
+not know):
 
 ```yaml
   - alias: codex-a
     provider: codex
     config_dir: /srv/switchboard/accounts/codex-a
     max_runs: 1
+```
+
+Then create its directory and log it in:
+
+```bash
+install -d -o sbcodex -g sbcodex -m 0700 /srv/switchboard/accounts/codex-a
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard account login codex-a --config /etc/switchboard
+```
+
+On a server this runs `codex login --device-auth` as `sbcodex` through
+`codex-worker-cli` and `codex-worker` (the one login argv the wrapper accepts; a headless
+server cannot take the browser's localhost callback): Codex prints a URL and a one-time
+code to finish on any device. On a laptop it runs plain `codex login` (browser). Not
+verified on a host: whether a ChatGPT account must first allow device-code login.
+
+Without the helper (a fallback), log in with the binary directly as the owner, then let
+Switchboard verify it and record its fingerprint:
+
+```bash
+sudo -u sbcodex env HOME=/home/sbcodex CODEX_HOME=/srv/switchboard/accounts/codex-a \
+  /opt/switchboard/codex/codex login --device-auth
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard account check codex-a --config /etc/switchboard
 ```
 
 **Codex trust.** Codex reads a repo's `AGENTS.md` and `.codex/config.toml` only when the
@@ -428,14 +616,88 @@ sudo -u sbcodex sh -c 'cat /tmp/codex-trust.toml >> /srv/switchboard/accounts/co
 rm /tmp/codex-trust.toml
 ```
 
-`switchboard codex-trust` prints one block per repo in `repos.yaml` (its explanation goes
-to stderr). `switchboard doctor` reports `codex trust <repo>/<account>` for every repo
+`switchboard codex-trust` prints one block per registered repo (its explanation goes to
+stderr); `switchboard repo add` reminds you of it when a Codex account exists.
+`switchboard doctor` reports `codex trust <repo>/<account>` for every repo
 that ships `AGENTS.md` or `.codex/`, reading the file as `sbcodex`; without trust a run
 also gets the note "Codex did not load this repository's AGENTS.md / .codex/config.toml".
 Codex runs need their repos under `/srv/switchboard/repos` (`codex-worker` validates the
 git pin's paths, section 4).
 
-## 6. Repositories
+## 6. GitHub and repositories
+
+### GitHub login for the daemon (M3c)
+
+The daemon's own gh login, in the directory from step 2 (`/srv/switchboard/gh`,
+`switchboard:switchboard` 0700):
+
+```bash
+sudo -u switchboard env GH_CONFIG_DIR=/srv/switchboard/gh \
+  gh auth login --hostname github.com --git-protocol https --insecure-storage
+```
+
+`--insecure-storage`: a headless server has no keyring, so the token sits in `hosts.yml`
+inside the 0700 directory, which only `switchboard` can open. Then set in
+`switchboard.yaml` (step 7): `gh_config_dir: /srv/switchboard/gh`,
+`repos_root: /srv/switchboard/repos`, `worker_group: sbwork` and
+`repos_file: /var/lib/switchboard/repos.yaml`. The unit and `/etc/switchboard/env` must
+NOT set `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR`: doctor FAILs `github env`, and
+the pinned config dir must be the only credential. Doctor checks `github auth` (`gh auth
+status` as the daemon user, token names unset), `gh config dir` (0700, owned by the
+daemon user) and `gh config isolation` / `sbcodex gh config isolation` (neither worker
+user can list it).
+
+How the token is used: only Core's git calls that talk to GitHub (the clone; fetch and
+push in M4) get `-c credential.helper=` (clearing every inherited helper), then
+`gh auth git-credential` scoped to `https://github.com`, and `core.askPass=` with
+`GIT_ASKPASS` and `SSH_ASKPASS` blanked, so git never asks anything else. The token
+reaches everything your GitHub account can access; the repo list is the allowlist of what
+Switchboard touches, and the orchestrator never registers a repo on its own (it asks you).
+
+### Register a repo
+
+```bash
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard repo add owner/name \
+  --config /etc/switchboard [--alias app] [--default-branch main]
+```
+
+The dashboard's Settings > Add repo does the same (a picker of what the daemon's gh login
+can see, or a typed `owner/name`). `repo add` checks the slug, alias, branch and every
+setting it needs before any process starts, clones into a staging directory
+(`<alias>.cloning-*`) under `repos_root` over https with the credential helper above,
+uses the remote's default branch unless you name one (it must exist as a local branch),
+hardens the clone like "By hand" below (`core.sharedRepository=group`, group `sbwork`,
+2750 for the clone and checkout, a group-writable `.git` with setgid dirs, `.git/config`
+and `.git/hooks` not group-writable), renames it to `<alias>` and appends the entry to
+the repo list (`repos_file`), keeping its comments and a `repos.yaml.bak-<time>` copy
+(kept; delete old copies yourself). A failed or interrupted clone is moved aside to
+`<alias>.failed-<time>` (kept) and the repo list is not changed; Ctrl-C exits 130 and
+says what was kept. A clone cut short by a daemon restart leaves its `<alias>.cloning-*`
+directory, which does not block a retry. Two adds of the same repo: one wins.
+
+Then, as root, the two lines `repo add` prints (only root can set them):
+
+```bash
+chattr +i /srv/switchboard/repos/app/.git/config
+chattr +i /srv/switchboard/repos/app/.git/hooks
+```
+
+Until both are set, no task starts on that repo on a Linux server: the start is refused
+before any worktree or run with these two commands as the fix (the API answers 409, the
+queue parks the task), and doctor FAILs `repo permissions`. The check is cached for 30
+seconds. The dashboard shows the same two lines ("needs root", with a copy block) after an
+Add repo.
+
+The running daemon re-reads the repo list on its tick (within about 10 seconds), so a
+repo added from the CLI or the dashboard is live without a restart, and the
+orchestrator's status sees it. The reload is additive: an entry an open task uses is
+never dropped or changed until a restart (logged once), and an invalid file, or one whose
+paths would undo laptop read confinement, keeps the old list (logged). With a Codex
+account, trust the new repo (step 5b: `repo add` prints the `codex-trust` hint).
+
+`switchboard repo list` prints alias, default branch and path.
+
+### By hand (fallback, or a repo not on GitHub)
 
 ```bash
 sudo -u switchboard git clone <url> /srv/switchboard/repos/app
@@ -450,6 +712,14 @@ chmod g+s .
 chmod -R g+rwX .git && find .git -type d -exec chmod g+s {} +
 # Workers must never plant hooks or config the daemon would run.
 chmod -R g-w .git/hooks .git/config
+```
+
+Then add its entry to the repo list (`/var/lib/switchboard/repos.yaml`, as `switchboard`)
+and run the two `chattr +i` lines above.
+
+### Worker git config (once per host)
+
+```bash
 sudo -u sbworker git config --global --add safe.directory '*'
 sudo -u sbworker git config --global user.name "Switchboard agent"
 sudo -u sbworker git config --global user.email "agent@switchboard.invalid"
@@ -463,23 +733,17 @@ Read-only runs set `GIT_CONFIG_GLOBAL=/dev/null`, so the `safe.directory` entry 
 does not apply to their git commands; checklist item 13 verifies that `git status` still
 works in a plan task on this host.
 
-Then, as root, once the repo is set up, make its config and hooks immutable (`.git`
-stays group-writable, so permissions alone would let `sbworker` rename them away):
-
-```bash
-chattr +i /srv/switchboard/repos/app/.git/config
-chattr +i /srv/switchboard/repos/app/.git/hooks
-```
-
-To change that repo's git config later (`git config …`, a new remote, hooks), run
-`chattr -i` on the path first and `chattr +i` again afterwards. See "Accepted risk"
-above for what a worker can still do inside `.git`. Keep `extensions.worktreeConfig`
-off and `include.path` / `includeIf` out of `.git/config` (doctor FAILs `repo
-permissions` otherwise). Repo hooks (`.git/hooks`, `core.hooksPath`) never run for agent
-commits: every run pins `core.hooksPath=/dev/null`.
+`.git` stays group-writable, so permissions alone would let `sbworker` rename
+`.git/config` or `.git/hooks` away: that is why both are immutable. To change a repo's
+git config later (`git config …`, a new remote, hooks), run `chattr -i` on the path first
+and `chattr +i` again afterwards. See "Accepted risk" above for what a worker can still
+do inside `.git`. Keep `extensions.worktreeConfig` off and `include.path` / `includeIf`
+out of `.git/config` (doctor FAILs `repo permissions` otherwise). Repo hooks
+(`.git/hooks`, `core.hooksPath`) never run for agent commits: every run pins
+`core.hooksPath=/dev/null`.
 
 What a worker will find in the repo (its `CLAUDE.md`/`AGENTS.md`, skills, hooks, MCP
-servers, and the `roles:` / `allow_mcp` you set for it in `repos.yaml`):
+servers, and the `roles:` / `allow_mcp` you set for it in the repo list):
 `switchboard repo setup --config /etc/switchboard [ALIAS]`, also in doctor as
 `repo setup <alias>`.
 
@@ -513,7 +777,11 @@ in its `.claude/settings.json`.
 
 ```bash
 install -d -o root -g switchboard -m 0750 /etc/switchboard
-install -o root -g switchboard -m 0640 config.example/*.yaml /etc/switchboard/
+install -o root -g switchboard -m 0640 config.example/switchboard.yaml config.example/accounts.yaml /etc/switchboard/
+# The repo list is the daemon's to edit (`repo add`), so it lives in its state dir
+# (systemd's StateDirectory keeps this directory and its owner):
+install -d -o switchboard -g switchboard -m 0700 /var/lib/switchboard
+install -o switchboard -g switchboard -m 0600 config.example/repos.yaml /var/lib/switchboard/repos.yaml
 install -o root -g root -m 0600 /dev/null /etc/switchboard/env
 read -rs -p 'Bot token from BotFather: ' token && echo
 printf 'SWITCHBOARD_TELEGRAM_TOKEN=%s\n' "$token" > /etc/switchboard/env
@@ -523,12 +791,34 @@ unset token
 `read -rs` keeps the token off the screen and out of the shell history.
 
 Edit `/etc/switchboard/switchboard.yaml`: `tailscale_login`, `web_base_url`
-(`https://<host>.<tailnet>.ts.net`), `telegram_chat_id`; `accounts.yaml` and
-`repos.yaml` for your accounts and repos. Keep `worker_user`, `worker_cli`,
-`bind_socket`, `db_path` and `worktree_root` as in the example. Each repo's
-`default_branch` must be a local branch (`main`, not `origin/main`).
-`orchestrator_account`
-defaults to the first `claude` account.
+(`https://<host>.<tailnet>.ts.net`), `telegram_chat_id`; `accounts.yaml` for your
+accounts. Keep `worker_user`, `worker_cli`, `bind_socket`, `db_path` and
+`worktree_root` as in the example. `orchestrator_account` defaults to the first `claude`
+account.
+
+Repos and GitHub (M3c), uncommented in `switchboard.yaml`:
+
+```yaml
+repos_file: /var/lib/switchboard/repos.yaml
+gh_config_dir: /srv/switchboard/gh
+repos_root: /srv/switchboard/repos
+worker_group: sbwork
+```
+
+`/etc/switchboard` stays root-owned: the daemon reads `switchboard.yaml` and
+`accounts.yaml` there and can write neither. Only the repo list moves, into the daemon's
+0700 state directory and never somewhere a worker can write (whoever edits it registers
+any path as a repo). Without `repos_file` the list is `/etc/switchboard/repos.yaml`,
+which `repo add` cannot write on a server (it refuses and names `repos_file` as the fix).
+Register repos with `switchboard repo add` (step 6) rather than by editing the file; a
+hand edit's `default_branch` must be a local branch (`main`, not `origin/main`). Doctor's
+`repos file` check FAILs when anyone but the owner can write the file or its directory,
+and, with `repos_file` set, when `/etc/switchboard/repos.yaml` still lists repos (they
+would be ignored: move them and leave `repos: []` there).
+
+The account settings (`probe_timeout_seconds`, `health_interval_minutes`,
+`usage_skip_percent`, `session_copy_timeout_seconds`; step 5) have working defaults; the
+example file lists each with one line on what it does.
 
 Codex settings. In server mode (`worker_user` set) both of these are required as soon as
 a `codex` account exists, and `codex_worker_user` must differ from `worker_user`:
@@ -701,6 +991,29 @@ Run after the first deploy and after every update.
     `review` task's activity includes the note naming the repo MCP servers turned off
     when the repo has any.
 
+14. Accounts (M3c). `switchboard doctor` shows PASS for `claude homes` and `accounts
+    dir`. `switchboard account check` exits 0 and prints `<alias>: ok - ...` for every
+    account; `switchboard account list` shows `ready` (or `cooling (...) until ...Z`) with
+    usage for Codex accounts. Log a second, spare alias into an account another alias
+    already uses (`switchboard account login <spare>`): it is refused as `duplicate
+    login` (exit 1, a `fix:` line) and never picked. `switchboard account disable
+    <alias>` then `account list` shows `disabled`; `account enable <alias>` brings it
+    back. On the dashboard, Settings shows each account's status and fix line, and
+    "Check now" probes one account (a second press within 30 seconds answers from the
+    last probe). "Retry on another account" needs a real failure (`account disable`
+    does not fail a running run): when a run first hits a rate limit, answer its
+    failure question with "Retry on another account" and check that the run continues
+    on the other account with its history (Claude) or a handoff (Codex). Record the
+    results in the M3c execution record ("Live results").
+15. GitHub and repos (M3c). `switchboard doctor` shows PASS for `github auth`, `gh config
+    dir`, `gh config isolation` (and `sbcodex gh config isolation` with Codex) and `repos
+    file`, and no `github env` line. `sudo -u sbworker ls /srv/switchboard/gh` → permission
+    denied. `switchboard repo add <owner>/<name>` clones and registers the repo and prints
+    the two `chattr +i` lines; before you run them, starting a task on that repo is
+    refused with those lines as the fix; after them (within 30 seconds) it starts, and
+    the dashboard's Settings > Add repo lists the repo as registered. `switchboard repo
+    list` shows it, and the orchestrator knows it without a restart.
+
 ## Updating
 
 ```bash
@@ -725,3 +1038,70 @@ M2 host to M3: also run `chown root:root /srv/switchboard/accounts && chmod 0711
 out of its home; doctor's `accounts dir` FAILs until then). After a Codex CLI upgrade, run the live test (`switchboard/README.md`, Tests). Then
 checklist items 1, 7 and 11. An installed dashboard (home-screen app) picks up the new
 build on its next load: the service worker updates itself.
+
+Upgrading to M3c:
+
+1. Reinstall both `claude-worker` and `codex-worker` (step 4: `--sb-fingerprint`,
+   `--sb-session-copy`, `login --device-auth`, and `CLAUDE_CONFIG_DIR` checked on every
+   call). The sudoers file did not change; still run `visudo -cf deploy/sudoers`.
+2. Install `gh` (step 1), create `/srv/switchboard/gh` (step 2) and log the daemon in
+   (step 6, "GitHub login for the daemon").
+3. Move the repo list out of `/etc/switchboard`:
+   `install -o switchboard -g switchboard -m 0600 /etc/switchboard/repos.yaml /var/lib/switchboard/repos.yaml`,
+   then leave `repos: []` in `/etc/switchboard/repos.yaml` (doctor's `repos file` FAILs
+   while it still lists repos) and set `repos_file`, `gh_config_dir`, `repos_root` and
+   `worker_group` (step 7).
+4. Restart. The database migrates itself (migration 3): every existing account starts
+   with health `unknown`, no fingerprint and not disabled, and behaves as before until
+   its first probe (at startup, in the background). The first probe records each login's
+   fingerprint as its baseline; if two aliases share one login, the second probed is
+   flagged `duplicate login`. Run `switchboard account check` and fix what it prints.
+5. Every repo registered before M3c must already carry both `chattr +i` flags (step 6):
+   on a Linux server no task starts on a repo without them.
+6. Checklist items 1, 14 and 15.
+
+## Appendix: laptop mode
+
+Without `worker_user` (a laptop) every agent runs as you. M3c adds home read confinement
+for Claude's sandboxed Bash, best effort (`home_confinement: auto`, the default; ignored
+in server mode, where the worker users are the read boundary):
+
+- The sandbox gets `denyRead: [$HOME]` plus `allowRead` for `worktree_root`, every
+  registered repo, the toolchain directories that exist (`~/.local/bin`,
+  `~/.local/share/uv`, `~/.local/share/mise`, `~/.cache/uv`, `~/.config/uv`, `~/.cargo`,
+  `~/.rustup`, `~/.nvm`, `~/.npm`, `~/.pyenv`, `~/.asdf`, `~/.gitconfig`,
+  `~/.config/git`) and `home_read_allow`.
+- Always denied, also inside an allowed directory: `~/.ssh`, `~/.aws`, `~/.gnupg`,
+  `~/.netrc`, `~/.kube`, `~/.docker`, `~/.azure`, `~/.npmrc`, `~/.pypirc`, `~/.config/gh`,
+  `~/.config/gcloud`, `~/.claude`, `~/.claude.json`, `~/.codex`, `~/Library/Keychains`,
+  `~/.git-credentials`, `~/.config/glab-cli`, `~/.config/hub`, `~/.config/op`,
+  `~/.gem/credentials`, `~/.m2/settings.xml`, `~/.gradle/gradle.properties`, `~/.pgpass`,
+  `~/.my.cnf`, `~/.mylogin.cnf`, `~/.terraformrc`, `~/.terraform.d`, `~/.boto`,
+  `~/.s3cfg`, `~/.vault-token`, `~/.password-store`, `~/.oci`, `~/.yarnrc`,
+  `~/.yarnrc.yml`, `~/.config/rclone`, the credential files `~/.cargo/credentials(.toml)`,
+  `~/.config/git/credentials` and `~/.local/share/uv/credentials`, the state directory
+  (the database), every account config dir and `gh_config_dir`.
+- `home_read_allow` takes absolute or `~/...` paths. The daemon refuses to start when an
+  entry, `worktree_root` or a repo path is `$HOME` or a parent of it, or overlaps a
+  credential location, an account config dir or `gh_config_dir`, or when an entry
+  contains the state directory; `repo add` and the repo list reload refuse such a repo
+  path the same way. A
+  project toolchain elsewhere in your home (`~/Library/Caches/...`, `~/.bun`) must be
+  added here, or its commands cannot read it. `home_confinement: off` turns it all off.
+- Not confined: the Claude CLI itself and its non-Bash tools (Read, Glob, Grep, Edit run
+  outside the sandbox, behind the permission policy), Codex (its sandbox has no read
+  restriction; doctor's `codex read isolation` FAILs, naming the gh config dir too), and
+  the macOS Keychain: Claude Code keeps its OAuth token there and the sandbox allows the
+  Keychain service, so a sandboxed `security find-generic-password -w` may still read it.
+  Use server mode for real isolation.
+- `allowRead` needs Claude Code 2.1.246 or later. Doctor reports `home read confinement`
+  and a `home canary` WARN ("not run"). `switchboard doctor --canary` runs one real
+  sandboxed session (one model turn of a Claude account): `cat` of a random token in
+  `~/.switchboard-doctor/canary.txt` must be denied and a control `cat` in the worktree
+  must work (FAIL when the token is read; anything short of both is inconclusive, a
+  WARN). The folder is created and reused, never deleted. On macOS `--canary` also runs
+  the `claude keychain` check: whether a Claude Code Keychain item exists (existence only,
+  through `security find-generic-password -s` without `-w`; FAIL when one does, an
+  accepted laptop risk). The same check as a test:
+  `SWITCHBOARD_LIVE_CONFIG=<laptop config dir> uv run pytest -m live tests/live/test_home_confinement_live.py`.
+  Neither has been run yet (see the M3c execution record).

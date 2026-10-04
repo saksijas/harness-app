@@ -158,6 +158,64 @@ account items above (login helper, health checks, usage-aware selection) remain 
   The queue is FIFO per runtime: a runtime waiting for an account holds back only its own
   later tasks; a full daemon (the global run limit) holds back the whole queue.
 
+#### As built (M3c)
+
+Accounts, GitHub repos and laptop read confinement
+([plan](../plans/2026-10-02-switchboard-m3c-accounts-repos.md),
+[execution record](../plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md)).
+This closes the M3 account items above. Nothing here was verified against a real provider
+yet (the execution record lists each item).
+
+- **Accounts.** Migration version 3 adds per-account health, fingerprint, usage, a typed
+  cooldown and an operator `disabled` flag; existing accounts start `unknown` and behave
+  as before until probed. `switchboard account login|list|check|disable|enable` (with
+  `--accept-login` and `--clear-cooldown`; `--config` defaults to `$SWITCHBOARD_CONFIG`,
+  else `/etc/switchboard`; one `fix:` line per status). The login runs the provider's own
+  CLI as the account's owner (server Codex: `codex login --device-auth`, the only login
+  argv `codex-worker` accepts). A health monitor probes at startup (in the background,
+  never blocking startup) and every `health_interval_minutes`, each probe under its own
+  timeout. Only a definite "not logged in" disables; duplicates (two aliases, one
+  provider login) and drift (a login that changed) are excluded from selection until
+  fixed. Fingerprints: Claude `oauthAccount.accountUuid` (through `claude-worker
+  --sb-fingerprint` on a server), Codex the `account/read` email (two workspaces on one
+  email are not told apart). The monitor re-enables only a probe-confirmed logout; a
+  login failure read from run text alone waits for the operator. Cooldowns: a rate limit
+  is probed first, then typed weekly / session / other from Codex reset times or Claude's
+  429 text, local time stored as UTC, session at most 5 hours and others 8 days,
+  fallbacks 7 days / 1 hour / 30 minutes, extend-only, doubling for repeated limits with
+  no reset time. Selection (`capacity.select_account`; `pick_account` kept) passes over
+  accounts at or above `usage_skip_percent` while another is under it, still picks one
+  when all are over, and records every refusal reason in events and the waiting note.
+  "Retry on another account" is an operator-only failure action on the same runtime:
+  Claude copies the session transcript (`claude-worker --sb-session-copy` on a server;
+  appends when moving back), Codex starts a fresh thread with a handoff prompt; messages
+  sent during a move are held, a restart mid-move asks again. No Keychain swapping, no
+  automatic switching or re-login.
+- **GitHub and repos.** gh runs only for the daemon with its own `gh_config_dir` (0700,
+  daemon-owned, `--insecure-storage` on a headless server); the token reaches only Core's
+  git through `gh auth git-credential` scoped to github.com, with inherited helpers and
+  askpass cleared; every `GH_*` / `GITHUB_*` name is scrubbed from workers and the dir is
+  in the sandbox `denyRead`. `switchboard repo add|list` and the dashboard's Add repo
+  clone, harden and append to the repo list (text-preserving, backups kept, failed clones
+  moved aside), which the daemon re-reads additively on its tick. On a server the list is
+  `Settings.repos_file` in the daemon's state dir, so `/etc/switchboard` stays
+  root-owned, and no task starts on a repo until root has set `chattr +i` on its
+  `.git/config` and `.git/hooks` (both the CLI and the dashboard print the two lines).
+  The orchestrator never registers a repo; it asks the operator.
+- **Laptop read confinement** (`home_confinement: auto`, `home_read_allow`): Claude's
+  sandboxed Bash gets `denyRead: [$HOME]` with `allowRead` for worktrees, repos,
+  toolchains and operator extras, credential locations always denied inside them. Best
+  effort: the CLI's own tools, Codex and the macOS Keychain are not confined; `doctor
+  --canary` checks the deny with one real model turn and, on macOS, whether a Claude
+  Keychain item exists.
+- **Dashboard.** Settings shows each account's health with "Check now" (30-second
+  minimum interval) and the Add repo picker; a failure question's "Retry on another
+  account" is a button that opens one button per account; Telegram's single button
+  means the best other account.
+- **Open for M4**: see the execution record ("Open items for M4"): the live checks of the
+  Claude and Codex probe shapes, the canary, `gh`, a real account move and device-code
+  login on a host; push and PR creation use the same GitHub path.
+
 ### M4 — Automatic task-to-reviewed-PR delivery
 
 ```text
