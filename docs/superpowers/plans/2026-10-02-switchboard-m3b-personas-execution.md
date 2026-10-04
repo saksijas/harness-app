@@ -1,0 +1,318 @@
+# Switchboard M3b: execution record
+
+Companion to the [M3b plan](2026-10-02-switchboard-m3b-personas.md), the
+[roadmap](../specs/2026-10-01-switchboard-roadmap.md) ("As built (M3b)") and the
+[M3a execution record](2026-10-01-switchboard-m3a-runtime-foundation-execution.md). The
+plan says what was intended; this record says what was built, where it deviates and
+why, what the reviews found, and what is still open. Where the plan and the code
+differ, the code is what is described here. Keep it up to date when M3b code changes.
+
+- Branch: `switchboard-m3b`, off `main` at `e2e1a16` (the plan said `switchboard-m3`;
+  M3a was merged first as PR #5, a fast-forward). First code commit `015cf2f`
+  (2026-10-02); integration head before Tasks 11 and 12 `ac964c9` (2026-10-04). Task 12
+  was done on `m3b-task12` (off `ac964c9`), Task 11 on `switchboard-m3b`; the controller
+  merges both.
+- Method: subagent-driven development, as in M1 to M3a. Each task was implemented by a
+  fresh agent (failure modes first, tests before code, per `AGENTS.md`; E2E as the
+  primary mechanism), reviewed by a separate read-only agent, then fixed by a fix agent.
+  All subagents ran on Opus. From Task 3 on, the review of task N ran in parallel with
+  the implementation of task N+1 (the reviewer worked read-only in a detached scratch
+  worktree). From Task 6 on (user request) tasks ran in parallel git worktrees: Task 6
+  in the main checkout, Task 7 on `m3b-task7` (off Tasks 5 and 8), Tasks 9 and 10 in
+  their own worktrees off `83b84af`, Tasks 11 and 12 in parallel at the end; the
+  controller merged the branches. On 2026-10-04 two agents stalled during an account
+  switch; both were resumed with their context (SendMessage), and no work was lost.
+  Nothing was deleted at any point (standing user instruction).
+- Result at `ac964c9` (all of Tasks 1 to 10 and every review fix merged): 1281 pytest
+  passed, 4 skipped, 8 deselected (live); 130 web-ui tests; `npm run build` ok;
+  `ruff check` clean. After Task 12 (`m3b-task12`): 1316 passed, 4 skipped, 8 deselected.
+  Task 11 alone (on `switchboard-m3b`): 1282 passed.
+- E2E artifact (Task 11): `switchboard/tests/e2e/artifacts/m3b_flow.e2e.json`.
+
+  > **PLACEHOLDER (controller fills in after merging Task 11):** the artifact's sha1,
+  > how many regenerations were byte-identical, and the step summary
+  > (one line per step).
+
+- Live tests: Codex 5/5 passed against codex-cli 0.159.3 (see "Live results"). The
+  Claude live tests were not run.
+
+## What shipped
+
+Commits (`git log --oneline e2e1a16..ac964c9`, then Tasks 11 and 12). Review verdicts
+are the separate reviewer's; "fix commits" are the fix agent's answers to that review.
+
+| task | commits | scope | review verdict | fix commits |
+| --- | --- | --- | --- | --- |
+| 1 | `015cf2f` | personas table, strict `PersonaSpec`, Core CRUD (migration 2) | ready, minors | `f4b8959` (vacuous migration test now migrates a real version-1 run; a no-op PATCH writes nothing) |
+| 2 | `b8b9747` | committed presets (`personas_seed.yaml`), operator plugin directory scan | ready with fixes | `f08b663`, `7fe6cc1` (scan never raises; `hooks`/`mcpServers` in any plugin `.md` frontmatter rejected; root `settings.json` rejected; casefolded keys; 1 MB `plugin.json` cap; concurrent seeding and all-fallback-names-taken skip the preset; symlinked plugin reported at its resolved path) |
+| 3 | `b92fe5d` | task modes, persona resolution, per-run snapshot | ready with fixes | `bbd27c4`, `f49d5d3` (queue stall: `start_task` checks the snapshot's runtime and parks a task with no usable account; `PersonaMismatch` on start is a 409) |
+| 4 | `ab0c24c` | read-only capability in policy, Claude and Codex | **not ready** (`git grep -O` runs a program; zsh `=(...)` and glob qualifiers; hard links into `.switchboard/`; a git config planted through `commondir`) | `810f2f4`, `57b87a4`, `563593c`, `c788bc3`; re-review "fixed with residuals" -> security round `e4d7102`, `10da8ab`, `f129e00`, `bcda017`, `987f369` (below) |
+| 5 | `103fb58` (merged `abb998d`) | repo setup detection, role-to-skill mapping, plugin and MCP policy | ready with fixes | Important 1 and 2 went to the Task 6 implementer (in `ba1bfd2`); minors B1 to B7 in `7a5b0a9` |
+| 8 | `723deb0` (merged `837b2cf`, `7bebeda`) | orchestrator `create_task` takes `mode` and `persona` | ready | minors left open (see "Open items") |
+| 7 | `83b84af` | personas API, task mode and persona, effective setup, repo setup report | ready with minors | `976bafb` (bounded 422s, kept accounts rule, C0 controls refused, NFKC names, `RunManager.snapshot_of`) |
+| 6 | `ba1bfd2` | runtimes apply persona instructions, effort, plugins, MCP policy | ready with fixes | `6d8ea86`, `621a21b`, `9fb0792`, `30e1c5e` |
+| 9 | `686337c` | dashboard Personas page | reviewed with 10 as one | see 10 |
+| 10 | `7b25bbe` (merged with 9 as `4c585a0`) | New task mode and persona, run Setup section | **not ready** (the controller's merge dropped a `}` in `styles.css`: the Setup section overflowed by 1372 px at 390 px) | `7d33dd4` (brace), `42555bb`, `e9ecbfe` (phone-width E2E guard, nav wraps, honest skill hint, persona-gone notice, accessible labels) |
+| integration | `bf8a9e5`, `e25d450`, `ac964c9` | `m3b-dash` into `m3b-integ` into `switchboard-m3b`; a lint fix | controller | |
+| 11 | PLACEHOLDER (controller) | M3b E2E flow and artifact | PLACEHOLDER | |
+| 12 | `b1c74e4`, this commit | doctor checks, CLI, READMEs, config example, roadmap "As built (M3b)", this record | pending | |
+
+Security fix round after the Task 4 re-review (on `switchboard-m3b`):
+
+| commit | item | scope |
+| --- | --- | --- |
+| `e4d7102` | A1 | the git pin requires `.git/worktrees/<task>/commondir` to read `../..` (or resolve to the real `.git`); a repointed one refuses the pin, and the dashboard's changed-files query refuses with a `commondir` error (git's ref store follows that file even with `GIT_COMMON_DIR` set, git 2.54) |
+| `10da8ab` | A2 | build runs pinned too (`build_git_env`); an unsafe pin refuses the build run |
+| `f129e00` | A4 | Codex runs get the pin of their capability; `codex-worker` validates every `GIT_*` value; 14 names in its `env_keep` |
+| `bcda017` | A3 | read-only `grep` may not recurse (`rg` stays the recursive search) |
+| `987f369` | A5 | doctor flags `include.path` / `includeIf` in a repo's `.git/config` |
+| `7a5b0a9` | B1-B7 | Task 5 minors: valid TOML trust blocks for any path; MCP and `enabledPlugins` names capped (100 x 128 chars, `false` entries kept first); detection bounded to 10 s; hard-linked setup file is a problem; relative hook binary outside the repo is "cannot tell"; no "role description above" without persona text; skill names filtered before the 500-entry cut |
+
+Task 6 fixes (Codex review rulings and the system-prompt discovery):
+
+| commit | scope |
+| --- | --- |
+| `6d8ea86` | Codex commands keep the git pin whatever `shell_environment_policy` says: the pin is sent as `shell_environment_policy.set` on every thread (a repo's or the operator's `ignore_default_excludes = false` strips every `*KEY*` name, so `GIT_CONFIG_COUNT` survived without its keys and every git command failed); an active `include_only` is extended by the pin's names |
+| `621a21b` | MCP policy fails closed: non-project layer types allowlisted (codex-cli 0.159.3), anything else refuses; any `config/read` failure refuses while `allow_mcp` is false; run note naming the servers turned off; `skill_mcp_dependency_install = false`; trust probe on new threads only |
+| `9fb0792` | every new Claude session gets the `claude_code` preset (see "Decisions as built", 15) |
+| `30e1c5e` | resumed runs re-check their plugins and drop a rejected one with a run note |
+
+## Rulings during execution
+
+1. **Parallel worktrees** (user request): from Task 6 on, independent tasks ran in their
+   own worktrees and the controller merged them. Reviews ran read-only in detached
+   scratch worktrees.
+2. **Task 4 (not ready)**: fix by allow-lists, not deny-lists: each read-only Bash
+   command has explicit allowed options, `git grep` is no longer auto-allowed, a strict
+   unquoted-character set, `nlink == 1` for artifacts. `diff.external` is **not**
+   overridden: an empty value makes git try to run `""` and breaks every `git diff`;
+   with config pinned to the immutable real config and `--ext-diff` not allowed, only the
+   operator can configure one.
+3. **Task 4 re-review residuals** became the security round A1 to A5 above. Accepted and
+   recorded instead of fixed: the hard-link check is time-of-check/time-of-use (a build
+   run of the same task could swap the file between check and write); the pin is
+   computed once per session, at open.
+4. **Task 5 Important 1 and 2** (Codex MCP fail-closed when `.codex/config.toml` cannot be
+   parsed; structured `mcp_servers` overrides, since a server may be named `a.b`) were
+   given to the Task 6 implementer rather than a separate fix agent.
+5. **Deferred from Task 2/3 to Task 7**: PATCH checks only newly added plugins (the
+   seeded Planner and Builder name the stock `superpowers`, which the scan rejects, so
+   editing a preset would otherwise 422); the plugin scan runs before the DB write lock;
+   a pydantic `ValidationError` from a patch is a 422; the queue route checks the
+   persona's runtime, not `default_runtime`. All done in `83b84af`.
+6. **Task 6 review** (ruled by the controller): non-project config layers are an
+   allowlist; any `config/read` failure refuses the run while `allow_mcp` is false
+   (ruling 6, with or without a `.codex/`); `skill_mcp_dependency_install = false` is
+   sent with the MCP overrides (ruling 7); every new Claude session gets the
+   `claude_code` preset (ruling 3) and `test_defaults_match_the_m2_options` was changed
+   deliberately to say so.
+7. **Codex read-only sandbox**: kept as `read-only` with `.switchboard/` writes only
+   through file-change approvals. The alternative (thread read-only plus a turn with
+   `cwd = <worktree>/.switchboard` and `workspaceWrite` with no writable roots) was
+   proven on macOS only and is not adopted; revisit only if read-only tools need a temp
+   dir.
+8. **`qa` role**: the plan is silent; a `qa` persona may have either capability (only
+   `plan`/`review`/`review_stack` require `read_only` and `build` requires `build`), and
+   it serves `code` and `deliver` tasks.
+9. **Disabling every account of a provider** parks that runtime's queued tasks as drafts
+   with the reason (`task.start_failed`), so they do not stall the queue; the operator
+   re-queues them after enabling an account.
+10. **Dashboard runtime**: New task no longer sends `runtime`; the server derives it from
+    the persona, so a Codex persona never meets a hard-coded `claude` (422).
+
+## Decisions as built
+
+The plan's decisions (numbered as there), then decisions taken during execution.
+
+1. **Artifacts path `<worktree>/.switchboard/`**: as planned, excluded from git through
+   the common dir's `info/exclude`. An existing artifact must be a regular file with one
+   link (`lstat`, `nlink == 1`); a symlink, directory, FIFO or hard link is refused for
+   both runtimes.
+2. **A repo's permission rules cannot widen a read-only role**: Claude registers an
+   in-process `PreToolUse` hook whose deny/ask wins over the repo's `permissions.allow`,
+   and `can_use_tool` applies the same decision. Codex read-only runs use the
+   `read-only` thread sandbox and `sandboxPolicy: readOnly` on every turn: commands can
+   write nothing, not even the private `TMPDIR`. Approved file changes are applied by
+   Codex outside the sandbox, so the path check (`lstat`, `nlink == 1`, inside
+   `.switchboard/`) is the only limit; anything else is declined, never asked. Command
+   approvals stay the operator's, titled "... can write product source".
+3. **`ClaudeAgentOptions.skills` is never set**: as planned.
+4. **Repo first**: as planned. A found `roles:` mapping drops the persona's plugins and
+   fallback skills. `enabledPlugins: false` is honoured by the daemon and is checked
+   before the host's plugin rejection (a repo-disabled plugin is reported as disabled,
+   not as unusable).
+5. **Mode picks the role, persona picks runtime and config, capability is the stricter**:
+   as planned, plus ruling 8 (`qa`).
+6. **The API and tools store the resolved persona id**: as planned. A NULL-persona task
+   resolves the mode's default for its runtime at start, so existing NULL-persona Claude
+   `code` tasks now run as the Builder (role text, effort, plugins); the legacy snapshot
+   is used only when no persona fits.
+7. **Presets**: as planned (Planner, Builder, Reviewer on Codex, Stack Reviewer).
+8. **Seeding keyed by `seed_key`**: as planned; a concurrent seeder or an exhausted list
+   of fallback names skips the preset with a warning instead of failing startup.
+9. **Repo MCP servers are off by default**: Claude `strict_mcp_config`
+   (`--strict-mcp-config`). Codex differs from the plan: the servers to turn off come from
+   Codex's own `config/read` view of the project layer (it parses `.codex/config.toml`
+   whatever Switchboard's detection made of it), sent as a structured thread `config`
+   that repeats each server's transport key (codex-cli 0.159.3 rejects a bare
+   `enabled = false` for a server it cannot resolve). The run fails closed
+   (`CodexSetupRefused`) when that view cannot be read or understood, gets a note naming
+   what was turned off, and sends `features.skill_mcp_dependency_install = false`.
+   `EffectiveSetup.disable_mcp` is what detection found (report only).
+10. **Codex trust: superseded.** The plan said the operator trusts each repo once per
+    Codex account. As built: Codex itself writes `trust_level = "trusted"` for the MAIN
+    repo path into the account's `CODEX_HOME/config.toml` on any workspace-write
+    `thread/start`. After one build run, every later Codex run on that account trusts the
+    repo, read-only Reviewer runs included. Read-only starts write nothing. So
+    `switchboard codex-trust` and doctor's `codex trust` check only matter for accounts
+    that have not run a build in the repo (for example one that only serves the
+    Reviewer); the CLI help, doctor's detail and the deploy README (step 5b) say so. The
+    run-time probe (`config/read` after a new thread) still posts a note when Codex
+    skipped the project layer.
+11. **The stock `superpowers` plugin is rejected as shipped** (`hooks/`): as planned; the
+    deploy README (step 6b) gives the copy recipe without `hooks/`, and PATCH checks only
+    newly added plugins so the presets naming it stay editable.
+12. **`Skill` calls are auto-allowed** (plain names) for both capabilities. Change from
+    M2, where they were asked.
+13. **Hooks are reported, never stripped**: as planned. What a missing hook binary does in
+    a live Claude run is not verified (the live test was not run).
+14. **Migration version 2**: as planned.
+
+Taken during execution:
+
+15. **Claude system prompt.** M2 and M3a Claude workers ran with an EMPTY system prompt:
+    with `system_prompt=None` the SDK (0.2.162) sends `--system-prompt ""`. Since M3b
+    every new Claude session gets Claude Code's `claude_code` preset (no prompt flag:
+    the CLI's own prompt), with the composed persona and repo instructions appended
+    (`--append-system-prompt`). A resumed pre-M3b session (`RunSpec.legacy_setup`) keeps
+    its old options, so a session is not changed mid-way. Deliberate, and the biggest
+    behaviour change for existing Claude work.
+16. **Git pin for every run.** Read-only and build runs of both runtimes get a pinned git
+    env (`GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_COUNT/KEY_n/VALUE_n`
+    forcing `core.fsmonitor=false` and `core.hooksPath=/dev/null`; read-only runs also
+    `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
+    `GIT_PAGER=cat`, `core.pager=cat`). A tampered admin-dir `commondir`, a main
+    `.git/commondir`, `extensions.worktreeConfig`, or any other unsafe pin refuses the
+    run, for build runs and Codex runs too (a read-only Claude run instead loses the git
+    auto-allow). Consequences: repo hooks never run for agent commits; `git -C
+    /elsewhere` or `git clone` inside a run still carries the task's pin and may break;
+    Codex repos must live under `/srv/switchboard/repos` (`codex-worker` validates the
+    paths). The sudoers `env_keep` of both workers gains 14 `GIT_*` names, and
+    `codex-worker` validates their values. Doctor's `repo permissions` flags
+    `include.path`/`includeIf` and `extensions.worktreeConfig`.
+17. **Codex developer instructions are always composed** (repo-first rule, read-only rule,
+    skills), also for a run without persona text: a behaviour change for M3a Codex tasks.
+18. **Runtime from the persona.** `start_task` checks the runtime the persona resolves to
+    (unregistered, no configured account, or no usable account -> `RuntimeUnavailable`,
+    parked by the queue), not `Task.default_runtime`; the orchestrator's `start_run` no
+    longer pre-checks `default_runtime`.
+
+## Deviations from the plan
+
+- Branch `switchboard-m3b` (plan: `switchboard-m3`), off `main` `e2e1a16`.
+- Task order: Task 8 was implemented before Task 7 and merged into Task 7's branch; Tasks
+  9 and 10 were implemented in parallel and merged (`4c585a0`; the agreed dedupes of
+  types, hooks and fixtures).
+- Task 4: the banned-option approach was replaced by per-command allowed options (ruling
+  2); `git grep` is not auto-allowed; the read-only Claude git pin (`563593c`) and its
+  sudoers names (`c788bc3`) were not in the plan.
+- Task 6: Codex MCP via `config/read` and structured overrides, fail closed, two
+  `config/read` calls per new thread (one before `thread/start` for MCP and env, one after
+  for the trust probe); the trust probe runs on new threads only. The `claude_code`
+  preset for every new Claude session (decision 15) replaced the plan's "append only when
+  there are instructions".
+- Security round A1 to A5 and the git pin for build and Codex runs (decision 16) were not
+  in the plan.
+- Decision 10 superseded (Codex writes trust itself).
+- Task 12 (this task), adapted to the code:
+  - `describe_setup` says per role whether only one runtime can see the mapped skill
+    ("Claude only: Codex reads .agents/skills"); hook binaries are de-duplicated.
+  - `plugin dir` FAILs for group/other write anywhere inside the plugin tree (the plan
+    checked the top directory only: a writable plugin subdirectory would let a worker add
+    `hooks/` after the scan); `plugin dir readable by worker` probes the directory and
+    each plugin directory, after the `probe python` guard (the plan put it before).
+  - `codex trust` accepts the repo path or its realpath as the key, tells a server-mode
+    read failure (`could not read ... as sbcodex`) from a missing file, never crashes on
+    an odd `config.toml`, and names the build run as the other fix.
+  - `persona list` prints the model too; `codex-trust` prints its explanation on stderr
+    (stdout stays appendable TOML); `task add` matches persona names with `name_key`
+    (NFKC, casefolded; an active persona wins over an archived one) and refuses a runtime
+    with no configured account, as the API does.
+  - The plan's `test_plugin_dir_checks` called `cfg()` twice on one `tmp_path`
+    (`FileExistsError`); the test reuses the config. `test_doctor_personas.py` reuses
+    `test_doctor.py`'s server-host fixtures for the worker probe.
+  - `test_isolated_host_passes` deliberately lists the two checks every host now reports
+    (`repo setup app`, `plugin dir`).
+  - The deploy README gained `sbcodex`'s git config in step 6 (`safe.directory`,
+    `user.*`: Codex build runs run git as `sbcodex` in worktrees owned by
+    `switchboard`), not verified on a host.
+- Task 11: PLACEHOLDER (controller).
+
+## Live results
+
+Codex: **5 passed** against codex-cli 0.159.3, run by the controller after the Task 6
+fixes (`tests/live/test_persona_setup_live.py` Codex tests and
+`tests/live/test_codex_live.py`), with a throwaway `CODEX_HOME`:
+
+- MCP: the repo's servers `{'a.b', 'evil'}` were turned off (the run note names them),
+  `codex_apps` connected; `skill_mcp_dependency_install` enabled = False on the thread.
+- `AGENTS.md` loaded on a repo that was not trusted beforehand (the workspace-write thread
+  start trusts it: the finding behind decision 10).
+- Git pin: a Codex build turn ran git with the pin under a repo policy that drops `*KEY*`
+  names; printed `GIT-OK`.
+- Read-only: an approved `fileChange` wrote only `.switchboard/ok.md`. The decline path
+  (a change outside `.switchboard/`) was not exercised live.
+- Sandbox: `codex sandbox: file outside the worktree readable = True` (the documented
+  laptop-mode read risk stands); the M3a turn/deny/resume test passed.
+
+Command, from `switchboard/`:
+`SWITCHBOARD_LIVE_CODEX_HOME=/path/to/throwaway-codex-home uv run pytest tests/live/test_codex_live.py tests/live/test_persona_setup_live.py -m live -q -s`.
+
+Claude: **not run** (needs `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR`). Not verified live: what a
+missing hook binary does in a read-only Claude run
+(`test_read_only_claude_run_with_a_dead_hook_binary_finishes_and_cannot_edit_source`),
+that the CLI's own startup `git status` does not run a planted `core.fsmonitor`
+(`test_claude_startup_git_does_not_run_a_planted_fsmonitor`), that a hook `ask` reaches
+`can_use_tool`, that our deny beats a repo allow in a real session, that
+`--strict-mcp-config` ignores the repo's `.mcp.json`, and whether `--plugin-dir` honours
+the repo's `enabledPlugins` (the daemon drops disabled plugins itself, so the run is
+correct either way). `tests/live/test_claude_live.py` has no skip guard when the env
+variable is missing (pre-existing).
+
+## Open items and unverified
+
+- Claude live tests (above): run once with `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR` and record
+  the printed lines here.
+- `safe.directory` on the host: read-only runs set `GIT_CONFIG_GLOBAL=/dev/null`, so
+  `sbworker`'s global `safe.directory '*'` does not apply to their git commands; whether
+  git then refuses the switchboard-owned worktree ("dubious ownership") needs one host
+  run (deploy README checklist item 13). The `sbcodex` git config added to deploy step 6
+  is unverified too.
+- The daemon's own git calls through the task admin dir read the worker-writable
+  `config.worktree` when a repo enables `extensions.worktreeConfig`; doctor's `repo
+  permissions` FAIL is the only guard.
+- Accepted risks: the `.switchboard/` hard-link check is time-of-check/time-of-use; the git
+  pin is computed once per session.
+- Task 8 minors not fixed: the orchestrator's `create_task` does not cap `mode` (an
+  unknown mode's error echoes it, up to the tool input size); the unknown-persona error
+  lists every persona name (not capped like the snapshot); `create_task(start=True)` that
+  fails to start leaves a draft and the error has no task id, so the model may create a
+  duplicate (pre-existing M2 behaviour); its persona lookup is casefold-only, not
+  `name_key` (the API and the CLI use `name_key`).
+- `shellcheck` and `visudo` were not available on the Mac: run `visudo -cf deploy/sudoers`
+  on the host (the sudoers file changed).
+- Codex read-only runs cannot use tools that need a writable temp dir (ruling 7 names the
+  alternative).
+- web-ui tests were not re-run on `m3b-task12` (no web-ui change; 130 passed at
+  `ac964c9`).
+- From M3a, still open: Codex DB writes on every notification (M2), account homes must be
+  dedicated (M5), `requestUserInput` keyed by question text (M8), `ruff format --check`
+  not clean for pre-existing files.
+
+## Open items for M3c
+
+- Keep `capacity.pick_account(core, provider, preferred)` (persona
+  `preferred_accounts`) and the `RunSpec` fields `instructions`, `skills`, `plugins`,
+  `capability`, `effort`, `allow_mcp`, `disable_mcp`, `legacy_setup`.
+- `switchboard account login` for Codex (the wrapper is pinned to `app-server`).
+- A disabled-provider queue parks tasks; health checks could re-queue them automatically.
