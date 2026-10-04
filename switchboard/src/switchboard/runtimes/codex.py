@@ -23,14 +23,16 @@ repo's .codex/config.toml itself, whatever Switchboard's detection made of
 it), and each override repeats the server's transport key, because Codex
 rejects an override for a server it cannot resolve to a transport, and a
 `workspace-write` thread trusts the project, and loads its servers, only
-while it starts (codex-cli 0.159.3). If that view cannot be read and the
-worktree has a `.codex/`, the run is refused (fails closed).
+while it starts (codex-cli 0.159.3). If that view cannot be read, or has a
+layer type or shape this code does not know, the run is refused (fails
+closed). The run is told which servers were turned off, and skills may not
+install MCP servers of their own (`skill_mcp_dependency_install`).
 """
 
 import asyncio
 import contextlib
+import json
 import logging
-import os
 import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -72,6 +74,26 @@ ESCAPE = "OUTSIDE the Codex sandbox (network on, writes beyond the worktree)"
 ESCAPE_READ_ONLY = "OUTSIDE the Codex sandbox (network on, can write product source)"
 CONFIG_READ_TIMEOUT = 30.0
 TRUST_PROBE_TIMEOUT = 10.0
+# The config layers of codex-cli 0.159.3 that are not the repo's (schema
+# ConfigLayerSource; `project` is the repo's). Any other type may be repo
+# config under a new name: project_mcp_overrides raises on it.
+OPERATOR_LAYERS = frozenset(
+    {
+        "packagedDefaults",
+        "mdm",
+        "system",
+        "enterpriseManaged",
+        "user",
+        "sessionFlags",
+        "legacyManagedConfigTomlFromFile",
+        "legacyManagedConfigTomlFromMdm",
+    }
+)
+# Thread `config` while repo MCP servers are off: a skill may not install the
+# MCP servers it depends on (stable, on by default in codex-cli 0.159.3).
+NO_SKILL_MCP_INSTALL = {"skill_mcp_dependency_install": False}
+MAX_NOTE_NAMES = 20  # server names listed in the run note
+MAX_NOTE_NAME = 40  # characters of each
 
 
 class CodexSetupRefused(Exception):
@@ -88,13 +110,18 @@ def project_mcp_overrides(result: Any) -> dict[str, dict[str, Any]]:
     for layer in layers:
         if not isinstance(layer, dict) or not isinstance(layer.get("name"), dict):
             raise ValueError("config/read returned a malformed layer")
-        if layer["name"].get("type") != "project":
-            continue  # user / system layers are the operator's
-        config = layer.get("config") or {}
-        servers = config.get("mcp_servers") if isinstance(config, dict) else None
-        if not isinstance(config, dict) or not isinstance(servers, dict | None):
+        kind = layer["name"].get("type")
+        if isinstance(kind, str) and kind in OPERATOR_LAYERS:
+            continue  # the operator's (or Switchboard's own session flags)
+        if kind != "project":
+            raise ValueError(f"config/read returned an unknown layer {kind!r}"[:200])
+        config = layer.get("config")
+        if not isinstance(config, dict):
+            raise ValueError("config/read returned a project layer without config")
+        servers = config.get("mcp_servers", {})
+        if not isinstance(servers, dict):
             raise ValueError("config/read returned malformed mcp_servers")
-        for name, definition in (servers or {}).items():
+        for name, definition in servers.items():
             off: dict[str, Any] = {}
             if isinstance(definition, dict):
                 # Without a valid transport Codex rejects the whole thread:
@@ -250,12 +277,13 @@ class CodexRuntime:
 
     async def _thread_config(
         self, conn: Any, spec: RunSpec, git_env: Mapping[str, str]
-    ) -> dict[str, Any]:
-        """The thread/start and thread/resume `config` ({} = none): the repo's
-        MCP servers turned off (unless allowed) and the git pin kept in every
-        command's env. Codex's own view (`config/read`) is read once, when
-        either needs it. Structured, never dotted `-c` keys: server names are
-        raw repo data (`a.b` is one name)."""
+    ) -> tuple[dict[str, Any], list[str]]:
+        """The thread/start and thread/resume `config` ({} = none) and the
+        names of the MCP servers it turns off. Unless the repo allows MCP
+        servers, its servers are turned off and skills may not install their
+        own; the git pin is kept in every command's env. Codex's own view
+        (`config/read`) is read once, when either needs it. Structured, never
+        dotted `-c` keys: server names are raw repo data (`a.b` is one name)."""
         result: Any = None
         error: Exception | None = None
         if not spec.allow_mcp or git_env:
@@ -268,34 +296,48 @@ class CodexRuntime:
             except (CodexRpcError, TimeoutError) as exc:
                 error = exc
         config: dict[str, Any] = {}
-        if not spec.allow_mcp and (servers := self._mcp_config(spec, result, error)):
-            config["mcp_servers"] = servers
+        servers: dict[str, dict[str, Any]] = {}
+        if not spec.allow_mcp:
+            if servers := self._mcp_config(result, error):
+                config["mcp_servers"] = servers
+            config["features"] = dict(NO_SKILL_MCP_INSTALL)
         if git_env:
             config["shell_environment_policy"] = pin_env_policy(result, git_env)
-        return {"config": config} if config else {}
+        return ({"config": config} if config else {}), list(servers)
 
     @staticmethod
-    def _mcp_config(
-        spec: RunSpec, result: Any, error: Exception | None
-    ) -> dict[str, dict[str, Any]]:
+    def _mcp_config(result: Any, error: Exception | None) -> dict[str, dict[str, Any]]:
         """The `mcp_servers` overrides turning off the repo's MCP servers
         ({} = none), from `result` (config/read) or its `error`. Raises
-        CodexSetupRefused when Codex's view cannot be read and the worktree
-        has a .codex/ that could define servers."""
+        CodexSetupRefused when Codex's view cannot be read or understood,
+        whether or not the worktree has a .codex/ (M3b Task 6 review, ruling
+        6: Codex also reads config the worktree check never sees)."""
         try:
             if error is not None:
                 raise error
             return project_mcp_overrides(result)
         except (CodexRpcError, ValueError, TimeoutError) as exc:
-            if not os.path.lexists(spec.cwd / ".codex"):
-                return {}  # nothing in the worktree can define a project server
             raise CodexSetupRefused(
-                "[switchboard] refused to start Codex: this repository has a "
-                ".codex/ directory and Codex's configuration could not be read "
-                f"({str(exc)[:200] or type(exc).__name__}), so its MCP servers "
-                "cannot be turned off. Fix the error, or set allow_mcp: true for "
-                "the repo in repos.yaml."
+                "[switchboard] refused to start Codex: its configuration could "
+                f"not be read ({str(exc)[:200] or type(exc).__name__}), so this "
+                "repository's MCP servers cannot be turned off. Fix the error, "
+                "or set allow_mcp: true for the repo in repos.yaml."
             ) from exc
+
+    @staticmethod
+    def _mcp_note(names: Sequence[str]) -> str:
+        """The run note naming the servers turned off: each name JSON-quoted
+        (raw repo data: no newline or control character reaches the run) and
+        cut, at most MAX_NOTE_NAMES of them."""
+        shown = ", ".join(
+            json.dumps(n if len(n) <= MAX_NOTE_NAME else n[:MAX_NOTE_NAME] + "...")
+            for n in names[:MAX_NOTE_NAMES]
+        )
+        more = len(names) - MAX_NOTE_NAMES
+        return (
+            "[switchboard] turned off this repository's Codex MCP servers "
+            f"(allow_mcp is false): {shown}" + (f" and {more} more" if more > 0 else "")
+        )
 
     async def _probe_project_trust(self, session: _Session) -> None:
         """Say so when Codex skipped the repo's AGENTS.md / .codex/config.toml.
@@ -405,7 +447,7 @@ class CodexRuntime:
         )
         try:
             await session.conn.start()
-            config = await self._thread_config(session.conn, spec, git_env)
+            config, turned_off = await self._thread_config(session.conn, spec, git_env)
             if resume:
                 params = {**self._thread_params(spec), **config, "threadId": resume}
                 result = await session.conn.request("thread/resume", params)
@@ -418,9 +460,13 @@ class CodexRuntime:
             raise
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
+        if turned_off:  # only now: the thread accepted the overrides
+            await self.callbacks.message(spec.run_id, self._mcp_note(turned_off))
         # After the thread exists: a workspace-write thread trusts the project
         # while it starts, so only now does config/read say what was loaded.
-        await self._probe_project_trust(session)
+        # A new thread only: a resumed one was reported when it started.
+        if resume is None:
+            await self._probe_project_trust(session)
         return session
 
     async def _begin_turn(self, session: _Session, text: str) -> None:

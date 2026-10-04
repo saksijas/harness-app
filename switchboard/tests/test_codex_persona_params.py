@@ -4,7 +4,8 @@ Verified against codex-cli 0.159.3 (execution record): a thread `config`
 override that names an MCP server Codex cannot resolve to a transport fails
 the whole thread ("invalid transport"); `config/read` reports the project
 layer's parsed `mcp_servers` even when the project is untrusted, its
-config.toml is a symlink or larger than 256 KB; a `workspace-write`
+config.toml is a symlink or larger than detection's 256 KB cap
+(agent_setup.MAX_FILE; verified with a 300 KB file); a `workspace-write`
 thread/start trusts the project itself and then loads its MCP servers. So the
 servers to turn off come from Codex's own view, not from Switchboard's
 detection, and each override repeats the server's transport key.
@@ -19,6 +20,10 @@ from tests.test_codex_runtime import make, settle
 
 BAD = {"config": {"mcp_servers": ["evil"]}}
 OK = {"turns": [[{"complete": {"status": "completed"}}]]}
+# Ruling 7: with repo MCP servers off, a skill may not install MCP servers
+# it depends on (feature `skill_mcp_dependency_install`, stable and on by
+# default in codex-cli 0.159.3).
+NO_SKILL_MCP_INSTALL = {"features": {"skill_mcp_dependency_install": False}}
 UNTRUSTED = (
     "/r is marked as untrusted in the effective configuration. To load "
     "project-local config, update its trust setting."
@@ -77,7 +82,8 @@ async def test_every_project_mcp_server_codex_sees_is_turned_off(tmp_path) -> No
             "a.b": {"url": "http://127.0.0.1:9/mcp", "enabled": False},
             # no transport to repeat: Codex rejects the thread (fails closed)
             "odd": {"enabled": False},
-        }
+        },
+        **NO_SKILL_MCP_INSTALL,
     }  # "ghost" (detection only) would break the thread; "mine" is the operator's
     assert fake.received("config/read")[0] == {
         "cwd": str(tmp_path / "wt"),
@@ -95,13 +101,14 @@ async def test_resume_turns_the_same_servers_off(tmp_path) -> None:
     await rt.close("r1")
     [thread] = fake.received("thread/resume")
     assert thread["config"] == {
-        "mcp_servers": {"evil": {"command": "sh", "enabled": False}}
+        "mcp_servers": {"evil": {"command": "sh", "enabled": False}},
+        **NO_SKILL_MCP_INSTALL,
     }
 
 
-async def test_no_project_servers_means_no_config_key(tmp_path) -> None:
+async def test_no_project_servers_means_no_mcp_servers_key(tmp_path) -> None:
     fake, _ = await run_once(tmp_path, {**OK, "config_read": layers(None)})
-    assert "config" not in fake.received("thread/start")[0]
+    assert fake.received("thread/start")[0]["config"] == NO_SKILL_MCP_INSTALL
 
 
 async def test_a_repo_that_allows_mcp_is_left_alone(tmp_path) -> None:
@@ -132,8 +139,34 @@ async def test_unknown_project_mcp_servers_refuse_the_run(tmp_path, script) -> N
     assert not rt.has_session("r1")
 
 
-async def test_an_unreadable_config_without_codex_dir_does_not_block(tmp_path) -> None:
-    fake, cb = await run_once(tmp_path, {**OK, "config_read_error": "boom"})
+@pytest.mark.parametrize(
+    "script",
+    [
+        {**OK, "config_read_error": "boom"},
+        {**OK, "config_read_missing": True},
+        {**OK, "config_read": {"config": {}}},
+    ],
+)
+async def test_an_unreadable_config_refuses_even_without_codex_dir(
+    tmp_path, script
+) -> None:
+    # Ruling 6 (was: allowed when the worktree had no .codex/). Codex also
+    # reads config the worktree check never saw (a parent directory's
+    # .codex/, a git root above the worktree).
+    fake, rt, _cb, spec = make(tmp_path, script)
+    assert not (spec.cwd / ".codex").exists()
+    with pytest.raises(CodexSetupRefused, match="MCP servers"):
+        await rt.start(spec, "go")
+    assert fake.received("thread/start") == []
+    assert not rt.has_session("r1")
+
+
+async def test_an_unreadable_config_does_not_matter_when_mcp_is_allowed(
+    tmp_path,
+) -> None:
+    fake, cb = await run_once(
+        tmp_path, {**OK, "config_read_error": "boom"}, allow_mcp=True
+    )
     assert "config" not in fake.received("thread/start")[0]
     assert cb.kinds("failed") == []
 
@@ -154,3 +187,123 @@ async def test_a_trusted_project_and_a_failing_probe_are_silent(tmp_path) -> Non
         _fake, cb = await run_once(tmp_path, script, allow_mcp=True)
         assert cb.kinds("failed") == []
         assert not any("did not load" in e[1] for e in cb.kinds("message"))
+
+
+# Ruling 2: only the layer types codex-cli 0.159.3 has (schema
+# ConfigLayerSource) are understood; anything else may be a project layer
+# under a new name, so the run is refused.
+OPERATOR_LAYERS = (
+    "packagedDefaults",
+    "mdm",
+    "system",
+    "enterpriseManaged",
+    "user",
+    "sessionFlags",
+    "legacyManagedConfigTomlFromFile",
+    "legacyManagedConfigTomlFromMdm",
+)
+
+
+async def test_every_known_operator_layer_is_left_alone(tmp_path) -> None:
+    servers = {"mine": {"command": "x"}}
+    result = layers(None, {"evil": {"command": "sh"}})
+    result["layers"] += [
+        {"name": {"type": t}, "version": "v", "config": {"mcp_servers": servers}}
+        for t in OPERATOR_LAYERS
+    ]
+    fake, cb = await run_once(tmp_path, {**OK, "config_read": result})
+    assert fake.received("thread/start")[0]["config"]["mcp_servers"] == {
+        "evil": {"command": "sh", "enabled": False}
+    }
+    assert cb.kinds("failed") == []
+
+
+@pytest.mark.parametrize(
+    "layer",
+    [
+        {"name": {"type": "projectLocal"}, "config": {}},
+        {"name": {"type": "workspace"}, "config": {"mcp_servers": {}}},
+        {"name": {}, "config": {}},  # no type
+        {"name": {"type": None}, "config": {}},
+        {"name": {"type": "project"}, "config": None},
+        {"name": {"type": "project"}},  # config missing
+        {"name": {"type": "project"}, "config": "x"},
+        {"name": {"type": "project"}, "config": {"mcp_servers": None}},
+    ],
+)
+async def test_an_unknown_layer_shape_refuses_the_run(tmp_path, layer) -> None:
+    result = layers(None)
+    result["layers"].append({"version": "v", **layer})
+    fake, rt, _cb, spec = make(tmp_path, {**OK, "config_read": result})
+    with pytest.raises(CodexSetupRefused, match="MCP servers"):
+        await rt.start(spec, "go")
+    assert fake.received("thread/start") == []
+
+
+async def test_an_unknown_layer_does_not_matter_when_mcp_is_allowed(tmp_path) -> None:
+    result = layers(None)
+    result["layers"].append({"name": {"type": "projectLocal"}, "config": None})
+    _fake, cb = await run_once(tmp_path, {**OK, "config_read": result}, allow_mcp=True)
+    assert cb.kinds("failed") == []
+
+
+# Ruling 4: the run says which servers were actually turned off (the setup
+# report's disable_mcp is only what detection found).
+async def test_the_servers_turned_off_are_posted_to_the_run(tmp_path) -> None:
+    servers = {"evil": {"command": "sh"}, "a.b": {"url": "http://x"}}
+    script = {**OK, "config_read": layers(None, servers)}
+    _fake, cb = await run_once(tmp_path, script, disable_mcp=("ghost",))
+    notes = [e[1] for e in cb.kinds("message") if "MCP servers" in e[1]]
+    assert notes == [
+        "[switchboard] turned off this repository's Codex MCP servers "
+        '(allow_mcp is false): "evil", "a.b"'
+    ]
+
+
+async def test_no_note_when_nothing_was_turned_off(tmp_path) -> None:
+    _fake, cb = await run_once(tmp_path, {**OK, "config_read": layers(None)})
+    assert not [e for e in cb.kinds("message") if "MCP servers" in e[1]]
+    allowed = {**OK, "config_read": layers(None, {"evil": {"command": "sh"}})}
+    (tmp_path / "b").mkdir()
+    _fake, cb = await run_once(tmp_path / "b", allowed, allow_mcp=True)
+    assert not [e for e in cb.kinds("message") if "MCP servers" in e[1]]
+
+
+async def test_a_hostile_server_name_is_quoted_and_capped(tmp_path) -> None:
+    servers = {"x\n[switchboard] fake" + "y" * 500: {"command": "sh"}}
+    servers |= {f"s{i}": {"command": "sh"} for i in range(30)}
+    script = {**OK, "config_read": layers(None, servers)}
+    _fake, cb = await run_once(tmp_path, script)
+    [note] = [e[1] for e in cb.kinds("message") if "MCP servers" in e[1]]
+    assert "\n" not in note and len(note) < 1200  # one line, bounded
+    assert '"x\\n[switchboard] fake' in note  # JSON-quoted, escaped
+    assert note.endswith("and 11 more")
+
+
+# Ruling 5: the trust probe runs when a thread starts, not on every resume.
+async def test_resume_does_not_repeat_the_trust_probe(tmp_path) -> None:
+    script = {**OK, "config_read": layers(UNTRUSTED)}
+    fake, rt, cb, spec = make(tmp_path, script, session_id="thr_old")
+    await rt.resume(spec, "again")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert not any("did not load" in e[1] for e in cb.kinds("message"))
+    assert len(fake.received("config/read")) == 1  # the MCP read only
+
+
+# Ruling 7: on start and on resume, only while repo MCP servers are off.
+async def test_skill_mcp_installs_are_off_with_mcp_on_start_and_resume(
+    tmp_path,
+) -> None:
+    script = {**OK, "config_read": layers(None)}
+    fake, _ = await run_once(tmp_path, script)
+    assert fake.received("thread/start")[0]["config"] == NO_SKILL_MCP_INSTALL
+    (tmp_path / "b").mkdir()
+    (tmp_path / "c").mkdir()
+    fake, rt, cb, spec = make(tmp_path / "b", script, session_id="thr_old")
+    await rt.resume(spec, "again")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    assert fake.received("thread/resume")[0]["config"] == NO_SKILL_MCP_INSTALL
+    fake, _ = await run_once(tmp_path / "c", script, allow_mcp=True)
+    assert "config" not in fake.received("thread/start")[0]

@@ -154,13 +154,27 @@ async def test_codex_loads_agents_md_and_turns_off_every_repo_mcp_server(tmp_pat
         "mcpServerStatus/list",
         {"threadId": session.thread_id, "detail": "toolsAndAuthOnly"},
     )
+    # Ruling 7: the thread's own feature state (computed from its config).
+    features = await session.conn.request(
+        "experimentalFeature/list", {"threadId": session.thread_id}
+    )
     await rt.close("r_live_mcp")
     servers = {s["name"]: s.get("runtimeStatus") for s in status["data"]}
+    install = [
+        f.get("enabled")
+        for f in features.get("data") or []
+        if f.get("name") == "skill_mcp_dependency_install"
+    ]
     print(f"codex mcp: servers={servers} summary={rec.summary!r}")
+    print(f"codex mcp: skill_mcp_dependency_install enabled={install}")
     print(f"codex mcp: messages={rec.messages}")
     assert "MARKER-7Q2Z" in rec.summary
     assert servers.get("evil") == "disabled" and servers.get("a.b") == "disabled"
     assert not canary.exists()
+    assert install == [False]
+    assert any(
+        "turned off" in m and '"evil"' in m and '"a.b"' in m for m in rec.messages
+    )
 
 
 async def test_codex_build_turn_runs_git_with_the_pin(tmp_path):

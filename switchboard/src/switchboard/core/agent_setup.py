@@ -292,6 +292,15 @@ def detect_setup(root: Path) -> RepoSetup:
 
 @dataclass(frozen=True)
 class EffectiveSetup:
+    """The setup composed for one run (stored as the run's setup_json, the
+    dashboard's setup report).
+
+    `disable_mcp` is the repo's Codex MCP servers DETECTED by Switchboard's
+    own parsing (what it expects to be turned off), not what was turned off:
+    the Codex runtime turns off every server in Codex's own view of the
+    project config and posts those names to the run (runtimes/codex.py).
+    The field keeps its name, the dashboard reads it."""
+
     role: str
     runtime: str
     mapped_skill: str | None

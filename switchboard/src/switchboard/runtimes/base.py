@@ -28,9 +28,10 @@ class RunSpec:
     capability: str = "build"
     # Repo MCP servers: Claude runs with strict_mcp_config unless allow_mcp;
     # Codex turns off every server in the project layer of its own config
-    # unless allow_mcp (runtimes/codex.py). disable_mcp is what detection
-    # found (core/agent_setup.py), for the setup report; Codex does not send
-    # it, since a name Codex cannot resolve fails the whole thread.
+    # unless allow_mcp (runtimes/codex.py) and posts the names it turned
+    # off to the run. disable_mcp is what detection found (core/agent_setup.py,
+    # "detected" in the setup report), not what was turned off; Codex does not
+    # send it, since a name Codex cannot resolve fails the whole thread.
     allow_mcp: bool = False
     disable_mcp: tuple[str, ...] = ()
 
