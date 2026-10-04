@@ -65,6 +65,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     rsetup.add_argument("alias", nargs="?", default=None)
     rsetup.add_argument("--config", type=Path, required=True)
+    # M3c Task 9
+    from switchboard import repo_cli
+
+    repo_cli.add_parsers(repo)
+    # end M3c Task 9
     trust = sub.add_parser(
         "codex-trust",
         help="print the Codex trust blocks for every repo",
@@ -150,6 +155,11 @@ def main(argv: list[str] | None = None) -> int:
             model = p.model or "(default model)"
             print(f"{p.name}\t{p.role}\t{p.runtime}\t{model}\t{p.capability}{flag}")
         return 0
+
+    # M3c Task 9
+    if args.command == "repo" and args.repo_command in ("add", "list"):
+        return repo_cli.run(args, config)
+    # end M3c Task 9
 
     if args.command == "repo":
         known = [r.alias for r in config.repos]

@@ -84,6 +84,13 @@ async def run_cmd(
         return CmdResult(127, "", str(exc))
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    # M3c Task 9: a cancelled caller (an interrupted `repo add`) must not
+    # leave git cloning into a directory that is being moved aside.
+    except asyncio.CancelledError:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        raise
+    # end M3c Task 9
     except TimeoutError:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)

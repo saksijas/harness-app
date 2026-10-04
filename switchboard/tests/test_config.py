@@ -283,3 +283,27 @@ def test_plugin_dir_is_optional_and_must_be_absolute() -> None:
     assert settings(plugin_dir="/srv/plugins").plugin_dir == Path("/srv/plugins")
     with pytest.raises(ValidationError, match="absolute"):
         settings(plugin_dir="relative/x")
+
+
+# M3c Task 9
+def test_repos_root_must_be_absolute_and_worker_group_is_optional() -> None:
+    base = {"db_path": "/x/sb.db", "worktree_root": "/x/wt", "tailscale_login": "me@x"}
+    s = Settings(**base)
+    assert s.repos_root is None and s.worker_group is None
+    assert Settings(**base, repos_root="/srv/switchboard/repos").repos_root == Path(
+        "/srv/switchboard/repos"
+    )
+    with pytest.raises(ValidationError, match="repos_root"):
+        Settings(**base, repos_root="repos")
+
+
+def test_load_config_remembers_its_dir(tmp_path: Path) -> None:
+    write(tmp_path, "switchboard.yaml", "db_path: /x/sb.db\nworktree_root: /x/wt\n"
+          "tailscale_login: me@x\n")  # fmt: skip
+    write(tmp_path, "accounts.yaml", "accounts: []\n")
+    write(tmp_path, "repos.yaml", "repos: []\n")
+    config = load_config(tmp_path)
+    assert config.config_dir == tmp_path
+    assert config.reload_repos() is False
+    built = Config(settings=config.settings, accounts=[], repos=[])
+    assert built.config_dir is None and built.reload_repos() is False

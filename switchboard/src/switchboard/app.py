@@ -202,6 +202,10 @@ def build(
         while True:
             await asyncio.sleep(TICK_SECONDS)
             try:
+                # M3c Task 9: pick up `repo add` (CLI, API) and hand edits of
+                # repos.yaml; an invalid file keeps the current list.
+                config.reload_repos()
+                # end M3c Task 9
                 await manager.pump_queue()
                 await manager.check_stalls()
             except Exception:
