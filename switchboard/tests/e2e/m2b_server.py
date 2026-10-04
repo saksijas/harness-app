@@ -102,7 +102,8 @@ def make_app(port: int, state: Path) -> FastAPI:
     if not (DIST / "index.html").is_file():
         raise SystemExit(f"build the dashboard first (npm run build): {DIST}")
     make_repo(state / "repo")
-    settings = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": LONG_HOOK}]}]}}
+    hook = {"type": "command", "command": LONG_HOOK}
+    settings = {"hooks": {"Stop": [{"hooks": [hook]}]}}
     (state / "repo" / ".claude").mkdir()
     (state / "repo" / ".claude" / "settings.json").write_text(json.dumps(settings))
     git("add", ".claude/settings.json", cwd=state / "repo")
