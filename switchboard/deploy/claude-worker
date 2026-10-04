@@ -25,11 +25,12 @@ if [[ "${1:-}" == --sb-fingerprint ]]; then
   DIR="${CLAUDE_CONFIG_DIR:-}"
   [[ $# -eq 1 ]] || fp_refuse "--sb-fingerprint takes no arguments"
   [[ -n "$DIR" && "$DIR" != *..* ]] || fp_refuse "bad CLAUDE_CONFIG_DIR"
-  root_real=$(realpath -- "$ROOT" 2>/dev/null) || fp_refuse "accounts root $ROOT does not exist"
-  real=$(realpath -- "$DIR" 2>/dev/null) || fp_refuse "CLAUDE_CONFIG_DIR does not exist: $DIR"
-  [[ -d "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR does not exist: $DIR"
-  [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || fp_refuse "CLAUDE_CONFIG_DIR must be $ROOT/<dir>, got $real"
-  [[ -O "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR $real is not owned by $(id -un)"
+  # Constant messages: never echo a path or the user (the daemon reads them).
+  root_real=$(realpath -- "$ROOT" 2>/dev/null) || fp_refuse "the accounts root does not exist"
+  real=$(realpath -- "$DIR" 2>/dev/null) || fp_refuse "CLAUDE_CONFIG_DIR does not exist"
+  [[ -d "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR does not exist"
+  [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || fp_refuse "CLAUDE_CONFIG_DIR must be a directory directly under the accounts root"
+  [[ -O "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR is not owned by the worker user"
   exec /usr/bin/python3 -I -c 'import json, sys
 try:
     u = json.load(open(sys.argv[1] + "/.claude.json"))["oauthAccount"]["accountUuid"]

@@ -621,6 +621,38 @@ def test_claude_worker_fingerprint_refuses_paths_outside_the_root(tmp_path):
     assert extra.returncode == 64 and extra.stdout == ""
 
 
+def test_claude_worker_fingerprint_refusals_never_echo_paths(tmp_path):
+    # Task 2 review: the refusal is a constant message. Echoing a path (the
+    # accounts root, the resolved dir, a symlink target) or the worker user
+    # tells the daemon about sbworker's filesystem layout.
+    root = tmp_path / "accounts"
+    (root / "a" / "nested").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / "link").symlink_to(outside)
+    cases = {
+        "extra arg": ({"CLAUDE_CONFIG_DIR": str(root / "a")}, ("x",)),
+        "dot-dot": ({"CLAUDE_CONFIG_DIR": f"{root}/a/../../outside"}, ()),
+        "missing root": (
+            {"CLAUDE_CONFIG_DIR": str(root / "a"), "SB_ACCOUNTS_ROOT": "/nope/r"},
+            (),
+        ),
+        "missing dir": ({"CLAUDE_CONFIG_DIR": str(root / "nope")}, ()),
+        "symlink out": ({"CLAUDE_CONFIG_DIR": str(root / "link")}, ()),
+        "nested": ({"CLAUDE_CONFIG_DIR": str(root / "a" / "nested")}, ()),
+        "the root": ({"CLAUDE_CONFIG_DIR": str(root)}, ()),
+    }
+    for label, (env, extra) in cases.items():
+        proc = fingerprint({"SB_ACCOUNTS_ROOT": str(root), **env}, *extra)
+        assert proc.returncode == 64 and proc.stdout == "", (label, proc.stderr)
+        assert proc.stderr.startswith("claude-worker: "), (label, proc.stderr)
+        assert "/" not in proc.stderr.removeprefix("claude-worker: "), (
+            label,
+            proc.stderr,
+        )
+        assert os.environ.get("USER", "\0") not in proc.stderr, label
+
+
 @pytest.mark.parametrize(
     "content",
     [
