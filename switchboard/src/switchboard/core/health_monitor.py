@@ -24,11 +24,15 @@ record. A probe result is applied with these rules:
   `drift_fingerprint`). Else it matches: `ok`, and a pending drift value is
   cleared. `duplicate` and `drift` are excluded from selection
   (`capacity.FLAGGED_HEALTH`) until fixed, and the operator hears it once.
-- `ok` on an account this monitor made unusable (LOGGED_OUT) makes it usable
-  again: the re-login is the verification. An operator `disabled` flag is
-  untouched, and an account a run switched off (`auth` run failure) stays off
-  on an `ok` probe alone, because a local status check can still say
-  "logged in"; only a probe that saw the logout itself re-arms it.
+- `ok` re-enables an account only when a probe confirmed its logout (the
+  reason is LOGGED_OUT): the re-login is the verification. That is the one
+  rule (M3c integration fixes). A run's login failure decided without a
+  probe saying `auth` (an `auth` run failure, or a rate limit whose text
+  reads as a logout while the probe errored or hung) is a run switch-off
+  (reason ""), and an `ok` probe alone never re-enables it, because a local
+  status check still says "logged in" on a revoked token; it stays off
+  until the operator acts (`account login` / enable) or a later probe sees
+  the logout itself. An operator `disabled` flag is never touched.
 
 When an account becomes pickable again, `on_recovered` (the run manager's
 queue pump) runs, so tasks queued behind it start without the operator.
