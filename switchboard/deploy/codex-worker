@@ -9,6 +9,7 @@ set -euo pipefail
 CODEX_BIN=/opt/switchboard/codex/codex
 ACCOUNTS_ROOT=/srv/switchboard/accounts
 WORKTREES_ROOT=/srv/switchboard/worktrees
+REPOS_ROOT=/srv/switchboard/repos
 # sudo ORs its own default umask (0022) into the daemon's 0007; files the agent
 # creates would be 2750 and the daemon could not remove the worktree.
 if [[ $# -eq 1 && ( $1 == -V || $1 == --version ) ]]; then
@@ -62,6 +63,67 @@ if [[ -n "${TMPDIR:-}" ]]; then
     exit 64
   fi
   export TMPDIR="$tmp_real"
+fi
+# The git pin (optional, kept through sudo): Switchboard sets it for every run
+# (core/worktrees.py build_git_env / readonly_git_env) so Codex's own git and
+# its commands stay on the repository's real .git. Validated so the daemon
+# cannot use it to run a program as sbcodex: the three paths must name one
+# task (<repos>/<alias>/.git, its worktrees/<task>, <worktrees>/<repo>/<task>)
+# and every switch and config pair may only take a value Switchboard sets.
+git_refuse() {
+  echo "codex-worker: $1" >&2
+  exit 64
+}
+if [[ -n "${GIT_DIR:-}${GIT_COMMON_DIR:-}${GIT_WORK_TREE:-}" ]]; then
+  for value in "${GIT_DIR:-}" "${GIT_COMMON_DIR:-}" "${GIT_WORK_TREE:-}"; do
+    if [[ -z "$value" || "$value" == *..* ]]; then
+      git_refuse "GIT_DIR, GIT_COMMON_DIR and GIT_WORK_TREE must be set together, without '..'"
+    fi
+  done
+  common=$(realpath -- "$GIT_COMMON_DIR" 2>/dev/null) \
+    || git_refuse "GIT_COMMON_DIR does not exist: $GIT_COMMON_DIR"
+  git_dir=$(realpath -- "$GIT_DIR" 2>/dev/null) \
+    || git_refuse "GIT_DIR does not exist: $GIT_DIR"
+  work_tree=$(realpath -- "$GIT_WORK_TREE" 2>/dev/null) \
+    || git_refuse "GIT_WORK_TREE does not exist: $GIT_WORK_TREE"
+  alias=${common#"$REPOS_ROOT"/}
+  alias=${alias%/.git}
+  if [[ "$common" != "$REPOS_ROOT"/?*/.git || "$alias" == */* ]]; then
+    git_refuse "GIT_COMMON_DIR must be $REPOS_ROOT/<alias>/.git, got $common"
+  fi
+  task_dir=${work_tree#"$WORKTREES_ROOT"/}
+  if [[ "$work_tree" != "$WORKTREES_ROOT"/?*/?* || "$task_dir" == */*/* ]]; then
+    git_refuse "GIT_WORK_TREE must be $WORKTREES_ROOT/<repo>/<task>, got $work_tree"
+  fi
+  if [[ "$git_dir" != "$common/worktrees/${work_tree##*/}" ]]; then
+    git_refuse "GIT_DIR must be $common/worktrees/${work_tree##*/}, got $git_dir"
+  fi
+  export GIT_DIR="$git_dir" GIT_COMMON_DIR="$common" GIT_WORK_TREE="$work_tree"
+fi
+if [[ -n "${GIT_CONFIG_NOSYSTEM+x}" && "$GIT_CONFIG_NOSYSTEM" != 1 ]]; then
+  git_refuse "GIT_CONFIG_NOSYSTEM may only be 1"
+fi
+if [[ -n "${GIT_CONFIG_GLOBAL+x}" && "$GIT_CONFIG_GLOBAL" != /dev/null ]]; then
+  git_refuse "GIT_CONFIG_GLOBAL may only be /dev/null"
+fi
+if [[ -n "${GIT_OPTIONAL_LOCKS+x}" && "$GIT_OPTIONAL_LOCKS" != 0 ]]; then
+  git_refuse "GIT_OPTIONAL_LOCKS may only be 0"
+fi
+if [[ -n "${GIT_PAGER+x}" && "$GIT_PAGER" != cat ]]; then
+  git_refuse "GIT_PAGER may only be cat"
+fi
+if [[ -n "${GIT_CONFIG_COUNT+x}" ]]; then
+  if [[ ! "$GIT_CONFIG_COUNT" =~ ^[1-3]$ ]]; then
+    git_refuse "GIT_CONFIG_COUNT must be 1 to 3, got $GIT_CONFIG_COUNT"
+  fi
+  for ((i = 0; i < GIT_CONFIG_COUNT; i++)); do
+    key_var="GIT_CONFIG_KEY_$i"
+    value_var="GIT_CONFIG_VALUE_$i"
+    case "${!key_var:-}=${!value_var:-}" in
+      core.fsmonitor=false | core.hooksPath=/dev/null | core.pager=cat) ;;
+      *) git_refuse "GIT_CONFIG_KEY_$i/GIT_CONFIG_VALUE_$i may only set core.fsmonitor=false, core.hooksPath=/dev/null or core.pager=cat" ;;
+    esac
+  done
 fi
 umask 0007
 exec "$CODEX_BIN" "$@"

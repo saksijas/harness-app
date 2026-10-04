@@ -45,10 +45,15 @@ SDK_ENV = (
 
 
 def readonly_git_names() -> list[str]:
-    """Every variable a read-only Claude run sets to pin git."""
-    from switchboard.core.worktrees import readonly_git_env
+    """Every variable a read-only or build run (Claude or Codex) sets to pin
+    git; the build pin is a subset of the read-only one (re-review A2/A4)."""
+    from switchboard.core.worktrees import BUILD_GIT_CONFIG, readonly_git_env
 
     env, _ = readonly_git_env(Path("/srv/repo/.git"), Path("/srv/wt/app/t1"))
+    build = {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CONFIG_COUNT"}
+    build |= {f"GIT_CONFIG_{kv}_{i}" for kv in ("KEY", "VALUE")
+              for i in range(len(BUILD_GIT_CONFIG))}  # fmt: skip
+    assert build <= set(env)
     return sorted(env)
 
 
@@ -100,7 +105,9 @@ def test_sudoers_allows_only_the_two_worker_wrappers() -> None:
     assert sorted(kept) == sorted([*SDK_ENV, *readonly_git_names()])
     codex_line = defaults[f"Defaults!{CODEX_WORKER}"]
     codex_kept = codex_line.split('env_keep += "')[1].removesuffix('"').split()
-    assert sorted(codex_kept) == ["CODEX_HOME", "PWD", "TMPDIR"]
+    assert sorted(codex_kept) == sorted(
+        ["CODEX_HOME", "PWD", "TMPDIR", *readonly_git_names()]
+    )
     for text in lines:
         if CODEX_WORKER in text and text.startswith("Defaults"):
             assert "SETENV" not in text and "env_reset" not in text
@@ -436,11 +443,82 @@ def test_readme_states_the_codex_isolation_limits() -> None:
 def test_sudo_keeps_the_read_only_git_pin() -> None:
     names = readonly_git_names()
     assert {"GIT_DIR", "GIT_COMMON_DIR", "GIT_CONFIG_COUNT"} <= set(names)
-    line = next(
-        x for x in keys(DEPLOY / "sudoers") if x.startswith(f"Defaults!{WORKER} ")
-    )
-    kept = line.split('env_keep += "')[1].removesuffix('"').split()
-    assert not [n for n in names if n not in kept]
-    assert not [n for n in kept if "*" in n]  # explicit names, no wildcards
+    for wrapper in (WORKER, CODEX_WORKER):  # both runtimes (re-review A4)
+        line = next(
+            x for x in keys(DEPLOY / "sudoers") if x.startswith(f"Defaults!{wrapper} ")
+        )
+        kept = line.split('env_keep += "')[1].removesuffix('"').split()
+        assert not [n for n in names if n not in kept], wrapper
+        assert not [n for n in kept if "*" in n]  # explicit names, no wildcards
     readme = (DEPLOY / "README.md").read_text()
     assert all(n in readme for n in names)
+
+
+# M3b re-review A4: the Codex wrapper validates what crosses sudo. Failure
+# modes: the daemon (a different user) passes GIT_CONFIG_KEY_0=core.fsmonitor
+# with a command of its choice, or GIT_DIR/GIT_COMMON_DIR/GIT_WORK_TREE at a
+# git dir it controls, and gets a program run as sbcodex outside the sandbox;
+# a half pin (GIT_DIR without GIT_COMMON_DIR); the wrapper scrubbing or
+# refusing the real pin, so Codex runs fail or run unpinned.
+
+
+def wrapper_with_git_roots(tmp_path: Path):
+    copy, worktrees, home = wrapper_with_roots(tmp_path)
+    repos = tmp_path.resolve() / "repos"
+    text = copy.read_text()
+    line = "REPOS_ROOT=/srv/switchboard/repos"
+    assert line in text
+    copy.write_text(text.replace(line, f"REPOS_ROOT={repos}"))
+    git_dir = repos / "app" / ".git"
+    (git_dir / "worktrees" / "t1").mkdir(parents=True)
+    wt = worktrees / "app" / "t1"
+    wt.mkdir(parents=True)
+    return copy, home, git_dir, wt
+
+
+def run_git_copy(copy: Path, home: Path, env: dict[str, str]):
+    return subprocess.run(
+        ["bash", str(copy), "app-server", "--listen", "stdio://"],
+        env={"PATH": "/usr/bin:/bin", "CODEX_HOME": str(home), **env},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
+    from switchboard.core.worktrees import build_git_env, readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    ro, _ = readonly_git_env(git_dir, wt)
+    build = build_git_env(git_dir, wt)
+    for env in (ro, build, {}):  # the real pins, or none at all, pass
+        ok = run_git_copy(copy, home, env)
+        assert ok.returncode != 64, ok.stderr
+    other = tmp_path.resolve() / "evil.git"
+    (other / "worktrees" / "t1").mkdir(parents=True)
+    bad = {
+        "fsmonitor command": {**build, "GIT_CONFIG_VALUE_0": "touch /tmp/x"},
+        "other key": {**build, "GIT_CONFIG_KEY_1": "core.sshCommand"},
+        "pager command": {**ro, "GIT_CONFIG_VALUE_2": "sh -c x"},
+        "count too high": {**build, "GIT_CONFIG_COUNT": "4"},
+        "count not a number": {**build, "GIT_CONFIG_COUNT": "x"},
+        "common dir elsewhere": {**build, "GIT_COMMON_DIR": str(other)},
+        "git dir elsewhere": {**build, "GIT_DIR": str(other / "worktrees" / "t1")},
+        "git dir of another task": {
+            **build,
+            "GIT_DIR": str(git_dir / "worktrees" / "t2"),
+        },
+        "work tree elsewhere": {**build, "GIT_WORK_TREE": "/etc"},
+        "traversal": {**build, "GIT_WORK_TREE": f"{wt}/../t1"},
+        "half pin": {"GIT_DIR": build["GIT_DIR"]},
+        "global config": {**ro, "GIT_CONFIG_GLOBAL": str(tmp_path / "g")},
+        "nosystem": {**ro, "GIT_CONFIG_NOSYSTEM": "0"},
+        "pager": {**ro, "GIT_PAGER": "less"},
+        "locks": {**ro, "GIT_OPTIONAL_LOCKS": "1"},
+    }
+    for label, env in bad.items():
+        proc = run_git_copy(copy, home, env)
+        assert proc.returncode == 64, (label, proc.stderr)
+        assert "GIT_" in proc.stderr, label

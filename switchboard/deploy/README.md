@@ -79,7 +79,24 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   the task's `commondir` at it. The sudoers rule keeps these variables (section 4). If
   the pin cannot hold (a planted `.git/commondir`, or the repo enables
   `extensions.worktreeConfig`, whose `config.worktree` the worker can write), every git
-  command of a read-only run goes to you instead.
+  command of a read-only run goes to you instead. The pin also requires the task's
+  `.git/worktrees/<task>/commondir` to read `../..` (or resolve to the real `.git`):
+  git's ref store follows that file even with `GIT_COMMON_DIR` set (git 2.54), so a
+  repointed one would make the task branch resolve to another commit. The dashboard's
+  "files changed" query refuses (with a `commondir` error) in that case too.
+- A build run gets a narrower pin (`GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE` and
+  `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` forcing `core.fsmonitor=false` and
+  `core.hooksPath=/dev/null`; the worker's global config stays, commits need `user.*`).
+  The Claude CLI and the Codex app-server run `git status`/`git log` themselves at
+  session start, outside the sandbox: without the pin a build command could repoint
+  the worktree's `.git` file or the task's `commondir` at a planted `core.fsmonitor`
+  and get it run on the next session. If the pin cannot hold (same conditions as
+  above), the build run is refused and fails with `refused to start a build run: ...`;
+  fix what it names and start it again. Consequences: repo hooks (`.git/hooks`,
+  `core.hooksPath`) never run for agent commits, and an agent `git` command aimed at
+  another repository (`git -C /elsewhere`, `git clone`) still uses the task's pin.
+  Codex runs get the same pin as Claude runs of their capability; a read-only Codex run
+  whose pin cannot hold is refused too (Codex has no per-command git gate).
 - Worktree branches are created with `--no-track`, so the daemon never writes
   `.git/config`.
 - Worktree removal uses `git worktree remove --force`, which does not run
@@ -297,12 +314,19 @@ Variables cross sudo only through `env_keep` in `/etc/sudoers.d/switchboard`:
 `CLAUDE_CONFIG_DIR` (the account, set by Switchboard) and what the Claude Agent SDK
 sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
 `CLAUDE_CODE_SDK_READS_SESSION_STATE`, `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`,
-`PWD`), plus the git pin of a read-only (plan/review) run: `GIT_DIR`, `GIT_COMMON_DIR`,
+`PWD`), plus the git pin of every run (read-only runs set all of these, build runs a subset): `GIT_DIR`, `GIT_COMMON_DIR`,
 `GIT_WORK_TREE`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, `GIT_OPTIONAL_LOCKS`,
 `GIT_PAGER`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`,
 `GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GIT_CONFIG_KEY_2` and `GIT_CONFIG_VALUE_2`
-(see "Accepted risk: workers can write the repo's `.git`" above; build runs set none of
-them). `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
+(see "Accepted risk: workers can write the repo's `.git`" above). The Codex rule keeps
+the same git names; `codex-worker` validates them: the three paths must name one task
+(`/srv/switchboard/repos/<alias>/.git`, its `worktrees/<task>`, and
+`/srv/switchboard/worktrees/<repo>/<task>`, after `realpath`), the switches may only be
+`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
+`GIT_PAGER=cat`, and each `GIT_CONFIG_KEY_n`/`VALUE_n` pair only `core.fsmonitor=false`,
+`core.hooksPath=/dev/null` or `core.pager=cat`, so the daemon cannot use them to run a
+program as `sbcodex`. Codex runs therefore need their repos under
+`/srv/switchboard/repos`. `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
 `--version`), so a missing `env_keep` fails loudly instead of using `sbworker`'s own
 `~/.claude`. sudo also ORs its default umask (0022) into the daemon's `UMask=0007`, so
 `claude-worker` sets `umask 0007` itself before it starts the CLI; otherwise files the

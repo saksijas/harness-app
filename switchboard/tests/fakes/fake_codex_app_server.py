@@ -81,6 +81,9 @@ def handle(message: dict) -> None:
                 "env_keys": sorted(os.environ),
                 "codex_home": os.environ.get("CODEX_HOME"),
                 "tmpdir": os.environ.get("TMPDIR"),
+                "git_env": {
+                    k: v for k, v in os.environ.items() if k.startswith("GIT_")
+                },
             }
         )
         reply(

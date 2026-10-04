@@ -308,13 +308,42 @@ class CodexRuntime:
             params["effort"] = spec.effort
         return params
 
+    @staticmethod
+    def _readonly_git_env(spec: RunSpec) -> dict[str, str]:
+        """The read-only pin; WorktreeError when it cannot hold in a real
+        repository ({} when `git_dir` is not one: tests and fakes)."""
+        git_dir = spec.git_dir
+        if git_dir is None or not (git_dir / "config").is_file():
+            return {}
+        env, pinned = worktrees.readonly_git_env(git_dir, spec.cwd)
+        if not pinned:
+            problem = worktrees.pin_problem(git_dir.absolute(), spec.cwd.absolute())
+            raise worktrees.WorktreeError(
+                f"[switchboard] refused to start a read-only Codex run: {problem}, "
+                "so git cannot be pinned to the repository's real .git. Fix it "
+                "(for a planted commondir: remove it, or write `../..` into the "
+                "task's), review the task, then start the run again."
+            )
+        return env
+
     async def _open(self, spec: RunSpec, resume: str | None) -> _Session:
         assert self.callbacks
         if (existing := self._sessions.get(spec.run_id)) is not None:
             return existing
+        # The app-server runs git itself, outside the sandbox, and its
+        # commands inherit its env: the same git pin as a Claude run of this
+        # capability (M3b re-review A4). Codex has no per-command git gate to
+        # fall back on, so a read-only run whose pin cannot hold is refused
+        # like a build run (build_git_env raises).
+        if spec.capability == "build":
+            git_env = await asyncio.to_thread(
+                worktrees.build_git_env, spec.git_dir, spec.cwd
+            )
+        else:
+            git_env = await asyncio.to_thread(self._readonly_git_env, spec)
         tmp = worktrees.private_tmp(spec.cwd, spec.git_dir)
         # TMPDIR only: TMP and TEMP are not in the env allowlist.
-        env = {**self.env_for(spec.config_dir), "TMPDIR": str(tmp)}
+        env = {**self.env_for(spec.config_dir), "TMPDIR": str(tmp), **git_env}
         session = _Session(spec)
         session.conn = CodexConnection(
             self.command,

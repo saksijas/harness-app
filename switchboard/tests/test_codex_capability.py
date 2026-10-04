@@ -256,3 +256,55 @@ async def test_read_only_command_approval_title_says_it_can_write_source(
         "Send input (writeStdin) to a running terminal OUTSIDE the Codex sandbox "
         "(network on, writes beyond the worktree)"
     )
+
+
+# M3b re-review A4: Codex runs get the same git pin as Claude runs of the same
+# capability (the app-server runs git itself, outside the sandbox, and its
+# commands inherit its env). Failure modes: the pin missing for one
+# capability; a build run whose pin cannot hold starting anyway; a read-only
+# run whose pin cannot hold starting anyway (Codex has no per-command git
+# gate to fall back on).
+
+
+def real_task(tmp_path):
+    from tests.test_claude_capability import make_task
+
+    return make_task(tmp_path / "real")
+
+
+@pytest.mark.parametrize("capability", ["build", "read_only"])
+async def test_codex_runs_get_the_git_pin_of_their_capability(
+    tmp_path, capability
+) -> None:
+    from switchboard.core.worktrees import build_git_env, readonly_git_env
+
+    git_dir, wt = real_task(tmp_path)
+    fake, rt, cb, spec = make(
+        tmp_path, {"turns": [[{"complete": {"status": "completed"}}]]}
+    )
+    s = replace(spec, cwd=wt, git_dir=git_dir, capability=capability)
+    await rt.start(s, "go")
+    await settle(cb, "finished")
+    await rt.close("r1")
+    [env] = [r for r in fake.records() if "env_keys" in r]
+    if capability == "build":
+        expected = build_git_env(git_dir, wt)
+    else:
+        expected, pinned = readonly_git_env(git_dir, wt)
+        assert pinned
+    assert expected["GIT_DIR"] == str(git_dir / "worktrees" / wt.name)
+    assert env["git_env"] == expected
+
+
+@pytest.mark.parametrize("capability", ["build", "read_only"])
+async def test_codex_refuses_a_run_whose_git_pin_cannot_hold(
+    tmp_path, capability
+) -> None:
+    git_dir, wt = real_task(tmp_path)
+    (git_dir / "worktrees" / wt.name / "commondir").write_text("/elsewhere\n")
+    fake, rt, _, spec = make(tmp_path, {})
+    s = replace(spec, cwd=wt, git_dir=git_dir, capability=capability)
+    with pytest.raises(Exception, match="commondir"):
+        await rt.start(s, "go")
+    assert not [r for r in fake.records() if "env_keys" in r]  # never spawned
+    assert not rt.has_session("r1")
