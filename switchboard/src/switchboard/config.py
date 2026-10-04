@@ -53,6 +53,16 @@ class RepoConfig(BaseModel):
     # Project .mcp.json / .codex MCP servers are off unless the operator opts in.
     allow_mcp: bool = False
 
+    # M3c final fixes: startup and `Config.reload_repos` both validate here.
+    @field_validator("path")
+    @classmethod
+    def _path_is_absolute(cls, v: Path) -> Path:
+        """A relative path would name a different directory per cwd (the
+        daemon's, a CLI's): refused; `..` and trailing slashes are folded."""
+        if not v.is_absolute():
+            raise ValueError(f"repo path {v} must be an absolute path")
+        return Path(os.path.normpath(v))
+
     @field_validator("roles")
     @classmethod
     def _roles_are_known_roles_and_plain_skill_names(
