@@ -784,3 +784,103 @@ async def test_codex_moves_by_handoff_with_the_last_summary(codex):
     )
     switched = events(core, run, "run.account_switched")
     assert len(switched) == 1 and switched[0]["mode"] == "handoff"
+
+
+# --- M3c final fixes: a chain of refused moves keeps the original failure ----
+# Failure modes (written before the code; repro from both final reviews):
+# 15. a second refused move drops "retry on another account": the refusal's
+#     question says "crash", and the kind it answered was kept in memory only
+#     for the first refusal;
+# 16. a move that finally succeeds after a refusal records reason "crash"
+#     (run.account_switched) and tells the agent it "stopped with crash";
+# 17. a restart during a move answered from a refusal's question re-asks
+#     without "retry on another account".
+
+
+@pytest.fixture
+def env3(env, tmp_path):
+    third = AccountConfig(
+        alias="claude-c", provider="claude", config_dir=tmp_path / "cc"
+    )
+    third.config_dir.mkdir(parents=True, exist_ok=True)
+    env.config.accounts.append(third)
+    capacity.sync_accounts(env.core, env.config.accounts)
+    return env
+
+
+async def test_the_reviewers_chain_second_refusal_keeps_retry(env3):
+    core, mgr = env3.core, env3.manager
+    run = await failed_run(env3)
+    q1 = question(core, run)
+    assert q1.body["other_accounts"] == ["claude-b", "claude-c"]
+    st.set_disabled(core, "claude-b", True)
+    await mgr.answer(
+        q1.id, {"action": "retry_other_account", "account": "claude-b"}, via="api"
+    )
+    q2 = question(core, run)
+    assert (q2.body["error_kind"], q2.body["move_kind"]) == ("crash", "rate_limit")
+    assert "retry_other_account" in q2.body["actions"]
+    real = mgr.move_session
+
+    async def boom(*a, **k):
+        raise SessionMoveError("copy timed out")
+
+    mgr.move_session = boom
+    await mgr.answer(
+        q2.id, {"action": "retry_other_account", "account": "claude-c"}, via="api"
+    )
+    q3 = question(core, run)
+    assert q3.body["move_kind"] == "rate_limit"
+    assert "retry_other_account" in q3.body["actions"], "lost after the 2nd refusal"
+    assert q3.body["other_accounts"] == ["claude-c"]
+    # The third answer moves the run, for the original failure.
+    mgr.move_session = real
+    await mgr.answer(
+        q3.id, {"action": "retry_other_account", "account": "claude-c"}, via="api"
+    )
+    assert core.get_run(run.id).account == "claude-c"
+    switched = events(core, run, "run.account_switched")
+    assert [e["reason"] for e in switched] == ["rate_limit"]
+    _, prompt = env3.fake.resumed[-1]
+    assert "rate_limit" in prompt and "crash" not in prompt
+
+
+async def test_a_restart_during_a_move_from_a_refusal_keeps_retry(env, tmp_path):
+    core, manager = env.core, env.manager
+    run = await failed_run(env)
+
+    async def boom(*a, **k):
+        raise SessionMoveError("copy timed out")
+
+    manager.move_session = boom
+    await manager.answer(
+        question(core, run).id, {"action": "retry_other_account"}, via="api"
+    )
+    never = asyncio.Event()
+
+    async def hung(r, old, new):
+        await never.wait()
+        return "session_copy"
+
+    manager.move_session = hung
+    answering = asyncio.create_task(
+        manager.answer(
+            question(core, run).id, {"action": "retry_other_account"}, via="api"
+        )
+    )
+    await asyncio.sleep(0.01)
+    try:
+        core2 = Core(connect(tmp_path / "db.sqlite"))
+        fake2 = FakeRuntime()
+        manager2 = RunManager(core2, env.config, {"claude": fake2})
+        fake2.callbacks = manager2
+        await manager2.recover()
+    finally:
+        answering.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await answering
+    new = core2.pending_question_for(run.id)
+    assert "daemon restarted during the move" in new.body["detail"]
+    assert new.body["move_kind"] == "rate_limit"
+    assert "retry_other_account" in new.body["actions"]
+    assert new.body["other_accounts"] == ["claude-b"]

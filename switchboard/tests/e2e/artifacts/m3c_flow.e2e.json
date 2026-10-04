@@ -359,7 +359,7 @@
     "original_side_dir": [
       "r1.txt"
     ],
-    "resume_prompt": "The previous account (claude-a) stopped with crash; this session continues on another account (claude-b) with the same history. Check the state of the worktree and continue the task.",
+    "resume_prompt": "The previous account (claude-a) stopped with rate_limit; this session continues on another account (claude-b) with the same history. Check the state of the worktree and continue the task.",
     "resumed_on": "<tmp>/accounts/claude-b",
     "resumed_session": "0b0f8c5e-6d0a-4a54-9d3a-4f9d2b0c1e11",
     "second_answer": 409,
@@ -370,7 +370,7 @@
         "from": "claude-a",
         "kind": "run.account_switched",
         "mode": "session_copy",
-        "reason": "crash",
+        "reason": "rate_limit",
         "session_kept": true,
         "to": "claude-b"
       }

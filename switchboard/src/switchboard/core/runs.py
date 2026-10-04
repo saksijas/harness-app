@@ -730,6 +730,11 @@ class RunManager:
         # M3c Task 7 fixes: a refused move's question ("crash") is offered
         # accounts for the failure the move answered, recomputed now.
         move_kind = self._refused_kind.get(run_id, error_kind)
+        # M3c final fixes: kept in the question, so a refusal of a move
+        # answered from this question (and a restart during it) still moves
+        # for the original failure, never for "crash".
+        if run_id in self._refused_kind:
+            body["move_kind"] = move_kind
         if other := self._other_accounts(run, move_kind):
             body["actions"].append("retry_other_account")
             body["other_accounts"] = other
@@ -850,6 +855,13 @@ class RunManager:
     # and runtime (the target is an account of the run's own provider).
     MOVE_KINDS = ("rate_limit", "auth")
 
+    @staticmethod
+    def _move_kind(body: dict[str, Any]) -> str:
+        """M3c final fixes: the failure a "retry on another account" answer
+        to a question with `body` moves for: the original failure carried by
+        a refused move's question (`move_kind`), else its own error_kind."""
+        return str(body.get("move_kind") or body.get("error_kind") or "failure")
+
     def _other_accounts(self, run: Run, error_kind: str) -> list[str]:
         """The accounts a run failing with `error_kind` could move to, in
         preference order (persona first, then least used): only for a rate
@@ -946,7 +958,7 @@ class RunManager:
         ).fetchone()
         if after is not None:
             return None
-        return str(json.loads(row["body_json"]).get("error_kind") or "failure")
+        return self._move_kind(json.loads(row["body_json"]))  # M3c final fixes
 
     async def _deliver_held(self, run_id: str) -> None:
         """The messages sent during the run's move, in order, now that it is
@@ -965,7 +977,7 @@ class RunManager:
     # end M3c Task 7 fixes
 
     async def _retry_other_account(self, run: Run, q: Question) -> None:
-        kind = str(q.body.get("error_kind") or "failure")  # M3c Task 7 fixes
+        kind = self._move_kind(q.body)  # M3c final fixes
         try:
             try:
                 await self._move_to_other_account(run, q)
@@ -988,7 +1000,7 @@ class RunManager:
 
     async def _move_to_other_account(self, run: Run, q: Question) -> None:
         chosen = (q.answer or {}).get("account")
-        reason = str(q.body.get("error_kind") or "failure")
+        reason = self._move_kind(q.body)  # M3c final fixes
         if run.id in self._moving:
             return await self._refuse_move(
                 run, "the run is already being moved", kind=reason
