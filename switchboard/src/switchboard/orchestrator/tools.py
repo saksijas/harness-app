@@ -42,6 +42,8 @@ M2_RUNTIME = "claude"  # UNUSED since M3b: the runtime follows the persona
 RUNTIMES = ("claude", "codex")
 TITLE_MAX = 200
 PERSONA_NAME_MAX = 60
+MODE_MAX = 32  # the longest mode is 12 characters
+PERSONA_LIST_MAX = 20  # names listed in an unknown-persona error
 TEXT_MAX = 32000  # task body, follow-ups, replies to the user
 # A run in these states is blocked on a question only the user may answer.
 USER_ONLY_RUN_STATUSES = ("failed", "waiting")
@@ -250,7 +252,8 @@ class OrchestratorTools:
             raise ToolInputError("title is empty")
         body = _str_arg(args, "body", "", max_length=TEXT_MAX)
         repo = _str_arg(args, "repo")
-        mode = _str_arg(args, "mode", "code")
+        # Capped so an error never echoes a huge value (Task 8 minor).
+        mode = _str_arg(args, "mode", "code", max_length=MODE_MAX)
         runtime_arg = args.get("runtime")
         if runtime_arg is not None and not isinstance(runtime_arg, str):
             raise ToolInputError("runtime must be a string")
@@ -308,12 +311,17 @@ class OrchestratorTools:
         return _merge_payload(await self._start(task.id), extra)
 
     def _persona_named(self, name: str) -> str | ToolResult:
-        """The id of the non-archived persona called `name` (trimmed, any
-        case), or an error result that lists the names the model may use."""
-        wanted = name.strip().casefold()
+        """The id of the non-archived persona called `name` (trimmed, matched
+        by `persona_store.name_key`: NFKC then casefold, as the store's clash
+        check, the API and the CLI), or an error result that lists the names
+        the model may use (at most PERSONA_LIST_MAX)."""
+        wanted = persona_store.name_key(name.strip())
         everyone = persona_store.list_personas(self.core, include_archived=True)
-        active = ", ".join(p.name for p in everyone if not p.archived) or "(none)"
-        named = [p for p in everyone if p.name.casefold() == wanted]
+        usable = [p.name for p in everyone if not p.archived]
+        active = ", ".join(usable[:PERSONA_LIST_MAX]) or "(none)"
+        if len(usable) > PERSONA_LIST_MAX:
+            active += f" …and {len(usable) - PERSONA_LIST_MAX} more"
+        named = [p for p in everyone if persona_store.name_key(p.name) == wanted]
         # An active persona wins over an archived one of the same name.
         match = next((p for p in named if not p.archived), named[0] if named else None)
         if match is None:

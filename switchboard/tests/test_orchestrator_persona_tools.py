@@ -284,3 +284,41 @@ async def test_the_default_persona_prefers_a_runtime_that_can_run(seeded) -> Non
     )
     out = payload(await seeded.tools.create_task(new_task(mode="review")))
     assert out["persona"] == "Claude Reviewer"
+
+
+# M3b final review P5 (and the Task 8 minors).
+async def test_persona_names_use_the_stores_name_key(seeded) -> None:
+    """NFKC then casefold, as the store's clash check, the API and the CLI:
+    a fullwidth P (U+FF30) names the Planner."""
+    out = payload(
+        await seeded.tools.create_task(new_task(mode="plan", persona="\uff30lanner"))
+    )
+    assert out["persona"] == "Planner"
+
+
+async def test_a_huge_mode_is_refused_without_echoing_it(seeded) -> None:
+    text = error_text(await seeded.tools.create_task(new_task(mode="m" * 20000)))
+    assert len(text) < 200 and "mode" in text
+    assert seeded.core.list_tasks() == []
+
+
+async def test_the_unknown_persona_error_lists_at_most_20_names(seeded) -> None:
+    from switchboard.core.personas import PersonaSpec
+
+    for i in range(25):
+        persona_store.create_persona(
+            seeded.core,
+            PersonaSpec(
+                name=f"Builder {i:02d}",
+                role="build",
+                runtime="claude",
+                capability="build",
+                instructions="",
+            ),
+        )
+    text = error_text(await seeded.tools.create_task(new_task(persona="Wizard")))
+    names = text.split("personas: ", 1)[1]
+    assert names.count(", ") == 19  # 20 names
+    assert "Planner" in names and "Builder 15" in names
+    assert "Builder 16" not in names
+    assert names.endswith("…and 9 more")  # 29 active personas
