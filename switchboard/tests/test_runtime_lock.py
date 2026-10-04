@@ -20,13 +20,14 @@ Failure modes pinned here:
 """
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 from switchboard.core import persona_store
 from switchboard.core.personas import PersonaSpec
 from switchboard.core.runs import RuntimeLocked, RuntimeUnavailable
 from switchboard.orchestrator.tools import OrchestratorTools
-from switchboard.web.api import start_or_409
+from switchboard.web.api import api_router, install_error_handlers, start_or_409
 from tests.test_orchestrator_tools import error_text
 from tests.test_persona_resolution import duo  # noqa: F401
 
@@ -109,3 +110,36 @@ async def test_the_queue_parks_a_locked_task(duo) -> None:  # noqa: F811
     ]
     assert failed and "claude" in failed[-1]["error"]
     assert [r.id for r in duo.core.list_runs(task_id=task.id)] == [run.id]
+
+
+async def test_queueing_a_locked_task_is_a_409_over_http(duo) -> None:  # noqa: F811
+    """POST /api/tasks/{id}/queue refuses up front with the lock reason,
+    instead of a 200 and a later park by the pump."""
+    task, run, _ = await ran_on(duo, "codex")
+    # A locked task is a draft again once the pump has parked it.
+    duo.core.queue_task(task.id)
+    assert await duo.manager.pump_queue() == []
+    assert duo.core.get_task(task.id).status == "draft"
+    parked = len(failures(duo, task.id))
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(api_router(duo.manager), prefix="/api")
+    client = TestClient(app)
+    r = client.post(
+        f"/api/tasks/{task.id}/queue",
+        headers={"Tailscale-User-Login": "me@example.com"},
+    )
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert "codex" in detail and "claude" in detail and "new task" in detail
+    assert duo.core.get_task(task.id).status == "draft"  # not queued
+    assert len(failures(duo, task.id)) == parked  # refused, not parked again
+    assert [r.id for r in duo.core.list_runs(task_id=task.id)] == [run.id]
+
+
+def failures(duo, task_id: str) -> list[dict]:  # noqa: F811
+    return [
+        e
+        for e in duo.core.events_for("task", task_id)
+        if e["kind"] == "task.start_failed"
+    ]

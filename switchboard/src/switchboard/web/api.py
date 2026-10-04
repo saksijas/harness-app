@@ -280,6 +280,11 @@ def api_router(
             raise HTTPException(422, str(exc)) from exc
         if reason := manager.unavailable_reason(runtime):
             raise HTTPException(422, reason)
+        # The same lock start_task applies: refused now, not parked later.
+        try:
+            manager.check_runtime_lock(task_id, runtime)
+        except RuntimeUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
         core.queue_task(task_id)
         await manager.pump_queue()
         return TaskOut(**asdict(core.get_task(task_id)))
