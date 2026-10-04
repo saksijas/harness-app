@@ -12,7 +12,23 @@ command that drifted from the code is a failure too.
 
 from pathlib import Path
 
-from switchboard.config import Settings
+import yaml
+
+from switchboard import doctor
+from switchboard.config import AccountConfig, Settings
+
+# M3c final review: doctor's own fixtures, to produce real check names.
+from tests.test_doctor import (  # noqa: F401
+    TOKEN,
+    CrossRunner,
+    FakeRunner,
+    claude_homes,
+    codex_homes,
+    codex_host,
+    host,
+    python_stat,
+    worker_uid,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT.parent / "docs" / "superpowers"
@@ -119,3 +135,127 @@ def test_the_execution_record_and_index_exist() -> None:
     assert "2026-10-02-switchboard-m3c-accounts-repos.md" in index
     roadmap = (DOCS / "specs" / "2026-10-01-switchboard-roadmap.md").read_text()
     assert "As built (M3c)" in roadmap
+
+
+# M3c final review ---------------------------------------------------------------
+#
+# More failure modes: step 7 installs the example repo list, so a placeholder
+# `app` entry ends up live; a `fix:` line said to "run as written" although
+# `switchboard` is not on root's PATH and must run as the daemon user; doctor
+# said to catch GH_TOKEN in the unit, which it never reads; the `repos file`
+# owner rule undocumented; Codex dirs named two ways; a documented doctor
+# check name that doctor never produces; the execution record still calling
+# merged fixes pending.
+
+DEPLOY = ROOT / "deploy" / "README.md"
+RECORD = DOCS / "plans" / "2026-10-02-switchboard-m3c-accounts-repos-execution.md"
+
+
+def test_step_7_installs_an_empty_repo_list_with_a_commented_example(
+    tmp_path,
+) -> None:
+    from switchboard.config import RepoConfig
+    from switchboard.core.repo_registry import append_repo_yaml
+
+    example = (ROOT / "config.example" / "repos.yaml").read_text()
+    assert yaml.safe_load(example)["repos"] == []
+    # The example entry stays, as a comment.
+    assert "#   - alias: app" in example and "#     auto_allow_commands:" in example
+    # `repo add` appends to the installed copy.
+    copy = tmp_path / "repos.yaml"
+    copy.write_text(example)
+    append_repo_yaml(copy, RepoConfig(alias="x", path=Path("/srv/x")))
+    assert [r["alias"] for r in yaml.safe_load(copy.read_text())["repos"]] == ["x"]
+    # Step 7 copies the example: what it copies registers nothing.
+    assert "config.example/repos.yaml /var/lib/switchboard/repos.yaml" in (
+        DEPLOY.read_text()
+    )
+
+
+def test_fix_lines_are_not_claimed_to_run_as_written() -> None:
+    deploy = DEPLOY.read_text()
+    assert "runs as written" not in deploy
+    assert "not on root's `PATH`" in deploy
+
+
+def test_doctor_is_not_claimed_to_read_the_unit_environment() -> None:
+    deploy = DEPLOY.read_text()
+    example = (ROOT / "config.example" / "switchboard.yaml").read_text()
+    readme = (ROOT / "README.md").read_text()
+    for text in (deploy, example, readme):
+        assert "--env-file" in text
+    assert "systemctl show switchboard -p Environment" in deploy
+    assert "or `GH_CONFIG_DIR`: doctor FAILs `github env`, and" not in deploy
+
+
+def test_repos_file_owner_rule_and_account_db_exit_are_documented() -> None:
+    deploy = DEPLOY.read_text()
+    assert "not owned by the daemon user" in deploy
+    row = next(ln for ln in deploy.splitlines() if "`switchboard account list" in ln)
+    assert "database" in row
+    assert "the database cannot be opened" in (ROOT / "README.md").read_text()
+
+
+def test_codex_account_dirs_are_named_one_way() -> None:
+    for path in (DEPLOY, ROOT / "README.md", ROOT / "config.example" / "accounts.yaml"):
+        text = path.read_text()
+        assert "accounts/codex-<alias>" not in text, path
+        assert "codex-<...>" not in text, path
+    assert "/srv/switchboard/accounts/<codex alias>" in DEPLOY.read_text()
+
+
+DOCUMENTED_CHECKS = (
+    "claude homes",
+    "accounts dir",
+    "codex homes",
+    "github auth",
+    "github env",
+    "gh config dir",
+    "gh config isolation",
+    "sbcodex gh config isolation",
+    "repos file",
+    "repo permissions",
+    "sandbox",
+    "codex read isolation",
+    "home read confinement",
+    "home canary",
+    "claude keychain",
+)
+
+
+def test_documented_doctor_checks_are_ones_doctor_produces(
+    codex_host,  # noqa: F811
+    tmp_path,
+) -> None:
+    """Each name the docs give is a name a real `run_checks` produced (a
+    server with Codex and GitHub, and a laptop with --canary on macOS), not
+    just a string somewhere in doctor.py."""
+    codex_host.settings.gh_config_dir = tmp_path / "gh"
+    codex_host.settings.repos_file = tmp_path / "repos.yaml"
+    env = {**TOKEN, "GH_TOKEN": "x"}
+    uids = {"sbworker": 1001, "sbcodex": 1002, "switchboard": 999}
+    server = doctor.run_checks(codex_host, env, CrossRunner(), uid_of=uids.__getitem__)
+    names = {c.name for c in server}
+    codex_host.settings.worker_user = None
+    codex_host.settings.worker_cli = None
+    codex_host.accounts[-1] = AccountConfig(
+        alias="codex-a", provider="codex", config_dir=tmp_path / "cx"
+    )
+    canary = doctor.Check("home canary", True, "ran")
+    laptop = doctor.run_checks(
+        codex_host, TOKEN, FakeRunner(), platform="darwin", canary=canary
+    )
+    names |= {c.name for c in laptop}
+    deploy, readme = DEPLOY.read_text(), (ROOT / "README.md").read_text()
+    for name in DOCUMENTED_CHECKS:
+        assert f"`{name}`" in deploy + readme, f"{name} is not documented"
+        assert name in names, f"doctor does not produce {name!r}"
+
+
+def test_the_execution_record_has_the_final_fixes_and_no_stale_pending() -> None:
+    text = RECORD.read_text()
+    assert "Final review: product fixes" in text
+    for sha in ("13d3969", "70fb9fd", "44206e9"):
+        assert sha in text, sha
+    assert "Task 12 fixes (pending)" not in text
+    assert "**pending**: `m3c-task12-fixes`" not in text

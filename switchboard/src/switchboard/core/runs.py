@@ -1076,6 +1076,7 @@ class RunManager:
                     mode=mode,
                     reason=reason,
                     expected=run,
+                    skip_percent=self.config.settings.usage_skip_percent,
                 )
             except AccountUnavailable as exc:
                 # M3c Task 7 fixes: the target changed during the copy.

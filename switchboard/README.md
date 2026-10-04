@@ -418,9 +418,13 @@ switchboard openapi [--out FILE]                   # the API schema for web-ui
 
 Every subcommand's `--config` defaults to `$SWITCHBOARD_CONFIG`, else `/etc/switchboard`
 when that directory exists (otherwise it is required); printed `fix:` lines carry the
-`--config` they were run with. The `account` commands exit 0 when fine, 1 when an account
+`--config` they were run with (on a server, run them as the daemon user with the full
+path: deploy/README.md, step 5). The `account` commands exit 0 when fine, 1 when an account
 needs a fix (or the login failed), 2 on a usage error (unknown alias, no terminal, nothing
-to accept); each command's `--help` lists its own. `account enable` never revives a login
+to accept) or when the database cannot be opened; each command's `--help` lists its own.
+`repo add` refuses a repo already registered under another alias. A missing default
+`repos.yaml` is an empty repo list. `doctor --canary` is for laptop mode; in server mode
+it prints a note and runs no canary. `account enable` never revives a login
 that needs a fix (needs login, duplicate, changed login) and keeps a cooldown unless
 `--clear-cooldown` (it warns: the limit hits again). `repo add` needs `gh_config_dir`,
 `repos_root` (and `worker_group` on a server); it prints the root `chattr +i` steps and,
@@ -457,8 +461,10 @@ enables `extensions.worktreeConfig`, has `include.path`/`includeIf` entries, or 
 planted `.git/commondir`. Since M3c: `claude homes` (server: every Claude account dir is
 directly under `/srv/switchboard/accounts`, owned by the worker user, 0700) and
 `accounts dir`; with `gh_config_dir` set, `github auth`, `gh config dir`, `github env`
-(FAIL when a GitHub token name is in the daemon's environment) and the worker probes
-`gh config isolation`; `repos file`; in laptop mode `home read confinement`, `home
+(FAIL when a GitHub token name is in doctor's own environment or the `--env-file`; it
+does not read the systemd unit) and the worker probes `gh config isolation`; `repos
+file` (only its owner can write it, and the owner is the daemon user or root); in laptop
+mode `home read confinement`, `home
 canary` (WARN "not run" unless `--canary`) and, with `--canary` on macOS, `claude
 keychain`. A WARN line is a PASS to read. It exits 1 if any line is `FAIL`.
 

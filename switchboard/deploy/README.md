@@ -144,14 +144,15 @@ differ from `worker_user` (the daemon refuses to start otherwise). Each account 
 read the other's credentials and cannot copy a token into a worktree for the daemon to
 publish. `switchboard doctor` probes both directions (`sbcodex cannot read <claude
 alias>`, `sbworker cannot read <codex alias>`), that Codex homes are 0700, owned by
-`sbcodex` and named `/srv/switchboard/accounts/codex-<alias>` like `codex-worker`
+`sbcodex` and are `/srv/switchboard/accounts/<codex alias>` like `codex-worker`
 requires (`codex homes`), and that `/srv/switchboard/accounts` is `root:root 0711`
 (`accounts dir`). Both users can still read each other's worktrees (the shared
 `sbwork` group), by design.
 
 `codex-worker` also validates the account home it is given: `CODEX_HOME` (after
-`realpath`, so no `..` and no symlink out) must resolve to `/srv/switchboard/accounts/codex-<alias>`,
-exactly one path component below the accounts root, and be owned by the user running the
+`realpath`, so no `..` and no symlink out) must resolve to `/srv/switchboard/accounts/<codex alias>`,
+exactly one path component below the accounts root and named `codex-` plus at least one
+character, and be owned by the user running the
 wrapper (`sbcodex`). Anything else, including a Claude account dir or `/etc`, is refused.
 
 Within a build run (read-only roles: see "Read-only roles, repo MCP servers and plugins"
@@ -274,7 +275,7 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/srv/switchboard/worktrees` | switchboard:sbwork | 2770 | task worktrees and `_orchestrator/` |
 | `/srv/switchboard/accounts` | root:root | 0711 | traversable parent of the account dirs, not listable, writable by nobody |
 | `/srv/switchboard/accounts/<claude alias>` | sbworker:sbworker | 0700 | Claude logins (`CLAUDE_CONFIG_DIR`) |
-| `/srv/switchboard/accounts/codex-<alias>` | sbcodex:sbcodex | 0700 | Codex logins (`CODEX_HOME`) |
+| `/srv/switchboard/accounts/<codex alias>` | sbcodex:sbcodex | 0700 | Codex logins (`CODEX_HOME`); the alias, and so the directory, starts with `codex-` (e.g. `codex-a`) |
 | `/srv/switchboard/plugins` | root:root | 0755 | optional `plugin_dir`: Claude plugins personas may use, without hooks (step 6b) |
 
 ## 1. Packages
@@ -422,8 +423,11 @@ first (the daemon itself need not run yet), then come back. Below, `switchboard`
 `sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard` (the daemon
 user). `--config` defaults to `$SWITCHBOARD_CONFIG`, else `/etc/switchboard` when that
 directory exists, so on the host it may be left out (sudo drops `SWITCHBOARD_CONFIG`; the
-`/etc/switchboard` default is what applies). Every printed `fix:` line carries
-`--config <dir>`, quoted, so it runs as written.
+`/etc/switchboard` default is what applies). Every printed `fix:` line (CLI, dashboard,
+notices, the waiting note) carries `--config <dir>`, quoted, but starts with a bare
+`switchboard`: that is not on root's `PATH` and must run as the daemon user, so replace
+it with the full `sudo -u switchboard .../switchboard` prefix above. An account command
+that cannot open the database (run as the wrong user) says so and exits 2.
 
 For each Claude account in `accounts.yaml`, create its directory as root, then log it in:
 
@@ -450,7 +454,7 @@ directory directly under `/srv/switchboard/accounts` owned by `sbworker`, so on 
 
 | command | what it does | exit codes |
 | --- | --- | --- |
-| `switchboard account list [--json]` | each account's status, usage and fix line, from the database; never probes (works while a provider is down) | 0 |
+| `switchboard account list [--json]` | each account's status, usage and fix line, from the database; never probes (works while a provider is down) | 0; 2 the database cannot be opened (every account command) |
 | `switchboard account check [ALIAS]` | probes now (all accounts, or ALIAS) and prints each status | 0 every checked account is logged in and verified (a cooling account counts); 1 one needs a fix (printed); 2 unknown alias |
 | `switchboard account check ALIAS --accept-login` | the alias's changed login is yours: make it the new baseline, then probe | as `check`; 2 without an alias or without a pending change |
 | `switchboard account login ALIAS` | the provider's login, then a probe | 0 verified; 1 the login failed or still needs a fix (duplicate, changed login, disabled); 2 unknown alias, no terminal, missing directory |
@@ -567,9 +571,9 @@ switching, no automatic re-login, no shared refresh tokens.
 
 ## 5b. Codex accounts
 
-For each `provider: codex` account (its alias starts with `codex-`; the directory belongs
-to `sbcodex`), list it in `accounts.yaml` first (`account login` refuses an alias it does
-not know):
+For each `provider: codex` account (its alias starts with `codex-` and its directory is
+`/srv/switchboard/accounts/<codex alias>`, owned by `sbcodex`), list it in
+`accounts.yaml` first (`account login` refuses an alias it does not know):
 
 ```yaml
   - alias: codex-a
@@ -641,8 +645,11 @@ inside the 0700 directory, which only `switchboard` can open. Then set in
 `switchboard.yaml` (step 7): `gh_config_dir: /srv/switchboard/gh`,
 `repos_root: /srv/switchboard/repos`, `worker_group: sbwork` and
 `repos_file: /var/lib/switchboard/repos.yaml`. The unit and `/etc/switchboard/env` must
-NOT set `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR`: doctor FAILs `github env`, and
-the pinned config dir must be the only credential. Doctor checks `github auth` (`gh auth
+NOT set `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR`: the pinned config dir must be the
+only credential. Doctor FAILs `github env` when one is in its own environment or in the
+file `--env-file` names (checklist item 1 passes `/etc/switchboard/env`); it does not
+read the unit, so check that yourself: `systemctl show switchboard -p Environment` must
+list none of them. Doctor checks `github auth` (`gh auth
 status` as the daemon user, token names unset), `gh config dir` (0700, owned by the
 daemon user) and `gh config isolation` / `sbcodex gh config isolation` (neither worker
 user can list it).
@@ -788,7 +795,10 @@ printf 'SWITCHBOARD_TELEGRAM_TOKEN=%s\n' "$token" > /etc/switchboard/env
 unset token
 ```
 
-`read -rs` keeps the token off the screen and out of the shell history.
+`read -rs` keeps the token off the screen and out of the shell history. The example repo
+list is `repos: []` (its one entry is a comment showing every key), so nothing is
+registered until `repo add`. A missing default `/etc/switchboard/repos.yaml` (no
+`repos_file`) is an empty list too, logged once.
 
 Edit `/etc/switchboard/switchboard.yaml`: `tailscale_login`, `web_base_url`
 (`https://<host>.<tailnet>.ts.net`), `telegram_chat_id`; `accounts.yaml` for your
@@ -813,7 +823,8 @@ which `repo add` cannot write on a server (it refuses and names `repos_file` as 
 Register repos with `switchboard repo add` (step 6) rather than by editing the file; a
 hand edit's `default_branch` must be a local branch (`main`, not `origin/main`). Doctor's
 `repos file` check FAILs when anyone but the owner can write the file or its directory,
-and, with `repos_file` set, when `/etc/switchboard/repos.yaml` still lists repos (they
+when the file (and, with `repos_file` set, its directory) is not owned by the daemon user
+(`--daemon-user`, default `switchboard`; on a laptop, you) or root, and, with `repos_file` set, when `/etc/switchboard/repos.yaml` still lists repos (they
 would be ignored: move them and leave `repos: []` there).
 
 The account settings (`probe_timeout_seconds`, `health_interval_minutes`,
@@ -1099,7 +1110,8 @@ in server mode, where the worker users are the read boundary):
   sandboxed session (one model turn of a Claude account): `cat` of a random token in
   `~/.switchboard-doctor/canary.txt` must be denied and a control `cat` in the worktree
   must work (FAIL when the token is read; anything short of both is inconclusive, a
-  WARN). The folder is created and reused, never deleted. On macOS `--canary` also runs
+  WARN). The folder is created and reused, never deleted. With `worker_user` set (server
+  mode) `--canary` only prints a note that it is laptop-only. On macOS `--canary` also runs
   the `claude keychain` check: whether a Claude Code Keychain item exists (existence only,
   through `security find-generic-password -s` without `-w`; FAIL when one does, an
   accepted laptop risk). The same check as a test:

@@ -356,7 +356,13 @@ class OrchestratorTools:
                 {
                     "task_id": task_id,
                     "status": task.status,
-                    "note": capacity.waiting_note(self.core, self._runtime_of(task)),
+                    # M3c final review: the same note the API gives.
+                    "note": capacity.waiting_note(
+                        self.core,
+                        self._runtime_of(task),
+                        skip_percent=self.manager.config.settings.usage_skip_percent,
+                        config_hint=capacity.config_hint_of(self.manager.config),
+                    ),
                 }
             )
         return _ok(

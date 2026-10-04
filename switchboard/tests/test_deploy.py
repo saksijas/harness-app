@@ -428,7 +428,8 @@ def test_readme_installs_and_verifies_the_codex_worker() -> None:
         "deploy/codex-worker-cli /usr/local"
     )
     assert "root:root 0711" in readme or "root:root | 0711" in readme
-    assert "must resolve to `/srv/switchboard/accounts/codex-<alias>`" in readme
+    # M3c final review: one name for Codex dirs (deliberate change).
+    assert "must resolve to `/srv/switchboard/accounts/<codex alias>`" in readme
 
 
 def test_readme_states_the_codex_isolation_limits() -> None:

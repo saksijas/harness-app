@@ -127,6 +127,17 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, refused_request)
 
 
+# M3c final review
+def _without_fix(detail: str | None) -> str | None:
+    """The stored health detail without the monitor's own `fix:` command:
+    the detail is cut at 300 characters, which can cut that command (a long
+    `--config` path), and `fix` already carries the whole one."""
+    if not detail:
+        return detail
+    head = detail.split("; fix:")[0]
+    return None if head.lstrip().startswith("fix:") else head
+
+
 async def start_or_409(manager: RunManager, task_id: str) -> Run | None:
     """Start a task; a refused start (workspace busy, runtime unavailable, a
     persona that cannot serve the mode) is a 409 with the reason, never a 500.
@@ -280,7 +291,13 @@ def api_router(
         if body.start:
             if await start_or_409(manager, task.id) is None:
                 # Queued instead: say why, so the caller does not retry.
-                note = capacity.waiting_note(core, runtime)
+                # M3c final review: the operator's skip percent and --config.
+                note = capacity.waiting_note(
+                    core,
+                    runtime,
+                    skip_percent=settings.usage_skip_percent,
+                    config_hint=config_hint,
+                )
         elif body.queue:
             await manager.pump_queue()
         return CreatedTaskOut(**asdict(core.get_task(task.id)), note=note)
@@ -465,7 +482,12 @@ def api_router(
         active = {a.alias: a.active_runs for a in core.list_accounts()}
         now = core.clock()
         rows = []
+        # M3c final review: configured accounts only, like `switchboard
+        # account list` (a removed alias's fix would refuse it).
+        configured = {a.alias for a in manager.config.accounts}
         for s in account_state.list_states(core):
+            if s.alias not in configured:
+                continue
             status = account_status(s, now, config_hint)  # M3c Task 10 fixes
             rows.append(
                 AccountOut(
@@ -482,7 +504,7 @@ def api_router(
                     fix=status.fix,
                     fix_warning=status.warning,  # M3c Task 10 fixes
                     health=s.health,
-                    health_detail=s.health_detail,
+                    health_detail=_without_fix(s.health_detail),  # final review
                     health_at=s.health_at,
                     disabled=s.disabled,
                     cooldown_kind=s.cooldown_kind,

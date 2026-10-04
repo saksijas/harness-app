@@ -1,10 +1,13 @@
+import os  # M3c final review
+import shlex  # M3c final review
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from switchboard.config import AccountConfig
+from switchboard.config import AccountConfig, Config
 from switchboard.core import account_state as st
 from switchboard.core.account_state import utc_iso
+from switchboard.core.account_status import account_status  # M3c final review
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Task
 from switchboard.core.service import Core
 from switchboard.core.store import iso
@@ -248,19 +251,30 @@ def has_usable_account(core: Core, provider: str) -> bool:
     return row is not None
 
 
-def waiting_note(core: Core, provider: str) -> str:
+def waiting_note(
+    core: Core,
+    provider: str,
+    *,
+    skip_percent: int = 90,
+    config_hint: str | None = None,
+) -> str:
     """Why a task for `provider` that was asked to start now is queued
     instead (M3b final review P1): no usable account is capacity, not a
     refusal, so the caller is told it waits rather than retrying. M3c Task 5
     fixes: a waiting note ends with each account's refusal reason, and the
-    whole note is at most NOTE_MAX characters."""
-    sel = select_account(core, provider)
+    whole note is at most NOTE_MAX characters.
+
+    M3c final review: selection uses the operator's `usage_skip_percent`;
+    when every account is switched off, the note gives each one's
+    `account_status` label (as `account list` and the dashboard show it) and
+    one runnable command: `account enable <alias>` for a disabled account,
+    else the first account's own fix, with `--config` (`config_hint`)."""
+    sel = select_account(core, provider, skip_percent=skip_percent)
     if not has_usable_account(core, provider):
         note = (
             f"queued: waiting for a usable account; every {provider} account is "
-            "disabled, logged out or a flagged login (enable one with "
-            "`switchboard account enable`, or fix the login its health names)"
-        )
+            "disabled, logged out or a flagged login"
+        ) + _switched_off_help(core, provider, config_hint)
     elif sel.alias is None:
         note = (
             f"queued: waiting for a usable account; every {provider} account is "
@@ -272,6 +286,43 @@ def waiting_note(core: Core, provider: str) -> str:
     if why:
         note = f"{note}. Why: {why}"
     return note if len(note) <= NOTE_MAX else note[: NOTE_MAX - 3] + "..."
+
+
+# M3c final review
+def config_hint_of(config: Config) -> str | None:
+    """The `--config` value fix lines carry (what app.build passes the API
+    and the health monitor): the absolute config dir, None when built in
+    code."""
+    return os.path.abspath(config.config_dir) if config.config_dir else None
+
+
+def _switched_off_help(core: Core, provider: str, config_hint: str | None) -> str:
+    """` (claude-a: disabled, claude-b: login changed). fix one: `...`;
+    `switchboard account list --config ...` shows every fix`. Rows left by
+    an alias removed from accounts.yaml are left out (their fix would
+    refuse the alias); they still show under "Why"."""
+    now = core.clock()
+    shown = [
+        (s.alias, account_status(s, now, config_hint))
+        for s in st.list_states(core)
+        if s.provider == provider and not (not s.usable and _removed(core, s.alias))
+    ]
+    if not shown:
+        return ""
+    labels = ", ".join(f"{alias}: {status.label}" for alias, status in shown)
+    fixes = [status.fix for _, status in shown if status.label == "disabled"]
+    fixes += [status.fix for _, status in shown if status.fix]
+    flag = f" --config {shlex.quote(config_hint)}" if config_hint else ""
+    every = f"`switchboard account list{flag}` shows every fix"
+    one = f"fix one: `{fixes[0]}`; " if fixes else ""
+    return f" ({labels}). {one}{every}"
+
+
+def _removed(core: Core, alias: str) -> bool:
+    return st.last_unusable_reason(core, alias) == "not in config"
+
+
+# end M3c final review
 
 
 def has_global_slot(core: Core, max_concurrent: int) -> bool:

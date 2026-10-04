@@ -7,31 +7,36 @@
 # restart. On a server this file lives where `repos_file` in switchboard.yaml
 # points (e.g. /var/lib/switchboard/repos.yaml), so /etc/switchboard stays
 # root-owned.
-repos:
-  - alias: app
-    path: /srv/switchboard/repos/app
-    default_branch: main
-    # SECURITY: commands listed here run without asking, and file edits inside
-    # the task worktree are auto-allowed too. A command that executes repo code
-    # (test runners, build scripts, package managers) therefore lets the agent
-    # run arbitrary code. With worker isolation (worker_user, worker_cli and the
-    # sandbox; see deploy/README.md) that code runs as sbworker inside the bash
-    # sandbox and cannot read the daemon's state or reach its API socket. On a
-    # laptop without worker_user it runs as you and can reach the local API.
-    # A program listed in sandbox.excluded_commands must not be auto-allowed
-    # here (switchboard doctor fails the "sandbox exclusions" check).
-    # Claude only: a Codex command approval asks to run outside the Codex
-    # sandbox, so Codex always asks you (deploy/README.md, "Codex isolation").
-    auto_allow_commands:
-      - uv run pytest
-      - git status
-    # Repo-native role skills (M3b): when this repo ships its own skill for a
-    # persona's role, the run is told to use it and the persona's fallback
-    # skills and plugins are not loaded. Keys: plan, build, review,
-    # review_stack, qa. Codex sees only skills under .agents/skills.
-    # `switchboard repo setup` (and doctor's "repo setup <alias>") shows what
-    # a worker finds here and FAILs a mapping to a skill the repo lacks.
-    # roles: {plan: platform-spec, build: platform-implement, review: platform-review, qa: platform-qa}
-    # Repo MCP servers are off by default: Claude runs use --strict-mcp-config,
-    # Codex runs turn off every project-layer server (and say which).
-    # allow_mcp: false  # true lets this repo's .mcp.json / .codex MCP servers run
+# Empty on purpose: deploy step 7 installs this file, and a placeholder
+# entry would be a live repo. Register repos with `switchboard repo add`.
+# The commented entry below shows every key (to add one by hand, write it
+# in place of `[]`, uncommented).
+repos: []
+# repos:
+#   - alias: app
+#     path: /srv/switchboard/repos/app
+#     default_branch: main
+#     # SECURITY: commands listed here run without asking, and file edits inside
+#     # the task worktree are auto-allowed too. A command that executes repo code
+#     # (test runners, build scripts, package managers) therefore lets the agent
+#     # run arbitrary code. With worker isolation (worker_user, worker_cli and the
+#     # sandbox; see deploy/README.md) that code runs as sbworker inside the bash
+#     # sandbox and cannot read the daemon's state or reach its API socket. On a
+#     # laptop without worker_user it runs as you and can reach the local API.
+#     # A program listed in sandbox.excluded_commands must not be auto-allowed
+#     # here (switchboard doctor fails the "sandbox exclusions" check).
+#     # Claude only: a Codex command approval asks to run outside the Codex
+#     # sandbox, so Codex always asks you (deploy/README.md, "Codex isolation").
+#     auto_allow_commands:
+#       - uv run pytest
+#       - git status
+#     # Repo-native role skills (M3b): when this repo ships its own skill for a
+#     # persona's role, the run is told to use it and the persona's fallback
+#     # skills and plugins are not loaded. Keys: plan, build, review,
+#     # review_stack, qa. Codex sees only skills under .agents/skills.
+#     # `switchboard repo setup` (and doctor's "repo setup <alias>") shows what
+#     # a worker finds here and FAILs a mapping to a skill the repo lacks.
+#     # roles: {plan: platform-spec, build: platform-implement, review: platform-review, qa: platform-qa}
+#     # Repo MCP servers are off by default: Claude runs use --strict-mcp-config,
+#     # Codex runs turn off every project-layer server (and say which).
+#     # allow_mcp: false  # true lets this repo's .mcp.json / .codex MCP servers run
