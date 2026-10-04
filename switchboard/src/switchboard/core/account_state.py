@@ -10,7 +10,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -338,18 +338,34 @@ def pending_flag(core: Core, alias: str) -> str | None:
 # end M3c final fixes
 
 
+# M3c final fixes
+class LoginHeld(ValueError):
+    """The pending login is another configured alias's baseline."""
+
+    def __init__(self, alias: str, holder: str) -> None:
+        super().__init__(f"{alias}'s new login is the login of {holder}")
+        self.alias, self.holder = alias, holder
+
+
 # M3c Task 6: the operator's `switchboard account check <alias> --accept-login`.
-def accept_drift(core: Core, alias: str) -> None:
+def accept_drift(
+    core: Core, alias: str, *, configured: Collection[str] | None = None
+) -> None:
     """Make the pending (drifted) login the alias's baseline. ValueError when
     there is none: a check without a pending change accepts nothing. Health
     goes to `unknown` (out of `capacity.FLAGGED_HEALTH`) until the next
     probe, which the CLI runs at once; that probe still flags a duplicate.
     M3c Task 6 fixes: the row is read and both writes (baseline, health) are
-    made in one transaction, so a failure never leaves half of it."""
+    made in one transaction, so a failure never leaves half of it.
+    M3c final fixes: LoginHeld (nothing written) when the pending login is
+    the baseline of another account of the same provider (among
+    `configured`, when given): accepting it would make two aliases spend
+    one quota."""
     detail = "login change accepted; run account check"
     with core.tx():
         row = core.conn.execute(
-            "SELECT drift_fingerprint FROM accounts WHERE alias = ?", (alias,)
+            "SELECT provider, drift_fingerprint FROM accounts WHERE alias = ?",
+            (alias,),
         ).fetchone()
         if row is None:
             raise KeyError(alias)
@@ -357,6 +373,15 @@ def accept_drift(core: Core, alias: str) -> None:
         if not fp:
             raise ValueError(f"{alias} has no login change to accept")
         fp = _fingerprint(fp)
+        # M3c final fixes: refused inside the transaction, before any write.
+        holders = core.conn.execute(
+            "SELECT alias FROM accounts WHERE alias != ? AND provider = ?"
+            " AND fingerprint = ? ORDER BY alias",
+            (alias, row["provider"], fp),
+        ).fetchall()
+        for h in holders:
+            if configured is None or h["alias"] in configured:
+                raise LoginHeld(alias, h["alias"])
         core.conn.execute(
             "UPDATE accounts SET fingerprint = ?, drift_fingerprint = NULL,"
             " health = 'unknown', health_detail = ?, health_at = ? WHERE alias = ?",

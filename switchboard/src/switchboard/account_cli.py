@@ -38,6 +38,7 @@ from switchboard.core.health_monitor import (  # M3c final fixes
     LOGGED_OUT,
     LOGIN_NOT_VERIFIED,
     HealthMonitor,
+    _login_fix,
     needs_fingerprint,
 )
 from switchboard.core.service import Core
@@ -267,7 +268,15 @@ def run(
     if cmd == "check":
         if args.accept_login:
             try:
-                st.accept_drift(core, alias)
+                st.accept_drift(core, alias, configured=set(known))
+            except st.LoginHeld as exc:
+                # M3c final fixes: never adopt a login another alias holds.
+                print(
+                    f"{exc}; nothing accepted. {_login_fix(alias, config_hint)} "
+                    f"with a different account than {exc.holder}",
+                    file=sys.stderr,
+                )
+                return 1
             except ValueError as exc:
                 # M3c Task 6 fixes: nothing to accept: say what to run.
                 fix = f"account check {alias} --config {shlex.quote(config_hint)}"

@@ -740,3 +740,22 @@ def test_login_without_a_fingerprint_does_not_bring_back_a_baseline_account(
     assert "login not verified" in capsys.readouterr().out
     assert login(tmp_path, cfg, "claude-a", "uuid-1", monkeypatch) == 0
     assert st.get_state(core, "claude-a").usable
+
+
+def test_accept_login_refuses_a_login_another_alias_holds(
+    tmp_path, monkeypatch, capsys
+):
+    cfg = setup(tmp_path)
+    core = db(tmp_path)
+    assert login(tmp_path, cfg, "claude-a", "uuid-1", monkeypatch) == 0
+    assert login(tmp_path, cfg, "claude-a", "uuid-2", monkeypatch) == 1  # drift
+    assert login(tmp_path, cfg, "claude-b", "uuid-2", monkeypatch) == 0
+    before = st.get_state(core, "claude-a")
+    capsys.readouterr()
+    argv = ["account", "check", "claude-a", "--accept-login", "--config", str(cfg)]
+    assert main(argv) == 1
+    err = capsys.readouterr().err
+    assert "claude-b" in err and "fix: switchboard account login claude-a" in err
+    s = st.get_state(core, "claude-a")
+    assert (s.health, s.fingerprint) == ("drift", before.fingerprint)
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"

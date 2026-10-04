@@ -376,3 +376,48 @@ def test_one_malformed_usage_row_does_not_break_the_list(core, config, bad):
     assert states["claude-a"].usage == ()
     assert states["claude-b"].usage == (st.UsageWindow("weekly", 10, None),)
     assert st.get_state(core, "claude-a").usage == ()
+
+
+# M3c final fixes: `--accept-login` must not adopt a login another alias holds.
+# Failure mode: A drifts to F2 while no alias holds it; B then logs in to F2
+# and baselines it; accepting A's change makes A's baseline F2 too, A is
+# picked (health `unknown`) and both aliases spend one quota.
+async def test_accept_drift_refuses_a_login_another_alias_holds(core, config):
+    from switchboard.core.account_state import ProbeResult
+    from switchboard.core.health_monitor import HealthMonitor
+
+    class Prober:
+        timeout = 1.0
+
+        def __init__(self):
+            self.r = {}
+
+        async def probe(self, a):
+            return self.r[a.alias]
+
+    capacity.sync_accounts(core, config.accounts)
+    p = Prober()
+    m = HealthMonitor(core, config.accounts, p)
+    p.r = {"claude-a": ProbeResult("ok", "x", fingerprint="1" * 16)}
+    await m.check({"claude-a"})
+    p.r["claude-a"] = ProbeResult("ok", "x", fingerprint="2" * 16)
+    await m.check({"claude-a"})
+    p.r["claude-b"] = ProbeResult("ok", "x", fingerprint="2" * 16)
+    await m.check({"claude-b"})
+    before = st.get_state(core, "claude-a")
+    assert (before.health, before.drift_fingerprint) == ("drift", "2" * 16)
+    assert st.get_state(core, "claude-b").fingerprint == "2" * 16
+    with pytest.raises(st.LoginHeld) as err:
+        st.accept_drift(core, "claude-a", configured=["claude-a", "claude-b"])
+    assert err.value.holder == "claude-b"
+    assert st.get_state(core, "claude-a") == before  # nothing written
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+
+
+def test_accept_drift_ignores_an_unconfigured_or_other_provider_holder(core, config):
+    capacity.sync_accounts(core, config.accounts)
+    st.set_fingerprint(core, "claude-a", "1" * 16)
+    st.set_fingerprint(core, "claude-a", "2" * 16, drift=True)
+    st.set_fingerprint(core, "claude-b", "2" * 16)  # dropped from the config
+    st.accept_drift(core, "claude-a", configured=["claude-a"])
+    assert st.get_state(core, "claude-a").fingerprint == "2" * 16
