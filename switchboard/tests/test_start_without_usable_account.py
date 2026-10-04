@@ -23,7 +23,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from switchboard.core import capacity
+from switchboard.core import account_state, capacity
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.web.api import api_router, install_error_handlers
 
@@ -158,3 +158,19 @@ async def test_pump_keeps_the_task_queued_until_an_account_is_enabled(
     capacity.enable_account(harness.core, "claude-b")  # one run per account
     started = await harness.manager.pump_queue()
     assert [r.task_id for r in started] == [task.id, draft.id]
+
+
+def test_api_start_with_every_account_operator_disabled_queues_with_a_note(
+    api,
+) -> None:
+    # M3c Task 1 review: operator-disabled (not just unusable) is capacity too.
+    for alias in ("claude-a", "claude-b"):
+        account_state.set_disabled(api.core, alias, True, "operator")
+    r = api.client.post("/api/tasks", headers=H, json=START)
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert out["status"] == "queued"
+    assert "disabled" in out["note"]
+    (task,) = api.core.list_tasks()
+    assert (task.id, task.status) == (out["id"], "queued")
+    assert api.core.list_runs() == []

@@ -1,5 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
+import type { Account, AddRepoStatus, Capacity, GithubRepos, NewRepo } from "./types";
 
 /** Query keys; LiveEvents invalidates them as events arrive. */
 export const keys = {
@@ -18,6 +20,11 @@ export const keys = {
   conversation: ["conversation"] as const,
   accounts: ["accounts"] as const,
   repos: ["repos"] as const,
+  // M3c Task 12
+  githubRepos: ["github-repos"] as const,
+  repoAdd: (alias: string) => ["repo-add", alias] as const,
+  // M3c github login
+  github: ["github"] as const,
 };
 
 export const useMe = () =>
@@ -78,14 +85,144 @@ export const useConversation = () =>
     queryFn: () => unwrap(api.GET("/api/conversation", { params: { query: { limit: 50 } } })),
   });
 
-export const useAccounts = () =>
-  useQuery({ queryKey: keys.accounts, queryFn: () => unwrap(api.GET("/api/accounts")) });
+/** How a check still running on the server is polled: every `baseMs` at
+ * first, then waiting as long as the check has run so far (3 s, 3 s, 6 s,
+ * 12 s, ...), never more than `capMs`, and not at all after `giveUpMs`. */
+export interface CheckPoll {
+  baseMs?: number;
+  capMs?: number;
+  giveUpMs?: number;
+}
+
+const CHECK_POLL = { baseMs: 3_000, capMs: 30_000, giveUpMs: 120_000 };
+
+/** The wait before the next poll of a check that has run `elapsed` ms, or
+ * false once it is given up. */
+export function checkPollDelay(elapsed: number, poll: CheckPoll = {}): number | false {
+  const { baseMs, capMs, giveUpMs } = { ...CHECK_POLL, ...poll };
+  if (elapsed >= giveUpMs) return false;
+  return Math.min(Math.max(baseMs, elapsed), capMs, giveUpMs - elapsed);
+}
+
+/** Accounts, and the checks still running on the server (`checking`, after
+ * Check now answered before the probe finished). Those are polled with
+ * backoff (see `CheckPoll`), so the result shows even without a live event;
+ * a check polled for `giveUpMs` is given up (`givenUp`) so the row can be
+ * checked again, and `restart` starts the clock again for a new check. */
+export function useAccountChecks(poll: CheckPoll = {}) {
+  const giveUpMs = poll.giveUpMs ?? CHECK_POLL.giveUpMs;
+  // When each still-checking account was first seen checking.
+  const since = useRef(new Map<string, number>());
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const accounts = useQuery({
+    queryKey: keys.accounts,
+    queryFn: () => unwrap(api.GET("/api/accounts")),
+    refetchInterval: (q) => {
+      const now = Date.now();
+      const checking = new Set(
+        (q.state.data?.accounts ?? []).filter((a) => a.checking).map((a) => a.alias),
+      );
+      for (const alias of since.current.keys()) {
+        if (!checking.has(alias)) since.current.delete(alias);
+      }
+      for (const alias of checking) {
+        if (!since.current.has(alias)) since.current.set(alias, now);
+      }
+      // The newest check sets the pace; polling stops when all are given up.
+      const started = [...since.current.values()].filter((t) => now - t < giveUpMs);
+      if (started.length === 0) return false;
+      return checkPollDelay(now - Math.max(...started), poll);
+    },
+  });
+  const pending = [...since.current.values()].filter((t) => Date.now() - t < giveUpMs);
+  const nextGiveUp = pending.length ? Math.min(...pending) + giveUpMs : null;
+  // Re-render when a check is given up (no fetch marks that moment).
+  useEffect(() => {
+    if (nextGiveUp === null) return;
+    const timer = setTimeout(rerender, Math.max(0, nextGiveUp - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextGiveUp]);
+  const givenUp = (alias: string): boolean => {
+    const t = since.current.get(alias);
+    return t !== undefined && Date.now() - t >= giveUpMs;
+  };
+  const restart = (alias: string) => {
+    since.current.delete(alias);
+  };
+  return { accounts, givenUp, restart };
+}
+
+/** Accounts (see `useAccountChecks`). */
+export const useAccounts = (poll: CheckPoll = {}) => useAccountChecks(poll).accounts;
 
 export const useRepos = () =>
   useQuery({
     queryKey: keys.repos,
     queryFn: () => unwrap(api.GET("/api/repos")),
     staleTime: Infinity,
+  });
+
+// accounts and repos (M3c Task 12)
+/** Check now: probe one account. The answer (the result, or `checking: true`
+ * when the probe outlasts the server's wait) replaces that row at once; the
+ * list is refetched either way. */
+export const useCheckAccount = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (alias: string) =>
+      unwrap(api.POST("/api/accounts/{alias}/check", { params: { path: { alias } } })),
+    onSuccess: (row: Account) =>
+      client.setQueryData<Capacity>(keys.accounts, (data) =>
+        data
+          ? { ...data, accounts: data.accounts.map((a) => (a.alias === row.alias ? row : a)) }
+          : data,
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.accounts }),
+  });
+};
+
+const githubRepos = (refresh: boolean): Promise<GithubRepos> =>
+  unwrap(api.GET("/api/github/repos", { params: { query: { refresh } } }));
+
+/** The repos the daemon's gh account can see (cached on the server). */
+export const useGithubRepos = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.githubRepos,
+    queryFn: () => githubRepos(false),
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+/** Ask gh again (bypasses the server cache). A failure (502) leaves the list
+ * already shown in place; the mutation's error says why. */
+export const useRefreshGithubRepos = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => githubRepos(true),
+    onSuccess: (data) => client.setQueryData(keys.githubRepos, data),
+  });
+};
+
+export const useAddRepo = () =>
+  useMutation({
+    mutationFn: (body: NewRepo) => unwrap(api.POST("/api/repos", { body })),
+  });
+
+/** States after which nothing changes by itself. */
+const SETTLED = new Set(["added", "failed", "needs_root", "unknown"]);
+
+/** Where an add stands; polled every `pollMs` until it settles. */
+export const useRepoAddStatus = (alias: string | null, pollMs = 1500) =>
+  useQuery({
+    queryKey: keys.repoAdd(alias ?? ""),
+    queryFn: async () =>
+      (await unwrap(
+        api.GET("/api/repos/{alias}/add-status", { params: { path: { alias: alias ?? "" } } }),
+      )) as AddRepoStatus,
+    enabled: alias !== null,
+    retry: false,
+    refetchInterval: (q) => (q.state.data && SETTLED.has(q.state.data.state) ? false : pollMs),
   });
 
 // personas (Task 9)
@@ -117,3 +254,13 @@ export const useRepoSetup = (alias: string) =>
       unwrap(api.GET("/api/repos/{alias}/setup", { params: { path: { alias } } })),
     enabled: alias !== "",
   });
+
+// M3c github login: signed in or the CLI command to run (the server caches
+// gh's answer; the login itself never goes through the browser).
+export const useGithub = () =>
+  useQuery({
+    queryKey: keys.github,
+    queryFn: () => unwrap(api.GET("/api/github")),
+    staleTime: 30_000,
+  });
+// end M3c github login

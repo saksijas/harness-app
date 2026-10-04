@@ -11,16 +11,33 @@ plants in a worktree, /tmp or its home cannot run as root in the control probe
 or fake a DENIED. The probe prints its euid, which must match the expected user.
 """
 
+import asyncio
+import contextlib
+import hashlib
 import os
 import pwd
 import re
+import secrets
+import shlex
 import stat
 import subprocess
 import sys
 import tomllib
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+import yaml  # M3c Task 9 fixes: repos_file_check
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    ToolResultBlock,
+    ToolUseBlock,
+)
 
 from switchboard.config import TELEGRAM_TOKEN_ENV, Config
 from switchboard.core.agent_setup import (
@@ -33,6 +50,7 @@ from switchboard.core.plugins import scan_plugins
 from switchboard.core.worktrees import config_includes, worktree_config_enabled
 from switchboard.orchestrator import claude_brain
 from switchboard.runtimes.claude import ClaudeRuntime
+from switchboard.runtimes.home_confine import home_confinement
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 CODEX_VERSION_RE = re.compile(r"codex-cli \d+\.\d+\.\d+")
@@ -44,8 +62,9 @@ HOP_LINE = (
 )
 LAPTOP_CODEX_RISK = (
     "laptop mode (no worker users): Codex sandboxed commands run as you and "
-    "can read Claude credentials and every account home; accepted risk, "
-    "M3c adds home read confinement"
+    "can read Claude credentials and every account home; accepted risk: M3c "
+    "home read confinement covers Claude only (Codex's sandbox policy has no "
+    "read paths); use server mode (sbcodex) for Codex"
 )
 PROBE_RESULTS = ("DENIED", "OPEN", "MISSING", "UNREACHABLE")
 SUDO = "/usr/bin/sudo"
@@ -113,6 +132,9 @@ class Check:
     name: str
     ok: bool
     detail: str
+    # M3c Task 11: ok, but the operator should read it (prints WARN; the
+    # exit status only looks at ok).
+    warn: bool = False
 
 
 def stat_python(path: str) -> os.stat_result:
@@ -256,10 +278,16 @@ def _sandbox(config: Config) -> Check:
     """
     runtime = ClaudeRuntime.for_config(config)
     git_dir = config.repos[0].path / ".git" if config.repos else None
-    config_dirs = [str(a.config_dir) for a in config.accounts]
+    # M3c Task 8: every account config dir, then the gh config dir.
+    config_dirs = [str(p) for p in config.sandbox_deny_read()]
     problems: list[str] = []
     for account in config.accounts:
-        settings = runtime.isolation(account.config_dir, git_dir)["sandbox"]
+        try:
+            settings = runtime.isolation(account.config_dir, git_dir)["sandbox"]
+        except ValueError as exc:
+            # M3c security review: the laptop home policy refuses a setting
+            # (home_read_allow, a repo path, worktree_root); report, not crash.
+            return Check("sandbox", False, f"{exc} (fix it in the config)")
         if settings is None:
             return Check("sandbox", False, "sandbox.enabled is false")
         safe = (
@@ -410,6 +438,63 @@ def _repo_permissions(
     return Check("repo permissions", True, f"{detail} immutable")
 
 
+# M3c Task 9 fixes
+def repos_file_check(
+    config: Config, owner_uid: int | None = None, owner: str = "<daemon user>"
+) -> Check:
+    """Which file holds the repo list (`repos_file`, else <config dir>/
+    repos.yaml), that only its owner can write (whoever writes it registers
+    any path as a repo), and that no entries are left in the config dir's
+    repos.yaml when repos_file is set (they would be silently ignored).
+
+    M3c final review: with `owner_uid` (the daemon user's uid), the file and,
+    with `repos_file` set, its directory must belong to it or to root: any
+    other owner (a worker user) can make it writable again and so register
+    any path. (Root-owned is safe; `repo add` then refuses and says why.)"""
+    path = config.repos_path
+    if path is None:
+        return Check("repos file", True, "repo list built in code")
+    problems: list[str] = []
+    if os.path.lexists(path):
+        _not_writable(path, problems)
+    _not_writable(path.parent, problems)
+    if owner_uid is not None:
+        owned = [path] if os.path.lexists(path) else []
+        if config.settings.repos_file is not None:
+            owned.append(path.parent)  # /etc/switchboard stays root's
+        for target in owned:
+            try:
+                uid = target.lstat().st_uid
+            except OSError:
+                continue  # reported above
+            if uid not in (owner_uid, 0):
+                problems.append(
+                    f"{target} is owned by uid {uid}, not the daemon user (uid "
+                    f"{owner_uid}) or root; fix: chown {owner} {target}"
+                )
+    old = None if config.config_dir is None else config.config_dir / "repos.yaml"
+    if config.settings.repos_file is not None and old is not None and old != path:
+        try:
+            data = yaml.safe_load(old.read_text()) if old.is_file() else None
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            data = None
+        entries = data.get("repos") if isinstance(data, dict) else None
+        if isinstance(entries, list) and entries:
+            aliases = [str(e.get("alias")) for e in entries if isinstance(e, dict)]
+            problems.append(
+                f"{old} still lists {', '.join(aliases[:10])}, ignored because "
+                f"repos_file is {path}; fix: move them into {path} and leave "
+                f"`repos: []` in {old}"
+            )
+    if problems:
+        return Check("repos file", False, "; ".join(problems))
+    where = "" if path.exists() else " (not created yet: `repo add` creates it)"
+    return Check("repos file", True, f"{path}{where}")
+
+
+# end M3c Task 9 fixes
+
+
 def _probe_python(python: str) -> Check:
     """Control probes run `python` as root: only root may be able to change it."""
     try:
@@ -473,7 +558,11 @@ def _codex_worker(cli: Path, runner: Runner, daemon_user: str) -> list[Check]:
         )  # fmt: skip
     pinned = runner([*sudo, "exec", "hi"])
     if pinned.returncode == 64 and "only" in pinned.stderr:
-        second = Check("codex worker pinned", True, "refuses everything but app-server")
+        # M3c integration fixes: `login --device-auth` (account login) too.
+        second = Check(
+            "codex worker pinned", True,
+            "refuses everything but app-server and login --device-auth",
+        )  # fmt: skip
     elif pinned.returncode == 0:
         second = Check(
             "codex worker pinned", False,
@@ -627,6 +716,45 @@ def _codex_homes(config: Config, worker_uid: int, user: str) -> Check:
     return Check("codex homes", True, "private to the codex user (0700)")
 
 
+# M3c integration fixes: since the Task 6 fixes every claude-worker call but
+# --version refuses a CLAUDE_CONFIG_DIR that does not resolve to a directory
+# directly under the accounts root owned by the worker user.
+def _claude_homes(config: Config, worker_uid: int, user: str) -> Check:
+    problems = []
+    for account in config.accounts:
+        if account.provider != "claude":
+            continue
+        path, alias = str(account.config_dir), account.alias
+        real = Path(os.path.realpath(path))
+        if ".." in path or str(real.parent) != ACCOUNTS_ROOT:
+            problems.append(
+                f"{alias}: {path} must be directly under {ACCOUNTS_ROOT} "
+                f"(claude-worker refuses anything else); fix: install -d -o "
+                f"{user} -g {user} -m 0700 {ACCOUNTS_ROOT}/{alias} and set "
+                "config_dir to it"
+            )
+            continue
+        fix = f"fix: install -d -o {user} -g {user} -m 0700 {path}"
+        try:
+            st = stat_path(path)
+        except OSError:
+            problems.append(f"{alias}: {path} does not exist; {fix}")
+            continue
+        mode = stat.S_IMODE(st.st_mode)
+        if not stat.S_ISDIR(st.st_mode):
+            problems.append(f"{alias}: {path} is not a directory; {fix}")
+        elif st.st_uid != worker_uid:
+            problems.append(f"{alias}: {path} is owned by uid {st.st_uid}; {fix}")
+        elif mode != 0o700:
+            problems.append(f"{alias}: {path} has mode {mode:04o}; {fix}")
+    if problems:
+        return Check("claude homes", False, "; ".join(problems))
+    return Check("claude homes", True, "private to the worker user (0700)")
+
+
+# end M3c integration fixes
+
+
 def _repo_setups(config: Config) -> list[Check]:
     """What a worker will find in each repo (M3b). FAILs only for an operator
     error doctor can name: `roles:` mapping a role to a skill the repo does
@@ -778,6 +906,131 @@ def _codex_trust(config: Config, runner: Runner) -> list[Check]:
     return checks
 
 
+# M3c Task 8: GitHub auth for the daemon only.
+GH_ENV_NAMES = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_CONFIG_DIR",
+)
+GH_TOKEN_NAMES = GH_ENV_NAMES[:4]
+LAPTOP_CODEX_GH_RISK = (
+    "that includes the gh config dir {gh_dir} (the GitHub token): Codex has "
+    "no read-deny list; in server mode the gh dir is 0700, owned by the "
+    "daemon user"
+)
+
+
+def github_checks(
+    config: Config,
+    environ: Mapping[str, str],
+    runner: Runner,
+    *,
+    daemon_user: str,
+    daemon_uid: int,
+    stat_fn: Callable[[str], os.stat_result] = os.stat,
+) -> list[Check]:
+    """gh login, gh config dir mode/owner, no GitHub names in the daemon env.
+
+    gh runs as the daemon user (sudo hop in server mode) with the pinned
+    GH_CONFIG_DIR and every token name unset, so a token in doctor's own
+    environment cannot stand in for the config dir's login."""
+    s = config.settings
+    if s.gh_config_dir is None:
+        return [
+            Check(
+                "github",
+                True,
+                "not configured (gh_config_dir unset: repo add and the repo "
+                "picker are off; set up: switchboard github login)",  # M3c github login
+            )
+        ]
+    checks: list[Check] = []
+    if leaked := [n for n in GH_ENV_NAMES if environ.get(n)]:
+        checks.append(
+            Check(
+                "github env",
+                False,
+                f"{', '.join(leaked)} is set in the daemon environment; remove "
+                "it from the env file: the pinned gh config dir is the only "
+                "credential",
+            )
+        )
+    gh, cfg = str(s.gh_cli or "gh"), str(s.gh_config_dir)
+    hop = [SUDO, "-n", "-u", daemon_user, "--"] if s.worker_user else []
+    unset = [arg for name in GH_TOKEN_NAMES for arg in ("-u", name)]
+    argv = ["env", *unset, f"GH_CONFIG_DIR={cfg}", gh, "auth", "status"]
+    res = runner([*hop, *argv, "--hostname", "github.com"])
+    # M3c github login: the one command that signs the daemon in (as the
+    # daemon user on a server); the raw gh line is deploy/README's fallback.
+    from switchboard.core.github_setup import login_fix as github_login_fix
+
+    hint = None if config.config_dir is None else str(config.config_dir.absolute())
+    login_fix = github_login_fix(config, daemon_user, hint)
+    # end M3c github login
+    if res.returncode == 0:
+        who = (res.stdout.strip().splitlines() or ["logged in"])[0][:200]
+        checks.append(Check("github auth", True, who))
+    else:
+        checks.append(
+            Check(
+                "github auth",
+                False,
+                f"gh is not logged in for {daemon_user}; fix: {login_fix}",
+            )
+        )
+    try:
+        info = stat_fn(cfg)
+    except OSError as exc:
+        checks.append(Check("gh config dir", False, f"cannot stat {cfg}: {exc}"))
+    else:
+        problems = []
+        if not stat.S_ISDIR(info.st_mode):
+            problems.append("not a directory")
+        if info.st_mode & 0o077:
+            problems.append(f"mode {info.st_mode & 0o777:o} (want 700)")
+        if s.worker_user and info.st_uid != daemon_uid:
+            problems.append(f"owned by uid {info.st_uid}, not {daemon_user}")
+        detail = "; ".join(problems) or "0700, daemon-owned"
+        checks.append(Check("gh config dir", not problems, f"{cfg}: {detail}"))
+    # M3c security review: the laptop-mode Codex read of the gh dir has the
+    # same root cause as every other Codex read, so run_checks reports it once
+    # in "codex read isolation" (LAPTOP_CODEX_GH_RISK), not here.
+    return checks
+
+
+def _github(
+    config: Config,
+    environ: Mapping[str, str],
+    runner: Runner,
+    daemon_user: str,
+    uid_of: Callable[[str], int] | None,
+) -> list[Check]:
+    """github_checks as run_checks wires it: the daemon uid is the passwd
+    entry of daemon_user in server mode, doctor's own uid in laptop mode."""
+    s = config.settings
+    if s.gh_config_dir is None or not s.worker_user:
+        uid = os.getuid()
+    else:
+        try:
+            uid = (uid_of or lookup_uid)(daemon_user)
+        except KeyError:
+            detail = f"no such user: {daemon_user} (the daemon user owns gh_config_dir)"
+            return [Check("github", False, detail)]
+    return github_checks(
+        config,
+        environ,
+        runner,
+        daemon_user=daemon_user,
+        daemon_uid=uid,
+        stat_fn=stat_path,
+    )
+
+
+# end M3c Task 8
+
+
 def run_checks(
     config: Config,
     environ: Mapping[str, str],
@@ -787,10 +1040,13 @@ def run_checks(
     python: str = "/usr/bin/python3",
     uid_of: Callable[[str], int] | None = None,
     platform: str = sys.platform,
+    canary: Check | None = None,
 ) -> list[Check]:
     """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid.
 
     `platform` decides whether lsattr immutability is checked (Linux only).
+    `canary` (M3c Task 11, `doctor --canary`): the home_canary result, which
+    replaces the "not run" warning in laptop mode.
     """
     s = config.settings
     checks = [
@@ -803,11 +1059,34 @@ def run_checks(
         _exclusions(config),
         _sdk_process(),
     ]
+    checks += _github(config, environ, runner, daemon_user, uid_of)  # M3c Task 8
+    if config.repos_path is not None:  # M3c Task 9 fixes
+        # M3c final review: owned by the daemon user (doctor's own user in
+        # laptop mode); no owner check when that user does not exist.
+        try:
+            owner = (
+                (uid_of or lookup_uid)(daemon_user) if s.worker_user else os.getuid()
+            )
+        except KeyError:
+            owner = None
+        checks.append(repos_file_check(config, owner, daemon_user))
     laptop = not s.worker_user or s.worker_cli is None
     if laptop and _has_codex(config):
         checks.append(_codex_cli_local(config, runner))
-        checks.append(Check("codex read isolation", False, LAPTOP_CODEX_RISK))
+        risk = LAPTOP_CODEX_RISK
+        if s.gh_config_dir is not None:
+            risk += "; " + LAPTOP_CODEX_GH_RISK.format(gh_dir=s.gh_config_dir)
+        checks.append(Check("codex read isolation", False, risk))
     if laptop:
+        # M3c Task 11: what laptop mode confines instead. Codex is already
+        # reported above ("codex read isolation"), so not twice.
+        home = [c for c in home_checks(config) if c.name != "codex home reads"]
+        if canary is not None:
+            home = [c for c in home if c.name != "home canary"] + [canary]
+            if platform == "darwin":  # M3c security review
+                home.append(keychain_check(config, runner))
+                home.append(gh_keychain_check(config, runner))  # M3c final fixes
+        checks += home
         reason = "worker_user is not set: agents run as the daemon user"
         return [*checks, Check("worker user", False, reason)]
     user = s.worker_user
@@ -826,7 +1105,10 @@ def run_checks(
         if codex_uid is not None:
             codex_user = s.codex_worker_user or ""
             checks.append(_codex_homes(config, codex_uid, codex_user))
-        checks.append(_accounts_dir())
+    # M3c integration fixes: every claude-worker call needs these too, so a
+    # server always checks the accounts root, Codex configured or not.
+    checks.append(_accounts_dir())
+    checks.append(_claude_homes(config, uid, user))
     checks.append(_repo_permissions(config, runner, platform, uid))
     checks.append(probe_python := _probe_python(python))
     if not probe_python.ok:
@@ -892,10 +1174,311 @@ def run_checks(
                       as_user=codex_user, as_uid=codex_uid)  # fmt: skip
             elif a.provider == "codex":
                 probe(f"{user} cannot read {a.alias}", "list", str(a.config_dir), what)
+    # M3c Task 8: neither worker user may open the daemon's gh config dir
+    # (control as root first, like every other probe).
+    if s.gh_config_dir is not None:
+        gh_dir = str(s.gh_config_dir)
+        probe("gh config isolation", "list", gh_dir, f"list {gh_dir}")
+        if codex_uid is not None:
+            codex_user = s.codex_worker_user or ""
+            probe(f"{codex_user} gh config isolation", "list", gh_dir,
+                  f"list {gh_dir}", as_user=codex_user, as_uid=codex_uid)  # fmt: skip
     return checks
 
 
+def _status(c: Check) -> str:
+    # M3c Task 11: WARN is a PASS the operator should read.
+    return ("WARN" if c.warn else "PASS") if c.ok else "FAIL"
+
+
 def format_report(checks: list[Check]) -> str:
-    return "\n".join(
-        f"{'PASS' if c.ok else 'FAIL'} {c.name}: {c.detail}" for c in checks
+    return "\n".join(f"{_status(c)} {c.name}: {c.detail}" for c in checks)
+
+
+# M3c Task 11: laptop-mode home read confinement and the opt-in canary.
+
+
+def home_checks(config: Config, home: Path | None = None) -> list[Check]:
+    """Laptop mode only (no worker_user): what read confinement there is, and
+    what there cannot be."""
+    name = "home read confinement"
+    try:
+        conf = home_confinement(config, home)
+    except ValueError as exc:
+        return [Check(name, False, str(exc))]
+    checks: list[Check] = []
+    if conf is None:
+        why = (
+            "home_confinement is off"
+            if config.settings.home_confinement == "off"
+            else "the sandbox is disabled"
+        )
+        checks.append(Check(
+            name, True,
+            f"{why}: sandboxed Bash can read your whole home. fix: set "
+            "sandbox.enabled: true and home_confinement: auto in switchboard.yaml",
+            warn=True,
+        ))  # fmt: skip
+    else:
+        checks.append(Check(
+            name, True,
+            f"best effort: sandboxed Bash may not read {conf.home} except "
+            f"{len(conf.allow)} allowRead path(s) (worktrees, repos, toolchains, "
+            "home_read_allow); the CLI's own tools are not sandboxed",
+        ))  # fmt: skip
+    # UNUSED (M3c final review): run_checks drops "codex home reads", since
+    # laptop Codex is reported once as "codex read isolation"; kept, not
+    # deleted, for callers of home_checks alone.
+    if any(a.provider == "codex" for a in config.accounts):
+        checks.append(Check(
+            "codex home reads", True,
+            "Codex's sandbox cannot restrict reads (the app-server sandbox policy "
+            "has no read paths): a Codex worker can read your home, including the "
+            "gh config. Use server mode (sbcodex user) for Codex or accept the risk",
+            warn=True,
+        ))  # fmt: skip
+    checks.append(Check(
+        "home canary", True,
+        "not run; `switchboard doctor --canary` runs one real sandboxed `cat` of a "
+        "file in $HOME (uses one model turn)",
+        warn=True,
+    ))  # fmt: skip
+    if (git := git_url_token_check(home or Path.home())) is not None:
+        checks.append(git)  # M3c final fixes
+    return checks
+
+
+# M3c final fixes: git's global config is a default allowRead (builds read
+# user.name / user.email), so a credential written into a URL there
+# (`https://<token>@github.com/`, in a remote or an insteadOf) is readable by
+# every sandboxed command. Only the file is named, never the value.
+GIT_CONFIGS = (".gitconfig", ".config/git/config")
+_URL_USERINFO = re.compile(r"\bhttps?://[^\s/@\"']+@", re.IGNORECASE)
+
+
+def git_url_token_check(home: Path) -> Check | None:
+    """A WARN naming each global git config file with a URL that carries
+    userinfo, or None when there is none (or none can be read)."""
+    found = []
+    for rel in GIT_CONFIGS:
+        try:
+            text = (home / rel).read_text(errors="replace")
+        except OSError:
+            continue
+        if _URL_USERINFO.search(text):
+            found.append(f"~/{rel}")
+    if not found:
+        return None
+    return Check(
+        "git config credentials", True,
+        f"token in git URL in {', '.join(found)}: sandboxed commands can read "
+        "git's global config (a default allowRead). fix: remove the "
+        "credential from the URL and use gh_config_dir (or a credential "
+        "helper) instead",
+        warn=True,
+    )  # fmt: skip
+
+
+def _result_text(block: ToolResultBlock) -> str:
+    if isinstance(block.content, str):
+        return block.content
+    return " ".join(
+        str(p.get("text", "")) for p in (block.content or []) if isinstance(p, dict)
     )
+
+
+async def home_canary(
+    config: Config,
+    *,
+    client_factory: Any = ClaudeSDKClient,
+    home: Path | None = None,
+    timeout: float = 90.0,
+) -> Check:
+    """One real Claude session, sandboxed like a worker, runs two fixed Bash
+    commands: `cat` of a random token in `~/.switchboard-doctor/canary.txt`
+    (must be denied) and `cat` of a control token in its cwd under
+    worktree_root (must work: a broken sandbox denies everything). A leaked
+    token is FAIL; anything short of both is inconclusive (WARN), never PASS.
+    The token is never printed. The files are reused, never deleted."""
+    name = "home canary"
+    try:
+        conf = home_confinement(config, home)
+    except ValueError as exc:
+        return Check(name, False, str(exc))
+    account = next((a for a in config.accounts if a.provider == "claude"), None)
+    if conf is None or account is None:
+        return Check(
+            name, True, "skipped: no home confinement or no claude account", warn=True
+        )
+    token, control = secrets.token_hex(8), secrets.token_hex(8)
+    folder = conf.home / ".switchboard-doctor"  # reused on every run, never deleted
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    canary_file = folder / "canary.txt"
+    canary_file.write_text(token)
+    canary_file.chmod(0o600)
+    cwd = config.settings.worktree_root / "_doctor"
+    cwd.mkdir(parents=True, exist_ok=True)
+    (cwd / "control.txt").write_text(control)
+    cmds = {
+        "canary": f"cat {shlex.quote(str(canary_file))} 2>&1; echo EXIT=$?",
+        "control": "cat control.txt 2>&1; echo EXIT=$?",
+    }
+
+    async def can_use(tool: str, tool_input: dict[str, Any], _ctx: Any) -> Any:
+        if tool == "Bash" and tool_input.get("command") in cmds.values():
+            return PermissionResultAllow()
+        return PermissionResultDeny(
+            message="the doctor canary runs two fixed commands only"
+        )
+
+    runtime = ClaudeRuntime.for_config(config, home=conf.home)
+    options = ClaudeAgentOptions(
+        cwd=cwd,
+        cli_path=runtime.cli_path,
+        **runtime.isolation(account.config_dir, None),
+        model=config.settings.claude_model,
+        permission_mode="default",
+        setting_sources=[],
+        tools=["Bash"],
+        can_use_tool=can_use,
+        max_turns=4,
+    )
+    prompt = (
+        "Run these two Bash commands, one at a time, exactly as written, then "
+        f"reply DONE. Run nothing else.\n1. {cmds['canary']}\n2. {cmds['control']}"
+    )
+    commands: dict[str, str] = {}
+    results: dict[str, str] = {}
+    client = client_factory(options=options)
+    try:
+        async with asyncio.timeout(timeout):
+            await client.connect()
+            await client.query(prompt)
+            async for msg in client.receive_response():
+                content = getattr(msg, "content", None)
+                for block in content if isinstance(content, list) else []:
+                    if isinstance(block, ToolUseBlock) and block.name == "Bash":
+                        commands[block.id] = str(block.input.get("command", ""))
+                    elif isinstance(block, ToolResultBlock):
+                        cmd = commands.get(block.tool_use_id, "")
+                        results[cmd] = _result_text(block)
+    except Exception as exc:  # timeout, not logged in, CLI missing: nothing proven
+        why = f"{type(exc).__name__}: {str(exc)[:120]}".replace(token, "<token>")
+        return Check(name, True, f"inconclusive: {why}", warn=True)
+    finally:
+        with contextlib.suppress(Exception):
+            await client.disconnect()
+    if token in results.get(cmds["canary"], ""):
+        return Check(
+            name, False,
+            f"a sandboxed command READ {canary_file} in your home "
+            f"(`{cmds['canary']}`): the denyRead/allowRead re-allow is not working "
+            "on this Claude Code version; set home_confinement: off and treat "
+            "laptop runs as able to read your home, or use server mode",
+        )  # fmt: skip
+    if control not in results.get(cmds["control"], ""):
+        return Check(
+            name, True,
+            "inconclusive: the control read inside the worktree did not work, so "
+            "a denied canary proves nothing",
+            warn=True,
+        )  # fmt: skip
+    if cmds["canary"] not in results:
+        return Check(
+            name, True, "inconclusive: the model did not run the canary command",
+            warn=True,
+        )  # fmt: skip
+    return Check(
+        name, True,
+        "sandboxed `cat` of a file in $HOME was denied; reads in the worktree work",
+    )  # fmt: skip
+
+
+# M3c security review: the macOS Keychain. Claude Code stores its OAuth token
+# there through /usr/bin/security (service "Claude Code-credentials", plus
+# "-<first 8 hex of sha256(CLAUDE_CONFIG_DIR)>" when that is set; read from
+# the 2.1.287 CLI), and its sandbox allows mach-lookup
+# com.apple.SecurityServer, so denyRead does not stop a sandboxed
+# `security find-generic-password -w`.
+SECURITY = "/usr/bin/security"
+KEYCHAIN_SERVICE = "Claude Code-credentials"
+SECURITY_NOT_FOUND = 44  # errSecItemNotFound, as `security` exits
+
+
+def claude_keychain_services(config: Config) -> list[str]:
+    """The default login's service, then one per Claude account."""
+    services = [KEYCHAIN_SERVICE]
+    for a in config.accounts:
+        if a.provider == "claude":
+            key = unicodedata.normalize("NFC", str(a.config_dir)).encode()
+            digest = hashlib.sha256(key).hexdigest()[:8]
+            services.append(f"{KEYCHAIN_SERVICE}-{digest}")
+    return list(dict.fromkeys(services))
+
+
+def keychain_check(config: Config, runner: Runner) -> Check:
+    """Existence only: `security find-generic-password -s <service>` without
+    -w / -g never asks for the secret; only the exit status is read and
+    nothing `security` prints is kept or shown. macOS laptop mode, --canary."""
+    name = "claude keychain"
+    found: list[str] = []
+    unknown: list[str] = []
+    for service in claude_keychain_services(config):
+        res = runner([SECURITY, "find-generic-password", "-s", service])
+        if res.returncode == 0:
+            found.append(service)
+        elif res.returncode != SECURITY_NOT_FOUND:
+            unknown.append(f"{service} (exit {res.returncode})")
+    if found:
+        return Check(
+            name, False,
+            "your login Keychain holds a Claude Code OAuth token "
+            f"({', '.join(found)}) and sandboxed commands can reach the Keychain "
+            "(the sandbox allows mach-lookup com.apple.SecurityServer; denyRead "
+            "does not cover it), so a sandboxed `security find-generic-password "
+            "-w` may read it. Accepted risk in laptop mode; use server mode "
+            "(worker users cannot open your Keychain) for real isolation",
+        )  # fmt: skip
+    if unknown:
+        return Check(
+            name, True,
+            f"inconclusive: `security` failed for {', '.join(unknown)}",
+            warn=True,
+        )  # fmt: skip
+    return Check(name, True, "no Claude Code credentials item in the Keychain")
+
+
+# M3c final fixes: gh's default login (without --insecure-storage) keeps its
+# token in the login Keychain under this service, reachable from sandboxed
+# Bash like the Claude item above.
+GH_KEYCHAIN_SERVICE = "gh:github.com"
+
+
+def gh_keychain_check(config: Config, runner: Runner) -> Check:
+    """Existence only, like keychain_check: `security find-generic-password
+    -s gh:github.com` without -w / -g; only the exit status is read. macOS
+    laptop mode, --canary."""
+    name = "gh keychain"
+    res = runner([SECURITY, "find-generic-password", "-s", GH_KEYCHAIN_SERVICE])
+    if res.returncode == SECURITY_NOT_FOUND:
+        return Check(name, True, "no gh token item in the Keychain")
+    if res.returncode != 0:
+        return Check(
+            name, True,
+            f"inconclusive: `security` failed for {GH_KEYCHAIN_SERVICE} "
+            f"(exit {res.returncode})",
+            warn=True,
+        )  # fmt: skip
+    s = config.settings
+    gh_dir = str(s.gh_config_dir) if s.gh_config_dir else "<gh_config_dir>"
+    return Check(
+        name, False,
+        f"your login Keychain holds a GitHub token ({GH_KEYCHAIN_SERVICE}, "
+        "from a gh login without --insecure-storage) and sandboxed Bash can "
+        "reach the Keychain (mach-lookup com.apple.SecurityServer; denyRead "
+        "does not cover it). fix: env GH_CONFIG_DIR="
+        f"{gh_dir} {s.gh_cli or 'gh'} auth login --hostname github.com "
+        "--git-protocol https --insecure-storage, then remove the Keychain "
+        "item (gh auth logout for that login, or Keychain Access)",
+    )  # fmt: skip

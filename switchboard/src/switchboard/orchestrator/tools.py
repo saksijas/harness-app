@@ -31,6 +31,7 @@ from switchboard.core.service import NotFound
 from switchboard.core.snapshot import status_snapshot
 from switchboard.core.worktrees import WorktreeError
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
+from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
 
 log = logging.getLogger(__name__)
 
@@ -243,7 +244,10 @@ class OrchestratorTools:
 
     @_guarded
     async def status(self, args: dict[str, Any]) -> ToolResult:
-        return _ok(status_snapshot(self.core))
+        # M3c Task 10: the live repo list (repos added while the session is
+        # open are missing from the system prompt).
+        repos = repos_entry(self.manager.config.repos)
+        return _ok({**status_snapshot(self.core), **repos})
 
     @_guarded
     async def create_task(self, args: dict[str, Any]) -> ToolResult:
@@ -271,7 +275,14 @@ class OrchestratorTools:
             self.manager.config.repo(repo)
         except KeyError:
             known = ", ".join(r.alias for r in self.manager.config.repos)
-            return _error(f"unknown repo {repo!r}; configured repos: {known}")
+            # M3c Task 10: the orchestrator never registers a repo (no tool
+            # does); the operator decides.
+            return _error(
+                f"unknown repo {repo!r}; configured repos: {known or '(none)'}. "
+                "It is not registered: ask the operator whether to add it "
+                "(Settings > Add repo, or `switchboard repo add owner/name`); "
+                "do not register it yourself."
+            )
         persona_id = None
         if persona_arg is not None:
             found = self._persona_named(persona_arg)
@@ -345,7 +356,13 @@ class OrchestratorTools:
                 {
                     "task_id": task_id,
                     "status": task.status,
-                    "note": capacity.waiting_note(self.core, self._runtime_of(task)),
+                    # M3c final review: the same note the API gives.
+                    "note": capacity.waiting_note(
+                        self.core,
+                        self._runtime_of(task),
+                        skip_percent=self.manager.config.settings.usage_skip_percent,
+                        config_hint=capacity.config_hint_of(self.manager.config),
+                    ),
                 }
             )
         return _ok(

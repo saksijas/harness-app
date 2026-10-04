@@ -441,3 +441,84 @@ def test_build_seeds_the_persona_presets_once(config) -> None:
         "Reviewer",
         "Stack Reviewer",
     ]
+
+
+# M3c Task 3: account health monitor wiring.
+def test_startup_does_not_wait_for_a_hung_probe_and_records_the_rest(config):
+    import asyncio
+
+    from switchboard.core import account_state as st
+    from tests.test_health_monitor import FakeProber, ok
+
+    async def hang():
+        await asyncio.sleep(60)
+
+    # cap = timeout + 10 = 11 s: the hung probe outlives the whole test.
+    prober = FakeProber({"claude-a": hang, "claude-b": ok("b" * 16)})
+    app, manager = build(config, runtimes={"claude": FakeRuntime()}, prober=prober)
+    assert app.state.health is not None
+    start = time.monotonic()
+    with TestClient(app):
+        assert time.monotonic() - start < 3  # startup did not wait for probes
+        wait_for(lambda: st.get_state(manager.core, "claude-b").health == "ok")
+        assert st.get_state(manager.core, "claude-a").health == "unknown"
+    # Shutdown cancelled the hung probe instead of waiting for its cap.
+    assert time.monotonic() - start < 6
+
+
+def test_build_with_injected_runtimes_never_probes(config):
+    app, _ = build(config, runtimes={"claude": FakeRuntime()})
+    assert app.state.health is None
+
+
+def test_production_build_probes(config):
+    app, manager = build(config, environ={})
+    assert app.state.health is not None
+    manager.core.conn.close()
+
+
+def test_a_notice_reaches_the_operator_and_a_recovery_pumps(config, monkeypatch):
+    from switchboard.core import account_state as st
+    from switchboard.core.account_state import ProbeResult
+    from tests.test_health_monitor import FakeProber, ok
+
+    # Only the health loop is fast: the queue tick (10 s) cannot be what starts
+    # the task, so the monitor's own pump does.
+    monkeypatch.setattr(app_module, "HEALTH_TICK_SECONDS", 0.05)
+    make_repo(config.repos[0].path)
+    results = {
+        "claude-a": ProbeResult("auth", "not logged in"),
+        "claude-b": ProbeResult("auth", "not logged in"),
+    }
+    app, manager = build(
+        config, runtimes={"claude": FakeRuntime()}, prober=FakeProber(results)
+    )
+    core = manager.core
+    with TestClient(app) as client:
+        wait_for(lambda: not st.get_state(core, "claude-b").usable)
+        r = client.post(
+            "/api/tasks", headers=H, json={"title": "t", "repo": "app", "start": True}
+        )
+        tid = r.json()["id"]
+        assert core.get_task(tid).status == "queued"
+        # The operator hears about it on the existing path (web messages here).
+        notes = core.conn.execute(
+            "SELECT text FROM messages WHERE direction = 'orch_to_user'"
+        ).fetchall()
+        assert any("claude-a" in n[0] and "fix:" in n[0] for n in notes)
+        results["claude-b"] = ok("b" * 16)
+        client.app.state.health._last = None  # due now
+        wait_for(lambda: bool(core.list_runs(task_id=tid)))
+        assert core.list_runs(task_id=tid)[0].account == "claude-b"
+
+
+# M3c Task 4: a run's rate-limit failure is probed (auth vs limit) by the
+# same monitor; without probing it is decided from the text alone.
+def test_the_run_manager_probes_through_the_health_monitor(config):
+    from tests.test_health_monitor import FakeProber, ok
+
+    prober = FakeProber({"claude-a": ok(), "claude-b": ok()})
+    app, manager = build(config, runtimes={"claude": FakeRuntime()}, prober=prober)
+    assert manager.health is app.state.health is not None
+    _, manager = build(config, runtimes={"claude": FakeRuntime()})
+    assert manager.health is None

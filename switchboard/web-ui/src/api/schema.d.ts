@@ -21,6 +21,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/accounts/{alias}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Account
+         * @description Probe one account now through the health monitor (its rules, caps
+         *     and notices). Answers within CHECK_WAIT: with the result, or with
+         *     `checking: true` while the probe is still queued or running (GET
+         *     /accounts and the live stream show the result when it lands). A
+         *     second request for the same account joins the probe in flight.
+         */
+        post: operations["check_account_api_accounts__alias__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -64,6 +88,40 @@ export interface paths {
         };
         /** Event Stream */
         get: operations["event_stream_api_events_stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Github Status */
+        get: operations["github_status_api_github_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github/repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Github Repos */
+        get: operations["github_repos_api_github_repos_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -236,6 +294,24 @@ export interface paths {
         };
         /** Repos */
         get: operations["repos_api_repos_get"];
+        put?: never;
+        /** Add Repo Route */
+        post: operations["add_repo_route_api_repos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repos/{alias}/add-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Add Status */
+        get: operations["add_status_api_repos__alias__add_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -442,14 +518,55 @@ export interface components {
             active_runs: number;
             /** Alias */
             alias: string;
+            /**
+             * Checking
+             * @default false
+             */
+            checking: boolean;
+            /** Cooldown Kind */
+            cooldown_kind?: string | null;
+            /** Cooldown Reason */
+            cooldown_reason?: string | null;
             /** Cooldown Until */
             cooldown_until: string | null;
+            /**
+             * Disabled
+             * @default false
+             */
+            disabled: boolean;
+            /** Fingerprint */
+            fingerprint?: string | null;
+            /** Fix */
+            fix?: string | null;
+            /** Fix Warning */
+            fix_warning?: string | null;
+            /**
+             * Health
+             * @default unknown
+             */
+            health: string;
+            /** Health At */
+            health_at?: string | null;
+            /** Health Detail */
+            health_detail?: string | null;
             /** Max Runs */
             max_runs: number;
             /** Provider */
             provider: string;
+            /**
+             * Status
+             * @default
+             */
+            status: string;
             /** Usable */
             usable: boolean;
+            /**
+             * Usage
+             * @default []
+             */
+            usage: components["schemas"]["UsageOut"][];
+            /** Usage At */
+            usage_at?: string | null;
         };
         /** ActiveRunOut */
         ActiveRunOut: {
@@ -607,6 +724,42 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** GithubRepoOut */
+        GithubRepoOut: {
+            /** Alias */
+            alias: string | null;
+            /** Default Branch */
+            default_branch: string | null;
+            /** Registered */
+            registered: boolean;
+            /** Slug */
+            slug: string;
+            /**
+             * Visibility
+             * @enum {string}
+             */
+            visibility: "public" | "private" | "internal" | "unknown";
+        };
+        /** GithubReposOut */
+        GithubReposOut: {
+            /** Cached At */
+            cached_at: string;
+            /** Repos */
+            repos: components["schemas"]["GithubRepoOut"][];
+            /** Stale */
+            stale: boolean;
+        };
+        /** GithubStatusOut */
+        GithubStatusOut: {
+            /** Configured */
+            configured: boolean;
+            /** Fix */
+            fix: string | null;
+            /** Login */
+            login: string | null;
+            /** Signed In */
+            signed_in: boolean;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -655,6 +808,15 @@ export interface components {
             question_id: string | null;
             /** Text */
             text: string;
+        };
+        /** NewRepo */
+        NewRepo: {
+            /** Alias */
+            alias?: string | null;
+            /** Default Branch */
+            default_branch?: string | null;
+            /** Slug */
+            slug: string;
         };
         /** NewTask */
         NewTask: {
@@ -889,6 +1051,33 @@ export interface components {
             /** Task Ids */
             task_ids: string[];
         };
+        /** RepoAddOut */
+        RepoAddOut: {
+            /** Alias */
+            alias: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "accepted";
+        };
+        /** RepoAddStatusOut */
+        RepoAddStatusOut: {
+            /** Alias */
+            alias: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Root Steps
+             * @default []
+             */
+            root_steps: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "cloning" | "added" | "needs_root" | "failed" | "unknown";
+        };
         /** RepoOut */
         RepoOut: {
             /** Alias */
@@ -1121,6 +1310,15 @@ export interface components {
             /** Worktree */
             worktree: string | null;
         };
+        /** UsageOut */
+        UsageOut: {
+            /** Kind */
+            kind: string;
+            /** Resets At */
+            resets_at: string | null;
+            /** Used Percent */
+            used_percent: number | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1162,6 +1360,53 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CapacityOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_account_api_accounts__alias__check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                alias: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description probing off / not configured */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -1274,6 +1519,84 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    github_status_api_github_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    github_repos_api_github_repos_get: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubReposOut"];
+                };
+            };
+            /** @description GitHub is not set up */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1662,6 +1985,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_repo_route_api_repos_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRepo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoAddOut"];
+                };
+            };
+            /** @description taken, in flight, or GitHub not set up */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_status_api_repos__alias__add_status_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                alias: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoAddStatusOut"];
                 };
             };
             /** @description Validation Error */

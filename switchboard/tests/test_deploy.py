@@ -122,9 +122,12 @@ def test_codex_wrappers_exec_fixed_paths_and_pin_the_arguments() -> None:
     worker = keys(DEPLOY / "codex-worker")
     assert "CODEX_BIN=/opt/switchboard/codex/codex" in worker
     assert 'exec "$CODEX_BIN" "$@"' in worker
+    # M3c Task 6: the app-server vector stays strict; `login --device-auth`
+    # (M3c Task 6 fixes) is a second pinned vector (login_argv), never a `$*`
+    # match.
     strict = (
-        'if [[ $# -ne 3 || "$1" != app-server || "$2" != --listen '
-        '|| "$3" != stdio:// ]]; then'
+        'if [[ $login_argv -eq 0 && ( $# -ne 3 || "$1" != app-server '
+        '|| "$2" != --listen || "$3" != stdio:// ) ]]; then'
     )
     assert strict in worker
     assert 'if [[ "$*"' not in "\n".join(worker)
@@ -146,7 +149,7 @@ def run_codex_worker(*args: str, env: dict[str, str] | None = None):
     "args",
     [
         ("exec", "hi"),
-        ("login",),
+        ("login", "--with-api-key"),  # M3c Task 6: only `login --device-auth`
         ("app-server",),
         ("app-server", "--listen", "ws://0.0.0.0:1"),
         ("app-server", "--listen", "stdio://", "-c", "sandbox_mode=danger-full-access"),
@@ -425,7 +428,8 @@ def test_readme_installs_and_verifies_the_codex_worker() -> None:
         "deploy/codex-worker-cli /usr/local"
     )
     assert "root:root 0711" in readme or "root:root | 0711" in readme
-    assert "must resolve to `/srv/switchboard/accounts/codex-<alias>`" in readme
+    # M3c final review: one name for Codex dirs (deliberate change).
+    assert "must resolve to `/srv/switchboard/accounts/<codex alias>`" in readme
 
 
 def test_readme_states_the_codex_isolation_limits() -> None:
@@ -545,3 +549,491 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         proc = run_git_copy(copy, home, env)
         assert proc.returncode == 64, (label, proc.stderr)
         assert "GIT_" in proc.stderr, label
+
+
+# M3c Task 2: `claude-worker --sb-fingerprint` lets the daemon learn which
+# Anthropic account an alias is logged into without reading sbworker's config
+# dir. Failure modes: it prints more than the one field (a token, the email,
+# a traceback on stdout); it reads a directory outside the accounts root (a
+# `..`, a symlink out, a sibling like accounts-evil/, a nested dir); a
+# daemon-chosen SB_ACCOUNTS_ROOT widens the root on the host (sudo's env_reset
+# strips it: test_sudoers_allows_only_the_two_worker_wrappers pins env_keep
+# exactly); extra arguments reach the Claude binary; a missing or malformed
+# .claude.json prints anything on stdout.
+
+
+def fingerprint(env: dict[str, str], *extra: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(DEPLOY / "claude-worker"), "--sb-fingerprint", *extra],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_claude_worker_fingerprint_prints_only_the_account_uuid(tmp_path):
+    import json
+
+    root = tmp_path / "accounts"
+    (root / "a").mkdir(parents=True)
+    (root / "a" / ".claude.json").write_text(
+        json.dumps(
+            {
+                "oauthAccount": {"accountUuid": "u-1", "emailAddress": "x@y.z"},
+                "secret": "s3cr3t",
+            }
+        )
+    )
+    env = {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": str(root / "a")}
+    ok = fingerprint(env)
+    assert ok.stdout == "u-1\n" and ok.returncode == 0
+    assert "x@y.z" not in ok.stderr and "s3cr3t" not in ok.stderr
+    bad = fingerprint({**env, "CLAUDE_CONFIG_DIR": str(tmp_path)})  # outside
+    assert bad.returncode == 64 and bad.stdout == ""
+
+
+def test_claude_worker_fingerprint_refuses_paths_outside_the_root(tmp_path):
+    import json
+
+    root = tmp_path / "accounts"
+    (root / "a" / "nested").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    for d in (root / "a", root / "a" / "nested", outside, tmp_path / "accounts-evil"):
+        d.mkdir(exist_ok=True)
+        (d / ".claude.json").write_text(
+            json.dumps({"oauthAccount": {"accountUuid": "u-leak"}})
+        )
+    (root / "link").symlink_to(outside)
+    for label, value in {
+        "sibling prefix": str(tmp_path / "accounts-evil"),
+        "dot-dot": f"{root}/a/../../outside",
+        "symlink out": str(root / "link"),
+        "the root itself": str(root),
+        "nested": str(root / "a" / "nested"),
+        "empty": "",
+        "missing": str(root / "nope"),
+    }.items():
+        env = {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": value}
+        proc = fingerprint(env)
+        assert proc.returncode == 64 and proc.stdout == "", (label, proc.stderr)
+        assert "u-leak" not in proc.stderr, label
+    unset = fingerprint({"SB_ACCOUNTS_ROOT": str(root)})
+    assert unset.returncode == 64 and unset.stdout == ""
+    extra = fingerprint(
+        {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": str(root / "a")}, "x"
+    )
+    assert extra.returncode == 64 and extra.stdout == ""
+
+
+def test_claude_worker_fingerprint_refusals_never_echo_paths(tmp_path):
+    # Task 2 review: the refusal is a constant message. Echoing a path (the
+    # accounts root, the resolved dir, a symlink target) or the worker user
+    # tells the daemon about sbworker's filesystem layout.
+    root = tmp_path / "accounts"
+    (root / "a" / "nested").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / "link").symlink_to(outside)
+    cases = {
+        "extra arg": ({"CLAUDE_CONFIG_DIR": str(root / "a")}, ("x",)),
+        "dot-dot": ({"CLAUDE_CONFIG_DIR": f"{root}/a/../../outside"}, ()),
+        "missing root": (
+            {"CLAUDE_CONFIG_DIR": str(root / "a"), "SB_ACCOUNTS_ROOT": "/nope/r"},
+            (),
+        ),
+        "missing dir": ({"CLAUDE_CONFIG_DIR": str(root / "nope")}, ()),
+        "symlink out": ({"CLAUDE_CONFIG_DIR": str(root / "link")}, ()),
+        "nested": ({"CLAUDE_CONFIG_DIR": str(root / "a" / "nested")}, ()),
+        "the root": ({"CLAUDE_CONFIG_DIR": str(root)}, ()),
+    }
+    for label, (env, extra) in cases.items():
+        proc = fingerprint({"SB_ACCOUNTS_ROOT": str(root), **env}, *extra)
+        assert proc.returncode == 64 and proc.stdout == "", (label, proc.stderr)
+        assert proc.stderr.startswith("claude-worker: "), (label, proc.stderr)
+        assert "/" not in proc.stderr.removeprefix("claude-worker: "), (
+            label,
+            proc.stderr,
+        )
+        assert os.environ.get("USER", "\0") not in proc.stderr, label
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        None,
+        "{not json",
+        "[]",
+        '{"oauthAccount": {}}',
+        '{"oauthAccount": "x"}',
+        '{"oauthAccount": {"accountUuid": ""}}',
+        '{"oauthAccount": {"accountUuid": "a\\nb"}}',
+        '{"oauthAccount": {"accountUuid": 7}}',
+    ],
+)
+def test_claude_worker_fingerprint_without_a_uuid_prints_nothing(tmp_path, content):
+    root = tmp_path / "accounts"
+    (root / "a").mkdir(parents=True)
+    if content is not None:
+        (root / "a" / ".claude.json").write_text(content)
+    proc = fingerprint(
+        {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": str(root / "a")}
+    )
+    assert proc.returncode == 1 and proc.stdout == ""
+    assert "Traceback" not in proc.stderr and "not json" not in proc.stderr
+    assert "no account uuid" in proc.stderr  # not the Claude binary failing
+
+
+def test_claude_worker_fingerprint_never_runs_the_claude_binary() -> None:
+    lines = keys(DEPLOY / "claude-worker")
+    start = lines.index('if [[ "${1:-}" == --sb-fingerprint ]]; then')
+    end = start + lines[start:].index("fi")
+    block = lines[start:end]
+    assert not [line for line in block if "CLAUDE_BIN" in line]
+    execs = [line for line in block if line.startswith("exec ")]
+    assert len(execs) == 1 and execs[0].startswith("exec /usr/bin/python3 -I -c ")
+    # M3c Task 6 fixes: the root and its check moved above the block (shared
+    # with the run path and --sb-session-copy); CLAUDE_CONFIG_DIR passes the
+    # check, and is replaced by its resolved path, before the block runs.
+    root_line = 'ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"'
+    assert root_line in lines[:start] and root_line not in block
+    check = 'account_dir_check "$CLAUDE_CONFIG_DIR" CLAUDE_CONFIG_DIR'
+    assert check in lines[:start]
+    assert lines[:start].index(check) < lines.index('export CLAUDE_CONFIG_DIR="$real"')
+    assert lines.index('export CLAUDE_CONFIG_DIR="$real"') < start
+    assert block[-1] == 'print(u)\' "$CLAUDE_CONFIG_DIR"'  # the checked dir
+    # Still the first exec of the CLI: -v|--version, before the fingerprint.
+    assert lines.index('1:-v|1:--version) exec "$CLAUDE_BIN" "$@" ;;') < start
+
+
+# M3c Task 6: `switchboard account login` runs `codex-worker-cli login
+# --device-auth` (M3c Task 6 fixes: a headless server cannot answer bare
+# `login`'s localhost browser callback, and `login status` is gone: nothing
+# used it and it prints a partly masked key). Failure modes: the login path
+# widens the wrapper into a general exec (`exec`, `login --with-api-key`,
+# `-c ...`, extra words, the words in one argument, bare `login`, `login
+# status`); a `$*` match lets "login --device-auth" as one argument through;
+# the login path skips the CODEX_HOME, TMPDIR or git-pin validation, so it
+# could log in to (or write) a directory outside the accounts root or run a
+# program through a planted git config.
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("login", "--with-api-key"),
+        ("login", "--api-key", "sk-x"),
+        ("login", "status", "x"),
+        # M3c Task 6 fixes: `login --device-auth` is now the allowed vector
+        # (it was refused here); bare `login` and `login status` are refused.
+        ("login",),
+        ("login", "status"),
+        ("login", "--device-auth", "x"),
+        ("login", "--device-auth", "--with-api-key"),
+        ("--device-auth", "login"),
+        ("login --device-auth",),
+        ("login", "--device-auth="),
+        ("login", "--Device-auth"),
+        ("login", "-c", "x=1"),
+        ("-c", "x=1", "login"),
+        ("login status",),
+        ("status",),
+        ("status", "login"),
+        ("logout",),
+        ("exec", "x"),
+        ("login", ""),
+    ],
+)
+def test_codex_worker_login_vector_is_pinned(args) -> None:
+    proc = run_codex_worker(*args, env={"CODEX_HOME": "/tmp/h"})
+    assert proc.returncode == 64
+    assert "only 'app-server --listen stdio://' and 'login --device-auth'" in (
+        proc.stderr
+    )
+
+
+@pytest.mark.parametrize("args", [("login", "--device-auth")])
+def test_codex_worker_login_passes_and_keeps_every_validation(
+    tmp_path: Path, args
+) -> None:
+    from switchboard.core.worktrees import readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+
+    def run(env: dict[str, str]):
+        return subprocess.run(
+            ["bash", str(copy), *args],
+            env={"PATH": "/usr/bin:/bin", **env},
+            capture_output=True,
+            text=True,
+        )
+
+    ok = run({"CODEX_HOME": str(home)})
+    assert ok.returncode != 64, ok.stderr  # reaches the (absent) pinned binary
+    pinned, _ = readonly_git_env(git_dir, wt)
+    ok = run({"CODEX_HOME": str(home), **pinned})
+    assert ok.returncode != 64, ok.stderr
+    root = tmp_path.resolve() / "accounts"
+    (root / "claude-a").mkdir()
+    for label, env in {
+        "no CODEX_HOME": {},
+        "outside the root": {"CODEX_HOME": "/etc"},
+        "claude account": {"CODEX_HOME": str(root / "claude-a")},
+        "traversal": {"CODEX_HOME": f"{home}/../claude-a"},
+        "shared tmp": {"CODEX_HOME": str(home), "TMPDIR": "/tmp"},
+        "planted git dir": {
+            "CODEX_HOME": str(home),
+            **pinned,
+            "GIT_COMMON_DIR": str(tmp_path),
+        },
+        "git config pair": {
+            "CODEX_HOME": str(home),
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.sshCommand",
+            "GIT_CONFIG_VALUE_0": "touch /tmp/pwned",
+        },
+    }.items():
+        proc = run(env)
+        assert proc.returncode == 64, (label, proc.stderr)
+
+
+# M3c Task 7: `claude-worker --sb-session-copy FROM TO ID` copies one
+# session's transcript between two account dirs for "retry on another
+# account" (the daemon cannot read sbworker's dirs). Pinned like
+# --sb-fingerprint. Failure modes: it reads or writes outside the accounts
+# root (`..`, a symlink out, a sibling prefix, a nested dir, the root
+# itself); it copies within one account; it takes extra arguments or a
+# hostile id; a refusal echoes a path; it runs the Claude binary. The copy's
+# own behaviour (no overwrite, no symlinks, credentials never copied, exit 3
+# not found, 4 a different copy) is pinned in tests/test_session_move.py.
+# Merge of M3c Task 6 fixes: CLAUDE_CONFIG_DIR passes the shared check here
+# too, and TO must be that directory (the daemon passes the target there).
+SESSION = "0b0f8c5e-6d0a-4a54-9d3a-4f9d2b0c1e11"
+
+
+def session_copy(root: Path, *args: str) -> subprocess.CompletedProcess:
+    # The daemon passes the target as CLAUDE_CONFIG_DIR, like every worker call.
+    env = {"PATH": os.environ["PATH"], "SB_ACCOUNTS_ROOT": str(root)}
+    env["CLAUDE_CONFIG_DIR"] = str(root / "b")
+    return subprocess.run(
+        ["bash", str(DEPLOY / "claude-worker"), "--sb-session-copy", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+# M3c Task 6 fixes: claude-worker bounds CLAUDE_CONFIG_DIR on every
+# invocation, as codex-worker does CODEX_HOME (it only did for
+# --sb-fingerprint). Failure modes: the daemon points the CLI (as sbworker) at
+# a directory outside the accounts root through `..`, a symlink out, a sibling
+# whose name starts with the root's (accounts-evil/), a nested dir or the
+# root itself; a missing dir is created by the CLI; a refusal echoes a path;
+# a valid M2/M3b dir (/srv/switchboard/accounts/<alias>, any alias) is
+# refused; `--version` (doctor's `worker cli` check) now needs an account.
+
+
+def claude_worker(env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(DEPLOY / "claude-worker"), *args],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_claude_worker_session_copy(tmp_path):
+    root = tmp_path / "accounts"
+    f = root / "a" / "projects" / "-wt" / f"{SESSION}.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text("h\n")
+    (root / "b").mkdir()
+    ok = session_copy(root, str(root / "a"), str(root / "b"), SESSION)
+    assert ok.returncode == 0, ok.stderr
+    assert ok.stdout == ""
+    assert (root / "b" / "projects" / "-wt" / f"{SESSION}.jsonl").read_text() == "h\n"
+    assert f.read_text() == "h\n"
+    absent = "11111111-2222-3333-4444-555555555555"
+    gone = session_copy(root, str(root / "a"), str(root / "b"), absent)
+    assert gone.returncode == 3 and gone.stdout == ""
+
+
+def test_claude_worker_session_copy_refuses_paths_and_ids(tmp_path):
+    root = tmp_path / "accounts"
+    (root / "a" / "nested").mkdir(parents=True)
+    (root / "b").mkdir()
+    (root / "c").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tmp_path / "accounts-evil").mkdir()
+    (root / "link").symlink_to(outside)
+    a, b = str(root / "a"), str(root / "b")
+    cases = {
+        "target outside": (a, str(outside), SESSION),
+        "source outside": (str(outside), b, SESSION),
+        "sibling prefix": (a, str(tmp_path / "accounts-evil"), SESSION),
+        "dot-dot": (a, f"{root}/a/../../outside", SESSION),
+        "symlink out": (a, str(root / "link"), SESSION),
+        "the root": (a, str(root), SESSION),
+        "nested": (a, str(root / "a" / "nested"), SESSION),
+        "missing": (a, str(root / "nope"), SESSION),
+        "empty": (a, "", SESSION),
+        "same account": (a, a, SESSION),
+        "same account via link": (a, f"{root}/./a", SESSION),
+        "target is not the config dir": (a, str(root / "c"), SESSION),
+        "hostile id": (a, b, "../x"),
+        "slash id": (a, b, "a/b"),
+        "long id": (a, b, "a" * 200),
+        "not a uuid": (a, b, "deadbeef-0000"),
+        "newline id": (a, b, f"{SESSION}\n"),
+        "too few": (a, b),
+        "too many": (a, b, SESSION, "x"),
+    }
+    for label, args in cases.items():
+        proc = session_copy(root, *args)
+        assert proc.returncode == 64 and proc.stdout == "", (label, proc.stderr)
+        assert proc.stderr.startswith("claude-worker: "), (label, proc.stderr)
+        message = proc.stderr.removeprefix("claude-worker: ")
+        assert "/" not in message, (label, proc.stderr)
+        assert os.environ.get("USER", "\0") not in proc.stderr, label
+    assert list(outside.iterdir()) == []
+    assert list((root / "c").iterdir()) == []
+    missing_root = session_copy(tmp_path / "nope", a, b, SESSION)
+    assert missing_root.returncode == 64
+    # The shared check covers the session copy's CLAUDE_CONFIG_DIR too: a bad
+    # one is refused even when FROM and TO are fine.
+    for label, value in {
+        "unset": None,
+        "outside": str(outside),
+        "dot-dot": f"{root}/b/../../outside",
+        "symlink out": str(root / "link"),
+        "the root": str(root),
+    }.items():
+        env = {"SB_ACCOUNTS_ROOT": str(root)}
+        if value is not None:
+            env["CLAUDE_CONFIG_DIR"] = value
+        proc = claude_worker(env, "--sb-session-copy", a, b, SESSION)
+        assert proc.returncode == 64 and proc.stdout == "", (label, proc.stderr)
+        assert proc.stderr.startswith("claude-worker: "), (label, proc.stderr)
+        assert "/" not in proc.stderr.removeprefix("claude-worker: "), label
+    assert list(outside.iterdir()) == []
+    assert not (root / "b" / "projects").exists()
+
+
+def test_claude_worker_session_copy_never_runs_the_claude_binary() -> None:
+    lines = keys(DEPLOY / "claude-worker")
+    start = lines.index('if [[ "${1:-}" == --sb-session-copy ]]; then')
+    end = start + lines[start:].index("fi")
+    block = lines[start:end]
+    assert not [line for line in block if "CLAUDE_BIN" in line]
+    execs = [line for line in block if line.startswith("exec ")]
+    assert len(execs) == 1 and execs[0].startswith("exec /usr/bin/python3 -I -c ")
+    # Merge of M3c Task 6 fixes: ROOT is defined once, above every helper
+    # block (test_claude_worker_helpers_share_one_root_and_one_check), and
+    # FROM and TO go through the shared check before the exec.
+    root_line = 'ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"'
+    assert root_line in lines[:start] and root_line not in block
+    exec_at = block.index(execs[0])
+    assert block.index('account_dir_check "$2" FROM') < exec_at
+    assert block.index('account_dir_check "$3" TO') < exec_at
+    refusal = 'refuse "TO is not CLAUDE_CONFIG_DIR"'
+    bound = f'[[ "$to" == "$CLAUDE_CONFIG_DIR" ]] || {refusal}'
+    assert block.index(bound) < exec_at
+    # Before the exec of the CLI.
+    assert start < lines.index('exec "$CLAUDE_BIN" "$@"')
+
+
+def test_claude_worker_bounds_the_config_dir_for_every_run(tmp_path):
+    root = tmp_path / "accounts"
+    (root / "claude-a" / "nested").mkdir(parents=True)
+    (root / "work").mkdir()  # an M2 alias without a provider prefix
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tmp_path / "accounts-evil").mkdir()
+    (root / "link").symlink_to(outside)
+    cases = {
+        "dot-dot": f"{root}/claude-a/../../outside",
+        "dot-dot inside": f"{root}/claude-a/../work",
+        "symlink out": str(root / "link"),
+        "sibling prefix": str(tmp_path / "accounts-evil"),
+        "missing": str(root / "nope"),
+        "nested": str(root / "claude-a" / "nested"),
+        "the root": str(root),
+        "outside": str(outside),
+    }
+    for argv in (("--print", "hi"), ("auth", "login"), ("auth", "status")):
+        for label, value in cases.items():
+            proc = claude_worker(
+                {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": value}, *argv
+            )
+            assert proc.returncode == 64, (label, argv, proc.stderr)
+            assert proc.stderr.startswith("claude-worker: "), (label, proc.stderr)
+            assert "/" not in proc.stderr.removeprefix("claude-worker: "), (
+                label,
+                proc.stderr,
+            )
+        assert not (root / "nope").exists()
+        for good in ("claude-a", "work"):
+            # passes validation, then fails on the absent pinned binary
+            ok = claude_worker(
+                {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": str(root / good)},
+                *argv,
+            )
+            assert ok.returncode != 64, (good, ok.stderr)
+            assert not ok.stderr.startswith("claude-worker: "), ok.stderr
+
+
+def test_claude_worker_version_needs_no_config_dir():
+    # doctor's `worker cli` check runs `--version` without an account.
+    proc = claude_worker({}, "--version")
+    assert proc.returncode != 64 and not proc.stderr.startswith("claude-worker: ")
+
+
+# M3c final fixes: the account-free `--version` path takes exactly one
+# argument (as codex-worker's). Failure mode: `--version <anything>` (or
+# `-v --print ...`) reaches the CLI with no account check.
+@pytest.mark.parametrize(
+    "argv", [("--version", "--print", "hi"), ("-v", "x"), ("--version", "")]
+)
+def test_claude_worker_version_takes_exactly_one_argument(argv):
+    proc = claude_worker({}, *argv)
+    assert proc.returncode == 64, proc.stderr
+    assert proc.stderr.startswith("claude-worker: ")
+    assert claude_worker({}, "-v").returncode != 64
+
+
+def test_claude_worker_checks_the_config_dir_before_the_binary():
+    lines = keys(DEPLOY / "claude-worker")
+    final = lines.index('exec "$CLAUDE_BIN" "$@"')
+    before = lines[:final]
+    check = 'account_dir_check "$CLAUDE_CONFIG_DIR" CLAUDE_CONFIG_DIR'
+    assert check in before  # the run path passes the shared check
+    assert 'export CLAUDE_CONFIG_DIR="$real"' in before
+    assert before.index(check) < before.index('export CLAUDE_CONFIG_DIR="$real"')
+    start = lines.index('if [[ "${1:-}" == --sb-fingerprint ]]; then')
+    assert before.index(check) < start  # and so does the fingerprint
+
+
+def test_claude_worker_helpers_share_one_root_and_one_check():
+    # Merge of M3c Task 6 fixes into Task 7: one ROOT and one config-dir check
+    # run before every helper block and the CLI; no block defines its own
+    # root or refusal function (a copy could drift and loosen).
+    lines = keys(DEPLOY / "claude-worker")
+    root_line = 'ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"'
+    assert [line for line in lines if line.startswith("ROOT=")] == [root_line]
+    root_check = (
+        'root_real=$(realpath -- "$ROOT" 2>/dev/null)'
+        ' || refuse "the accounts root does not exist"'
+    )
+    assert [ln for ln in lines if "realpath" in ln and "$ROOT" in ln] == [root_check]
+    assert [line for line in lines if line.endswith("() {")] == [
+        "refuse() {",
+        "account_dir_check() {",
+    ]
+    check = lines.index('account_dir_check "$CLAUDE_CONFIG_DIR" CLAUDE_CONFIG_DIR')
+    root_at = lines.index(root_line)
+    version = lines.index('1:-v|1:--version) exec "$CLAUDE_BIN" "$@" ;;')
+    assert version < root_at < lines.index("account_dir_check() {") < check
+    for helper in ("--sb-fingerprint", "--sb-session-copy"):
+        start = lines.index(f'if [[ "${{1:-}}" == {helper} ]]; then')
+        assert check < start, helper
+    assert check < lines.index('exec "$CLAUDE_BIN" "$@"')

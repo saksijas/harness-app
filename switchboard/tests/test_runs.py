@@ -1,10 +1,13 @@
 import asyncio
-from datetime import timedelta
+import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from switchboard.core import account_state as st
 from switchboard.core import capacity, worktrees
+from switchboard.core import runs as runs_mod
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, Core
 from switchboard.core.store import connect, utcnow
@@ -553,3 +556,182 @@ async def test_tool_use_is_recorded_as_a_bounded_summary(env):
     await manager.stop(run.id)
     await fake.use_tool(run.id, "Bash", {"command": "late"})  # ignored
     assert [e.kind for e in core.run_events(run.id)][-1] == "run.status"
+
+
+# --- M3c Task 5: refusal reasons in events ----------------------------------
+#
+# Failure modes, written before the code:
+#  1. the 10 s pump writes a task.no_capacity row per tick (log flood);
+#  2. a changed reason set (an account enabled, a cooldown moved) is never
+#     recorded because an older identical row exists;
+#  3. a task that ran, was requeued and waits again for the same reasons
+#     gets no new task.no_capacity row (the old one predates its last run);
+#  4. accounts all over the usage limit leave the queue stuck forever;
+#  5. a usage-skipped account is not explained in run.account_chosen;
+#  6. a full daemon (global slot) is not told apart from "no account".
+
+
+def _kinds(core, subject_id, kind):
+    rows = core.conn.execute(
+        "SELECT data_json FROM events WHERE subject_id = ? AND kind = ? ORDER BY id",
+        (subject_id, kind),
+    ).fetchall()
+    return [json.loads(r["data_json"]) for r in rows]
+
+
+async def test_no_capacity_event_is_written_once_per_reason_set(env):
+    core, manager, _, _ = env
+    for alias in ("claude-a", "claude-b"):
+        st.set_disabled(core, alias, True)
+    task = core.create_task("A", "app")
+    for _ in range(3):
+        assert await manager.start_task(task.id) is None
+        await manager.pump_queue()
+    [row] = _kinds(core, task.id, "task.no_capacity")
+    assert row == {
+        "provider": "claude",
+        "global_slot": True,
+        "reasons": [
+            {"alias": "claude-a", "reason": "disabled by operator"},
+            {"alias": "claude-b", "reason": "disabled by operator"},
+        ],
+    }
+    st.set_disabled(core, "claude-a", False)
+    capacity.set_cooldown(core, "claude-a", core.clock() + timedelta(minutes=5))
+    await manager.pump_queue()
+    await manager.pump_queue()
+    assert len(_kinds(core, task.id, "task.no_capacity")) == 2  # reasons changed
+    st.set_disabled(core, "claude-b", False)
+    [run] = await manager.pump_queue()
+    assert run.account == "claude-b"
+    [chosen] = _kinds(core, run.id, "run.account_chosen")
+    assert chosen["account"] == "claude-b"
+    assert [r["alias"] for r in chosen["refused"]] == ["claude-a"]
+    assert chosen["over_limit"] == []
+
+
+async def test_a_requeued_task_records_its_wait_again(env):
+    core, manager, _, _ = env
+    st.set_disabled(core, "claude-a", True)
+    st.set_disabled(core, "claude-b", True)
+    task = core.create_task("A", "app")
+    assert await manager.start_task(task.id) is None
+    st.set_disabled(core, "claude-b", False)
+    run = await manager.start_task(task.id)
+    await manager.stop(run.id)
+    st.set_disabled(core, "claude-b", True)
+    assert await manager.start_task(task.id) is None
+    rows = _kinds(core, task.id, "task.no_capacity")
+    assert len(rows) == 2 and rows[0] == rows[1]
+
+
+async def test_a_full_daemon_is_recorded_as_the_global_slot(env):
+    core, manager, _, _ = env
+    manager.config.settings.max_concurrent_runs = 1
+    await manager.start_task(core.create_task("A", "app").id)
+    second = core.create_task("B", "app")
+    assert await manager.start_task(second.id) is None
+    await manager.pump_queue()
+    [row] = _kinds(core, second.id, "task.no_capacity")
+    assert row["global_slot"] is False
+    assert row["reasons"] == [{"alias": "claude-a", "reason": "busy 1/1"}]
+
+
+async def test_accounts_all_over_the_usage_limit_still_start_the_queue(env):
+    core, manager, _, _ = env
+    manager.config.settings.usage_skip_percent = 80
+    for alias, pct in (("claude-a", 85), ("claude-b", 99)):
+        st.record_usage(
+            core,
+            alias,
+            [st.UsageWindow("weekly", pct, core.clock() + timedelta(days=1))],
+        )
+    task = core.create_task("A", "app", queued=True)
+    [run] = await manager.pump_queue()
+    assert run.task_id == task.id and run.account == "claude-a"
+    assert _kinds(core, task.id, "task.no_capacity") == []
+    [chosen] = _kinds(core, run.id, "run.account_chosen")
+    assert chosen["refused"] == []
+    assert chosen["over_limit"] == [
+        {"alias": "claude-a", "reason": "weekly usage 85% (limit 80%)"},
+        {"alias": "claude-b", "reason": "weekly usage 99% (limit 80%)"},
+    ]
+    # the next start passes the busy hot account for the other hot one
+    run2 = await manager.start_task(core.create_task("B", "app").id)
+    assert run2.account == "claude-b"
+
+
+# --- M3c Task 5 fixes (review findings) -------------------------------------
+#
+# Failure modes, written before the code:
+#  1. the dedupe lookup of the task's last run.account_chosen walks every
+#     run event (782 ms per tick with 1M events, on the event loop);
+#  2. the faster lookup misses a run event and a requeued task's wait is
+#     not recorded again (covered by test_a_requeued_task_records_its_wait_again);
+#  3. a stored used_percent of "93" crashes selection and stops pump_queue;
+#  4. a long cooldown that crosses UTC midnight changes its reason text and
+#     writes one extra task.no_capacity row per day.
+
+
+def test_last_start_lookup_searches_the_events_subject_index(env):
+    core, *_ = env
+    plan = core.conn.execute(
+        "EXPLAIN QUERY PLAN " + runs_mod._LAST_START_SQL, ("task_x", 0)
+    ).fetchall()
+    details = [r["detail"] for r in plan]
+    on_events = [d for d in details if "events" in d]
+    assert on_events, details
+    # both columns, plus the id range since the last wait
+    want = "SEARCH events USING INDEX events_subject (subject_type=? AND subject_id=?"
+    assert all(d.startswith(want) and "id>?" in d for d in on_events), details
+    assert not any(d.startswith("SCAN events") for d in details), details
+
+
+async def test_last_start_lookup_finds_only_this_tasks_runs(env):
+    core, manager, _, _ = env
+    other = await manager.start_task(core.create_task("other", "app").id)
+    task = core.create_task("A", "app")
+    sql = runs_mod._LAST_START_SQL
+
+    def last_start(after=0):
+        return core.conn.execute(sql, (task.id, after)).fetchone()["id"]
+
+    assert last_start() is None
+    run = await manager.start_task(task.id)
+    [chosen] = core.conn.execute(
+        "SELECT id FROM events WHERE subject_id = ? AND kind = 'run.account_chosen'",
+        (run.id,),
+    ).fetchall()
+    core.record_event("run", run.id, "run.status", status="x")  # not a start
+    core.record_event("run", other.id, "run.account_chosen", account="claude-a")
+    assert last_start() == last_start(chosen["id"] - 1) == chosen["id"]
+    assert last_start(chosen["id"]) is None  # no start since that event
+
+
+async def test_a_string_used_percent_does_not_stop_the_pump(env):
+    core, manager, _, _ = env
+    core.conn.execute(
+        "UPDATE accounts SET usage_json = ?, usage_at = ? WHERE alias = 'claude-a'",
+        ('[{"kind": "weekly", "used_percent": "93", "resets_at": null}]', core.now()),
+    )
+    task = core.create_task("A", "app", queued=True)
+    [run] = await manager.pump_queue()
+    assert run.task_id == task.id and run.account == "claude-a"
+
+
+async def test_a_cooldown_across_utc_midnight_writes_no_extra_event(env):
+    core, manager, _, clock = env
+    clock.t = datetime(2026, 10, 4, 23, 50, tzinfo=UTC)
+    for alias in ("claude-a", "claude-b"):
+        st.set_typed_cooldown(
+            core, alias, clock.t + timedelta(days=3), "weekly", "weekly limit"
+        )
+    task = core.create_task("A", "app")
+    assert await manager.start_task(task.id) is None
+    await manager.pump_queue()
+    clock.t += timedelta(minutes=20)  # 00:10 the next day
+    await manager.pump_queue()
+    clock.t = datetime(2026, 10, 7, 0, 10, tzinfo=UTC)  # the cooldown ends today
+    await manager.pump_queue()
+    [row] = _kinds(core, task.id, "task.no_capacity")
+    assert row["reasons"][0]["reason"] == "weekly cooldown until 2026-10-07 23:50Z"

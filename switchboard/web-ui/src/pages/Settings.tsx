@@ -1,9 +1,11 @@
-import { useAccounts, useMe, useRepos } from "../api/queries";
-import type { Capacity } from "../api/types";
+import { useState } from "react";
+import { useAccountChecks, useCheckAccount, useMe, useRepos } from "../api/queries";
+import type { Account } from "../api/types";
+import { AddRepo } from "../components/AddRepo";
+import { GithubLogin } from "../components/GithubLogin"; // M3c github login
 
-type Account = Capacity["accounts"][number];
-
-/** Cooldowns are stored, not cleared: one that has passed means ready. */
+/** M2b label, for an account payload from before M3c (no `status`).
+ * Cooldowns are stored, not cleared: one that has passed means ready. */
 function accountState(a: Account, now: Date): string {
   if (!a.usable) return "needs re-login";
   if (a.cooldown_until) {
@@ -16,14 +18,79 @@ function accountState(a: Account, now: Date): string {
   return "ready";
 }
 
-/** Read-only: who is looking, run capacity, repositories, this build.
- * Access is Tailscale only (no sign-in) and there is no Web Push, so the
- * page has no actions. Only named fields are shown; nothing else the API
- * might return (config paths, ids) reaches the screen. */
-export function Settings() {
+/** Said when a cooling account's fix comes without the server's warning. */
+const COOLING_WARNING = "not needed: the account comes back by itself when the cooldown ends";
+
+function usageText(a: Account): string {
+  const usage = a.usage ?? [];
+  if (usage.length === 0) return "-";
+  return usage
+    .map((u) => `${u.kind} ${u.used_percent === null ? "?" : `${u.used_percent}%`}`)
+    .join(", ");
+}
+
+/** The fix line: nothing for a ready account; a fix that is only an override
+ * (a cooldown ends by itself) is labelled so, with its warning. */
+function FixLine({ a }: { a: Account }) {
+  if (!a.fix || !a.status || a.status === "ready") return null;
+  const warning = a.fix_warning || (a.status.startsWith("cooling") ? COOLING_WARNING : null);
+  if (warning) {
+    return (
+      <>
+        <div className="warn small">{warning}</div>
+        <div className="muted small fix">override: {a.fix}</div>
+      </>
+    );
+  }
+  return <div className="muted small fix">fix: {a.fix}</div>;
+}
+
+interface Props {
+  /** The first wait before accounts are refetched while a check is still
+   * running (it then backs off; see `CheckPoll`). */
+  checkPollMs?: number;
+}
+
+/** Check now per account: which ones are waiting for an answer, and the last
+ * error of each (one account's click never clears another's). */
+function useChecks(restart: (alias: string) => void) {
+  const check = useCheckAccount();
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const run = (alias: string) => {
+    if (pending.has(alias)) return;
+    restart(alias);
+    setPending((p) => new Set(p).add(alias));
+    setErrors(({ [alias]: _, ...rest }) => rest);
+    // mutateAsync settles once per call (mutate's own callbacks only fire
+    // for the latest one).
+    check
+      .mutateAsync(alias)
+      .catch((error: Error) => setErrors((e) => ({ ...e, [alias]: error.message })))
+      .finally(() =>
+        setPending((p) => {
+          const next = new Set(p);
+          next.delete(alias);
+          return next;
+        }),
+      );
+  };
+  return { pending, errors, run };
+}
+
+/** Who is looking, run capacity and account health, repositories, this build.
+ * Access is Tailscale only (no sign-in) and there is no Web Push. The only
+ * actions are Check now (per account) and Add repo; enable, disable and
+ * login stay CLI-only (they change what runs; login needs a terminal). Only
+ * named fields are shown; nothing else the API might return (config paths,
+ * fingerprints, ids) reaches the screen. */
+export function Settings({ checkPollMs }: Props = {}) {
   const me = useMe();
-  const accounts = useAccounts();
+  const { accounts, givenUp, restart } = useAccountChecks(
+    checkPollMs === undefined ? {} : { baseMs: checkPollMs },
+  );
   const repos = useRepos();
+  const checks = useChecks(restart);
   const now = new Date();
 
   return (
@@ -32,6 +99,8 @@ export function Settings() {
         <h2 id="access-heading">Access</h2>
         {me.isError && <p role="alert">{me.error.message}</p>}
         {me.data && <p>Signed in through Tailscale as {me.data.email}</p>}
+        {/* M3c github login */}
+        <GithubLogin />
         <h2 id="repos-heading">Repositories</h2>
         {repos.isError && <p role="alert">{repos.error.message}</p>}
         {repos.data &&
@@ -55,6 +124,7 @@ export function Settings() {
               </tbody>
             </table>
           ))}
+        <AddRepo />
         <h2>App</h2>
         <p className="muted small">Switchboard {__APP_VERSION__}</p>
       </section>
@@ -69,29 +139,73 @@ export function Settings() {
             {accounts.data.accounts.length === 0 ? (
               <p className="muted">No accounts configured.</p>
             ) : (
-              <table aria-labelledby="capacity-heading">
-                <thead>
-                  <tr>
-                    <th>Account</th>
-                    <th>Provider</th>
-                    <th>Runs</th>
-                    <th>State</th>
+              // Explicit roles: on a phone the rows are cards (display: block),
+              // which drops the implicit table semantics.
+              <table role="table" className="accounts" aria-labelledby="capacity-heading">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader">Account</th>
+                    <th role="columnheader">Provider</th>
+                    <th role="columnheader">Runs</th>
+                    <th role="columnheader">State</th>
+                    <th role="columnheader">Usage</th>
+                    <th role="columnheader">Health</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {accounts.data.accounts.map((a) => (
-                    <tr key={a.alias}>
-                      <td>{a.alias}</td>
-                      <td>{a.provider}</td>
-                      <td>
-                        {a.active_runs}/{a.max_runs}
-                      </td>
-                      <td>{accountState(a, now)}</td>
-                    </tr>
-                  ))}
+                <tbody role="rowgroup">
+                  {(accounts.data.accounts as Account[]).map((a) => {
+                    // A server-side check polled past its limit is given up:
+                    // the row can be checked again.
+                    const stale = a.checking === true && givenUp(a.alias);
+                    const busy = checks.pending.has(a.alias) || (a.checking === true && !stale);
+                    return (
+                      <tr role="row" key={a.alias}>
+                        <td role="cell" data-label="Account">
+                          {a.alias}
+                        </td>
+                        <td role="cell" data-label="Provider">
+                          {a.provider}
+                        </td>
+                        <td role="cell" data-label="Runs">
+                          {a.active_runs}/{a.max_runs}
+                        </td>
+                        <td role="cell" data-label="State">
+                          <span>{a.status ? a.status : accountState(a, now)}</span>
+                          <FixLine a={a} />
+                        </td>
+                        <td role="cell" data-label="Usage">
+                          {usageText(a)}
+                        </td>
+                        <td role="cell" data-label="Health">
+                          {a.health_detail && (
+                            <div className="muted small">{a.health_detail}</div>
+                          )}
+                          {busy && <div className="muted small">checking…</div>}
+                          {stale && !busy && (
+                            <div className="muted small">
+                              still checking on the server; Check now to look again
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Check ${a.alias} now`}
+                            disabled={busy}
+                            onClick={() => checks.run(a.alias)}
+                          >
+                            Check now
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
+            {Object.entries(checks.errors).map(([alias, message]) => (
+              <p role="alert" key={alias}>
+                {alias}: {message}
+              </p>
+            ))}
           </>
         )}
       </section>

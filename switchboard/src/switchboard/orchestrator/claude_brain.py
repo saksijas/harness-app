@@ -4,7 +4,7 @@ import asyncio
 import logging
 import re
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,7 @@ from switchboard.orchestrator.policy import (
     orchestrator_allows,
 )
 from switchboard.orchestrator.prompt import system_prompt
+from switchboard.runtimes.home_confine import HomeConfinement
 from switchboard.runtimes.sandbox import isolation_options
 
 log = logging.getLogger(__name__)
@@ -132,7 +133,12 @@ class ClaudeBrain:
         sandbox: SandboxConfig | None = None,
         client_factory: Callable[..., Any] = ClaudeSDKClient,
         on_tool: Callable[[str, str, bool], None] | None = None,
+        # M3c Task 8: besides its own config dir, paths sandboxed commands may
+        # not read (every account dir, the gh config dir).
+        deny_read: Sequence[Path] = (),
+        home_policy: Callable[[], HomeConfinement | None] | None = None,
     ) -> None:
+        self.deny_read = list(deny_read)  # M3c Task 8
         self.model = model
         self.config_dir = config_dir
         self.cwd = cwd
@@ -145,6 +151,8 @@ class ClaudeBrain:
         # (tool name, summary, allowed) for each built-in tool call (the MCP
         # tools record themselves in OrchestratorTools).
         self.on_tool = on_tool
+        # M3c Task 11: laptop-mode $HOME read confinement (as for workers).
+        self.home_policy = home_policy
         self._client: Any = None
 
     def options(self, session_id: str | None) -> ClaudeAgentOptions:
@@ -158,7 +166,12 @@ class ClaudeBrain:
             # same way as for workers. No git_dir: the orchestrator writes nothing.
             # The sandbox denies reading its own config dir (it has no Bash
             # today; defence in depth if a sandboxed tool is ever added).
-            **isolation_options(self.config_dir, self.sandbox),
+            **isolation_options(
+                self.config_dir,
+                self.sandbox,
+                deny_read=self.deny_read,  # M3c Task 8
+                home=self.home_policy() if self.home_policy else None,  # M3c Task 11
+            ),
             # Constant for a given config, so the prompt prefix caches.
             system_prompt=system_prompt(self.repos),
             # The only built-in tools that exist in this session.

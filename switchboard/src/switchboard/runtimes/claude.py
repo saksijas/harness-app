@@ -25,6 +25,7 @@ from switchboard.config import Config, SandboxConfig
 from switchboard.core import agent_setup, worktrees
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
+from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import decide
 from switchboard.runtimes.sandbox import isolation_options
 
@@ -92,6 +93,7 @@ class ClaudeRuntime:
         cli_path: Path | None = None,
         sandbox: SandboxConfig | None = None,
         deny_read: Sequence[Path] = (),
+        home_policy: Callable[[], HomeConfinement | None] | None = None,
     ) -> None:
         self.client_factory = client_factory
         # worker_cli: runs the CLI as worker_user through sudo (see deploy/).
@@ -100,12 +102,19 @@ class ClaudeRuntime:
         # Besides the run's own account: config dirs sandboxed commands may
         # not read (every account's, including the orchestrator's).
         self.deny_read = list(deny_read)
+        # M3c Task 11: laptop-mode $HOME read confinement, evaluated on every
+        # isolation() call so a repo registered later is readable by new runs.
+        self.home_policy = home_policy
         self.callbacks: RuntimeCallbacks | None = None
         self._sessions: dict[str, _Session] = {}
 
     @classmethod
     def for_config(
-        cls, config: Config, client_factory: Callable[..., Any] = ClaudeSDKClient
+        cls,
+        config: Config,
+        client_factory: Callable[..., Any] = ClaudeSDKClient,
+        *,
+        home: Path | None = None,
     ) -> "ClaudeRuntime":
         """The worker runtime as the daemon builds it (app.build, doctor)."""
         s = config.settings
@@ -113,13 +122,20 @@ class ClaudeRuntime:
             client_factory,
             cli_path=s.worker_cli,
             sandbox=s.sandbox,
-            deny_read=[account.config_dir for account in config.accounts],
+            # M3c Task 8: every account config dir, then the gh config dir.
+            deny_read=config.sandbox_deny_read(),
+            # M3c Task 11 (None in server mode: nothing changes there)
+            home_policy=lambda: home_confinement(config, home),
         )
 
     def isolation(self, config_dir: Path, git_dir: Path | None) -> dict[str, Any]:
         """`env` and `sandbox` options for a run on the account at config_dir."""
         return isolation_options(
-            config_dir, self.sandbox, git_dir=git_dir, deny_read=self.deny_read
+            config_dir,
+            self.sandbox,
+            git_dir=git_dir,
+            deny_read=self.deny_read,
+            home=self.home_policy() if self.home_policy else None,  # M3c Task 11
         )
 
     def has_session(self, run_id: str) -> bool:

@@ -1,0 +1,207 @@
+{
+  "steps": [
+    {
+      "step": "1 not signed in: status and the API name the login command",
+      "exit_code": 1,
+      "status": [
+        "github: not signed in (<tmp>/state/gh does not exist)",
+        "directory: <tmp>/state/gh (default; not in switchboard.yaml yet)",
+        "problem: GH_TOKEN is set in this environment (ignored here; the pinned gh config dir is the only credential, and the daemon's unit and env file must not set it)",
+        "  fix: unset GH_TOKEN",
+        "problem: not signed in",
+        "  fix: switchboard github login --config <tmp>/cfg"
+      ],
+      "api": {
+        "configured": false,
+        "signed_in": false,
+        "login": null,
+        "fix": "switchboard github login --config <tmp>/cfg, then restart the daemon"
+      }
+    },
+    {
+      "step": "2 no terminal, Ctrl-C and a failed login change nothing",
+      "exit_codes": {
+        "no terminal": 2,
+        "ctrl-c": 130,
+        "failed": 1
+      },
+      "no_terminal": [
+        "github login needs a terminal: gh asks you to finish in a browser or with a one-time code. Run it from an interactive shell (SSH works)."
+      ],
+      "ctrl_c": [
+        "warning: GH_TOKEN is set in this environment (ignored here; the pinned gh config dir is the only credential, and the daemon's unit and env file must not set it); not passed to gh",
+        "  fix: unset GH_TOKEN",
+        "interrupted; nothing was verified or written"
+      ],
+      "failed": [
+        "warning: GH_TOKEN is set in this environment (ignored here; the pinned gh config dir is the only credential, and the daemon's unit and env file must not set it); not passed to gh",
+        "  fix: unset GH_TOKEN",
+        "gh auth login exited with 1; nothing was verified or written"
+      ],
+      "config_unchanged": true
+    },
+    {
+      "step": "3 login: default dir, token env ignored, config appended",
+      "exit_code": 0,
+      "out": [
+        "✓ Logged in as octo",
+        "signed in as octo",
+        "added `gh_config_dir: \"<tmp>/state/gh\"` to <tmp>/cfg/switchboard.yaml (backup: switchboard.yaml.bak-<stamp>); restart the daemon (if it runs) so it uses it"
+      ],
+      "err": [
+        "warning: GH_TOKEN is set in this environment (ignored here; the pinned gh config dir is the only credential, and the daemon's unit and env file must not set it); not passed to gh",
+        "  fix: unset GH_TOKEN"
+      ],
+      "gh_login_argv": [
+        "auth",
+        "login",
+        "--hostname",
+        "github.com",
+        "--git-protocol",
+        "https",
+        "--insecure-storage"
+      ],
+      "gh_saw": {
+        "gh_config_dir": "<tmp>/state/gh",
+        "token_envs": [],
+        "prompt_disabled": false,
+        "switchboard_envs": []
+      },
+      "gh_dir_mode": "0o700",
+      "appended": "gh_config_dir: \"<tmp>/state/gh\"\n",
+      "backups": 1,
+      "reloaded_gh_config_dir": "<tmp>/state/gh"
+    },
+    {
+      "step": "4a status: signed in, scopes, the token env problem",
+      "exit_code": 0,
+      "out": [
+        "github: signed in as octo",
+        "directory: <tmp>/state/gh (gh_config_dir)",
+        "scopes: gist, read:org, repo",
+        "problem: GH_TOKEN is set in this environment (ignored here; the pinned gh config dir is the only credential, and the daemon's unit and env file must not set it)",
+        "  fix: unset GH_TOKEN"
+      ]
+    },
+    {
+      "step": "4b a second login keeps the config as it is",
+      "exit_code": 0,
+      "out": [
+        "✓ Logged in as octo",
+        "signed in as octo"
+      ],
+      "backups": 1
+    },
+    {
+      "step": "4c a loose directory mode is a problem with a fix",
+      "exit_code": 0,
+      "out": [
+        "github: signed in as octo",
+        "directory: <tmp>/state/gh (gh_config_dir)",
+        "scopes: gist, read:org, repo",
+        "problem: <tmp>/state/gh has mode 755 (want 700)",
+        "  fix: chmod 700 <tmp>/state/gh",
+        "problem: GH_TOKEN is set in this environment (ignored here; the pinned gh config dir is the only credential, and the daemon's unit and env file must not set it)",
+        "  fix: unset GH_TOKEN"
+      ]
+    },
+    {
+      "step": "5 API: signed in, cached; doctor ok",
+      "api": {
+        "configured": true,
+        "signed_in": true,
+        "login": "octo",
+        "fix": null
+      },
+      "gh_runs_first": 1,
+      "gh_runs_cached": 0,
+      "doctor": {
+        "github auth": true,
+        "gh config dir": true
+      }
+    },
+    {
+      "step": "6 logout needs --yes, keeps the directory; doctor and API say how to log in",
+      "exit_codes": {
+        "without --yes": 2,
+        "with --yes": 0,
+        "status after": 1
+      },
+      "without_yes": [
+        "this signs the daemon out of GitHub (gh auth logout in <tmp>/state/gh): repo add and the dashboard's picker stop working until the next github login. Run it again with --yes."
+      ],
+      "logout": [
+        "signed out of github.com (octo); <tmp>/state/gh is kept"
+      ],
+      "status_after": [
+        "github: not signed in (gh is not signed in to github.com)",
+        "directory: <tmp>/state/gh (gh_config_dir)",
+        "problem: GH_TOKEN is set in this environment (ignored here; the pinned gh config dir is the only credential, and the daemon's unit and env file must not set it)",
+        "  fix: unset GH_TOKEN",
+        "problem: not signed in",
+        "  fix: switchboard github login --config <tmp>/cfg"
+      ],
+      "dir_kept": true,
+      "doctor_github_auth": "gh is not logged in for me; fix: switchboard github login --config <tmp>/cfg",
+      "api": {
+        "configured": true,
+        "signed_in": false,
+        "login": null,
+        "fix": "switchboard github login --config <tmp>/cfg"
+      }
+    },
+    {
+      "step": "7 server: refused as root or another user; a read-only config gets the line",
+      "exit_codes": {
+        "as root": 2,
+        "as sbworker": 2,
+        "dir missing": 2,
+        "dir owned by someone else": 2,
+        "as the daemon user": 0,
+        "status": 0
+      },
+      "as_root": [
+        "github login must run as the daemon user switchboard, not root: the gh config dir and its token are the daemon's own.",
+        "fix (as root): install -d -o switchboard -g switchboard -m 0700 <tmp>/srv/gh",
+        "then: sudo -u switchboard switchboard github login --config <tmp>/etc-switchboard"
+      ],
+      "as_sbworker": [
+        "github login must run as the daemon user switchboard, not sbworker: the gh config dir and its token are the daemon's own.",
+        "fix (as root): install -d -o switchboard -g switchboard -m 0700 <tmp>/srv/gh",
+        "then: sudo -u switchboard switchboard github login --config <tmp>/etc-switchboard"
+      ],
+      "dir_missing": [
+        "cannot create <tmp>/srv/gh: Permission denied",
+        "fix (as root): install -d -o switchboard -g switchboard -m 0700 <tmp>/srv/gh",
+        "then: sudo -u switchboard switchboard github login --config <tmp>/etc-switchboard"
+      ],
+      "wrong_owner": [
+        "<tmp>/srv/gh is owned by uid <me>, not switchboard",
+        "fix: chown -R switchboard:switchboard <tmp>/srv/gh"
+      ],
+      "gh_runs_while_refused": 0,
+      "as_daemon_user": [
+        "✓ Logged in as octo",
+        "signed in as octo",
+        "<tmp>/etc-switchboard/switchboard.yaml is not writable by switchboard (on a server root owns /etc/switchboard). Add this line to it as root, then restart the daemon (if it runs) so it uses it:",
+        "  gh_config_dir: \"<tmp>/srv/gh\""
+      ],
+      "config_unchanged": true,
+      "status_out": [
+        "github: signed in as octo",
+        "directory: <tmp>/srv/gh (default; not in switchboard.yaml yet)",
+        "scopes: gist, read:org, repo",
+        "problem: GH_TOKEN is set in this environment (ignored here; the pinned gh config dir is the only credential, and the daemon's unit and env file must not set it)",
+        "  fix: unset GH_TOKEN",
+        "problem: switchboard.yaml does not name this directory: the daemon does not use it",
+        "  fix: run github login again, or add `gh_config_dir: \"<tmp>/srv/gh\"`"
+      ]
+    },
+    {
+      "step": "8 no output carries the token",
+      "outputs": 36,
+      "with_token": [],
+      "with_shell_token": []
+    }
+  ]
+}

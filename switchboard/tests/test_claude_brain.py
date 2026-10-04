@@ -213,6 +213,12 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "SWITCHBOARD_TELEGRAM_TOKEN": "",
         "SWITCHBOARD_GOOGLE_CLIENT_SECRET": "",
         "SWITCHBOARD_VAPID_PRIVATE_KEY": "",
+        # M3c Task 8: the GitHub names are blanked too.
+        "GH_TOKEN": "",
+        "GITHUB_TOKEN": "",
+        "GH_ENTERPRISE_TOKEN": "",
+        "GITHUB_ENTERPRISE_TOKEN": "",
+        "GH_CONFIG_DIR": "",
     }
     expected = isolation_options(tmp_path / "acct", SandboxConfig())
     assert options.env == expected["env"] and options.sandbox == expected["sandbox"]

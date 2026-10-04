@@ -16,6 +16,43 @@ describe("describeEvent", () => {
     );
     expect(describeEvent(event({ kind: "run.tool", data: { tool: 42 } }))).toBe("");
   });
+
+  test("M3c account events read as sentences, never raw kinds", () => {
+    expect(
+      describeEvent(event({ kind: "run.account_chosen", data: { account: "claude-a", refused: [] } })),
+    ).toBe("account claude-a chosen");
+    expect(
+      describeEvent(
+        event({
+          kind: "run.account_chosen",
+          data: {
+            account: "claude-b",
+            refused: [{ alias: "claude-a", reason: "cooling" }, "junk"],
+            over_limit: [{ alias: "codex-a", reason: "weekly 97%" }],
+          },
+        }),
+      ),
+    ).toBe("account claude-b chosen (skipped claude-a: cooling; codex-a: weekly 97%)");
+    expect(
+      describeEvent(
+        event({
+          kind: "run.account_switched",
+          data: { from: "claude-a", to: "claude-b", session_kept: true },
+        }),
+      ),
+    ).toBe("moved from claude-a to claude-b (session kept)");
+    expect(
+      describeEvent(
+        event({ kind: "run.account_switched", data: { from: "a", to: "b", session_kept: false } }),
+      ),
+    ).toBe("moved from a to b (fresh session with a handoff)");
+    expect(
+      describeEvent(event({ kind: "run.account_switch_refused", data: { reason: "b: disabled" } })),
+    ).toBe("retry on another account refused: b: disabled");
+    expect(
+      describeEvent(event({ kind: "run.session_not_copied", data: { reason: "no transcript" } })),
+    ).toBe("session not copied: no transcript");
+  });
 });
 
 test("ago is relative and never negative", () => {

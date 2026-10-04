@@ -494,8 +494,16 @@ async def test_worker_sandbox_denies_reading_every_account_config_dir(
     rt.callbacks = Recorder()
     await rt.start(replace(spec(tmp_path), config_dir=tmp_path / "cb"), "go")
     sandbox = FakeClient.instances[0].options.sandbox
+    # M3c Task 11: this config is laptop mode (no worker_user), so $HOME is
+    # denied too, after the accounts, with the run's paths re-allowed.
+    from switchboard.runtimes.home_confine import home_confinement
+
+    home = home_confinement(config)
+    assert home is not None
+    accounts = [str(tmp_path / "cb"), str(tmp_path / "ca")]
     assert sandbox["filesystem"] == {
-        "denyRead": [str(tmp_path / "cb"), str(tmp_path / "ca")],
+        "denyRead": list(dict.fromkeys([*accounts, *map(str, home.deny)])),
+        "allowRead": list(dict.fromkeys(map(str, home.allow))),
     }
     await rt.close("r_1")
     off = ClaudeRuntime(client_factory=FakeClient, deny_read=[tmp_path / "ca"])

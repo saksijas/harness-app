@@ -36,6 +36,9 @@ def test_every_daemon_secret_is_scrubbed_even_if_allowlisted(
 
 def test_scrub_list_is_extensible_by_prefix(monkeypatch) -> None:
     monkeypatch.setattr(env_module, "SCRUB_PREFIXES", ("GH_", "GITHUB_"))
+    # M3c Task 8: SCRUB_ENVS now lists GitHub names too; pin it to the daemon
+    # secrets so this test still checks the prefix mechanism alone.
+    monkeypatch.setattr(env_module, "SCRUB_ENVS", SECRET_ENVS)
     source = {"GH_TOKEN": "t", "GITHUB_TOKEN": "t", "GH_CONFIG_DIR": "/g", "PATH": "/b"}
     assert scrubbed_overrides(source) == {
         **{name: "" for name in SECRET_ENVS},
@@ -46,5 +49,7 @@ def test_scrub_list_is_extensible_by_prefix(monkeypatch) -> None:
     assert is_scrubbed("GH_ANYTHING") and not is_scrubbed("PATH")
 
 
-def test_scrubbed_overrides_default_is_exactly_the_secrets() -> None:
-    assert scrubbed_overrides({}) == {name: "" for name in SECRET_ENVS}
+def test_scrubbed_overrides_default_is_exactly_the_secrets_and_github_names() -> None:
+    expected = {*SECRET_ENVS, "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
+                "GITHUB_ENTERPRISE_TOKEN", "GH_CONFIG_DIR"}  # fmt: skip
+    assert scrubbed_overrides({}) == {name: "" for name in expected}

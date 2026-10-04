@@ -1,12 +1,15 @@
 import contextlib
 import logging
 import os
+import signal
 import stat
 import subprocess
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from switchboard.config import RepoConfig
+from switchboard.runtimes.env import is_scrubbed
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +40,14 @@ def _run_git(
     admin_dir: Path | None = None,
     work_tree: Path | None = None,
     timeout: float | None = None,
+    # M3c Task 8 (core/github.run_git_authed): `-c` credential settings and
+    # GH_CONFIG_DIR & co. The pin below still wins over both.
+    config_args: Sequence[str] = (),
+    extra_env: Mapping[str, str] | None = None,
 ) -> str:
+    """git in `repo`, pinned to its real .git. Blocking (it waits up to
+    `timeout`, then kills git's whole process group, helpers included): run
+    it from a thread or a sync path, never on the event loop."""
     # .git itself stays group-writable, so a worker could also plant
     # .git/commondir pointing at a git dir it controls; git would then read
     # that dir's config and info/attributes (a filter driver runs during our
@@ -68,23 +78,77 @@ def _run_git(
             f"{admin_dir}/commondir does not point at {git_dir} (planted?): "
             "write `../..` into it (and review the task) before continuing"
         )
-    env = {**os.environ, **_pinned_env(git_dir, admin_dir, work_tree)}
+    base: Mapping[str, str] = os.environ
+    if extra_env is not None:
+        # M3c security review: an authed call (run_git_authed) must not hand
+        # the daemon's own GH_TOKEN / GITHUB_TOKEN & co. to `gh auth
+        # git-credential`, where they would beat the pinned config dir.
+        base = {k: v for k, v in os.environ.items() if not is_scrubbed(k)}
+    env = {
+        **base,
+        **(extra_env or {}),
+        **_pinned_env(git_dir, admin_dir, work_tree),
+    }
     try:
-        proc = subprocess.run(
-            ["git", *_SAFE, "-C", str(work_tree or repo), *args],
-            capture_output=True,
-            text=True,
-            # Paths are worker-chosen bytes; an undecodable one is shown with
-            # U+FFFD instead of failing the whole query.
-            errors="replace",
-            env=env,
-            timeout=timeout,
+        code, out, err = _run_bounded(
+            ["git", *config_args, *_SAFE, "-C", str(work_tree or repo), *args],
+            env,
+            timeout,
         )
     except subprocess.TimeoutExpired as exc:
         raise WorktreeError(f"git {args[0]} timed out after {timeout}s") from exc
-    if proc.returncode != 0:
-        raise WorktreeError(proc.stderr.strip() or f"git {' '.join(args)} failed")
-    return proc.stdout.strip()
+    if code != 0:
+        raise WorktreeError(err.strip() or f"git {' '.join(args)} failed")
+    return out.strip()
+
+
+KILL_GRACE_SECONDS = 2.0
+
+
+def _kill_group(proc: subprocess.Popen[str]) -> None:
+    """SIGTERM the process group, then SIGKILL it after a grace period: git's
+    children (git-remote-https, `gh auth git-credential`, an alias's shell)
+    are in the group too and would outlive a plain proc.kill()."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGTERM)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(KILL_GRACE_SECONDS)
+    # Unconditionally: a child that ignores SIGTERM outlives git itself.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+    for pipe in (proc.stdout, proc.stderr):
+        if pipe is not None:
+            with contextlib.suppress(OSError):
+                pipe.close()
+
+
+def _run_bounded(
+    argv: list[str], env: Mapping[str, str], timeout: float | None
+) -> tuple[int, str, str]:
+    """(returncode, stdout, stderr) of argv in its own session.
+
+    Blocking (up to `timeout` plus the kill grace): call it from a thread or
+    a sync path, never on the event loop. On timeout (or any interruption) the
+    whole process group is killed and subprocess.TimeoutExpired propagates."""
+    proc = subprocess.Popen(
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        # Paths are worker-chosen bytes; an undecodable one is shown with
+        # U+FFFD instead of failing the whole query.
+        errors="replace",
+        env=dict(env),
+        start_new_session=True,
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except BaseException:
+        _kill_group(proc)
+        raise
+    return proc.returncode, out, err
 
 
 MAX_COMMONDIR_BYTES = 4096

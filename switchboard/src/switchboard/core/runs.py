@@ -1,20 +1,33 @@
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from switchboard.activity import summarize_tool
-from switchboard.config import Config, RepoConfig
-from switchboard.core import agent_setup, capacity, persona_resolve, worktrees
+from switchboard.config import AccountConfig, Config, RepoConfig
+from switchboard.core import account_state as st
+from switchboard.core import (
+    agent_setup,
+    capacity,
+    cooldowns,
+    persona_resolve,
+    session_move,
+    worktrees,
+)
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.plugins import scan_plugins
-from switchboard.core.service import Core
+from switchboard.core.repo_guard import RepoGuard  # M3c Task 9 fixes
+from switchboard.core.service import AccountUnavailable, Core
 from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
+
+if TYPE_CHECKING:
+    from switchboard.core.health_monitor import HealthMonitor
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +78,24 @@ class _Waiting:
     cause: Literal["account", "slot"]
 
 
+# M3c Task 5 fixes: the id of the task's latest `run.account_chosen` event
+# after event id `?` (the task's last wait), or NULL. `subject_id IN (...)`
+# with `id > ?` is a range SEARCH on events_subject (subject_type,
+# subject_id, id) per run of the task: only events written since the last
+# wait are read, never every run event (782 ms per tick at 1M events).
+_LAST_START_SQL = (
+    "SELECT MAX(id) AS id FROM events WHERE subject_type = 'run'"
+    " AND subject_id IN (SELECT id FROM runs WHERE task_id = ?)"
+    " AND id > ? AND kind = 'run.account_chosen'"
+)
+# end M3c Task 5 fixes
+
+
+def _reason_rows(refusals: tuple[capacity.Refusal, ...]) -> list[dict[str, str]]:
+    """Refusals as event data (M3c Task 5)."""
+    return [{"alias": r.alias, "reason": r.reason} for r in refusals]
+
+
 def build_prompt(task: Task, capability: str = "build") -> str:
     parts = [f"# Task: {task.title}"]
     if task.linear_id:
@@ -101,6 +132,29 @@ class RunManager:
         # A run has at most one pending question; parallel tool-permission
         # requests from one session queue here instead of hitting that index.
         self._question_locks: dict[str, asyncio.Lock] = {}
+        # M3c Task 4: probes a rate-limited account (auth vs limit, and for
+        # Codex the exhausted window's reset time); None: text only.
+        self.health: HealthMonitor | None = None
+        # The zone of a reset time given without one ("resets 3pm"); None:
+        # the operator's (cooldowns.local_zone).
+        self.local_tz: tzinfo | None = None
+        # M3c Task 7: how "retry on another account" moves a run's session
+        # (tests may replace it), and the runs being moved right now.
+        self.move_session: session_move.MoveSession = self._default_move
+        self._moving: set[str] = set()
+        # end M3c Task 7
+        # M3c Task 7 fixes: messages sent while their run is being moved
+        # (delivered after the move, on the account the run ends on); how
+        # many session opens `_deliver` has in flight per run; and, while a
+        # refused move raises its new question, the failure kind the move
+        # answered (so the question offers another account again).
+        self._held: dict[str, list[tuple[str, Literal["queue", "interrupt"]]]] = {}
+        self._opening: dict[str, int] = {}
+        self._refused_kind: dict[str, str] = {}
+        # end M3c Task 7 fixes
+        # M3c Task 9 fixes: server mode on Linux, no start on a repo whose
+        # .git/config or .git/hooks lacks chattr +i (cached lsattr).
+        self.repo_guard = RepoGuard(config)
 
     # --- helpers ---------------------------------------------------------
 
@@ -230,13 +284,23 @@ class RunManager:
         mode: Literal["queue", "interrupt"] = "queue",
         *,
         failure_prefix: str = "",
+        by_move: bool = False,
     ) -> None:
         """Hand `text` to the run's session, reopening it if it is gone.
 
         A runtime error fails the run (the operator gets a failure question)
         instead of escaping to the caller and leaving the run "running".
+
+        M3c Task 7 fixes: while the run is being moved to another account
+        (`_moving`), nothing but the move itself (`by_move`) may open its
+        session: the text is held and delivered after the move. An open in
+        flight is counted in `_opening`, so the move does not switch the run
+        under a session that is still connecting.
         """
         runtime = self.runtimes[run.runtime]
+        if run.id in self._moving and not by_move:
+            self._held.setdefault(run.id, []).append((text, mode))
+            return
         try:
             if runtime.has_session(run.id):
                 await runtime.send(run.id, text, mode)
@@ -251,7 +315,14 @@ class RunManager:
             ):
                 held = self.core.held_reservation(run.task_id)
                 raise WorkspaceBusy(run.task_id, held.run_id if held else None)
-            await runtime.resume(self._spec(run), text)
+            # M3c Task 7 fixes: counted from before the first await.
+            self._opening[run.id] = self._opening.get(run.id, 0) + 1
+            try:
+                await runtime.resume(self._spec(run), text)
+            finally:
+                if (left := self._opening.pop(run.id) - 1) > 0:
+                    self._opening[run.id] = left
+            # end M3c Task 7 fixes
         except WorkspaceBusy as exc:
             log.warning("delivering to run %s refused: %s", run.id, exc)
             await self.failed(run.id, "crash", f"{failure_prefix}workspace busy: {exc}")
@@ -259,9 +330,16 @@ class RunManager:
             log.exception("delivering to run %s failed", run.id)
             await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
 
-    async def _resume(self, run: Run, prompt: str, *, failure_prefix: str = "") -> None:
+    async def _resume(
+        self,
+        run: Run,
+        prompt: str,
+        *,
+        failure_prefix: str = "",
+        by_move: bool = False,  # M3c Task 7 fixes
+    ) -> None:
         self.core.set_run_status(run.id, "running")
-        await self._deliver(run, prompt, failure_prefix=failure_prefix)
+        await self._deliver(run, prompt, failure_prefix=failure_prefix, by_move=by_move)
 
     RESTART_PROMPT = (
         "The daemon restarted and your previous turn was interrupted. "
@@ -272,6 +350,16 @@ class RunManager:
         self.core.reconcile_reservations()
         for run in self.core.list_runs(statuses=("starting", "running")):
             try:
+                # M3c Task 7 fixes: the daemon stopped during a "retry on
+                # another account" move. Resuming on the old account would
+                # silently drop the operator's answer: refuse it and ask
+                # again (the new question offers another account again).
+                if run.status == "running" and (kind := self._interrupted_move(run)):
+                    await self._refuse_move(
+                        run, "daemon restarted during the move", kind=kind
+                    )
+                    continue
+                # end M3c Task 7 fixes
                 if run.session_id:
                     await self._resume(
                         run, self.RESTART_PROMPT, failure_prefix="recovery failed: "
@@ -338,18 +426,32 @@ class RunManager:
             raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
         if reason := self.unavailable_reason(runtime):
             raise RuntimeUnavailable(reason)
+        # M3c Task 9 fixes: an unknown repo raises KeyError here (the queue
+        # parks the task); an unhardened one (server, Linux) is refused.
+        if reason := await self.repo_guard.problem(self.config.repo(task.repo)):
+            raise RuntimeUnavailable(reason)
+        # end M3c Task 9 fixes
         # Configured accounts that are all disabled or cooling down are
-        # capacity, not a refusal (M3b final review P1): pick_account finds
+        # capacity, not a refusal (M3b final review P1): select_account finds
         # none below, so the task is queued and waits like any full queue.
+        # Usage over the limit never makes it wait (M3c Task 5).
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)
         try:
-            account = capacity.pick_account(self.core, runtime, snap.preferred_accounts)
+            # M3c Task 5: the choice and its refusal reasons go to events.
+            selection = capacity.select_account(
+                self.core,
+                runtime,
+                snap.preferred_accounts,
+                skip_percent=self.config.settings.usage_skip_percent,
+            )
+            account = selection.alias
             full = not capacity.has_global_slot(
                 self.core, self.config.settings.max_concurrent_runs
             )
             if account is None or full:
+                self._record_no_capacity(task_id, runtime, selection, not full)
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
                 if task.status != "queued":
                     self.core.queue_task(task_id)
@@ -376,6 +478,14 @@ class RunManager:
             # Unbound claims only: a bound reservation belongs to its run.
             self.core.release_workspace(task_id, run_id=None, reason="start aborted")
             raise
+        self.core.record_event(
+            "run",
+            run.id,
+            "run.account_chosen",
+            account=account,
+            refused=_reason_rows(selection.refusals),
+            over_limit=_reason_rows(selection.over_limit),
+        )
         self.core.set_run_status(run.id, "running")
         run = self.core.get_run(run.id)
         try:
@@ -385,6 +495,39 @@ class RunManager:
         except Exception as exc:  # runtime could not open a session
             await self.failed(run.id, "crash", str(exc))
         return self.core.get_run(run.id)
+
+    def _record_no_capacity(
+        self, task_id: str, provider: str, selection: capacity.Selection, slot: bool
+    ) -> None:
+        """One `task.no_capacity` event per distinct wait (M3c Task 5): the
+        pump retries every tick, so an unchanged (reasons, global_slot) since
+        the task's last wait is not written again. A wait after the task's
+        latest run started is new and is written."""
+        reasons = _reason_rows(selection.refusals)
+        last = self.core.conn.execute(
+            "SELECT id, data_json FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = 'task.no_capacity'"
+            " ORDER BY id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        if last is not None:
+            # M3c Task 5 fixes: an indexed range search since the last wait
+            # (the JOIN form scanned every run event, 782 ms at 1M events).
+            started = self.core.conn.execute(
+                _LAST_START_SQL, (task_id, last["id"])
+            ).fetchone()["id"]
+            old = json.loads(last["data_json"])
+            same = old.get("reasons") == reasons and old.get("global_slot") == slot
+            if same and (started is None or started < last["id"]):
+                return
+        self.core.record_event(
+            "task",
+            task_id,
+            "task.no_capacity",
+            provider=provider,
+            reasons=reasons,
+            global_slot=slot,
+        )
 
     def unavailable_reason(self, runtime: str) -> str | None:
         """Why tasks for `runtime` can never start with this config, or None."""
@@ -436,6 +579,20 @@ class RunManager:
                 ) as exc:
                     await self._park(task.id, str(exc))
                     continue
+                # M3c Task 9 fixes: a repo that left the repo list (a restart
+                # after a hand edit) must not stall the queue.
+                except KeyError as exc:
+                    known = {r.alias for r in self.config.repos}
+                    why = (
+                        f"repo {task.repo!r} is not registered (not in "
+                        f"{self.config.repos_path or 'repos.yaml'}); fix: add it "
+                        "back, or create the task on a registered repo"
+                        if task.repo not in known
+                        else f"start failed: {exc!r}"
+                    )
+                    await self._park(task.id, why)
+                    continue
+                # end M3c Task 9 fixes
                 except WorkspaceBusy:
                     # Started elsewhere between our read and our claim. Still
                     # queued and held: leave it for the next tick, no spin.
@@ -516,11 +673,42 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return
+        limit: cooldowns.Limit | None = None
+        until: datetime | None = None
+        kind: str | None = None
         if error_kind == "rate_limit" and run.account:
-            capacity.set_cooldown(
-                self.core, run.account, self.core.clock() + timedelta(minutes=30)
-            )
-        if error_kind == "auth" and run.account:
+            # M3c Task 4 fixes: the run's last status transition on entry; a
+            # stop, a second failure or a retry while probing changes it.
+            mark = self._status_mark(run_id)
+            # Login expiry is not a rate limit: decide auth vs limit first.
+            limit, probed_auth = await self._rate_limit(run, detail)
+            if self._status_mark(run_id) != mark:
+                return  # stopped, failed or restarted while probing
+            if limit is None:
+                error_kind = "auth"
+                # M3c integration fixes (ruling): the monitor may re-enable
+                # this account only when a probe confirmed the logout.
+                if probed_auth:
+                    # The monitor's `_apply` already recorded LOGGED_OUT (or
+                    # kept "not in config"); only fill it in if that failed.
+                    if st.get_state(self.core, run.account).usable:
+                        from switchboard.core.health_monitor import LOGGED_OUT
+
+                        st.set_usable(self.core, run.account, False, LOGGED_OUT)
+                else:
+                    # Auth from the text alone (probe failed or hung): the
+                    # run's switch-off, like an `auth` failure. It stays off
+                    # until the operator acts (account login / enable).
+                    capacity.mark_unusable(self.core, run.account)
+            else:
+                until = cooldowns.apply_limit(self.core, run.account, limit)
+                # M3c Task 4 fixes: the effective cooldown's stored kind; a
+                # standing one without a kind (M1) is "other", never ours.
+                kind = st.get_state(self.core, run.account).cooldown_kind or "other"
+            run = self.core.get_run(run_id)
+            if run.status in ("done", "stopped"):  # stopped while probing
+                return
+        elif error_kind == "auth" and run.account:
             capacity.mark_unusable(self.core, run.account)
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
@@ -530,16 +718,67 @@ class RunManager:
             waiter = self._waiters.get(pending.id)
             if waiter is not None and not waiter.done():
                 waiter.cancel()
-        q = self.core.raise_question(
-            run_id,
-            "failure",
-            {
-                "error_kind": error_kind,
-                "detail": detail[:2000],
-                "actions": ["retry", "requeue", "stop"],
-            },
-        )
+        body: dict[str, Any] = {
+            "error_kind": error_kind,
+            "detail": detail[:2000],
+            "actions": ["retry", "requeue", "stop"],
+        }
+        if kind is not None and until is not None:
+            # The effective cooldown: a longer standing one keeps its kind.
+            body["limit"] = {"kind": kind, "until": st.utc_iso(until)}
+        # M3c Task 7: offer the operator another account of the same provider.
+        # M3c Task 7 fixes: a refused move's question ("crash") is offered
+        # accounts for the failure the move answered, recomputed now.
+        move_kind = self._refused_kind.get(run_id, error_kind)
+        # M3c final fixes: kept in the question, so a refusal of a move
+        # answered from this question (and a restart during it) still moves
+        # for the original failure, never for "crash".
+        if run_id in self._refused_kind:
+            body["move_kind"] = move_kind
+        if other := self._other_accounts(run, move_kind):
+            body["actions"].append("retry_other_account")
+            body["other_accounts"] = other
+        # end M3c Task 7
+        q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
+
+    async def _rate_limit(
+        self, run: Run, detail: str
+    ) -> tuple[cooldowns.Limit | None, bool]:
+        """(the limit, None when it is really a login problem; whether a
+        probe said "not logged in").
+
+        M3c Task 4 fixes: with a monitor the account is always probed, and
+        the probe decides: `auth` is a login problem, `ok` is a limit (an
+        exhausted Codex window gives the exact kind and reset time). The
+        text decides only without a monitor, or when the probe fails or
+        hangs; an HTTP 429 is never `auth` by its text alone."""
+        text = cooldowns.parse_limit_text(detail, self.core.clock(), self.local_tz)
+        by_text = None if cooldowns.text_says_auth(detail) else text
+        if self.health is None or not run.account:
+            return by_text, False
+        try:
+            result = await asyncio.wait_for(
+                self.health.result_for(run.account), self.health.cap + 5
+            )
+        except Exception:  # TimeoutError included; never blocks the question
+            log.exception("probe after a rate limit failed for %s", run.account)
+            return by_text, False
+        if result is None or result.status == "error":
+            return by_text, False
+        if result.status == "auth":
+            return None, True
+        return cooldowns.limit_from_probe(result, self.core.clock()) or text, False
+
+    def _status_mark(self, run_id: str) -> int:
+        """M3c Task 4 fixes: the id of the run's latest status event (0 for
+        none). Any transition (stop, failure, retry) moves it."""
+        row = self.core.conn.execute(
+            "SELECT MAX(id) FROM events WHERE subject_type = 'run'"
+            " AND subject_id = ? AND kind = 'run.status'",
+            (run_id,),
+        ).fetchone()
+        return int(row[0] or 0)
 
     # --- operator actions ------------------------------------------------
 
@@ -554,6 +793,13 @@ class RunManager:
             action = answer.get("action")
             if action not in q.body.get("actions", []):
                 raise ValueError(f"action must be one of {q.body.get('actions')}")
+            # M3c Task 7: a named account must be one the question offered.
+            chosen = answer.get("account")
+            if action == "retry_other_account" and chosen is not None:
+                offered = q.body.get("other_accounts", [])
+                if not isinstance(chosen, str) or chosen not in offered:
+                    raise ValueError(f"account must be one of {offered}")
+            # end M3c Task 7
         elif q.kind in ("permission", "approval"):
             if not isinstance(answer.get("allow"), bool):
                 raise ValueError('answer needs a boolean "allow"')
@@ -597,8 +843,268 @@ class RunManager:
             await self.stop(run.id)
             self.core.queue_task(run.task_id)
             await self.pump_queue()
+        elif action == "retry_other_account":  # M3c Task 7
+            await self._retry_other_account(run, q)
         else:  # "stop": validate_answer admits only the offered actions
             await self.stop(run.id)
+
+    # M3c Task 7: "retry on another account". A run is bound to one account
+    # for its life; only this operator answer moves it (never automatic),
+    # and every move or refusal is an event. The run keeps everything else:
+    # same run row, worktree, reservation, persona snapshot, setup, git pin
+    # and runtime (the target is an account of the run's own provider).
+    MOVE_KINDS = ("rate_limit", "auth")
+
+    @staticmethod
+    def _move_kind(body: dict[str, Any]) -> str:
+        """M3c final fixes: the failure a "retry on another account" answer
+        to a question with `body` moves for: the original failure carried by
+        a refused move's question (`move_kind`), else its own error_kind."""
+        return str(body.get("move_kind") or body.get("error_kind") or "failure")
+
+    def _other_accounts(self, run: Run, error_kind: str) -> list[str]:
+        """The accounts a run failing with `error_kind` could move to, in
+        preference order (persona first, then least used): only for a rate
+        limit or a login failure, only the run's provider, only accounts
+        that can take it now. One over its usage limit is offered only when
+        no other is under it (usage is a preference). Never raises: the
+        failure question is raised either way."""
+        if error_kind not in self.MOVE_KINDS or not run.account:
+            return []
+        try:
+            selection = capacity.select_account(
+                self.core,
+                run.runtime,
+                self._snapshot(run).preferred_accounts,
+                skip_percent=self.config.settings.usage_skip_percent,
+                exclude=[run.account],
+            )
+        except Exception:
+            log.exception("listing other accounts for run %s failed", run.id)
+            return []
+        configured = {
+            a.alias for a in self.config.accounts if a.provider == run.runtime
+        }
+        return [a for a in selection.eligible if a in configured]
+
+    async def _default_move(
+        self, run: Run, old: AccountConfig, new: AccountConfig
+    ) -> str:
+        """Claude with a session: copy its transcript ("session_copy").
+        Otherwise a fresh session ("handoff"): Codex (a thread cannot leave
+        its CODEX_HOME), no session yet, no transcript in the old account,
+        or a different copy already in the new one (kept, never overwritten,
+        and never resumed as if it were this run's history)."""
+        if run.runtime != "claude" or not run.session_id:
+            return "handoff"
+        try:
+            await session_move.move_claude_session(
+                self.config, old, new, run.session_id
+            )
+        except (session_move.SessionNotFound, session_move.SessionConflict) as exc:
+            self.core.record_event(
+                "run", run.id, "run.session_not_copied", reason=str(exc)
+            )
+            return "handoff"
+        return "session_copy"
+
+    def _last_summary(self, run_id: str) -> str | None:
+        """The run's last turn summary (on its `run.status` events)."""
+        for event in reversed(self.core.events_for("run", run_id)):
+            if event["kind"] == "run.status" and event.get("summary"):
+                return str(event["summary"])[:1000]
+        return None
+
+    async def _refuse_move(self, run: Run, reason: str, *, kind: str) -> None:
+        """Nothing moved: the run gets a new failure question (retry on the
+        same account, requeue or stop). M3c Task 7 fixes: and retry on
+        another account again, offered for `kind` (the failure the move
+        answered), with the accounts that can take the run now."""
+        self.core.record_event(
+            "run", run.id, "run.account_switch_refused", reason=reason[:300]
+        )
+        self._refused_kind[run.id] = kind
+        try:
+            await self.failed(
+                run.id, "crash", f"retry on another account refused: {reason}"
+            )
+        finally:
+            self._refused_kind.pop(run.id, None)
+
+    # M3c Task 7 fixes
+    def _interrupted_move(self, run: Run) -> str | None:
+        """The failure kind of a "retry on another account" answer whose move
+        never finished (the daemon stopped during it), else None: the run's
+        latest answered failure question chose it, and no
+        `run.account_switched` (nor a refusal) was written after the answer."""
+        row = self.core.conn.execute(
+            "SELECT q.body_json, q.answer_json, e.id AS answered FROM questions q"
+            " JOIN events e ON e.subject_type = 'question' AND e.subject_id = q.id"
+            " AND e.kind = 'question.answered'"
+            " WHERE q.run_id = ? AND q.kind = 'failure' AND q.status = 'answered'"
+            " ORDER BY e.id DESC LIMIT 1",
+            (run.id,),
+        ).fetchone()
+        if row is None:
+            return None
+        answer = json.loads(row["answer_json"] or "{}")
+        if answer.get("action") != "retry_other_account":
+            return None
+        after = self.core.conn.execute(
+            "SELECT 1 FROM events WHERE subject_type = 'run' AND subject_id = ?"
+            " AND id > ? AND kind IN"
+            " ('run.account_switched', 'run.account_switch_refused') LIMIT 1",
+            (run.id, row["answered"]),
+        ).fetchone()
+        if after is not None:
+            return None
+        return self._move_kind(json.loads(row["body_json"]))  # M3c final fixes
+
+    async def _deliver_held(self, run_id: str) -> None:
+        """The messages sent during the run's move, in order, now that it is
+        over: into the session on the account the run ended on (or reopening
+        it there, as any message would). A stopped run gets none."""
+        for text, mode in self._held.pop(run_id, []):
+            if self._closed(run_id):
+                self.core.record_run_message(
+                    run_id,
+                    "[switchboard] a message sent during the move was not "
+                    "delivered: the run was stopped",
+                )
+                return
+            await self._deliver(self.core.get_run(run_id), text, mode)
+
+    # end M3c Task 7 fixes
+
+    async def _retry_other_account(self, run: Run, q: Question) -> None:
+        kind = self._move_kind(q.body)  # M3c final fixes
+        try:
+            try:
+                await self._move_to_other_account(run, q)
+            except Exception as exc:
+                # Never leave the answered run "running" with no session and
+                # no question: the operator gets a new failure question.
+                log.exception("retry on another account failed for run %s", run.id)
+                if not self._closed(run.id) and not self.core.pending_question_for(
+                    run.id
+                ):
+                    await self._refuse_move(
+                        run, f"moving the run failed ({type(exc).__name__})", kind=kind
+                    )
+        except BaseException:
+            # M3c Task 7 fixes: cancelled (the daemon is stopping): the held
+            # messages were recorded, not delivered; nothing opens now.
+            self._held.pop(run.id, None)
+            raise
+        await self._deliver_held(run.id)  # M3c Task 7 fixes
+
+    async def _move_to_other_account(self, run: Run, q: Question) -> None:
+        chosen = (q.answer or {}).get("account")
+        reason = self._move_kind(q.body)  # M3c final fixes
+        if run.id in self._moving:
+            return await self._refuse_move(
+                run, "the run is already being moved", kind=reason
+            )
+        # M3c Task 7 fixes: a message is reopening the session on the run's
+        # own account right now: the run stays there, with that session.
+        if self._opening.get(run.id):
+            self.core.record_event(
+                "run",
+                run.id,
+                "run.account_switch_refused",
+                reason="a message reopened the run's session on its account",
+            )
+            return None
+        # end M3c Task 7 fixes
+        # The target is picked now, not when the question was raised: an
+        # account disabled, cooling down or flagged since then is refused
+        # with its reason. A named one is the only candidate.
+        exclude = (
+            {s.alias for s in st.list_states(self.core)} - {chosen}
+            if chosen
+            else {run.account}
+        )
+        selection = capacity.select_account(
+            self.core,
+            run.runtime,
+            self._snapshot(run).preferred_accounts,
+            skip_percent=self.config.settings.usage_skip_percent,
+            exclude=exclude,
+        )
+        accounts = {
+            a.alias: a for a in self.config.accounts if a.provider == run.runtime
+        }
+        target = selection.alias
+        if target is None or target == run.account or target not in accounts:
+            why = "; ".join(f"{r.alias}: {r.reason}" for r in selection.refusals)
+            return await self._refuse_move(
+                run, why or "no other account can take it", kind=reason
+            )
+        if run.account not in accounts:
+            return await self._refuse_move(
+                run, "the run's account is not configured", kind=reason
+            )
+        old, new = accounts[run.account], accounts[target]
+        self._moving.add(run.id)
+        try:
+            await self._switch_and_resume(run, old, new, reason)
+        finally:
+            self._moving.discard(run.id)
+        return None
+
+    async def _switch_and_resume(
+        self, run: Run, old: AccountConfig, new: AccountConfig, reason: str
+    ) -> None:
+        """Copy the session, switch the run and resume it on `new`, all while
+        the run is in `_moving` (M3c Task 7 fixes: messages sent meanwhile
+        wait for the resumed session)."""
+        try:
+            mode = await self.move_session(run, old, new)
+        except session_move.SessionMoveError as exc:
+            return await self._refuse_move(run, str(exc), kind=reason)
+        # Stopped, failed again or reopened while the session was being
+        # moved: leave it where it is. M3c Task 7 fixes: an open still in
+        # flight counts as reopened (its session is not registered yet).
+        moved = None
+        runtime = self.runtimes[run.runtime]
+        if not runtime.has_session(run.id) and not self._opening.get(run.id):
+            try:
+                moved = self.core.switch_run_account(
+                    run.id,
+                    new.alias,
+                    session_id=run.session_id if mode == "session_copy" else None,
+                    mode=mode,
+                    reason=reason,
+                    expected=run,
+                    skip_percent=self.config.settings.usage_skip_percent,
+                )
+            except AccountUnavailable as exc:
+                # M3c Task 7 fixes: the target changed during the copy.
+                return await self._refuse_move(run, str(exc), kind=reason)
+        if moved is None:
+            self.core.record_event(
+                "run",
+                run.id,
+                "run.account_switch_refused",
+                reason="the run changed while its session was being moved",
+            )
+            return None
+        if mode == "session_copy":
+            prompt = (
+                f"The previous account ({old.alias}) stopped with {reason}; this "
+                f"session continues on another account ({new.alias}) with the "
+                "same history. Check the state of the worktree and continue "
+                "the task."
+            )
+        else:
+            task = self.core.get_task(run.task_id)
+            prompt = session_move.handoff_prompt(
+                task.title, self._last_summary(run.id), old.alias, new.alias, reason
+            )
+        await self._resume(moved, prompt, by_move=True)
+        return None
+
+    # end M3c Task 7
 
     async def send(
         self,
@@ -648,7 +1154,20 @@ class RunManager:
             if run.status not in ("done", "stopped", "failed"):
                 await self.stop(run.id)
         if task.worktree:
-            worktrees.release_worktree(self.config.repo(task.repo), Path(task.worktree))
+            # M3c Task 9 fixes: a repo gone from the list (restart after a
+            # hand edit) leaves its worktree in place; the task still closes.
+            try:
+                repo = self.config.repo(task.repo)
+            except KeyError:
+                log.warning(
+                    "task %s: repo %r is not registered; worktree %s left in place",
+                    task_id,
+                    task.repo,
+                    task.worktree,
+                )
+            else:
+                worktrees.release_worktree(repo, Path(task.worktree))
+            # end M3c Task 9 fixes
         return self.core.set_task_status(task_id, status)
 
     async def check_stalls(self) -> list[str]:

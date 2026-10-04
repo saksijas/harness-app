@@ -1,10 +1,12 @@
 import argparse
+import asyncio
 import os
+import sqlite3  # M3c final review
 import sys
 from pathlib import Path
 
-from switchboard.config import Config, load_config
-from switchboard.core import capacity, persona_seed, persona_store
+from switchboard.config import Config, add_config_argument, load_config
+from switchboard.core import persona_seed, persona_store
 from switchboard.core.agent_setup import codex_trust_toml, describe_setup, detect_setup
 from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
 from switchboard.core.personas import MODES
@@ -28,11 +30,16 @@ CODEX_TRUST_HELP = (
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="switchboard")
     sub = parser.add_subparsers(dest="command", required=True)
-    serve = sub.add_parser("serve")
-    serve.add_argument("--config", type=Path, required=True)
-    task = sub.add_parser("task").add_subparsers(dest="task_command", required=True)
-    add = task.add_parser("add")
-    add.add_argument("--config", type=Path, required=True)
+    # M3c final review: help text for serve and task.
+    serve = sub.add_parser(
+        "serve", help="run the daemon: API, dashboard, queue, Telegram, health checks"
+    )
+    add_config_argument(serve)  # M3c Task 6 fixes
+    task = sub.add_parser("task", help="create tasks").add_subparsers(
+        dest="task_command", required=True
+    )
+    add = task.add_parser("add", help="create a task (a draft unless --queue)")
+    add_config_argument(add)  # M3c Task 6 fixes
     add.add_argument("--repo", required=True)
     add.add_argument("--title", required=True)
     add.add_argument("--body", default="")
@@ -54,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     plist = persona.add_parser(
         "list", help="list personas (seeds the presets on a new database)"
     )
-    plist.add_argument("--config", type=Path, required=True)
+    add_config_argument(plist)  # M3c Task 6 fixes
     plist.add_argument("--all", action="store_true", help="include archived ones")
     repo = sub.add_parser("repo", help="repository setup").add_subparsers(
         dest="repo_command", required=True
@@ -63,24 +70,76 @@ def main(argv: list[str] | None = None) -> int:
         "setup", help="what a worker finds in each repo (skills, hooks, MCP, roles)"
     )
     rsetup.add_argument("alias", nargs="?", default=None)
-    rsetup.add_argument("--config", type=Path, required=True)
+    add_config_argument(rsetup)  # M3c Task 6 fixes
+    # M3c Task 9
+    from switchboard import repo_cli
+
+    repo_cli.add_parsers(repo)
+    # end M3c Task 9
     trust = sub.add_parser(
         "codex-trust",
         help="print the Codex trust blocks for every repo",
         description=CODEX_TRUST_HELP,
     )
-    trust.add_argument("--config", type=Path, required=True)
-    account = sub.add_parser("account").add_subparsers(
-        dest="account_command", required=True
-    )
-    enable = account.add_parser("enable", help="make an unusable account usable")
-    enable.add_argument("alias")
-    enable.add_argument("--config", type=Path, required=True)
+    add_config_argument(trust)  # M3c Task 6 fixes
+    # M3c Task 6: account list|check|login|disable|enable (account_cli.py).
+    account = sub.add_parser("account", help="accounts and their logins")
+    account = account.add_subparsers(dest="account_command", required=True)
+    from switchboard.account_cli import DESCRIPTIONS  # M3c Task 6 fixes
+
+    for name, help_text in (
+        ("list", "show accounts, status and usage (no probes)"),
+        ("check", "probe logins now"),
+        ("login", "log an account in and verify it (needs a terminal)"),
+        ("disable", "stop using an account until `account enable`"),
+        ("enable", "make an account usable again"),
+    ):
+        # M3c Task 6 fixes: each command's exit codes in its --help.
+        p = account.add_parser(
+            name,
+            help=help_text,
+            description=DESCRIPTIONS[name],
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+        if name == "enable":
+            p.add_argument(
+                "--clear-cooldown",
+                action="store_true",
+                help="also end a rate-limit cooldown now (an override: the "
+                "limit hits again; a weekly one stays for days)",
+            )
+        # end M3c Task 6 fixes
+        if name == "check":
+            p.add_argument("alias", nargs="?", default=None)
+            p.add_argument(
+                "--accept-login",
+                action="store_true",
+                help="the alias's changed login is yours: make it the baseline",
+            )
+        elif name != "list":
+            p.add_argument("alias")
+        add_config_argument(p)  # M3c Task 6 fixes
+        if name == "list":
+            p.add_argument("--json", action="store_true")
+        if name == "disable":
+            p.add_argument("--reason", default="")
+    # end M3c Task 6
+    # M3c github login: github login|status|logout (github_cli.py).
+    from switchboard import github_cli
+
+    github_cli.add_parsers(sub)
+    # end M3c github login
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
-    doctor_cmd.add_argument("--config", type=Path, required=True)
+    add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
     doctor_cmd.add_argument("--daemon-user", default="switchboard")
     doctor_cmd.add_argument("--python", default="/usr/bin/python3")
+    # M3c Task 11: laptop mode only; one real model turn.
+    doctor_cmd.add_argument(
+        "--canary",
+        action="store_true",
+        help="laptop mode: run one real sandboxed `cat` of a file in $HOME",
+    )
     openapi_cmd = sub.add_parser("openapi", help="print the API's OpenAPI schema")
     openapi_cmd.add_argument("--out", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -120,12 +179,24 @@ def main(argv: list[str] | None = None) -> int:
         environ = dict(os.environ)
         if args.env_file is not None:
             environ.update(doctor.read_env_file(args.env_file))
+        # M3c Task 11
+        canary = None
+        if args.canary and not config.settings.worker_user:
+            canary = asyncio.run(doctor.home_canary(config))
+        elif args.canary:  # M3c final review: say so rather than ignore it
+            print(
+                "note: --canary is for laptop mode only (no worker_user); in "
+                "server mode the worker users are the read boundary, probed by "
+                "the checks below. The canary did not run.",
+                file=sys.stderr,
+            )
         checks = doctor.run_checks(
             config,
             environ,
             doctor.run_command,
             daemon_user=args.daemon_user,
             python=args.python,
+            canary=canary,
         )
         print(doctor.format_report(checks))
         return 0 if all(c.ok for c in checks) else 1
@@ -138,6 +209,11 @@ def main(argv: list[str] | None = None) -> int:
             model = p.model or "(default model)"
             print(f"{p.name}\t{p.role}\t{p.runtime}\t{model}\t{p.capability}{flag}")
         return 0
+
+    # M3c Task 9
+    if args.command == "repo" and args.repo_command in ("add", "list"):
+        return repo_cli.run(args, config)
+    # end M3c Task 9
 
     if args.command == "repo":
         known = [r.alias for r in config.repos]
@@ -157,15 +233,29 @@ def main(argv: list[str] | None = None) -> int:
         print(CODEX_TRUST_NOTE, file=sys.stderr)
         return 0
 
+    # M3c Task 6
     if args.command == "account":
-        if args.alias not in {a.alias for a in config.accounts}:
-            print(f"unknown account: {args.alias}", file=sys.stderr)
+        from switchboard import account_cli
+
+        # M3c Task 6 fixes: absolute, so a fix line runs from any directory.
+        try:
+            return account_cli.run(args, config, os.path.abspath(args.config))
+        except (sqlite3.Error, PermissionError) as exc:
+            # M3c final review: one line and exit 2, not a traceback (most
+            # often: not run as the daemon user).
+            print(
+                f"cannot open the database {config.settings.db_path}: {exc}. "
+                "Run account commands as the daemon user (deploy/README.md, "
+                "step 5).",
+                file=sys.stderr,
+            )
             return 2
-        core = _core(config)
-        capacity.sync_accounts(core, config.accounts)
-        capacity.enable_account(core, args.alias)
-        print(f"enabled {args.alias}")
-        return 0
+    # end M3c Task 6
+
+    # M3c github login
+    if args.command == "github":
+        return github_cli.run(args, config, os.path.abspath(args.config))
+    # end M3c github login
 
     try:
         config.repo(args.repo)

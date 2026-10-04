@@ -5,16 +5,18 @@ Telegram; it creates tasks and starts Claude agents, each in its own git worktre
 question or permission request an agent raises reaches your phone as a Telegram message
 with buttons (and the dashboard); the run blocks until that exact question is answered.
 
-Status: **milestone M3b** (personas, task modes and repo-native agent setup on top of
-M3a's runtime foundation: Codex workers, one writer per task workspace, versioned schema
-migrations; and M2b's dashboard, Telegram, orchestrator, worker isolation and
-deployment). Accounts and repo management (M3c), routine questions answered by the
-orchestrator, Linear and PR creation come later.
+Status: **milestone M3c** (account login, health checks, provider-time cooldowns,
+usage-aware selection and "retry on another account"; GitHub repo registration from the
+CLI or the dashboard; laptop home read confinement), on top of M3b's personas, task
+modes and repo-native agent setup, M3a's runtime foundation (Codex workers, one writer
+per task workspace, versioned schema migrations) and M2b's dashboard, Telegram,
+orchestrator, worker isolation and deployment. Routine questions answered by the
+orchestrator, Linear and PR creation come later (M4).
 
 - Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md)
-- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md)
+- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md)
 - Roadmap: [docs/superpowers/specs/2026-10-01-switchboard-roadmap.md](../docs/superpowers/specs/2026-10-01-switchboard-roadmap.md)
-- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md) and [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md) and [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works
@@ -205,11 +207,86 @@ and the mode and persona of each queued task and run.
 (422; nothing is created). When every configured account of a provider is disabled
 (`unusable`) or cooling down, that is capacity, not a refusal: "Start now" queues the
 task (201 with a `note` saying it waits for a usable account) and the queue keeps it
-queued until `switchboard account enable` (or the cooldown ending) makes one usable. The
+queued until `switchboard account enable`, a re-login the health check verifies, or the
+cooldown ending makes one usable. The
 queue is FIFO per runtime: a task waiting for an account of its runtime (disabled,
 cooling down or busy) holds back only that runtime's later tasks, and the other
 runtime's tasks keep starting. When every global run slot is taken, the whole queue
 waits in order.
+
+## Accounts and repos (M3c)
+
+**Logging in.** `switchboard account login <alias>` runs the provider's own login in your
+terminal (on a server as the worker user that owns the account directory, through the
+wrappers; Codex there uses `codex login --device-auth`), then probes it and records the
+login's fingerprint. A second alias logged into the same provider account is flagged
+`duplicate login`; an alias whose login changed since it was verified is `login changed`.
+Neither is picked until fixed. Each status comes with one `fix:` command
+(deploy/README.md, step 5, has the table).
+
+**Health checks.** The daemon probes every account once at startup and every
+`health_interval_minutes` (default 30), in the background (startup never waits), each
+probe under `probe_timeout_seconds`. Claude: `claude auth status --json` plus the
+account's `oauthAccount.accountUuid`; Codex: `account/read` (whose email is the
+fingerprint: two workspaces on one email are not told apart) and
+`account/rateLimits/read`. Only a definite "not logged in" disables an account; a
+timeout or garbage is a `probe error` and changes nothing. A probe-confirmed logout is
+re-enabled by the monitor once a later probe sees the account logged in again; a login
+failure judged from a run's error text alone waits for you (`account login` / `enable`).
+Notices reach you on Telegram (or the Chat page).
+
+**Cooldowns.** A rate limit is probed first (a logout is not a limit), then typed
+`weekly`, `session` (5-hour) or `other`. Reset times come from Codex's
+`account/rateLimits/read` or Claude's 429 text; a time without a zone is your local zone,
+stored as UTC. Session cooldowns end within 5 hours, the others within 8 days; without a
+usable time: 7 days, 1 hour, 30 minutes. A cooldown only ever extends; a repeated limit
+without a reset time doubles the last one.
+
+**Selection.** Accounts at or above `usage_skip_percent` (default 90; Codex reports usage,
+Claude does not) are passed over while another is under it, and the least used still
+runs when all are over. Why each other account was not picked goes into the run's events
+and into the "waiting for a usable account" note.
+
+**Retry on another account.** A run that fails on a rate limit or a login problem gets
+a failure question that also offers "Retry on another account" (dashboard: a button that
+opens one button per account; Telegram: one button meaning the best other account). It
+is only ever your choice. The run stays on its runtime and keeps its worktree; a Claude
+session's transcript is copied to the new account (on a server through `claude-worker
+--sb-session-copy`; moving back appends), a Codex run starts a fresh thread with a
+handoff prompt. Messages you send during the move are delivered after it; a restart
+mid-move asks you again instead of resuming on the old account.
+
+**GitHub and repos.** GitHub is the daemon's alone: `gh` with its own `gh_config_dir`
+(0700, the daemon user's), used only by Core's git (clone; push comes in M4) through
+`gh auth git-credential`; every `GH_*` / `GITHUB_*` variable is scrubbed from workers and
+the gh dir is denied to their sandbox. `switchboard repo add owner/name` (or Settings >
+Add repo on the dashboard) clones into `repos_root`, hardens the clone and appends it to
+the repo list, which the daemon re-reads within about 10 seconds. On a server the list
+lives at `repos_file` (e.g. `/var/lib/switchboard/repos.yaml`) so `/etc/switchboard` stays
+root-owned, and no task starts on a new repo until root ran the two `chattr +i` lines
+that `repo add` and the dashboard print. The orchestrator never registers a repo itself.
+
+<!-- M3c github login -->
+**GitHub login.** `switchboard github login --config <dir>` signs the daemon in: it picks
+`gh_config_dir` (default: `/srv/switchboard/gh` on a server, `<state dir>/gh` on a
+laptop), creates it 0700, runs gh's own login there (browser or one-time code, works over
+SSH; no `GH_TOKEN` / `GITHUB_TOKEN` passed on), verifies it, prints `signed in as
+<login>` (never the token) and adds `gh_config_dir` to `switchboard.yaml`, or prints the
+line to add when the file is root's. On a server run it as the daemon user (`sudo -u
+switchboard switchboard github login`); root and other users are refused with that
+command. `switchboard github status` shows the login, scopes and problems with `fix:`
+lines; `switchboard github logout --yes` signs out and keeps the directory. Settings on
+the dashboard shows "GitHub: signed in as …" or the command to run (`GET /api/github`);
+the login never goes through the browser. Doctor's GitHub fix line is the same command.
+<!-- end M3c github login -->
+
+**Laptop read confinement.** Without `worker_user`, `home_confinement: auto` (default)
+gives Claude's sandboxed Bash `denyRead` on your home with `allowRead` for worktrees,
+registered repos, toolchain directories and `home_read_allow`; credential locations
+(`~/.ssh`, `~/.aws`, `~/.claude`, `~/.codex`, `~/.config/gh`, ...) stay denied inside
+them. Best effort: the CLI's own tools, Codex and the macOS Keychain are not confined.
+`switchboard doctor --canary` proves the deny with one real sandboxed `cat` (one model
+turn); deploy/README.md, "Appendix: laptop mode", has the details.
 
 ## Telegram
 
@@ -257,8 +334,14 @@ What it shows (`/app/`, `/` redirects there once it is built):
   history.
 - **Personas** (`/app/personas`): list, create, edit, archive and restore personas (see
   [Personas](#personas-modes-and-repo-native-setup)).
-- **Settings** (`/app/settings`): read-only: your login, accounts and their capacity,
-  repositories, the build version.
+- **Settings** (`/app/settings`): your login, repositories, the build version, and each
+  account's health: status, usage, fix line and a **Check now** button that probes that
+  account (a press within 30 seconds of the last probe answers from it). **Add repo**
+  registers a GitHub repo (a picker of what the daemon's gh login sees, or a typed
+  `owner/name`), follows the clone, and shows the root `chattr +i` lines when the server
+  needs them. Enable, disable and login stay on the CLI.
+- **Failure questions** offer "Retry on another account" after a rate limit or a login
+  failure: the button opens one button per account that can take the run.
 - **Installable** (PWA): add it to the home screen or install it from the browser. The
   service worker caches the app shell only and never answers `/api` requests. There is
   no Web Push: Telegram is the notification channel.
@@ -323,9 +406,9 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir` |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow` |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs |
-| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp` |
+| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`. `switchboard repo add` appends to it (at `repos_file` when set) |
 
 ## Command line
 
@@ -333,13 +416,33 @@ Configuration (`config.example/`):
 switchboard serve --config DIR
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
   [--mode deliver|plan|code|review|review_stack] [--persona NAME]
-switchboard account enable <alias> --config DIR    # after re-logging in an account
+switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
+switchboard account list [--json]                   # status, usage and fix line; never probes
+switchboard account check [ALIAS] [--accept-login]  # probe now
+switchboard account disable ALIAS [--reason TEXT]   # stop using it until `enable`
+switchboard account enable ALIAS [--clear-cooldown] # clear disable / a run's switch-off
 switchboard persona list --config DIR [--all]      # seeds the presets on a new database
+switchboard repo add owner/name [--alias A] [--default-branch B]   # clone and register
+switchboard repo list                               # registered repos
 switchboard repo setup --config DIR [ALIAS]        # what a worker finds in each repo
 switchboard codex-trust --config DIR               # Codex trust blocks (see below)
-switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH]
+switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH] [--canary]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
 ```
+
+Every subcommand's `--config` defaults to `$SWITCHBOARD_CONFIG`, else `/etc/switchboard`
+when that directory exists (otherwise it is required); printed `fix:` lines carry the
+`--config` they were run with (on a server, run them as the daemon user with the full
+path: deploy/README.md, step 5). The `account` commands exit 0 when fine, 1 when an account
+needs a fix (or the login failed), 2 on a usage error (unknown alias, no terminal, nothing
+to accept) or when the database cannot be opened; each command's `--help` lists its own.
+`repo add` refuses a repo already registered under another alias. A missing default
+`repos.yaml` is an empty repo list. `doctor --canary` is for laptop mode; in server mode
+it prints a note and runs no canary. `account enable` never revives a login
+that needs a fix (needs login, duplicate, changed login) and keeps a cooldown unless
+`--clear-cooldown` (it warns: the limit hits again). `repo add` needs `gh_config_dir`,
+`repos_root` (and `worker_group` on a server); it prints the root `chattr +i` steps and,
+with Codex accounts, the `codex-trust` hint.
 
 `task add` resolves the persona like the API (any case; an active persona wins over an
 archived one of the same name) and refuses, creating nothing, a persona that does not fit
@@ -369,7 +472,15 @@ inside, or holding an unusable plugin; `plugin dir readable by worker` on a serv
 account trusts the repo: after its first build run there, or by hand with
 `switchboard codex-trust`). `repo permissions` also FAILs a repo whose `.git/config`
 enables `extensions.worktreeConfig`, has `include.path`/`includeIf` entries, or a
-planted `.git/commondir`. It exits 1 if any line is `FAIL`.
+planted `.git/commondir`. Since M3c: `claude homes` (server: every Claude account dir is
+directly under `/srv/switchboard/accounts`, owned by the worker user, 0700) and
+`accounts dir`; with `gh_config_dir` set, `github auth`, `gh config dir`, `github env`
+(FAIL when a GitHub token name is in doctor's own environment or the `--env-file`; it
+does not read the systemd unit) and the worker probes `gh config isolation`; `repos
+file` (only its owner can write it, and the owner is the daemon user or root); in laptop
+mode `home read confinement`, `home
+canary` (WARN "not run" unless `--canary`) and, with `--canary` on macOS, `claude
+keychain`. A WARN line is a PASS to read. It exits 1 if any line is `FAIL`.
 
 ## Security
 
@@ -380,7 +491,9 @@ Switchboard contains that code: agents (and the orchestrator) run as a separate 
 sandbox, the database is in a 0700 directory, and the API listens on a 0600 Unix socket.
 `switchboard doctor` checks all of it; see [deploy/README.md](deploy/README.md), which
 also records the accepted risk that a worker can rewrite refs in the repo's `.git`. On a
-laptop without `worker_user`, agents run as you and can reach the local API.
+laptop without `worker_user`, agents run as you and can reach the local API; M3c's
+home read confinement keeps Claude's sandboxed Bash out of your home's credential
+locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
 
 ## Tests
 
@@ -391,6 +504,8 @@ SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=~/.claude uv run pytest -m live -v   # real C
 SWITCHBOARD_LIVE_CODEX_HOME=<throwaway copy of a logged-in CODEX_HOME> \
   uv run pytest tests/live/test_codex_live.py tests/live/test_persona_setup_live.py \
   -m live -q -s   # real Codex (Claude too with SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR); per CLI upgrade
+SWITCHBOARD_LIVE_CONFIG=<laptop config dir> uv run pytest -m live \
+  tests/live/test_home_confinement_live.py   # real sandboxed `cat` of $HOME (one model turn)
 ```
 
 `tests/fakes/` holds the scripted fake Codex app-server (a real subprocess speaking the

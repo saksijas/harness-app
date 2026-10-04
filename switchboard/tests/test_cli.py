@@ -16,8 +16,11 @@ def write_config(tmp_path):
     (d / "switchboard.yaml").write_text(yaml.safe_dump({
         "db_path": str(tmp_path / "sb.db"), "worktree_root": str(tmp_path / "wt"),
         "tailscale_login": "me@example.com"}))
+    # M3c security review: an account dir may not hold worktree_root or a
+    # repo (laptop read confinement refuses it), so not tmp_path itself.
     (d / "accounts.yaml").write_text(yaml.safe_dump({"accounts": [
-        {"alias": "claude-a", "provider": "claude", "config_dir": str(tmp_path)}]}))
+        {"alias": "claude-a", "provider": "claude",
+         "config_dir": str(tmp_path / "ca")}]}))
     (d / "repos.yaml").write_text(yaml.safe_dump({"repos": [
         {"alias": "app", "path": str(tmp_path / "repo")}]}))
     make_repo(tmp_path / "repo")
@@ -76,3 +79,54 @@ def test_account_enable_resets_unusable_account(tmp_path, capsys):
     assert capacity.pick_account(core, "claude") == "claude-a"
     assert main(["account", "enable", "nope", "--config", str(cfg_dir)]) == 2
     assert "unknown account: nope" in capsys.readouterr().err
+
+
+# M3c Task 9: repo add / repo list
+def test_repo_add_and_list_via_the_cli(tmp_path, monkeypatch, capsys):
+    from tests.test_repo_registry import world
+
+    _, cfg = world(tmp_path, monkeypatch)
+    assert main(["repo", "add", "octo/app", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert "registered app" in out and "as root:" not in out
+    assert main(["repo", "list", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert "app" in out and "main" in out and str(tmp_path / "repos" / "app") in out
+    # The M3b `repo setup` still works on the new repo.
+    assert main(["repo", "setup", "app", "--config", str(cfg)]) == 0
+    # A second add is refused with a readable reason and exit 1.
+    assert main(["repo", "add", "octo/app", "--config", str(cfg)]) == 1
+    assert "already registered" in capsys.readouterr().err
+
+
+def test_repo_add_in_server_mode_prints_the_root_steps(tmp_path, monkeypatch, capsys):
+    from tests.test_repo_registry import server, world
+
+    _, cfg = world(tmp_path, monkeypatch, **server(tmp_path))
+    argv = ["repo", "add", "octo/app", "--alias", "web", "--config", str(cfg)]
+    assert main(argv) == 0
+    out = capsys.readouterr().out
+    assert "as root:" in out
+    assert f"chattr +i {tmp_path / 'repos' / 'web'}/.git/config" in out
+
+
+def test_repo_add_without_github_set_up_explains_the_fix(tmp_path, monkeypatch, capsys):
+    from tests.test_repo_registry import world
+
+    _, cfg = world(tmp_path, monkeypatch)
+    text = (cfg / "switchboard.yaml").read_text()
+    (cfg / "switchboard.yaml").write_text(
+        "\n".join(ln for ln in text.splitlines() if not ln.startswith("gh_config_dir"))
+    )
+    assert main(["repo", "add", "octo/app", "--config", str(cfg)]) == 2
+    err = capsys.readouterr().err
+    assert "gh_config_dir" in err and "fix:" in err
+    assert list((tmp_path / "repos").iterdir()) == []
+
+
+def test_repo_add_hostile_slug_exits_1(tmp_path, monkeypatch, capsys):
+    from tests.test_repo_registry import world
+
+    _, cfg = world(tmp_path, monkeypatch)
+    assert main(["repo", "add", "../x", "--config", str(cfg)]) == 1
+    assert "owner/name" in capsys.readouterr().err

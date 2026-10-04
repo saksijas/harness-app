@@ -55,6 +55,11 @@ class AlreadyAnswered(Exception):
         self.question = question
 
 
+class AccountUnavailable(Exception):
+    """M3c Task 7 fixes: the account a run is being moved to cannot take it
+    now (`switch_run_account`); the message is the refusal reason."""
+
+
 class Core:
     def __init__(
         self, conn: sqlite3.Connection, clock: Callable[[], datetime] = utcnow
@@ -352,6 +357,81 @@ class Core:
                 "UPDATE runs SET session_id = ? WHERE id = ?", (session_id, run_id)
             )
             self._event("run", run_id, "run.session", session_id=session_id)
+
+    # M3c Task 7: the operator-chosen "retry on another account".
+    def switch_run_account(
+        self,
+        run_id: str,
+        alias: str,
+        *,
+        session_id: str | None,
+        mode: str,
+        reason: str,
+        expected: Run,
+        skip_percent: int = 90,  # M3c final review: usage_skip_percent
+    ) -> Run | None:
+        """Move a run to account `alias`, with its event, in one transaction.
+
+        A compare-and-set on what the caller saw (`expected`: account and
+        session, and the run still `running` after the operator's answer):
+        a run that was stopped, failed again or moved meanwhile is left
+        alone and None is returned, so one answer moves a run at most once.
+
+        M3c Task 7 fixes: the target is checked again in the same
+        transaction (`capacity.select_account`, the start rules): one that
+        became disabled, logged out, a flagged login, cooling down or full
+        while the session was being copied raises AccountUnavailable with
+        its reason, and nothing is written.
+        """
+        # Local imports: capacity and account_state import this module.
+        from switchboard.core import account_state, capacity
+
+        with self.tx():
+            # M3c Task 7 fixes: the compare first (a run that changed is
+            # left alone, whatever the target), then the target, before the
+            # UPDATE (after it the moving run would count against the
+            # target's max_runs).
+            same = self.conn.execute(
+                "SELECT 1 FROM runs WHERE id = ? AND account IS ?"
+                " AND session_id IS ? AND status = 'running'",
+                (run_id, expected.account, expected.session_id),
+            ).fetchone()
+            if same is None:
+                return None
+            states = account_state.list_states(self)
+            target = next((s for s in states if s.alias == alias), None)
+            if target is None:
+                raise AccountUnavailable(f"{alias}: not a configured account")
+            selection = capacity.select_account(
+                self,
+                target.provider,
+                skip_percent=skip_percent,
+                exclude={s.alias for s in states} - {alias},
+            )
+            if selection.alias != alias:
+                why = "; ".join(f"{r.alias}: {r.reason}" for r in selection.refusals)
+                raise AccountUnavailable(why or f"{alias} cannot take the run")
+            # end M3c Task 7 fixes
+            cur = self.conn.execute(
+                "UPDATE runs SET account = ?, session_id = ? WHERE id = ?"
+                " AND account IS ? AND session_id IS ? AND status = 'running'",
+                (alias, session_id, run_id, expected.account, expected.session_id),
+            )
+            if cur.rowcount != 1:
+                return None
+            self._event(
+                "run",
+                run_id,
+                "run.account_switched",
+                **{"from": expected.account},
+                to=alias,
+                mode=mode,
+                reason=reason,
+                session_kept=session_id is not None,
+            )
+        return self.get_run(run_id)
+
+    # end M3c Task 7
 
     def touch_run(self, run_id: str) -> None:
         self.conn.execute(

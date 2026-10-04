@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys } from "../api/queries";
@@ -194,18 +194,7 @@ export function QuestionCard({
         </>
       )}
       {pending && question.kind === "failure" && (
-        <div className="actions">
-          {failureActions(body).map((action) => (
-            <button
-              key={action}
-              type="button"
-              disabled={busy}
-              onClick={() => send({ action })}
-            >
-              {action}
-            </button>
-          ))}
-        </div>
+        <FailureActions body={body} busy={busy} onSend={send} />
       )}
       {pending && question.kind === "decision" && (
         <DecisionForm body={body} disabled={busy} onSubmit={send} />
@@ -241,12 +230,102 @@ function ToolRequest({ body }: { body: Body }) {
 }
 
 function Failure({ body }: { body: Body }) {
+  const limit = limitLine(body);
   return (
     <>
       <p>
         <code>{str(body.error_kind) || "error"}</code>
       </p>
       {str(body.detail) && <pre className="input">{str(body.detail)}</pre>}
+      {limit && <p className="muted">{limit}</p>}
+    </>
+  );
+}
+
+// M3c Task 12: "retry on another account".
+const RETRY_OTHER = "retry_other_account";
+
+/** The accounts the run may move to: only strings the question listed
+ * (validate_answer accepts only those). */
+function otherAccounts(body: Body): string[] {
+  return Array.isArray(body.other_accounts)
+    ? body.other_accounts.filter((a): a is string => typeof a === "string" && a !== "")
+    : [];
+}
+
+/** `weekly limit, resets <local time>` from the run's cooldown, or "". */
+function limitLine(body: Body): string {
+  const limit = body.limit;
+  if (!limit || typeof limit !== "object") return "";
+  const { kind, until } = limit as Record<string, unknown>;
+  if (typeof kind !== "string" || typeof until !== "string") return "";
+  const at = new Date(until);
+  if (Number.isNaN(at.getTime())) return "";
+  const when = at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return `${kind} limit, resets ${when}`;
+}
+
+/** One button per offered action (raw labels, as before M3c). "Retry on
+ * another account" opens a choice of the listed accounts: nothing is sent
+ * until one is picked, and it is hidden when the question lists none. */
+function FailureActions({
+  body,
+  busy,
+  onSend,
+}: {
+  body: Body;
+  busy: boolean;
+  onSend: (answer: Answer) => void;
+}) {
+  const [choosing, setChoosing] = useState(false);
+  const groupId = useId();
+  const others = otherAccounts(body);
+  const actions = failureActions(body).filter((a) => a !== RETRY_OTHER || others.length > 0);
+  return (
+    <>
+      <div className="actions">
+        {actions.map((action) =>
+          action === RETRY_OTHER ? (
+            <button
+              key={action}
+              type="button"
+              aria-expanded={choosing}
+              aria-controls={groupId}
+              disabled={busy}
+              onClick={() => setChoosing((c) => !c)}
+            >
+              Retry on another account
+            </button>
+          ) : (
+            <button key={action} type="button" disabled={busy} onClick={() => onSend({ action })}>
+              {action}
+            </button>
+          ),
+        )}
+      </div>
+      {/* Always on the page (hidden while collapsed) so aria-controls points
+          at an element. */}
+      {actions.includes(RETRY_OTHER) && (
+        <div
+          id={groupId}
+          className="actions"
+          role="group"
+          aria-label="Retry on another account"
+          hidden={!choosing}
+        >
+          {others.map((alias) => (
+            <button
+              key={alias}
+              type="button"
+              aria-label={`Retry on ${alias}`}
+              disabled={busy}
+              onClick={() => onSend({ action: RETRY_OTHER, account: alias })}
+            >
+              {alias}
+            </button>
+          ))}
+        </div>
+      )}
     </>
   );
 }

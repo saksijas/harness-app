@@ -264,10 +264,64 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByLabel("Persona")).toHaveCount(1);
   const newTaskOverflow = await overflow();
   expect(newTaskOverflow, "New task is wider than the phone").toBeLessThanOrEqual(0);
+  // M3c: Settings with the account list (Check now answers 409 here: this
+  // build has no health checks) and the Add repo form (GitHub is not set up:
+  // the picker's 409 message, with its fix, must wrap; so must a long slug).
+  await nav.getByRole("link", { name: "Settings" }).click();
+  const accountsTable = page.getByRole("table", { name: "Accounts" });
+  // exact: the Health cell's name now includes "Check claude-a now".
+  await expect(accountsTable.getByRole("cell", { name: "claude-a", exact: true })).toBeVisible();
+  // Task 12 review: the cards keep their table semantics (explicit roles;
+  // the header row is visually hidden, not display: none).
+  const accountRoles = {
+    rows: await accountsTable.getByRole("row").count(),
+    columnheaders: await accountsTable.getByRole("columnheader").allInnerTexts(),
+    first_row_cells: await accountsTable.getByRole("row").nth(1).getByRole("cell").count(),
+  };
+  expect(accountRoles.columnheaders).toEqual([
+    "Account",
+    "Provider",
+    "Runs",
+    "State",
+    "Usage",
+    "Health",
+  ]);
+  expect(accountRoles.first_row_cells).toBe(6);
+  await accountsTable.getByRole("button", { name: "Check claude-a now" }).click();
+  const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
+  await expect(checkAlert).toBeVisible();
+  await page.getByRole("button", { name: "Add repo" }).click();
+  const pickerAlert = page.getByRole("alert").filter({ hasText: "GitHub is not set up" });
+  await expect(pickerAlert).toBeVisible();
+  const longSlug = `octo/${"a-very-long-repository-name-without-breaks".repeat(3)}`;
+  await page.getByLabel("Repository (owner/name)").fill(longSlug);
+  await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
+  // M3c github login: GitHub is not set up here, so the section shows the
+  // CLI command (with --config <dir>), which must wrap at phone width too.
+  const githubSection = page.getByRole("region", { name: "GitHub" });
+  await expect(githubSection.getByText("GitHub: not set up")).toBeVisible();
+  const githubCommand = await githubSection.locator("pre.command").innerText();
+  // end M3c github login
+  const settingsOverflow = await overflow();
+  expect(settingsOverflow, "Settings is wider than the phone").toBeLessThanOrEqual(0);
+  await page.screenshot({ path: "test-results/m3c-phone-settings.png", fullPage: true });
   steps.push({
     step: "9 on a phone no page is wider than the screen and Inbox stays in reach",
     hook: hookText,
-    overflow_px: { run: runOverflow, personas: personasOverflow, new_task: newTaskOverflow },
+    settings: {
+      // By DOM: at phone width the rows are cards (display: block).
+      account_row: await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts(),
+      account_roles: accountRoles,
+      check_now: await checkAlert.innerText(),
+      picker: await pickerAlert.innerText(),
+      github_command: githubCommand, // M3c github login
+    },
+    overflow_px: {
+      run: runOverflow,
+      personas: personasOverflow,
+      new_task: newTaskOverflow,
+      settings: settingsOverflow,
+    },
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(
       await Promise.all(

@@ -3,6 +3,7 @@ import contextlib
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
+from datetime import timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -18,6 +19,10 @@ from switchboard.config import (
     pop_telegram_token,
 )
 from switchboard.core import capacity, persona_seed
+from switchboard.core.account_health import AccountProber  # M3c Task 3
+from switchboard.core.github import github_auth  # M3c Task 10
+from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
+from switchboard.core.repo_registry import aliases_in_use  # M3c Task 9 fixes
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
@@ -27,12 +32,17 @@ from switchboard.orchestrator.tools import (
     allowed_tool_names,
     build_server,
 )
+from switchboard.runtimes.home_confine import home_confinement  # M3c Task 11
 from switchboard.web.api import api_router, install_error_handlers
 from switchboard.web.dashboard import dashboard_built, dashboard_router
+from switchboard.web.github_api import RepoAdds  # M3c Task 10
 from switchboard.web.pages import pages_router
 from switchboard.web.stream import EventStreams
 
 TICK_SECONDS = 10
+# M3c Task 3: how often the health loop asks the monitor whether a check is
+# due (health_interval_minutes decides when one actually runs).
+HEALTH_TICK_SECONDS = 10
 log = logging.getLogger(__name__)
 
 BrainFactory = Callable[[OrchestratorTools], OrchestratorBrain]
@@ -53,6 +63,10 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             cli_path=s.worker_cli,
             sandbox=s.sandbox,
             on_tool=tools.record_tool,
+            # M3c Task 8: every account dir and the gh config dir.
+            deny_read=config.sandbox_deny_read(),
+            # M3c Task 11
+            home_policy=lambda: home_confinement(config),
         )
 
     return factory
@@ -77,6 +91,7 @@ def build(
     environ: MutableMapping[str, str] | None = None,
     telegram_min_interval: float = 1.0,
     streams: EventStreams | None = None,
+    prober: AccountProber | None = None,  # M3c Task 3
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -98,10 +113,17 @@ def build(
             )
         telegram_api = TelegramApi(token)
 
+    # M3c Task 11: a home_read_allow entry (or a repo / worktree_root) that
+    # would undo laptop-mode home read confinement refuses startup, instead of
+    # failing every run later. ValueError names the setting.
+    home_confinement(config)
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     core = Core(connect(settings.db_path))
     capacity.sync_accounts(core, config.accounts)
     persona_seed.seed_personas(core)
+    # M3c Task 3: probing is on in production (no injected runtimes) or when a
+    # prober is injected; a test with injected runtimes never runs `claude`.
+    probing = runtimes is None or prober is not None
     if runtimes is None:
         from switchboard.runtimes.claude import ClaudeRuntime
 
@@ -112,6 +134,7 @@ def build(
             runtimes["codex"] = CodexRuntime.for_config(config)
     manager = RunManager(core, config, runtimes)
     live = streams or EventStreams(core)
+    repo_adds = RepoAdds()  # M3c Task 10
     for runtime in runtimes.values():
         runtime.callbacks = manager
 
@@ -132,13 +155,49 @@ def build(
         else:
             core.record_message("orch_to_user", "web", text)
 
+    # M3c Task 3: account health. Notices go where the orchestrator's go
+    # (Telegram, else the web messages); a recovery pumps the queue.
+    # M3c Task 6 fixes: fix lines name this config dir (--config); M3c Task
+    # 10 fixes: the dashboard's too.
+    config_hint = os.path.abspath(config.config_dir) if config.config_dir else None
+    monitor: HealthMonitor | None = None
+    if probing:
+        monitor = HealthMonitor(
+            core,
+            config.accounts,
+            prober or AccountProber(config),
+            interval=timedelta(minutes=settings.health_interval_minutes),
+            notify=send_to_user,
+            on_recovered=manager.pump_queue,
+            config_hint=config_hint,
+        )
+        manager.health = monitor  # M3c Task 4: auth vs limit on a run failure
+
+    async def health_forever(hm: HealthMonitor) -> None:
+        # Its own loop, not the queue tick: a check can take up to its cap,
+        # and the queue and stall checks must not wait for it. The first
+        # check runs at once, so startup never waits for a probe.
+        while True:
+            try:
+                await hm.tick()
+            except Exception:
+                log.exception("account health check failed; will retry")
+            await asyncio.sleep(HEALTH_TICK_SECONDS)
+
+    # end M3c Task 3
+
     orchestrator: Orchestrator | None = None
     chat: Callable[[str], Awaitable[None]] | None = None
     if settings.orchestrator_on:
         factory = brain_factory or claude_brain_factory(config)
         brain = factory(OrchestratorTools(manager, send_to_user))
         # Default close timeout: it must cover ClaudeBrain's close budget.
-        orch = orchestrator = Orchestrator(core, brain, warn_user=send_to_user)
+        orch = orchestrator = Orchestrator(
+            core,
+            brain,
+            warn_user=send_to_user,
+            repos=lambda: config.repos,  # M3c Task 10: repos added mid-session
+        )
         manager.listeners.append(orch.listener)
         # One ordered path for user messages: every producer records its row
         # and calls Orchestrator.user_message with its id in the same
@@ -156,6 +215,11 @@ def build(
         while True:
             await asyncio.sleep(TICK_SECONDS)
             try:
+                # M3c Task 9: pick up `repo add` (CLI, API) and hand edits of
+                # repos.yaml; an invalid file keeps the current list.
+                # M3c Task 9 fixes: additive while open tasks use an alias.
+                config.reload_repos(in_use=aliases_in_use(core))
+                # end M3c Task 9
                 await manager.pump_queue()
                 await manager.check_stalls()
             except Exception:
@@ -182,6 +246,8 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        if monitor is not None:  # M3c Task 3; cancelled (probes killed) on exit
+            background.append(asyncio.create_task(health_forever(monitor)))
         if telegram is not None:
             background.append(asyncio.create_task(telegram.send_loop()))
             background.append(asyncio.create_task(telegram.poll_loop()))
@@ -193,6 +259,10 @@ def build(
             live.stop()
             for task in background:
                 await _stop(task)
+            # M3c Task 10: a clone in flight is cancelled (moved aside, and
+            # recorded as failed), not left running past shutdown; M3c Task 10
+            # fixes: "Check now" probes and the picker's listing too.
+            await repo_adds.stop()
             if orchestrator is not None:
                 await orchestrator.close()
             await close_live_sessions()
@@ -213,7 +283,19 @@ def build(
         openapi_url=None,
     )
     install_error_handlers(app)
-    app.include_router(api_router(manager, chat=chat, streams=live), prefix="/api")
+    app.include_router(
+        api_router(
+            manager,
+            chat=chat,
+            streams=live,
+            # M3c Task 10: "Check now", the GitHub picker and POST /repos.
+            health=monitor,
+            github=github_auth(config),
+            repo_adds=repo_adds,
+            config_hint=config_hint,  # M3c Task 10 fixes
+        ),
+        prefix="/api",
+    )
     dist = settings.dashboard_path
     built = dashboard_built(dist)
     if built:
@@ -225,4 +307,5 @@ def build(
     app.state.telegram = telegram
     app.state.orchestrator = orchestrator
     app.state.streams = live
+    app.state.health = monitor  # M3c Task 3
     return app, manager

@@ -283,3 +283,58 @@ def test_plugin_dir_is_optional_and_must_be_absolute() -> None:
     assert settings(plugin_dir="/srv/plugins").plugin_dir == Path("/srv/plugins")
     with pytest.raises(ValidationError, match="absolute"):
         settings(plugin_dir="relative/x")
+
+
+# M3c Task 9
+def test_repos_root_must_be_absolute_and_worker_group_is_optional() -> None:
+    base = {"db_path": "/x/sb.db", "worktree_root": "/x/wt", "tailscale_login": "me@x"}
+    s = Settings(**base)
+    assert s.repos_root is None and s.worker_group is None
+    assert Settings(**base, repos_root="/srv/switchboard/repos").repos_root == Path(
+        "/srv/switchboard/repos"
+    )
+    with pytest.raises(ValidationError, match="repos_root"):
+        Settings(**base, repos_root="repos")
+
+
+def test_load_config_remembers_its_dir(tmp_path: Path) -> None:
+    write(tmp_path, "switchboard.yaml", "db_path: /x/sb.db\nworktree_root: /x/wt\n"
+          "tailscale_login: me@x\n")  # fmt: skip
+    write(tmp_path, "accounts.yaml", "accounts: []\n")
+    write(tmp_path, "repos.yaml", "repos: []\n")
+    config = load_config(tmp_path)
+    assert config.config_dir == tmp_path
+    assert config.reload_repos() is False
+    built = Config(settings=config.settings, accounts=[], repos=[])
+    assert built.config_dir is None and built.reload_repos() is False
+
+
+# M3c final fixes: a repo path must be absolute. Failure modes: a relative
+# `path: repos/app` is resolved against whatever cwd the daemon (or a CLI)
+# has, so worktrees, the confinement allow list and the repo guard name
+# different directories; a `..` spelling slips past the path checks; the
+# reload (`reload_repos`) takes what startup would refuse.
+def test_repo_path_must_be_absolute_and_is_normalised() -> None:
+    from switchboard.config import RepoConfig
+
+    for bad in ("repos/app", "./app", "~/Repos/app", ""):
+        with pytest.raises(ValidationError, match="absolute"):
+            RepoConfig(alias="app", path=bad)
+    repo = RepoConfig(alias="app", path="/srv/repos/x/../app/")
+    assert repo.path == Path("/srv/repos/app")
+
+
+def test_relative_repo_path_is_refused_at_startup_and_on_reload(
+    tmp_path: Path,
+) -> None:
+    write(tmp_path, "switchboard.yaml", "db_path: /x/sb.db\nworktree_root: /x/wt\n"
+          "tailscale_login: me@x\n")  # fmt: skip
+    write(tmp_path, "accounts.yaml", "accounts: []\n")
+    write(tmp_path, "repos.yaml", "repos:\n  - {alias: app, path: repos/app}\n")
+    with pytest.raises(ValidationError, match="absolute"):
+        load_config(tmp_path)
+    write(tmp_path, "repos.yaml", "repos:\n  - {alias: app, path: /srv/app}\n")
+    config = load_config(tmp_path)
+    write(tmp_path, "repos.yaml", "repos:\n  - {alias: app, path: srv/app2}\n")
+    assert config.reload_repos(force=True) is False
+    assert [r.path for r in config.repos] == [Path("/srv/app")]

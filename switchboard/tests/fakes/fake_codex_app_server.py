@@ -8,18 +8,26 @@ import subprocess
 import sys
 import time
 
-with open(os.environ["FAKE_CODEX_SCRIPT"]) as _fh:
+# Tests pass FAKE_CODEX_SCRIPT / FAKE_CODEX_LOG; without them (a fake `codex`
+# on PATH, M3c) the script and log live in the account's CODEX_HOME.
+SCRIPT_PATH = os.environ.get("FAKE_CODEX_SCRIPT") or os.path.join(
+    os.environ["CODEX_HOME"], "fake_script.json"
+)
+LOG_PATH = os.environ.get("FAKE_CODEX_LOG") or os.path.join(
+    os.environ["CODEX_HOME"], "fake.log"
+)
+with open(SCRIPT_PATH) as _fh:
     RAW = json.load(_fh)
 launch = 1
 if "launches" in RAW:  # one script per process launch, in launch order
-    counter = os.environ["FAKE_CODEX_LOG"] + ".launches"
+    counter = LOG_PATH + ".launches"
     with open(counter, "a") as fh:
         fh.write("x")
     launch = os.stat(counter).st_size  # 1-based launch number
     SCRIPT = RAW["launches"][min(launch, len(RAW["launches"])) - 1]
 else:
     SCRIPT = RAW
-LOG = open(os.environ["FAKE_CODEX_LOG"], "a", buffering=1)  # noqa: SIM115
+LOG = open(LOG_PATH, "a", buffering=1)  # noqa: SIM115
 DEFAULT_CONFIG_READ = {
     "config": {},
     "origins": {},
@@ -146,6 +154,31 @@ def handle(message: dict) -> None:
         # The real app-server always answers: no project config, an empty
         # user layer (codex-cli 0.159.3 shape).
         reply(message, DEFAULT_CONFIG_READ)
+    elif method == "account/read":
+        if SCRIPT.get("account_hang"):
+            time.sleep(3600)
+        if SCRIPT.get("account_error"):
+            return reply(message, error=SCRIPT["account_error"])
+        if SCRIPT.get("account_null"):  # a JSON null result
+            return send({"id": message["id"], "result": None})
+        reply(
+            message,
+            SCRIPT.get("account")
+            or {
+                "account": {
+                    "type": "chatgpt",
+                    "email": "fake@example.com",
+                    "planType": "pro",
+                },
+                "requiresOpenaiAuth": False,
+            },
+        )
+    elif method == "account/rateLimits/read":
+        if SCRIPT.get("rate_limits_exit"):  # the app-server dies mid-probe
+            os._exit(1)
+        if SCRIPT.get("rate_limits_error"):
+            return reply(message, error=SCRIPT["rate_limits_error"])
+        reply(message, SCRIPT.get("rate_limits") or {"rateLimits": {}})
     else:
         send({"id": message["id"], "error": {"code": -32601, "message": method}})
 

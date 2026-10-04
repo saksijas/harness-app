@@ -49,6 +49,23 @@ MIGRATIONS: list[Migration] = [
             "ALTER TABLE runs ADD COLUMN setup_json TEXT",
         ),
     ),
+    (
+        # M3c: account health, fingerprint, operator disable, typed cooldown,
+        # last usage. Existing accounts read as health 'unknown', not disabled.
+        3,
+        (
+            "ALTER TABLE accounts ADD COLUMN fingerprint TEXT",
+            "ALTER TABLE accounts ADD COLUMN drift_fingerprint TEXT",
+            "ALTER TABLE accounts ADD COLUMN health TEXT NOT NULL DEFAULT 'unknown'",
+            "ALTER TABLE accounts ADD COLUMN health_detail TEXT",
+            "ALTER TABLE accounts ADD COLUMN health_at TEXT",
+            "ALTER TABLE accounts ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE accounts ADD COLUMN cooldown_kind TEXT",
+            "ALTER TABLE accounts ADD COLUMN cooldown_reason TEXT",
+            "ALTER TABLE accounts ADD COLUMN usage_json TEXT",
+            "ALTER TABLE accounts ADD COLUMN usage_at TEXT",
+        ),
+    ),
 ]
 
 

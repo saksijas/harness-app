@@ -29,6 +29,7 @@
     ],
     "run_events": [
       "run.created",
+      "run.account_chosen",
       "run.status",
       "run.session",
       "run.tool",

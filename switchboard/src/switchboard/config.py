@@ -1,11 +1,20 @@
+import argparse  # M3c Task 6 fixes
 import base64
 import binascii
-from collections.abc import MutableMapping
+import logging
+import os  # M3c Task 6 fixes
+from collections.abc import Collection, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,  # M3c Task 9
+    field_validator,
+    model_validator,
+)
 
 from switchboard.core.personas import ROLES, SKILL_RE
 
@@ -43,6 +52,16 @@ class RepoConfig(BaseModel):
     roles: dict[str, str] = Field(default_factory=dict)
     # Project .mcp.json / .codex MCP servers are off unless the operator opts in.
     allow_mcp: bool = False
+
+    # M3c final fixes: startup and `Config.reload_repos` both validate here.
+    @field_validator("path")
+    @classmethod
+    def _path_is_absolute(cls, v: Path) -> Path:
+        """A relative path would name a different directory per cwd (the
+        daemon's, a CLI's): refused; `..` and trailing slashes are folded."""
+        if not v.is_absolute():
+            raise ValueError(f"repo path {v} must be an absolute path")
+        return Path(os.path.normpath(v))
 
     @field_validator("roles")
     @classmethod
@@ -161,6 +180,24 @@ class Settings(BaseModel):
     # Server mode: Codex runs as this OS user (sbcodex), not as worker_user, so
     # Claude credentials and Codex credentials are unreadable to each other.
     codex_worker_user: str | None = None
+    # M3c Task 2: account probes (core/account_health.py). Laptop mode: the
+    # `claude` binary for `claude auth status` and `switchboard account login`
+    # (None = `claude` on PATH); server mode uses worker_cli instead. Every
+    # probe call is killed after probe_timeout_seconds.
+    claude_cli: Path | None = None
+    probe_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    # end M3c Task 2
+    # M3c Task 7 fixes: "retry on another account" copies a Claude session
+    # (core/session_move.py, at most MAX_COPY_BYTES) and kills the copy
+    # after this.
+    session_copy_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
+    # end M3c Task 7 fixes
+    # M3c Task 5: an account whose fresh usage (any window) is at or above
+    # this percent is passed over while another account is free; when every
+    # free account is over it, the least used one still runs
+    # (core/capacity.select_account).
+    usage_skip_percent: int = Field(default=90, ge=1, le=100)
+    # end M3c Task 5
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header
@@ -173,6 +210,68 @@ class Settings(BaseModel):
     # Operator-owned Claude plugins that personas may use (core/plugins.py:
     # no hooks, no .mcp.json, no symlinks out). None: no plugins.
     plugin_dir: Path | None = None
+    # M3c Task 11: laptop mode (no worker_user) only. "auto": sandboxed Bash
+    # may not read $HOME except the worktrees, repos and toolchains a run
+    # needs (runtimes/home_confine.py; best effort). home_read_allow: extra
+    # paths to re-allow (absolute or ~/...); $HOME, its parents and
+    # credential locations are refused at startup.
+    home_confinement: Literal["auto", "off"] = "auto"
+    home_read_allow: list[Path] = Field(default_factory=list)
+
+    # M3c Task 8: GitHub for Core only. gh_cli None = `gh` on PATH.
+    # gh_config_dir is the daemon user's GH_CONFIG_DIR (0700, daemon-owned,
+    # e.g. /srv/switchboard/gh), passed per command, never set in the daemon's
+    # own environment. None: GitHub features are off (never ~/.config/gh).
+    gh_cli: Path | None = None
+    gh_config_dir: Path | None = None
+
+    @field_validator("gh_config_dir")
+    @classmethod
+    def _gh_config_dir_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("gh_config_dir must be an absolute path")
+        return value
+
+    # end M3c Task 8
+
+    # M3c Task 3: how often the health monitor probes every account (it also
+    # probes once at startup, in the background).
+    health_interval_minutes: int = Field(default=30, ge=1)
+    # end M3c Task 3
+    # M3c Task 9: `switchboard repo add` clones into repos_root/<alias>
+    # (server: /srv/switchboard/repos, where codex-worker expects every repo)
+    # and, in server mode, gives the clone to worker_group (sbwork) with the
+    # deploy step 6 modes. None: `repo add` refuses with a fix.
+    repos_root: Path | None = None
+    worker_group: str | None = Field(default=None, min_length=1)
+
+    @field_validator("repos_root")
+    @classmethod
+    def _repos_root_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("repos_root must be an absolute path")
+        return value
+
+    # end M3c Task 9
+    # M3c Task 9 fixes: where the repo list lives. None: <config dir>/repos.yaml.
+    # Server: a daemon-owned file (e.g. /var/lib/switchboard/repos.yaml), so
+    # `repo add` can write it while /etc/switchboard stays root-owned. Startup,
+    # the tick's reload, `repo add`, `repo list` and doctor all use this file;
+    # a missing one is an empty list (`repo add` creates it).
+    # Where each file lives on a server, and who owns it: deploy/README.md,
+    # "Layout" and step 7 (switchboard.yaml and accounts.yaml stay
+    # root:switchboard 0640 in /etc/switchboard; only the repo list moves,
+    # into the daemon's 0700 state dir, never a worker-writable one).
+    repos_file: Path | None = None
+
+    @field_validator("repos_file")
+    @classmethod
+    def _repos_file_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("repos_file must be an absolute path")
+        return value
+
+    # end M3c Task 9 fixes
 
     @field_validator("plugin_dir")
     @classmethod
@@ -277,6 +376,147 @@ class Config(BaseModel):
                 return account
         raise KeyError("no claude account configured for the orchestrator")
 
+    # M3c Task 8
+    def sandbox_deny_read(self) -> list[Path]:
+        """Paths sandboxed commands may never read: every account's config dir
+        (credentials, transcripts), then the gh config dir when set. Each is
+        followed by its resolved form when that differs (M3c security review:
+        `/tmp/x` must also deny `/private/tmp/x`, a symlink its target)."""
+        paths = [a.config_dir for a in self.accounts]
+        if self.settings.gh_config_dir is not None:
+            paths.append(self.settings.gh_config_dir)
+        expanded: list[Path] = []
+        for p in paths:
+            real = p.resolve()
+            expanded += [p] if real == p else [p, real]
+        return list(dict.fromkeys(expanded))
+
+    # M3c Task 9: repos.yaml is re-read on the daemon's tick, so `repo add`
+    # (CLI or dashboard) reaches a running daemon without a restart.
+    _config_dir: Path | None = PrivateAttr(default=None)
+    _repos_sig: tuple[int, int, int] | None = PrivateAttr(default=None)
+    # M3c Task 9 fixes: the last in-use aliases passed to reload_repos, and
+    # the aliases kept although the file dropped or changed them (logged once).
+    _repos_in_use: frozenset[str] = PrivateAttr(default_factory=frozenset)
+    _repos_kept: set[str] = PrivateAttr(default_factory=set)
+
+    @property
+    def config_dir(self) -> Path | None:
+        """The directory load_config read; None for a Config built in code."""
+        return self._config_dir
+
+    # M3c Task 9 fixes
+    @property
+    def repos_path(self) -> Path | None:
+        """The repo list file: `repos_file` when set, else <config dir>/
+        repos.yaml; None for a Config built in code without either."""
+        if self.settings.repos_file is not None:
+            return self.settings.repos_file
+        if self._config_dir is None:
+            return None
+        return self._config_dir / "repos.yaml"
+
+    def reload_repos(
+        self, force: bool = False, in_use: Collection[str] | None = None
+    ) -> bool:
+        """Re-read the repo list file (`repos_path`) when it changed (inode,
+        mtime, size) and update `self.repos` in place, so every holder of the
+        list sees it. True if the list changed. A missing, unreadable or
+        invalid file keeps the old list (logged once per file version): a
+        half-written file never empties it.
+
+        M3c Task 9 fixes. Additive while tasks use a repo: `in_use` is the
+        aliases of tasks that are not done or cancelled (the daemon's tick
+        passes it; None: the last set passed). Such an alias is never dropped
+        or changed; its old entry stays until a restart (logged once). New
+        aliases and entries no open task uses are taken from the file. The
+        candidate list must pass home_confinement and check_new_repo_paths
+        (the checks `repo add` runs), else the old list stays, logged like
+        invalid YAML."""
+        path = self.repos_path
+        if path is None:
+            return False
+        if in_use is not None:
+            self._repos_in_use = frozenset(in_use)
+        try:
+            info = path.stat()
+            sig = (info.st_ino, info.st_mtime_ns, info.st_size)
+        except OSError:
+            sig = (0, 0, -1)  # missing: keep the list, log once
+        if not force and sig == self._repos_sig:
+            return False
+        self._repos_sig = sig
+        log = logging.getLogger(__name__)
+        try:
+            data = _read(path)
+            if not isinstance(data, dict):
+                raise ValueError("it is not a mapping")
+            entries = data.get("repos") or []
+            if not isinstance(entries, list):
+                raise ValueError("`repos:` is not a list")
+            merged, kept = self._merge_repos(
+                [RepoConfig.model_validate(r) for r in entries]
+            )
+            current = {r.alias: r for r in self.repos}
+            fresh = [r for r in merged if current.get(r.alias) != r]
+            candidate = self.model_copy(update={"repos": merged})
+            # Imported here: home_confine imports this module.
+            from switchboard.runtimes.home_confine import home_confinement
+
+            home_confinement(candidate)
+            check_new_repo_paths(candidate, fresh)
+        except Exception as exc:
+            log.warning(
+                "%s could not be re-read (%s); keeping the old list of %d repo(s)",
+                path,
+                str(exc).splitlines()[0][:200] if str(exc) else type(exc).__name__,
+                len(self.repos),
+            )
+            return False
+        for alias in sorted(kept - self._repos_kept):
+            log.warning(
+                "%s dropped or changed repo %r, but open tasks use it: the old "
+                "entry is kept; the removal or change needs a restart",
+                path,
+                alias,
+            )
+        self._repos_kept = kept
+        if merged == self.repos:
+            return False
+        self.repos[:] = merged
+        return True
+
+    def _merge_repos(
+        self, repos: list[RepoConfig]
+    ) -> tuple[list[RepoConfig], set[str]]:
+        """The file's list, except that an alias in use keeps its current
+        entry, also when the file dropped it. (list, aliases kept)."""
+        current = {r.alias: r for r in self.repos}
+        in_file = {r.alias for r in repos}
+        merged: list[RepoConfig] = []
+        kept: set[str] = set()
+        for repo in repos:
+            old = current.get(repo.alias)
+            if old is not None and repo.alias in self._repos_in_use:
+                if old != repo:
+                    kept.add(repo.alias)
+                merged.append(old)
+            else:
+                merged.append(repo)
+        for old in self.repos:
+            if old.alias not in in_file and old.alias in self._repos_in_use:
+                kept.add(old.alias)
+                merged.append(old)
+        return merged, kept
+
+    # end M3c Task 9 fixes
+
+    def _remember_dir(self, config_dir: Path, sig: tuple[int, int, int] | None) -> None:
+        self._config_dir = config_dir
+        self._repos_sig = sig
+
+    # end M3c Task 9
+
 
 def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
     """Take a secret out of the environment so no child process inherits it."""
@@ -292,9 +532,88 @@ def _read(path: Path) -> dict[str, Any]:
     return yaml.safe_load(path.read_text()) or {}
 
 
+# M3c Task 9 fixes
+def check_new_repo_paths(candidate: Config, repos: list[RepoConfig]) -> None:
+    """The reload's hook for new or changed repo paths: `repos` are the
+    entries of `candidate` that a hand edit of the repo list added or changed.
+    Raise ValueError to refuse the reload (the old list stays, logged).
+
+    M3c Task 10 fixes: each path is vetted like `repo add` vets it
+    (`home_confine.check_read_allow`: laptop mode only)."""
+    # Imported here: home_confine imports this module.
+    from switchboard.runtimes.home_confine import check_read_allow
+
+    for repo in repos:
+        if problem := check_read_allow(candidate, repo.path):
+            raise ValueError(f"repo {repo.alias}: {problem}")
+
+
+# end M3c Task 9 fixes
+
+
 def load_config(config_dir: Path) -> Config:
-    return Config(
-        settings=Settings(**_read(config_dir / "switchboard.yaml")),
+    settings = Settings(**_read(config_dir / "switchboard.yaml"))
+    # M3c Task 9 fixes: `repos_file` when set (a missing one is an empty
+    # list: `repo add` creates it), else <config dir>/repos.yaml.
+    repos_path = settings.repos_file or config_dir / "repos.yaml"
+    # M3c Task 9: the file's signature is taken before it is read, so a
+    # change racing the read is picked up by the next reload_repos().
+    absent = False  # M3c final review
+    try:
+        info = repos_path.stat()
+        repos_sig = (info.st_ino, info.st_mtime_ns, info.st_size)
+    except FileNotFoundError:
+        repos_sig, absent = None, True
+    except OSError:
+        repos_sig = None
+    missing_ok = settings.repos_file is not None and repos_sig is None
+    # M3c final review: a missing default <config dir>/repos.yaml is an empty
+    # list too (logged once here; the reload stays quiet until the file
+    # appears), not a traceback in every command and the daemon.
+    if absent and not missing_ok:
+        logging.getLogger(__name__).warning(
+            "%s does not exist: the repo list is empty (`switchboard repo add` "
+            "creates it)",
+            repos_path,
+        )
+        missing_ok, repos_sig = True, (0, 0, -1)
+    config = Config(
+        settings=settings,
         accounts=_read(config_dir / "accounts.yaml").get("accounts", []),
-        repos=_read(config_dir / "repos.yaml").get("repos", []),
+        repos=[] if missing_ok else _read(repos_path).get("repos", []),
     )
+    config._remember_dir(config_dir, repos_sig)
+    return config
+
+
+# M3c Task 6 fixes: `--config` defaults, so a printed fix line runs as
+# written on the server. Read when the parser is built (each `main` call).
+CONFIG_ENV = "SWITCHBOARD_CONFIG"
+DEFAULT_CONFIG_DIR = Path("/etc/switchboard")
+
+
+def default_config_dir(environ: Mapping[str, str] | None = None) -> Path | None:
+    """$SWITCHBOARD_CONFIG when set, else /etc/switchboard when it exists,
+    else None (the flag stays required)."""
+    env = os.environ if environ is None else environ
+    if env.get(CONFIG_ENV):
+        return Path(env[CONFIG_ENV])
+    return DEFAULT_CONFIG_DIR if DEFAULT_CONFIG_DIR.is_dir() else None
+
+
+def add_config_argument(parser: argparse.ArgumentParser) -> None:
+    """Every subcommand's `--config`, with the same default."""
+    default = default_config_dir()
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=default,
+        required=default is None,
+        help=(
+            f"config directory (default: ${CONFIG_ENV}, else "
+            f"{DEFAULT_CONFIG_DIR} if it exists)"
+        ),
+    )
+
+
+# end M3c Task 6 fixes

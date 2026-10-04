@@ -15,8 +15,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from switchboard.config import RepoConfig  # M3c Task 10
 from switchboard.core.service import Core
 from switchboard.core.snapshot import status_snapshot
+from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
 
 log = logging.getLogger(__name__)
 
@@ -104,7 +106,10 @@ class Orchestrator:
         wake_timeout: float = WAKE_TIMEOUT_SECONDS,
         close_timeout: float = CLOSE_TIMEOUT_SECONDS,
         degraded_timeout: float = DEGRADED_TIMEOUT_SECONDS,
+        # M3c Task 10: the live repo list, added to every wake's snapshot.
+        repos: Callable[[], list[RepoConfig]] | None = None,
     ) -> None:
+        self.repos = repos  # M3c Task 10
         self.core = core
         self.brain = brain
         self.warn_user = warn_user
@@ -220,7 +225,10 @@ class Orchestrator:
     # --- the loop --------------------------------------------------------
 
     def _prompt(self, event: WakeEvent, *, retry: bool, reset: bool) -> str:
-        snapshot = json.dumps(status_snapshot(self.core), sort_keys=True)
+        data = status_snapshot(self.core)
+        if self.repos is not None:  # M3c Task 10
+            data.update(repos_entry(self.repos()))
+        snapshot = json.dumps(data, sort_keys=True)
         head = (RESET_NOTE if reset else "") + (
             RETRY_NOTE if retry or event.replayed else ""
         )
