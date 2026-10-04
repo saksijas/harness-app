@@ -180,6 +180,13 @@ class Settings(BaseModel):
     # Operator-owned Claude plugins that personas may use (core/plugins.py:
     # no hooks, no .mcp.json, no symlinks out). None: no plugins.
     plugin_dir: Path | None = None
+    # M3c Task 11: laptop mode (no worker_user) only. "auto": sandboxed Bash
+    # may not read $HOME except the worktrees, repos and toolchains a run
+    # needs (runtimes/home_confine.py; best effort). home_read_allow: extra
+    # paths to re-allow (absolute or ~/...); $HOME, its parents and
+    # credential locations are refused at startup.
+    home_confinement: Literal["auto", "off"] = "auto"
+    home_read_allow: list[Path] = Field(default_factory=list)
 
     @field_validator("plugin_dir")
     @classmethod
