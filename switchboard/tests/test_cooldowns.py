@@ -182,36 +182,36 @@ def _probe(*windows, reached=False):
 def test_limit_from_probe_picks_the_exhausted_window():
     sess = UsageWindow("session", 100, NOW + timedelta(hours=2))
     week = UsageWindow("weekly", 91, NOW + timedelta(days=3))
-    lim = limit_from_probe(_probe(sess, week))
+    lim = limit_from_probe(_probe(sess, week), NOW)
     assert (lim.kind, lim.until) == ("session", sess.resets_at)
 
 
 def test_both_exhausted_later_reset_wins_and_is_weekly():
     sess = UsageWindow("session", 100, NOW + timedelta(hours=2))
     week = UsageWindow("weekly", 100, NOW + timedelta(days=3))
-    lim = limit_from_probe(_probe(sess, week))
+    lim = limit_from_probe(_probe(sess, week), NOW)
     assert (lim.kind, lim.until) == ("weekly", week.resets_at)
-    lim = limit_from_probe(_probe(week, sess))  # order does not matter
+    lim = limit_from_probe(_probe(week, sess), NOW)  # order does not matter
     assert (lim.kind, lim.until) == ("weekly", week.resets_at)
 
 
 def test_exhausted_weekly_without_a_reset_time_outranks_a_timed_session():
     sess = UsageWindow("session", 100, NOW + timedelta(hours=2))
     week = UsageWindow("weekly", 100, None)
-    lim = limit_from_probe(_probe(sess, week))
+    lim = limit_from_probe(_probe(sess, week), NOW)
     assert resolve_until(lim, NOW) == NOW + timedelta(days=7)
 
 
 def test_probe_without_an_exhausted_window_is_not_a_limit():
-    assert limit_from_probe(_probe(UsageWindow("weekly", 99, NOW))) is None
-    assert limit_from_probe(_probe()) is None
-    assert limit_from_probe(ProbeResult("auth", "not logged in")) is None
+    assert limit_from_probe(_probe(UsageWindow("weekly", 99, NOW)), NOW) is None
+    assert limit_from_probe(_probe(), NOW) is None
+    assert limit_from_probe(ProbeResult("auth", "not logged in"), NOW) is None
     errored = ProbeResult("error", "timed out", limit_reached=True)
-    assert limit_from_probe(errored) is None
+    assert limit_from_probe(errored, NOW) is None
 
 
 def test_reached_flag_without_windows_is_other():
-    assert limit_from_probe(_probe(reached=True)) == Limit(
+    assert limit_from_probe(_probe(reached=True), NOW) == Limit(
         "other", None, "provider reports the limit is reached"
     )
 
@@ -545,3 +545,351 @@ async def test_a_task_queued_behind_a_cooldown_starts_when_it_expires(duo):  # n
 
 def test_the_m1_set_cooldown_stays_available():
     assert "UNUSED" in (capacity.set_cooldown.__doc__ or "")
+
+
+# --- M3c Task 4 fixes ----------------------------------------------------
+#
+# Failure modes, written before the code:
+# 10. A session limit locks an account for a day or more: "resets 3pm" read
+#     a few seconds after 3pm becomes tomorrow (23 h), and a session text
+#     with a month-day ("resets Oct 20, 3pm") becomes the 8-day maximum.
+# 11. A probe window whose reset time already passed is still "exhausted"
+#     and sets the kind's fallback (7 days for weekly); a session window
+#     with an absurd reset outranks a real weekly one on the raw time.
+# 12. The text alone turns a rate limit into `auth`: a 429 that mentions
+#     /login ("if you switched plans") switches the account off for good,
+#     although a probe says it is logged in; and a text-only `auth` is
+#     recorded without the monitor's reason, so a re-login never brings
+#     the account back.
+# 13. A message naming both windows ("5-hour limit reached · weekly usage
+#     80%") is filed under the wrong one.
+# 14. Common reset formats (a date with no time, a weekday, a zone
+#     abbreviation, a millisecond epoch) fall back instead of being read.
+# 15. An account that hits its limit again right after a cooldown ended is
+#     retried at the same short interval forever.
+# 16. The probe in `failed()` queues behind a running full check and times
+#     out (or probes twice).
+# 17. A second `failed()`, a stop or a retry while the probe runs is
+#     overwritten: the restarted run is failed again.
+# 18. A standing cooldown with no stored kind (M1) is labelled with the new
+#     limit's kind.
+
+
+def test_a_wall_clock_reset_just_past_is_a_minute_not_tomorrow():
+    now = datetime(2026, 10, 2, 15, 0, 20, tzinfo=UTC)
+    lim = parse_limit_text("5-hour limit reached ∙ resets 3pm (UTC)", now)
+    assert resolve_until(lim, now) == now + timedelta(minutes=1)
+    lim = parse_limit_text("5-hour limit reached ∙ resets 3pm", now, UTC_ZONE)
+    assert resolve_until(lim, now) == now + timedelta(minutes=1)
+    # Well past (more than a few minutes): still the next day's 3pm.
+    later = datetime(2026, 10, 2, 15, 30, tzinfo=UTC)
+    lim = parse_limit_text("Weekly limit reached ∙ resets 3pm (UTC)", later)
+    assert lim.until == datetime(2026, 10, 3, 15, 0, tzinfo=UTC)
+
+
+def test_a_session_limit_never_locks_for_more_than_five_hours():
+    lim = parse_limit_text("Session limit reached ∙ resets Oct 20, 3pm (UTC)", NOW)
+    assert lim.kind == "session"
+    assert resolve_until(lim, NOW) == NOW + timedelta(hours=5)
+    lim = parse_limit_text("5-hour limit reached ∙ resets 3pm (UTC)", NOW)  # 23 h
+    assert resolve_until(lim, NOW) == NOW + timedelta(hours=5)
+    # A little over 5 hours is not skew: kept.
+    near = Limit("session", NOW + timedelta(hours=5, minutes=5), "")
+    assert resolve_until(near, NOW) == near.until
+    # Weekly keeps the 8-day maximum.
+    far = Limit("weekly", NOW + timedelta(days=12), "")
+    assert resolve_until(far, NOW) == NOW + timedelta(days=8)
+
+
+def test_probe_ranks_windows_by_the_resolved_end():
+    sess = UsageWindow("session", 100, datetime(2100, 1, 1, tzinfo=UTC))
+    week = UsageWindow("weekly", 100, NOW + timedelta(days=5))
+    for order in ((sess, week), (week, sess)):
+        lim = limit_from_probe(_probe(*order), NOW)
+        assert (lim.kind, lim.until) == ("weekly", week.resets_at)
+
+
+def test_a_probe_window_that_already_reset_is_not_exhausted():
+    gone = UsageWindow("weekly", 100, NOW - timedelta(minutes=5))
+    assert limit_from_probe(_probe(gone), NOW) is None
+    sess = UsageWindow("session", 100, NOW + timedelta(hours=2))
+    lim = limit_from_probe(_probe(gone, sess), NOW)
+    assert (lim.kind, lim.until) == ("session", sess.resets_at)
+
+
+async def test_a_tick_probe_with_a_window_that_reset_sets_no_cooldown(core, config):
+    _at(core, NOW)
+    capacity.sync_accounts(core, config.accounts)
+    gone = UsageWindow("weekly", 100, NOW - timedelta(minutes=5))
+    results = {
+        "claude-a": ProbeResult("ok", "logged in", windows=(gone,)),
+        "claude-b": ProbeResult("ok", "logged in"),
+    }
+    await HealthMonitor(core, config.accounts, FakeProber(results)).check()
+    assert st.get_state(core, "claude-a").cooldown_until is None
+
+
+@pytest.mark.parametrize(
+    "text,kind",
+    [
+        ("5-hour limit reached ∙ resets 3pm · weekly usage 80%", "session"),
+        ("Weekly limit reached ∙ resets Oct 9 · 5-hour usage 40%", "weekly"),
+        ("weekly usage 80% · 5-hour limit reached", "session"),
+    ],
+)
+def test_mixed_messages_take_the_kind_nearest_the_limit(text, kind):
+    assert parse_limit_text(text, NOW, UTC_ZONE).kind == kind
+
+
+def test_reset_on_a_date_with_no_time():
+    lim = parse_limit_text("Weekly limit reached ∙ resets on Oct 9", NOW, UTC_ZONE)
+    assert lim.until == datetime(2026, 10, 9, 0, 0, tzinfo=UTC)
+    lim = parse_limit_text("Weekly limit reached ∙ resets on Oct 9, 9am (UTC)", NOW)
+    assert lim.until == datetime(2026, 10, 9, 9, 0, tzinfo=UTC)
+
+
+def test_reset_on_a_weekday():
+    # NOW is Friday Oct 2, 16:00 UTC.
+    lim = parse_limit_text("Weekly limit reached ∙ resets Thu 9am", NOW, UTC_ZONE)
+    assert lim.until == datetime(2026, 10, 8, 9, 0, tzinfo=UTC)
+    lim = parse_limit_text("Weekly limit ∙ resets Friday 6pm (UTC)", NOW)
+    assert lim.until == datetime(2026, 10, 2, 18, 0, tzinfo=UTC)  # later today
+    lim = parse_limit_text("Weekly limit ∙ resets Fri 9am (UTC)", NOW)
+    assert lim.until == datetime(2026, 10, 9, 9, 0, tzinfo=UTC)  # past: next week
+
+
+@pytest.mark.parametrize(
+    "abbr,zone",
+    [
+        ("CEST", "Europe/Berlin"),
+        ("CET", "Europe/Berlin"),
+        ("PST", "America/Los_Angeles"),
+        ("PDT", "America/Los_Angeles"),
+        ("EST", "America/New_York"),
+        ("EDT", "America/New_York"),
+        ("UTC", "UTC"),
+        ("GMT", "UTC"),
+        ("BST", "Europe/London"),
+    ],
+)
+def test_reset_with_a_zone_abbreviation(abbr, zone):
+    tz = ZoneInfo(zone)
+    here = NOW.astimezone(tz)
+    want = datetime(here.year, here.month, here.day, 23, 0, tzinfo=tz)
+    if want <= here:
+        want += timedelta(days=1)
+    for text in (
+        f"Weekly limit ∙ resets 11pm ({abbr})",
+        f"Weekly limit ∙ resets 11pm {abbr}",
+    ):
+        assert parse_limit_text(text, NOW, ZoneInfo("Asia/Tokyo")).until == want
+
+
+def test_millisecond_epoch():
+    lim = parse_limit_text("Claude AI usage limit reached|1790964000000", NOW)
+    assert lim.until == datetime(2026, 10, 2, 18, 0, tzinfo=UTC)
+
+
+def test_a_limit_right_after_a_cooldown_ended_doubles_it(core, config):
+    capacity.sync_accounts(core, config.accounts)
+    _at(core, NOW)
+    first = apply_limit(core, "claude-a", Limit("session", None, "429"))
+    assert first == NOW + timedelta(hours=1)
+    t = first + timedelta(minutes=30)  # ended 30 minutes ago
+    _at(core, t)
+    second = apply_limit(core, "claude-a", Limit("session", None, "429"))
+    assert second == t + timedelta(hours=2)
+    t = second + timedelta(minutes=10)
+    _at(core, t)
+    third = apply_limit(core, "claude-a", Limit("session", None, "429"))
+    assert third == t + timedelta(hours=4)
+    t = third + timedelta(minutes=10)
+    _at(core, t)
+    capped = apply_limit(core, "claude-a", Limit("session", None, "429"))
+    assert capped == t + timedelta(hours=5)  # the session maximum
+    # More than an hour after it ended: the plain fallback again.
+    t = capped + timedelta(hours=2)
+    _at(core, t)
+    plain = apply_limit(core, "claude-a", Limit("session", None, "429"))
+    assert plain == t + timedelta(hours=1)
+    # A parsed provider time is never escalated.
+    t = plain + timedelta(minutes=10)
+    _at(core, t)
+    timed = Limit("session", t + timedelta(minutes=20), "5h")
+    assert apply_limit(core, "claude-a", timed) == timed.until
+
+
+async def test_a_429_that_mentions_login_is_a_limit_when_the_probe_says_ok(
+    harness, config
+):
+    core, manager, prober = _with_monitor(
+        harness, config, {"claude-a": ProbeResult("ok", "logged in")}
+    )
+    a = await manager.start_task(core.create_task("A", "app").id)
+    assert a.account == "claude-a"
+    text = "429 Too Many Requests · Please run /login if you switched plans"
+    await manager.failed(a.id, "rate_limit", text)
+    assert prober.calls == ["claude-a"]
+    body = core.pending_question_for(a.id).body
+    assert body["error_kind"] == "rate_limit"
+    s = st.get_state(core, "claude-a")
+    assert s.usable and s.cooldown_until == st.utc_iso(NOW + timedelta(minutes=30))
+    # After the cooldown it is picked again (once its failed run is stopped).
+    await manager.stop(a.id)
+    capacity.mark_unusable(core, "claude-b")
+    assert capacity.pick_account(core, "claude") is None  # still cooling
+    _at(core, NOW + timedelta(minutes=31))
+    assert capacity.pick_account(core, "claude") == "claude-a"
+
+
+async def test_login_text_with_a_probe_that_says_ok_is_a_limit(harness, config):
+    core, manager, prober = _with_monitor(
+        harness, config, {"claude-a": ProbeResult("ok", "logged in")}
+    )
+    a = await manager.start_task(core.create_task("A", "app").id)
+    await manager.failed(
+        a.id, "rate_limit", "Your login has expired. Please run /login"
+    )
+    assert prober.calls == ["claude-a"]
+    assert core.pending_question_for(a.id).body["error_kind"] == "rate_limit"
+    assert st.get_state(core, "claude-a").usable
+
+
+async def test_a_429_with_login_text_and_no_monitor_is_a_limit(harness):
+    core, manager = _clocked(harness)
+    a = await manager.start_task(core.create_task("A", "app").id)
+    text = "429 Too Many Requests · Please run /login if you switched plans"
+    await manager.failed(a.id, "rate_limit", text)
+    assert core.pending_question_for(a.id).body["error_kind"] == "rate_limit"
+    assert st.get_state(core, a.account).usable
+
+
+@pytest.mark.parametrize("probe", ["error", "hang"])
+async def test_login_text_when_the_probe_fails_is_auth_and_a_relogin_recovers(
+    harness, config, probe
+):
+    from switchboard.core.health_monitor import LOGGED_OUT
+
+    async def hang():
+        await asyncio.sleep(30)
+
+    results = {
+        "claude-a": ProbeResult("error", "garbage") if probe == "error" else hang,
+        "claude-b": ProbeResult("ok", "logged in"),
+    }
+    core, manager, _ = _with_monitor(harness, config, results, cap=0.2)
+    a = await manager.start_task(core.create_task("A", "app").id)
+    await asyncio.wait_for(
+        manager.failed(a.id, "rate_limit", "Your login has expired. Please run /login"),
+        timeout=10,
+    )
+    body = core.pending_question_for(a.id).body
+    assert body["error_kind"] == "auth" and "limit" not in body
+    s = st.get_state(core, "claude-a")
+    assert not s.usable and s.cooldown_until is None
+    assert st.last_unusable_reason(core, "claude-a") == LOGGED_OUT
+    # A later probe that says logged in brings it back.
+    results["claude-a"] = ProbeResult("ok", "logged in")
+    await manager.health.check()
+    assert st.get_state(core, "claude-a").usable
+
+
+async def test_the_probe_in_failed_waits_for_a_running_full_check(harness, config):
+    gate = asyncio.Event()
+
+    async def slow_auth():
+        await gate.wait()
+        return ProbeResult("auth", "not logged in")
+
+    core, manager, prober = _with_monitor(
+        harness,
+        config,
+        {"claude-a": slow_auth, "claude-b": ProbeResult("ok", "logged in")},
+        cap=2.0,
+    )
+    a = await manager.start_task(core.create_task("A", "app").id)
+    full = asyncio.create_task(manager.health.check())
+    await asyncio.sleep(0.05)  # the full check holds the lock, claude-a pending
+    failing = asyncio.create_task(manager.failed(a.id, "rate_limit", "429"))
+    await asyncio.sleep(0.05)
+    gate.set()
+    await asyncio.wait_for(asyncio.gather(full, failing), timeout=10)
+    assert sorted(prober.calls) == ["claude-a", "claude-b"]  # probed once
+    assert core.pending_question_for(a.id).body["error_kind"] == "auth"
+
+
+def _questions(core, run_id):
+    return core.conn.execute(
+        "SELECT COUNT(*) FROM questions WHERE run_id = ?", (run_id,)
+    ).fetchone()[0]
+
+
+async def test_a_stop_during_the_probe_wins(harness, config):
+    holder = {}
+
+    async def probe_then_stop():
+        await holder["manager"].stop(holder["run"])
+        return ProbeResult("ok", "logged in")
+
+    core, manager, _ = _with_monitor(harness, config, {"claude-a": probe_then_stop})
+    holder["manager"] = manager
+    a = await manager.start_task(core.create_task("A", "app").id)
+    holder["run"] = a.id
+    await manager.failed(a.id, "rate_limit", "429")
+    assert core.get_run(a.id).status == "stopped"
+    assert core.pending_question_for(a.id) is None
+    assert _questions(core, a.id) == 0
+
+
+async def test_a_retry_during_the_probe_is_not_failed_again(harness, config):
+    holder = {}
+
+    async def probe_while_failed_and_retried():
+        m, run_id = holder["manager"], holder["run"]
+        await m.failed(run_id, "crash", "boom")  # a second failure report
+        q = m.core.pending_question_for(run_id)
+        await m.answer(q.id, {"action": "retry"}, via="test")
+        return ProbeResult("ok", "logged in")
+
+    core, manager, _ = _with_monitor(
+        harness, config, {"claude-a": probe_while_failed_and_retried}
+    )
+    holder["manager"] = manager
+    a = await manager.start_task(core.create_task("A", "app").id)
+    holder["run"] = a.id
+    await manager.failed(a.id, "rate_limit", "429")
+    assert core.get_run(a.id).status == "running"  # the restarted run
+    assert core.pending_question_for(a.id) is None
+    assert _questions(core, a.id) == 1  # only the crash question
+
+
+async def test_a_second_failed_during_the_probe_raises_one_question(harness, config):
+    holder = {}
+
+    async def probe_while_failed():
+        await holder["manager"].failed(holder["run"], "crash", "boom")
+        return ProbeResult("ok", "logged in")
+
+    core, manager, _ = _with_monitor(harness, config, {"claude-a": probe_while_failed})
+    holder["manager"] = manager
+    a = await manager.start_task(core.create_task("A", "app").id)
+    holder["run"] = a.id
+    await manager.failed(a.id, "rate_limit", "429")
+    q = core.pending_question_for(a.id)
+    assert q.body["error_kind"] == "crash"
+    assert _questions(core, a.id) == 1
+
+
+async def test_a_standing_cooldown_without_a_kind_is_labelled_other(harness):
+    core, manager = _clocked(harness)
+    a = await manager.start_task(core.create_task("A", "app").id)
+    standing = NOW + timedelta(days=2)
+    core.conn.execute(
+        "UPDATE accounts SET cooldown_until = ?, cooldown_kind = NULL WHERE alias = ?",
+        (st.utc_iso(standing), a.account),
+    )
+    await manager.failed(a.id, "rate_limit", "5-hour limit reached ∙ resets 7pm (UTC)")
+    assert core.pending_question_for(a.id).body["limit"] == {
+        "kind": "other",
+        "until": st.utc_iso(standing),
+    }
