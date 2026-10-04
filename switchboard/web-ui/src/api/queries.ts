@@ -23,6 +23,8 @@ export const keys = {
   // M3c Task 12
   githubRepos: ["github-repos"] as const,
   repoAdd: (alias: string) => ["repo-add", alias] as const,
+  // M3c github login
+  github: ["github"] as const,
 };
 
 export const useMe = () =>
@@ -252,3 +254,13 @@ export const useRepoSetup = (alias: string) =>
       unwrap(api.GET("/api/repos/{alias}/setup", { params: { path: { alias } } })),
     enabled: alias !== "",
   });
+
+// M3c github login: signed in or the CLI command to run (the server caches
+// gh's answer; the login itself never goes through the browser).
+export const useGithub = () =>
+  useQuery({
+    queryKey: keys.github,
+    queryFn: () => unwrap(api.GET("/api/github")),
+    staleTime: 30_000,
+  });
+// end M3c github login

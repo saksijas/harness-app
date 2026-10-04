@@ -11,11 +11,13 @@ from switchboard.core.repo_registry import AddProgress, RepoError, add_repo
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 
+# M3c github login: one command signs the daemon in and sets gh_config_dir.
 NO_GITHUB = (
     "GitHub is not set up: gh_config_dir is missing from switchboard.yaml. "
-    "fix: set it (deploy/README.md, GitHub), then `gh auth login` as the "
-    "daemon user with GH_CONFIG_DIR pointing at it"
+    "fix: switchboard github login (on a server as the daemon user: sudo -u "
+    "switchboard switchboard github login)"
 )
+# end M3c github login
 
 
 def add_parsers(repo: argparse._SubParsersAction) -> None:

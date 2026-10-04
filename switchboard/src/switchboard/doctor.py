@@ -943,7 +943,7 @@ def github_checks(
                 "github",
                 True,
                 "not configured (gh_config_dir unset: repo add and the repo "
-                "picker are off)",
+                "picker are off; set up: switchboard github login)",  # M3c github login
             )
         ]
     checks: list[Check] = []
@@ -962,13 +962,13 @@ def github_checks(
     unset = [arg for name in GH_TOKEN_NAMES for arg in ("-u", name)]
     argv = ["env", *unset, f"GH_CONFIG_DIR={cfg}", gh, "auth", "status"]
     res = runner([*hop, *argv, "--hostname", "github.com"])
-    # M3c final fixes: the sudo hop only in server mode (in laptop mode the
-    # daemon user is the operator).
-    as_daemon = f"sudo -u {daemon_user} " if s.worker_user else ""
-    login_fix = (
-        f"{as_daemon}env GH_CONFIG_DIR={cfg} {gh} auth login "
-        "--hostname github.com --git-protocol https --insecure-storage"
-    )
+    # M3c github login: the one command that signs the daemon in (as the
+    # daemon user on a server); the raw gh line is deploy/README's fallback.
+    from switchboard.core.github_setup import login_fix as github_login_fix
+
+    hint = None if config.config_dir is None else str(config.config_dir.absolute())
+    login_fix = github_login_fix(config, daemon_user, hint)
+    # end M3c github login
     if res.returncode == 0:
         who = (res.stdout.strip().splitlines() or ["logged in"])[0][:200]
         checks.append(Check("github auth", True, who))

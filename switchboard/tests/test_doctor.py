@@ -1459,8 +1459,10 @@ def test_expired_login_fails_with_the_login_command(tmp_path) -> None:
     )  # fmt: skip
     bad = next(c for c in checks if not c.ok)
     assert bad.name == "github auth"
-    assert "gh auth login" in bad.detail and "--insecure-storage" in bad.detail
-    assert f"GH_CONFIG_DIR={config.settings.gh_config_dir}" in bad.detail
+    # M3c github login (deliberate change): the fix is `switchboard github
+    # login` as the daemon user, not the raw gh incantation.
+    assert "sudo -u switchboard switchboard github login" in bad.detail
+    assert "gh auth login" not in bad.detail
 
 
 @pytest.mark.parametrize(
@@ -1744,8 +1746,8 @@ def test_laptop_gh_login_fix_has_no_sudo(tmp_path) -> None:
     )  # fmt: skip
     bad = by_name(checks)["github auth"]
     assert not bad.ok and "sudo" not in bad.detail
-    assert f"fix: env GH_CONFIG_DIR={config.settings.gh_config_dir} " in bad.detail
-    assert "--insecure-storage" in bad.detail
+    # Since `switchboard github login` the fix is that command, not raw gh.
+    assert "fix: switchboard github login" in bad.detail
     (tmp_path / "s").mkdir()
     server = gh_server(tmp_path / "s")
     checks = github_checks(
@@ -1753,7 +1755,7 @@ def test_laptop_gh_login_fix_has_no_sudo(tmp_path) -> None:
         stat_fn=gh_stat(0o700, 7),
     )  # fmt: skip
     server_fix = by_name(checks)["github auth"].detail
-    assert "sudo -u switchboard env GH_CONFIG_DIR=" in server_fix
+    assert "sudo -u switchboard " in server_fix and "github login" in server_fix
 
 
 def test_gh_keychain_item_fails_existence_only(tmp_path) -> None:

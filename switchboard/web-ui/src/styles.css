@@ -631,3 +631,16 @@ table.accounts td button {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+
+/* M3c github login: the login command wraps at phone width. */
+.github-login pre.command {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 8px;
+  border-radius: 8px;
+  max-width: 100%;
+}
+/* end M3c github login */

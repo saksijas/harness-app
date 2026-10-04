@@ -71,10 +71,13 @@ _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 _VISIBILITY = ("public", "private", "internal")
 _REASON_MAX = 300
 
+# M3c github login: the fix is the one command (never done from the browser).
 NOT_SET_UP = (
     "GitHub is not set up: gh_config_dir is missing from switchboard.yaml. "
-    "fix: see deploy/README.md (GitHub), then run `switchboard doctor`"
+    "fix: run `switchboard github login` (on a server as the daemon user), "
+    "then restart the daemon"
 )
+# end M3c github login
 _GH_FIX = "fix: run `switchboard doctor` (GitHub checks), then refresh"
 
 # Event kind -> add-status state. `repo.add_requested` and (M3c Task 10

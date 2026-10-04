@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAccountChecks, useCheckAccount, useMe, useRepos } from "../api/queries";
 import type { Account } from "../api/types";
 import { AddRepo } from "../components/AddRepo";
+import { GithubLogin } from "../components/GithubLogin"; // M3c github login
 
 /** M2b label, for an account payload from before M3c (no `status`).
  * Cooldowns are stored, not cleared: one that has passed means ready. */
@@ -98,6 +99,8 @@ export function Settings({ checkPollMs }: Props = {}) {
         <h2 id="access-heading">Access</h2>
         {me.isError && <p role="alert">{me.error.message}</p>}
         {me.data && <p>Signed in through Tailscale as {me.data.email}</p>}
+        {/* M3c github login */}
+        <GithubLogin />
         <h2 id="repos-heading">Repositories</h2>
         {repos.isError && <p role="alert">{repos.error.message}</p>}
         {repos.data &&
