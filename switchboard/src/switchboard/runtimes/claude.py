@@ -168,7 +168,15 @@ class ClaudeRuntime:
             return
         isolation = self.isolation(spec.config_dir, spec.git_dir)
         allow_git = True
-        if spec.capability != "build":
+        if spec.capability == "build":
+            # The CLI's own startup git and the agent's git commands stay on
+            # the repo's real .git (M3b re-review A2); raises (the run fails
+            # with the reason) when that cannot hold.
+            git_env = await asyncio.to_thread(
+                worktrees.build_git_env, spec.git_dir, spec.cwd
+            )
+            isolation["env"] = {**isolation["env"], **git_env}
+        else:
             # Read-only: the CLI and its commands run git pinned to the repo's
             # real config, never a git dir a build run planted (M3b review I3);
             # if that cannot hold, no git command is auto-allowed.

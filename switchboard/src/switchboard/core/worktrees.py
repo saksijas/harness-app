@@ -126,6 +126,17 @@ def admin_commondir_ok(git_dir: Path, admin_dir: Path) -> bool:
         return False
 
 
+def _admin_for(git_dir: Path, worktree: Path) -> Path | None:
+    """The task's admin dir, or None when `worktree` is the main checkout
+    itself (laptop runs and live tests work in the repo, not a worktree)."""
+    try:
+        if worktree.resolve() == git_dir.resolve().parent:
+            return None
+    except (OSError, RuntimeError):
+        pass
+    return git_dir / "worktrees" / worktree.name
+
+
 def pin_problem(git_dir: Path, worktree: Path) -> str | None:
     """Why git cannot be pinned to the real `git_dir` for `worktree`, or None.
 
@@ -134,12 +145,12 @@ def pin_problem(git_dir: Path, worktree: Path) -> str | None:
     .git has a (planted) commondir, the admin dir's commondir points elsewhere
     (refs follow it), or the repo enables `extensions.worktreeConfig` (git then
     also reads the worker-writable `worktrees/<task>/config.worktree`)."""
-    admin = git_dir / "worktrees" / worktree.name
-    if not admin.is_dir():
+    admin = _admin_for(git_dir, worktree)
+    if admin is not None and not admin.is_dir():
         return f"{admin} is missing"
     if os.path.lexists(git_dir / "commondir"):
         return f"{git_dir}/commondir exists (a main repository never has one)"
-    if not admin_commondir_ok(git_dir, admin):
+    if admin is not None and not admin_commondir_ok(git_dir, admin):
         return f"{admin}/commondir does not point at {git_dir}"
     if worktree_config_enabled(git_dir):
         return f"{git_dir}/config enables extensions.worktreeConfig"
@@ -203,14 +214,66 @@ def readonly_git_env(
         return {}, False
     git_dir = git_dir.absolute()
     worktree = worktree.absolute()
-    admin = git_dir / "worktrees" / worktree.name
-    env = _pinned_env(git_dir, admin, worktree)
+    env = _pinned_env(git_dir, _admin_for(git_dir, worktree), worktree)
     env["GIT_PAGER"] = "cat"
-    env["GIT_CONFIG_COUNT"] = str(len(READONLY_GIT_CONFIG))
-    for i, (key, value) in enumerate(READONLY_GIT_CONFIG):
+    env.update(_config_env(READONLY_GIT_CONFIG))
+    return env, pin_problem(git_dir, worktree) is None
+
+
+# Set for a build run's CLI and its commands (M3b re-review A2). Only what
+# cannot run a program: the worker's global config stays (commits need
+# user.*), so no GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM here.
+BUILD_GIT_CONFIG = (
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", os.devnull),
+)
+
+
+def _config_env(pairs: tuple[tuple[str, str], ...]) -> dict[str, str]:
+    env = {"GIT_CONFIG_COUNT": str(len(pairs))}
+    for i, (key, value) in enumerate(pairs):
         env[f"GIT_CONFIG_KEY_{i}"] = key
         env[f"GIT_CONFIG_VALUE_{i}"] = value
-    return env, pin_problem(git_dir, worktree) is None
+    return env
+
+
+def build_git_env(git_dir: Path | None, worktree: Path) -> dict[str, str]:
+    """The git pin for a build run's CLI in `worktree` (M3b re-review A2).
+
+    The Claude CLI (and the Codex app-server) runs `git status`/`git log`
+    itself, outside the sandbox, at session start. A build command may write
+    the worktree and the repo's .git (all but hooks/ and config), so it could
+    repoint the worktree's `.git` file or the admin dir's commondir at a git
+    dir of its own whose `core.fsmonitor` the next session's git would run.
+    GIT_DIR / GIT_COMMON_DIR / GIT_WORK_TREE keep git on the real .git, and
+    command-line config turns fsmonitor and hooks off.
+
+    Raises WorktreeError when the pin cannot hold (`pin_problem`): starting
+    unpinned is exactly the exploit, and a degraded pin would follow planted
+    refs, so the session is refused and the operator told what to fix.
+    Returns {} when `git_dir` is not a repository (no `config` file: tests
+    and fakes); a real repo's .git/config is immutable on the host, so a
+    worker cannot make its repo look like that. Blocking.
+    """
+    if git_dir is None or not (git_dir / "config").is_file():
+        return {}
+    git_dir = git_dir.absolute()
+    worktree = worktree.absolute()
+    if problem := pin_problem(git_dir, worktree):
+        raise WorktreeError(
+            f"[switchboard] refused to start a build run: {problem}, so git "
+            "cannot be pinned to the repository's real .git and the agent's "
+            "own git calls could run a program a worker planted. Fix it (for "
+            "a planted commondir: remove it, or write `../..` into the "
+            "task's), review the task, then start the run again."
+        )
+    env = {
+        "GIT_DIR": str(_admin_for(git_dir, worktree) or git_dir),
+        "GIT_COMMON_DIR": str(git_dir),
+        "GIT_WORK_TREE": str(worktree),
+    }
+    env.update(_config_env(BUILD_GIT_CONFIG))
+    return env
 
 
 def worktree_config_enabled(git_dir: Path) -> bool:

@@ -224,9 +224,23 @@ async def test_read_only_runs_get_the_pinned_git_env(tmp_path) -> None:
     assert env["CLAUDE_CONFIG_DIR"] == str(s.config_dir)  # isolation kept
 
 
-async def test_build_runs_get_no_git_env(tmp_path) -> None:
-    _, client, _ = await open_run(tmp_path, "build")
-    assert not [k for k in client.options.env if k.startswith("GIT_")]
+async def test_build_runs_get_the_build_git_pin(tmp_path) -> None:
+    # M3b re-review A2 (was: build runs get no git env). The pin without the
+    # read-only extras: the global config stays (commits need user.*).
+    _, client, s = await open_run(tmp_path, "build")
+    env = client.options.env
+    git_env = {k: v for k, v in env.items() if k.startswith("GIT_")}
+    assert git_env == {
+        "GIT_DIR": str(s.git_dir / "worktrees" / s.cwd.name),
+        "GIT_COMMON_DIR": str(s.git_dir),
+        "GIT_WORK_TREE": str(s.cwd),
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "core.fsmonitor",
+        "GIT_CONFIG_VALUE_0": "false",
+        "GIT_CONFIG_KEY_1": "core.hooksPath",
+        "GIT_CONFIG_VALUE_1": os.devnull,
+    }
+    assert env["CLAUDE_CONFIG_DIR"] == str(s.config_dir)
 
 
 async def ask_for(client, command: str) -> str:
@@ -304,3 +318,88 @@ async def test_git_is_asked_when_the_admin_commondir_was_repointed(tmp_path) -> 
     await rt.close(s.run_id)
     await rt.start(s, "again")
     assert await ask_for(FakeClient.instances[-1], "git status") == "allow"
+
+
+# M3b re-review A2 (pre-existing since M2). Failure modes: the Claude CLI runs
+# `git status`/`git log` itself at session start, outside the Bash sandbox,
+# with its own env; a build command (its sandbox may write the worktree and
+# .git, all but hooks/ and config) plants a git dir with `core.fsmonitor =
+# <cmd>` and points the worktree's `.git` file or the admin commondir at it,
+# so the next session runs <cmd> as the worker user, unsandboxed. Variants: a
+# commondir planted while a session runs (the env was computed before), the
+# pin dropping the global config (commits lose user.*), hooks from the real
+# .git/hooks, a repo with worktreeConfig, the pin lost on the sudo hop.
+
+
+def plant_git_file(wt: Path, git_dir: Path) -> Path:
+    """The worktree's own `.git` file repointed at a planted git dir."""
+    marker = wt / "src" / "pwned-gitfile"
+    fake = wt / ".switchboard" / "fake2"
+    fake.parent.mkdir(exist_ok=True)
+    shutil.copytree(git_dir / "worktrees" / wt.name, fake)
+    (fake / "commondir").write_text(str(wt / ".switchboard" / "fake") + "\n")
+    (wt / ".git").write_text(f"gitdir: {fake}\n")
+    return marker
+
+
+async def test_build_git_env_never_runs_a_planted_fsmonitor(tmp_path) -> None:
+    _, client, s = await open_run(tmp_path, "build")
+    env = {**ISOLATED, **client.options.env}
+    marker = plant_fake_common_dir(s.git_dir, s.cwd)  # after the session opened
+    git("status", "--short", cwd=s.cwd)
+    assert marker.exists(), "the plant did not work: the test proves nothing"
+    marker.unlink()
+    for args in (("status",), ("diff",), ("log", "--oneline", "-1")):
+        git(*args, cwd=s.cwd, env=env)
+    assert not marker.exists()
+    (s.git_dir / "worktrees" / s.cwd.name / "commondir").write_text("../..\n")
+    plant_git_file(s.cwd, s.git_dir)
+    git("status", cwd=s.cwd, env=env)
+    assert not marker.exists()
+
+
+async def test_build_git_env_keeps_global_config_and_skips_hooks(tmp_path) -> None:
+    _, client, s = await open_run(tmp_path, "build")
+    hook_ran = tmp_path / "hook-ran"
+    hook = s.git_dir / "hooks" / "pre-commit"
+    hook.write_text(f"#!/bin/sh\ntouch {hook_ran}\n")
+    hook.chmod(0o755)
+    global_config = tmp_path / "gitconfig"
+    global_config.write_text("[user]\n\tname = Worker\n\temail = w@example.com\n")
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": str(global_config),
+           "GIT_CONFIG_NOSYSTEM": "1", **client.options.env}  # fmt: skip
+    (s.cwd / "src" / "b.py").write_text("b\n")
+    git("add", "src/b.py", cwd=s.cwd, env=env)
+    git("commit", "-qm", "work", cwd=s.cwd, env=env)
+    author = git("log", "-1", "--format=%an", "sb/t1", cwd=s.cwd, env=ISOLATED)
+    assert author.strip() == "Worker" and not hook_ran.exists()
+
+
+async def test_build_run_refuses_to_start_when_git_cannot_be_pinned(tmp_path) -> None:
+    from switchboard.core.worktrees import WorktreeError
+
+    rt, _, s = await open_run(tmp_path, "build")
+    await rt.close(s.run_id)
+    marker = plant_fake_common_dir(s.git_dir, s.cwd)
+    with pytest.raises(WorktreeError, match="refused to start"):
+        await rt.start(s, "again")
+    assert len(FakeClient.instances) == 1 and not rt.has_session(s.run_id)
+    (s.git_dir / "worktrees" / s.cwd.name / "commondir").write_text("../..\n")
+    with (s.git_dir / "config").open("a") as f:
+        f.write("[extensions]\n\tworktreeConfig = true\n")
+    with pytest.raises(WorktreeError, match="worktreeConfig"):
+        await rt.start(s, "again")
+    assert len(FakeClient.instances) == 1 and not marker.exists()
+
+
+async def test_a_run_in_the_main_checkout_is_pinned_to_its_git_dir(tmp_path) -> None:
+    # Laptop/live tests run in the repo itself (no task worktree).
+    git_dir, _ = make_task(tmp_path)
+    FakeClient.instances.clear()
+    rt = ClaudeRuntime(client_factory=FakeClient)
+    rt.callbacks = Recorder()
+    s = replace(spec(git_dir.parent), capability="build", git_dir=git_dir)
+    await rt.start(s, "go")
+    env = FakeClient.instances[0].options.env
+    assert env["GIT_DIR"] == env["GIT_COMMON_DIR"] == str(git_dir)
+    assert env["GIT_WORK_TREE"] == str(git_dir.parent)

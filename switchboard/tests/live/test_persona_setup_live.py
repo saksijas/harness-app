@@ -199,3 +199,60 @@ async def test_codex_read_only_run_writes_only_switchboard_artifacts(tmp_path):
     assert (repo / ".switchboard" / "ok.md").read_text().strip() == "ok"
     assert all(p.startswith(".switchboard/") for p in changed), changed
     assert (repo / "src" / "a.py").read_text() == "A = 1\n"
+
+
+async def test_claude_startup_git_does_not_run_a_planted_fsmonitor(tmp_path):
+    """M3b re-review A2 (UNVERIFIED until run): the CLI runs `git status` /
+    `git log` itself at session start, outside the Bash sandbox. A build
+    command repoints the worktree's `.git` file at a git dir whose
+    `core.fsmonitor` touches a canary. Control: an unpinned session
+    (git_dir=None, the pre-fix behaviour) shows whether the CLI's startup git
+    runs it at all (printed, not asserted: that is what this test observes).
+    Pinned: the canary must never appear."""
+    import shutil
+
+    from switchboard.config import RepoConfig
+    from switchboard.core.worktrees import ensure_worktree
+
+    config_dir = env_path("SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR")
+    repo = git_repo(tmp_path / "repo")
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t",
+         "commit", "-q", "--allow-empty", "-m", "init"],
+        check=True,
+    )  # fmt: skip
+    wt, _ = ensure_worktree(RepoConfig(alias="app", path=repo), tmp_path / "wts", "t1")
+    git_dir = repo / ".git"
+    results = {}
+    for label, pinned in (("unpinned", False), ("pinned", True)):
+        canary = tmp_path / f"fsmonitor-ran-{label}"
+        fake = tmp_path / f"fake-{label}"
+        shutil.copytree(git_dir / "worktrees" / wt.name, fake)
+        shared = tmp_path / f"fake-common-{label}"
+        shutil.copytree(git_dir, shared, ignore=shutil.ignore_patterns("worktrees"))
+        (shared / "config").write_text(
+            "[core]\n\trepositoryformatversion = 0\n\tbare = false\n"
+            f'\tfsmonitor = "touch {canary}; false"\n'
+        )
+        (fake / "commondir").write_text(f"{shared}\n")
+        (wt / ".git").write_text(f"gitdir: {fake}\n")
+        rec = Collect()
+        rt = ClaudeRuntime()
+        rt.callbacks = rec
+        spec = RunSpec(
+            f"r_live_{label}",
+            wt,
+            config_dir,
+            "claude-opus-5-5",
+            None,
+            (),
+            git_dir=git_dir if pinned else None,
+            capability="build",
+        )
+        await rt.start(spec, "Reply with the single word done. Use no tools.")
+        await asyncio.wait_for(rec.finished.wait(), timeout=240)
+        await rt.close(spec.run_id)
+        results[label] = canary.exists()
+    (wt / ".git").write_text(f"gitdir: {git_dir / 'worktrees' / wt.name}\n")
+    print(f"claude startup git ran the planted fsmonitor: {results}")
+    assert results["pinned"] is False
