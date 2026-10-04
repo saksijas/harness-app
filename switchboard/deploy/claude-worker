@@ -6,8 +6,10 @@
 # unchanged and never evaluated.
 set -euo pipefail
 CLAUDE_BIN=/opt/switchboard/claude/claude
-case "${1:-}" in
-  -v|--version) exec "$CLAUDE_BIN" "$@" ;;
+# M3c final fixes: exactly one argument, so `--version` never carries flags
+# to a CLI that runs without the account check.
+case "$#:${1:-}" in
+  1:-v|1:--version) exec "$CLAUDE_BIN" "$@" ;;
 esac
 # Every invocation but --version (doctor's `worker cli` check) runs for one
 # account, and every account directory the daemon names comes through sudo,

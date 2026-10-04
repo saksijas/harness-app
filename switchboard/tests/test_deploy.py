@@ -701,7 +701,7 @@ def test_claude_worker_fingerprint_never_runs_the_claude_binary() -> None:
     assert lines.index('export CLAUDE_CONFIG_DIR="$real"') < start
     assert block[-1] == 'print(u)\' "$CLAUDE_CONFIG_DIR"'  # the checked dir
     # Still the first exec of the CLI: -v|--version, before the fingerprint.
-    assert lines.index('-v|--version) exec "$CLAUDE_BIN" "$@" ;;') < start
+    assert lines.index('1:-v|1:--version) exec "$CLAUDE_BIN" "$@" ;;') < start
 
 
 # M3c Task 6: `switchboard account login` runs `codex-worker-cli login
@@ -987,6 +987,19 @@ def test_claude_worker_version_needs_no_config_dir():
     assert proc.returncode != 64 and not proc.stderr.startswith("claude-worker: ")
 
 
+# M3c final fixes: the account-free `--version` path takes exactly one
+# argument (as codex-worker's). Failure mode: `--version <anything>` (or
+# `-v --print ...`) reaches the CLI with no account check.
+@pytest.mark.parametrize(
+    "argv", [("--version", "--print", "hi"), ("-v", "x"), ("--version", "")]
+)
+def test_claude_worker_version_takes_exactly_one_argument(argv):
+    proc = claude_worker({}, *argv)
+    assert proc.returncode == 64, proc.stderr
+    assert proc.stderr.startswith("claude-worker: ")
+    assert claude_worker({}, "-v").returncode != 64
+
+
 def test_claude_worker_checks_the_config_dir_before_the_binary():
     lines = keys(DEPLOY / "claude-worker")
     final = lines.index('exec "$CLAUDE_BIN" "$@"')
@@ -1017,7 +1030,7 @@ def test_claude_worker_helpers_share_one_root_and_one_check():
     ]
     check = lines.index('account_dir_check "$CLAUDE_CONFIG_DIR" CLAUDE_CONFIG_DIR')
     root_at = lines.index(root_line)
-    version = lines.index('-v|--version) exec "$CLAUDE_BIN" "$@" ;;')
+    version = lines.index('1:-v|1:--version) exec "$CLAUDE_BIN" "$@" ;;')
     assert version < root_at < lines.index("account_dir_check() {") < check
     for helper in ("--sb-fingerprint", "--sb-session-copy"):
         start = lines.index(f'if [[ "${{1:-}}" == {helper} ]]; then')
