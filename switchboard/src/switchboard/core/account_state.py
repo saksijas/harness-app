@@ -42,6 +42,10 @@ class ProbeResult:
     plan: str | None = None
     windows: tuple[UsageWindow, ...] = ()
     limit_reached: bool = False
+    # M3c Task 3 fix: the fingerprint an older derivation gave for the same
+    # reply (Codex: the rateLimits `accountId`). A stored baseline equal to it
+    # is moved to `fingerprint` once, silently, instead of flagging drift.
+    legacy_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)

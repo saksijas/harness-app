@@ -355,7 +355,10 @@ async def test_codex_ok_with_weekly_and_session_windows(tmp_path):
         },
     )
     r = await p.probe(acct(cfg, "codex-a"))
-    assert (r.status, r.plan, r.fingerprint) == ("ok", "pro", fingerprint_of("acc-1"))
+    # Task 3 review fix: the fingerprint is account/read's email; accountId
+    # is only the old derivation (for a one-time re-baseline).
+    assert (r.status, r.plan, r.fingerprint) == ("ok", "pro", fingerprint_of("a@b.c"))
+    assert r.legacy_fingerprint == fingerprint_of("acc-1")
     assert [(w.kind, w.used_percent) for w in r.windows] == [
         ("session", 40),
         ("weekly", 91),
@@ -506,7 +509,8 @@ async def test_fake_app_server_finds_its_script_in_codex_home(tmp_path):
         codex_env_for=lambda d: {"PATH": os.environ["PATH"], "CODEX_HOME": str(d)},
     )
     r = await p.probe(acct(cfg, "codex-a"))
-    assert (r.status, r.fingerprint) == ("ok", fingerprint_of("acc-home"))
+    # The script's accountId reached the probe (old derivation, Task 3 fix).
+    assert (r.status, r.legacy_fingerprint) == ("ok", fingerprint_of("acc-home"))
     assert '"account/read"' in (home / "fake.log").read_text()
 
 
@@ -848,3 +852,51 @@ def test_run_cmd_cancel_reaps_without_loop_closed_warnings(tmp_path):
     assert proc.stdout.strip() == "STAT=", proc.stdout  # gone, not a zombie
     assert "is closed" not in proc.stderr, proc.stderr
     assert "ResourceWarning" not in proc.stderr, proc.stderr
+
+
+# --- Codex fingerprint source (Task 3 review fix) -----------------------------
+# Failure modes: the fingerprint comes from rateLimits/read on a good tick and
+# from account/read on a flaky one (false drift); a reply without a stable id
+# yields a fingerprint built from something unstable.
+
+CODEX_LOGIN = {
+    "account": {"type": "chatgpt", "email": "me@example.com", "planType": "pro"},
+    "requiresOpenaiAuth": True,
+}
+
+
+async def test_codex_fingerprint_is_the_same_when_rate_limits_fail(tmp_path):
+    (tmp_path / "g").mkdir()
+    (tmp_path / "f").mkdir()
+    good, _, _ = codex_prober(
+        tmp_path / "g",
+        {
+            "account": CODEX_LOGIN,
+            "rate_limits": {"accountId": "acc-1", "rateLimits": {}},
+        },
+    )
+    flaky, _, _ = codex_prober(
+        tmp_path / "f", {"account": CODEX_LOGIN, "rate_limits_error": "network"}
+    )
+    cfg = make_config(tmp_path)
+    r1 = await good.probe(acct(cfg, "codex-a"))
+    r2 = await flaky.probe(acct(cfg, "codex-a"))
+    assert r1.fingerprint == r2.fingerprint == fingerprint_of("me@example.com")
+    # The old derivation of the same reply, for a one-time re-baseline.
+    assert r1.legacy_fingerprint == fingerprint_of("acc-1")
+    assert r2.legacy_fingerprint is None
+
+
+async def test_codex_without_an_email_has_no_fingerprint(tmp_path):
+    p, cfg, _ = codex_prober(
+        tmp_path,
+        {
+            "account": {
+                "account": {"type": "chatgpt", "email": None, "planType": "pro"},
+                "requiresOpenaiAuth": True,
+            },
+            "rate_limits": {"accountId": "acc-1", "rateLimits": {}},
+        },
+    )
+    r = await p.probe(acct(cfg, "codex-a"))
+    assert (r.status, r.fingerprint) == ("ok", None)

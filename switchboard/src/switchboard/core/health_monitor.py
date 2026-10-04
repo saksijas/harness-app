@@ -5,22 +5,30 @@ as soon as it arrives, so one hung or slow account never delays another's
 record. A probe result is applied with these rules:
 
 - `auth` (a definite "not logged in"): health `auth`, the account is made
-  unusable with the reason LOGGED_OUT, and the operator hears it once per
-  transition.
+  unusable with the reason LOGGED_OUT (also over a run's auth switch-off,
+  whose reason is empty; never over "not in config", which needs `account
+  enable`), and the operator hears it once per transition.
 - `error` (timeout, garbage, missing binary, crash): health `error` only. It
-  never changes `usable` and never clears a `duplicate` / `drift` flag, so a
-  flaky probe neither drains capacity nor un-flags a login.
+  never changes `usable` and never replaces `auth`, `duplicate` or `drift`,
+  so a flaky probe neither drains capacity, un-flags a login, nor repeats
+  the login notice when probes alternate auth / error.
+- `ok` without a fingerprint on a `duplicate` / `drift` account: the flag is
+  kept (nothing to verify the login against); only `health_at`, usage and a
+  limit cooldown are recorded, and the queue is not pumped.
 - `ok` with a fingerprint: another configured account of the same provider
-  whose baseline is that fingerprint makes this one `duplicate` (the baseline
-  holder wins; it never becomes a baseline itself). Else no baseline: it
-  becomes the baseline. Else a different one: `drift` (baseline kept, the new
-  value in `drift_fingerprint`). Else it matches: `ok`, and a pending drift
-  value is cleared. `duplicate` and `drift` are excluded from selection
+  whose baseline is that fingerprint (or the reply's legacy one) makes this
+  one `duplicate` (the baseline holder wins; it never becomes a baseline
+  itself). Else no baseline, or a baseline equal to `legacy_fingerprint`
+  (the old Codex derivation of the same reply): it becomes the baseline,
+  silently. Else a different one: `drift` (baseline kept, the new value in
+  `drift_fingerprint`). Else it matches: `ok`, and a pending drift value is
+  cleared. `duplicate` and `drift` are excluded from selection
   (`capacity.FLAGGED_HEALTH`) until fixed, and the operator hears it once.
 - `ok` on an account this monitor made unusable (LOGGED_OUT) makes it usable
   again: the re-login is the verification. An operator `disabled` flag is
   untouched, and an account a run switched off (`auth` run failure) stays off
-  for the operator, because a local status check can still say "logged in".
+  on an `ok` probe alone, because a local status check can still say
+  "logged in"; only a probe that saw the logout itself re-arms it.
 
 When an account becomes pickable again, `on_recovered` (the run manager's
 queue pump) runs, so tasks queued behind it start without the operator.
@@ -145,18 +153,32 @@ class HealthMonitor:
         core, alias = self.core, account.alias
         cur = st.get_state(core, alias)
         if r.status == "auth":
+            reason = None if cur.usable else st.last_unusable_reason(core, alias)
             st.record_health(core, alias, "auth", r.detail)
-            if cur.usable or cur.health != "auth":
-                # Also over an earlier switch-off: the latest reason is ours,
-                # so a re-login brings it back.
+            # Record LOGGED_OUT over a usable account and over a run's auth
+            # switch-off (reason "" or none), so a re-login brings it back.
+            # Any other reason ("not in config") is kept: that one needs the
+            # operator's `account enable`. The `disabled` flag is separate.
+            if cur.usable or not reason:
                 st.set_usable(core, alias, False, LOGGED_OUT)
-            if cur.health != "auth":
+            if cur.usable or cur.health != "auth":
                 await self._say(f"{alias} needs a new login. {_login_fix(alias)}")
             return False
         if r.status != "ok":  # "error"
-            if cur.health in FLAGGED_HEALTH:
-                return False  # a flaky probe must not un-flag a login
+            if cur.health in FLAGGED_HEALTH or cur.health == "auth":
+                # A flaky probe must not un-flag a login, nor hide a definite
+                # logout (so auth/error/auth does not repeat the notice).
+                return False
             st.record_health(core, alias, "error", r.detail)
+            return False
+        if r.fingerprint is None and cur.health in FLAGGED_HEALTH:
+            # Nothing to verify the login against: keep the flag, note the
+            # probe and its usage; not recovered, so no pump.
+            st.record_health(core, alias, cur.health, cur.health_detail or "")
+            if r.windows:
+                st.record_usage(core, alias, r.windows)
+            if (limit := cooldowns.limit_from_probe(r)) is not None:
+                cooldowns.apply_limit(core, alias, limit)
             return False
 
         health, detail = "ok", r.detail
@@ -170,7 +192,8 @@ class HealthMonitor:
                     if s.alias != alias
                     and s.alias in configured
                     and s.provider == cur.provider
-                    and s.fingerprint == fp
+                    and s.fingerprint is not None
+                    and s.fingerprint in (fp, r.legacy_fingerprint)
                 ),
                 None,
             )
@@ -180,7 +203,12 @@ class HealthMonitor:
                     f"same login as {holder.alias}; {_login_fix(alias)} with a "
                     "different account"
                 )
-            elif cur.fingerprint is None:
+            elif cur.fingerprint is None or (
+                r.legacy_fingerprint is not None
+                and cur.fingerprint == r.legacy_fingerprint
+            ):
+                # No baseline, or one stored by the old derivation of this
+                # same reply: (re-)baseline silently (clears a pending drift).
                 st.set_fingerprint(core, alias, fp)
             elif cur.fingerprint != fp:
                 health = "drift"

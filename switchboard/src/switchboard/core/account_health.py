@@ -5,7 +5,9 @@ server: `worker_cli`, the sudo hop to sbworker), plus the fingerprint, which is
 `oauthAccount.accountUuid` from `<CLAUDE_CONFIG_DIR>/.claude.json` (laptop:
 read directly; server: `worker_cli --sb-fingerprint`, which prints only that
 field). Codex: a short-lived app-server (`account/read`, then
-`account/rateLimits/read`). Nothing else is read from an account's directory,
+`account/rateLimits/read`); the fingerprint is the `account/read` email only,
+never the rateLimits `accountId` (which is missing whenever that second read
+fails). Nothing else is read from an account's directory,
 and no token is ever read, stored or logged.
 
 `detail` is always a fixed or parsed string, never the CLI's stdout or
@@ -58,6 +60,7 @@ except ImportError:  # pragma: no cover - until Task 1 is merged
         plan: str | None = None
         windows: tuple[UsageWindow, ...] = ()
         limit_reached: bool = False
+        legacy_fingerprint: str | None = None
 
 
 OUT_MAX = 20000
@@ -378,12 +381,23 @@ class AccountProber:
         reached = bool(snap.get("rateLimitReachedType")) or any(
             (w.used_percent or 0) >= 100 for w in windows
         )
-        raw_id = _text(limits.get("accountId")) or _text(info.get("email"))
+        # One source only: `account/read`, which every ok probe has. Its only
+        # stable identity (codex-cli 0.159.3: ChatgptAccount has `email`,
+        # `planType`, `type`; no id) is the email. The rateLimits `accountId`
+        # is gone when that read fails, so mixing the two flagged a false
+        # drift on a flaky tick. No email (API key, Bedrock, null): None.
+        email = _text(info.get("email"))
+        fp = fingerprint_of(email) if email else None
+        # The old derivation of this same reply (accountId, else email), so a
+        # baseline stored before this fix is re-baselined, not flagged.
+        old_id = _text(limits.get("accountId"))
+        legacy = fingerprint_of(old_id) if old_id else None
         return ProbeResult(
             "ok",
             "logged in",
-            fingerprint=fingerprint_of(raw_id) if raw_id else None,
+            fingerprint=fp,
             plan=_text(info.get("planType")) or _text(info.get("type")),
             windows=windows,
             limit_reached=reached,
+            legacy_fingerprint=legacy if legacy != fp else None,
         )

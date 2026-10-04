@@ -302,3 +302,255 @@ async def test_a_recovered_account_starts_the_task_queued_behind_it(harness, con
     await m.check()
     runs = core.list_runs(task_id=task.id)
     assert [(r.account, r.status) for r in runs] == [("claude-b", "running")]
+
+
+# --- Task 3 review fixes ------------------------------------------------------
+# Failure modes (written before the code):
+# - an `ok` probe without a fingerprint (a Codex reply with no stable id, a
+#   Claude `.claude.json` that cannot be read) clears a duplicate / drift
+#   flag and pumps the queue onto an unverified login;
+# - the Codex fingerprint switches source on a flaky `account/rateLimits/read`
+#   tick, so the same login flags a false drift and sends a notice;
+# - a baseline stored in the old Codex form flags drift after the upgrade;
+# - probes alternating auth / error send the "needs a new login" notice on
+#   every auth tick;
+# - after `account enable` and a run that fails with auth (reason ""), the
+#   auth probe leaves the reason "" and a later re-login never re-enables;
+# - an account dropped from and re-added to accounts.yaml comes back without
+#   `account enable` because the auth probe replaced "not in config".
+
+
+def counting_pump():
+    calls = []
+
+    async def pump():
+        calls.append(1)
+
+    return calls, pump
+
+
+async def test_ok_without_fingerprint_keeps_a_duplicate_flag(core, config):
+    calls, pump = counting_pump()
+    results = {"claude-a": ok("f" * 16), "claude-b": ok("f" * 16)}
+    m, _ = monitor(core, config, results, on_recovered=pump)
+    await m.check()
+    assert st.get_state(core, "claude-b").health == "duplicate"
+    before = st.get_state(core, "claude-b").health_at
+    later = core.clock() + timedelta(minutes=5)
+    core.clock = lambda: later
+    results["claude-b"] = ok(None)
+    await m.check()
+    b = st.get_state(core, "claude-b")
+    assert b.health == "duplicate" and "claude-a" in b.health_detail
+    assert b.health_at != before  # the probe was seen
+    assert capacity.pick_account(core, "claude", ["claude-b"]) == "claude-a"
+    assert calls == []  # not recovered, no pump
+
+
+async def test_ok_without_fingerprint_keeps_a_drift_flag(core, config):
+    calls, pump = counting_pump()
+    results = {"claude-a": ok("a" * 16), "claude-b": ok("b" * 16)}
+    m, _ = monitor(core, config, results, on_recovered=pump)
+    await m.check()
+    results["claude-a"] = ok("c" * 16)
+    await m.check()
+    results["claude-a"] = ProbeResult(
+        "ok",
+        "logged in",
+        windows=(st.UsageWindow("session", 30, None),),
+    )
+    await m.check()
+    a = st.get_state(core, "claude-a")
+    assert (a.health, a.fingerprint, a.drift_fingerprint) == (
+        "drift",
+        "a" * 16,
+        "c" * 16,
+    )
+    assert [w.used_percent for w in a.usage] == [30]  # usage still recorded
+    assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+    assert calls == []
+
+
+async def test_alternating_auth_and_error_notifies_once(core, config):
+    notes = []
+    results = {"claude-a": ProbeResult("auth", "not logged in"), "claude-b": ok()}
+    m, _ = monitor(core, config, results, notes)
+    for status in ("auth", "error", "auth", "error", "auth"):
+        results["claude-a"] = ProbeResult(status, "x")
+        await m.check()
+    assert len(notes) == 1
+    a = st.get_state(core, "claude-a")
+    assert (a.usable, a.health) == (False, "auth")
+
+
+async def test_auth_probe_after_enable_and_run_auth_failure_rearms_relogin(
+    core, config
+):
+    results = {"claude-a": ProbeResult("auth", "not logged in"), "claude-b": ok()}
+    m, _ = monitor(core, config, results)
+    await m.check()
+    capacity.enable_account(core, "claude-a")  # the operator, health still auth
+    capacity.mark_unusable(core, "claude-a")  # a run failed with auth (reason "")
+    await m.check()  # the probe sees the logout itself
+    from switchboard.core.health_monitor import LOGGED_OUT
+
+    assert st.last_unusable_reason(core, "claude-a") == LOGGED_OUT
+    results["claude-a"] = ok("a" * 16)
+    await m.check()
+    assert st.get_state(core, "claude-a").usable is True
+
+
+async def test_auth_probe_keeps_not_in_config_so_readding_needs_enable(core, config):
+    capacity.sync_accounts(core, config.accounts)
+    capacity.sync_accounts(core, [config.accounts[1]])  # claude-a dropped
+    assert st.last_unusable_reason(core, "claude-a") == "not in config"
+    results = {"claude-a": ProbeResult("auth", "not logged in"), "claude-b": ok()}
+    m, _ = monitor(core, config, results)  # re-added (sync_accounts with both)
+    await m.check()
+    assert st.last_unusable_reason(core, "claude-a") == "not in config"
+    results["claude-a"] = ok("a" * 16)
+    await m.check()
+    assert st.get_state(core, "claude-a").usable is False  # needs account enable
+
+
+# --- Codex fingerprint source (real prober, fake app-server) -----------------
+
+
+def codex_setup(core, config, tmp_path, script, notes):
+    from switchboard.config import AccountConfig
+    from switchboard.core.account_health import AccountProber
+    from tests.fakes.fake_codex import FakeCodex
+
+    fake = FakeCodex(tmp_path, script)
+    accounts = [
+        AccountConfig(alias="codex-a", provider="codex", config_dir=tmp_path / "xa")
+    ]
+    capacity.sync_accounts(core, accounts)
+    prober = AccountProber(
+        config,
+        timeout=5,
+        codex_command=fake.command,
+        codex_env_for=lambda d: {**fake.env, "CODEX_HOME": str(d)},
+    )
+
+    async def notify(text):
+        notes.append(text)
+
+    return fake, HealthMonitor(core, accounts, prober, notify=notify)
+
+
+CODEX_ACCOUNT = {
+    "account": {"type": "chatgpt", "email": "me@example.com", "planType": "pro"},
+    "requiresOpenaiAuth": True,
+}
+
+
+async def test_codex_flaky_rate_limits_tick_is_not_drift(core, config, tmp_path):
+    import json
+
+    notes = []
+    good = {
+        "account": CODEX_ACCOUNT,
+        "rate_limits": {"accountId": "acc-1", "rateLimits": {}},
+    }
+    fake, m = codex_setup(core, config, tmp_path, good, notes)
+    await m.check()
+    first = st.get_state(core, "codex-a")
+    assert (first.health, first.fingerprint is not None) == ("ok", True)
+    fake.script_path.write_text(
+        json.dumps({"account": CODEX_ACCOUNT, "rate_limits_error": "network"})
+    )
+    await m.check()
+    fake.script_path.write_text(json.dumps(good))
+    await m.check()
+    a = st.get_state(core, "codex-a")
+    assert (a.health, a.fingerprint, a.drift_fingerprint) == (
+        "ok",
+        first.fingerprint,
+        None,
+    )
+    assert notes == []
+
+
+async def test_codex_old_form_baseline_is_rebaselined_silently(core, config, tmp_path):
+    """A baseline stored by the old derivation (accountId from
+    rateLimits/read) is moved to the new one once, without a drift flag or a
+    notice, when it matches the old derivation of the same reply."""
+    from switchboard.core.account_health import fingerprint_of
+
+    notes = []
+    good = {
+        "account": CODEX_ACCOUNT,
+        "rate_limits": {"accountId": "acc-1", "rateLimits": {}},
+    }
+    _, m = codex_setup(core, config, tmp_path, good, notes)
+    st.set_fingerprint(core, "codex-a", fingerprint_of("acc-1"))
+    await m.check()
+    a = st.get_state(core, "codex-a")
+    assert (a.health, a.fingerprint, a.drift_fingerprint) == (
+        "ok",
+        fingerprint_of("me@example.com"),
+        None,
+    )
+    assert notes == []
+
+
+async def test_codex_false_drift_from_the_old_form_heals(core, config, tmp_path):
+    """The old bug's state: baseline in the accountId form, the email form
+    pending as drift (a flaky tick). The next good probe heals it."""
+    from switchboard.core.account_health import fingerprint_of
+
+    calls, pump = counting_pump()
+    notes = []
+    good = {
+        "account": CODEX_ACCOUNT,
+        "rate_limits": {"accountId": "acc-1", "rateLimits": {}},
+    }
+    _, m = codex_setup(core, config, tmp_path, good, notes)
+    m.on_recovered = pump
+    st.set_fingerprint(core, "codex-a", fingerprint_of("acc-1"))
+    st.set_fingerprint(core, "codex-a", fingerprint_of("me@example.com"), drift=True)
+    st.record_health(core, "codex-a", "drift", "the login changed")
+    await m.check()
+    a = st.get_state(core, "codex-a")
+    assert (a.health, a.fingerprint, a.drift_fingerprint) == (
+        "ok",
+        fingerprint_of("me@example.com"),
+        None,
+    )
+    assert notes == [] and calls == [1]
+
+
+async def test_codex_old_form_baseline_of_another_login_is_still_drift(
+    core, config, tmp_path
+):
+    from switchboard.core.account_health import fingerprint_of
+
+    notes = []
+    good = {
+        "account": CODEX_ACCOUNT,
+        "rate_limits": {"accountId": "acc-1", "rateLimits": {}},
+    }
+    _, m = codex_setup(core, config, tmp_path, good, notes)
+    st.set_fingerprint(core, "codex-a", fingerprint_of("acc-OTHER"))
+    await m.check()
+    a = st.get_state(core, "codex-a")
+    assert (a.health, a.fingerprint) == ("drift", fingerprint_of("acc-OTHER"))
+    assert len(notes) == 1
+
+
+async def test_duplicate_matches_another_aliases_old_form_baseline(core, config):
+    m, _ = monitor(
+        core,
+        config,
+        {
+            "claude-a": ProbeResult("error", "x"),
+            "claude-b": ProbeResult(
+                "ok", "logged in", fingerprint="b" * 16, legacy_fingerprint="a" * 16
+            ),
+        },
+    )
+    st.set_fingerprint(core, "claude-a", "a" * 16)  # stored in the old form
+    await m.check()
+    b = st.get_state(core, "claude-b")
+    assert (b.health, b.fingerprint) == ("duplicate", None)
