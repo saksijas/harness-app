@@ -20,6 +20,7 @@ from switchboard.config import (
 )
 from switchboard.core import capacity, persona_seed
 from switchboard.core.account_health import AccountProber  # M3c Task 3
+from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
@@ -33,6 +34,7 @@ from switchboard.orchestrator.tools import (
 from switchboard.runtimes.home_confine import home_confinement  # M3c Task 11
 from switchboard.web.api import api_router, install_error_handlers
 from switchboard.web.dashboard import dashboard_built, dashboard_router
+from switchboard.web.github_api import RepoAdds  # M3c Task 10
 from switchboard.web.pages import pages_router
 from switchboard.web.stream import EventStreams
 
@@ -131,6 +133,7 @@ def build(
             runtimes["codex"] = CodexRuntime.for_config(config)
     manager = RunManager(core, config, runtimes)
     live = streams or EventStreams(core)
+    repo_adds = RepoAdds()  # M3c Task 10
     for runtime in runtimes.values():
         runtime.callbacks = manager
 
@@ -184,7 +187,12 @@ def build(
         factory = brain_factory or claude_brain_factory(config)
         brain = factory(OrchestratorTools(manager, send_to_user))
         # Default close timeout: it must cover ClaudeBrain's close budget.
-        orch = orchestrator = Orchestrator(core, brain, warn_user=send_to_user)
+        orch = orchestrator = Orchestrator(
+            core,
+            brain,
+            warn_user=send_to_user,
+            repos=lambda: config.repos,  # M3c Task 10: repos added mid-session
+        )
         manager.listeners.append(orch.listener)
         # One ordered path for user messages: every producer records its row
         # and calls Orchestrator.user_message with its id in the same
@@ -245,6 +253,9 @@ def build(
             live.stop()
             for task in background:
                 await _stop(task)
+            # M3c Task 10: a clone in flight is cancelled (moved aside, and
+            # recorded as failed), not left running past shutdown.
+            await repo_adds.stop()
             if orchestrator is not None:
                 await orchestrator.close()
             await close_live_sessions()
@@ -265,7 +276,18 @@ def build(
         openapi_url=None,
     )
     install_error_handlers(app)
-    app.include_router(api_router(manager, chat=chat, streams=live), prefix="/api")
+    app.include_router(
+        api_router(
+            manager,
+            chat=chat,
+            streams=live,
+            # M3c Task 10: "Check now", the GitHub picker and POST /repos.
+            health=monitor,
+            github=github_auth(config),
+            repo_adds=repo_adds,
+        ),
+        prefix="/api",
+    )
     dist = settings.dashboard_path
     built = dashboard_built(dist)
     if built:

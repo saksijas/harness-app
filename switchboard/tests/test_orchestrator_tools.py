@@ -454,3 +454,64 @@ async def test_a_failing_summariser_does_not_fail_the_tool(env, monkeypatch):
     result = await env.tools.create_task(new_task(title="Fix README"))
     assert not result.get("is_error")
     assert len(env.core.list_tasks()) == 1
+
+
+# --- M3c Task 10: an unregistered repo means "ask the operator" ---------------
+# Ways it can fail: (a) the orchestrator gets a tool that registers a repo, or
+# guesses an alias; (b) its error does not say to ask the operator, so it
+# retries or invents one; (c) a repo registered while the session is open
+# (CLI or dashboard) stays invisible to it until a restart, because the system
+# prompt's repo list is fixed at session start.
+
+
+async def test_unknown_repo_tells_the_orchestrator_to_ask_and_never_registers(env):
+    tools, manager = env.tools, env.manager
+    before = list(manager.config.repos)
+    text = error_text(await tools.create_task(new_task(repo="octo/other")))
+    assert "unknown repo 'octo/other'" in text and "configured repos: app" in text
+    assert "ask the operator" in text and "do not register it yourself" in text
+    assert "switchboard repo add owner/name" in text
+    assert manager.config.repos == before
+    assert env.core.list_tasks() == []
+    assert not [n for n in TOOL_NAMES if "repo" in n]
+    assert not hasattr(tools, "add_repo") and not hasattr(tools, "register_repo")
+
+
+async def test_a_repo_registered_mid_session_is_usable_and_listed(env, tmp_path):
+    from switchboard.config import RepoConfig
+    from switchboard.orchestrator.agent import BrainReply, Orchestrator, WakeEvent
+    from switchboard.orchestrator.prompt import system_prompt
+
+    assert "do not try to add it" in " ".join(system_prompt([]).split())
+    tools, manager = env.tools, env.manager
+    # Config.reload_repos (the daemon tick) updates the list in place.
+    manager.config.repos.append(RepoConfig(alias="late", path=tmp_path / "late"))
+    status = payload(await tools.status({}))
+    assert {"alias": "late", "path": str(tmp_path / "late")} in status["repos"]
+
+    class Brain:
+        def __init__(self) -> None:
+            self.prompts: list[str] = []
+
+        async def open(self, session_id):
+            pass
+
+        async def ask(self, prompt):
+            self.prompts.append(prompt)
+            return BrainReply("s", False, "ok")
+
+        async def close(self):
+            pass
+
+    async def warn(_text):
+        pass
+
+    brain = Brain()
+    orch = Orchestrator(
+        env.core, brain, warn_user=warn, repos=lambda: manager.config.repos
+    )
+    await orch.handle(WakeEvent("user_message", "hi"))
+    snapshot = json.loads(brain.prompts[0].split("Status snapshot:\n", 1)[1])
+    assert [r["alias"] for r in snapshot["repos"]] == ["app", "late"]
+    # The task tool accepts it at once (it reads the live list).
+    assert not (await tools.create_task(new_task(repo="late"))).get("is_error")

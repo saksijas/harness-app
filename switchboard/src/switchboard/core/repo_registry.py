@@ -78,9 +78,17 @@ _locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
 class RepoError(Exception):
     """Operator-readable; ends in a `fix:` when there is one."""
 
+    # M3c Task 10: `conflict` - the alias or its directory is taken (API 409,
+    # not 422); `recorded` - `repo.add_failed` was already written.
+    conflict: bool = False
+    recorded: bool = False
+    # end M3c Task 10
+
 
 class _Failed(RepoError):
     """Already cleaned up and recorded (the clone moved aside, the event written)."""
+
+    recorded = True  # M3c Task 10
 
 
 @dataclass(frozen=True)
@@ -604,3 +612,43 @@ async def add_repo(
         config.reload_repos(force=True)
         _event(core, "repo.added", alias, slug=full, path=str(path), branch=branch)
         return AddResult(repo, tuple(steps))
+
+
+# M3c Task 10: the API validates before it answers 202 and starts the clone
+# in the background.
+def preflight(
+    config: Config, slug: str, alias: str | None, default_branch: str | None = None
+) -> str:
+    """Every check `add_repo` makes before its lock, plus the taken-alias and
+    taken-path checks it repeats under the lock. Starts no process and
+    changes nothing on disk. Returns the alias; RepoError otherwise, with
+    `conflict = True` when the alias, its path or its directory is taken.
+    `add_repo` checks all of it again under the registry lock (the race
+    guard): this only makes the common refusals synchronous."""
+    _, name = parse_slug(slug)
+    alias = check_alias(alias if alias is not None else name)
+    if default_branch is not None:
+        check_branch(default_branch)
+    config.reload_repos()
+    root = config.settings.repos_root
+    path = root / alias if root is not None else None
+    for r in config.repos if path is not None else ():
+        if r.alias == alias or _same_path(r.path, path):
+            err = RepoError(
+                f"{'alias ' + repr(alias) if r.alias == alias else str(path)} is "
+                f"already registered (as {r.alias!r}); nothing was changed"
+            )
+            err.conflict = True
+            raise err
+    if path is not None and os.path.lexists(path):
+        err = RepoError(
+            f"{path} already exists; pick another alias or move it away "
+            "(nothing was changed)"
+        )
+        err.conflict = True
+        raise err
+    _preflight(config, alias)  # settings, permissions, the repos.yaml dry run
+    return alias
+
+
+# end M3c Task 10
