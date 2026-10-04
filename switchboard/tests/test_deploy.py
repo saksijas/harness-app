@@ -122,9 +122,11 @@ def test_codex_wrappers_exec_fixed_paths_and_pin_the_arguments() -> None:
     worker = keys(DEPLOY / "codex-worker")
     assert "CODEX_BIN=/opt/switchboard/codex/codex" in worker
     assert 'exec "$CODEX_BIN" "$@"' in worker
+    # M3c Task 6: the app-server vector stays strict; `login` and `login
+    # status` are a second pinned vector (login_argv), never a `$*` match.
     strict = (
-        'if [[ $# -ne 3 || "$1" != app-server || "$2" != --listen '
-        '|| "$3" != stdio:// ]]; then'
+        'if [[ $login_argv -eq 0 && ( $# -ne 3 || "$1" != app-server '
+        '|| "$2" != --listen || "$3" != stdio:// ) ]]; then'
     )
     assert strict in worker
     assert 'if [[ "$*"' not in "\n".join(worker)
@@ -146,7 +148,7 @@ def run_codex_worker(*args: str, env: dict[str, str] | None = None):
     "args",
     [
         ("exec", "hi"),
-        ("login",),
+        ("login", "--with-api-key"),  # M3c Task 6: bare `login` is allowed
         ("app-server",),
         ("app-server", "--listen", "ws://0.0.0.0:1"),
         ("app-server", "--listen", "stdio://", "-c", "sandbox_mode=danger-full-access"),
@@ -690,3 +692,82 @@ def test_claude_worker_fingerprint_never_runs_the_claude_binary() -> None:
     assert 'ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"' in block
     # Still the first exec of the CLI: -v|--version, before the fingerprint.
     assert lines.index('-v|--version) exec "$CLAUDE_BIN" "$@" ;;') < start
+
+
+# M3c Task 6: `switchboard account login` runs `codex-worker-cli login` (and
+# may ask `login status`). Failure modes: the login path widens the wrapper
+# into a general exec (`exec`, `login --with-api-key`, `-c ...`, extra
+# words, the words in one argument); a `$*` match lets "login status" as one
+# argument through; the login path skips the CODEX_HOME, TMPDIR or git-pin
+# validation, so it could log in to (or write) a directory outside the
+# accounts root or run a program through a planted git config.
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("login", "--with-api-key"),
+        ("login", "--api-key", "sk-x"),
+        ("login", "status", "x"),
+        ("login", "--device-auth"),
+        ("login", "-c", "x=1"),
+        ("-c", "x=1", "login"),
+        ("login status",),
+        ("status",),
+        ("status", "login"),
+        ("logout",),
+        ("exec", "x"),
+        ("login", ""),
+    ],
+)
+def test_codex_worker_login_vector_is_pinned(args) -> None:
+    proc = run_codex_worker(*args, env={"CODEX_HOME": "/tmp/h"})
+    assert proc.returncode == 64
+    assert "only 'app-server --listen stdio://', 'login' and 'login status'" in (
+        proc.stderr
+    )
+
+
+@pytest.mark.parametrize("args", [("login",), ("login", "status")])
+def test_codex_worker_login_passes_and_keeps_every_validation(
+    tmp_path: Path, args
+) -> None:
+    from switchboard.core.worktrees import readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+
+    def run(env: dict[str, str]):
+        return subprocess.run(
+            ["bash", str(copy), *args],
+            env={"PATH": "/usr/bin:/bin", **env},
+            capture_output=True,
+            text=True,
+        )
+
+    ok = run({"CODEX_HOME": str(home)})
+    assert ok.returncode != 64, ok.stderr  # reaches the (absent) pinned binary
+    pinned, _ = readonly_git_env(git_dir, wt)
+    ok = run({"CODEX_HOME": str(home), **pinned})
+    assert ok.returncode != 64, ok.stderr
+    root = tmp_path.resolve() / "accounts"
+    (root / "claude-a").mkdir()
+    for label, env in {
+        "no CODEX_HOME": {},
+        "outside the root": {"CODEX_HOME": "/etc"},
+        "claude account": {"CODEX_HOME": str(root / "claude-a")},
+        "traversal": {"CODEX_HOME": f"{home}/../claude-a"},
+        "shared tmp": {"CODEX_HOME": str(home), "TMPDIR": "/tmp"},
+        "planted git dir": {
+            "CODEX_HOME": str(home),
+            **pinned,
+            "GIT_COMMON_DIR": str(tmp_path),
+        },
+        "git config pair": {
+            "CODEX_HOME": str(home),
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.sshCommand",
+            "GIT_CONFIG_VALUE_0": "touch /tmp/pwned",
+        },
+    }.items():
+        proc = run(env)
+        assert proc.returncode == 64, (label, proc.stderr)

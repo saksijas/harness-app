@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from switchboard.config import Config, load_config
-from switchboard.core import capacity, persona_seed, persona_store
+from switchboard.core import persona_seed, persona_store
 from switchboard.core.agent_setup import codex_trust_toml, describe_setup, detect_setup
 from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
 from switchboard.core.personas import MODES
@@ -76,12 +76,32 @@ def main(argv: list[str] | None = None) -> int:
         description=CODEX_TRUST_HELP,
     )
     trust.add_argument("--config", type=Path, required=True)
-    account = sub.add_parser("account").add_subparsers(
-        dest="account_command", required=True
-    )
-    enable = account.add_parser("enable", help="make an unusable account usable")
-    enable.add_argument("alias")
-    enable.add_argument("--config", type=Path, required=True)
+    # M3c Task 6: account list|check|login|disable|enable (account_cli.py).
+    account = sub.add_parser("account", help="accounts and their logins")
+    account = account.add_subparsers(dest="account_command", required=True)
+    for name, help_text in (
+        ("list", "show accounts, status and usage (no probes)"),
+        ("check", "probe logins now"),
+        ("login", "log an account in and verify it (needs a terminal)"),
+        ("disable", "stop using an account until `account enable`"),
+        ("enable", "make an account usable again"),
+    ):
+        p = account.add_parser(name, help=help_text)
+        if name == "check":
+            p.add_argument("alias", nargs="?", default=None)
+            p.add_argument(
+                "--accept-login",
+                action="store_true",
+                help="the alias's changed login is yours: make it the baseline",
+            )
+        elif name != "list":
+            p.add_argument("alias")
+        p.add_argument("--config", type=Path, required=True)
+        if name == "list":
+            p.add_argument("--json", action="store_true")
+        if name == "disable":
+            p.add_argument("--reason", default="")
+    # end M3c Task 6
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     doctor_cmd.add_argument("--config", type=Path, required=True)
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -179,15 +199,12 @@ def main(argv: list[str] | None = None) -> int:
         print(CODEX_TRUST_NOTE, file=sys.stderr)
         return 0
 
+    # M3c Task 6
     if args.command == "account":
-        if args.alias not in {a.alias for a in config.accounts}:
-            print(f"unknown account: {args.alias}", file=sys.stderr)
-            return 2
-        core = _core(config)
-        capacity.sync_accounts(core, config.accounts)
-        capacity.enable_account(core, args.alias)
-        print(f"enabled {args.alias}")
-        return 0
+        from switchboard import account_cli
+
+        return account_cli.run(args, config, str(args.config))
+    # end M3c Task 6
 
     try:
         config.repo(args.repo)

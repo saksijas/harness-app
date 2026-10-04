@@ -3,8 +3,9 @@
 # Runs as sbcodex (through sudo, see codex-worker-cli) and execs the pinned
 # Codex CLI. The binary path is fixed here and so are the arguments: the daemon
 # can only start `codex app-server --listen stdio://` (or ask for the version),
-# never `codex exec`, `codex login` or `-c sandbox_mode=...`. (M3c opens
-# `login` for `switchboard account login`.)
+# never `codex exec`, `codex login --with-api-key` or `-c sandbox_mode=...`.
+# M3c Task 6: exactly `login` and `login status` are also allowed, for
+# `switchboard account login` (the operator's interactive login as sbcodex).
 set -euo pipefail
 CODEX_BIN=/opt/switchboard/codex/codex
 ACCOUNTS_ROOT=/srv/switchboard/accounts
@@ -16,8 +17,17 @@ if [[ $# -eq 1 && ( $1 == -V || $1 == --version ) ]]; then
   umask 0007
   exec "$CODEX_BIN" "$@"
 fi
-if [[ $# -ne 3 || "$1" != app-server || "$2" != --listen || "$3" != stdio:// ]]; then
-  echo "codex-worker: only 'app-server --listen stdio://' is allowed" >&2
+# M3c Task 6: `switchboard account login` runs exactly `codex login` (and may
+# ask `codex login status`): a second pinned argument vector, compared word by
+# word, never `login --with-api-key`, `-c ...` or extra words. CODEX_HOME,
+# TMPDIR and the git pin are validated below for it as for the app-server.
+login_argv=0
+if [[ ( $# -eq 1 && "$1" == login ) || ( $# -eq 2 && "$1" == login && "$2" == status ) ]]; then
+  login_argv=1
+fi
+# end M3c Task 6
+if [[ $login_argv -eq 0 && ( $# -ne 3 || "$1" != app-server || "$2" != --listen || "$3" != stdio:// ) ]]; then
+  echo "codex-worker: only 'app-server --listen stdio://', 'login' and 'login status' are allowed" >&2
   exit 64
 fi
 # Without the account's CODEX_HOME Codex would fall back to sbcodex's own
