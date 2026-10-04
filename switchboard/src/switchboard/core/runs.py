@@ -11,6 +11,7 @@ from switchboard.core import agent_setup, capacity, persona_resolve, worktrees
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.personas import PersonaSnapshot
+from switchboard.core.plugins import scan_plugins
 from switchboard.core.service import Core
 from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
 
@@ -120,12 +121,41 @@ class RunManager:
             effort=snap.effort,
             instructions=eff.instructions if eff else snap.instructions,
             skills=eff.listed_skills if eff else snap.skills,
-            plugins=eff.plugin_paths if eff else (),
+            plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
             capability=snap.capability,
             allow_mcp=eff.allow_mcp if eff else True,
             disable_mcp=eff.disable_mcp if eff else (),
             legacy_setup=eff is None,
         )
+
+    def _usable_plugins(self, run_id: str, paths: tuple[str, ...]) -> tuple[str, ...]:
+        """The run's frozen plugin directories that still pass validation
+        (M3b Task 6 review, ruling 8). A plugin can change after the run
+        started (it grew hooks/ or an .mcp.json, or left the operator
+        directory): it is re-checked whenever the session (re)opens, the way
+        start checked it (`scan_plugins`, matched by the frozen path), and a
+        rejected one is dropped with a run note. Blocking, bounded file IO."""
+        if not paths:
+            return ()
+        scanned = {
+            str(i.path): i for i in scan_plugins(self.config.settings.plugin_dir)
+        }
+        kept: list[str] = []
+        for path in paths:
+            info = scanned.get(path)
+            if info is not None and info.usable:
+                kept.append(path)
+                continue
+            name = info.name if info is not None else Path(path).name
+            why = (
+                "; ".join(info.problems)
+                if info is not None
+                else "it is no longer in the operator plugin directory"
+            )
+            self.core.record_run_message(
+                run_id, f"[switchboard] plugin {name} was not loaded: {why}"[:500]
+            )
+        return tuple(kept)
 
     def _effective_setup(
         self, snap: PersonaSnapshot, worktree: Path, repo: RepoConfig

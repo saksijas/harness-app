@@ -21,6 +21,7 @@ Failure modes, written before the code (Review Focus 1 and 2):
 """
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -572,3 +573,73 @@ async def test_a_hung_setup_detection_does_not_stop_the_start(duo, monkeypatch) 
     assert run.status == "running"
     eff = EffectiveSetup.from_json(run.setup_json)
     assert "setup detection timed out" in eff.warnings
+
+
+# --- Task 6 review, ruling 8: plugins are re-checked whenever a spec is built
+#
+# Failure modes: a frozen plugin that grew hooks/ (or an .mcp.json, an
+# escaping symlink) after the run started is loaded again on resume; one
+# removed from the operator directory, or the directory setting removed, is
+# still passed as --plugin-dir; a symlinked plugin (frozen at its resolved
+# path) is wrongly dropped; a usable plugin is dropped or noted; a drop is
+# silent.
+
+
+def _plugin_notes(duo, run_id: str) -> list[str]:
+    return [
+        e["text"]
+        for e in duo.core.events_for("run", run_id)
+        if e["kind"] == "run.message" and "plugin" in e["text"]
+    ]
+
+
+async def _run_with_plugin(duo, tmp_path: Path, *, link: bool = False):
+    plugins = tmp_path / "operator-plugins"
+    if link:
+        target = make_plugin(tmp_path / "store", "superpowers")
+        plugins.mkdir()
+        (plugins / "superpowers").symlink_to(target)
+        stock = target
+    else:
+        stock = make_plugin(plugins)
+    duo.config.settings.plugin_dir = plugins
+    run = await duo.manager.start_task(duo.core.create_task("t", "app").id)
+    assert duo.manager._spec(run).plugins == (str(stock),)
+    return run, stock
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda p: (p / "hooks").mkdir(),
+        lambda p: (p / ".mcp.json").write_text("{}"),
+        lambda p: (p / "skills" / "leak").symlink_to("/etc"),
+        lambda p: shutil.rmtree(p),
+    ],
+)
+async def test_a_plugin_spoiled_after_start_is_dropped_on_resume(
+    duo, tmp_path: Path, spoil
+) -> None:
+    run, stock = await _run_with_plugin(duo, tmp_path)
+    spoil(stock)
+    spec = duo.manager._spec(duo.core.get_run(run.id))
+    assert spec.plugins == ()
+    [note] = _plugin_notes(duo, run.id)
+    assert note.startswith("[switchboard] plugin superpowers was not loaded")
+
+
+async def test_a_removed_plugin_dir_setting_drops_the_plugin(
+    duo, tmp_path: Path
+) -> None:
+    run, _stock = await _run_with_plugin(duo, tmp_path)
+    duo.config.settings.plugin_dir = None
+    assert duo.manager._spec(duo.core.get_run(run.id)).plugins == ()
+    assert len(_plugin_notes(duo, run.id)) == 1
+
+
+async def test_a_usable_plugin_stays_without_a_note(duo, tmp_path: Path) -> None:
+    for link in (False, True):
+        run, stock = await _run_with_plugin(duo, tmp_path / str(link), link=link)
+        assert duo.manager._spec(duo.core.get_run(run.id)).plugins == (str(stock),)
+        assert _plugin_notes(duo, run.id) == []
+        await duo.manager.stop(run.id)
