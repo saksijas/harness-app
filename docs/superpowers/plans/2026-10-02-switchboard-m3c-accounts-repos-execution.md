@@ -34,11 +34,55 @@ described here. Keep it up to date when M3c code changes.
   2085 passed; web-ui 143 passed, `npm run build` ok, the M2b browser E2E ok, no artifact
   drift. At `db4afda` (Task 7 fixes merged): 2112 passed, 4 skipped, 9 deselected (live);
   `ruff check` clean.
-  **PLACEHOLDER (final counts):** pytest / web-ui / build after Task 13, the Task 12
-  fixes and the final review: _to be filled in by the controller_.
+  At `1ca51da` (Task 13 on top of `0ad8256`, which has the Task 12 fixes and Task 14):
+  2119 passed, 4 skipped, 9 deselected (live); web-ui 147 passed; `npm run build` ok;
+  `ruff check` clean. Counts after the final review: see "Final review and fix wave".
 - E2E artifact (Task 13): `switchboard/tests/e2e/artifacts/m3c_flow.e2e.json`.
-  **PLACEHOLDER (Task 13):** sha1 _to be filled in_, regenerations _to be filled in_,
-  and the step summary (Review Focus numbers in brackets): _to be filled in_.
+  sha1 `bbafb4147b1db13b5c2414bfb3120f03a480536e`, generated 3 times while the test was
+  written (the last one final), then run 3 more times without
+  `SWITCHBOARD_UPDATE_ARTIFACTS`: byte-identical. Times in it come from the injected
+  clock only (2026-10-05 08:00Z on); temp paths are `<tmp>`, ids are aliases. Steps
+  (Review Focus numbers in brackets):
+  1. `account login` refuses the same Anthropic login under a second alias (exit 1,
+     `duplicate login` + `fix:` with `--config`); a re-login fixes it [1].
+  2. Startup with a hung `claude auth status`: the API answers while the startup check
+     still runs; the hung account ends `probe error` (timed out after 3 s), still usable;
+     Codex usage recorded (95% / 20% weekly) [3].
+  3. A re-login into another account outside Switchboard: "Check now" flags `login
+     changed` (not usable), one notice; `check --accept-login` with nothing pending
+     exits 2 with a fix; on the drifted alias it exits 0 and the account is ready [1].
+  4. Repos: four hostile slugs 422 and a hostile CLI slug exit 1 with nothing started;
+     `POST /api/repos` 202, the same slug again 409, a simultaneous CLI add of it exits 1
+     ("already registered"); add-status `added`; a CLI add of a second repo is loaded by
+     the running daemon's tick (API repo list, picker `registered`, a task on it 201,
+     orchestrator status); the orchestrator is told to ask about an unknown repo;
+     `repos_file` comments kept, 2 backups, no leftover clone dirs [5].
+  5. Codex: the 95%-used account is passed over while another is free (reason in
+     `run.account_chosen`), picked when it is the only one (`over_limit`); a third task
+     queues with "every codex account is cooling down or busy. Why: ..." (5a); a rate
+     limit and "retry on another account" is a handoff (fresh thread, task restated,
+     last summary quoted) (5b) [4].
+  6. Claude: a weekly 429 gives a weekly cooldown and offers the other two accounts, no
+     move before the answer (6a); the chosen target disabled before the answer is
+     refused with its reason and a new question offers the remaining account (6b); the
+     move to it copies the transcript and its side directory and resumes the same
+     session while the open is held: a second answer is 409, a message sent meanwhile is
+     held and delivered once after, one `run.account_switched`, the old files untouched
+     (6c); no transcript in the old account restates the task (`run.session_not_copied`,
+     handoff) (6d); on one account, "Feb 30" and a year-2100 epoch fall back to 1 hour,
+     an already-past "7am" clamps to the 5-hour ceiling, a weekly limit extends to Oct 9,
+     and a later 5-hour limit does not shorten it (6e) [4, 2]; with every Claude account
+     cooling, API and orchestrator get the same waiting note with each reason (6f).
+  7. On the health tick a garbage and a hung probe end `error`, neither disabled, and
+     the queue starts the waiting task on the hung account when its cooldown ends; the
+     other task waits with "busy 1/1" [3].
+  8. Account health over the API and `account list`: cooling accounts show the
+     `--clear-cooldown` override with `fix_warning` / `warning:`, every fix line carries
+     `--config`; a worker's env blanks `GH_TOKEN` and `GH_CONFIG_DIR` and the sandbox
+     denies the gh dir and `$HOME` while allowing the clone.
+  9. Server mode (a second daemon, fake `lsattr`, platform Linux): `POST /api/repos`
+     202, add-status `needs_root` with both `chattr +i` steps, a task on the repo 409
+     with the same commands [5].
 - Live tests: **none run** (see "Live results"). No user quota was spent.
 
 ## What shipped
@@ -61,7 +105,7 @@ reviewer's; "fix commits" are the fix agent's answers to that review.
 | 10 | `821141a` (merged `c9e4a01`) | account health API (`AccountOut`, `POST /api/accounts/{alias}/check`), GitHub repo picker, `POST /api/repos` (202 + status), orchestrator status carries the live repo list | ready with fixes (I1: dashboard fix lines lacked `--config`; I2: the cooling override lost its warning; I3: API adds dropped the root steps) | `f87f1f5` (`config_hint`; `fix_warning`; `root_steps` + state `needs_root`; `repo.add_refused`; same slug under a second alias 409; picker stale-while-revalidate + 60 s failure cache; Check now 30 s minimum interval; shutdown cancels checks and picker; stuck "cloning" detected by a flock probe; `check_new_repo_paths` wired to `check_read_allow`) |
 | integration | `3b8037c`, `3b1d813`, `3ca2b30`, `0424406` (merged `5d60374`) | integration review of the merged fix rounds | sound with fixes (I1, a real merge break: Task 3's fix called `limit_from_probe(r)` after Task 4's fix changed it to `(r, now)`: a TypeError on every tick for a flagged `ok(None)` account, cooldown never applied, tests green; I2: contradictory re-enable rules, a revoked-token loop) | in the same row: clock passed; ruling 6 (below); per-alias in-flight probes, `result_for` joins; doctor `claude homes` on every server, `codex-worker` pinned text, deploy README section 5 paragraph |
 | 12 | `751d998`, `390c3dd` (merged `4be22c1`) | dashboard: Settings health + Check now, Add repo, "Retry on another account", feed lines for the new run events, Telegram label | ready with fixes (phone table lost its ARIA roles; identical "Check now" labels) | **pending**: `m3c-task12-fixes` (`13d3969`, Telegram puts the retry button on its own keyboard row, so far) not merged when this was written |
-| 13 | **PLACEHOLDER** | M3c E2E flow and artifact | _to be filled in_ | |
+| 13 | `1ca51da` | M3c E2E flow and artifact (`tests/e2e/test_m3c_flow.py`, `m3c_flow.e2e.json`): steps 1 to 9 above | no production bug found (two observations for the final review, below) | |
 | 14 | this branch (`m3c-task14`) | READMEs, deploy README, config example, roadmap "As built (M3c)", plans index, this record, `tests/test_docs_m3c.py` | final review (below) | |
 
 Existing tests changed deliberately (each by a ruling or a reviewed behaviour change):
@@ -273,6 +317,18 @@ Taken during execution:
   dir, with its backups and `repo-add.lock`), and the gh login is
   `/srv/switchboard/gh` (switchboard:switchboard 0700).
 
+- Task 13: the flow follows the code, not the plan's sketch. Three Claude accounts and two
+  Codex accounts (a refused target still leaves one to offer); the worker runtime is
+  `FakeRuntime` (a `HeldRuntime` subclass can hold a session open, so a second answer and
+  a message arrive during a move deterministically); the clock is injected as `Core`'s
+  default clock, so the daemon and every CLI command share it; the queue and health loops
+  tick every 0.1 s (`TICK_SECONDS`, `HEALTH_TICK_SECONDS` patched) and the health check
+  still runs only when the injected clock passes the interval. The repo list is a
+  `repos_file` in the state dir (the server layout) with comments. Doctor and the
+  laptop canary are not in the flow (covered by their own tests); the server-mode part
+  stands Linux in through `repo_guard.PLATFORM` and points `doctor.LSATTR` at a fake.
+  The probe timeout is 3 s, so the flow takes about 9 s.
+
 ## Live results
 
 **None run.** No provider quota was spent (standing rule). Every item below is
@@ -309,7 +365,14 @@ and record a mismatch as an open item rather than adjusting a fake.
 - `account check` no longer shows which alias a duplicate matches (stored in the health
   detail only): consider showing it.
 - The health detail is cut at 300 characters, which may truncate a long `--config` fix
-  line.
+  line. Task 13 saw it: with a pytest temp path the drift detail's second command lost
+  its `--config` (the API `fix` field is whole; the E2E records the detail only up to
+  its fix line, so the artifact does not depend on the path length).
+- Task 13 observation: a move answered on the question a refused move raised records
+  `reason: "crash"` on `run.account_switched` and tells the resumed agent it "stopped
+  with crash", although the failure that started it was a rate limit (`_refused_kind`
+  is used for the offered accounts only). Wording, not a wrong move; for the final
+  review.
 - `runs.task_id` has no index (the bounded wait-dedupe subquery scans `runs`): consider
   one in a later migration.
 - A dashboard Add repo interrupted by a hard kill: the status is recovered from the
