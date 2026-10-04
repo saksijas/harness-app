@@ -13,6 +13,16 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** `alias: reason` for each well-formed {alias, reason} row. */
+function reasons(rows: unknown): string[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((r) => {
+    if (!r || typeof r !== "object") return [];
+    const { alias, reason } = r as Record<string, unknown>;
+    return typeof alias === "string" ? [`${alias}: ${text(reason)}`] : [];
+  });
+}
+
 /** One line describing a run event for feeds and the overview. */
 export function describeEvent(event: ApiEvent): string {
   const d = event.data;
@@ -29,6 +39,20 @@ export function describeEvent(event: ApiEvent): string {
       return "interrupted";
     case "run.session":
       return "session started";
+    // M3c: which account a run got, and "retry on another account".
+    case "run.account_chosen": {
+      const skipped = [...reasons(d.refused), ...reasons(d.over_limit)];
+      const base = `account ${text(d.account)} chosen`;
+      return skipped.length ? `${base} (skipped ${skipped.join("; ")})` : base;
+    }
+    case "run.account_switched":
+      return `moved from ${text(d.from)} to ${text(d.to)} (${
+        d.session_kept === true ? "session kept" : "fresh session with a handoff"
+      })`;
+    case "run.account_switch_refused":
+      return `retry on another account refused: ${text(d.reason)}`;
+    case "run.session_not_copied":
+      return `session not copied: ${text(d.reason)}`;
     case "orchestrator.tool":
       return `${text(d.tool)} ${text(d.summary)}`.trim();
     default:

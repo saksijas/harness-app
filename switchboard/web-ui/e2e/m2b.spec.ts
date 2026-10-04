@@ -264,10 +264,39 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByLabel("Persona")).toHaveCount(1);
   const newTaskOverflow = await overflow();
   expect(newTaskOverflow, "New task is wider than the phone").toBeLessThanOrEqual(0);
+  // M3c: Settings with the account list (Check now answers 409 here: this
+  // build has no health checks) and the Add repo form (GitHub is not set up:
+  // the picker's 409 message, with its fix, must wrap; so must a long slug).
+  await nav.getByRole("link", { name: "Settings" }).click();
+  const accountsTable = page.getByRole("table", { name: "Accounts" });
+  await expect(accountsTable.getByRole("cell", { name: "claude-a" })).toBeVisible();
+  await accountsTable.getByRole("button", { name: "Check now" }).click();
+  const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
+  await expect(checkAlert).toBeVisible();
+  await page.getByRole("button", { name: "Add repo" }).click();
+  const pickerAlert = page.getByRole("alert").filter({ hasText: "GitHub is not set up" });
+  await expect(pickerAlert).toBeVisible();
+  const longSlug = `octo/${"a-very-long-repository-name-without-breaks".repeat(3)}`;
+  await page.getByLabel("Repository (owner/name)").fill(longSlug);
+  await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
+  const settingsOverflow = await overflow();
+  expect(settingsOverflow, "Settings is wider than the phone").toBeLessThanOrEqual(0);
+  await page.screenshot({ path: "test-results/m3c-phone-settings.png", fullPage: true });
   steps.push({
     step: "9 on a phone no page is wider than the screen and Inbox stays in reach",
     hook: hookText,
-    overflow_px: { run: runOverflow, personas: personasOverflow, new_task: newTaskOverflow },
+    settings: {
+      // By DOM: at phone width the rows are cards (display: block).
+      account_row: await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts(),
+      check_now: await checkAlert.innerText(),
+      picker: await pickerAlert.innerText(),
+    },
+    overflow_px: {
+      run: runOverflow,
+      personas: personasOverflow,
+      new_task: newTaskOverflow,
+      settings: settingsOverflow,
+    },
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(
       await Promise.all(

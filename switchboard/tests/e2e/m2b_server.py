@@ -40,7 +40,9 @@ Failure modes the flow exposes (web-ui/e2e/m2b.spec.ts, in order):
    line sticking under it;
 8. the queue order in the UI disagreeing with the server after a reorder;
 9. at phone width, the run page (its Setup section holding the repo's long
-   hook command and the instructions sent), Personas or New task widening the
+   hook command and the instructions sent), Personas, New task or Settings
+   (M3c: the account list after Check now, and the Add repo form with the
+   picker's "GitHub is not set up" message and a long slug) widening the
    page, or the Inbox link scrolling out of the nav after opening Personas.
 """
 

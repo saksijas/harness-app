@@ -14,8 +14,11 @@
  * 5. A failure question offers actions it did not list, or posts one.
  * 6. An answered or cancelled question still shows buttons.
  * 7. A 422 from the server (bad shape) is swallowed instead of shown.
+ * 8. (M3c) "Retry on another account" shows its raw action name, offers an
+ *    account the question did not list, appears without `other_accounts`,
+ *    or posts without the chosen account; a limit's reset time is dropped.
  */
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { question } from "../test/fixtures";
@@ -274,4 +277,57 @@ test("a network failure says the answer was not sent", async () => {
   await userEvent.click(screen.getByRole("button", { name: /Allow/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Network error — not sent");
   expect(screen.getByRole("alert")).not.toHaveTextContent("Failed to fetch");
+});
+
+const LIMITED = {
+  error_kind: "rate_limit",
+  detail: "429",
+  actions: ["retry", "requeue", "stop", "retry_other_account"],
+  other_accounts: ["claude-b", "claude-c", 7],
+  limit: { kind: "weekly", until: "2026-10-09T09:00:00+00:00" },
+};
+
+test("failure: retry on another account lets the operator pick one of other_accounts", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question()) });
+  renderPage(<QuestionCard question={question({ kind: "failure", body: LIMITED })} />);
+  expect(screen.getByText(/^weekly limit, resets /)).toBeInTheDocument();
+  expect(screen.queryByText(/retry_other_account/)).toBeNull();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "retry",
+    "requeue",
+    "stop",
+    "Retry on another account",
+  ]);
+  await userEvent.click(screen.getByRole("button", { name: "Retry on another account" }));
+  // Only the listed (string) accounts; nothing is sent until one is picked.
+  const group = screen.getByRole("group", { name: "Retry on another account" });
+  expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "claude-b",
+    "claude-c",
+  ]);
+  expect(calls).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Retry on claude-c" }));
+  await waitFor(() =>
+    expect(calls[0]?.body).toEqual({ answer: { action: "retry_other_account", account: "claude-c" } }),
+  );
+  expect(calls).toHaveLength(1);
+});
+
+test("failure: retry on another account is hidden without other_accounts", () => {
+  const body = { error_kind: "rate_limit", detail: "429", actions: ["retry", "retry_other_account"] };
+  renderPage(<QuestionCard question={question({ kind: "failure", body })} />);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["retry"]);
+  const empty = { ...body, other_accounts: [] };
+  renderPage(<QuestionCard question={question({ id: "q_2", kind: "failure", body: empty })} />);
+  expect(screen.queryByRole("button", { name: "Retry on another account" })).toBeNull();
+});
+
+test("failure: account names are text and a bad limit is ignored", async () => {
+  const evil = "<img src=x onerror=alert(1)>";
+  const body = { ...LIMITED, other_accounts: [evil], limit: { kind: "weekly", until: "nope" } };
+  renderPage(<QuestionCard question={question({ kind: "failure", body })} />);
+  expect(screen.queryByText(/limit, resets/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Retry on another account" }));
+  expect(screen.getByRole("button", { name: `Retry on ${evil}` })).toHaveTextContent(evil);
+  expect(document.querySelector("img")).toBeNull();
 });

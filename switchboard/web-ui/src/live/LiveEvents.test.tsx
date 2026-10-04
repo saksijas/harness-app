@@ -35,6 +35,12 @@ describe("keysFor", () => {
       keys.conversation,
     ]);
     expect(keysFor(event({ subject_type: "auth", subject_id: "me@example.com" }))).toEqual([]);
+    // M3c: a repo add refreshes the repo list, the picker and its status.
+    expect(keysFor(event({ subject_type: "repo", subject_id: "app", kind: "repo.added" }))).toEqual([
+      keys.repos,
+      keys.githubRepos,
+      keys.repoAdd("app"),
+    ]);
   });
 });
 

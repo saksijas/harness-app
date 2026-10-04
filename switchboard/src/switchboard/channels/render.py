@@ -65,6 +65,11 @@ def _choice_question(q: Question) -> dict[str, Any] | None:
     return None
 
 
+# M3c Task 12: failure actions whose name is not a label. Telegram sends no
+# account for retry_other_account (the server picks the best other one).
+_ACTION_LABELS = {"retry_other_account": "Retry on another account"}
+
+
 def _button(label: str, question_id: str, token: str) -> dict[str, str]:
     return {"text": label, "callback_data": callback_data(question_id, token)}
 
@@ -90,7 +95,9 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
         if actions:
             buttons = [
                 [
-                    _button(str(a).capitalize(), q.id, str(i))
+                    _button(
+                        _ACTION_LABELS.get(str(a), str(a).capitalize()), q.id, str(i)
+                    )
                     for i, a in enumerate(actions)
                 ]
             ]
@@ -143,7 +150,7 @@ def callback_to_answer(q: Question, token: str) -> tuple[dict[str, Any], str]:
     if q.kind == "failure":
         actions = q.body.get("actions", [])
         action = actions[_index(token, len(actions))]
-        return {"action": action}, str(action)
+        return {"action": action}, _ACTION_LABELS.get(str(action), str(action))
     if q.kind == "decision" and (choice := _choice_question(q)) is not None:
         options = choice["options"]
         label = str(options[_index(token, len(options))].get("label"))

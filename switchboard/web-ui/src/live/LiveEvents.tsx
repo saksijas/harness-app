@@ -51,6 +51,8 @@ export function keysFor(event: ApiEvent): QueryKey[] {
       return [keys.conversation];
     case "account":
       return [keys.accounts, keys.overview];
+    case "repo": // M3c: a repo add (dashboard or CLI) progressed
+      return [keys.repos, keys.githubRepos, keys.repoAdd(id)];
     default:
       return [];
   }

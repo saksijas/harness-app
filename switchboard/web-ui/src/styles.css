@@ -525,3 +525,96 @@ td {
   max-height: 24em;
   overflow: auto;
 }
+
+/* accounts and repos (M3c Task 12) */
+.warn {
+  color: var(--warn);
+}
+
+/* Fix commands (with --config <dir>), health details and gh messages have
+   no break opportunity: they wrap instead of widening the page. */
+table.accounts td,
+.add-repo,
+.add-repo [role="alert"] {
+  overflow-wrap: anywhere;
+}
+
+table.accounts td button {
+  margin-top: 4px;
+}
+
+/* On a phone each account is a card: label and value per line. */
+@media (max-width: 600px) {
+  table.accounts thead {
+    display: none;
+  }
+
+  table.accounts tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.accounts td {
+    display: block;
+    border: 0;
+    padding: 2px 0;
+  }
+
+  table.accounts td::before {
+    content: attr(data-label) ": ";
+    color: var(--muted);
+  }
+
+  table.accounts td:first-child {
+    font-weight: 600;
+  }
+
+  table.accounts td:first-child::before {
+    content: none;
+  }
+}
+
+.add-repo {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.add-repo .row {
+  align-items: flex-end;
+}
+
+.add-repo .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.add-repo .picker {
+  max-height: 16em;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.add-repo .picker button {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.add-repo .picker button.selected {
+  background: var(--bg);
+  font-weight: 600;
+}
+
+.add-repo > button.primary {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
