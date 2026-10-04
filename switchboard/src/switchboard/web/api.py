@@ -226,7 +226,14 @@ def api_router(
             raise HTTPException(422, f"unknown repo {body.repo}") from exc
         try:
             persona, runtime = choose_for_new_task(
-                core, mode=body.mode, persona_id=body.persona_id, runtime=body.runtime
+                core,
+                mode=body.mode,
+                persona_id=body.persona_id,
+                runtime=body.runtime,
+                # Prefer a persona whose runtime can run here (P2).
+                available={
+                    rt for rt in manager.runtimes if not manager.unavailable_reason(rt)
+                },
             )
         except PersonaMismatch as exc:
             raise HTTPException(422, str(exc)) from exc

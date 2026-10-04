@@ -264,3 +264,23 @@ async def test_a_persona_mismatch_inside_start_is_a_readable_error(
     assert "could not start" in text and "has role plan" in text
     assert "create_task failed" not in text
     assert seeded.core.list_runs() == []
+
+
+async def test_the_default_persona_prefers_a_runtime_that_can_run(seeded) -> None:
+    """M3b final review P2: no Codex runtime or account here, so a default
+    review task picks an operator-created Claude review persona over the
+    seeded Codex Reviewer (created first)."""
+    from switchboard.core.personas import PersonaSpec
+
+    persona_store.create_persona(
+        seeded.core,
+        PersonaSpec(
+            name="Claude Reviewer",
+            role="review",
+            runtime="claude",
+            capability="read_only",
+            instructions="Review it.",
+        ),
+    )
+    out = payload(await seeded.tools.create_task(new_task(mode="review")))
+    assert out["persona"] == "Claude Reviewer"

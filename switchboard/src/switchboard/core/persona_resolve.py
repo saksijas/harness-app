@@ -5,6 +5,8 @@ is the stricter of the two. The snapshot is taken once, at run start, and is
 the only thing a run (or its resume after a restart) reads afterwards.
 """
 
+from collections.abc import Collection
+
 from switchboard.core import persona_store
 from switchboard.core.models import Persona, Task
 from switchboard.core.personas import MODE_ROLE, MODES, READ_ONLY_MODES, PersonaSnapshot
@@ -29,13 +31,27 @@ def compatible(mode: str, persona: Persona) -> bool:
 
 
 def default_persona(
-    core: Core, mode: str, runtime: str | None = None
+    core: Core,
+    mode: str,
+    runtime: str | None = None,
+    *,
+    available: Collection[str] | None = None,
 ) -> Persona | None:
-    """First non-archived persona (creation order) for the mode's role."""
-    for p in persona_store.list_personas(core):
-        if compatible(mode, p) and (runtime is None or p.runtime == runtime):
-            return p
-    return None
+    """First non-archived persona (creation order) for the mode's role.
+
+    `available`: the runtimes that can run here (a configured account and a
+    registered runtime). A persona on one of them is preferred; without one,
+    creation order decides (the caller then says why that runtime cannot
+    run). None: no preference."""
+    fits = [
+        p
+        for p in persona_store.list_personas(core)
+        if compatible(mode, p) and (runtime is None or p.runtime == runtime)
+    ]
+    if available is not None:
+        preferred = [p for p in fits if p.runtime in available]
+        fits = preferred or fits
+    return fits[0] if fits else None
 
 
 def _explicit(core: Core, mode: str, persona_id: str, runtime: str | None) -> Persona:
@@ -54,10 +70,16 @@ def _explicit(core: Core, mode: str, persona_id: str, runtime: str | None) -> Pe
 
 
 def choose_for_new_task(
-    core: Core, *, mode: str, persona_id: str | None, runtime: str | None
+    core: Core,
+    *,
+    mode: str,
+    persona_id: str | None,
+    runtime: str | None,
+    available: Collection[str] | None = None,
 ) -> tuple[Persona | None, str]:
     """The persona and the runtime a new task will use. Never substitutes:
-    an incompatible explicit choice raises PersonaMismatch."""
+    an incompatible explicit choice raises PersonaMismatch. `available`: see
+    `default_persona` (used only when no persona is named)."""
     if mode not in MODES:
         raise PersonaMismatch(f"unknown mode {mode!r}; one of {list(MODES)}")
     if persona_id is not None:
@@ -65,7 +87,7 @@ def choose_for_new_task(
         if p.archived:
             raise PersonaMismatch(f"persona {p.name} is archived")
         return p, p.runtime
-    p = default_persona(core, mode, runtime)
+    p = default_persona(core, mode, runtime, available=available)
     if p is not None:
         return p, p.runtime
     if mode in READ_ONLY_MODES:

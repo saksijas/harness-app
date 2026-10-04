@@ -314,3 +314,39 @@ async def test_task_default_runtime_unavailable_but_persona_runtime_available_st
     started = await duo.manager.pump_queue()
     assert [(r.task_id, r.runtime) for r in started] == [(task.id, "claude")]
     assert duo.core.get_task(task.id).status != "draft"
+
+
+def test_default_persona_prefers_available_runtimes_then_creation_order(
+    duo,
+) -> None:
+    """M3b final review P2."""
+    from switchboard.core.persona_resolve import default_persona
+    from switchboard.core.personas import PersonaSpec
+
+    mine = persona_store.create_persona(
+        duo.core,
+        PersonaSpec(
+            name="Claude Reviewer",
+            role="review",
+            runtime="claude",
+            capability="read_only",
+            instructions="Review it.",
+        ),
+    )
+    c = duo.core
+    assert default_persona(c, "review").name == "Reviewer"  # creation order
+    both = {"codex", "claude"}
+    assert default_persona(c, "review", available=both).name == "Reviewer"
+    assert default_persona(c, "review", available={"claude"}).id == mine.id
+    # Nothing available: creation order (the caller then says why that
+    # runtime cannot run).
+    assert default_persona(c, "review", available=set()).name == "Reviewer"
+    persona, runtime = choose_for_new_task(
+        c, mode="review", persona_id=None, runtime=None, available={"claude"}
+    )
+    assert (persona.id, runtime) == (mine.id, "claude")
+    # An explicit runtime still wins over the preference.
+    persona, _ = choose_for_new_task(
+        c, mode="review", persona_id=None, runtime="codex", available={"claude"}
+    )
+    assert persona.name == "Reviewer"

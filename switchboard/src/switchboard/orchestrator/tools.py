@@ -277,7 +277,16 @@ class OrchestratorTools:
             persona_id = found
         try:
             persona, runtime = choose_for_new_task(
-                self.core, mode=mode, persona_id=persona_id, runtime=runtime_arg
+                self.core,
+                mode=mode,
+                persona_id=persona_id,
+                runtime=runtime_arg,
+                # Prefer a persona whose runtime can run here (P2).
+                available={
+                    rt
+                    for rt in self.manager.runtimes
+                    if not self.manager.unavailable_reason(rt)
+                },
             )
         except PersonaMismatch as exc:
             return _error(str(exc))

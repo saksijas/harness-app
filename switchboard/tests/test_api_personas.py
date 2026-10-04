@@ -486,3 +486,40 @@ def test_repo_setup_report(env, config):
     listed = client.get("/api/repos", headers=H).json()[0]
     assert listed["roles"] == {"plan": "spec", "build": "missing"}
     assert listed["allow_mcp"] is False
+
+
+# M3b final review P2: the mode's default persona prefers one whose runtime
+# can run here (a configured account, a registered runtime), then falls back
+# to creation order. No Codex account here, so the seeded Codex Reviewer is
+# skipped for an operator-created Claude review persona.
+def test_default_persona_prefers_a_runtime_with_a_configured_account(env):
+    client, core, *_ = env
+    made = client.post(
+        "/api/personas",
+        headers=H,
+        json={
+            "name": "Claude Reviewer",
+            "role": "review",
+            "runtime": "claude",
+            "capability": "read_only",
+            "instructions": "Review it.",
+        },
+    )
+    assert made.status_code == 201, made.text
+    r = client.post(
+        "/api/tasks",
+        headers=H,
+        json={"title": "R", "repo": "app", "mode": "review", "start": True},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["persona_id"] == made.json()["id"]
+    assert r.json()["default_runtime"] == "claude"
+    assert core.list_runs(task_id=r.json()["id"])[0].runtime == "claude"
+    # The Reviewer (codex, created first) is still refused when asked for.
+    reviewer = by_name(client, "Reviewer")["id"]
+    explicit = client.post(
+        "/api/tasks",
+        headers=H,
+        json={"title": "X", "repo": "app", "mode": "review", "persona_id": reviewer},
+    )
+    assert explicit.status_code == 422 and "codex" in explicit.text
