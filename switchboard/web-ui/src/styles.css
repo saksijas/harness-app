@@ -527,6 +527,12 @@ td {
 }
 
 /* accounts and repos (M3c Task 12) */
+/* A collapsed group (the retry-on-another-account disclosure) stays on the
+   page for aria-controls; `display: flex` must not show it. */
+.actions[hidden] {
+  display: none;
+}
+
 .warn {
   color: var(--warn);
 }
@@ -545,8 +551,15 @@ table.accounts td button {
 
 /* On a phone each account is a card: label and value per line. */
 @media (max-width: 600px) {
+  /* Visually hidden, not display: none: screen readers keep the column
+     headers (the table roles are explicit in Settings.tsx). */
   table.accounts thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   table.accounts tr {

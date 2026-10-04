@@ -17,6 +17,9 @@
  * 8. (M3c) "Retry on another account" shows its raw action name, offers an
  *    account the question did not list, appears without `other_accounts`,
  *    or posts without the chosen account; a limit's reset time is dropped.
+ * 9. (Task 12 review) The disclosure does not say which group it opens
+ *    (`aria-controls`), or points at an id that is not on the page, or two
+ *    cards share the id.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -330,4 +333,25 @@ test("failure: account names are text and a bad limit is ignored", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Retry on another account" }));
   expect(screen.getByRole("button", { name: `Retry on ${evil}` })).toHaveTextContent(evil);
   expect(document.querySelector("img")).toBeNull();
+});
+
+test("failure: the retry disclosure controls its account group", async () => {
+  renderPage(
+    <>
+      <QuestionCard question={question({ kind: "failure", body: LIMITED })} />
+      <QuestionCard question={question({ id: "q_2", kind: "failure", body: LIMITED })} />
+    </>,
+  );
+  const [first, second] = screen.getAllByRole("button", { name: "Retry on another account" });
+  const id = first!.getAttribute("aria-controls");
+  expect(id).toBeTruthy();
+  expect(second!.getAttribute("aria-controls")).not.toBe(id);
+  // The controlled element exists while collapsed, hidden.
+  const target = document.getElementById(id!);
+  expect(target).not.toBeNull();
+  expect(target).not.toBeVisible();
+  expect(first).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(first!);
+  expect(first).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("group", { name: "Retry on another account" })).toBe(target);
 });

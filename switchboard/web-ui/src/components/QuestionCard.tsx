@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys } from "../api/queries";
@@ -278,6 +278,7 @@ function FailureActions({
   onSend: (answer: Answer) => void;
 }) {
   const [choosing, setChoosing] = useState(false);
+  const groupId = useId();
   const others = otherAccounts(body);
   const actions = failureActions(body).filter((a) => a !== RETRY_OTHER || others.length > 0);
   return (
@@ -289,6 +290,7 @@ function FailureActions({
               key={action}
               type="button"
               aria-expanded={choosing}
+              aria-controls={groupId}
               disabled={busy}
               onClick={() => setChoosing((c) => !c)}
             >
@@ -301,8 +303,16 @@ function FailureActions({
           ),
         )}
       </div>
-      {choosing && (
-        <div className="actions" role="group" aria-label="Retry on another account">
+      {/* Always on the page (hidden while collapsed) so aria-controls points
+          at an element. */}
+      {actions.includes(RETRY_OTHER) && (
+        <div
+          id={groupId}
+          className="actions"
+          role="group"
+          aria-label="Retry on another account"
+          hidden={!choosing}
+        >
           {others.map((alias) => (
             <button
               key={alias}
