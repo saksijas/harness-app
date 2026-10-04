@@ -322,3 +322,48 @@ async def test_the_unknown_persona_error_lists_at_most_20_names(seeded) -> None:
     assert "Planner" in names and "Builder 15" in names
     assert "Builder 16" not in names
     assert names.endswith("…and 9 more")  # 29 active personas
+
+
+# M3b final review P7: the snapshot says what each queued task and run is
+# for (mode, persona), and how many personas there are beyond the cap.
+async def test_the_snapshot_shows_mode_and_persona_of_queue_and_runs(
+    seeded,
+) -> None:
+    run = payload(
+        await seeded.tools.create_task(new_task(title="P", mode="plan", start=True))
+    )
+    queued = payload(await seeded.tools.create_task(new_task(title="Q", queue=True)))
+    old = seeded.core.create_task("Old", "app", queued=True)  # pre-M3b shape
+    snap = status_snapshot(seeded.core)
+    by_task = {r["task_id"]: r for r in snap["runs"]}
+    assert by_task[run["task_id"]]["mode"] == "plan"
+    assert by_task[run["task_id"]]["persona"] == "Planner"
+    queue = {t["task_id"]: t for t in snap["queue"]}
+    assert (queue[queued["task_id"]]["mode"], queue[queued["task_id"]]["persona"]) == (
+        "code",
+        "Builder",
+    )
+    assert (queue[old.id]["mode"], queue[old.id]["persona"]) == ("code", None)
+    assert snap["personas_total"] == 4
+
+
+def test_the_snapshot_caps_personas_and_the_prompt_says_so(seeded) -> None:
+    from switchboard.core.personas import PersonaSpec
+    from switchboard.core.snapshot import LIST_CAP
+
+    for i in range(LIST_CAP):
+        persona_store.create_persona(
+            seeded.core,
+            PersonaSpec(
+                name=f"Builder {i:02d}",
+                role="build",
+                runtime="claude",
+                capability="build",
+                instructions="",
+            ),
+        )
+    snap = status_snapshot(seeded.core)
+    assert len(snap["personas"]) == LIST_CAP
+    assert snap["personas_total"] == LIST_CAP + 4
+    text = " ".join(system_prompt([]).split())
+    assert f"at most {LIST_CAP} personas" in text and "personas_total" in text

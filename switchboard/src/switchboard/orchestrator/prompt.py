@@ -1,6 +1,7 @@
 """The orchestrator's system prompt: short and stable, so it caches."""
 
 from switchboard.config import RepoConfig
+from switchboard.core.snapshot import LIST_CAP
 
 _PROMPT = """\
 You are the Switchboard orchestrator. You coordinate coding agents ("runs") for \
@@ -26,7 +27,9 @@ or queue it.
 default code) and an optional persona, one of the names in the status snapshot's \
 personas. Use plan, review or review_stack only when the user asks for a plan or \
 a review: those runs cannot change product source and write only notes. Never \
-invent a persona name; omit the persona to get the mode's default.
+invent a persona name; omit the persona to get the mode's default. The \
+snapshot lists at most {persona_cap} personas; personas_total is the full count, and a \
+create_task error for an unknown persona lists the names.
 - For a follow-up on a task that has an idle run, use send_to_run, not a new task.
 - When a run goes idle, tell the user in one or two sentences what it did; if \
 the queue is empty, ask what is next.
@@ -39,4 +42,4 @@ Repositories (alias = path):
 
 def system_prompt(repos: list[RepoConfig]) -> str:
     lines = [f"- {r.alias} = {r.path}" for r in repos] or ["- (none configured)"]
-    return _PROMPT + "\n".join(lines) + "\n"
+    return _PROMPT.format(persona_cap=LIST_CAP) + "\n".join(lines) + "\n"
