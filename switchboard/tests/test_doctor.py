@@ -1696,3 +1696,32 @@ def test_the_keychain_probe_runs_with_the_canary_on_macos_only(tmp_path) -> None
         calls.clear()
         assert "claude keychain" not in by_name(run_checks(cfg, {}, wrapped, **kw))
         assert calls == []
+
+
+# M3c final fixes: git config is a default allowRead in laptop mode, so a
+# token in a remote or insteadOf URL (https://<token>@github.com/...) is
+# readable by every sandboxed command. Failure modes: no warning; the
+# warning prints the token; a plain https or ssh URL warns.
+@pytest.mark.parametrize("rel", [".gitconfig", ".config/git/config"])
+def test_a_token_in_a_git_url_warns_without_the_value(tmp_path, fake_home, rel):
+    path = fake_home / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        '[url "https://ghp_SECRETVALUE123@github.com/"]\n'
+        "\tinsteadOf = https://github.com/\n"
+    )
+    by = {c.name: c for c in home_checks(laptop(tmp_path, fake_home), fake_home)}
+    c = by["git config credentials"]
+    assert c.ok and c.warn and "token in git URL" in c.detail
+    assert f"~/{rel}" in c.detail and "fix:" in c.detail
+    assert "SECRETVALUE" not in c.detail and "ghp_" not in c.detail
+
+
+def test_plain_git_urls_do_not_warn(tmp_path, fake_home):
+    (fake_home / ".gitconfig").write_text(
+        '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n'
+        '[remote "x"]\n\turl = https://github.com/o/r.git\n'
+        "\turl = ssh://git@host/r.git\n"
+    )
+    by = {c.name: c for c in home_checks(laptop(tmp_path, fake_home), fake_home)}
+    assert "git config credentials" not in by

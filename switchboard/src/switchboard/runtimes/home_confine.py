@@ -50,6 +50,7 @@ sandboxed `security find-generic-password -w`; `doctor --canary` reports
 whether such an item exists.
 """
 
+import fnmatch
 import os
 import sys
 from collections.abc import Sequence
@@ -67,9 +68,17 @@ DEFAULT_ALLOW = (
 # `$XDG_DATA_HOME/uv/credentials`, by default `~/.local/share/uv/credentials`
 # (uv 0.12 `uv auth dir --help`; `UV_CREDENTIALS_DIR` moves it); git's
 # `store` helper also writes `~/.config/git/credentials`.
+# M3c final fixes: a Node installed by nvm, mise or asdf reads a global
+# npmrc (registry tokens) at <prefix>/etc/npmrc, one per version: a glob.
+# Claude Code's sandbox takes globs in denyRead (macOS: a regex that is
+# re-denied inside every literal allowRead; Linux: expanded against the real
+# paths), and the allow checks below match glob parts with fnmatch.
 DENY_INSIDE_ALLOW = (
     *(".cargo/credentials", ".cargo/credentials.toml"),
     *(".config/git/credentials", ".local/share/uv/credentials"),
+    ".nvm/versions/node/*/etc/npmrc",
+    ".local/share/mise/installs/node/*/etc/npmrc",
+    ".asdf/installs/nodejs/*/etc/npmrc",
 )
 CREDENTIAL_PATHS = (
     *(".ssh", ".aws", ".gnupg", ".netrc", ".kube", ".docker", ".azure"),
@@ -120,11 +129,25 @@ def _parts(p: Path, fold: bool) -> tuple[str, ...]:
     return tuple(x.casefold() for x in p.parts) if fold else p.parts
 
 
+def _glob(part: str) -> bool:
+    return any(c in part for c in "*?[")
+
+
+def _same_part(x: str, y: str) -> bool:
+    """Equal, or one side is a glob part (DENY_INSIDE_ALLOW) the other fits."""
+    return (
+        x == y
+        or (_glob(y) and fnmatch.fnmatchcase(x, y))
+        or (_glob(x) and fnmatch.fnmatchcase(y, x))
+    )
+
+
 def _covers(a: Path, b: Path, fold: bool = False) -> bool:
     """a is b or one of its parents (allowing a re-exposes b); compared
-    case-folded when `fold` (a case-insensitive volume)."""
+    case-folded when `fold` (a case-insensitive volume), a glob part
+    matching any name."""
     pa, pb = _parts(a, fold), _parts(b, fold)
-    return len(pa) <= len(pb) and pb[: len(pa)] == pa
+    return len(pa) <= len(pb) and all(map(_same_part, pa, pb))
 
 
 def _overlaps(a: Path, b: Path, fold: bool = False) -> bool:

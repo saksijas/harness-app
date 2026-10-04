@@ -1207,7 +1207,40 @@ def home_checks(config: Config, home: Path | None = None) -> list[Check]:
         "file in $HOME (uses one model turn)",
         warn=True,
     ))  # fmt: skip
+    if (git := git_url_token_check(home or Path.home())) is not None:
+        checks.append(git)  # M3c final fixes
     return checks
+
+
+# M3c final fixes: git's global config is a default allowRead (builds read
+# user.name / user.email), so a credential written into a URL there
+# (`https://<token>@github.com/`, in a remote or an insteadOf) is readable by
+# every sandboxed command. Only the file is named, never the value.
+GIT_CONFIGS = (".gitconfig", ".config/git/config")
+_URL_USERINFO = re.compile(r"\bhttps?://[^\s/@\"']+@", re.IGNORECASE)
+
+
+def git_url_token_check(home: Path) -> Check | None:
+    """A WARN naming each global git config file with a URL that carries
+    userinfo, or None when there is none (or none can be read)."""
+    found = []
+    for rel in GIT_CONFIGS:
+        try:
+            text = (home / rel).read_text(errors="replace")
+        except OSError:
+            continue
+        if _URL_USERINFO.search(text):
+            found.append(f"~/{rel}")
+    if not found:
+        return None
+    return Check(
+        "git config credentials", True,
+        f"token in git URL in {', '.join(found)}: sandboxed commands can read "
+        "git's global config (a default allowRead). fix: remove the "
+        "credential from the URL and use gh_config_dir (or a credential "
+        "helper) instead",
+        warn=True,
+    )  # fmt: skip
 
 
 def _result_text(block: ToolResultBlock) -> str:

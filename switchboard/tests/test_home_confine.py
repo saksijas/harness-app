@@ -468,3 +468,42 @@ def test_case_insensitivity_detection(monkeypatch, tmp_path):
     monkeypatch.setattr(home_confine.os, "pathconf", lambda p, n: 1)
     monkeypatch.setattr(home_confine.sys, "platform", "darwin")
     assert home_confine.case_insensitive(tmp_path) is False
+
+
+# M3c final fixes: credential files inside default toolchain allows.
+# Failure modes (written before the code):
+# 18. a Node installed by nvm (mise, asdf) has a global npmrc at
+#     <prefix>/etc/npmrc that may hold a registry token; the default `.nvm`
+#     (`.local/share/mise`, `.asdf`) allow makes it readable;
+# 19. the deny is a glob (one per Node version), and the allow checks compare
+#     literal paths, so a repo or allow at <prefix>/etc slips through.
+NPMRC = [
+    ".nvm/versions/node/*/etc/npmrc",
+    ".local/share/mise/installs/node/*/etc/npmrc",
+    ".asdf/installs/nodejs/*/etc/npmrc",
+]
+
+
+@pytest.mark.parametrize("rel", NPMRC)
+def test_node_global_npmrc_is_denied_inside_the_default_allow(tmp_path, home, rel):
+    top = rel.split("/installs")[0].split("/versions")[0]
+    (home / top).mkdir(parents=True)
+    assert rel in DENY_INSIDE_ALLOW
+    c = home_confinement(laptop(tmp_path, home), home)
+    assert home / top in c.allow and home / rel in c.deny
+    fs = sandbox_settings(SandboxConfig(), deny_read=c.deny, allow_read=c.allow)[
+        "filesystem"
+    ]
+    assert str(home / rel) in fs["denyRead"]
+
+
+@pytest.mark.parametrize("rel", NPMRC)
+def test_an_allow_at_a_node_prefix_etc_is_refused(tmp_path, home, rel):
+    etc = home / rel.replace("*", "v20.1.0").removesuffix("/npmrc")
+    cfg = laptop(tmp_path, home, home_read_allow=[etc])
+    with pytest.raises(ValueError, match="credential location"):
+        home_confinement(cfg, home)
+    bin_dir = etc.parent / "bin"
+    ok = laptop(tmp_path, home, home_read_allow=[bin_dir])
+    assert bin_dir in home_confinement(ok, home).allow
+    assert "credential" in check_read_allow(cfg, etc / "npmrc", home=home)
