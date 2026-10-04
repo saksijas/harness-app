@@ -12,6 +12,9 @@ _ACTIVE = ",".join(f"'{s}'" for s in ACTIVE_RUN_STATUSES)
 def sync_accounts(core: Core, accounts: list[AccountConfig]) -> None:
     """Upsert configured accounts; keep usable/cooldown; disable removed ones.
 
+    The upsert names only the config columns, so M3c state (health,
+    fingerprint, disabled, typed cooldown, usage) survives every sync.
+
     An account removed from accounts.yaml must not be picked again (its
     config_dir is unknown). Re-adding it later needs `switchboard account
     enable`, like any other unusable account.
@@ -44,12 +47,12 @@ def pick_account(
     core: Core, provider: str, preferred: Sequence[str] = ()
 ) -> str | None:
     """The first eligible account in `preferred` order, else the first eligible
-    by alias. An unknown, unusable, cooling-down or full preferred account is
-    skipped, never waited for."""
+    by alias. An unknown, unusable, operator-disabled, cooling-down or full
+    preferred account is skipped, never waited for."""
     rows = core.conn.execute(
         f"""
         SELECT a.alias FROM accounts a
-        WHERE a.provider = ? AND a.usable = 1
+        WHERE a.provider = ? AND a.usable = 1 AND a.disabled = 0
           AND (a.cooldown_until IS NULL OR a.cooldown_until <= ?)
           AND (SELECT COUNT(*) FROM runs r
                WHERE r.account = a.alias AND r.status IN ({_ACTIVE})) < a.max_runs
@@ -65,10 +68,13 @@ def pick_account(
 
 
 def has_usable_account(core: Core, provider: str) -> bool:
-    """Whether `provider` has an account that is not switched off. A cooling
-    down or full account still counts: that is capacity, worth waiting for."""
+    """Whether `provider` has an account that is not switched off (unusable or
+    operator-disabled). A cooling down or full account still counts: that is
+    capacity, worth waiting for. Either way the task waits queued; this only
+    picks the note that says why."""
     row = core.conn.execute(
-        "SELECT 1 FROM accounts WHERE provider = ? AND usable = 1 LIMIT 1",
+        "SELECT 1 FROM accounts WHERE provider = ? AND usable = 1 AND disabled = 0"
+        " LIMIT 1",
         (provider,),
     ).fetchone()
     return row is not None
@@ -104,9 +110,12 @@ def next_queued_task(core: Core) -> Task | None:
 
 
 def set_cooldown(core: Core, alias: str, until: datetime) -> None:
+    """The M1 untyped cooldown: clears any typed kind, so it reads as `other`
+    (see account_state.set_typed_cooldown for weekly/session)."""
     with core.tx():
         core.conn.execute(
-            "UPDATE accounts SET cooldown_until = ? WHERE alias = ?",
+            "UPDATE accounts SET cooldown_until = ?, cooldown_kind = NULL,"
+            " cooldown_reason = NULL WHERE alias = ?",
             (iso(until), alias),
         )
         core._event("account", alias, "account.cooldown", until=iso(until))
@@ -119,10 +128,12 @@ def mark_unusable(core: Core, alias: str) -> None:
 
 
 def enable_account(core: Core, alias: str) -> None:
-    """Operator reset: make the account pickable again (usable, no cooldown)."""
+    """Operator reset: make the account pickable again (usable, not disabled,
+    no cooldown of any kind). Health and fingerprint are left to the probes."""
     with core.tx():
         cur = core.conn.execute(
-            "UPDATE accounts SET usable = 1, cooldown_until = NULL WHERE alias = ?",
+            "UPDATE accounts SET usable = 1, disabled = 0, cooldown_until = NULL,"
+            " cooldown_kind = NULL, cooldown_reason = NULL WHERE alias = ?",
             (alias,),
         )
         if cur.rowcount != 1:
