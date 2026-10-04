@@ -48,6 +48,7 @@ from tests.test_plugins import make_plugin
 host = test_doctor.host
 worker_uid = test_doctor.worker_uid
 python_stat = test_doctor.python_stat
+claude_homes = test_doctor.claude_homes  # M3c integration fixes (host needs it)
 
 
 HOOK = "/nowhere/graphify x"  # a hook whose binary does not exist

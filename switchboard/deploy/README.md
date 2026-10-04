@@ -382,6 +382,11 @@ sudo -u sbworker env HOME=/home/sbworker CLAUDE_CONFIG_DIR=/srv/switchboard/acco
   /opt/switchboard/claude/claude    # run /login, then /exit
 ```
 
+`claude-worker` refuses every call but `--version` unless `CLAUDE_CONFIG_DIR` resolves to a
+directory directly under `/srv/switchboard/accounts` owned by `sbworker`, so on a server
+`switchboard doctor` always checks the account dirs (`claude homes`: that location,
+`sbworker`, 0700) and their parent (`accounts dir`: `root:root 0711`), Codex or not.
+
 After re-logging in an expired account:
 `sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard account enable claude-a --config /etc/switchboard`.
 
