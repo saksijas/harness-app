@@ -16,8 +16,11 @@ def write_config(tmp_path):
     (d / "switchboard.yaml").write_text(yaml.safe_dump({
         "db_path": str(tmp_path / "sb.db"), "worktree_root": str(tmp_path / "wt"),
         "tailscale_login": "me@example.com"}))
+    # M3c security review: an account dir may not hold worktree_root or a
+    # repo (laptop read confinement refuses it), so not tmp_path itself.
     (d / "accounts.yaml").write_text(yaml.safe_dump({"accounts": [
-        {"alias": "claude-a", "provider": "claude", "config_dir": str(tmp_path)}]}))
+        {"alias": "claude-a", "provider": "claude",
+         "config_dir": str(tmp_path / "ca")}]}))
     (d / "repos.yaml").write_text(yaml.safe_dump({"repos": [
         {"alias": "app", "path": str(tmp_path / "repo")}]}))
     make_repo(tmp_path / "repo")

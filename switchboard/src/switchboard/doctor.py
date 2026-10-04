@@ -13,6 +13,7 @@ or fake a DENIED. The probe prints its euid, which must match the expected user.
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import pwd
 import re
@@ -22,6 +23,7 @@ import stat
 import subprocess
 import sys
 import tomllib
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -279,7 +281,12 @@ def _sandbox(config: Config) -> Check:
     config_dirs = [str(p) for p in config.sandbox_deny_read()]
     problems: list[str] = []
     for account in config.accounts:
-        settings = runtime.isolation(account.config_dir, git_dir)["sandbox"]
+        try:
+            settings = runtime.isolation(account.config_dir, git_dir)["sandbox"]
+        except ValueError as exc:
+            # M3c security review: the laptop home policy refuses a setting
+            # (home_read_allow, a repo path, worktree_root); report, not crash.
+            return Check("sandbox", False, f"{exc} (fix it in the config)")
         if settings is None:
             return Check("sandbox", False, "sandbox.enabled is false")
         safe = (
@@ -808,10 +815,9 @@ GH_ENV_NAMES = (
 )
 GH_TOKEN_NAMES = GH_ENV_NAMES[:4]
 LAPTOP_CODEX_GH_RISK = (
-    "laptop mode (no worker users): Codex sandboxed commands run as you and "
-    "Codex has no read-deny list, so a Codex worker can read {gh_dir} (the "
-    "GitHub token); accepted risk, use server mode (gh dir 0700, owned by the "
-    "daemon user) for real isolation"
+    "that includes the gh config dir {gh_dir} (the GitHub token): Codex has "
+    "no read-deny list; in server mode the gh dir is 0700, owned by the "
+    "daemon user"
 )
 
 
@@ -884,9 +890,9 @@ def github_checks(
             problems.append(f"owned by uid {info.st_uid}, not {daemon_user}")
         detail = "; ".join(problems) or "0700, daemon-owned"
         checks.append(Check("gh config dir", not problems, f"{cfg}: {detail}"))
-    if not s.worker_user and _has_codex(config):
-        risk = LAPTOP_CODEX_GH_RISK.format(gh_dir=cfg)
-        checks.append(Check("codex gh read isolation", False, risk))
+    # M3c security review: the laptop-mode Codex read of the gh dir has the
+    # same root cause as every other Codex read, so run_checks reports it once
+    # in "codex read isolation" (LAPTOP_CODEX_GH_RISK), not here.
     return checks
 
 
@@ -953,13 +959,18 @@ def run_checks(
     laptop = not s.worker_user or s.worker_cli is None
     if laptop and _has_codex(config):
         checks.append(_codex_cli_local(config, runner))
-        checks.append(Check("codex read isolation", False, LAPTOP_CODEX_RISK))
+        risk = LAPTOP_CODEX_RISK
+        if s.gh_config_dir is not None:
+            risk += "; " + LAPTOP_CODEX_GH_RISK.format(gh_dir=s.gh_config_dir)
+        checks.append(Check("codex read isolation", False, risk))
     if laptop:
         # M3c Task 11: what laptop mode confines instead. Codex is already
         # reported above ("codex read isolation"), so not twice.
         home = [c for c in home_checks(config) if c.name != "codex home reads"]
         if canary is not None:
             home = [c for c in home if c.name != "home canary"] + [canary]
+            if platform == "darwin":  # M3c security review
+                home.append(keychain_check(config, runner))
         checks += home
         reason = "worker_user is not set: agents run as the daemon user"
         return [*checks, Check("worker user", False, reason)]
@@ -1228,3 +1239,57 @@ async def home_canary(
         name, True,
         "sandboxed `cat` of a file in $HOME was denied; reads in the worktree work",
     )  # fmt: skip
+
+
+# M3c security review: the macOS Keychain. Claude Code stores its OAuth token
+# there through /usr/bin/security (service "Claude Code-credentials", plus
+# "-<first 8 hex of sha256(CLAUDE_CONFIG_DIR)>" when that is set; read from
+# the 2.1.287 CLI), and its sandbox allows mach-lookup
+# com.apple.SecurityServer, so denyRead does not stop a sandboxed
+# `security find-generic-password -w`.
+SECURITY = "/usr/bin/security"
+KEYCHAIN_SERVICE = "Claude Code-credentials"
+SECURITY_NOT_FOUND = 44  # errSecItemNotFound, as `security` exits
+
+
+def claude_keychain_services(config: Config) -> list[str]:
+    """The default login's service, then one per Claude account."""
+    services = [KEYCHAIN_SERVICE]
+    for a in config.accounts:
+        if a.provider == "claude":
+            key = unicodedata.normalize("NFC", str(a.config_dir)).encode()
+            digest = hashlib.sha256(key).hexdigest()[:8]
+            services.append(f"{KEYCHAIN_SERVICE}-{digest}")
+    return list(dict.fromkeys(services))
+
+
+def keychain_check(config: Config, runner: Runner) -> Check:
+    """Existence only: `security find-generic-password -s <service>` without
+    -w / -g never asks for the secret; only the exit status is read and
+    nothing `security` prints is kept or shown. macOS laptop mode, --canary."""
+    name = "claude keychain"
+    found: list[str] = []
+    unknown: list[str] = []
+    for service in claude_keychain_services(config):
+        res = runner([SECURITY, "find-generic-password", "-s", service])
+        if res.returncode == 0:
+            found.append(service)
+        elif res.returncode != SECURITY_NOT_FOUND:
+            unknown.append(f"{service} (exit {res.returncode})")
+    if found:
+        return Check(
+            name, False,
+            "your login Keychain holds a Claude Code OAuth token "
+            f"({', '.join(found)}) and sandboxed commands can reach the Keychain "
+            "(the sandbox allows mach-lookup com.apple.SecurityServer; denyRead "
+            "does not cover it), so a sandboxed `security find-generic-password "
+            "-w` may read it. Accepted risk in laptop mode; use server mode "
+            "(worker users cannot open your Keychain) for real isolation",
+        )  # fmt: skip
+    if unknown:
+        return Check(
+            name, True,
+            f"inconclusive: `security` failed for {', '.join(unknown)}",
+            warn=True,
+        )  # fmt: skip
+    return Check(name, True, "no Claude Code credentials item in the Keychain")

@@ -1482,11 +1482,101 @@ def test_laptop_codex_gh_read_is_a_reported_risk(host, tmp_path, monkeypatch) ->
     host.settings.gh_config_dir = tmp_path / "gh"
     monkeypatch.setattr(doctor, "stat_path", gh_stat(0o700, os.getuid()))
     no_codex = by_name(run_checks(host, TOKEN, CodexRunner()))
-    assert "codex gh read isolation" not in no_codex
+    assert "codex read isolation" not in no_codex
     host.accounts.append(
         AccountConfig(alias="codex-a", provider="codex", config_dir=tmp_path / "cx")
     )
-    checks = by_name(run_checks(host, TOKEN, CodexRunner()))
-    risk = checks["codex gh read isolation"]
+    checks = run_checks(host, TOKEN, CodexRunner())
+    # M3c security review: one root cause, one FAIL. The gh dir risk is part
+    # of "codex read isolation" (was a separate "codex gh read isolation").
+    names = [c.name for c in checks]
+    assert names.count("codex read isolation") == 1
+    assert "codex gh read isolation" not in names
+    risk = by_name(checks)["codex read isolation"]
     assert not risk.ok and str(tmp_path / "gh") in risk.detail
     assert "server mode" in risk.detail
+
+
+# M3c security review. Failure modes: (a) a misconfiguration doctor should
+# report (`home_read_allow: ["~/.ssh"]`) crashes run_checks instead (the
+# sandbox check builds the policy and lets ValueError escape); (b) `--canary`
+# never looks at the macOS Keychain, where Claude keeps its OAuth token and
+# which the sandbox can reach (mach-lookup com.apple.SecurityServer) whatever
+# denyRead says; (c) the Keychain probe asks for the secret (`-w`) or prints
+# what `security` said; (d) the probe runs off macOS, or without --canary.
+import hashlib  # noqa: E402
+
+from switchboard.doctor import KEYCHAIN_SERVICE, keychain_check  # noqa: E402
+
+
+def test_a_bad_allow_entry_is_a_failed_check_not_a_crash(tmp_path) -> None:
+    home = make_home(tmp_path)
+    cfg = laptop(tmp_path, home, home_read_allow=[Path("~/.ssh")])
+    checks = by_name(run_checks(cfg, {}, FakeRunner()))  # must not raise
+    sandbox = checks["sandbox"]
+    assert not sandbox.ok and "home_read_allow" in sandbox.detail
+    assert not checks["home read confinement"].ok
+
+
+def keychain_runner(found: set[str], code_for_missing: int = 44, out="secret-ish"):
+    calls: list[list[str]] = []
+
+    def runner(argv):
+        calls.append(list(argv))
+        service = argv[argv.index("-s") + 1]
+        if service in found:
+            return CommandResult(0, f'keychain: "login"\n"svce"="{out}"\n', "")
+        return CommandResult(code_for_missing, "", "security: item not found")
+
+    return runner, calls
+
+
+def test_keychain_probe_is_existence_only_and_names_the_service(tmp_path) -> None:
+    home = make_home(tmp_path)
+    cfg = laptop(tmp_path, home)
+    runner, calls = keychain_runner(set())
+    ok = keychain_check(cfg, runner)
+    assert ok.ok and not ok.warn
+    digest = hashlib.sha256(str(cfg.accounts[0].config_dir).encode()).hexdigest()[:8]
+    services = [argv[argv.index("-s") + 1] for argv in calls]
+    assert services == [KEYCHAIN_SERVICE, f"{KEYCHAIN_SERVICE}-{digest}"]
+    for argv in calls:
+        assert argv[:2] == ["/usr/bin/security", "find-generic-password"]
+        assert "-w" not in argv and "-g" not in argv
+
+
+def test_a_claude_token_in_the_keychain_fails_without_printing_it(tmp_path) -> None:
+    home = make_home(tmp_path)
+    cfg = laptop(tmp_path, home)
+    runner, _ = keychain_runner({KEYCHAIN_SERVICE}, out="TOKEN-LOOKALIKE")
+    bad = keychain_check(cfg, runner)
+    assert not bad.ok
+    assert KEYCHAIN_SERVICE in bad.detail and "denyRead" in bad.detail
+    assert "TOKEN-LOOKALIKE" not in bad.detail and '"svce"' not in bad.detail
+
+
+def test_keychain_probe_errors_are_inconclusive(tmp_path) -> None:
+    home = make_home(tmp_path)
+    cfg = laptop(tmp_path, home)
+    runner, _ = keychain_runner(set(), code_for_missing=127)
+    check = keychain_check(cfg, runner)
+    assert check.ok and check.warn and "inconclusive" in check.detail
+
+
+def test_the_keychain_probe_runs_with_the_canary_on_macos_only(tmp_path) -> None:
+    home = make_home(tmp_path)
+    cfg = laptop(tmp_path, home)
+    canary = Check("home canary", True, "denied")
+    runner, calls = keychain_runner({KEYCHAIN_SERVICE})
+
+    def wrapped(argv):
+        if argv[0] == "/usr/bin/security":
+            return runner(argv)
+        return FakeRunner()(argv)
+
+    names = by_name(run_checks(cfg, {}, wrapped, platform="darwin", canary=canary))
+    assert not names["claude keychain"].ok
+    for kw in ({"platform": "linux", "canary": canary}, {"platform": "darwin"}):
+        calls.clear()
+        assert "claude keychain" not in by_name(run_checks(cfg, {}, wrapped, **kw))
+        assert calls == []
