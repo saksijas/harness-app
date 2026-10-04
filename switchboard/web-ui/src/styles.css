@@ -77,6 +77,19 @@ main {
   white-space: nowrap;
 }
 
+/* On a phone the six links wrap to a second row instead of scrolling, so
+   Inbox (and the Questions count) never scroll out of reach. */
+@media (max-width: 480px) {
+  .top nav {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .top nav a {
+    padding: 6px 8px;
+  }
+}
+
 .top nav a.active {
   background: var(--bg);
   font-weight: 600;

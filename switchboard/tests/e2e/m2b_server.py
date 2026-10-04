@@ -38,7 +38,10 @@ Failure modes the flow exposes (web-ui/e2e/m2b.spec.ts, in order):
    inspect" (with the files it changed);
 7. the orchestrator's reply not streaming into the chat, or the "Working"
    line sticking under it;
-8. the queue order in the UI disagreeing with the server after a reorder.
+8. the queue order in the UI disagreeing with the server after a reorder;
+9. at phone width, the run page (its Setup section holding the repo's long
+   hook command and the instructions sent), Personas or New task widening the
+   page, or the Inbox link scrolling out of the nav after opening Personas.
 """
 
 import argparse
@@ -58,12 +61,15 @@ from switchboard.orchestrator.agent import BrainReply
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes.fake import FakeRuntime
 from tests.e2e.test_m1_flow import Transcript
-from tests.test_worktrees import _ENV, make_repo
+from tests.test_worktrees import _ENV, git, make_repo
 
 ROOT = Path(__file__).resolve().parents[2]  # switchboard/
 DIST = ROOT / "web-ui" / "dist"
 ARTIFACT = Path(__file__).parent / "artifacts" / "m2b_flow.e2e.json"
 LOGIN = "me@example.com"
+# A repo hook whose command has no break opportunity: the run's Setup section
+# must wrap it at phone width instead of widening the page (step 9).
+LONG_HOOK = "./scripts/" + "check-everything-before-the-agent-stops" * 4 + ".sh"
 
 
 class ScriptedBrain:
@@ -96,6 +102,14 @@ def make_app(port: int, state: Path) -> FastAPI:
     if not (DIST / "index.html").is_file():
         raise SystemExit(f"build the dashboard first (npm run build): {DIST}")
     make_repo(state / "repo")
+    settings = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": LONG_HOOK}]}]}}
+    (state / "repo" / ".claude").mkdir()
+    (state / "repo" / ".claude" / "settings.json").write_text(json.dumps(settings))
+    git("add", ".claude/settings.json", cwd=state / "repo")
+    git(
+        "-c", "user.email=t@t", "-c", "user.name=t",
+        "commit", "-m", "a repo hook", cwd=state / "repo",
+    )  # fmt: skip
     config = Config(
         settings=Settings(
             db_path=state / "sb.db",
