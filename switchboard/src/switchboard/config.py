@@ -175,6 +175,12 @@ class Settings(BaseModel):
     claude_cli: Path | None = None
     probe_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     # end M3c Task 2
+    # M3c Task 5: an account whose fresh usage (any window) is at or above
+    # this percent is passed over while another account is free; when every
+    # free account is over it, the least used one still runs
+    # (core/capacity.select_account).
+    usage_skip_percent: int = Field(default=90, ge=1, le=100)
+    # end M3c Task 5
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header
