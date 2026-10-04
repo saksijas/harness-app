@@ -545,3 +545,116 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         proc = run_git_copy(copy, home, env)
         assert proc.returncode == 64, (label, proc.stderr)
         assert "GIT_" in proc.stderr, label
+
+
+# M3c Task 2: `claude-worker --sb-fingerprint` lets the daemon learn which
+# Anthropic account an alias is logged into without reading sbworker's config
+# dir. Failure modes: it prints more than the one field (a token, the email,
+# a traceback on stdout); it reads a directory outside the accounts root (a
+# `..`, a symlink out, a sibling like accounts-evil/, a nested dir); a
+# daemon-chosen SB_ACCOUNTS_ROOT widens the root on the host (sudo's env_reset
+# strips it: test_sudoers_allows_only_the_two_worker_wrappers pins env_keep
+# exactly); extra arguments reach the Claude binary; a missing or malformed
+# .claude.json prints anything on stdout.
+
+
+def fingerprint(env: dict[str, str], *extra: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(DEPLOY / "claude-worker"), "--sb-fingerprint", *extra],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_claude_worker_fingerprint_prints_only_the_account_uuid(tmp_path):
+    import json
+
+    root = tmp_path / "accounts"
+    (root / "a").mkdir(parents=True)
+    (root / "a" / ".claude.json").write_text(
+        json.dumps(
+            {
+                "oauthAccount": {"accountUuid": "u-1", "emailAddress": "x@y.z"},
+                "secret": "s3cr3t",
+            }
+        )
+    )
+    env = {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": str(root / "a")}
+    ok = fingerprint(env)
+    assert ok.stdout == "u-1\n" and ok.returncode == 0
+    assert "x@y.z" not in ok.stderr and "s3cr3t" not in ok.stderr
+    bad = fingerprint({**env, "CLAUDE_CONFIG_DIR": str(tmp_path)})  # outside
+    assert bad.returncode == 64 and bad.stdout == ""
+
+
+def test_claude_worker_fingerprint_refuses_paths_outside_the_root(tmp_path):
+    import json
+
+    root = tmp_path / "accounts"
+    (root / "a" / "nested").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    for d in (root / "a", root / "a" / "nested", outside, tmp_path / "accounts-evil"):
+        d.mkdir(exist_ok=True)
+        (d / ".claude.json").write_text(
+            json.dumps({"oauthAccount": {"accountUuid": "u-leak"}})
+        )
+    (root / "link").symlink_to(outside)
+    for label, value in {
+        "sibling prefix": str(tmp_path / "accounts-evil"),
+        "dot-dot": f"{root}/a/../../outside",
+        "symlink out": str(root / "link"),
+        "the root itself": str(root),
+        "nested": str(root / "a" / "nested"),
+        "empty": "",
+        "missing": str(root / "nope"),
+    }.items():
+        env = {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": value}
+        proc = fingerprint(env)
+        assert proc.returncode == 64 and proc.stdout == "", (label, proc.stderr)
+        assert "u-leak" not in proc.stderr, label
+    unset = fingerprint({"SB_ACCOUNTS_ROOT": str(root)})
+    assert unset.returncode == 64 and unset.stdout == ""
+    extra = fingerprint(
+        {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": str(root / "a")}, "x"
+    )
+    assert extra.returncode == 64 and extra.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        None,
+        "{not json",
+        "[]",
+        '{"oauthAccount": {}}',
+        '{"oauthAccount": "x"}',
+        '{"oauthAccount": {"accountUuid": ""}}',
+        '{"oauthAccount": {"accountUuid": "a\\nb"}}',
+        '{"oauthAccount": {"accountUuid": 7}}',
+    ],
+)
+def test_claude_worker_fingerprint_without_a_uuid_prints_nothing(tmp_path, content):
+    root = tmp_path / "accounts"
+    (root / "a").mkdir(parents=True)
+    if content is not None:
+        (root / "a" / ".claude.json").write_text(content)
+    proc = fingerprint(
+        {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": str(root / "a")}
+    )
+    assert proc.returncode == 1 and proc.stdout == ""
+    assert "Traceback" not in proc.stderr and "not json" not in proc.stderr
+    assert "no account uuid" in proc.stderr  # not the Claude binary failing
+
+
+def test_claude_worker_fingerprint_never_runs_the_claude_binary() -> None:
+    lines = keys(DEPLOY / "claude-worker")
+    start = lines.index('if [[ "${1:-}" == --sb-fingerprint ]]; then')
+    end = start + lines[start:].index("fi")
+    block = lines[start:end]
+    assert not [line for line in block if "CLAUDE_BIN" in line]
+    execs = [line for line in block if line.startswith("exec ")]
+    assert len(execs) == 1 and execs[0].startswith("exec /usr/bin/python3 -I -c ")
+    assert 'ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"' in block
+    # Still the first exec of the CLI: -v|--version, before the fingerprint.
+    assert lines.index('-v|--version) exec "$CLAUDE_BIN" "$@" ;;') < start

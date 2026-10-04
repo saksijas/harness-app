@@ -1,0 +1,333 @@
+"""Probe an account's login and limits (M3c). Never raises; every call has a timeout.
+
+Claude: `claude auth status --json` (laptop: `claude_cli` or `claude` on PATH;
+server: `worker_cli`, the sudo hop to sbworker), plus the fingerprint, which is
+`oauthAccount.accountUuid` from `<CLAUDE_CONFIG_DIR>/.claude.json` (laptop:
+read directly; server: `worker_cli --sb-fingerprint`, which prints only that
+field). Codex: a short-lived app-server (`account/read`, then
+`account/rateLimits/read`). Nothing else is read from an account's directory,
+and no token is ever read, stored or logged.
+
+`detail` is always a fixed or parsed string, never the CLI's stdout or
+stderr or an exception message: Task 3 stores it in the account row and an
+event, and CLI output can carry token-like text.
+
+Only a definite "not logged in" is `auth`; anything unreadable, hung or
+crashed is `error`, so a flaky probe never marks an account as needing a
+re-login. Recording results is Task 3's (health monitor) job.
+"""
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import os
+import signal
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from switchboard.config import AccountConfig, Config
+from switchboard.runtimes.codex_rpc import (
+    CodexConnection,
+    CodexRpcError,
+    CodexUnavailable,
+)
+from switchboard.runtimes.env import CODEX_PASS_THROUGH, codex_env
+
+try:  # M3c Task 1 owns these types (core/account_state.py).
+    from switchboard.core.account_state import Kind, ProbeResult, UsageWindow
+except ImportError:  # pragma: no cover - until Task 1 is merged
+    # UNUSED once Task 1 is merged: the same shapes as account_state's.
+    Kind = Literal["session", "weekly", "other"]  # type: ignore[misc]
+
+    @dataclass(frozen=True)
+    class UsageWindow:  # type: ignore[no-redef]
+        kind: Kind
+        used_percent: int | None
+        resets_at: datetime | None
+
+    @dataclass(frozen=True)
+    class ProbeResult:  # type: ignore[no-redef]
+        status: Literal["ok", "auth", "error"]
+        detail: str
+        fingerprint: str | None = None
+        plan: str | None = None
+        windows: tuple[UsageWindow, ...] = ()
+        limit_reached: bool = False
+
+
+OUT_MAX = 20000
+ERR_MAX = 2000
+REAP_SECONDS = 5.0
+
+
+@dataclass(frozen=True)
+class CmdResult:
+    code: int
+    out: str
+    err: str
+    timed_out: bool = False
+
+
+Runner = Callable[[Sequence[str], Mapping[str, str], float], Awaitable[CmdResult]]
+
+
+def _kill_group(proc: asyncio.subprocess.Process) -> None:
+    # start_new_session: pid == pgid, so grandchildren holding the pipes die too.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError):
+        proc.kill()
+
+
+async def run_cmd(
+    argv: Sequence[str], env: Mapping[str, str], timeout: float
+) -> CmdResult:
+    """Run argv in its own process group with exactly `env`. On timeout (or
+    when the caller cancels) the whole group is SIGKILLed. Never raises except
+    CancelledError; a binary that cannot start is code 127."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            env=dict(env),
+            cwd="/",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return CmdResult(127, "", str(exc))
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        _kill_group(proc)
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(proc.wait(), REAP_SECONDS)
+        return CmdResult(124, "", "", timed_out=True)
+    except asyncio.CancelledError:
+        _kill_group(proc)
+        raise
+    return CmdResult(
+        proc.returncode or 0,
+        out.decode(errors="replace")[:OUT_MAX],
+        err.decode(errors="replace")[:ERR_MAX],
+    )
+
+
+def fingerprint_of(raw: str) -> str:
+    """First 16 hex chars of sha256: stored to tell accounts apart, never the
+    raw id."""
+    return hashlib.sha256(raw.strip().encode()).hexdigest()[:16]
+
+
+def window_kind(minutes: int | None) -> Kind:
+    if not isinstance(minutes, int) or isinstance(minutes, bool):
+        return "other"
+    if 9000 <= minutes <= 12000:  # the weekly window (10080), not a monthly one
+        return "weekly"
+    if 0 < minutes <= 360:  # the 5-hour window (300)
+        return "session"
+    return "other"
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _window(raw: Any) -> UsageWindow | None:
+    if not isinstance(raw, Mapping) or not _number(raw.get("usedPercent")):
+        return None
+    reset, resets_at = raw.get("resetsAt"), None
+    if _number(reset):
+        with contextlib.suppress(OverflowError, ValueError, OSError):
+            resets_at = datetime.fromtimestamp(reset, UTC)
+    return UsageWindow(
+        window_kind(raw.get("windowDurationMins")), int(raw["usedPercent"]), resets_at
+    )
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+async def _ignore(*_: Any) -> None:
+    return None
+
+
+async def _refuse(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    # A probe never approves anything; it starts no thread, so nothing asks.
+    raise CodexRpcError(-32601, f"probe does not serve {method}")
+
+
+class AccountProber:
+    def __init__(
+        self,
+        config: Config,
+        runner: Runner = run_cmd,
+        *,
+        timeout: float | None = None,
+        codex_env_for: Callable[[Path], Mapping[str, str]] = codex_env,
+        codex_command: Sequence[str] | None = None,
+    ) -> None:
+        self.config, self.runner = config, runner
+        self.timeout = timeout or config.settings.probe_timeout_seconds
+        self.codex_env_for, self.codex_command = codex_env_for, codex_command
+
+    def _server(self) -> bool:
+        s = self.config.settings
+        return bool(s.worker_user) and s.worker_cli is not None
+
+    def claude_prefix(self) -> list[str]:
+        s = self.config.settings
+        if self._server():
+            return [str(s.worker_cli)]
+        return [str(s.claude_cli or "claude")]
+
+    def claude_env(self, config_dir: Path) -> dict[str, str]:
+        """An allowlist (no SWITCHBOARD_* secret can reach the CLI)."""
+        env = {k: os.environ[k] for k in CODEX_PASS_THROUGH if k in os.environ}
+        env["CLAUDE_CONFIG_DIR"] = str(config_dir)
+        return env
+
+    async def probe(self, account: AccountConfig) -> ProbeResult:
+        """One account's login and limits within about `timeout` seconds."""
+        name = "claude auth status" if account.provider == "claude" else "codex"
+        try:
+            # The calls inside have their own timeouts; this one also bounds an
+            # injected runner that ignores its timeout argument.
+            async with asyncio.timeout(self.timeout + 1):
+                if account.provider == "claude":
+                    return await self._claude(account)
+                return await self._codex(account)
+        except TimeoutError:
+            return ProbeResult("error", f"{name} timed out after {self.timeout:g}s")
+        except Exception as exc:  # a probe must never take the tick down
+            return ProbeResult("error", f"probe crashed ({type(exc).__name__})")
+
+    def _left(self, deadline: float) -> float:
+        return max(0.1, deadline - asyncio.get_running_loop().time())
+
+    async def _claude(self, account: AccountConfig) -> ProbeResult:
+        deadline = asyncio.get_running_loop().time() + self.timeout
+        env = self.claude_env(account.config_dir)
+        res = await self.runner(
+            [*self.claude_prefix(), "auth", "status", "--json"], env, self.timeout
+        )
+        if res.timed_out:
+            return ProbeResult(
+                "error", f"claude auth status timed out after {self.timeout:g}s"
+            )
+        if res.code == 127 and not res.out:
+            return ProbeResult("error", "cannot run claude (exit 127)")
+        try:
+            data = json.loads(res.out)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("loggedIn"), bool):
+            if res.code != 0 and "not logged in" in (res.out + res.err).lower():
+                return ProbeResult("auth", "not logged in")
+            return ProbeResult("error", f"unreadable auth status (exit {res.code})")
+        if not data["loggedIn"]:
+            return ProbeResult("auth", "not logged in")
+        return ProbeResult(
+            "ok",
+            "logged in",
+            fingerprint=await self._claude_fingerprint(account, env, deadline),
+            plan=_text(data.get("subscriptionType")),
+        )
+
+    async def _claude_fingerprint(
+        self, account: AccountConfig, env: Mapping[str, str], deadline: float
+    ) -> str | None:
+        if self._server():
+            # The daemon cannot read sbworker's dir: the wrapper prints the one
+            # field (deploy/claude-worker --sb-fingerprint).
+            res = await self.runner(
+                [str(self.config.settings.worker_cli), "--sb-fingerprint"],
+                env,
+                self._left(deadline),
+            )
+            lines = res.out.strip().splitlines()
+            if res.timed_out or res.code != 0 or len(lines) != 1:
+                return None
+            return fingerprint_of(lines[0])
+        try:
+            data = json.loads((account.config_dir / ".claude.json").read_text())
+            uuid = data["oauthAccount"]["accountUuid"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return fingerprint_of(uuid) if _text(uuid) else None
+
+    async def _codex(self, account: AccountConfig) -> ProbeResult:
+        deadline = asyncio.get_running_loop().time() + self.timeout
+        command = list(
+            self.codex_command
+            or [*self.config.codex_cli_prefix(), "app-server", "--listen", "stdio://"]
+        )
+        conn = CodexConnection(
+            command,
+            self.codex_env_for(account.config_dir),
+            Path("/"),
+            on_notification=_ignore,
+            on_request=_refuse,
+            on_exit=_ignore,
+            handshake_timeout=self.timeout,
+        )
+        try:
+            await conn.start()
+            acct = await conn.request(
+                "account/read", {"refreshToken": False}, self._left(deadline)
+            )
+            info = acct.get("account") if isinstance(acct, dict) else None
+            if info is None and isinstance(acct, dict):
+                if acct.get("requiresOpenaiAuth") is False:
+                    # A provider that needs no OpenAI login: nothing to fix.
+                    return ProbeResult("ok", "no OpenAI login required")
+                return ProbeResult("auth", "not logged in")
+            if not isinstance(info, dict):
+                return ProbeResult("error", "unreadable account/read reply")
+            try:
+                limits = await conn.request(
+                    "account/rateLimits/read", {}, self._left(deadline)
+                )
+            except (CodexRpcError, TimeoutError):
+                limits = {}  # API-key accounts have no limits: still ok
+        except TimeoutError:
+            return ProbeResult(
+                "error", f"codex app-server timed out after {self.timeout:g}s"
+            )
+        except CodexRpcError as exc:
+            return ProbeResult("error", f"codex app-server error {exc.code}")
+        except CodexUnavailable as exc:
+            started = not str(exc).startswith("cannot start codex")
+            return ProbeResult(
+                "error", "codex app-server exited" if started else "cannot start codex"
+            )
+        finally:
+            with contextlib.suppress(Exception):
+                await conn.close(grace=0.2)
+        if not isinstance(limits, dict):
+            limits = {}
+        snap = limits.get("rateLimits")
+        snap = snap if isinstance(snap, dict) else {}
+        windows = tuple(
+            w
+            for w in (_window(snap.get("primary")), _window(snap.get("secondary")))
+            if w
+        )
+        reached = bool(snap.get("rateLimitReachedType")) or any(
+            (w.used_percent or 0) >= 100 for w in windows
+        )
+        raw_id = _text(limits.get("accountId")) or _text(info.get("email"))
+        return ProbeResult(
+            "ok",
+            "logged in",
+            fingerprint=fingerprint_of(raw_id) if raw_id else None,
+            plan=_text(info.get("planType")) or _text(info.get("type")),
+            windows=windows,
+            limit_reached=reached,
+        )
