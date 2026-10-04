@@ -114,6 +114,10 @@ def login_command(
         # codex-worker accepts TMPDIR only as a run's own temp dir; the
         # operator's shell value would be refused (and a login needs none).
         env.pop("TMPDIR", None)
+        # M3c Task 6 fixes: a headless server cannot take the browser's
+        # localhost callback: device auth, the one login vector codex-worker
+        # accepts. Laptop mode keeps the bare (browser) login.
+        return [*config.codex_cli_prefix(), "login", "--device-auth"], env
     return [*config.codex_cli_prefix(), "login"], env
 
 

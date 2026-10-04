@@ -9,28 +9,36 @@ CLAUDE_BIN=/opt/switchboard/claude/claude
 case "${1:-}" in
   -v|--version) exec "$CLAUDE_BIN" "$@" ;;
 esac
+# The account's config dir comes from the daemon through sudo, so it is
+# validated for every invocation but --version (M3c Task 6 fixes; M3c Task 2
+# did it for --sb-fingerprint only): it must resolve (realpath: no '..', no
+# symlink out) to exactly one directory directly under the accounts root
+# (/srv/switchboard/accounts/<alias>, any alias), owned by us. sudo's
+# env_reset strips SB_ACCOUNTS_ROOT in production (it is not in env_keep), so
+# the default holds; the variable exists for tests. Constant messages: never
+# echo a path or the user (the daemon reads them). Sets `real`.
+ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"
+cfg_refuse() {
+  echo "claude-worker: $1" >&2
+  exit 64
+}
+cfg_dir_check() {
+  local dir="${CLAUDE_CONFIG_DIR:-}" root_real
+  [[ -n "$dir" && "$dir" != *..* ]] || cfg_refuse "bad CLAUDE_CONFIG_DIR"
+  root_real=$(realpath -- "$ROOT" 2>/dev/null) || cfg_refuse "the accounts root does not exist"
+  real=$(realpath -- "$dir" 2>/dev/null) || cfg_refuse "CLAUDE_CONFIG_DIR does not exist"
+  [[ -d "$real" ]] || cfg_refuse "CLAUDE_CONFIG_DIR does not exist"
+  [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || cfg_refuse "CLAUDE_CONFIG_DIR must be a directory directly under the accounts root"
+  [[ -O "$real" ]] || cfg_refuse "CLAUDE_CONFIG_DIR is not owned by the worker user"
+}
 # `switchboard account check` (M3c) needs the account's identity, but the
 # daemon user cannot read sbworker's config dirs. Print exactly one field,
 # oauthAccount.accountUuid from <CLAUDE_CONFIG_DIR>/.claude.json, and nothing
-# else, and only for a directory directly under the accounts root that we own
-# (no '..', no symlink out, no nested dir). sudo's env_reset strips
-# SB_ACCOUNTS_ROOT in production (it is not in env_keep), so the default
-# holds; the variable exists for tests. Never runs the Claude binary.
+# else, and only for a config dir cfg_dir_check accepts. Never runs the
+# Claude binary.
 if [[ "${1:-}" == --sb-fingerprint ]]; then
-  fp_refuse() {
-    echo "claude-worker: $1" >&2
-    exit 64
-  }
-  ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"
-  DIR="${CLAUDE_CONFIG_DIR:-}"
-  [[ $# -eq 1 ]] || fp_refuse "--sb-fingerprint takes no arguments"
-  [[ -n "$DIR" && "$DIR" != *..* ]] || fp_refuse "bad CLAUDE_CONFIG_DIR"
-  # Constant messages: never echo a path or the user (the daemon reads them).
-  root_real=$(realpath -- "$ROOT" 2>/dev/null) || fp_refuse "the accounts root does not exist"
-  real=$(realpath -- "$DIR" 2>/dev/null) || fp_refuse "CLAUDE_CONFIG_DIR does not exist"
-  [[ -d "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR does not exist"
-  [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || fp_refuse "CLAUDE_CONFIG_DIR must be a directory directly under the accounts root"
-  [[ -O "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR is not owned by the worker user"
+  [[ $# -eq 1 ]] || cfg_refuse "--sb-fingerprint takes no arguments"
+  cfg_dir_check
   exec /usr/bin/python3 -I -c 'import json, sys
 try:
     u = json.load(open(sys.argv[1] + "/.claude.json"))["oauthAccount"]["accountUuid"]
@@ -47,6 +55,8 @@ if [[ -z "${CLAUDE_CONFIG_DIR:-}" ]]; then
   echo "claude-worker: CLAUDE_CONFIG_DIR was not passed through sudo; check env_keep in /etc/sudoers.d/switchboard" >&2
   exit 64
 fi
+cfg_dir_check
+export CLAUDE_CONFIG_DIR="$real"
 # sudo ORs its own default umask (0022) into the daemon's 0007, which would
 # leave files the CLI and its commands create (a .venv, build output) at
 # 2750: the daemon could not remove the worktree and closing the task fails.

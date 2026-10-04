@@ -122,8 +122,9 @@ def test_codex_wrappers_exec_fixed_paths_and_pin_the_arguments() -> None:
     worker = keys(DEPLOY / "codex-worker")
     assert "CODEX_BIN=/opt/switchboard/codex/codex" in worker
     assert 'exec "$CODEX_BIN" "$@"' in worker
-    # M3c Task 6: the app-server vector stays strict; `login` and `login
-    # status` are a second pinned vector (login_argv), never a `$*` match.
+    # M3c Task 6: the app-server vector stays strict; `login --device-auth`
+    # (M3c Task 6 fixes) is a second pinned vector (login_argv), never a `$*`
+    # match.
     strict = (
         'if [[ $login_argv -eq 0 && ( $# -ne 3 || "$1" != app-server '
         '|| "$2" != --listen || "$3" != stdio:// ) ]]; then'
@@ -148,7 +149,7 @@ def run_codex_worker(*args: str, env: dict[str, str] | None = None):
     "args",
     [
         ("exec", "hi"),
-        ("login", "--with-api-key"),  # M3c Task 6: bare `login` is allowed
+        ("login", "--with-api-key"),  # M3c Task 6: only `login --device-auth`
         ("app-server",),
         ("app-server", "--listen", "ws://0.0.0.0:1"),
         ("app-server", "--listen", "stdio://", "-c", "sandbox_mode=danger-full-access"),
@@ -689,18 +690,24 @@ def test_claude_worker_fingerprint_never_runs_the_claude_binary() -> None:
     assert not [line for line in block if "CLAUDE_BIN" in line]
     execs = [line for line in block if line.startswith("exec ")]
     assert len(execs) == 1 and execs[0].startswith("exec /usr/bin/python3 -I -c ")
-    assert 'ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"' in block
+    # M3c Task 6 fixes: the root and its check moved above the block (shared
+    # with the run path); the block still calls the check before its exec.
+    assert 'ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"' in lines[:start]
+    assert block.index("cfg_dir_check") < block.index(execs[0])
     # Still the first exec of the CLI: -v|--version, before the fingerprint.
     assert lines.index('-v|--version) exec "$CLAUDE_BIN" "$@" ;;') < start
 
 
-# M3c Task 6: `switchboard account login` runs `codex-worker-cli login` (and
-# may ask `login status`). Failure modes: the login path widens the wrapper
-# into a general exec (`exec`, `login --with-api-key`, `-c ...`, extra
-# words, the words in one argument); a `$*` match lets "login status" as one
-# argument through; the login path skips the CODEX_HOME, TMPDIR or git-pin
-# validation, so it could log in to (or write) a directory outside the
-# accounts root or run a program through a planted git config.
+# M3c Task 6: `switchboard account login` runs `codex-worker-cli login
+# --device-auth` (M3c Task 6 fixes: a headless server cannot answer bare
+# `login`'s localhost browser callback, and `login status` is gone: nothing
+# used it and it prints a partly masked key). Failure modes: the login path
+# widens the wrapper into a general exec (`exec`, `login --with-api-key`,
+# `-c ...`, extra words, the words in one argument, bare `login`, `login
+# status`); a `$*` match lets "login --device-auth" as one argument through;
+# the login path skips the CODEX_HOME, TMPDIR or git-pin validation, so it
+# could log in to (or write) a directory outside the accounts root or run a
+# program through a planted git config.
 
 
 @pytest.mark.parametrize(
@@ -709,7 +716,16 @@ def test_claude_worker_fingerprint_never_runs_the_claude_binary() -> None:
         ("login", "--with-api-key"),
         ("login", "--api-key", "sk-x"),
         ("login", "status", "x"),
-        ("login", "--device-auth"),
+        # M3c Task 6 fixes: `login --device-auth` is now the allowed vector
+        # (it was refused here); bare `login` and `login status` are refused.
+        ("login",),
+        ("login", "status"),
+        ("login", "--device-auth", "x"),
+        ("login", "--device-auth", "--with-api-key"),
+        ("--device-auth", "login"),
+        ("login --device-auth",),
+        ("login", "--device-auth="),
+        ("login", "--Device-auth"),
         ("login", "-c", "x=1"),
         ("-c", "x=1", "login"),
         ("login status",),
@@ -723,12 +739,12 @@ def test_claude_worker_fingerprint_never_runs_the_claude_binary() -> None:
 def test_codex_worker_login_vector_is_pinned(args) -> None:
     proc = run_codex_worker(*args, env={"CODEX_HOME": "/tmp/h"})
     assert proc.returncode == 64
-    assert "only 'app-server --listen stdio://', 'login' and 'login status'" in (
+    assert "only 'app-server --listen stdio://' and 'login --device-auth'" in (
         proc.stderr
     )
 
 
-@pytest.mark.parametrize("args", [("login",), ("login", "status")])
+@pytest.mark.parametrize("args", [("login", "--device-auth")])
 def test_codex_worker_login_passes_and_keeps_every_validation(
     tmp_path: Path, args
 ) -> None:
@@ -771,3 +787,78 @@ def test_codex_worker_login_passes_and_keeps_every_validation(
     }.items():
         proc = run(env)
         assert proc.returncode == 64, (label, proc.stderr)
+
+
+# M3c Task 6 fixes: claude-worker bounds CLAUDE_CONFIG_DIR on every
+# invocation, as codex-worker does CODEX_HOME (it only did for
+# --sb-fingerprint). Failure modes: the daemon points the CLI (as sbworker) at
+# a directory outside the accounts root through `..`, a symlink out, a sibling
+# whose name starts with the root's (accounts-evil/), a nested dir or the
+# root itself; a missing dir is created by the CLI; a refusal echoes a path;
+# a valid M2/M3b dir (/srv/switchboard/accounts/<alias>, any alias) is
+# refused; `--version` (doctor's `worker cli` check) now needs an account.
+
+
+def claude_worker(env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(DEPLOY / "claude-worker"), *args],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_claude_worker_bounds_the_config_dir_for_every_run(tmp_path):
+    root = tmp_path / "accounts"
+    (root / "claude-a" / "nested").mkdir(parents=True)
+    (root / "work").mkdir()  # an M2 alias without a provider prefix
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tmp_path / "accounts-evil").mkdir()
+    (root / "link").symlink_to(outside)
+    cases = {
+        "dot-dot": f"{root}/claude-a/../../outside",
+        "dot-dot inside": f"{root}/claude-a/../work",
+        "symlink out": str(root / "link"),
+        "sibling prefix": str(tmp_path / "accounts-evil"),
+        "missing": str(root / "nope"),
+        "nested": str(root / "claude-a" / "nested"),
+        "the root": str(root),
+        "outside": str(outside),
+    }
+    for argv in (("--print", "hi"), ("auth", "login"), ("auth", "status")):
+        for label, value in cases.items():
+            proc = claude_worker(
+                {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": value}, *argv
+            )
+            assert proc.returncode == 64, (label, argv, proc.stderr)
+            assert proc.stderr.startswith("claude-worker: "), (label, proc.stderr)
+            assert "/" not in proc.stderr.removeprefix("claude-worker: "), (
+                label,
+                proc.stderr,
+            )
+        assert not (root / "nope").exists()
+        for good in ("claude-a", "work"):
+            # passes validation, then fails on the absent pinned binary
+            ok = claude_worker(
+                {"SB_ACCOUNTS_ROOT": str(root), "CLAUDE_CONFIG_DIR": str(root / good)},
+                *argv,
+            )
+            assert ok.returncode != 64, (good, ok.stderr)
+            assert not ok.stderr.startswith("claude-worker: "), ok.stderr
+
+
+def test_claude_worker_version_needs_no_config_dir():
+    # doctor's `worker cli` check runs `--version` without an account.
+    proc = claude_worker({}, "--version")
+    assert proc.returncode != 64 and not proc.stderr.startswith("claude-worker: ")
+
+
+def test_claude_worker_checks_the_config_dir_before_the_binary():
+    lines = keys(DEPLOY / "claude-worker")
+    final = lines.index('exec "$CLAUDE_BIN" "$@"')
+    before = lines[:final]
+    assert "cfg_dir_check" in before  # the run path calls the shared check
+    assert 'export CLAUDE_CONFIG_DIR="$real"' in before
+    start = lines.index('if [[ "${1:-}" == --sb-fingerprint ]]; then')
+    assert "cfg_dir_check" in lines[start:final]  # and so does the fingerprint

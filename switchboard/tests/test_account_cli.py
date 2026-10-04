@@ -336,7 +336,8 @@ def test_codex_login_runs_pinned_login_with_codex_home(tmp_path, monkeypatch, ca
     assert main(["account", "login", "codex-a", "--config", str(cfg)]) == 0
     assert "codex-a: ok" in capsys.readouterr().out
     log = calls(tmp_path, "codex-a")
-    assert ["login"] in [c["args"] for c in log]
+    assert ["login"] in [c["args"] for c in log]  # laptop mode: bare `login`
+    assert not [c for c in log if "--device-auth" in c["args"]]
     for call in log:
         assert "CODEX_HOME" in call["env"] and "GH_TOKEN" not in call["env"]
     s = st.get_state(db(tmp_path), "codex-a")
@@ -408,7 +409,13 @@ def test_server_mode_logs_in_through_the_sudo_wrappers(tmp_path, monkeypatch):
     (claude_argv, claude_env), (codex_argv, codex_env) = ran
     assert claude_argv == ["/usr/local/libexec/switchboard/worker-cli", "auth", "login"]
     assert claude_env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "claude-a")
-    assert codex_argv == ["/usr/local/libexec/switchboard/codex-worker-cli", "login"]
+    # M3c Task 6 fixes: server mode logs Codex in with device auth (a headless
+    # host cannot take the browser callback); codex-worker pins this vector.
+    assert codex_argv == [
+        "/usr/local/libexec/switchboard/codex-worker-cli",
+        "login",
+        "--device-auth",
+    ]
     assert codex_env["CODEX_HOME"] == str(tmp_path / "codex-a")
     # codex-worker only accepts a run's own temp dir as TMPDIR.
     assert "TMPDIR" not in codex_env
