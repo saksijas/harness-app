@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
+import type { Account, AddRepoStatus, Capacity, GithubRepos, NewRepo } from "./types";
 
 /** Query keys; LiveEvents invalidates them as events arrive. */
 export const keys = {
@@ -18,6 +19,9 @@ export const keys = {
   conversation: ["conversation"] as const,
   accounts: ["accounts"] as const,
   repos: ["repos"] as const,
+  // M3c Task 12
+  githubRepos: ["github-repos"] as const,
+  repoAdd: (alias: string) => ["repo-add", alias] as const,
 };
 
 export const useMe = () =>
@@ -78,14 +82,85 @@ export const useConversation = () =>
     queryFn: () => unwrap(api.GET("/api/conversation", { params: { query: { limit: 50 } } })),
   });
 
-export const useAccounts = () =>
-  useQuery({ queryKey: keys.accounts, queryFn: () => unwrap(api.GET("/api/accounts")) });
+/** Accounts. While a probe is still running on the server (`checking`, after
+ * Check now answered before the probe finished) the list is polled every
+ * `checkPollMs`, so the result shows even without a live event. */
+export const useAccounts = (checkPollMs = 3000) =>
+  useQuery({
+    queryKey: keys.accounts,
+    queryFn: () => unwrap(api.GET("/api/accounts")),
+    refetchInterval: (q) =>
+      q.state.data?.accounts.some((a) => a.checking) ? checkPollMs : false,
+  });
 
 export const useRepos = () =>
   useQuery({
     queryKey: keys.repos,
     queryFn: () => unwrap(api.GET("/api/repos")),
     staleTime: Infinity,
+  });
+
+// accounts and repos (M3c Task 12)
+/** Check now: probe one account. The answer (the result, or `checking: true`
+ * when the probe outlasts the server's wait) replaces that row at once; the
+ * list is refetched either way. */
+export const useCheckAccount = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (alias: string) =>
+      unwrap(api.POST("/api/accounts/{alias}/check", { params: { path: { alias } } })),
+    onSuccess: (row: Account) =>
+      client.setQueryData<Capacity>(keys.accounts, (data) =>
+        data
+          ? { ...data, accounts: data.accounts.map((a) => (a.alias === row.alias ? row : a)) }
+          : data,
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.accounts }),
+  });
+};
+
+const githubRepos = (refresh: boolean): Promise<GithubRepos> =>
+  unwrap(api.GET("/api/github/repos", { params: { query: { refresh } } }));
+
+/** The repos the daemon's gh account can see (cached on the server). */
+export const useGithubRepos = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.githubRepos,
+    queryFn: () => githubRepos(false),
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+/** Ask gh again (bypasses the server cache). A failure (502) leaves the list
+ * already shown in place; the mutation's error says why. */
+export const useRefreshGithubRepos = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => githubRepos(true),
+    onSuccess: (data) => client.setQueryData(keys.githubRepos, data),
+  });
+};
+
+export const useAddRepo = () =>
+  useMutation({
+    mutationFn: (body: NewRepo) => unwrap(api.POST("/api/repos", { body })),
+  });
+
+/** States after which nothing changes by itself. */
+const SETTLED = new Set(["added", "failed", "needs_root", "unknown"]);
+
+/** Where an add stands; polled every `pollMs` until it settles. */
+export const useRepoAddStatus = (alias: string | null, pollMs = 1500) =>
+  useQuery({
+    queryKey: keys.repoAdd(alias ?? ""),
+    queryFn: async () =>
+      (await unwrap(
+        api.GET("/api/repos/{alias}/add-status", { params: { path: { alias: alias ?? "" } } }),
+      )) as AddRepoStatus,
+    enabled: alias !== null,
+    retry: false,
+    refetchInterval: (q) => (q.state.data && SETTLED.has(q.state.data.state) ? false : pollMs),
   });
 
 // personas (Task 9)

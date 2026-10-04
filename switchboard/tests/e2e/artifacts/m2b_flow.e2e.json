@@ -33,6 +33,7 @@
   {
     "feed": [
       "run created (claude, claude-a)",
+      "account claude-a chosen",
       "status \u2192 running",
       "Reading README.md",
       "Bash: GITHUB_TOKEN=*** uv run pytest -q"
@@ -75,6 +76,7 @@
   {
     "feed": [
       "run created (claude, claude-a)",
+      "account claude-a chosen",
       "status \u2192 running",
       "Reading README.md",
       "Bash: GITHUB_TOKEN=*** uv run pytest -q",
@@ -142,7 +144,20 @@
     "overflow_px": {
       "new_task": 0,
       "personas": 0,
-      "run": 0
+      "run": 0,
+      "settings": 0
+    },
+    "settings": {
+      "account_row": [
+        "claude-a",
+        "claude",
+        "1/1",
+        "ready",
+        "-",
+        "Check now"
+      ],
+      "check_now": "claude-a: health checks are off in this build",
+      "picker": "GitHub is not set up: gh_config_dir is missing from switchboard.yaml. fix: see deploy/README.md (GitHub), then run `switchboard doctor`"
     },
     "step": "9 on a phone no page is wider than the screen and Inbox stays in reach"
   }
