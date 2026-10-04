@@ -256,7 +256,8 @@ def _sandbox(config: Config) -> Check:
     """
     runtime = ClaudeRuntime.for_config(config)
     git_dir = config.repos[0].path / ".git" if config.repos else None
-    config_dirs = [str(a.config_dir) for a in config.accounts]
+    # M3c Task 8: every account config dir, then the gh config dir.
+    config_dirs = [str(p) for p in config.sandbox_deny_read()]
     problems: list[str] = []
     for account in config.accounts:
         settings = runtime.isolation(account.config_dir, git_dir)["sandbox"]
@@ -778,6 +779,129 @@ def _codex_trust(config: Config, runner: Runner) -> list[Check]:
     return checks
 
 
+# M3c Task 8: GitHub auth for the daemon only.
+GH_ENV_NAMES = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_CONFIG_DIR",
+)
+GH_TOKEN_NAMES = GH_ENV_NAMES[:4]
+LAPTOP_CODEX_GH_RISK = (
+    "laptop mode (no worker users): Codex sandboxed commands run as you and "
+    "Codex has no read-deny list, so a Codex worker can read {gh_dir} (the "
+    "GitHub token); accepted risk, use server mode (gh dir 0700, owned by the "
+    "daemon user) for real isolation"
+)
+
+
+def github_checks(
+    config: Config,
+    environ: Mapping[str, str],
+    runner: Runner,
+    *,
+    daemon_user: str,
+    daemon_uid: int,
+    stat_fn: Callable[[str], os.stat_result] = os.stat,
+) -> list[Check]:
+    """gh login, gh config dir mode/owner, no GitHub names in the daemon env.
+
+    gh runs as the daemon user (sudo hop in server mode) with the pinned
+    GH_CONFIG_DIR and every token name unset, so a token in doctor's own
+    environment cannot stand in for the config dir's login."""
+    s = config.settings
+    if s.gh_config_dir is None:
+        return [
+            Check(
+                "github",
+                True,
+                "not configured (gh_config_dir unset: repo add and the repo "
+                "picker are off)",
+            )
+        ]
+    checks: list[Check] = []
+    if leaked := [n for n in GH_ENV_NAMES if environ.get(n)]:
+        checks.append(
+            Check(
+                "github env",
+                False,
+                f"{', '.join(leaked)} is set in the daemon environment; remove "
+                "it from the env file: the pinned gh config dir is the only "
+                "credential",
+            )
+        )
+    gh, cfg = str(s.gh_cli or "gh"), str(s.gh_config_dir)
+    hop = [SUDO, "-n", "-u", daemon_user, "--"] if s.worker_user else []
+    unset = [arg for name in GH_TOKEN_NAMES for arg in ("-u", name)]
+    argv = ["env", *unset, f"GH_CONFIG_DIR={cfg}", gh, "auth", "status"]
+    res = runner([*hop, *argv, "--hostname", "github.com"])
+    login_fix = (
+        f"sudo -u {daemon_user} env GH_CONFIG_DIR={cfg} {gh} auth login "
+        "--hostname github.com --git-protocol https --insecure-storage"
+    )
+    if res.returncode == 0:
+        who = (res.stdout.strip().splitlines() or ["logged in"])[0][:200]
+        checks.append(Check("github auth", True, who))
+    else:
+        checks.append(
+            Check(
+                "github auth",
+                False,
+                f"gh is not logged in for {daemon_user}; fix: {login_fix}",
+            )
+        )
+    try:
+        info = stat_fn(cfg)
+    except OSError as exc:
+        checks.append(Check("gh config dir", False, f"cannot stat {cfg}: {exc}"))
+    else:
+        problems = []
+        if not stat.S_ISDIR(info.st_mode):
+            problems.append("not a directory")
+        if info.st_mode & 0o077:
+            problems.append(f"mode {info.st_mode & 0o777:o} (want 700)")
+        if s.worker_user and info.st_uid != daemon_uid:
+            problems.append(f"owned by uid {info.st_uid}, not {daemon_user}")
+        detail = "; ".join(problems) or "0700, daemon-owned"
+        checks.append(Check("gh config dir", not problems, f"{cfg}: {detail}"))
+    if not s.worker_user and _has_codex(config):
+        risk = LAPTOP_CODEX_GH_RISK.format(gh_dir=cfg)
+        checks.append(Check("codex gh read isolation", False, risk))
+    return checks
+
+
+def _github(
+    config: Config,
+    environ: Mapping[str, str],
+    runner: Runner,
+    daemon_user: str,
+    uid_of: Callable[[str], int] | None,
+) -> list[Check]:
+    """github_checks as run_checks wires it: the daemon uid is the passwd
+    entry of daemon_user in server mode, doctor's own uid in laptop mode."""
+    s = config.settings
+    if s.gh_config_dir is None or not s.worker_user:
+        uid = os.getuid()
+    else:
+        try:
+            uid = (uid_of or lookup_uid)(daemon_user)
+        except KeyError:
+            detail = f"no such user: {daemon_user} (the daemon user owns gh_config_dir)"
+            return [Check("github", False, detail)]
+    return github_checks(
+        config,
+        environ,
+        runner,
+        daemon_user=daemon_user,
+        daemon_uid=uid,
+        stat_fn=stat_path,
+    )
+
+
+# end M3c Task 8
+
+
 def run_checks(
     config: Config,
     environ: Mapping[str, str],
@@ -803,6 +927,7 @@ def run_checks(
         _exclusions(config),
         _sdk_process(),
     ]
+    checks += _github(config, environ, runner, daemon_user, uid_of)  # M3c Task 8
     laptop = not s.worker_user or s.worker_cli is None
     if laptop and _has_codex(config):
         checks.append(_codex_cli_local(config, runner))
@@ -892,6 +1017,15 @@ def run_checks(
                       as_user=codex_user, as_uid=codex_uid)  # fmt: skip
             elif a.provider == "codex":
                 probe(f"{user} cannot read {a.alias}", "list", str(a.config_dir), what)
+    # M3c Task 8: neither worker user may open the daemon's gh config dir
+    # (control as root first, like every other probe).
+    if s.gh_config_dir is not None:
+        gh_dir = str(s.gh_config_dir)
+        probe("gh config isolation", "list", gh_dir, f"list {gh_dir}")
+        if codex_uid is not None:
+            codex_user = s.codex_worker_user or ""
+            probe(f"{codex_user} gh config isolation", "list", gh_dir,
+                  f"list {gh_dir}", as_user=codex_user, as_uid=codex_uid)  # fmt: skip
     return checks
 
 

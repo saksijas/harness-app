@@ -113,7 +113,8 @@ class ClaudeRuntime:
             client_factory,
             cli_path=s.worker_cli,
             sandbox=s.sandbox,
-            deny_read=[account.config_dir for account in config.accounts],
+            # M3c Task 8: every account config dir, then the gh config dir.
+            deny_read=config.sandbox_deny_read(),
         )
 
     def isolation(self, config_dir: Path, git_dir: Path | None) -> dict[str, Any]:

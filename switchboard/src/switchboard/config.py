@@ -173,6 +173,21 @@ class Settings(BaseModel):
     # Operator-owned Claude plugins that personas may use (core/plugins.py:
     # no hooks, no .mcp.json, no symlinks out). None: no plugins.
     plugin_dir: Path | None = None
+    # M3c Task 8: GitHub for Core only. gh_cli None = `gh` on PATH.
+    # gh_config_dir is the daemon user's GH_CONFIG_DIR (0700, daemon-owned,
+    # e.g. /srv/switchboard/gh), passed per command, never set in the daemon's
+    # own environment. None: GitHub features are off (never ~/.config/gh).
+    gh_cli: Path | None = None
+    gh_config_dir: Path | None = None
+
+    @field_validator("gh_config_dir")
+    @classmethod
+    def _gh_config_dir_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("gh_config_dir must be an absolute path")
+        return value
+
+    # end M3c Task 8
 
     @field_validator("plugin_dir")
     @classmethod
@@ -276,6 +291,15 @@ class Config(BaseModel):
             if account.provider == "claude" and alias in (None, account.alias):
                 return account
         raise KeyError("no claude account configured for the orchestrator")
+
+    # M3c Task 8
+    def sandbox_deny_read(self) -> list[Path]:
+        """Paths sandboxed commands may never read: every account's config dir
+        (credentials, transcripts), then the gh config dir when set."""
+        paths = [a.config_dir for a in self.accounts]
+        if self.settings.gh_config_dir is not None:
+            paths.append(self.settings.gh_config_dir)
+        return paths
 
 
 def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:

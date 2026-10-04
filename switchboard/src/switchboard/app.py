@@ -53,6 +53,8 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             cli_path=s.worker_cli,
             sandbox=s.sandbox,
             on_tool=tools.record_tool,
+            # M3c Task 8: every account dir and the gh config dir.
+            deny_read=config.sandbox_deny_read(),
         )
 
     return factory

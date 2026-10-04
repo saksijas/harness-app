@@ -180,6 +180,8 @@ def test_isolated_host_passes(host) -> None:
         "database", "state dir", "api socket",
         # M3b: always reported (no plugin_dir: PASS "not set")
         "repo setup app", "plugin dir",
+        # M3c Task 8: always reported (no gh_config_dir: PASS "not configured")
+        "github",
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail
@@ -993,3 +995,232 @@ def test_pinned_codex_binary_must_be_root_owned_and_not_writable(
     codex_homes[CODEX_BIN] = st
     check = by_name(run_checks(codex_host, TOKEN, CrossRunner()))["codex binary"]
     assert not check.ok and text in check.detail
+
+
+# --- M3c Task 8: GitHub auth for the daemon ----------------------------------
+# Failure modes (written before the code): GH_TOKEN (or another GitHub token
+# name, or GH_CONFIG_DIR) in the daemon env file overrides the pinned config
+# dir and leaks through the unit's environment; an expired gh login PASSes or
+# FAILs without the login command; the gh config dir is group/world accessible
+# or owned by someone else (a worker could read hosts.yml); gh_config_dir
+# unset crashes or silently means ~/.config/gh; doctor's own GH_TOKEN makes
+# `gh auth status` report a token that is not the config dir's; the gh dir is
+# missing from the effective Claude denyRead; in server mode either worker
+# user (sbworker, sbcodex) can list the gh dir; in laptop mode a Codex worker
+# (no read deny list) can read it and doctor stays silent.
+
+from types import SimpleNamespace  # noqa: E402
+
+from switchboard.doctor import github_checks  # noqa: E402
+from tests.test_github import make as make_github  # noqa: E402
+
+
+def gh_runner(code=0, out="Logged in to github.com account octo (hosts.yml)\n"):
+    calls = []
+
+    def runner(argv):
+        calls.append(list(argv))
+        return CommandResult(code, out, "")
+
+    return runner, calls
+
+
+def gh_stat(mode, uid):
+    return lambda p: SimpleNamespace(st_mode=stat_module.S_IFDIR | mode, st_uid=uid)
+
+
+def gh_server(tmp_path):
+    config, _ = make_github(tmp_path, worker_user="sbworker", worker_cli=tmp_path / "w")
+    return config
+
+
+def test_github_not_configured_passes(tmp_path) -> None:
+    config = gh_server(tmp_path)
+    config.settings.gh_config_dir = None
+    runner, calls = gh_runner()
+    (c,) = github_checks(config, {}, runner, daemon_user="switchboard", daemon_uid=7)
+    assert c.ok and "not configured" in c.detail and calls == []
+
+
+def test_github_ok_runs_as_the_daemon_user_with_the_pinned_dir(tmp_path) -> None:
+    config = gh_server(tmp_path)
+    runner, calls = gh_runner()
+    checks = github_checks(
+        config, {}, runner, daemon_user="switchboard", daemon_uid=7,
+        stat_fn=gh_stat(0o700, 7),
+    )  # fmt: skip
+    assert all(c.ok for c in checks), format_report(checks)
+    argv = calls[0]
+    assert argv[:5] == [SUDO, "-n", "-u", "switchboard", "--"]
+    assert f"GH_CONFIG_DIR={config.settings.gh_config_dir}" in argv
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        assert argv[argv.index(name) - 1] == "-u"  # unset for the gh child
+    assert argv[-4:] == ["auth", "status", "--hostname", "github.com"]
+    assert "octo" in by_name(checks)["github auth"].detail
+
+
+def test_github_laptop_mode_runs_gh_directly(tmp_path) -> None:
+    config, _ = make_github(tmp_path)
+    runner, calls = gh_runner()
+    checks = github_checks(
+        config, {}, runner, daemon_user="me", daemon_uid=7, stat_fn=gh_stat(0o700, 7)
+    )
+    assert all(c.ok for c in checks)
+    assert calls[0][0] == "env" and SUDO not in calls[0]
+
+
+def test_expired_login_fails_with_the_login_command(tmp_path) -> None:
+    config = gh_server(tmp_path)
+    checks = github_checks(
+        config, {}, gh_runner(1, "")[0], daemon_user="switchboard", daemon_uid=7,
+        stat_fn=gh_stat(0o700, 7),
+    )  # fmt: skip
+    bad = next(c for c in checks if not c.ok)
+    assert bad.name == "github auth"
+    assert "gh auth login" in bad.detail and "--insecure-storage" in bad.detail
+    assert f"GH_CONFIG_DIR={config.settings.gh_config_dir}" in bad.detail
+
+
+@pytest.mark.parametrize(
+    ("mode", "uid", "text"),
+    [(0o750, 7, "mode 750"), (0o755, 7, "mode 755"), (0o701, 7, "mode 701"),
+     (0o700, 99, "owned by uid 99")],
+)  # fmt: skip
+def test_gh_dir_must_be_0700_and_owned_by_the_daemon(tmp_path, mode, uid, text) -> None:
+    config = gh_server(tmp_path)
+    checks = github_checks(
+        config, {}, gh_runner()[0], daemon_user="switchboard", daemon_uid=7,
+        stat_fn=gh_stat(mode, uid),
+    )  # fmt: skip
+    bad = by_name(checks)["gh config dir"]
+    assert not bad.ok and text in bad.detail
+
+
+def test_missing_gh_dir_fails(tmp_path) -> None:
+    config = gh_server(tmp_path)
+
+    def missing(p):
+        raise FileNotFoundError(2, "No such file or directory")
+
+    checks = github_checks(
+        config, {}, gh_runner()[0], daemon_user="switchboard", daemon_uid=7,
+        stat_fn=missing,
+    )  # fmt: skip
+    bad = by_name(checks)["gh config dir"]
+    assert not bad.ok and "No such file" in bad.detail
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+     "GH_CONFIG_DIR"],
+)  # fmt: skip
+def test_a_github_name_in_the_daemon_environment_fails(tmp_path, name) -> None:
+    config = gh_server(tmp_path)
+    checks = github_checks(
+        config, {name: "secret-value"}, gh_runner()[0], daemon_user="switchboard",
+        daemon_uid=7, stat_fn=gh_stat(0o700, 7),
+    )  # fmt: skip
+    bad = by_name(checks)["github env"]
+    assert not bad.ok and name in bad.detail
+    assert "secret-value" not in bad.detail
+
+
+def test_run_checks_reports_github_not_configured(host) -> None:
+    checks = by_name(run_checks(host, TOKEN, FakeRunner()))
+    assert checks["github"].ok and "not configured" in checks["github"].detail
+
+
+def gh_host(host, tmp_path, monkeypatch, uids):
+    gh_dir = tmp_path / "gh"
+    host.settings.gh_config_dir = gh_dir
+    monkeypatch.setattr(doctor, "lookup_uid", uids.__getitem__)
+    real_stat = doctor.stat_path
+
+    def fake_stat(p):
+        if p == str(gh_dir):
+            return gh_stat(0o700, uids["switchboard"])(p)
+        return real_stat(p)
+
+    monkeypatch.setattr(doctor, "stat_path", fake_stat)
+    return gh_dir
+
+
+def test_server_mode_probes_that_the_worker_cannot_list_the_gh_dir(
+    host, tmp_path, monkeypatch
+) -> None:
+    uids = {"sbworker": WORKER_UID, "switchboard": 999}
+    gh_dir = gh_host(host, tmp_path, monkeypatch, uids)
+    runner = FakeRunner()
+    checks = run_checks(host, TOKEN, runner)
+    assert all(c.ok for c in checks), format_report(checks)
+    names = by_name(checks)
+    assert {"github auth", "gh config dir", "gh config isolation"} <= set(names)
+    assert str(gh_dir) in names["sandbox"].detail
+    probe = ["/usr/bin/python3", "-I", "-c", PROBE, "list", str(gh_dir)]
+    assert probe in runner.calls  # control, as root
+    assert [SUDO, "-n", "-u", "sbworker", "--", *probe] in runner.calls
+    leaky = FakeRunner(probes={"list": CommandResult(0, f"OPEN {WORKER_UID}\n", "")})
+    bad = by_name(run_checks(host, TOKEN, leaky))["gh config isolation"]
+    assert not bad.ok and "worker CAN" in bad.detail
+
+
+def test_unknown_daemon_user_fails_the_github_check(host, tmp_path) -> None:
+    host.settings.gh_config_dir = tmp_path / "gh"
+    checks = by_name(run_checks(host, TOKEN, FakeRunner()))
+    bad = checks["github"]
+    assert not bad.ok and "no such user: switchboard" in bad.detail
+
+
+def test_sandbox_fails_when_the_gh_dir_is_not_denied(
+    host, tmp_path, monkeypatch
+) -> None:
+    uids = {"sbworker": WORKER_UID, "switchboard": 999}
+    gh_dir = gh_host(host, tmp_path, monkeypatch, uids)
+    real = sandbox_module.sandbox_settings
+
+    def accounts_only(cfg, *, git_dir=None, deny_read=()):
+        kept = [p for p in deny_read if p != gh_dir]
+        return real(cfg, git_dir=git_dir, deny_read=kept)
+
+    monkeypatch.setattr(sandbox_module, "sandbox_settings", accounts_only)
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["sandbox"]
+    assert not check.ok and str(gh_dir) in check.detail
+
+
+def test_codex_user_cannot_list_the_gh_dir_either(
+    codex_host, tmp_path, monkeypatch
+) -> None:
+    uids = {"sbworker": WORKER_UID, "sbcodex": CODEX_UID, "switchboard": 999}
+    gh_dir = tmp_path / "gh"
+    codex_host.settings.gh_config_dir = gh_dir
+    monkeypatch.setattr(doctor, "lookup_uid", uids.__getitem__)
+    real_stat = doctor.stat_path
+    monkeypatch.setattr(
+        doctor, "stat_path",
+        lambda p: gh_stat(0o700, 999)(p) if p == str(gh_dir) else real_stat(p),
+    )  # fmt: skip
+    runner = CrossRunner()
+    checks = run_checks(codex_host, TOKEN, runner)
+    assert all(c.ok for c in checks), format_report(checks)
+    probe = ["/usr/bin/python3", "-I", "-c", PROBE, "list", str(gh_dir)]
+    assert [SUDO, "-n", "-u", "sbcodex", "--", *probe] in runner.calls
+    leaky = CrossRunner(leaks={("sbcodex", str(gh_dir))})
+    bad = by_name(run_checks(codex_host, TOKEN, leaky))["sbcodex gh config isolation"]
+    assert not bad.ok and "worker CAN" in bad.detail
+
+
+def test_laptop_codex_gh_read_is_a_reported_risk(host, tmp_path, monkeypatch) -> None:
+    host.settings.worker_user = None
+    host.settings.worker_cli = None
+    host.settings.gh_config_dir = tmp_path / "gh"
+    monkeypatch.setattr(doctor, "stat_path", gh_stat(0o700, os.getuid()))
+    no_codex = by_name(run_checks(host, TOKEN, CodexRunner()))
+    assert "codex gh read isolation" not in no_codex
+    host.accounts.append(
+        AccountConfig(alias="codex-a", provider="codex", config_dir=tmp_path / "cx")
+    )
+    checks = by_name(run_checks(host, TOKEN, CodexRunner()))
+    risk = checks["codex gh read isolation"]
+    assert not risk.ok and str(tmp_path / "gh") in risk.detail
+    assert "server mode" in risk.detail
