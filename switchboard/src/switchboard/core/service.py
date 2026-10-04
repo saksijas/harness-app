@@ -353,6 +353,46 @@ class Core:
             )
             self._event("run", run_id, "run.session", session_id=session_id)
 
+    # M3c Task 7: the operator-chosen "retry on another account".
+    def switch_run_account(
+        self,
+        run_id: str,
+        alias: str,
+        *,
+        session_id: str | None,
+        mode: str,
+        reason: str,
+        expected: Run,
+    ) -> Run | None:
+        """Move a run to account `alias`, with its event, in one transaction.
+
+        A compare-and-set on what the caller saw (`expected`: account and
+        session, and the run still `running` after the operator's answer):
+        a run that was stopped, failed again or moved meanwhile is left
+        alone and None is returned, so one answer moves a run at most once.
+        """
+        with self.tx():
+            cur = self.conn.execute(
+                "UPDATE runs SET account = ?, session_id = ? WHERE id = ?"
+                " AND account IS ? AND session_id IS ? AND status = 'running'",
+                (alias, session_id, run_id, expected.account, expected.session_id),
+            )
+            if cur.rowcount != 1:
+                return None
+            self._event(
+                "run",
+                run_id,
+                "run.account_switched",
+                **{"from": expected.account},
+                to=alias,
+                mode=mode,
+                reason=reason,
+                session_kept=session_id is not None,
+            )
+        return self.get_run(run_id)
+
+    # end M3c Task 7
+
     def touch_run(self, run_id: str) -> None:
         self.conn.execute(
             "UPDATE runs SET last_activity_at = ? WHERE id = ?", (self.now(), run_id)

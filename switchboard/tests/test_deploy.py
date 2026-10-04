@@ -771,3 +771,97 @@ def test_codex_worker_login_passes_and_keeps_every_validation(
     }.items():
         proc = run(env)
         assert proc.returncode == 64, (label, proc.stderr)
+
+
+# M3c Task 7: `claude-worker --sb-session-copy FROM TO ID` copies one
+# session's transcript between two account dirs for "retry on another
+# account" (the daemon cannot read sbworker's dirs). Pinned like
+# --sb-fingerprint. Failure modes: it reads or writes outside the accounts
+# root (`..`, a symlink out, a sibling prefix, a nested dir, the root
+# itself); it copies within one account; it takes extra arguments or a
+# hostile id; a refusal echoes a path; it runs the Claude binary. The copy's
+# own behaviour (no overwrite, no symlinks, credentials never copied, exit 3
+# not found, 4 a different copy) is pinned in tests/test_session_move.py.
+SESSION = "0b0f8c5e-6d0a-4a54-9d3a-4f9d2b0c1e11"
+
+
+def session_copy(root: Path, *args: str) -> subprocess.CompletedProcess:
+    # The daemon passes the target as CLAUDE_CONFIG_DIR, like every worker call.
+    env = {"PATH": os.environ["PATH"], "SB_ACCOUNTS_ROOT": str(root)}
+    env["CLAUDE_CONFIG_DIR"] = str(root / "b")
+    return subprocess.run(
+        ["bash", str(DEPLOY / "claude-worker"), "--sb-session-copy", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_claude_worker_session_copy(tmp_path):
+    root = tmp_path / "accounts"
+    f = root / "a" / "projects" / "-wt" / f"{SESSION}.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text("h\n")
+    (root / "b").mkdir()
+    ok = session_copy(root, str(root / "a"), str(root / "b"), SESSION)
+    assert ok.returncode == 0, ok.stderr
+    assert ok.stdout == ""
+    assert (root / "b" / "projects" / "-wt" / f"{SESSION}.jsonl").read_text() == "h\n"
+    assert f.read_text() == "h\n"
+    absent = "11111111-2222-3333-4444-555555555555"
+    gone = session_copy(root, str(root / "a"), str(root / "b"), absent)
+    assert gone.returncode == 3 and gone.stdout == ""
+
+
+def test_claude_worker_session_copy_refuses_paths_and_ids(tmp_path):
+    root = tmp_path / "accounts"
+    (root / "a" / "nested").mkdir(parents=True)
+    (root / "b").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tmp_path / "accounts-evil").mkdir()
+    (root / "link").symlink_to(outside)
+    a, b = str(root / "a"), str(root / "b")
+    cases = {
+        "target outside": (a, str(outside), SESSION),
+        "source outside": (str(outside), b, SESSION),
+        "sibling prefix": (a, str(tmp_path / "accounts-evil"), SESSION),
+        "dot-dot": (a, f"{root}/a/../../outside", SESSION),
+        "symlink out": (a, str(root / "link"), SESSION),
+        "the root": (a, str(root), SESSION),
+        "nested": (a, str(root / "a" / "nested"), SESSION),
+        "missing": (a, str(root / "nope"), SESSION),
+        "empty": (a, "", SESSION),
+        "same account": (a, a, SESSION),
+        "same account via link": (a, f"{root}/./a", SESSION),
+        "hostile id": (a, b, "../x"),
+        "slash id": (a, b, "a/b"),
+        "long id": (a, b, "a" * 200),
+        "not a uuid": (a, b, "deadbeef-0000"),
+        "newline id": (a, b, f"{SESSION}\n"),
+        "too few": (a, b),
+        "too many": (a, b, SESSION, "x"),
+    }
+    for label, args in cases.items():
+        proc = session_copy(root, *args)
+        assert proc.returncode == 64 and proc.stdout == "", (label, proc.stderr)
+        assert proc.stderr.startswith("claude-worker: "), (label, proc.stderr)
+        message = proc.stderr.removeprefix("claude-worker: ")
+        assert "/" not in message, (label, proc.stderr)
+        assert os.environ.get("USER", "\0") not in proc.stderr, label
+    assert list(outside.iterdir()) == []
+    missing_root = session_copy(tmp_path / "nope", a, b, SESSION)
+    assert missing_root.returncode == 64
+
+
+def test_claude_worker_session_copy_never_runs_the_claude_binary() -> None:
+    lines = keys(DEPLOY / "claude-worker")
+    start = lines.index('if [[ "${1:-}" == --sb-session-copy ]]; then')
+    end = start + lines[start:].index("fi")
+    block = lines[start:end]
+    assert not [line for line in block if "CLAUDE_BIN" in line]
+    execs = [line for line in block if line.startswith("exec ")]
+    assert len(execs) == 1 and execs[0].startswith("exec /usr/bin/python3 -I -c ")
+    assert 'ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"' in block
+    # Before the CLAUDE_CONFIG_DIR check and the exec of the CLI.
+    assert start < lines.index('exec "$CLAUDE_BIN" "$@"')

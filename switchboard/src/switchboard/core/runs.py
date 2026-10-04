@@ -8,13 +8,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from switchboard.activity import summarize_tool
-from switchboard.config import Config, RepoConfig
+from switchboard.config import AccountConfig, Config, RepoConfig
 from switchboard.core import account_state as st
 from switchboard.core import (
     agent_setup,
     capacity,
     cooldowns,
     persona_resolve,
+    session_move,
     worktrees,
 )
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
@@ -123,6 +124,11 @@ class RunManager:
         # The zone of a reset time given without one ("resets 3pm"); None:
         # the operator's (cooldowns.local_zone).
         self.local_tz: tzinfo | None = None
+        # M3c Task 7: how "retry on another account" moves a run's session
+        # (tests may replace it), and the runs being moved right now.
+        self.move_session: session_move.MoveSession = self._default_move
+        self._moving: set[str] = set()
+        # end M3c Task 7
 
     # --- helpers ---------------------------------------------------------
 
@@ -622,6 +628,11 @@ class RunManager:
             # The effective cooldown: a longer standing one keeps its kind.
             kind = st.get_state(self.core, run.account).cooldown_kind or limit.kind
             body["limit"] = {"kind": kind, "until": st.utc_iso(until)}
+        # M3c Task 7: offer the operator another account of the same provider.
+        if other := self._other_accounts(run, error_kind):
+            body["actions"].append("retry_other_account")
+            body["other_accounts"] = other
+        # end M3c Task 7
         q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
 
@@ -665,6 +676,13 @@ class RunManager:
             action = answer.get("action")
             if action not in q.body.get("actions", []):
                 raise ValueError(f"action must be one of {q.body.get('actions')}")
+            # M3c Task 7: a named account must be one the question offered.
+            chosen = answer.get("account")
+            if action == "retry_other_account" and chosen is not None:
+                offered = q.body.get("other_accounts", [])
+                if not isinstance(chosen, str) or chosen not in offered:
+                    raise ValueError(f"account must be one of {offered}")
+            # end M3c Task 7
         elif q.kind in ("permission", "approval"):
             if not isinstance(answer.get("allow"), bool):
                 raise ValueError('answer needs a boolean "allow"')
@@ -708,8 +726,167 @@ class RunManager:
             await self.stop(run.id)
             self.core.queue_task(run.task_id)
             await self.pump_queue()
+        elif action == "retry_other_account":  # M3c Task 7
+            await self._retry_other_account(run, q)
         else:  # "stop": validate_answer admits only the offered actions
             await self.stop(run.id)
+
+    # M3c Task 7: "retry on another account". A run is bound to one account
+    # for its life; only this operator answer moves it (never automatic),
+    # and every move or refusal is an event. The run keeps everything else:
+    # same run row, worktree, reservation, persona snapshot, setup, git pin
+    # and runtime (the target is an account of the run's own provider).
+    MOVE_KINDS = ("rate_limit", "auth")
+
+    def _other_accounts(self, run: Run, error_kind: str) -> list[str]:
+        """The accounts a run failing with `error_kind` could move to, in
+        preference order (persona first, then least used): only for a rate
+        limit or a login failure, only the run's provider, only accounts
+        that can take it now. One over its usage limit is offered only when
+        no other is under it (usage is a preference). Never raises: the
+        failure question is raised either way."""
+        if error_kind not in self.MOVE_KINDS or not run.account:
+            return []
+        try:
+            selection = capacity.select_account(
+                self.core,
+                run.runtime,
+                self._snapshot(run).preferred_accounts,
+                skip_percent=self.config.settings.usage_skip_percent,
+                exclude=[run.account],
+            )
+        except Exception:
+            log.exception("listing other accounts for run %s failed", run.id)
+            return []
+        configured = {
+            a.alias for a in self.config.accounts if a.provider == run.runtime
+        }
+        return [a for a in selection.eligible if a in configured]
+
+    async def _default_move(
+        self, run: Run, old: AccountConfig, new: AccountConfig
+    ) -> str:
+        """Claude with a session: copy its transcript ("session_copy").
+        Otherwise a fresh session ("handoff"): Codex (a thread cannot leave
+        its CODEX_HOME), no session yet, no transcript in the old account,
+        or a different copy already in the new one (kept, never overwritten,
+        and never resumed as if it were this run's history)."""
+        if run.runtime != "claude" or not run.session_id:
+            return "handoff"
+        try:
+            await session_move.move_claude_session(
+                self.config, old, new, run.session_id
+            )
+        except (session_move.SessionNotFound, session_move.SessionConflict) as exc:
+            self.core.record_event(
+                "run", run.id, "run.session_not_copied", reason=str(exc)
+            )
+            return "handoff"
+        return "session_copy"
+
+    def _last_summary(self, run_id: str) -> str | None:
+        """The run's last turn summary (on its `run.status` events)."""
+        for event in reversed(self.core.events_for("run", run_id)):
+            if event["kind"] == "run.status" and event.get("summary"):
+                return str(event["summary"])[:1000]
+        return None
+
+    async def _refuse_move(self, run: Run, reason: str) -> None:
+        """Nothing moved: the run gets a new failure question (retry on the
+        same account, requeue or stop)."""
+        self.core.record_event(
+            "run", run.id, "run.account_switch_refused", reason=reason[:300]
+        )
+        await self.failed(
+            run.id, "crash", f"retry on another account refused: {reason}"
+        )
+
+    async def _retry_other_account(self, run: Run, q: Question) -> None:
+        try:
+            await self._move_to_other_account(run, q)
+        except Exception as exc:
+            # Never leave the answered run "running" with no session and no
+            # question: the operator gets a new failure question.
+            log.exception("retry on another account failed for run %s", run.id)
+            if not self._closed(run.id) and not self.core.pending_question_for(run.id):
+                await self._refuse_move(
+                    run, f"moving the run failed ({type(exc).__name__})"
+                )
+
+    async def _move_to_other_account(self, run: Run, q: Question) -> None:
+        chosen = (q.answer or {}).get("account")
+        reason = str(q.body.get("error_kind") or "failure")
+        if run.id in self._moving:
+            return await self._refuse_move(run, "the run is already being moved")
+        # The target is picked now, not when the question was raised: an
+        # account disabled, cooling down or flagged since then is refused
+        # with its reason. A named one is the only candidate.
+        exclude = (
+            {s.alias for s in st.list_states(self.core)} - {chosen}
+            if chosen
+            else {run.account}
+        )
+        selection = capacity.select_account(
+            self.core,
+            run.runtime,
+            self._snapshot(run).preferred_accounts,
+            skip_percent=self.config.settings.usage_skip_percent,
+            exclude=exclude,
+        )
+        accounts = {
+            a.alias: a for a in self.config.accounts if a.provider == run.runtime
+        }
+        target = selection.alias
+        if target is None or target == run.account or target not in accounts:
+            why = "; ".join(f"{r.alias}: {r.reason}" for r in selection.refusals)
+            return await self._refuse_move(run, why or "no other account can take it")
+        if run.account not in accounts:
+            return await self._refuse_move(run, "the run's account is not configured")
+        old, new = accounts[run.account], accounts[target]
+        self._moving.add(run.id)
+        try:
+            try:
+                mode = await self.move_session(run, old, new)
+            except session_move.SessionMoveError as exc:
+                return await self._refuse_move(run, str(exc))
+            # Stopped, failed again or reopened (a message) while the session
+            # was being moved: leave it where it is.
+            moved = None
+            if not self.runtimes[run.runtime].has_session(run.id):
+                moved = self.core.switch_run_account(
+                    run.id,
+                    new.alias,
+                    session_id=run.session_id if mode == "session_copy" else None,
+                    mode=mode,
+                    reason=reason,
+                    expected=run,
+                )
+            if moved is None:
+                self.core.record_event(
+                    "run",
+                    run.id,
+                    "run.account_switch_refused",
+                    reason="the run changed while its session was being moved",
+                )
+                return None
+        finally:
+            self._moving.discard(run.id)
+        if mode == "session_copy":
+            prompt = (
+                f"The previous account ({old.alias}) stopped with {reason}; this "
+                f"session continues on another account ({new.alias}) with the "
+                "same history. Check the state of the worktree and continue "
+                "the task."
+            )
+        else:
+            task = self.core.get_task(run.task_id)
+            prompt = session_move.handoff_prompt(
+                task.title, self._last_summary(run.id), old.alias, new.alias, reason
+            )
+        await self._resume(moved, prompt)
+        return None
+
+    # end M3c Task 7
 
     async def send(
         self,

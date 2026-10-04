@@ -334,7 +334,8 @@ async def test_claude_weekly_429_sets_a_weekly_cooldown_and_the_question_says_so
     assert s.cooldown_until == "2026-10-09T09:00:00+00:00"
     body = core.pending_question_for(a.id).body
     assert body["limit"] == {"kind": "weekly", "until": "2026-10-09T09:00:00+00:00"}
-    assert body["actions"] == ["retry", "requeue", "stop"]  # unchanged here
+    # M3c Task 7 adds retry_other_account (claude-b can take the run).
+    assert body["actions"] == ["retry", "requeue", "stop", "retry_other_account"]
     b = await manager.start_task(core.create_task("B", "app").id)
     assert b.account != a.account  # the weekly-limited account is not picked
 

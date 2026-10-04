@@ -41,6 +41,150 @@ if not ok:
     sys.exit("claude-worker: no account uuid in .claude.json")
 print(u)' "$real"
 fi
+# M3c Task 7: "retry on another account" copies one Claude session between
+# two account dirs: --sb-session-copy FROM TO ID. Pinned like --sb-fingerprint:
+# exactly three arguments, FROM and TO directories directly under the accounts
+# root that we own (realpath, no '..', no symlink out, not nested, not the
+# same), ID a UUID. The copy program (identical to COPY_PROGRAM in
+# core/session_move.py) copies only projects/*/ID.jsonl and its ID/ sibling:
+# never overwrites, never deletes, never follows a symlink, never touches
+# credentials. Exit 3: not found, 4: the target has a different copy.
+# Constant messages, no path echo. Never runs the Claude binary.
+if [[ "${1:-}" == --sb-session-copy ]]; then
+  sc_refuse() {
+    echo "claude-worker: $1" >&2
+    exit 64
+  }
+  ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"
+  [[ $# -eq 4 ]] || sc_refuse "--sb-session-copy takes FROM TO ID"
+  [[ "$4" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]] || sc_refuse "bad session id"
+  root_real=$(realpath -- "$ROOT" 2>/dev/null) || sc_refuse "the accounts root does not exist"
+  dirs=()
+  for d in "$2" "$3"; do
+    [[ -n "$d" && "$d" != *..* ]] || sc_refuse "bad account directory"
+    real=$(realpath -- "$d" 2>/dev/null) || sc_refuse "an account directory does not exist"
+    [[ -d "$real" ]] || sc_refuse "an account directory does not exist"
+    [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || sc_refuse "account directories must be directly under the accounts root"
+    [[ -O "$real" ]] || sc_refuse "an account directory is not owned by the worker user"
+    dirs+=("$real")
+  done
+  [[ "${dirs[0]}" != "${dirs[1]}" ]] || sc_refuse "the two accounts are the same directory"
+  umask 0077
+  exec /usr/bin/python3 -I -c 'import os, re, stat, sys
+
+
+def fail(code, msg):
+    sys.stderr.write("session copy: " + msg + "\n")
+    raise SystemExit(code)
+
+
+def is_dir(path):
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def is_file(path):
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def ensure_dir(path):
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    if not is_dir(path):
+        fail(1, "unsafe target directory")
+
+
+def copy_file(src, dst):
+    if os.path.lexists(dst):
+        return
+    tmp = os.path.join(os.path.dirname(dst), "." + os.path.basename(dst) + ".sb-copy")
+    fi = os.open(src, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        fo = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        try:
+            while True:
+                chunk = os.read(fi, 1 << 20)
+                if not chunk:
+                    break
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(fo, view):]
+            os.fsync(fo)
+            size = os.fstat(fo).st_size
+        finally:
+            os.close(fo)
+        if size != os.fstat(fi).st_size:
+            fail(1, "the copy has the wrong size")
+    finally:
+        os.close(fi)
+    os.link(tmp, dst)
+    os.unlink(tmp)
+
+
+def main(src_root, dst_root, sid):
+    uuid = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+    if not re.fullmatch(uuid, sid):
+        fail(64, "bad session id")
+    src_root, dst_root = os.path.realpath(src_root), os.path.realpath(dst_root)
+    if not is_dir(src_root) or not is_dir(dst_root):
+        fail(64, "bad account directory")
+    if src_root == dst_root:
+        fail(64, "the two accounts are the same directory")
+    name = sid + ".jsonl"
+    projects = os.path.join(src_root, "projects")
+    found = []
+    if is_dir(projects):
+        for project in sorted(os.listdir(projects)):
+            here = os.path.join(projects, project)
+            if is_dir(here) and is_file(os.path.join(here, name)):
+                found.append(project)
+    if not found:
+        fail(3, "session not found")
+    dst_projects = os.path.join(dst_root, "projects")
+    for project in found:
+        dst = os.path.join(dst_projects, project, name)
+        if os.path.lexists(dst):
+            size = os.lstat(os.path.join(projects, project, name)).st_size
+            if not is_file(dst) or os.lstat(dst).st_size != size:
+                fail(4, "the target account has a different copy of this session")
+    ensure_dir(dst_projects)
+    for project in found:
+        src_dir = os.path.join(projects, project)
+        dst_dir = os.path.join(dst_projects, project)
+        ensure_dir(dst_dir)
+        side = os.path.join(src_dir, sid)
+        if is_dir(side):
+            for top, dirs, files in os.walk(side):
+                rel = os.path.relpath(top, side)
+                out = os.path.normpath(os.path.join(dst_dir, sid, rel))
+                ensure_dir(out)
+                dirs[:] = [d for d in dirs if is_dir(os.path.join(top, d))]
+                for f in files:
+                    if is_file(os.path.join(top, f)):
+                        copy_file(os.path.join(top, f), os.path.join(out, f))
+        copy_file(os.path.join(src_dir, name), os.path.join(dst_dir, name))
+        dst = os.path.join(dst_dir, name)
+        size = os.lstat(os.path.join(src_dir, name)).st_size
+        if not is_file(dst) or os.lstat(dst).st_size != size:
+            fail(1, "the copied session has the wrong size")
+
+
+if len(sys.argv) != 4:
+    fail(64, "three arguments: FROM TO ID")
+try:
+    main(sys.argv[1], sys.argv[2], sys.argv[3])
+except OSError:
+    fail(1, "copying the session failed")
+' "${dirs[0]}" "${dirs[1]}" "$4"
+fi
+# end M3c Task 7
 # Without the account's config dir the CLI would fall back to sbworker's own
 # ~/.claude (the wrong account, or a login prompt nobody answers): refuse.
 if [[ -z "${CLAUDE_CONFIG_DIR:-}" ]]; then
