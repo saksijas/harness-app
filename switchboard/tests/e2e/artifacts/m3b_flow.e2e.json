@@ -1,0 +1,320 @@
+[
+  {
+    "personas": [
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Planner",
+        "role": "plan",
+        "runtime": "claude",
+        "warnings": [
+          "plugin 'superpowers' is not available"
+        ]
+      },
+      {
+        "available": true,
+        "capability": "build",
+        "name": "Builder",
+        "role": "build",
+        "runtime": "claude",
+        "warnings": [
+          "plugin 'superpowers' is not available"
+        ]
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Reviewer",
+        "role": "review",
+        "runtime": "codex",
+        "warnings": []
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Stack Reviewer",
+        "role": "review_stack",
+        "runtime": "claude",
+        "warnings": []
+      }
+    ],
+    "plugins": [
+      {
+        "name": "superpowers",
+        "problems": [
+          "contains hooks/ (not allowed)"
+        ],
+        "usable": false
+      }
+    ],
+    "step": "1 presets are seeded"
+  },
+  {
+    "clash_case": 409,
+    "clash_nfkc": 409,
+    "created": 201,
+    "hostile": 422,
+    "hostile_detail": [
+      {
+        "loc": [
+          "body",
+          "skills"
+        ],
+        "msg": "Value error, skill 'all' must be one exact skill name",
+        "type": "value_error"
+      }
+    ],
+    "names": [
+      "Planner",
+      "Builder",
+      "Reviewer",
+      "Stack Reviewer",
+      "Fast Builder"
+    ],
+    "patched_effort": "xhigh",
+    "step": "2 persona CRUD"
+  },
+  {
+    "capability": "read_only",
+    "options": {
+      "capability_hook": true,
+      "effort": "xhigh",
+      "git_pin": [
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_KEY_1",
+        "GIT_CONFIG_KEY_2",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_VALUE_1",
+        "GIT_CONFIG_VALUE_2",
+        "GIT_DIR",
+        "GIT_OPTIONAL_LOCKS",
+        "GIT_PAGER",
+        "GIT_WORK_TREE"
+      ],
+      "plugins": [],
+      "resume": null,
+      "setting_sources": [
+        "project"
+      ],
+      "skills_option": null,
+      "strict_mcp_config": true,
+      "system_prompt": "You are the Planner. Produce a plan, not code. Understand the request and\nthe repository first, ask the operator when a product decision is needed,\nthen write a concrete, step-by-step plan with files, tests and risks.\nFinish with a short summary and the path of your plan file.\n\nThis repository has its own agent setup (CLAUDE.md / AGENTS.md, skills, hooks). It takes priority over the role description above: read it and follow the repository's own process.\n\nFor this role use the repository skill `platform-spec`. It replaces any generic process; follow it.\n\nYou are in a read-only role. You cannot change product source. Write plans, notes and reviews as files under `.switchboard/` in the current directory (for example `.switchboard/plan.md`); every other edit is refused. Do not try to work around that.",
+      "system_prompt_preset": "claude_code"
+    },
+    "persona": "Planner",
+    "role": "plan",
+    "run_status": "running",
+    "setup": {
+      "allow_mcp": false,
+      "disable_mcp": [],
+      "listed_skills": [],
+      "mapped_skill": "platform-spec",
+      "mapped_skill_found": true,
+      "plugins": [],
+      "plugins_dropped": [
+        {
+          "name": "superpowers",
+          "reason": "disabled by the repo (enabledPlugins)"
+        }
+      ],
+      "warnings": [
+        "hook binary not found: /Users/someone/.local/bin/graphify (PreToolUse, .claude/settings.json)"
+      ]
+    },
+    "status": 201,
+    "step": "3 plan task starts as Planner with the repo's own skill",
+    "task": {
+      "default_runtime": "claude",
+      "mode": "plan"
+    }
+  },
+  {
+    "decisions": {
+      "Bash git status": "allow",
+      "Edit .switchboard/../src/a.py": "deny: this is a read-only role: it may only write files under .switchboard/ in the worktree",
+      "Read src/a.py": "allow",
+      "Skill platform-spec": "allow",
+      "Write .switchboard/link/src/a.py": "deny: this is a read-only role: it may only write files under .switchboard/ in the worktree",
+      "Write .switchboard/plan.md": "allow",
+      "Write src/x.py": "deny: this is a read-only role: it may only write files under .switchboard/ in the worktree"
+    },
+    "git_status": "",
+    "hooks": {
+      "Bash echo y > src/a.py": "ask",
+      "Bash git commit -am x": "ask",
+      "Bash git status": "continue",
+      "Bash sed -i s/1/2/ src/a.py": "ask",
+      "Bash tee src/a.py": "ask",
+      "Write .switchboard/plan.md": "continue",
+      "Write src/x.py": "deny"
+    },
+    "sed_answer_status": 200,
+    "sed_question": "permission",
+    "sed_result": "PermissionResultDeny",
+    "source_unchanged": "x = 1\n",
+    "step": "4 read-only role cannot change source"
+  },
+  {
+    "fresh_effort": "xhigh",
+    "fresh_instructions_start": "You are the Planner, EDITED.",
+    "fresh_resume": null,
+    "resumed_effort": "xhigh",
+    "resumed_instructions_start": "You are the Planner. Produce a plan, not code. Understand the request and",
+    "resumed_resume": "s-plan",
+    "resumed_run_status": "running",
+    "step": "5 a restart resumes with the snapshot, a new run gets the edit"
+  },
+  {
+    "approvals": {
+      "fc_note": "accept",
+      "fc_src": "decline"
+    },
+    "capability": "read_only",
+    "instructions_start": "You are the Reviewer. Review the branch against its base for bugs,",
+    "persona": "Reviewer",
+    "questions_raised": [],
+    "run_notes": [
+      "[switchboard] turned off this repository's Codex MCP servers (allow_mcp is false): \"linear\"",
+      "[switchboard] Codex did not load this repository's AGENTS.md / .codex/config.toml: /repo is marked as untrusted in the effective configuration. To load project-local config, update its trust setting.",
+      "[switchboard] declined a file change outside .switchboard/ (read-only role)"
+    ],
+    "run_status": "idle",
+    "runtime": "codex",
+    "setup": {
+      "allow_mcp": false,
+      "disable_mcp": [
+        "linear"
+      ],
+      "listed_skills": [],
+      "mapped_skill": "platform-review",
+      "mapped_skill_found": true,
+      "plugins": [],
+      "plugins_dropped": [],
+      "warnings": [
+        "hook binary not found: /Users/someone/.local/bin/graphify (PreToolUse, .claude/settings.json)"
+      ]
+    },
+    "status": 201,
+    "step": "6 review runs on codex, read-only",
+    "thread_env_pin": [
+      "GIT_COMMON_DIR",
+      "GIT_CONFIG_COUNT",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_KEY_0",
+      "GIT_CONFIG_KEY_1",
+      "GIT_CONFIG_KEY_2",
+      "GIT_CONFIG_NOSYSTEM",
+      "GIT_CONFIG_VALUE_0",
+      "GIT_CONFIG_VALUE_1",
+      "GIT_CONFIG_VALUE_2",
+      "GIT_DIR",
+      "GIT_OPTIONAL_LOCKS",
+      "GIT_PAGER",
+      "GIT_WORK_TREE"
+    ],
+    "thread_env_policy_keys": [
+      "set"
+    ],
+    "thread_features": {
+      "skill_mcp_dependency_install": false
+    },
+    "thread_mcp_servers": {
+      "linear": {
+        "enabled": false,
+        "url": "https://x"
+      }
+    },
+    "thread_sandbox": "read-only",
+    "turn_sandbox": {
+      "networkAccess": false,
+      "type": "readOnly"
+    }
+  },
+  {
+    "archived": true,
+    "default_after_archive": "Fast Builder",
+    "listed": [
+      "Planner",
+      "Reviewer",
+      "Stack Reviewer",
+      "Fast Builder"
+    ],
+    "named_run_persona": "Builder",
+    "named_run_plugins": [],
+    "named_run_plugins_dropped": [
+      {
+        "name": "superpowers",
+        "reason": "disabled by the repo (enabledPlugins)"
+      }
+    ],
+    "named_run_status": "running",
+    "named_task_status": "active",
+    "refused": 422,
+    "refused_detail": "persona Builder is archived",
+    "step": "7 archived personas"
+  },
+  {
+    "archived_is_error": true,
+    "archived_text": "persona Builder is archived; personas: Planner, Reviewer, Stack Reviewer, Fast Builder",
+    "bad_is_error": true,
+    "bad_text": "unknown persona 'Wizard'; personas: Planner, Reviewer, Stack Reviewer, Fast Builder",
+    "ok": {
+      "mode": "plan",
+      "persona": "Planner",
+      "status": "draft",
+      "task_id": "<id>"
+    },
+    "ok_is_error": false,
+    "step": "8 orchestrator create_task"
+  },
+  {
+    "agents_md": true,
+    "agents_skills": [
+      "platform-review"
+    ],
+    "allow_mcp": false,
+    "claude_md": true,
+    "claude_skills": [
+      "platform-review",
+      "platform-spec"
+    ],
+    "enabled_plugins": {
+      "superpowers@claude-plugins-official": false
+    },
+    "hooks": [
+      {
+        "binary": "/Users/someone/.local/bin/graphify",
+        "event": "PreToolUse",
+        "exists": false,
+        "matcher": "Bash|Grep",
+        "source": ".claude/settings.json"
+      }
+    ],
+    "mcp_claude": [
+      "linear"
+    ],
+    "mcp_codex": [
+      "linear"
+    ],
+    "problems": [],
+    "roles": [
+      {
+        "found_claude": true,
+        "found_codex": false,
+        "role": "plan",
+        "skill": "platform-spec"
+      },
+      {
+        "found_claude": true,
+        "found_codex": true,
+        "role": "review",
+        "skill": "platform-review"
+      }
+    ],
+    "step": "9 repo setup report"
+  }
+]
