@@ -205,9 +205,11 @@ and the mode and persona of each queued task and run.
 (422; nothing is created). When every configured account of a provider is disabled
 (`unusable`) or cooling down, that is capacity, not a refusal: "Start now" queues the
 task (201 with a `note` saying it waits for a usable account) and the queue keeps it
-queued until `switchboard account enable` (or the cooldown ending) makes one usable. Like
-any task waiting for capacity at the head of the queue, it holds back the tasks behind
-it.
+queued until `switchboard account enable` (or the cooldown ending) makes one usable. The
+queue is FIFO per runtime: a task waiting for an account of its runtime (disabled,
+cooling down or busy) holds back only that runtime's later tasks, and the other
+runtime's tasks keep starting. When every global run slot is taken, the whole queue
+waits in order.
 
 ## Telegram
 

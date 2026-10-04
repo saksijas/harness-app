@@ -290,9 +290,12 @@ async def test_persona_runtime_accounts_cooling_down_or_disabled_keep_it_waiting
     else:  # configured, but switched off (e.g. after an auth failure)
         capacity.mark_unusable(duo.core, "codex-a")
     review_id, code_id = _queued_review_then_code(duo)
-    assert await duo.manager.pump_queue() == []
+    # The Codex review waits; the Claude task behind it is not held back
+    # (FIFO per runtime, M3b final fixes).
+    started = await duo.manager.pump_queue()
+    assert [r.task_id for r in started] == [code_id]
     assert duo.core.get_task(review_id).status == "queued"
-    assert duo.core.get_task(code_id).status == "queued"
+    assert duo.core.get_task(code_id).status == "active"
     assert not any(
         e["kind"] == "task.start_failed" for e in duo.core.events_for("task", review_id)
     )

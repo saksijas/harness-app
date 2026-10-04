@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -52,6 +53,16 @@ class RuntimeLocked(RuntimeUnavailable):
     `.codex/config.toml` (M3b final security review S1a, S4). A subclass of
     RuntimeUnavailable, so the API (409), the orchestrator (a tool error) and
     the queue (parks the task) refuse it with this reason."""
+
+
+@dataclass(frozen=True)
+class _Waiting:
+    """Why `_start` queued a task instead of starting it: no account of
+    `runtime` is pickable right now ("account": disabled, cooling down or at
+    max_runs), or every global run slot is taken ("slot")."""
+
+    runtime: str
+    cause: Literal["account", "slot"]
 
 
 def build_prompt(task: Task, capability: str = "build") -> str:
@@ -286,13 +297,13 @@ class RunManager:
         role: str | None = None,
         prompt: str | None = None,
     ) -> Run | None:
-        task = self.core.get_task(task_id)
-        # PersonaMismatch here, before any claim, worktree or run.
-        snap = persona_resolve.snapshot_for(self.core, task, runtime)
-        runtime = snap.runtime
-        role = role or snap.role
-        # The worktree stays with the runtime of the task's first run (its run
-        # rows are the record), refused before any claim, worktree or run.
+        """Start a run now, or queue the task and return None (no capacity)."""
+        out = await self._start(task_id, runtime=runtime, role=role, prompt=prompt)
+        return out if isinstance(out, Run) else None
+
+    def check_runtime_lock(self, task_id: str, runtime: str) -> None:
+        """Raise RuntimeLocked when the task's worktree belongs to another
+        runtime: the one of its first run (its run rows are the record)."""
         if earlier := self.core.list_runs(task_id=task_id):
             first = earlier[-1]  # list_runs is newest first
             if first.runtime != runtime:
@@ -304,6 +315,23 @@ class RunManager:
                     f"task back to a {first.runtime} persona, or create a new "
                     f"task for the {runtime} run."
                 )
+
+    async def _start(
+        self,
+        task_id: str,
+        *,
+        runtime: str | None = None,
+        role: str | None = None,
+        prompt: str | None = None,
+    ) -> Run | _Waiting:
+        task = self.core.get_task(task_id)
+        # PersonaMismatch here, before any claim, worktree or run.
+        snap = persona_resolve.snapshot_for(self.core, task, runtime)
+        runtime = snap.runtime
+        role = role or snap.role
+        # The worktree stays with the runtime of the task's first run (its run
+        # rows are the record), refused before any claim, worktree or run.
+        self.check_runtime_lock(task_id, runtime)
         # The runtime the run will use (the persona's, not the task's
         # default_runtime), checked before any claim, worktree or run.
         if runtime not in self.runtimes:
@@ -318,13 +346,15 @@ class RunManager:
             raise WorkspaceBusy(task_id, held.run_id if held else None)
         try:
             account = capacity.pick_account(self.core, runtime, snap.preferred_accounts)
-            if account is None or not capacity.has_global_slot(
+            full = not capacity.has_global_slot(
                 self.core, self.config.settings.max_concurrent_runs
-            ):
+            )
+            if account is None or full:
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
                 if task.status != "queued":
                     self.core.queue_task(task_id)
-                return None
+                # A full daemon outranks a missing account: nothing can start.
+                return _Waiting(runtime, "slot" if full else "account")
             repo = self.config.repo(task.repo)
             path, branch = worktrees.ensure_worktree(
                 repo, self.config.settings.worktree_root, task.id
@@ -370,16 +400,35 @@ class RunManager:
         self.core.record_task_event(task_id, "task.start_failed", error=error)
         await self._notify("task_start_failed", {"task_id": task_id, "error": error})
 
+    def _queue_runtime(self, task: Task) -> str | None:
+        """The runtime a queued task's persona resolves to; None when it
+        cannot resolve (start_task then parks the task)."""
+        try:
+            return persona_resolve.snapshot_for(self.core, task).runtime
+        except persona_resolve.PersonaMismatch:
+            return None
+
+    def _next_in_turn(self, waiting: set[str]) -> Task | None:
+        """The first queued task whose runtime is not waiting for an account."""
+        for task in self.core.list_tasks(("queued",)):
+            if not waiting or self._queue_runtime(task) not in waiting:
+                return task
+        return None
+
     async def pump_queue(self) -> list[Run]:
+        """Start queued tasks in order: FIFO per runtime. A task whose runtime
+        has no pickable account right now (disabled, cooling down, at
+        max_runs) holds back only that runtime's later tasks this tick; a full
+        daemon (the global slot limit) holds back the whole queue."""
         started: list[Run] = []
+        waiting: set[str] = set()  # runtimes with no pickable account
         async with self._pump_lock:
-            while (task := capacity.next_queued_task(self.core)) is not None:
-                # start_task checks the runtime the persona resolves to and
+            while (task := self._next_in_turn(waiting)) is not None:
+                # _start checks the runtime the persona resolves to and
                 # raises RuntimeUnavailable (parked below) when it can never
-                # run (no configured account); disabled or cooling accounts
-                # return None and the task stays queued.
+                # run (no configured account, locked to another runtime).
                 try:
-                    run = await self.start_task(task.id)
+                    out = await self._start(task.id)
                 except (
                     worktrees.WorktreeError,
                     persona_resolve.PersonaMismatch,
@@ -390,13 +439,16 @@ class RunManager:
                 except WorkspaceBusy:
                     # Started elsewhere between our read and our claim. Still
                     # queued and held: leave it for the next tick, no spin.
-                    again = capacity.next_queued_task(self.core)
+                    again = self._next_in_turn(waiting)
                     if again is not None and again.id == task.id:
                         break
                     continue
-                if run is None:  # no capacity right now: keep FIFO order
-                    break
-                started.append(run)
+                if isinstance(out, _Waiting):
+                    if out.cause == "slot":  # the daemon is full: keep order
+                        break
+                    waiting.add(out.runtime)  # this runtime waits, others go on
+                    continue
+                started.append(out)
         return started
 
     # --- RuntimeCallbacks ------------------------------------------------

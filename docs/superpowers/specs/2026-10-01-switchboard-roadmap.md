@@ -155,6 +155,8 @@ account items above (login helper, health checks, usage-aware selection) remain 
   `capability`, `effort`, `allow_mcp`, `disable_mcp`, `legacy_setup`. A runtime with no
   configured account is refused at task creation; disabling every account of a provider
   is capacity: its tasks stay queued (and "Start now" queues them) until one is enabled.
+  The queue is FIFO per runtime: a runtime waiting for an account holds back only its own
+  later tasks; a full daemon (the global run limit) holds back the whole queue.
 
 ### M4 — Automatic task-to-reviewed-PR delivery
 

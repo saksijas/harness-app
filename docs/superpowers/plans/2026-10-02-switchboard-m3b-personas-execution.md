@@ -451,10 +451,10 @@ variable is missing (pre-existing).
   `preferred_accounts`) and the `RunSpec` fields `instructions`, `skills`, `plugins`,
   `capability`, `effort`, `allow_mcp`, `disable_mcp`, `legacy_setup`.
 - `switchboard account login` for Codex (the wrapper is pinned to `app-server`).
-- A provider whose accounts are all disabled keeps its tasks queued (final review P1),
-  and the queue is one FIFO: such a task at the head holds back every task behind it, as
-  a cooldown already did. Per-runtime queue lanes or health checks that re-enable
-  accounts would lift that.
+- A provider whose accounts are all disabled keeps its tasks queued (final review P1)
+  until an operator re-enables one. The queue is FIFO per runtime (final fixes), so such
+  a task holds back only its own runtime's later tasks; health checks that re-enable
+  accounts would let it start without the operator.
 
 ## Final review and fix wave
 
@@ -492,6 +492,7 @@ Notes:
   `default_runtime` at start, and `code` accepts a `qa` persona too, so the docs say "a
   Codex `build` (or `qa`) persona".
 - P1 consequence: the queue is one FIFO, so a task waiting for a disabled provider at
-  the head holds back the tasks behind it, as a cooldown already did (open item for M3c).
+  the head holds back the tasks behind it, as a cooldown already did (open item for M3c;
+  since lifted, the queue is FIFO per runtime: see the last fixes below).
 - P2 test that did not fail first: the CLI test, because the CLI change went in with the
   core change; the API, orchestrator and core tests for P2 failed first.
