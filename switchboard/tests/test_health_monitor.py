@@ -579,3 +579,78 @@ async def test_duplicate_matches_another_aliases_old_form_baseline(core, config)
     await m.check()
     b = st.get_state(core, "claude-b")
     assert (b.health, b.fingerprint) == ("duplicate", None)
+
+
+# --- M3c integration fixes: result_for joins an in-flight probe -------------
+# Failure modes (written before the code):
+# - `result_for` queues behind a single-alias check holding the lock ("Check
+#   now") and, with its own probe after it, exceeds the caller's `cap + 5`;
+# - it probes the same account twice (the check's probe, then its own);
+# - a probe for another alias holding the lock delays it the same way;
+# - a full check started while `result_for` probes the alias probes it again;
+# - a cancelled check leaves a joiner raising CancelledError (it must fall
+#   back to "no result").
+
+
+def slow(result, seconds):
+    async def run():
+        await asyncio.sleep(seconds)
+        return result
+
+    return run
+
+
+async def test_result_for_joins_a_single_alias_check_in_flight(core, config):
+    cap = 1.0
+    results = {"claude-a": slow(ProbeResult("auth", "x"), 0.7), "claude-b": ok()}
+    m, prober = monitor(core, config, results, cap=cap)
+    check = asyncio.create_task(m.check({"claude-a"}))
+    await asyncio.sleep(0.05)
+    start = time.monotonic()
+    r = await asyncio.wait_for(m.result_for("claude-a"), cap)
+    assert time.monotonic() - start < cap
+    assert r is not None and r.status == "auth"
+    await check
+    assert prober.calls == ["claude-a"]  # probed once
+
+
+async def test_result_for_does_not_queue_behind_another_aliases_check(core, config):
+    cap = 1.0
+    results = {"claude-a": ok(), "claude-b": slow(ok(), 0.7)}
+    m, prober = monitor(core, config, results, cap=cap)
+    check = asyncio.create_task(m.check({"claude-b"}))
+    await asyncio.sleep(0.05)
+    start = time.monotonic()
+    r = await asyncio.wait_for(m.result_for("claude-a"), cap)
+    assert time.monotonic() - start < 0.5
+    assert r is not None and r.status == "ok"
+    await check
+    assert sorted(prober.calls) == ["claude-a", "claude-b"]
+
+
+async def test_a_full_check_joins_the_probe_result_for_started(core, config):
+    results = {"claude-a": slow(ok("a" * 16), 0.3), "claude-b": ok("b" * 16)}
+    m, prober = monitor(core, config, results, cap=2.0)
+    single = asyncio.create_task(m.result_for("claude-a"))
+    await asyncio.sleep(0.05)
+    out = await m.check()
+    assert (await single).status == "ok"
+    assert set(out) == {"claude-a", "claude-b"}
+    assert sorted(prober.calls) == ["claude-a", "claude-b"]  # claude-a once
+
+
+async def test_a_cancelled_check_lets_a_joiner_fall_back(core, config):
+    results = {"claude-a": slow(ok(), 5), "claude-b": ok()}
+    m, _ = monitor(core, config, results, cap=10.0)
+    check = asyncio.create_task(m.check({"claude-a"}))
+    await asyncio.sleep(0.05)
+    joiner = asyncio.create_task(m.result_for("claude-a"))
+    await asyncio.sleep(0.05)
+    check.cancel()
+    assert await asyncio.wait_for(joiner, 1) is None
+
+
+async def test_result_for_an_unknown_alias_is_none(core, config):
+    m, prober = monitor(core, config, {"claude-a": ok(), "claude-b": ok()})
+    assert await m.result_for("nope") is None
+    assert prober.calls == []

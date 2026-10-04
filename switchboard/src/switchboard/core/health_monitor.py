@@ -94,8 +94,12 @@ class HealthMonitor:
         self.on_recovered = on_recovered
         self._lock = asyncio.Lock()
         self._last: datetime | None = None
-        # M3c Task 4 fixes: the results of the full check now running.
-        self._full: asyncio.Future[dict[str, ProbeResult]] | None = None
+        # M3c integration fixes: each alias's probe now in flight (from a
+        # full check, a single-alias check or result_for), so result_for and
+        # a later check join it instead of queueing or probing twice.
+        self._inflight: dict[
+            str, asyncio.Future[tuple[str, ProbeResult, bool] | None]
+        ] = {}
 
     # --- running ----------------------------------------------------------
 
@@ -112,23 +116,13 @@ class HealthMonitor:
             key=lambda a: a.alias,
         )
         async with self._lock:
-            # M3c Task 4 fixes: publish a full check's results to result_for.
-            full = None
-            if aliases is None:
-                full = self._full = asyncio.get_running_loop().create_future()
-            try:
-                pairs = await asyncio.gather(
-                    *(self._probe_and_apply(a) for a in targets)
-                )
-            except BaseException:
-                if full is not None:
-                    full.set_result({})  # cancelled: waiters fall back
-                raise
+            # M3c integration fixes: each alias's probe is published while
+            # in flight (`_run_one`), so result_for joins it.
+            done = await asyncio.gather(*(self._run_one(a) for a in targets))
             if aliases is None:
                 self._last = self.core.clock()
+        pairs = [p for p in done if p is not None]
         out = {alias: result for alias, result, _ in pairs}
-        if full is not None:
-            full.set_result(out)
         recovered = any(r for _, _, r in pairs)
         if pump and recovered and self.on_recovered:
             try:
@@ -139,15 +133,44 @@ class HealthMonitor:
 
     # M3c Task 4 fixes: a run's rate-limit probe must not queue behind a
     # running full check's lock (and time out, or probe the account twice).
+    # M3c integration fixes: nor behind a single-alias check ("Check now").
     async def result_for(self, alias: str) -> ProbeResult | None:
-        """`alias`'s result from the full check now running, else from a
-        fresh probe of it alone (no queue pump). None: no result for it."""
-        full = self._full
-        if full is not None and not full.done():
-            return (await asyncio.shield(full)).get(alias)
-        return (await self.check({alias}, pump=False)).get(alias)
+        """`alias`'s result from its probe now in flight (a full or a
+        single-alias check), else from a fresh probe of it alone, never
+        queued behind the check lock (no queue pump). Bounded by about one
+        `cap`. None: no result for it (not configured, or the probe it
+        joined was cancelled)."""
+        account = next((a for a in self.accounts if a.alias == alias), None)
+        if account is None:
+            return None
+        done = await self._run_one(account)
+        return done[1] if done is not None else None
 
     # end M3c Task 4 fixes
+
+    async def _run_one(
+        self, account: AccountConfig
+    ) -> tuple[str, ProbeResult, bool] | None:
+        """M3c integration fixes: probe and apply `account`, or join its
+        probe already in flight, so one account is never probed twice at
+        once. None when the probe was cancelled (joiners fall back)."""
+        alias = account.alias
+        running = self._inflight.get(alias)
+        if running is not None and not running.done():
+            return await asyncio.shield(running)
+        fut: asyncio.Future[tuple[str, ProbeResult, bool] | None]
+        fut = asyncio.get_running_loop().create_future()
+        self._inflight[alias] = fut
+        try:
+            out = await self._probe_and_apply(account)
+        except BaseException:
+            fut.set_result(None)  # cancelled: joiners get "no result"
+            raise
+        finally:
+            if self._inflight.get(alias) is fut:
+                del self._inflight[alias]
+        fut.set_result(out)
+        return out
 
     async def tick(self) -> None:
         """Run a full check when `interval` has passed since the last one (at
