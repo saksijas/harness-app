@@ -7,6 +7,8 @@ from typing import Any, Literal, Self
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from switchboard.core.personas import ROLES, SKILL_RE
+
 TELEGRAM_TOKEN_ENV = "SWITCHBOARD_TELEGRAM_TOKEN"
 GOOGLE_CLIENT_SECRET_ENV = "SWITCHBOARD_GOOGLE_CLIENT_SECRET"
 VAPID_PRIVATE_KEY_ENV = "SWITCHBOARD_VAPID_PRIVATE_KEY"
@@ -37,6 +39,22 @@ class RepoConfig(BaseModel):
     default_branch: str = "main"
     linear_team: str | None = None
     auto_allow_commands: list[str] = Field(default_factory=list)
+    # Repo-native role skills: persona role -> the repo's own skill name.
+    roles: dict[str, str] = Field(default_factory=dict)
+    # Project .mcp.json / .codex MCP servers are off unless the operator opts in.
+    allow_mcp: bool = False
+
+    @field_validator("roles")
+    @classmethod
+    def _roles_are_known_roles_and_plain_skill_names(
+        cls, v: dict[str, str]
+    ) -> dict[str, str]:
+        for role, skill in v.items():
+            if role not in ROLES:
+                raise ValueError(f"unknown role {role!r}; one of {list(ROLES)}")
+            if skill.lower() == "all" or not SKILL_RE.fullmatch(skill):
+                raise ValueError(f"{skill!r} is not a plain skill name")
+        return v
 
 
 class SandboxConfig(BaseModel):
@@ -152,6 +170,16 @@ class Settings(BaseModel):
     push: PushConfig | None = None
     # Where the built dashboard (web-ui/dist) is; default: the source checkout.
     dashboard_dir: Path | None = None
+    # Operator-owned Claude plugins that personas may use (core/plugins.py:
+    # no hooks, no .mcp.json, no symlinks out). None: no plugins.
+    plugin_dir: Path | None = None
+
+    @field_validator("plugin_dir")
+    @classmethod
+    def _plugin_dir_absolute(cls, v: Path | None) -> Path | None:
+        if v is not None and not v.is_absolute():
+            raise ValueError("plugin_dir must be an absolute path")
+        return v
 
     @model_validator(mode="after")
     def _worker_cli_with_worker_user(self) -> Self:

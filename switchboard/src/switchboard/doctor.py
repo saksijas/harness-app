@@ -17,11 +17,20 @@ import re
 import stat
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from switchboard.config import TELEGRAM_TOKEN_ENV, Config
+from switchboard.core.agent_setup import (
+    claude_env_problem,
+    codex_trust_toml,
+    describe_setup,
+    detect_setup,
+)
+from switchboard.core.plugins import scan_plugins
+from switchboard.core.worktrees import config_includes, worktree_config_enabled
 from switchboard.orchestrator import claude_brain
 from switchboard.runtimes.claude import ClaudeRuntime
 
@@ -358,6 +367,12 @@ def _repo_permissions(
     daemon's `git worktree add` would run it; a clone root sbworker owns it can
     make writable again. .git itself stays group-writable for commits, so
     config and hooks must be immutable (checked on Linux).
+
+    Also refused: `extensions.worktreeConfig` (git would read the
+    worker-writable `.git/worktrees/<task>/config.worktree` in the daemon's
+    task-worktree queries and in read-only runs, see
+    core.worktrees.readonly_git_env), a planted main `.git/commondir`, and
+    `include.path` / `includeIf.*` in `.git/config` (re-review A5).
     """
     linux = platform.startswith("linux")
     problems: list[str] = []
@@ -369,6 +384,24 @@ def _repo_permissions(
         for path in (repo.path / ".git" / "config", repo.path / ".git" / "hooks"):
             if _not_writable(path, problems) and linux:
                 _immutable(path, runner, problems)
+        git_dir = repo.path / ".git"
+        if os.path.lexists(git_dir / "commondir"):
+            problems.append(f"{git_dir}/commondir exists (planted): remove it")
+        elif (git_dir / "config").is_file() and worktree_config_enabled(git_dir):
+            problems.append(
+                f"{git_dir}/config enables extensions.worktreeConfig (or it cannot "
+                "be read): workers can write each task's config.worktree; turn it off"
+            )
+        if (git_dir / "config").is_file():
+            includes = config_includes(git_dir)
+            if includes is None:
+                problems.append(f"{git_dir}/config could not be read for includes")
+            elif includes:
+                problems.append(
+                    f"{git_dir}/config has include.path/includeIf entries "
+                    f"({', '.join(sorted(set(includes))[:5])[:300]}): the included "
+                    "file may be one workers can write; inline or remove them"
+                )
     if problems:
         return Check("repo permissions", False, "; ".join(problems))
     detail = f"{len(config.repos)} repo(s): clone roots and .git config/hooks"
@@ -594,6 +627,157 @@ def _codex_homes(config: Config, worker_uid: int, user: str) -> Check:
     return Check("codex homes", True, "private to the codex user (0700)")
 
 
+def _repo_setups(config: Config) -> list[Check]:
+    """What a worker will find in each repo (M3b). FAILs only for an operator
+    error doctor can name: `roles:` mapping a role to a skill the repo does
+    not have, or a `.claude/settings.json` `env` block that refuses every
+    Claude run (M3b final security review S1b). A missing hook binary is a
+    WARNING in a PASS: the run starts."""
+    checks = []
+    for repo in config.repos:
+        setup = detect_setup(repo.path)
+        missing = [
+            f"roles maps {role} to {skill!r}, which the repo does not have"
+            for role, skill in sorted(repo.roles.items())
+            if skill not in setup.claude_skills and skill not in setup.agents_skills
+        ]
+        env_problem = claude_env_problem(repo.path)
+        detail = describe_setup(repo, setup)
+        if missing:
+            detail += (
+                "; " + "; ".join(missing) + "; fix: correct `roles:` in repos.yaml "
+                "(skills live in .claude/skills/<name>/SKILL.md for Claude, "
+                ".agents/skills/<name>/SKILL.md for Codex)"
+            )
+        if env_problem:
+            # Its own text ends in the fix.
+            detail += f"; Claude runs are refused: {env_problem}"
+        ok = not missing and env_problem is None
+        checks.append(Check(f"repo setup {repo.alias}", ok, detail))
+    return checks
+
+
+PLUGIN_FIX = "fix: copy the plugin without hooks/ (deploy/README.md, Plugins)"
+MAX_PLUGIN_ENTRIES = 20_000  # entries checked for group/other write
+
+
+def _writable_inside(root: Path) -> list[str]:
+    """Paths under `root` (itself included) that group or others can write.
+    Symlinks are not followed (the plugin scan rejects escaping ones)."""
+    found: list[str] = []
+    seen = 0
+    for base, dirs, files in os.walk(root):
+        for p in (Path(base), *(Path(base) / n for n in (*dirs, *files))):
+            if p != Path(base) and p.is_symlink():
+                continue
+            seen += 1
+            try:
+                if os.lstat(p).st_mode & 0o022 and str(p) not in found:
+                    found.append(str(p))
+            except OSError:
+                continue
+        if seen > MAX_PLUGIN_ENTRIES or len(found) >= 5:
+            break
+    return found
+
+
+def _plugin_dir(config: Config) -> Check:
+    """The operator-owned plugin directory: present, writable by its owner
+    only (a worker that could write it could plant a plugin or a hooks/ dir
+    after the scan), and every plugin in it usable."""
+    d = config.settings.plugin_dir
+    if d is None:
+        return Check("plugin dir", True, "not set: personas cannot use plugins")
+    if not d.is_dir():
+        return Check(
+            "plugin dir", False,
+            f"{d} is not a directory; fix: create it root:root 0755 "
+            "(deploy/README.md, Plugins)",
+        )  # fmt: skip
+    writable = _writable_inside(d)
+    if writable:
+        return Check(
+            "plugin dir", False,
+            f"writable by group or others: {', '.join(writable)}; a worker could "
+            f"plant a plugin or hooks; fix: chmod -R go-w {d}",
+        )  # fmt: skip
+    infos = scan_plugins(d)
+    bad = [i for i in infos if not i.usable]
+    if bad:
+        why = "; ".join(f"{i.name}: {'; '.join(i.problems)}" for i in bad)
+        return Check("plugin dir", False, f"{why[:1000]}; {PLUGIN_FIX}")
+    listed = ", ".join(i.name for i in infos) or "no plugins"
+    return Check("plugin dir", True, f"{d}: {listed}")
+
+
+TRUST_FIX_NOTE = (
+    "Codex writes this entry itself on this account's first build run in the "
+    "repo (any workspace-write thread); until then read-only runs (the "
+    "Reviewer) ignore the repo's AGENTS.md and .codex/config.toml"
+)
+
+
+def _trust_level(text: str, repo: Path) -> str | None:
+    try:
+        projects = tomllib.loads(text).get("projects")
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return None
+    if not isinstance(projects, dict):
+        return None
+    for key in dict.fromkeys((str(repo), os.path.realpath(repo))):
+        entry = projects.get(key)
+        if isinstance(entry, dict) and entry.get("trust_level") == "trusted":
+            return "trusted"
+    return None
+
+
+def _codex_trust(config: Config, runner: Runner) -> list[Check]:
+    """Whether each Codex account trusts each repo that ships AGENTS.md or a
+    .codex/ (else Codex skips them). Superseded plan decision 10: Codex
+    itself writes `trust_level = "trusted"` for the repo into the account's
+    config.toml on any workspace-write thread/start, so after one build run
+    the account trusts the repo; this check matters for accounts that have
+    not run a build there. Server mode reads the file as the Codex user."""
+    checks = []
+    s = config.settings
+    user = s.codex_worker_user
+    codex_accounts = [a for a in config.accounts if a.provider == "codex"]
+    for repo in config.repos:
+        if not ((repo.path / "AGENTS.md").is_file() or (repo.path / ".codex").is_dir()):
+            continue
+        for account in codex_accounts:
+            path = account.config_dir / "config.toml"
+            name = f"codex trust {repo.alias}/{account.alias}"
+            fix = (
+                f"fix: run a build task on {account.alias} in {repo.alias}, or "
+                f"append `switchboard codex-trust` output to {path} as "
+                f"{user or 'the Codex user'}: "
+                + codex_trust_toml([repo]).strip().replace("\n", " ")
+            )
+            if user:
+                result = runner([SUDO, "-n", "-u", user, "--", "/bin/cat", str(path)])
+                if result.returncode == 0:
+                    text = result.stdout
+                elif "No such file" in result.stderr:
+                    text = ""
+                else:
+                    why = f"could not read {path} as {user}: {_reason(result)}"
+                    checks.append(Check(name, False, why))
+                    continue
+            else:
+                try:
+                    text = path.read_text() if path.is_file() else ""
+                except (OSError, UnicodeDecodeError) as exc:
+                    checks.append(Check(name, False, f"could not read {path}: {exc}"))
+                    continue
+            if _trust_level(text, repo.path) == "trusted":
+                checks.append(Check(name, True, f"{repo.path} is trusted"))
+            else:
+                why = f"{account.alias} does not trust {repo.path}: {TRUST_FIX_NOTE}"
+                checks.append(Check(name, False, f"{why}; {fix}"))
+    return checks
+
+
 def run_checks(
     config: Config,
     environ: Mapping[str, str],
@@ -612,6 +796,9 @@ def run_checks(
     checks = [
         _telegram(config, environ),
         _dashboard(config),
+        *_repo_setups(config),
+        _plugin_dir(config),
+        *_codex_trust(config, runner),
         _sandbox(config),
         _exclusions(config),
         _sdk_process(),
@@ -644,6 +831,24 @@ def run_checks(
     checks.append(probe_python := _probe_python(python))
     if not probe_python.ok:
         return checks  # never run an interpreter others can replace as root
+    if s.plugin_dir is not None and s.plugin_dir.is_dir():
+        # Claude loads persona plugins as the worker (--plugin-dir); Codex
+        # runs take none. No control probe: OPEN as the worker is the answer.
+        targets = [s.plugin_dir, *(i.path for i in scan_plugins(s.plugin_dir))]
+        blocked = []
+        for target in targets:
+            argv = _probe_argv(python, "list", str(target))
+            outcome = _outcome(runner([SUDO, "-n", "-u", user, "--", *argv]), user, uid)
+            if outcome != "OPEN":
+                blocked.append(f"{target} ({outcome})")
+        if blocked:
+            detail = (
+                f"{user} cannot list {', '.join(blocked[:5])}; "
+                f"fix: chmod -R a+rX {s.plugin_dir}"
+            )
+        else:
+            detail = f"{user} can list {s.plugin_dir} and {len(targets) - 1} plugin(s)"
+        checks.append(Check("plugin dir readable by worker", not blocked, detail))
 
     def probe(
         name: str,

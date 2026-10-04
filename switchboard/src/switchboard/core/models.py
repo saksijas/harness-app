@@ -22,6 +22,9 @@ class Task:
     worktree: str | None
     branch: str | None
     created_at: str
+    # M3b (migration 2), defaulted and last so positional constructors still work.
+    mode: str = "code"
+    persona_id: str | None = None
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
@@ -41,6 +44,9 @@ class Run:
     status: str
     last_activity_at: str
     created_at: str
+    # M3b (migration 2): frozen PersonaSnapshot / effective setup, NULL before M3b.
+    persona_json: str | None = None
+    setup_json: str | None = None
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
@@ -148,3 +154,34 @@ class Reservation:
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
         return cls(**dict(row))
+
+
+@dataclass(frozen=True)
+class Persona:
+    id: str
+    name: str
+    description: str
+    role: str
+    runtime: str
+    model: str | None
+    effort: str | None
+    instructions: str
+    skills: list[str]
+    plugins: list[str]
+    capability: str
+    preferred_accounts: list[str]
+    seed_key: str | None
+    archived: bool
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        d = dict(row)
+        return cls(
+            skills=json.loads(d.pop("skills_json")),
+            plugins=json.loads(d.pop("plugins_json")),
+            preferred_accounts=json.loads(d.pop("accounts_json")),
+            archived=bool(d.pop("archived")),
+            **d,
+        )

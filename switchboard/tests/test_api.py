@@ -214,8 +214,9 @@ def test_task_for_unavailable_runtime_is_422(env):
 # Final review I3/M7: a refused start through the API is a clear 409, never a
 # 500. Unreachable through today's routes (only new tasks start there), so the
 # start itself is forced to refuse.
-@pytest.mark.parametrize("refusal", ["busy", "runtime"])
+@pytest.mark.parametrize("refusal", ["busy", "runtime", "persona"])
 def test_refused_start_is_a_409(env, monkeypatch, refusal):
+    from switchboard.core.persona_resolve import PersonaMismatch
     from switchboard.core.runs import RuntimeUnavailable, WorkspaceBusy
 
     client, _core, manager, _ = env
@@ -223,6 +224,8 @@ def test_refused_start_is_a_409(env, monkeypatch, refusal):
     async def refuse(task_id, **kw):
         if refusal == "busy":
             raise WorkspaceBusy(task_id, "r_other")
+        if refusal == "persona":
+            raise PersonaMismatch("persona Planner has role build; mode plan needs")
         raise RuntimeUnavailable("runtime 'claude' is not available")
 
     monkeypatch.setattr(manager, "start_task", refuse)
@@ -230,5 +233,46 @@ def test_refused_start_is_a_409(env, monkeypatch, refusal):
         "/api/tasks", headers=H, json={"title": "T", "repo": "app", "start": True}
     )
     assert r.status_code == 409
-    text = "already has a run in progress" if refusal == "busy" else "not available"
+    text = {
+        "busy": "already has a run in progress",
+        "runtime": "not available",
+        "persona": "mode plan needs",
+    }[refusal]
     assert text in r.json()["detail"]
+
+
+# Review of Task 3 (ruling 2): start_task raises PersonaMismatch for a task
+# whose persona cannot serve its mode; the shared start helper (API and pages)
+# turns that into a 409 with the reason, never a 500. Driven through the real
+# start_task: no route can create a plan/review task yet, so the helper the
+# routes use is called directly.
+@pytest.mark.parametrize("case", ["wrong role", "all archived"])
+async def test_persona_mismatch_on_start_is_a_409(env, case):
+    from fastapi import HTTPException
+
+    from switchboard.core import persona_store
+    from switchboard.core.persona_seed import seed_personas
+    from switchboard.web.api import start_or_409
+
+    _client, core, manager, _ = env
+    seed_personas(core)
+    by_name = {p.name: p for p in persona_store.list_personas(core)}
+    if case == "wrong role":
+        planner = by_name["Planner"]
+        persona_store.patch_persona(
+            core, planner.id, {"role": "build", "capability": "build"}
+        )
+        task = core.create_task("T", "app", mode="plan", persona_id=planner.id)
+        reason = "mode plan needs role plan"
+    else:
+        for p in by_name.values():
+            if p.role == "review":
+                persona_store.set_archived(core, p.id, True)
+        task = core.create_task("T", "app", mode="review")
+        reason = "no persona for mode review"
+    with pytest.raises(HTTPException) as exc:
+        await start_or_409(manager, task.id)
+    assert exc.value.status_code == 409
+    assert reason in exc.value.detail
+    assert core.list_runs(task_id=task.id) == []
+    assert core.held_reservation(task.id) is None

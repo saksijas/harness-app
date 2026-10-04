@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import os
 import stat
 import subprocess
@@ -6,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from switchboard.config import RepoConfig
+
+log = logging.getLogger(__name__)
 
 
 class WorktreeError(Exception):
@@ -50,27 +53,22 @@ def _run_git(
     # worktree's own `.git` file and the admin dir's `commondir`/`gitdir`
     # files, all writable by the worker, are never followed, and
     # GIT_OPTIONAL_LOCKS=0 keeps `git diff` from rewriting the index.
+    #
+    # git's ref store also follows the admin dir's `commondir` (git 2.54, M3b
+    # re-review A1): one repointed at another git dir makes the branch (and
+    # HEAD) resolve there. Such a query is refused, like a main commondir.
     git_dir = repo.absolute() / ".git"
     if os.path.lexists(git_dir / "commondir"):
         raise WorktreeError(
             f"{git_dir}/commondir exists: a main repository never has one, so "
             "it was planted; remove it (and review the repo) before continuing"
         )
-    env = {
-        **os.environ,
-        "GIT_DIR": str(admin_dir or git_dir),
-        "GIT_COMMON_DIR": str(git_dir),
-        # A system-wide filter (`git lfs install --system`) would run for any
-        # path a committed .gitattributes assigns to it.
-        "GIT_CONFIG_NOSYSTEM": "1",
-    }
-    if work_tree is not None:
-        env["GIT_WORK_TREE"] = str(work_tree)
-        env["GIT_OPTIONAL_LOCKS"] = "0"
-        # The daemon user's global config may define filters (git-lfs) that a
-        # worker's .gitattributes can assign to any path; a read-only query
-        # needs none of it.
-        env["GIT_CONFIG_GLOBAL"] = os.devnull
+    if admin_dir is not None and not admin_commondir_ok(git_dir, admin_dir):
+        raise WorktreeError(
+            f"{admin_dir}/commondir does not point at {git_dir} (planted?): "
+            "write `../..` into it (and review the task) before continuing"
+        )
+    env = {**os.environ, **_pinned_env(git_dir, admin_dir, work_tree)}
     try:
         proc = subprocess.run(
             ["git", *_SAFE, "-C", str(work_tree or repo), *args],
@@ -87,6 +85,258 @@ def _run_git(
     if proc.returncode != 0:
         raise WorktreeError(proc.stderr.strip() or f"git {' '.join(args)} failed")
     return proc.stdout.strip()
+
+
+MAX_COMMONDIR_BYTES = 4096
+
+
+def admin_commondir_ok(git_dir: Path, admin_dir: Path) -> bool:
+    """True if `<admin_dir>/commondir` points at the real `git_dir`.
+
+    git writes `../..`; an absolute path that resolves to `git_dir` is also
+    accepted. Missing, a symlink, not a plain file, oversized, unreadable or
+    pointing anywhere else: False. GIT_COMMON_DIR does not beat this file for
+    refs (git 2.54), so a repointed one makes the task's branch and HEAD
+    resolve in a git dir the worker controls. Never raises."""
+    try:
+        fd = os.open(admin_dir / "commondir", os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_COMMONDIR_BYTES:
+            return False
+        raw = os.read(fd, MAX_COMMONDIR_BYTES + 1)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    try:
+        text = raw.decode().strip()
+    except UnicodeDecodeError:
+        return False
+    if text == "../..":
+        return True
+    if not text or "\n" in text or "\0" in text:
+        return False
+    try:
+        target = Path(text) if Path(text).is_absolute() else admin_dir / text
+        return target.resolve() == git_dir.resolve()
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _admin_for(git_dir: Path, worktree: Path) -> Path | None:
+    """The task's admin dir, or None when `worktree` is the main checkout
+    itself (laptop runs and live tests work in the repo, not a worktree)."""
+    try:
+        if worktree.resolve() == git_dir.resolve().parent:
+            return None
+    except (OSError, RuntimeError):
+        pass
+    return git_dir / "worktrees" / worktree.name
+
+
+def pin_problem(git_dir: Path, worktree: Path) -> str | None:
+    """Why git cannot be pinned to the real `git_dir` for `worktree`, or None.
+
+    Blocking (runs `git config`). The pin (`_pinned_env`) keeps config on the
+    real .git; it does not hold when the task's admin dir is missing, the main
+    .git has a (planted) commondir, the admin dir's commondir points elsewhere
+    (refs follow it), or the repo enables `extensions.worktreeConfig` (git then
+    also reads the worker-writable `worktrees/<task>/config.worktree`)."""
+    admin = _admin_for(git_dir, worktree)
+    if admin is not None and not admin.is_dir():
+        return f"{admin} is missing"
+    if os.path.lexists(git_dir / "commondir"):
+        return f"{git_dir}/commondir exists (a main repository never has one)"
+    if admin is not None and not admin_commondir_ok(git_dir, admin):
+        return f"{admin}/commondir does not point at {git_dir}"
+    if worktree_config_enabled(git_dir):
+        return f"{git_dir}/config enables extensions.worktreeConfig"
+    return None
+
+
+def _pinned_env(
+    git_dir: Path, admin_dir: Path | None, work_tree: Path | None
+) -> dict[str, str]:
+    """The variables that pin git to the repo's real .git (see _run_git)."""
+    env = {
+        "GIT_DIR": str(admin_dir or git_dir),
+        "GIT_COMMON_DIR": str(git_dir),
+        # A system-wide filter (`git lfs install --system`) would run for any
+        # path a committed .gitattributes assigns to it.
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    if work_tree is not None:
+        env["GIT_WORK_TREE"] = str(work_tree)
+        env["GIT_OPTIONAL_LOCKS"] = "0"
+        # The daemon user's global config may define filters (git-lfs) that a
+        # worker's .gitattributes can assign to any path; a read-only query
+        # needs none of it.
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
+    return env
+
+
+# Set on top of the real config for a read-only run's own git commands: a
+# command-line setting (GIT_CONFIG_KEY_n) beats every config file. Not here:
+# `diff.external=` (empty) makes git try to run "" and every `git diff` fail;
+# with config pinned to the real, immutable .git/config, an external diff can
+# only come from the operator, and `--ext-diff` is not an allowed option.
+READONLY_GIT_CONFIG = (
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", os.devnull),
+    ("core.pager", "cat"),
+)
+
+
+def readonly_git_env(
+    git_dir: Path | None, worktree: Path
+) -> tuple[dict[str, str], bool]:
+    """(env, pinned) for a read-only run's CLI in `worktree` (M3b review I3).
+
+    A build run of the same task may write the repo's .git (all but hooks/
+    and config) and the worktree: it can plant a git dir of its own and point
+    `.git/worktrees/<task>/commondir` (or the worktree's `.git` file) at it,
+    so a later auto-allowed `git status` would read that dir's config and run
+    its `core.fsmonitor`. The env pins git like `_run_git` does: GIT_DIR is
+    the task's admin dir, GIT_COMMON_DIR the real .git (only the variable
+    beats a commondir file), no system/global config, no optional locks, and
+    hooks/fsmonitor/pager forced off.
+
+    `pinned` is False when the pin cannot hold, and then no `git` command may
+    be auto-allowed: no git dir known, or `pin_problem` names a reason (the
+    admin dir is missing, the main .git has a (planted) commondir, the admin
+    dir's commondir points elsewhere (M3b re-review A1: refs follow it), or
+    the repo enables `extensions.worktreeConfig`). Blocking.
+    """
+    if git_dir is None:
+        return {}, False
+    git_dir = git_dir.absolute()
+    worktree = worktree.absolute()
+    env = _pinned_env(git_dir, _admin_for(git_dir, worktree), worktree)
+    env["GIT_PAGER"] = "cat"
+    env.update(_config_env(READONLY_GIT_CONFIG))
+    return env, pin_problem(git_dir, worktree) is None
+
+
+# Set for a build run's CLI and its commands (M3b re-review A2). Only what
+# cannot run a program: the worker's global config stays (commits need
+# user.*), so no GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM here.
+BUILD_GIT_CONFIG = (
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", os.devnull),
+)
+
+
+def _config_env(pairs: tuple[tuple[str, str], ...]) -> dict[str, str]:
+    env = {"GIT_CONFIG_COUNT": str(len(pairs))}
+    for i, (key, value) in enumerate(pairs):
+        env[f"GIT_CONFIG_KEY_{i}"] = key
+        env[f"GIT_CONFIG_VALUE_{i}"] = value
+    return env
+
+
+def build_git_env(git_dir: Path | None, worktree: Path) -> dict[str, str]:
+    """The git pin for a build run's CLI in `worktree` (M3b re-review A2).
+
+    The Claude CLI (and the Codex app-server) runs `git status`/`git log`
+    itself, outside the sandbox, at session start. A build command may write
+    the worktree and the repo's .git (all but hooks/ and config), so it could
+    repoint the worktree's `.git` file or the admin dir's commondir at a git
+    dir of its own whose `core.fsmonitor` the next session's git would run.
+    GIT_DIR / GIT_COMMON_DIR / GIT_WORK_TREE keep git on the real .git, and
+    command-line config turns fsmonitor and hooks off.
+
+    Raises WorktreeError when the pin cannot hold (`pin_problem`): starting
+    unpinned is exactly the exploit, and a degraded pin would follow planted
+    refs, so the session is refused and the operator told what to fix.
+    Returns {} when `git_dir` is not a repository (no `config` file: tests
+    and fakes); a real repo's .git/config is immutable on the host, so a
+    worker cannot make its repo look like that. Blocking.
+    """
+    if git_dir is None or not (git_dir / "config").is_file():
+        return {}
+    git_dir = git_dir.absolute()
+    worktree = worktree.absolute()
+    if problem := pin_problem(git_dir, worktree):
+        raise WorktreeError(
+            f"[switchboard] refused to start a build run: {problem}, so git "
+            "cannot be pinned to the repository's real .git and the agent's "
+            "own git calls could run a program a worker planted. Fix it (for "
+            "a planted commondir: remove it, or write `../..` into the "
+            "task's), review the task, then start the run again."
+        )
+    env = {
+        "GIT_DIR": str(_admin_for(git_dir, worktree) or git_dir),
+        "GIT_COMMON_DIR": str(git_dir),
+        "GIT_WORK_TREE": str(worktree),
+    }
+    env.update(_config_env(BUILD_GIT_CONFIG))
+    return env
+
+
+def worktree_config_enabled(git_dir: Path) -> bool:
+    """True if the repo's own config sets extensions.worktreeConfig, or if
+    that cannot be read (fail closed). Reads only <git_dir>/config (git reads
+    `extensions.*` from that file alone, without includes)."""
+    env = {
+        **os.environ,
+        **_pinned_env(git_dir, None, None),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+    }
+    try:
+        proc = subprocess.run(
+            [
+                *("git", "config", "--file", str(git_dir / "config")),
+                *("--type=bool", "--get", "extensions.worktreeConfig"),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=git_dir,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    if proc.returncode == 1 and not proc.stdout.strip():
+        return False  # not set
+    return proc.returncode != 0 or proc.stdout.strip() != "false"
+
+
+def config_includes(git_dir: Path) -> list[str] | None:
+    """The `include.path` / `includeIf.*` keys in <git_dir>/config (names
+    only, includes not followed), or None if the file cannot be read. An
+    include pulls config (a filter driver, an fsmonitor) from another file,
+    which may be one a worker can write (anything inside .git but config and
+    hooks/). Doctor flags them (M3b re-review A5)."""
+    env = {
+        **os.environ,
+        **_pinned_env(git_dir, None, None),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+    }
+    try:
+        proc = subprocess.run(
+            [
+                *("git", "config", "--file", str(git_dir / "config")),
+                *("--no-includes", "--name-only", "--list"),
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env=env,
+            cwd=git_dir,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    return [
+        name
+        for name in proc.stdout.splitlines()
+        if name.lower() == "include.path" or name.lower().startswith("includeif.")
+    ]
 
 
 @dataclass(frozen=True)
@@ -152,6 +402,7 @@ def ensure_worktree(repo: RepoConfig, root: Path, task_id: str) -> tuple[Path, s
     branch = f"sb/{task_id}"
     path = root / repo.alias / task_id
     if path.exists():
+        exclude_artifacts(repo)
         return path, branch
     path.parent.mkdir(parents=True, exist_ok=True)
     # Drop registrations whose directory was deleted out from under git.
@@ -166,7 +417,20 @@ def ensure_worktree(repo: RepoConfig, root: Path, task_id: str) -> tuple[Path, s
             *("worktree", "add", "--no-track", "-b", branch),
             *(str(path), repo.default_branch),
         )
+    exclude_artifacts(repo)
     return path, branch
+
+
+def exclude_artifacts(repo: RepoConfig) -> None:
+    """Keep read-only roles' .switchboard/ out of `git status` and commits.
+
+    Best effort: a planted symlink or an unwritable info/ dir is refused by
+    _ensure_excluded and only logged (the artifacts may then show in
+    `git status`); it never stops a run from starting."""
+    try:
+        _ensure_excluded(repo.path / ".git" / "info", EXCLUDE_LINE)
+    except OSError as exc:
+        log.warning("could not keep .switchboard/ out of git in %s: %s", repo.path, exc)
 
 
 def release_worktree(repo: RepoConfig, path: Path) -> None:

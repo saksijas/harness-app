@@ -123,6 +123,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/personas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Personas */
+        get: operations["list_personas_api_personas_get"];
+        put?: never;
+        /** Create Persona */
+        post: operations["create_persona_api_personas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personas/{persona_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Persona */
+        get: operations["get_persona_api_personas__persona_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Persona */
+        patch: operations["patch_persona_api_personas__persona_id__patch"];
+        trace?: never;
+    };
+    "/api/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plugins */
+        get: operations["plugins_api_plugins_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/questions/{question_id}": {
         parameters: {
             query?: never;
@@ -183,6 +236,23 @@ export interface paths {
         };
         /** Repos */
         get: operations["repos_api_repos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repos/{alias}/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Repo Setup */
+        get: operations["repo_setup_api_repos__alias__setup_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -456,6 +526,48 @@ export interface components {
             /** Orchestrator On */
             orchestrator_on: boolean;
         };
+        /** CreatedTaskOut */
+        CreatedTaskOut: {
+            /** Body */
+            body: string;
+            /** Branch */
+            branch: string | null;
+            /** Created At */
+            created_at: string;
+            /** Default Runtime */
+            default_runtime: string;
+            /** Id */
+            id: string;
+            /** Linear Id */
+            linear_id: string | null;
+            /** Mode */
+            mode: string;
+            /** Note */
+            note?: string | null;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Persona Id */
+            persona_id: string | null;
+            /** Phase */
+            phase: string;
+            /** Queue Pos */
+            queue_pos: number | null;
+            /** Repo */
+            repo: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Worktree */
+            worktree: string | null;
+        };
+        /** DroppedPluginOut */
+        DroppedPluginOut: {
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+        };
         /** EventOut */
         EventOut: {
             /** At */
@@ -500,6 +612,21 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HookOut */
+        HookOut: {
+            /** Binary */
+            binary: string;
+            /** Command */
+            command: string;
+            /** Event */
+            event: string;
+            /** Exists */
+            exists: boolean | null;
+            /** Matcher */
+            matcher: string | null;
+            /** Source */
+            source: string;
+        };
         /** InboxOut */
         InboxOut: {
             /** Questions */
@@ -537,18 +664,22 @@ export interface components {
              */
             body: string;
             /**
+             * Mode
+             * @default code
+             * @enum {string}
+             */
+            mode: "deliver" | "plan" | "code" | "review" | "review_stack";
+            /** Persona Id */
+            persona_id?: string | null;
+            /**
              * Queue
              * @default false
              */
             queue: boolean;
             /** Repo */
             repo: string;
-            /**
-             * Runtime
-             * @default claude
-             * @enum {string}
-             */
-            runtime: "claude" | "codex";
+            /** Runtime */
+            runtime?: ("claude" | "codex") | null;
             /**
              * Start
              * @default false
@@ -569,6 +700,157 @@ export interface components {
             queue: components["schemas"]["TaskOut"][];
             /** Runs */
             runs: components["schemas"]["ActiveRunOut"][];
+        };
+        /**
+         * PersonaOut
+         * @description A persona as the dashboard edits it: no seed_key (only `preset`).
+         */
+        PersonaOut: {
+            /** Archived */
+            archived: boolean;
+            /** Available */
+            available: boolean;
+            /** Capability */
+            capability: string;
+            /** Created At */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Effort */
+            effort: string | null;
+            /** Id */
+            id: string;
+            /** Instructions */
+            instructions: string;
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+            /** Plugins */
+            plugins: string[];
+            /** Preferred Accounts */
+            preferred_accounts: string[];
+            /** Preset */
+            preset: boolean;
+            /** Role */
+            role: string;
+            /** Runtime */
+            runtime: string;
+            /** Skills */
+            skills: string[];
+            /** Unavailable Reason */
+            unavailable_reason: string | null;
+            /** Updated At */
+            updated_at: string;
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
+         * PersonaPatch
+         * @description A merge patch: only the fields sent change. id, created_at, seed_key,
+         *     updated_at and unknown keys are refused (422) before any handler code.
+         */
+        PersonaPatch: {
+            /** Archived */
+            archived?: boolean | null;
+            /** Capability */
+            capability?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Effort */
+            effort?: string | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Plugins */
+            plugins?: string[] | null;
+            /** Preferred Accounts */
+            preferred_accounts?: string[] | null;
+            /** Role */
+            role?: string | null;
+            /** Runtime */
+            runtime?: string | null;
+            /** Skills */
+            skills?: string[] | null;
+        };
+        /** PersonaSnapshotOut */
+        PersonaSnapshotOut: {
+            /** Capability */
+            capability: string;
+            /** Effort */
+            effort: string | null;
+            /** Instructions */
+            instructions: string;
+            /** Mode */
+            mode: string;
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+            /** Persona Id */
+            persona_id: string | null;
+            /** Plugins */
+            plugins: string[];
+            /** Preferred Accounts */
+            preferred_accounts: string[];
+            /** Role */
+            role: string;
+            /** Runtime */
+            runtime: string;
+            /** Skills */
+            skills: string[];
+        };
+        /** PersonaSpec */
+        PersonaSpec: {
+            /**
+             * Capability
+             * @enum {string}
+             */
+            capability: "build" | "read_only";
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Effort */
+            effort?: string | null;
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            /** Model */
+            model?: string | null;
+            /** Name */
+            name: string;
+            /** Plugins */
+            plugins?: string[];
+            /** Preferred Accounts */
+            preferred_accounts?: string[];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "plan" | "build" | "review" | "review_stack" | "qa";
+            /**
+             * Runtime
+             * @enum {string}
+             */
+            runtime: "claude" | "codex";
+            /** Skills */
+            skills?: string[];
+        };
+        /** PluginOut */
+        PluginOut: {
+            /** Name */
+            name: string;
+            /** Problems */
+            problems: string[];
+            /** Usable */
+            usable: boolean;
         };
         /** QuestionOut */
         QuestionOut: {
@@ -611,8 +893,60 @@ export interface components {
         RepoOut: {
             /** Alias */
             alias: string;
+            /** Allow Mcp */
+            allow_mcp: boolean;
             /** Default Branch */
             default_branch: string;
+            /** Roles */
+            roles: {
+                [key: string]: string;
+            };
+        };
+        /** RepoSetupOut */
+        RepoSetupOut: {
+            /** Agents Md */
+            agents_md: boolean;
+            /** Agents Skills */
+            agents_skills: string[];
+            /** Claude Agents */
+            claude_agents: string[];
+            /** Claude Md */
+            claude_md: boolean;
+            /** Claude Skills */
+            claude_skills: string[];
+            /** Enabled Plugins */
+            enabled_plugins: {
+                [key: string]: boolean;
+            };
+            /** Hooks */
+            hooks: components["schemas"]["HookOut"][];
+            /** Mcp Claude */
+            mcp_claude: string[];
+            /** Mcp Codex */
+            mcp_codex: string[];
+            /** Problems */
+            problems: string[];
+        };
+        /** RepoSetupReport */
+        RepoSetupReport: {
+            /** Alias */
+            alias: string;
+            /** Allow Mcp */
+            allow_mcp: boolean;
+            /** Roles */
+            roles: components["schemas"]["RoleMapOut"][];
+            setup: components["schemas"]["RepoSetupOut"];
+        };
+        /** RoleMapOut */
+        RoleMapOut: {
+            /** Found Claude */
+            found_claude: boolean;
+            /** Found Codex */
+            found_codex: boolean;
+            /** Role */
+            role: string;
+            /** Skill */
+            skill: string;
         };
         /** RunDetailOut */
         RunDetailOut: {
@@ -630,12 +964,14 @@ export interface components {
             id: string;
             /** Last Activity At */
             last_activity_at: string;
+            persona: components["schemas"]["PersonaSnapshotOut"];
             /** Role */
             role: string;
             /** Runtime */
             runtime: string;
             /** Session Id */
             session_id: string | null;
+            setup?: components["schemas"]["SetupOut"] | null;
             /** Status */
             status: string;
             /** Task Id */
@@ -687,6 +1023,32 @@ export interface components {
              */
             status: "sent" | "queued";
         };
+        /** SetupOut */
+        SetupOut: {
+            /** Allow Mcp */
+            allow_mcp: boolean;
+            /** Disable Mcp */
+            disable_mcp: string[];
+            /** Instructions */
+            instructions: string;
+            /** Listed Skills */
+            listed_skills: string[];
+            /** Mapped Skill */
+            mapped_skill: string | null;
+            /** Mapped Skill Found */
+            mapped_skill_found: boolean;
+            /** Plugins */
+            plugins: string[];
+            /** Plugins Dropped */
+            plugins_dropped: components["schemas"]["DroppedPluginOut"][];
+            repo: components["schemas"]["RepoSetupOut"];
+            /** Role */
+            role: string;
+            /** Runtime */
+            runtime: string;
+            /** Warnings */
+            warnings: string[];
+        };
         /** TaskDetailOut */
         TaskDetailOut: {
             /** Body */
@@ -705,8 +1067,12 @@ export interface components {
             id: string;
             /** Linear Id */
             linear_id: string | null;
+            /** Mode */
+            mode: string;
             /** Parent Id */
             parent_id: string | null;
+            /** Persona Id */
+            persona_id: string | null;
             /** Phase */
             phase: string;
             /** Queue Pos */
@@ -736,8 +1102,12 @@ export interface components {
             id: string;
             /** Linear Id */
             linear_id: string | null;
+            /** Mode */
+            mode: string;
             /** Parent Id */
             parent_id: string | null;
+            /** Persona Id */
+            persona_id: string | null;
             /** Phase */
             phase: string;
             /** Queue Pos */
@@ -1000,6 +1370,175 @@ export interface operations {
             };
         };
     };
+    list_personas_api_personas_get: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_persona_api_personas_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonaSpec"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_persona_api_personas__persona_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                persona_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_persona_api_personas__persona_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                persona_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonaPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plugins_api_plugins_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     question_api_questions__question_id__get: {
         parameters: {
             query?: never;
@@ -1123,6 +1662,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepoOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repo_setup_api_repos__alias__setup_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                alias: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoSetupReport"];
                 };
             };
             /** @description Validation Error */
@@ -1393,7 +1965,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskOut"];
+                    "application/json": components["schemas"]["CreatedTaskOut"];
                 };
             };
             /** @description Validation Error */

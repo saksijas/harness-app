@@ -5,11 +5,18 @@
 # Agent SDK sets for its CLI (CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_VERSION,
 # CLAUDE_CODE_SDK_READS_SESSION_STATE, CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING,
 # PWD). Re-check this list against the SDK's subprocess_cli.py after an upgrade.
-Defaults!/usr/local/libexec/switchboard/claude-worker env_keep += "CLAUDE_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK_VERSION CLAUDE_CODE_SDK_READS_SESSION_STATE CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING PWD"
+# Also kept: the git pin of every run, set by Switchboard (core/worktrees.py):
+# a read-only (plan/review) run sets GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE,
+# GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL, GIT_OPTIONAL_LOCKS, GIT_PAGER and
+# GIT_CONFIG_COUNT/KEY_n/VALUE_n (n = 0..2) (readonly_git_env); a build run
+# sets GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE and GIT_CONFIG_COUNT/KEY_n/
+# VALUE_n (n = 0..1) (build_git_env), keeping the worker's global config.
+Defaults!/usr/local/libexec/switchboard/claude-worker env_keep += "CLAUDE_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK_VERSION CLAUDE_CODE_SDK_READS_SESSION_STATE CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING PWD GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL GIT_OPTIONAL_LOCKS GIT_PAGER GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 GIT_CONFIG_KEY_2 GIT_CONFIG_VALUE_2"
 switchboard ALL=(sbworker) NOPASSWD: /usr/local/libexec/switchboard/claude-worker
 # Codex: one more command, two more kept variables (the account's CODEX_HOME
 # and the run's private TMPDIR, <worktree>/.switchboard/tmp, both set by
-# Switchboard and validated by codex-worker). No OPENAI_API_KEY, no
-# SWITCHBOARD_*: Codex authenticates from the account's own CODEX_HOME/auth.json.
-Defaults!/usr/local/libexec/switchboard/codex-worker env_keep += "CODEX_HOME PWD TMPDIR"
+# Switchboard and validated by codex-worker), plus the same git pin as Claude
+# (validated by codex-worker too). No OPENAI_API_KEY, no SWITCHBOARD_*: Codex
+# authenticates from the account's own CODEX_HOME/auth.json.
+Defaults!/usr/local/libexec/switchboard/codex-worker env_keep += "CODEX_HOME PWD TMPDIR GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL GIT_OPTIONAL_LOCKS GIT_PAGER GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 GIT_CONFIG_KEY_2 GIT_CONFIG_VALUE_2"
 switchboard ALL=(sbcodex) NOPASSWD: /usr/local/libexec/switchboard/codex-worker

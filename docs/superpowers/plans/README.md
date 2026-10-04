@@ -1,7 +1,7 @@
 # Hermes orchestrator implementation plans
 
 **Switchboard** (the phone-first successor, separate from Harness) — roadmap: [specs/2026-10-01-switchboard-roadmap.md](../specs/2026-10-01-switchboard-roadmap.md); [M1 plan](2026-09-30-switchboard-m1-core.md)
-and its [execution record](2026-09-30-switchboard-m1-core-execution.md); [M2 plan](2026-09-30-switchboard-m2-telegram-orchestrator.md) and its [execution record](2026-09-30-switchboard-m2-telegram-orchestrator-execution.md); [M2b plan](2026-10-01-switchboard-m2b-dashboard.md) and its [execution record](2026-10-01-switchboard-m2b-dashboard-execution.md); [M3a plan](2026-10-01-switchboard-m3a-runtime-foundation.md) and its [execution record](2026-10-01-switchboard-m3a-runtime-foundation-execution.md); design in
+and its [execution record](2026-09-30-switchboard-m1-core-execution.md); [M2 plan](2026-09-30-switchboard-m2-telegram-orchestrator.md) and its [execution record](2026-09-30-switchboard-m2-telegram-orchestrator-execution.md); [M2b plan](2026-10-01-switchboard-m2b-dashboard.md) and its [execution record](2026-10-01-switchboard-m2b-dashboard-execution.md); [M3a plan](2026-10-01-switchboard-m3a-runtime-foundation.md) and its [execution record](2026-10-01-switchboard-m3a-runtime-foundation-execution.md); [M3b plan](2026-10-02-switchboard-m3b-personas.md) (personas, task modes, repo-native setup) and its [execution record](2026-10-02-switchboard-m3b-personas-execution.md); design in
 [specs](../specs/2026-09-30-phone-first-agent-workload-design.md).
 
 Start with the [agent-centered migration plan](2026-09-12-agent-centered-harness-migration.md),

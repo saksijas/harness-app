@@ -10,10 +10,28 @@ run outside the workspace-write sandbox, with network and writes beyond the
 worktree. Command approvals are therefore never auto-accepted (the repo's
 `auto_allow_commands` does not apply to Codex); only file changes contained in
 the worktree are.
+
+A read-only role (M3b: plan/review) runs in the `read-only` sandbox: no command
+can write. Its only writes are `.switchboard/` artifacts through file-change
+approvals, accepted only when every path resolves inside `.switchboard/` and
+declined (never asked) otherwise. Command approvals stay the operator's call.
+
+Repo MCP servers (M3b): unless the repo allows them, every server in the
+project layer of Codex's own configuration is turned off on the thread. The
+names come from `config/read` before the thread starts (Codex parses the
+repo's .codex/config.toml itself, whatever Switchboard's detection made of
+it), and each override repeats the server's transport key, because Codex
+rejects an override for a server it cannot resolve to a transport, and a
+`workspace-write` thread trusts the project, and loads its servers, only
+while it starts (codex-cli 0.159.3). If that view cannot be read, or has a
+layer type or shape this code does not know, the run is refused (fails
+closed). The run is told which servers were turned off, and skills may not
+install MCP servers of their own (`skill_mcp_dependency_install`).
 """
 
 import asyncio
 import contextlib
+import json
 import logging
 import shlex
 from collections.abc import Callable, Mapping, Sequence
@@ -33,7 +51,7 @@ from switchboard.runtimes.codex_rpc import (
     CodexUnavailable,
 )
 from switchboard.runtimes.env import codex_env
-from switchboard.runtimes.policy import is_auto_allowed
+from switchboard.runtimes.policy import is_auto_allowed, is_path_in_artifacts
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +69,95 @@ SHELLS = {
 }
 APPROVAL = "on-request"
 ESCAPE = "OUTSIDE the Codex sandbox (network on, writes beyond the worktree)"
+# A read-only role's sandbox writes nothing, so an approved escape is the one
+# way its command could change product source: the title says so (M3b M3).
+ESCAPE_READ_ONLY = "OUTSIDE the Codex sandbox (network on, can write product source)"
+CONFIG_READ_TIMEOUT = 30.0
+TRUST_PROBE_TIMEOUT = 10.0
+# The config layers of codex-cli 0.159.3 that are not the repo's (schema
+# ConfigLayerSource; `project` is the repo's). Any other type may be repo
+# config under a new name: project_mcp_overrides raises on it.
+OPERATOR_LAYERS = frozenset(
+    {
+        "packagedDefaults",
+        "mdm",
+        "system",
+        "enterpriseManaged",
+        "user",
+        "sessionFlags",
+        "legacyManagedConfigTomlFromFile",
+        "legacyManagedConfigTomlFromMdm",
+    }
+)
+# Thread `config` while repo MCP servers are off: a skill may not install the
+# MCP servers it depends on (stable, on by default in codex-cli 0.159.3).
+NO_SKILL_MCP_INSTALL = {"skill_mcp_dependency_install": False}
+MAX_NOTE_NAMES = 20  # server names listed in the run note
+MAX_NOTE_NAME = 40  # characters of each
+
+
+class CodexSetupRefused(Exception):
+    """The run would start with repo MCP servers Switchboard cannot turn off."""
+
+
+def project_mcp_overrides(result: Any) -> dict[str, dict[str, Any]]:
+    """`config/read` result -> a thread override turning off each project MCP
+    server. Raises ValueError on any shape it does not understand."""
+    layers = result.get("layers") if isinstance(result, dict) else None
+    if not isinstance(layers, list):
+        raise ValueError("config/read returned no layers")
+    overrides: dict[str, dict[str, Any]] = {}
+    for layer in layers:
+        if not isinstance(layer, dict) or not isinstance(layer.get("name"), dict):
+            raise ValueError("config/read returned a malformed layer")
+        kind = layer["name"].get("type")
+        if isinstance(kind, str) and kind in OPERATOR_LAYERS:
+            continue  # the operator's (or Switchboard's own session flags)
+        if kind != "project":
+            raise ValueError(f"config/read returned an unknown layer {kind!r}"[:200])
+        config = layer.get("config")
+        if not isinstance(config, dict):
+            raise ValueError("config/read returned a project layer without config")
+        servers = config.get("mcp_servers", {})
+        if not isinstance(servers, dict):
+            raise ValueError("config/read returned malformed mcp_servers")
+        for name, definition in servers.items():
+            off: dict[str, Any] = {}
+            if isinstance(definition, dict):
+                # Without a valid transport Codex rejects the whole thread:
+                # that also fails closed.
+                for key in ("command", "url"):
+                    if isinstance(definition.get(key), str):
+                        off[key] = definition[key]
+            overrides[str(name)] = {**off, "enabled": False}
+    return overrides
+
+
+def pin_env_policy(result: Any, git_env: Mapping[str, str]) -> dict[str, Any]:
+    """The thread's `shell_environment_policy` keeping the git pin in every
+    command's env (M3b Task 6 review, ruling 1).
+
+    Codex builds a command's env from that policy, not from its own: with
+    `ignore_default_excludes = false` (operator or repo config) it drops
+    every *KEY* name, so GIT_CONFIG_KEY_n go while GIT_CONFIG_COUNT stays and
+    every git command fails; `exclude`/`include_only` can drop the whole pin
+    (codex-cli 0.159.3). `set` is applied after the excludes and, sent as a
+    table, merges into the operator's own; `include_only` is applied last
+    and an array replaces the configured one, so it is only sent when one is
+    in effect (`result`: config/read, None when unread), extended by the pin's
+    names. Nothing else is widened."""
+    policy: dict[str, Any] = {"set": dict(git_env)}
+    config = result.get("config") if isinstance(result, dict) else None
+    current = (
+        config.get("shell_environment_policy") if isinstance(config, dict) else None
+    )
+    include = current.get("include_only") if isinstance(current, dict) else None
+    if isinstance(include, list) and include:
+        policy["include_only"] = [
+            *include,
+            *(name for name in sorted(git_env) if name not in include),
+        ]
+    return policy
 
 
 @dataclass
@@ -155,7 +262,7 @@ class CodexRuntime:
         params: dict[str, Any] = {
             "cwd": str(spec.cwd),
             "approvalPolicy": APPROVAL,
-            "sandbox": "workspace-write",
+            "sandbox": "workspace-write" if spec.capability == "build" else "read-only",
         }
         if spec.model:
             params["model"] = spec.model
@@ -167,6 +274,97 @@ class CodexRuntime:
     def _new_thread_params(cls, spec: RunSpec) -> dict[str, Any]:
         # serviceName is in ThreadStartParams only, not ThreadResumeParams
         return {**cls._thread_params(spec), "serviceName": "switchboard"}
+
+    async def _thread_config(
+        self, conn: Any, spec: RunSpec, git_env: Mapping[str, str]
+    ) -> tuple[dict[str, Any], list[str]]:
+        """The thread/start and thread/resume `config` ({} = none) and the
+        names of the MCP servers it turns off. Unless the repo allows MCP
+        servers, its servers are turned off and skills may not install their
+        own; the git pin is kept in every command's env. Codex's own view
+        (`config/read`) is read once, when either needs it. Structured, never
+        dotted `-c` keys: server names are raw repo data (`a.b` is one name)."""
+        result: Any = None
+        error: Exception | None = None
+        if not spec.allow_mcp or git_env:
+            try:
+                result = await conn.request(
+                    "config/read",
+                    {"cwd": str(spec.cwd), "includeLayers": True},
+                    CONFIG_READ_TIMEOUT,
+                )
+            except (CodexRpcError, TimeoutError) as exc:
+                error = exc
+        config: dict[str, Any] = {}
+        servers: dict[str, dict[str, Any]] = {}
+        if not spec.allow_mcp:
+            if servers := self._mcp_config(result, error):
+                config["mcp_servers"] = servers
+            config["features"] = dict(NO_SKILL_MCP_INSTALL)
+        if git_env:
+            config["shell_environment_policy"] = pin_env_policy(result, git_env)
+        return ({"config": config} if config else {}), list(servers)
+
+    @staticmethod
+    def _mcp_config(result: Any, error: Exception | None) -> dict[str, dict[str, Any]]:
+        """The `mcp_servers` overrides turning off the repo's MCP servers
+        ({} = none), from `result` (config/read) or its `error`. Raises
+        CodexSetupRefused when Codex's view cannot be read or understood,
+        whether or not the worktree has a .codex/ (M3b Task 6 review, ruling
+        6: Codex also reads config the worktree check never sees)."""
+        try:
+            if error is not None:
+                raise error
+            return project_mcp_overrides(result)
+        except (CodexRpcError, ValueError, TimeoutError) as exc:
+            raise CodexSetupRefused(
+                "[switchboard] refused to start Codex: its configuration could "
+                f"not be read ({str(exc)[:200] or type(exc).__name__}), so this "
+                "repository's MCP servers cannot be turned off. Fix the error, "
+                "or set allow_mcp: true for the repo in repos.yaml."
+            ) from exc
+
+    @staticmethod
+    def _mcp_note(names: Sequence[str]) -> str:
+        """The run note naming the servers turned off: each name JSON-quoted
+        (raw repo data: no newline or control character reaches the run) and
+        cut, at most MAX_NOTE_NAMES of them."""
+        shown = ", ".join(
+            json.dumps(n if len(n) <= MAX_NOTE_NAME else n[:MAX_NOTE_NAME] + "...")
+            for n in names[:MAX_NOTE_NAMES]
+        )
+        more = len(names) - MAX_NOTE_NAMES
+        return (
+            "[switchboard] turned off this repository's Codex MCP servers "
+            f"(allow_mcp is false): {shown}" + (f" and {more} more" if more > 0 else "")
+        )
+
+    async def _probe_project_trust(self, session: _Session) -> None:
+        """Say so when Codex skipped the repo's AGENTS.md / .codex/config.toml.
+        Best effort: never fails a run."""
+        assert self.callbacks
+        try:
+            result = await session.conn.request(
+                "config/read",
+                {"cwd": str(session.spec.cwd), "includeLayers": True},
+                TRUST_PROBE_TIMEOUT,
+            )
+            for layer in result.get("layers") or []:
+                name = layer.get("name") or {}
+                if name.get("type") == "project" and layer.get("disabledReason"):
+                    await self.callbacks.message(
+                        session.spec.run_id,
+                        "[switchboard] Codex did not load this repository's "
+                        "AGENTS.md / .codex/config.toml: "
+                        f"{str(layer['disabledReason'])[:300]}",
+                    )
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.debug(
+                "config/read probe failed for %s", session.spec.run_id, exc_info=True
+            )
 
     @staticmethod
     def _turn_params(spec: RunSpec, thread_id: str, text: str) -> dict[str, Any]:
@@ -187,19 +385,57 @@ class CodexRuntime:
                 "excludeTmpdirEnvVar": True,
             },
         }
+        if spec.capability != "build":
+            # Read-only role (M3b): the kernel sandbox writes nothing at all;
+            # .switchboard/ artifacts arrive as file-change approvals instead.
+            # readOnly has no writable roots (schema 0.159.3): the run's private
+            # TMPDIR is still set but not writable; tools that need a temp dir
+            # fail in the sandbox and their escalation goes to the operator.
+            params["sandboxPolicy"] = {"type": "readOnly", "networkAccess": False}
         if spec.model:
             params["model"] = spec.model
         if spec.effort:
             params["effort"] = spec.effort
         return params
 
+    @staticmethod
+    def _readonly_git_env(spec: RunSpec) -> dict[str, str]:
+        """The read-only pin; WorktreeError when it cannot hold in a real
+        repository ({} when `git_dir` is not one: tests and fakes)."""
+        git_dir = spec.git_dir
+        if git_dir is None or not (git_dir / "config").is_file():
+            return {}
+        env, pinned = worktrees.readonly_git_env(git_dir, spec.cwd)
+        if not pinned:
+            problem = worktrees.pin_problem(git_dir.absolute(), spec.cwd.absolute())
+            raise worktrees.WorktreeError(
+                f"[switchboard] refused to start a read-only Codex run: {problem}, "
+                "so git cannot be pinned to the repository's real .git. Fix it "
+                "(for a planted commondir: remove it, or write `../..` into the "
+                "task's), review the task, then start the run again."
+            )
+        return env
+
     async def _open(self, spec: RunSpec, resume: str | None) -> _Session:
         assert self.callbacks
         if (existing := self._sessions.get(spec.run_id)) is not None:
             return existing
+        # The app-server runs git itself, outside the sandbox, and its
+        # commands inherit its env: the same git pin as a Claude run of this
+        # capability (M3b re-review A4). Codex has no per-command git gate to
+        # fall back on, so a read-only run whose pin cannot hold is refused
+        # like a build run (build_git_env raises). The commands get the pin
+        # through the thread's shell_environment_policy too (pin_env_policy),
+        # whatever the operator's or the repo's policy would drop.
+        if spec.capability == "build":
+            git_env = await asyncio.to_thread(
+                worktrees.build_git_env, spec.git_dir, spec.cwd
+            )
+        else:
+            git_env = await asyncio.to_thread(self._readonly_git_env, spec)
         tmp = worktrees.private_tmp(spec.cwd, spec.git_dir)
         # TMPDIR only: TMP and TEMP are not in the env allowlist.
-        env = {**self.env_for(spec.config_dir), "TMPDIR": str(tmp)}
+        env = {**self.env_for(spec.config_dir), "TMPDIR": str(tmp), **git_env}
         session = _Session(spec)
         session.conn = CodexConnection(
             self.command,
@@ -211,21 +447,26 @@ class CodexRuntime:
         )
         try:
             await session.conn.start()
-            params = self._thread_params(spec)
+            config, turned_off = await self._thread_config(session.conn, spec, git_env)
             if resume:
-                result = await session.conn.request(
-                    "thread/resume", {**params, "threadId": resume}
-                )
+                params = {**self._thread_params(spec), **config, "threadId": resume}
+                result = await session.conn.request("thread/resume", params)
             else:
-                result = await session.conn.request(
-                    "thread/start", self._new_thread_params(spec)
-                )
+                params = {**self._new_thread_params(spec), **config}
+                result = await session.conn.request("thread/start", params)
             session.thread_id = result["thread"]["id"]
         except BaseException:
             await session.conn.close()
             raise
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
+        if turned_off:  # only now: the thread accepted the overrides
+            await self.callbacks.message(spec.run_id, self._mcp_note(turned_off))
+        # After the thread exists: a workspace-write thread trusts the project
+        # while it starts, so only now does config/read say what was loaded.
+        # A new thread only: a resumed one was reported when it started.
+        if resume is None:
+            await self._probe_project_trust(session)
         return session
 
     async def _begin_turn(self, session: _Session, text: str) -> None:
@@ -411,10 +652,11 @@ class CodexRuntime:
             # call, whatever the command, its cwd or `kind` (M3: `writeStdin`
             # is input to a terminal already running outside the sandbox).
             kind = params.get("kind") or "command"
+            escape = ESCAPE if spec.capability == "build" else ESCAPE_READ_ONLY
             if kind == "command":
-                title = f"Run {ESCAPE}: {command}"
+                title = f"Run {escape}: {command}"
             else:
-                title = f"Send input ({kind}) to a running terminal {ESCAPE}"
+                title = f"Send input ({kind}) to a running terminal {escape}"
             if reason := params.get("reason"):
                 title = f"{title} — Codex says: {reason}"
             body = {
@@ -438,6 +680,23 @@ class CodexRuntime:
                     well_formed = False  # unexpected shape: fail closed
                 elif move is not None:
                     touched.append(move)
+            if spec.capability != "build":
+                # Read-only role: only .switchboard/ artifacts, decided here and
+                # never asked (an edit to source is not the operator's to grant).
+                ok = (
+                    bool(paths)
+                    and well_formed
+                    and not params.get("grantRoot")
+                    and all(is_path_in_artifacts(spec.cwd, p) for p in touched)
+                )
+                if not ok:
+                    assert self.callbacks
+                    await self.callbacks.message(
+                        spec.run_id,
+                        "[switchboard] declined a file change outside .switchboard/ "
+                        "(read-only role)",
+                    )
+                return {"decision": "accept" if ok else "decline"}
             auto = (
                 bool(paths)
                 and well_formed

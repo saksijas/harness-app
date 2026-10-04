@@ -276,3 +276,10 @@ def test_laptop_mode_codex_prefix(tmp_path) -> None:
     assert Config(settings=s2, accounts=[], repos=[]).codex_cli_prefix() == [
         "/opt/codex"
     ]
+
+
+def test_plugin_dir_is_optional_and_must_be_absolute() -> None:
+    assert settings().plugin_dir is None
+    assert settings(plugin_dir="/srv/plugins").plugin_dir == Path("/srv/plugins")
+    with pytest.raises(ValidationError, match="absolute"):
+        settings(plugin_dir="relative/x")

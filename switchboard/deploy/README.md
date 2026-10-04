@@ -59,7 +59,10 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
 - `switchboard doctor` checks all of this (`repo permissions`): no clone root or parent
   is group- or world-writable or owned by `sbworker` (an owner can chmod it back), and
   `.git/config` and `.git/hooks` are neither writable by group or others nor (on Linux)
-  missing the immutable flag.
+  missing the immutable flag. It also fails a repo whose config enables
+  `extensions.worktreeConfig` (workers can write each task's `config.worktree`), a
+  planted `.git/commondir`, and `include.path` / `includeIf.*` entries in `.git/config`
+  (the included file may be one workers can write: inline or remove them).
 - Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`
   and runs with `GIT_DIR` and `GIT_COMMON_DIR` pinned to the repo's own `.git`. A worker
   could otherwise create `.git/commondir` pointing at a git dir it controls, whose config
@@ -67,6 +70,34 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   still follows that file, the daemon also refuses to run any git command while
   `<repo>/.git/commondir` exists (a main repository never has one): creating and closing
   tasks then fail with a `commondir` error until you remove the file and review the repo.
+- A read-only (plan/review) Claude run gets the same pin for its own git commands,
+  which Switchboard may auto-allow (`git status`, `git diff`, ...): `GIT_DIR` is the
+  task's `.git/worktrees/<task>`, `GIT_COMMON_DIR` the real `.git`, plus `GIT_WORK_TREE`,
+  `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
+  `GIT_PAGER=cat` and `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` forcing
+  `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `core.pager=cat`. A build run of
+  the same task could otherwise plant a git dir (a `core.fsmonitor` command) and point
+  the task's `commondir` at it. The sudoers rule keeps these variables (section 4). If
+  the pin cannot hold (a planted `.git/commondir`, or the repo enables
+  `extensions.worktreeConfig`, whose `config.worktree` the worker can write), every git
+  command of a read-only run goes to you instead. The pin also requires the task's
+  `.git/worktrees/<task>/commondir` to read `../..` (or resolve to the real `.git`):
+  git's ref store follows that file even with `GIT_COMMON_DIR` set (git 2.54), so a
+  repointed one would make the task branch resolve to another commit. The dashboard's
+  "files changed" query refuses (with a `commondir` error) in that case too.
+- A build run gets a narrower pin (`GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE` and
+  `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` forcing `core.fsmonitor=false` and
+  `core.hooksPath=/dev/null`; the worker's global config stays, commits need `user.*`).
+  The Claude CLI and the Codex app-server run `git status`/`git log` themselves at
+  session start, outside the sandbox: without the pin a build command could repoint
+  the worktree's `.git` file or the task's `commondir` at a planted `core.fsmonitor`
+  and get it run on the next session. If the pin cannot hold (same conditions as
+  above), the build run is refused and fails with `refused to start a build run: ...`;
+  fix what it names and start it again. Consequences: repo hooks (`.git/hooks`,
+  `core.hooksPath`) never run for agent commits, and an agent `git` command aimed at
+  another repository (`git -C /elsewhere`, `git clone`) still uses the task's pin.
+  Codex runs get the same pin as Claude runs of their capability; a read-only Codex run
+  whose pin cannot hold is refused too (Codex has no per-command git gate).
 - Worktree branches are created with `--no-track`, so the daemon never writes
   `.git/config`.
 - Worktree removal uses `git worktree remove --force`, which does not run
@@ -112,7 +143,8 @@ requires (`codex homes`), and that `/srv/switchboard/accounts` is `root:root 071
 exactly one path component below the accounts root, and be owned by the user running the
 wrapper (`sbcodex`). Anything else, including a Claude account dir or `/etc`, is refused.
 
-Within a run: approval policy `on-request`, thread `sandbox: workspace-write`, and the
+Within a build run (read-only roles: see "Read-only roles, repo MCP servers and plugins"
+below): approval policy `on-request`, thread `sandbox: workspace-write`, and the
 turn's `sandboxPolicy` has writable roots only the task worktree and the repo's `.git`,
 with `networkAccess: false` and `excludeSlashTmp` / `excludeTmpdirEnvVar` set: Codex
 leaves `/tmp` and `$TMPDIR` writable by default, and on the server `/tmp` is shared across
@@ -143,6 +175,35 @@ accepted risk there; `switchboard doctor` reports it (`codex read isolation`, FA
 `worker user`), and M3c adds home read confinement.
 `tests/live/test_codex_live.py::test_unrelated_account_homes_are_readable_by_sandboxed_commands`
 characterizes it against a real Codex.
+
+### Read-only roles, repo MCP servers and plugins (M3b)
+
+Plan and review tasks run with the `read_only` capability: they may write only under
+`<worktree>/.switchboard/` (README, "Personas"). For Claude an in-process `PreToolUse`
+hook and `can_use_tool` enforce it, so a repo's own `permissions.allow` cannot widen it.
+A read-only Codex run gets the `read-only` thread sandbox and `sandboxPolicy: readOnly`
+on every turn: its commands can write nothing, not even the run's private `TMPDIR`
+(tools that need a temp dir fail, and their escalation reaches you as a question titled
+"Run OUTSIDE the Codex sandbox (network on, can write product source)"). Codex applies
+an approved file change itself, outside the sandbox, so the path check is the only
+limit there: every path and move target must resolve inside `.switchboard/` and an
+existing target must be a regular file with one link (`lstat`, `nlink == 1`), else it is
+declined, never asked. A read-only Codex run whose git pin cannot hold is refused.
+
+Repo MCP servers are off unless `allow_mcp: true` is set for the repo in `repos.yaml`.
+Claude runs use `--strict-mcp-config` (the repo's `.mcp.json` is ignored). Codex runs
+read Codex's own view of the configuration (`config/read`) before the thread starts and
+turn off every server in the project layer; the run is refused when that view cannot be
+read or has a layer type or shape Switchboard does not know (fails closed), and the run
+gets a note naming the servers it turned off. Skills may not install MCP servers
+(`features.skill_mcp_dependency_install = false`). Each Codex thread also carries the
+git pin as `shell_environment_policy.set`, so neither your account's `config.toml` nor a
+repo's `.codex/config.toml` can strip it from commands.
+
+Claude plugins come only from `plugin_dir` (see "6b. Plugins"), which must be root-owned
+and not writable by group or others: a worker that could write it could add a plugin or
+a `hooks/` directory after Switchboard checked it. Plugins with hooks or MCP/LSP servers
+are refused.
 
 ### One writer per workspace
 
@@ -199,6 +260,7 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/srv/switchboard/accounts` | root:root | 0711 | traversable parent of the account dirs, not listable, writable by nobody |
 | `/srv/switchboard/accounts/<claude alias>` | sbworker:sbworker | 0700 | Claude logins (`CLAUDE_CONFIG_DIR`) |
 | `/srv/switchboard/accounts/codex-<alias>` | sbcodex:sbcodex | 0700 | Codex logins (`CODEX_HOME`) |
+| `/srv/switchboard/plugins` | root:root | 0755 | optional `plugin_dir`: Claude plugins personas may use, without hooks (step 6b) |
 
 ## 1. Packages
 
@@ -284,7 +346,19 @@ Variables cross sudo only through `env_keep` in `/etc/sudoers.d/switchboard`:
 `CLAUDE_CONFIG_DIR` (the account, set by Switchboard) and what the Claude Agent SDK
 sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
 `CLAUDE_CODE_SDK_READS_SESSION_STATE`, `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`,
-`PWD`). `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
+`PWD`), plus the git pin of every run (read-only runs set all of these, build runs a subset): `GIT_DIR`, `GIT_COMMON_DIR`,
+`GIT_WORK_TREE`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, `GIT_OPTIONAL_LOCKS`,
+`GIT_PAGER`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`,
+`GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GIT_CONFIG_KEY_2` and `GIT_CONFIG_VALUE_2`,
+14 names (see "Accepted risk: workers can write the repo's `.git`" above). The Codex rule keeps
+the same git names; `codex-worker` validates them: the three paths must name one task
+(`/srv/switchboard/repos/<alias>/.git`, its `worktrees/<task>`, and
+`/srv/switchboard/worktrees/<repo>/<task>`, after `realpath`), the switches may only be
+`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
+`GIT_PAGER=cat`, and each `GIT_CONFIG_KEY_n`/`VALUE_n` pair only `core.fsmonitor=false`,
+`core.hooksPath=/dev/null` or `core.pager=cat`, so the daemon cannot use them to run a
+program as `sbcodex`. Codex runs therefore need their repos under
+`/srv/switchboard/repos`. `claude-worker` refuses to start without `CLAUDE_CONFIG_DIR` (except for
 `--version`), so a missing `env_keep` fails loudly instead of using `sbworker`'s own
 `~/.claude`. sudo also ORs its default umask (0022) into the daemon's `UMask=0007`, so
 `claude-worker` sets `umask 0007` itself before it starts the CLI; otherwise files the
@@ -333,6 +407,29 @@ in `accounts.yaml`:
     max_runs: 1
 ```
 
+**Codex trust.** Codex reads a repo's `AGENTS.md` and `.codex/config.toml` only when the
+account trusts the project (`[projects."<repo path>"] trust_level = "trusted"` in
+`CODEX_HOME/config.toml`; a CLI `-c` override does not grant it, and a worktree inherits
+its main repository's trust). Codex writes that entry itself, for the main repository
+path, on any `workspace-write` thread start: after one build run on an account, every
+later Codex run on that account trusts the repo, read-only Reviewer runs included.
+Read-only starts write nothing. So you only need to add it by hand for an account that
+has not run a build in the repo yet, for example one that only serves the Reviewer:
+
+```bash
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard codex-trust \
+  --config /etc/switchboard > /tmp/codex-trust.toml
+sudo -u sbcodex sh -c 'cat /tmp/codex-trust.toml >> /srv/switchboard/accounts/codex-a/config.toml'
+rm /tmp/codex-trust.toml
+```
+
+`switchboard codex-trust` prints one block per repo in `repos.yaml` (its explanation goes
+to stderr). `switchboard doctor` reports `codex trust <repo>/<account>` for every repo
+that ships `AGENTS.md` or `.codex/`, reading the file as `sbcodex`; without trust a run
+also gets the note "Codex did not load this repository's AGENTS.md / .codex/config.toml".
+Codex runs need their repos under `/srv/switchboard/repos` (`codex-worker` validates the
+git pin's paths, section 4).
+
 ## 6. Repositories
 
 ```bash
@@ -351,7 +448,15 @@ chmod -R g-w .git/hooks .git/config
 sudo -u sbworker git config --global --add safe.directory '*'
 sudo -u sbworker git config --global user.name "Switchboard agent"
 sudo -u sbworker git config --global user.email "agent@switchboard.invalid"
+# Codex build runs run git as sbcodex (the worktrees are owned by switchboard):
+sudo -u sbcodex git config --global --add safe.directory '*'
+sudo -u sbcodex git config --global user.name "Switchboard agent"
+sudo -u sbcodex git config --global user.email "agent@switchboard.invalid"
 ```
+
+Read-only runs set `GIT_CONFIG_GLOBAL=/dev/null`, so the `safe.directory` entry above
+does not apply to their git commands; checklist item 13 verifies that `git status` still
+works in a plan task on this host.
 
 Then, as root, once the repo is set up, make its config and hooks immutable (`.git`
 stays group-writable, so permissions alone would let `sbworker` rename them away):
@@ -363,7 +468,41 @@ chattr +i /srv/switchboard/repos/app/.git/hooks
 
 To change that repo's git config later (`git config …`, a new remote, hooks), run
 `chattr -i` on the path first and `chattr +i` again afterwards. See "Accepted risk"
-above for what a worker can still do inside `.git`.
+above for what a worker can still do inside `.git`. Keep `extensions.worktreeConfig`
+off and `include.path` / `includeIf` out of `.git/config` (doctor FAILs `repo
+permissions` otherwise). Repo hooks (`.git/hooks`, `core.hooksPath`) never run for agent
+commits: every run pins `core.hooksPath=/dev/null`.
+
+What a worker will find in the repo (its `CLAUDE.md`/`AGENTS.md`, skills, hooks, MCP
+servers, and the `roles:` / `allow_mcp` you set for it in `repos.yaml`):
+`switchboard repo setup --config /etc/switchboard [ALIAS]`, also in doctor as
+`repo setup <alias>`.
+
+## 6b. Plugins (optional)
+
+Personas can name Claude plugins (the Planner and Builder presets name `superpowers`).
+Plugins load only from the operator-owned `plugin_dir`, and Switchboard refuses any plugin
+that ships `hooks/`, `.mcp.json` or a root `settings.json`, declares `hooks`,
+`mcpServers` or `lspServers` in its `plugin.json` or in a Markdown file's frontmatter, or
+has a symlink pointing outside it. The stock `superpowers` plugin carries a `hooks/`
+directory (a SessionStart hook), so it is rejected as installed: copy it without hooks
+(the persona instructions name its skills, so the session-start hook is not needed):
+
+```bash
+sudo mkdir -p /srv/switchboard/plugins/superpowers
+sudo rsync -a --exclude hooks --exclude tests --exclude docs --exclude '.git*' \
+  ~/.claude/plugins/cache/claude-plugins-official/superpowers/<version>/ /srv/switchboard/plugins/superpowers/
+sudo chown -R root:root /srv/switchboard/plugins && sudo chmod -R go-w,a+rX /srv/switchboard/plugins
+```
+
+The directory name must equal the `name` in `.claude-plugin/plugin.json`. Then set
+`plugin_dir: /srv/switchboard/plugins` in `switchboard.yaml`. `switchboard doctor`
+reports `plugin dir` (FAIL when it is missing, writable by group or others anywhere
+inside, or holds an unusable plugin, naming the plugin and why) and `plugin dir
+readable by worker` (`sbworker` must be able to list it; Codex runs take no plugins). A
+plugin that cannot load is dropped from the run with a reason in the run's Setup; the
+run still starts. A repo can turn a plugin off with `enabledPlugins: {"<name>": false}`
+in its `.claude/settings.json`.
 
 ## 7. Configuration
 
@@ -543,6 +682,20 @@ Run after the first deploy and after every update.
     (`thread/resume`), and a task whose start was interrupted starts on the next tick
     (the reservations are reconciled: `GET /api/tasks/<id>` shows `reservation.*` events).
 
+13. Personas (M3b). `switchboard doctor` shows PASS for `repo setup <alias>` (a
+    WARNING in its detail names a hook binary the worker lacks), `plugin dir` and, with
+    `plugin_dir` set, `plugin dir readable by worker`; `codex trust <repo>/<account>`
+    passes once the account has run a build in the repo or you added the block (step
+    5b). `switchboard persona list --config /etc/switchboard` lists Planner, Builder,
+    Reviewer and Stack Reviewer. On the dashboard, create a `plan` task (New task, Mode
+    "plan"): the Planner writes its plan under `.switchboard/` in the worktree, an edit to
+    product source is refused, and its auto-allowed `git status` works (if git reports
+    "dubious ownership", read-only runs need a `safe.directory` their pinned config can
+    see: record it in the execution record). Its run page's Setup section shows the
+    persona, plugins loaded or dropped, `MCP off` and the instructions sent. A Codex
+    `review` task's activity includes the note naming the repo MCP servers turned off
+    when the repo has any.
+
 ## Updating
 
 ```bash
@@ -554,7 +707,14 @@ install -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/cla
 systemctl restart switchboard
 ```
 
-If the update changed `deploy/` files, install them again (steps 4 and 9). Upgrading an
+If the update changed `deploy/` files, install them again (steps 4 and 9). Upgrading to
+M3b: reinstall `deploy/sudoers` and both Codex wrappers (step 4: the git pin's 14
+`GIT_*` names, validated by `codex-worker`), add `sbcodex`'s git config (step 6),
+optionally set up `plugin_dir` (step 6b), and check Codex trust (step 5b). The database
+migrates itself (migration 2): existing tasks become mode `code` and run as the Builder,
+existing runs keep working. New Claude sessions get Claude Code's system prompt (M2 and
+M3a workers had an empty one); a session resumed from before the upgrade keeps its old
+options. Upgrading an
 M2 host to M3: also run `chown root:root /srv/switchboard/accounts && chmod 0711
 /srv/switchboard/accounts` (M2 made it `sbworker:sbworker 0700`, which locks `sbcodex`
 out of its home; doctor's `accounts dir` FAILs until then). After a Codex CLI upgrade, run the live test (`switchboard/README.md`, Tests). Then

@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from switchboard.core import persona_store
+from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.service import Core
 from switchboard.text import truncate
 
@@ -13,15 +15,37 @@ def _task_row(task: Any) -> dict[str, str]:
     return {"task_id": task.id, "title": task.title, "repo": task.repo}
 
 
+def _run_persona(run: Any) -> str | None:
+    """The persona name frozen on the run (None for a pre-M3b run)."""
+    if not run.persona_json:
+        return None
+    try:
+        return PersonaSnapshot.from_json(run.persona_json).name
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
 def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
-    """Capped lists plus exact totals (`*_total`) so callers never understate."""
-    titles = {t.id: t.title for t in core.list_tasks()}
+    """Capped lists plus exact totals (`*_total`) so callers never understate.
+    Queue and run entries carry the task's mode and persona name (None: no
+    persona named; the mode's default is resolved when the run starts)."""
+    tasks = {t.id: t for t in core.list_tasks()}
+    personas = persona_store.list_personas(core, include_archived=True)
+    names = {p.id: p.name for p in personas}
+    active = [p for p in personas if not p.archived]
     runs = core.list_runs(statuses=OPEN_RUN_STATUSES)
     queue = core.list_tasks(("queued",))
     drafts = core.list_tasks(("draft",))
     pending = core.pending_questions()
     return {
-        "queue": [_task_row(t) for t in queue[:LIST_CAP]],
+        "queue": [
+            {
+                **_task_row(t),
+                "mode": t.mode,
+                "persona": names.get(t.persona_id) if t.persona_id else None,
+            }
+            for t in queue[:LIST_CAP]
+        ],
         "queue_total": len(queue),
         "drafts": [_task_row(t) for t in drafts[:LIST_CAP]],
         "drafts_total": len(drafts),
@@ -29,9 +53,11 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
             {
                 "run_id": r.id,
                 "task_id": r.task_id,
-                "title": titles.get(r.task_id, ""),
+                "title": t.title if (t := tasks.get(r.task_id)) else "",
                 "status": r.status,
                 "runtime": r.runtime,
+                "mode": t.mode if t else None,
+                "persona": _run_persona(r),
             }
             for r in runs[:max_runs]
         ],
@@ -41,6 +67,17 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
             for q in pending[:LIST_CAP]
         ],
         "pending_total": len(pending),
+        # Non-archived personas, so the orchestrator never invents a name.
+        "personas": [
+            {
+                "name": p.name,
+                "role": p.role,
+                "runtime": p.runtime,
+                "capability": p.capability,
+            }
+            for p in active[:LIST_CAP]
+        ],
+        "personas_total": len(active),
     }
 
 

@@ -197,7 +197,16 @@ def test_status_snapshot_and_format(tmp_path) -> None:
     run = core.create_run(task.id, "claude", "build", "claude-a", "/w", "sb/x")
     core.raise_question(run.id, "decision", {"questions": []})
     snap = status_snapshot(core)
-    assert snap["queue"] == [{"task_id": queued.id, "title": "Next", "repo": "app"}]
+    # M3b final review P7: queue and run entries carry mode and persona.
+    assert snap["queue"] == [
+        {
+            "task_id": queued.id,
+            "title": "Next",
+            "repo": "app",
+            "mode": "code",
+            "persona": None,
+        }
+    ]
     assert snap["drafts"] == []
     assert snap["runs"] == [
         {
@@ -206,6 +215,8 @@ def test_status_snapshot_and_format(tmp_path) -> None:
             "title": "Fix readme",
             "status": "waiting",
             "runtime": "claude",
+            "mode": "code",
+            "persona": None,
         }
     ]
     assert [q["kind"] for q in snap["pending_questions"]] == ["decision"]

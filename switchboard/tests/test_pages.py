@@ -298,3 +298,21 @@ def test_permission_without_input_or_title_renders(env):
     assert page.status_code == 200 and "WebFetch" in page.text
     inbox = client.get("/", headers=H).text
     assert f'href="/q/{q.id}"' in inbox and "WebFetch" in inbox
+
+
+# Review of Task 3 (ruling 2): a persona refusal on start is the same readable
+# 409 the page gives for a busy workspace or a missing runtime, not a 500.
+def test_new_task_start_refused_by_persona_is_a_409(env, monkeypatch):
+    from switchboard.core.persona_resolve import PersonaMismatch
+
+    client, _core, manager = env
+
+    async def refuse(task_id, **kw):
+        raise PersonaMismatch("no persona for mode review on claude")
+
+    monkeypatch.setattr(manager, "start_task", refuse)
+    r = client.post(
+        "/new", headers=H, data={"title": "T", "repo": "app", "start": "on"}
+    )
+    assert r.status_code == 409
+    assert "no persona for mode review on claude" in r.text

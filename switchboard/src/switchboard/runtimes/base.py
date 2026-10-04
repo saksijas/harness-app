@@ -24,8 +24,19 @@ class RunSpec:
     # in Codex and ignore the rest):
     instructions: str = ""
     skills: tuple[str, ...] = ()
-    plugins: tuple[str, ...] = ()
+    plugins: tuple[str, ...] = ()  # absolute plugin directories (M3b Task 5)
     capability: str = "build"
+    # Repo MCP servers: Claude runs with strict_mcp_config unless allow_mcp;
+    # Codex turns off every server in the project layer of its own config
+    # unless allow_mcp (runtimes/codex.py) and posts the names it turned
+    # off to the run. disable_mcp is what detection found (core/agent_setup.py,
+    # "detected" in the setup report), not what was turned off; Codex does not
+    # send it, since a name Codex cannot resolve fails the whole thread.
+    allow_mcp: bool = False
+    disable_mcp: tuple[str, ...] = ()
+    # The run has no stored setup (started before M3b Task 5). A resumed
+    # Claude session of such a run keeps its old system-prompt options.
+    legacy_setup: bool = False
 
 
 class RuntimeCallbacks(Protocol):

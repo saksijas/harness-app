@@ -17,7 +17,7 @@ from switchboard.config import (
     pop_secret,
     pop_telegram_token,
 )
-from switchboard.core import capacity
+from switchboard.core import capacity, persona_seed
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
@@ -27,7 +27,7 @@ from switchboard.orchestrator.tools import (
     allowed_tool_names,
     build_server,
 )
-from switchboard.web.api import api_router
+from switchboard.web.api import api_router, install_error_handlers
 from switchboard.web.dashboard import dashboard_built, dashboard_router
 from switchboard.web.pages import pages_router
 from switchboard.web.stream import EventStreams
@@ -101,6 +101,7 @@ def build(
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     core = Core(connect(settings.db_path))
     capacity.sync_accounts(core, config.accounts)
+    persona_seed.seed_personas(core)
     if runtimes is None:
         from switchboard.runtimes.claude import ClaudeRuntime
 
@@ -211,6 +212,7 @@ def build(
         redoc_url=None,
         openapi_url=None,
     )
+    install_error_handlers(app)
     app.include_router(api_router(manager, chat=chat, streams=live), prefix="/api")
     dist = settings.dashboard_path
     built = dashboard_built(dist)

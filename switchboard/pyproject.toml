@@ -34,7 +34,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-switchboard = ["web/templates/*.html"]
+switchboard = ["web/templates/*.html", "personas_seed.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

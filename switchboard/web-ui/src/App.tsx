@@ -4,6 +4,7 @@ import { useLiveStatus } from "./live/LiveEvents";
 import { Chat } from "./pages/Chat";
 import { NewTask } from "./pages/NewTask";
 import { Overview } from "./pages/Overview";
+import { Personas } from "./pages/Personas";
 import { QuestionPage, Questions } from "./pages/Questions";
 import { RunDetail } from "./pages/RunDetail";
 import { Settings } from "./pages/Settings";
@@ -26,6 +27,7 @@ function Nav() {
         </NavLink>
         <NavLink to="/chat">Chat</NavLink>
         <NavLink to="/tasks/new">New task</NavLink>
+        <NavLink to="/personas">Personas</NavLink>
         <NavLink to="/settings">Settings</NavLink>
       </nav>
       <span className={`live live-${status}`} role="status" aria-label="Live updates">
@@ -48,6 +50,7 @@ export function App() {
           <Route path="/tasks/new" element={<NewTask />} />
           <Route path="/tasks/:taskId" element={<TaskDetail />} />
           <Route path="/chat" element={<Chat />} />
+          <Route path="/personas" element={<Personas />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<p className="muted">Not found.</p>} />
         </Routes>

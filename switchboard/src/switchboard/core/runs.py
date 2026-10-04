@@ -1,18 +1,26 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 from switchboard.activity import summarize_tool
-from switchboard.config import Config
-from switchboard.core import capacity, worktrees
+from switchboard.config import Config, RepoConfig
+from switchboard.core import agent_setup, capacity, persona_resolve, worktrees
+from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
 from switchboard.core.models import Question, Run, Task
+from switchboard.core.personas import PersonaSnapshot
+from switchboard.core.plugins import scan_plugins
 from switchboard.core.service import Core
 from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
 
 log = logging.getLogger(__name__)
+
+# Repo setup detection reads the worktree (a huge or hung directory, a FUSE
+# mount); past this the run starts with a "timed out" setup instead.
+SETUP_DETECTION_TIMEOUT = 10.0
 
 Listener = Callable[[str, dict[str, Any]], Awaitable[None]]
 
@@ -36,17 +44,47 @@ class RuntimeUnavailable(Exception):
     """The task's runtime is not registered in this daemon."""
 
 
-def build_prompt(task: Task) -> str:
+class RuntimeLocked(RuntimeUnavailable):
+    """The task's worktree belongs to another runtime (its first run's).
+
+    Each runtime trusts files in the worktree that the other may write: Codex
+    (workspaceWrite) can write `.claude/settings.json`, whose `env` the Claude
+    CLI applies over the git pin; a Claude build run can rewrite
+    `.codex/config.toml` (M3b final security review S1a, S4). A subclass of
+    RuntimeUnavailable, so the API (409), the orchestrator (a tool error) and
+    the queue (parks the task) refuse it with this reason."""
+
+
+@dataclass(frozen=True)
+class _Waiting:
+    """Why `_start` queued a task instead of starting it: no account of
+    `runtime` is pickable right now ("account": disabled, cooling down or at
+    max_runs), or every global run slot is taken ("slot")."""
+
+    runtime: str
+    cause: Literal["account", "slot"]
+
+
+def build_prompt(task: Task, capability: str = "build") -> str:
     parts = [f"# Task: {task.title}"]
     if task.linear_id:
         parts.append(f"Linear issue: {task.linear_id}")
     if task.body:
         parts.append(task.body)
-    parts.append(
-        "Work in the current directory (a git worktree on its own branch). "
-        "Commit your work with clear messages. Ask with AskUserQuestion when a "
-        "product decision is needed. When finished, summarize what you changed."
-    )
+    if capability == "read_only":
+        parts.append(
+            "Work in the current directory. You cannot change product source. "
+            "Write your output as files under .switchboard/ in the current "
+            "directory (create it if needed). Ask with AskUserQuestion when a "
+            "product decision is needed. When finished, summarize your result "
+            "and name the file."
+        )
+    else:
+        parts.append(
+            "Work in the current directory (a git worktree on its own branch). "
+            "Commit your work with clear messages. Ask with AskUserQuestion when a "
+            "product decision is needed. When finished, summarize what you changed."
+        )
     return "\n\n".join(parts)
 
 
@@ -70,25 +108,117 @@ class RunManager:
         for listener in self.listeners:
             await listener(kind, data)
 
+    def _snapshot(self, run: Run) -> PersonaSnapshot:
+        """The persona frozen at run start; never re-read from the personas
+        table. A pre-M3b run (no snapshot) gets the legacy one."""
+        if run.persona_json:
+            return PersonaSnapshot.from_json(run.persona_json)
+        return persona_resolve.legacy_snapshot(
+            run.runtime, run.role, self.core.get_task(run.task_id).mode
+        )
+
+    def snapshot_of(self, run: Run) -> PersonaSnapshot:
+        """The run's persona snapshot (the legacy one for a pre-M3b run)."""
+        return self._snapshot(run)
+
     def _spec(self, run: Run) -> RunSpec:
         task = self.core.get_task(run.task_id)
+        snap = self._snapshot(run)
         account = next(
             (a for a in self.config.accounts if a.alias == run.account), None
         )
         if account is None:
             raise KeyError(f"account {run.account!r} not in config")
         repo = self.config.repo(task.repo)
+        # The setup composed at run start (frozen like the snapshot). A run
+        # without one (started before M3b Task 5) keeps its old behaviour:
+        # the bare persona text, no plugins, repo MCP servers as the CLI loads
+        # them.
+        eff = EffectiveSetup.from_json(run.setup_json) if run.setup_json else None
         return RunSpec(
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
-            model=self.config.settings.default_model(run.runtime),
+            model=snap.model or self.config.settings.default_model(run.runtime),
             session_id=run.session_id,
             auto_allow_commands=tuple(repo.auto_allow_commands),
             git_dir=repo.path / ".git",
             runtime=run.runtime,
-            capability=run.role,
+            effort=snap.effort,
+            instructions=eff.instructions if eff else snap.instructions,
+            skills=eff.listed_skills if eff else snap.skills,
+            plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
+            capability=snap.capability,
+            allow_mcp=eff.allow_mcp if eff else True,
+            disable_mcp=eff.disable_mcp if eff else (),
+            legacy_setup=eff is None,
         )
+
+    def _usable_plugins(self, run_id: str, paths: tuple[str, ...]) -> tuple[str, ...]:
+        """The run's frozen plugin directories that still pass validation
+        (M3b Task 6 review, ruling 8). A plugin can change after the run
+        started (it grew hooks/ or an .mcp.json, or left the operator
+        directory): it is re-checked whenever the session (re)opens, the way
+        start checked it (`scan_plugins`, matched by the frozen path), and a
+        rejected one is dropped with a run note. Blocking, bounded file IO."""
+        if not paths:
+            return ()
+        scanned = {
+            str(i.path): i for i in scan_plugins(self.config.settings.plugin_dir)
+        }
+        kept: list[str] = []
+        for path in paths:
+            info = scanned.get(path)
+            if info is not None and info.usable:
+                kept.append(path)
+                continue
+            name = info.name if info is not None else Path(path).name
+            why = (
+                "; ".join(info.problems)
+                if info is not None
+                else "it is no longer in the operator plugin directory"
+            )
+            self.core.record_run_message(
+                run_id, f"[switchboard] plugin {name} was not loaded: {why}"[:500]
+            )
+        return tuple(kept)
+
+    def _effective_setup(
+        self, snap: PersonaSnapshot, worktree: Path, repo: RepoConfig
+    ) -> EffectiveSetup:
+        """Detect the worktree's own setup and compose the run's. Blocking
+        file IO (run it in a thread); never raises, so a run always starts."""
+        plugin_dir = self.config.settings.plugin_dir
+        try:
+            setup = agent_setup.detect_setup(worktree)
+            return agent_setup.effective_setup(snap, setup, repo, plugin_dir)
+        except Exception as exc:
+            log.exception("composing the setup for %s failed", worktree)
+            failed = RepoSetup(problems=(f"setup detection failed: {exc!r}"[:300],))
+            return agent_setup.effective_setup(snap, failed, repo, None)
+
+    async def _effective_setup_bounded(
+        self, snap: PersonaSnapshot, worktree: Path, repo: RepoConfig
+    ) -> EffectiveSetup:
+        """_effective_setup in a thread, at most SETUP_DETECTION_TIMEOUT. On a
+        timeout the run starts with only the persona's side composed (the
+        thread cannot be cancelled; it finishes on its own and is ignored)."""
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self._effective_setup, snap, worktree, repo),
+                timeout=SETUP_DETECTION_TIMEOUT,
+            )
+        except TimeoutError:
+            log.warning("setup detection timed out for %s", worktree)
+            timed_out = RepoSetup(problems=("setup detection timed out",))
+            # The operator's plugin dir is scanned (not the worktree).
+            return await asyncio.to_thread(
+                agent_setup.effective_setup,
+                snap,
+                timed_out,
+                repo,
+                self.config.settings.plugin_dir,
+            )
 
     def _closed(self, run_id: str) -> bool:
         return self.core.get_run(run_id).status in ("done", "stopped")
@@ -113,7 +243,9 @@ class RunManager:
                 return
             if run.session_id is None:
                 # A fresh session knows nothing about the task: restate it.
-                text = f"{build_prompt(self.core.get_task(run.task_id))}\n\n{text}"
+                task = self.core.get_task(run.task_id)
+                capability = self._snapshot(run).capability
+                text = f"{build_prompt(task, capability)}\n\n{text}"
             if not self.core.claim_workspace(
                 run.task_id, holder="resume", run_id=run.id
             ):
@@ -162,30 +294,73 @@ class RunManager:
         task_id: str,
         *,
         runtime: str | None = None,
-        role: str = "build",
+        role: str | None = None,
         prompt: str | None = None,
     ) -> Run | None:
+        """Start a run now, or queue the task and return None (no capacity)."""
+        out = await self._start(task_id, runtime=runtime, role=role, prompt=prompt)
+        return out if isinstance(out, Run) else None
+
+    def check_runtime_lock(self, task_id: str, runtime: str) -> None:
+        """Raise RuntimeLocked when the task's worktree belongs to another
+        runtime: the one of its first run (its run rows are the record)."""
+        if earlier := self.core.list_runs(task_id=task_id):
+            first = earlier[-1]  # list_runs is newest first
+            if first.runtime != runtime:
+                raise RuntimeLocked(
+                    f"task {task_id} ran on {first.runtime} (run {first.id}) and "
+                    f"its worktree stays with {first.runtime}: a {runtime} run "
+                    f"there could load files a {first.runtime} agent wrote "
+                    "(.claude/settings.json, .codex/config.toml). Switch the "
+                    f"task back to a {first.runtime} persona, or create a new "
+                    f"task for the {runtime} run."
+                )
+
+    async def _start(
+        self,
+        task_id: str,
+        *,
+        runtime: str | None = None,
+        role: str | None = None,
+        prompt: str | None = None,
+    ) -> Run | _Waiting:
         task = self.core.get_task(task_id)
-        runtime = runtime or task.default_runtime
-        if runtime not in self.runtimes:  # before any claim, worktree or run
+        # PersonaMismatch here, before any claim, worktree or run.
+        snap = persona_resolve.snapshot_for(self.core, task, runtime)
+        runtime = snap.runtime
+        role = role or snap.role
+        # The worktree stays with the runtime of the task's first run (its run
+        # rows are the record), refused before any claim, worktree or run.
+        self.check_runtime_lock(task_id, runtime)
+        # The runtime the run will use (the persona's, not the task's
+        # default_runtime), checked before any claim, worktree or run.
+        if runtime not in self.runtimes:
             raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
+        if reason := self.unavailable_reason(runtime):
+            raise RuntimeUnavailable(reason)
+        # Configured accounts that are all disabled or cooling down are
+        # capacity, not a refusal (M3b final review P1): pick_account finds
+        # none below, so the task is queued and waits like any full queue.
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)
         try:
-            account = capacity.pick_account(self.core, runtime)
-            if account is None or not capacity.has_global_slot(
+            account = capacity.pick_account(self.core, runtime, snap.preferred_accounts)
+            full = not capacity.has_global_slot(
                 self.core, self.config.settings.max_concurrent_runs
-            ):
+            )
+            if account is None or full:
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
                 if task.status != "queued":
                     self.core.queue_task(task_id)
-                return None
+                # A full daemon outranks a missing account: nothing can start.
+                return _Waiting(runtime, "slot" if full else "account")
             repo = self.config.repo(task.repo)
             path, branch = worktrees.ensure_worktree(
                 repo, self.config.settings.worktree_root, task.id
             )
             self.core.set_task_worktree(task.id, str(path), branch)
+            eff = await self._effective_setup_bounded(snap, path, repo)
             run = self.core.create_run(
                 task.id,
                 runtime,
@@ -194,6 +369,8 @@ class RunManager:
                 str(path),
                 branch,
                 bind_reservation=True,
+                persona_json=snap.to_json(),
+                setup_json=eff.to_json(),
             )
         except BaseException:
             # Unbound claims only: a bound reservation belongs to its run.
@@ -203,7 +380,7 @@ class RunManager:
         run = self.core.get_run(run.id)
         try:
             await self.runtimes[runtime].start(
-                self._spec(run), prompt or build_prompt(task)
+                self._spec(run), prompt or build_prompt(task, snap.capability)
             )
         except Exception as exc:  # runtime could not open a session
             await self.failed(run.id, "crash", str(exc))
@@ -223,28 +400,55 @@ class RunManager:
         self.core.record_task_event(task_id, "task.start_failed", error=error)
         await self._notify("task_start_failed", {"task_id": task_id, "error": error})
 
+    def _queue_runtime(self, task: Task) -> str | None:
+        """The runtime a queued task's persona resolves to; None when it
+        cannot resolve (start_task then parks the task)."""
+        try:
+            return persona_resolve.snapshot_for(self.core, task).runtime
+        except persona_resolve.PersonaMismatch:
+            return None
+
+    def _next_in_turn(self, waiting: set[str]) -> Task | None:
+        """The first queued task whose runtime is not waiting for an account."""
+        for task in self.core.list_tasks(("queued",)):
+            if not waiting or self._queue_runtime(task) not in waiting:
+                return task
+        return None
+
     async def pump_queue(self) -> list[Run]:
+        """Start queued tasks in order: FIFO per runtime. A task whose runtime
+        has no pickable account right now (disabled, cooling down, at
+        max_runs) holds back only that runtime's later tasks this tick; a full
+        daemon (the global slot limit) holds back the whole queue."""
         started: list[Run] = []
+        waiting: set[str] = set()  # runtimes with no pickable account
         async with self._pump_lock:
-            while (task := capacity.next_queued_task(self.core)) is not None:
-                if reason := self.unavailable_reason(task.default_runtime):
-                    await self._park(task.id, reason)
-                    continue
+            while (task := self._next_in_turn(waiting)) is not None:
+                # _start checks the runtime the persona resolves to and
+                # raises RuntimeUnavailable (parked below) when it can never
+                # run (no configured account, locked to another runtime).
                 try:
-                    run = await self.start_task(task.id)
-                except worktrees.WorktreeError as exc:
+                    out = await self._start(task.id)
+                except (
+                    worktrees.WorktreeError,
+                    persona_resolve.PersonaMismatch,
+                    RuntimeUnavailable,
+                ) as exc:
                     await self._park(task.id, str(exc))
                     continue
                 except WorkspaceBusy:
                     # Started elsewhere between our read and our claim. Still
                     # queued and held: leave it for the next tick, no spin.
-                    again = capacity.next_queued_task(self.core)
+                    again = self._next_in_turn(waiting)
                     if again is not None and again.id == task.id:
                         break
                     continue
-                if run is None:  # no capacity right now: keep FIFO order
-                    break
-                started.append(run)
+                if isinstance(out, _Waiting):
+                    if out.cause == "slot":  # the daemon is full: keep order
+                        break
+                    waiting.add(out.runtime)  # this runtime waits, others go on
+                    continue
+                started.append(out)
         return started
 
     # --- RuntimeCallbacks ------------------------------------------------

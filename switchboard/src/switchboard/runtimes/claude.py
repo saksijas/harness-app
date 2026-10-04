@@ -11,6 +11,7 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookMatcher,
     PermissionResultAllow,
     PermissionResultDeny,
     ResultMessage,
@@ -21,9 +22,10 @@ from claude_agent_sdk import (
 )
 
 from switchboard.config import Config, SandboxConfig
+from switchboard.core import agent_setup, worktrees
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
-from switchboard.runtimes.policy import is_auto_allowed
+from switchboard.runtimes.policy import decide
 from switchboard.runtimes.sandbox import isolation_options
 
 log = logging.getLogger(__name__)
@@ -45,6 +47,41 @@ def _error_kind(msg: ResultMessage) -> str:
 
 def _stopped() -> PermissionResultDeny:
     return PermissionResultDeny(message="Run was stopped", interrupt=True)
+
+
+def _capability_hooks(
+    spec: RunSpec, allow_git: bool = True
+) -> dict[str, list[HookMatcher]] | None:
+    """Read-only runs: decide every tool call BEFORE the CLI's own permission
+    rules, so a repo's `permissions.allow` cannot widen the role. `deny` and
+    `ask` here beat allow rules; an allowed call returns nothing and continues
+    through the normal flow (and `can_use_tool`, which applies `decide` again)."""
+    if spec.capability == "build":
+        return None
+
+    async def pre_tool_use(
+        input_data: Any, tool_use_id: str | None, context: Any
+    ) -> dict[str, Any]:
+        data = input_data if isinstance(input_data, dict) else {}
+        d = decide(
+            str(data.get("tool_name", "")),
+            data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {},
+            spec.cwd,
+            spec.auto_allow_commands,
+            spec.capability,
+            allow_git=allow_git,
+        )
+        if d.kind == "allow":
+            return {}
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": d.kind,
+                "permissionDecisionReason": d.reason,
+            }
+        }
+
+    return {"PreToolUse": [HookMatcher(matcher=None, hooks=[pre_tool_use])]}
 
 
 class ClaudeRuntime:
@@ -129,18 +166,67 @@ class ClaudeRuntime:
     async def _open(self, spec: RunSpec, resume: str | None) -> None:
         if spec.run_id in self._sessions:
             return
+        # The repo's .claude/settings.json `env` reaches the CLI and its Bash
+        # commands on top of options.env, so it could undo the git pin below
+        # (M3b final security review S1b). Checked at every open, resume too.
+        if problem := await asyncio.to_thread(agent_setup.claude_env_problem, spec.cwd):
+            raise worktrees.WorktreeError(
+                f"[switchboard] refused to start a Claude session: {problem}"
+            )
+        isolation = self.isolation(spec.config_dir, spec.git_dir)
+        allow_git = True
+        if spec.capability == "build":
+            # The CLI's own startup git and the agent's git commands stay on
+            # the repo's real .git (M3b re-review A2); raises (the run fails
+            # with the reason) when that cannot hold.
+            git_env = await asyncio.to_thread(
+                worktrees.build_git_env, spec.git_dir, spec.cwd
+            )
+            isolation["env"] = {**isolation["env"], **git_env}
+        else:
+            # Read-only: the CLI and its commands run git pinned to the repo's
+            # real config, never a git dir a build run planted (M3b review I3);
+            # if that cannot hold, no git command is auto-allowed.
+            git_env, allow_git = await asyncio.to_thread(
+                worktrees.readonly_git_env, spec.git_dir, spec.cwd
+            )
+            isolation["env"] = {**isolation["env"], **git_env}
+        # Persona (M3b): role text appended to Claude Code's own prompt,
+        # effort, and operator plugins (each becomes --plugin-dir). Every new
+        # session gets the claude_code preset: system_prompt=None makes the
+        # SDK send `--system-prompt ""`, an EMPTY prompt, which is what M2 and
+        # M3a workers ran with (M3b Task 6 review, ruling 3). A resumed
+        # pre-M3b session (no stored setup: started by code that sent Claude
+        # no persona text) keeps exactly that, so it is not changed mid-way.
+        extra: dict[str, Any] = {}
+        if not (resume and spec.legacy_setup):
+            prompt: dict[str, Any] = {"type": "preset", "preset": "claude_code"}
+            if spec.instructions:
+                prompt["append"] = spec.instructions
+            extra["system_prompt"] = prompt
+        if spec.effort:
+            extra["effort"] = spec.effort
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
             cli_path=self.cli_path,
-            **self.isolation(spec.config_dir, spec.git_dir),
+            **isolation,
             model=spec.model,
             resume=resume,
             permission_mode="default",
             # Repos listed in repos.yaml are operator-trusted, so their committed
             # .claude settings apply (and CLAUDE.md loads); the agent itself cannot
-            # auto-edit .claude/ (see policy.py).
+            # auto-edit .claude/ (see policy.py). Persona skills are never passed
+            # as `skills=`: that option filters context and would hide the repo's
+            # own skills (they are named in the instructions instead).
             setting_sources=["project"],
-            can_use_tool=partial(self._can_use_tool, spec),
+            plugins=[{"type": "local", "path": p} for p in spec.plugins],
+            # Repo MCP servers are off unless the repo allows them: with
+            # mcp_servers left at {} the CLI ignores .mcp.json (whatever it
+            # contains), user and plugin MCP servers.
+            strict_mcp_config=not spec.allow_mcp,
+            can_use_tool=partial(self._can_use_tool, spec, allow_git=allow_git),
+            hooks=_capability_hooks(spec, allow_git),
+            **extra,
         )
         client = self.client_factory(options=options)
         await client.connect()
@@ -216,6 +302,8 @@ class ClaudeRuntime:
         tool_name: str,
         tool_input: dict[str, Any],
         context: ToolPermissionContext,
+        *,
+        allow_git: bool = True,
     ) -> PermissionResultAllow | PermissionResultDeny:
         if tool_name == "AskUserQuestion":
             answer = await self._ask(
@@ -226,8 +314,18 @@ class ClaudeRuntime:
             return PermissionResultAllow(
                 updated_input={**tool_input, "answers": answer.get("answers", {})}
             )
-        if is_auto_allowed(tool_name, tool_input, spec.cwd, spec.auto_allow_commands):
+        decision = decide(
+            tool_name,
+            tool_input,
+            spec.cwd,
+            spec.auto_allow_commands,
+            spec.capability,
+            allow_git=allow_git,
+        )
+        if decision.kind == "allow":
             return PermissionResultAllow()
+        if decision.kind == "deny":
+            return PermissionResultDeny(message=decision.reason)
         answer = await self._ask(
             spec,
             "permission",
