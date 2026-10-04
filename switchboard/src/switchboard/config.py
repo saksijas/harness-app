@@ -177,6 +177,11 @@ class Settings(BaseModel):
     claude_cli: Path | None = None
     probe_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     # end M3c Task 2
+    # M3c Task 7 fixes: "retry on another account" copies a Claude session
+    # (core/session_move.py, at most MAX_COPY_BYTES) and kills the copy
+    # after this.
+    session_copy_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
+    # end M3c Task 7 fixes
     # M3c Task 5: an account whose fresh usage (any window) is at or above
     # this percent is passed over while another account is free; when every
     # free account is over it, the least used one still runs
