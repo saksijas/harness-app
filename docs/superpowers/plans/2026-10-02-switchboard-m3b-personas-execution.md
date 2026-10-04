@@ -144,6 +144,86 @@ Task 6 fixes (Codex review rulings and the system-prompt discovery):
 10. **Dashboard runtime**: New task no longer sends `runtime`; the server derives it from
     the persona, so a Codex persona never meets a hard-coded `claude` (422).
 
+## Final review and fix wave
+
+### Final review: security fixes
+
+Controller rulings S1 to S4 from the final security review, fixed on `switchboard-m3b`
+(failure-mode tests written first and seen failing, then the fix). Full suite after the
+wave: 1367 passed, 4 skipped, 8 deselected (live); `ruff check` clean.
+
+1. **S1a (important): runtime lock per worktree** (`20f92e4`). A repo's
+   `.claude/settings.json` `env` block reaches the Claude CLI and its Bash commands on
+   top of `options.env`, and Codex's `workspaceWrite` sandbox can write that file; a
+   task whose persona runtime is PATCHed from Codex to Claude reused the worktree.
+   `start_task` now refuses a run whose runtime differs from the task's FIRST run
+   (source of truth: the task's existing run rows, the oldest `runs.runtime`; no new
+   column or event), before any claim, worktree or run row. `RuntimeLocked` subclasses
+   `RuntimeUnavailable`, so the existing handlers give the readable reason: 409 from
+   `start_or_409`, a tool error from the orchestrator's `start_run`, and the queue parks
+   the task (`task.start_failed`). The message names both runtimes, the first run and
+   the fix (switch back to a persona of the first runtime, or create a new task). The
+   lock is per task, not per worktree directory: a released and re-created worktree
+   checks out the same branch, which carries what the first runtime committed.
+   `core/runs.py` was touched only for this check (and the exception class).
+   Tests: `tests/test_runtime_lock.py` (Codex run, persona PATCHed to Claude, start
+   refused; the reverse; no run row, no held claim, no session; same runtime allowed;
+   409, tool error, queue park).
+2. **S1b: defence in depth** (`3aab494`). `detect_setup` reports the env names of
+   `.claude/settings.json` (`RepoSetup.claude_env`, capped like other names) and the
+   unsafe ones (`claude_env_unsafe`, computed over ALL names, so the cap cannot hide one;
+   an over-long name is shown cut with `...`). `agent_setup.claude_env_problem(root)` is
+   the `pin_problem`-style reason; `ClaudeRuntime._open` checks it at every session open
+   and resume (both capabilities) and refuses with `WorktreeError("[switchboard] refused
+   to start a Claude session: ...; fix: ...")`, so the run fails with that text before a
+   CLI starts. Unsafe: any `GIT_*`, `LD_*`, `DYLD_*`, `PAGER`, `EDITOR`, `VISUAL`,
+   `SHELL`, `BASH_ENV`, `ENV`, `PATH`, compared upper-cased. Doctor's `repo setup
+   <alias>` FAILs on the same reason, and `describe_setup` (doctor and `switchboard repo
+   setup`) shows `env [...]` and `Claude runs refused: settings env sets ...`.
+   Tests: `tests/test_claude_settings_env.py`.
+3. **S2 (minor): Codex hooks in `.codex/config.toml`** (`daabfeb`). codex-cli 0.159.3
+   also loads project hooks (`HookSource: project`) from the `hooks` table of the
+   project config.toml, in the `ConfiguredHookMatcherGroup` shape. `detect_setup` parses
+   it from the same size-capped read as `mcp_servers` and reports it through the same
+   `_hooks` shape handling as `.codex/hooks.json` (source `.codex/config.toml`, at most
+   `MAX_HOOKS` per file, missing binaries warned). Decision 13 holds: reported, never
+   stripped. Tests: `tests/test_codex_toml_hooks.py`.
+4. **S3 (minor): `codex-worker` requires both safety pairs** (`aa1dec2`). Whenever
+   `GIT_DIR` is set, the `GIT_CONFIG_COUNT` pairs must include `core.fsmonitor=false`
+   and `core.hooksPath=/dev/null` (both pins in `core/worktrees.py` set them); each pair
+   is still validated alone as before. New bad-env cases in
+   `test_codex_worker_validates_the_git_pin`: no pairs, fsmonitor only, hooksPath only,
+   fsmonitor twice, read-only pin with only the pager.
+5. **S4 (minor): a Claude build run rewrites `.codex/config.toml` for a later Codex run**
+   (M2). Covered by S1a's lock; the reverse direction is pinned by the same parametrized
+   test (`test_a_task_cannot_switch_runtime[claude]`: Claude run, persona PATCHed to
+   Codex, start refused).
+
+Deviations from the rulings, and why:
+
+- S1b refuses more names than the ruling lists, for the same reason (each lets a
+  repo-controlled env run a program or undo the pin): `HOME` and `XDG_CONFIG_HOME`
+  (git's global config: filters, aliases, `core.sshCommand`), `BASH_FUNC_*` (exported
+  bash functions, e.g. a `git` function), `NODE_OPTIONS`, `PROMPT_COMMAND`, `ZDOTDIR`.
+- S1b fails closed: a `.claude/settings.json` that Switchboard cannot check (larger
+  than 256 KB, a symlink out of the repo, a hard link, invalid JSON, an `env` that is
+  not an object) also refuses a Claude session (and FAILs doctor), because the CLI may
+  still load it.
+- S1a "API 409": the API has no route that starts an EXISTING task directly.
+  `start_or_409` (used by `POST /tasks` with `start`, and the M1 form) answers 409 for
+  `RuntimeLocked` (tested); `POST /tasks/{id}/queue` still answers 200 and the queue
+  parks the task with the reason (`task.start_failed`), because `web/api.py` belongs to
+  the parallel product fix wave. A pre-check there (`queue` refusing a locked task with
+  409) is a small follow-up.
+
+Unverified:
+
+- "A settings `env` block wins over the SDK's `options.env`" is from the review, not
+  observed: the Claude live test cannot run here. The S1b refusal makes it moot either
+  way (no Claude session opens with such a key).
+- `shellcheck` is not installed on the Mac; the changed `codex-worker` passed `bash -n`
+  and its tests only.
+
 ## Decisions as built
 
 The plan's decisions (numbered as there), then decisions taken during execution.
@@ -230,6 +310,15 @@ Taken during execution:
     (unregistered, no configured account, or no usable account -> `RuntimeUnavailable`,
     parked by the queue), not `Task.default_runtime`; the orchestrator's `start_run` no
     longer pre-checks `default_runtime`.
+19. **A task's worktree stays with its first run's runtime** (final security review S1a,
+    S4): a later run on the other runtime is refused (`RuntimeLocked`) before any
+    claim, worktree or run. To switch runtime, create a new task.
+20. **A repo settings `env` that could undo the git pin refuses Claude sessions**
+    (final security review S1b): `GIT_*`, pager/editor/shell names, loader preloads,
+    `PATH` and the extras listed above, or a settings file that cannot be checked.
+    Reported in the repo setup report; doctor FAILs.
+21. **Codex hooks in `.codex/config.toml` are reported** like `.codex/hooks.json`
+    (final security review S2; decision 13 unchanged).
 
 ## Deviations from the plan
 
@@ -338,6 +427,15 @@ variable is missing (pre-existing).
 - From M3a, still open: Codex DB writes on every notification (M2), account homes must be
   dedicated (M5), `requestUserInput` keyed by question text (M8), `ruff format --check`
   not clean for pre-existing files.
+
+- Final security review: "settings `env` wins over SDK env" unverified (S1b makes it
+  moot); `POST /tasks/{id}/queue` parks a runtime-locked task instead of answering 409
+  (follow-up for `web/api.py`); the S1b list does not cover names that leak rather than
+  execute (`ANTHROPIC_BASE_URL`, `HTTPS_PROXY` and similar in a repo's settings `env`
+  could redirect the Claude account's traffic): repos are operator-trusted, the
+  runtime lock stops a Codex run from planting them, and a Claude run cannot write
+  `.claude/` (its sandbox), so only a committed file can set them; doctor's `env [...]`
+  line shows them.
 
 ## Open items for M3c
 
