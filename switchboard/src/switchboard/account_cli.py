@@ -1,0 +1,259 @@
+"""`switchboard account ...` commands: list, check, login, disable, enable (M3c).
+
+- `list` reads Core only (no probe: it works while a provider is down) and
+  prints no path, token or fingerprint beyond 8 characters.
+- `check` probes now through the real HealthMonitor rules (duplicate, drift,
+  re-enable of a probe-disabled account); `--accept-login` first makes a
+  pending login change the baseline.
+- `login` runs the provider's own interactive login (absolute binary or the
+  server's sudo wrapper, never a shell function) with an allowlisted
+  environment, then probes and applies the result like `check`.
+- `disable` sets the operator flag, which no probe clears; `enable` clears it
+  (and any cooldown, and the usable switch-off).
+
+Exit codes: 0 ok; 1 an account is not healthy or the login failed; 2 a usage
+error (unknown alias, no terminal, nothing to accept, missing directory).
+"""
+
+import argparse
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+from switchboard.config import AccountConfig, Config
+from switchboard.core import account_state as st
+from switchboard.core import capacity
+from switchboard.core.account_health import AccountProber
+from switchboard.core.account_status import account_status
+from switchboard.core.health_monitor import HealthMonitor
+from switchboard.core.service import Core
+from switchboard.core.store import connect
+
+Interactive = Callable[[Sequence[str], Mapping[str, str]], int]
+
+LOGIN_VERIFIED = "login verified by the operator"
+
+
+def _interactive(argv: Sequence[str], env: Mapping[str, str]) -> int:
+    """The provider's login in the operator's terminal (stdin/stdout shared).
+    Ctrl-C aborts it: reported as a failed login, never verified."""
+    try:
+        return subprocess.run(list(argv), env=dict(env)).returncode
+    except KeyboardInterrupt:
+        return 130
+    except OSError:
+        return 127
+
+
+def _open(config: Config) -> Core:
+    config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+    core = Core(connect(config.settings.db_path))
+    capacity.sync_accounts(core, config.accounts)
+    return core
+
+
+def _usage_text(s: st.AccountState) -> str:
+    parts = [
+        f"{w.kind} {w.used_percent}%" for w in s.usage if w.used_percent is not None
+    ]
+    return ", ".join(parts) or "-"
+
+
+def _rows(core: Core, configured: set[str], hint: str) -> list[dict[str, str | None]]:
+    now = core.clock()
+    rows: list[dict[str, str | None]] = []
+    for s in st.list_states(core):
+        if s.alias not in configured:
+            continue  # a row left by an alias removed from accounts.yaml
+        status = account_status(s, now, hint)
+        rows.append(
+            {
+                "alias": s.alias,
+                "provider": s.provider,
+                "status": status.label,
+                "health": s.health,
+                "usage": _usage_text(s),
+                "fix": status.fix,
+                "fingerprint": (s.fingerprint or "")[:8] or None,
+            }
+        )
+    return rows
+
+
+def _print_check(core: Core, aliases: Sequence[str], hint: str) -> bool:
+    all_ok = True
+    for alias in aliases:
+        s = st.get_state(core, alias)
+        status = account_status(s, core.clock(), hint)
+        ok = status.label == "ready" and s.health == "ok"
+        all_ok &= ok
+        print(
+            f"{alias}: {'ok' if ok else status.label} - {s.health_detail or s.health}"
+        )
+        if status.fix and not ok:
+            print(f"  fix: {status.fix}")
+    return all_ok
+
+
+def login_command(
+    config: Config, acct: AccountConfig, prober: AccountProber
+) -> tuple[list[str], dict[str, str]]:
+    """The provider's login argv and its environment: the probes' allowlist
+    (no SWITCHBOARD_*, no GH_*). Server mode goes through the sudo wrappers,
+    so the login runs as the worker user that owns the directory."""
+    if acct.provider == "claude":
+        return [*prober.claude_prefix(), "auth", "login"], prober.claude_env(
+            acct.config_dir
+        )
+    env = dict(prober.codex_env_for(acct.config_dir))
+    if config.settings.worker_user:
+        # codex-worker accepts TMPDIR only as a run's own temp dir; the
+        # operator's shell value would be refused (and a login needs none).
+        env.pop("TMPDIR", None)
+    return [*config.codex_cli_prefix(), "login"], env
+
+
+def _owner(config: Config, acct: AccountConfig) -> str | None:
+    s = config.settings
+    if not s.worker_user:
+        return None
+    return (
+        (s.codex_worker_user or s.worker_user)
+        if acct.provider == "codex"
+        else s.worker_user
+    )
+
+
+def _missing(path: Path) -> bool:
+    """True only when the directory is definitely absent. On the server the
+    daemon user may not be allowed to look (PermissionError): not missing,
+    the wrapper validates it as the owner. (os.stat, not Path.exists: that
+    one reads any OSError, EACCES included, as absent.)"""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def run(
+    args: argparse.Namespace,
+    config: Config,
+    config_hint: str,
+    *,
+    prober: AccountProber | None = None,
+    run_interactive: Interactive | None = None,
+    isatty: Callable[[], bool] | None = None,
+) -> int:
+    cmd = args.account_command
+    alias = getattr(args, "alias", None)
+    known = {a.alias: a for a in config.accounts}
+    if alias is not None and alias not in known:
+        print(f"unknown account: {alias}", file=sys.stderr)
+        return 2
+    if cmd == "check" and args.accept_login and alias is None:
+        print("--accept-login needs an alias", file=sys.stderr)
+        return 2
+    if cmd == "login":  # refused before anything is opened, synced or run
+        if not (isatty or sys.stdin.isatty)():
+            print(
+                "account login needs a terminal: the provider's login asks you to "
+                "finish in a browser. Run it from an interactive shell.",
+                file=sys.stderr,
+            )
+            return 2
+        acct = known[alias]
+        owner = _owner(config, acct)
+        if owner and _missing(acct.config_dir):
+            print(
+                f"{acct.config_dir} does not exist. fix: install -d -o {owner} "
+                f"-m 0700 {acct.config_dir}",
+                file=sys.stderr,
+            )
+            return 2
+    core = _open(config)
+    if cmd == "enable":
+        capacity.enable_account(core, alias)
+        print(f"enabled {alias}")
+        return 0
+    if cmd == "disable":
+        st.set_disabled(core, alias, True, args.reason or "")
+        print(f"disabled {alias}")
+        return 0
+    if cmd == "list":
+        rows = _rows(core, set(known), config_hint)
+        if args.json:
+            print(json.dumps(rows))
+            return 0
+        for r in rows:
+            print(f"{r['alias']:<14}{r['provider']:<8}{r['status']:<40}{r['usage']}")
+            if r["fix"]:
+                print(f"  fix: {r['fix']}")
+        return 0
+    prober = prober or AccountProber(config)
+    monitor = HealthMonitor(core, config.accounts, prober)
+    if cmd == "check":
+        if args.accept_login:
+            try:
+                st.accept_drift(core, alias)
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
+        aliases = [alias] if alias else sorted(known)
+        asyncio.run(monitor.check(set(aliases)))
+        return 0 if _print_check(core, aliases, config_hint) else 1
+    return _login(
+        config,
+        core,
+        known[alias],
+        prober,
+        monitor,
+        config_hint,
+        run_interactive or _interactive,
+    )
+
+
+def _login(
+    config: Config,
+    core: Core,
+    acct: AccountConfig,
+    prober: AccountProber,
+    monitor: HealthMonitor,
+    hint: str,
+    run_interactive: Interactive,
+) -> int:
+    if not config.settings.worker_user and _missing(acct.config_dir):
+        acct.config_dir.mkdir(parents=True, mode=0o700)
+    argv, env = login_command(config, acct, prober)
+    print(
+        f"Logging {acct.alias} in ({acct.provider}). Finish the browser step, "
+        "then come back.",
+        flush=True,
+    )
+    code = run_interactive(argv, env)
+    if code != 0:
+        print(
+            f"{acct.provider} login exited with {code}; nothing was verified",
+            file=sys.stderr,
+        )
+        return 1
+    results = asyncio.run(monitor.check({acct.alias}))
+    s = st.get_state(core, acct.alias)
+    if (
+        results.get(acct.alias) is not None
+        and results[acct.alias].status == "ok"
+        and s.health == "ok"
+        and not s.usable
+        and not s.disabled
+    ):
+        # The operator just logged in and the probe verified it (not a
+        # duplicate or drift): bring back an account a run switched off. The
+        # operator `disabled` flag and any cooldown are left alone.
+        st.set_usable(core, acct.alias, True, LOGIN_VERIFIED)
+    return 0 if _print_check(core, [acct.alias], hint) else 1

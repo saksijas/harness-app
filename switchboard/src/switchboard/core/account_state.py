@@ -276,3 +276,19 @@ def last_unusable_reason(core: Core, alias: str) -> str | None:
 
 
 # end M3c Task 3
+
+
+# M3c Task 6: the operator's `switchboard account check <alias> --accept-login`.
+def accept_drift(core: Core, alias: str) -> None:
+    """Make the pending (drifted) login the alias's baseline. ValueError when
+    there is none: a check without a pending change accepts nothing. Health
+    goes to `unknown` (out of `capacity.FLAGGED_HEALTH`) until the next
+    probe, which the CLI runs at once; that probe still flags a duplicate."""
+    cur = get_state(core, alias)  # KeyError for an unknown alias
+    if not cur.drift_fingerprint:
+        raise ValueError(f"{alias} has no login change to accept")
+    set_fingerprint(core, alias, cur.drift_fingerprint)  # baseline; drift cleared
+    record_health(core, alias, "unknown", "login change accepted; run account check")
+
+
+# end M3c Task 6
