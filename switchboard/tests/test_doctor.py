@@ -1725,3 +1725,71 @@ def test_plain_git_urls_do_not_warn(tmp_path, fake_home):
     )
     by = {c.name: c for c in home_checks(laptop(tmp_path, fake_home), fake_home)}
     assert "git config credentials" not in by
+
+
+# M3c final fixes: gh in laptop mode. Failure modes: (a) the laptop fix line
+# tells the operator to `sudo -u <daemon_user>` (there is no daemon user:
+# it is them); (b) gh's default login keeps its token in the macOS Keychain
+# (service "gh:github.com"), which sandboxed Bash can reach whatever denyRead
+# says, and doctor never says so; (c) that probe asks for the secret (`-w`),
+# prints what `security` said, or runs off macOS / without --canary.
+from switchboard.doctor import GH_KEYCHAIN_SERVICE, gh_keychain_check  # noqa: E402
+
+
+def test_laptop_gh_login_fix_has_no_sudo(tmp_path) -> None:
+    config, _ = make_github(tmp_path)
+    checks = github_checks(
+        config, {}, gh_runner(1, "")[0], daemon_user="me", daemon_uid=7,
+        stat_fn=gh_stat(0o700, 7),
+    )  # fmt: skip
+    bad = by_name(checks)["github auth"]
+    assert not bad.ok and "sudo" not in bad.detail
+    assert f"fix: env GH_CONFIG_DIR={config.settings.gh_config_dir} " in bad.detail
+    assert "--insecure-storage" in bad.detail
+    (tmp_path / "s").mkdir()
+    server = gh_server(tmp_path / "s")
+    checks = github_checks(
+        server, {}, gh_runner(1, "")[0], daemon_user="switchboard", daemon_uid=7,
+        stat_fn=gh_stat(0o700, 7),
+    )  # fmt: skip
+    server_fix = by_name(checks)["github auth"].detail
+    assert "sudo -u switchboard env GH_CONFIG_DIR=" in server_fix
+
+
+def test_gh_keychain_item_fails_existence_only(tmp_path) -> None:
+    config, _ = make_github(tmp_path)
+    runner, calls = keychain_runner({GH_KEYCHAIN_SERVICE}, out="gho_LOOKALIKE")
+    bad = gh_keychain_check(config, runner)
+    probe = ["/usr/bin/security", "find-generic-password", "-s", "gh:github.com"]
+    assert calls == [probe]
+    assert not bad.ok
+    assert "sandboxed" in bad.detail and "--insecure-storage" in bad.detail
+    assert f"GH_CONFIG_DIR={config.settings.gh_config_dir}" in bad.detail
+    assert "gho_LOOKALIKE" not in bad.detail and '"svce"' not in bad.detail
+
+
+def test_gh_keychain_absent_passes_and_errors_are_inconclusive(tmp_path) -> None:
+    config, _ = make_github(tmp_path)
+    ok = gh_keychain_check(config, keychain_runner(set())[0])
+    assert ok.ok and not ok.warn
+    odd = gh_keychain_check(config, keychain_runner(set(), code_for_missing=127)[0])
+    assert odd.ok and odd.warn and "inconclusive" in odd.detail
+
+
+def test_the_gh_keychain_probe_runs_with_the_canary_on_macos_only(tmp_path) -> None:
+    home = make_home(tmp_path)
+    cfg = laptop(tmp_path, home)
+    canary = Check("home canary", True, "denied")
+    runner, calls = keychain_runner({GH_KEYCHAIN_SERVICE})
+
+    def wrapped(argv):
+        if argv[0] == "/usr/bin/security":
+            return runner(argv)
+        return FakeRunner()(argv)
+
+    names = by_name(run_checks(cfg, {}, wrapped, platform="darwin", canary=canary))
+    assert not names["gh keychain"].ok
+    for kw in ({"platform": "linux", "canary": canary}, {"platform": "darwin"}):
+        calls.clear()
+        assert "gh keychain" not in by_name(run_checks(cfg, {}, wrapped, **kw))
+        assert calls == []

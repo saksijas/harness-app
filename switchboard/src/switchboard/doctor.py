@@ -941,8 +941,11 @@ def github_checks(
     unset = [arg for name in GH_TOKEN_NAMES for arg in ("-u", name)]
     argv = ["env", *unset, f"GH_CONFIG_DIR={cfg}", gh, "auth", "status"]
     res = runner([*hop, *argv, "--hostname", "github.com"])
+    # M3c final fixes: the sudo hop only in server mode (in laptop mode the
+    # daemon user is the operator).
+    as_daemon = f"sudo -u {daemon_user} " if s.worker_user else ""
     login_fix = (
-        f"sudo -u {daemon_user} env GH_CONFIG_DIR={cfg} {gh} auth login "
+        f"{as_daemon}env GH_CONFIG_DIR={cfg} {gh} auth login "
         "--hostname github.com --git-protocol https --insecure-storage"
     )
     if res.returncode == 0:
@@ -1053,6 +1056,7 @@ def run_checks(
             home = [c for c in home if c.name != "home canary"] + [canary]
             if platform == "darwin":  # M3c security review
                 home.append(keychain_check(config, runner))
+                home.append(gh_keychain_check(config, runner))  # M3c final fixes
         checks += home
         reason = "worker_user is not set: agents run as the daemon user"
         return [*checks, Check("worker user", False, reason)]
@@ -1411,3 +1415,38 @@ def keychain_check(config: Config, runner: Runner) -> Check:
             warn=True,
         )  # fmt: skip
     return Check(name, True, "no Claude Code credentials item in the Keychain")
+
+
+# M3c final fixes: gh's default login (without --insecure-storage) keeps its
+# token in the login Keychain under this service, reachable from sandboxed
+# Bash like the Claude item above.
+GH_KEYCHAIN_SERVICE = "gh:github.com"
+
+
+def gh_keychain_check(config: Config, runner: Runner) -> Check:
+    """Existence only, like keychain_check: `security find-generic-password
+    -s gh:github.com` without -w / -g; only the exit status is read. macOS
+    laptop mode, --canary."""
+    name = "gh keychain"
+    res = runner([SECURITY, "find-generic-password", "-s", GH_KEYCHAIN_SERVICE])
+    if res.returncode == SECURITY_NOT_FOUND:
+        return Check(name, True, "no gh token item in the Keychain")
+    if res.returncode != 0:
+        return Check(
+            name, True,
+            f"inconclusive: `security` failed for {GH_KEYCHAIN_SERVICE} "
+            f"(exit {res.returncode})",
+            warn=True,
+        )  # fmt: skip
+    s = config.settings
+    gh_dir = str(s.gh_config_dir) if s.gh_config_dir else "<gh_config_dir>"
+    return Check(
+        name, False,
+        f"your login Keychain holds a GitHub token ({GH_KEYCHAIN_SERVICE}, "
+        "from a gh login without --insecure-storage) and sandboxed Bash can "
+        "reach the Keychain (mach-lookup com.apple.SecurityServer; denyRead "
+        "does not cover it). fix: env GH_CONFIG_DIR="
+        f"{gh_dir} {s.gh_cli or 'gh'} auth login --hostname github.com "
+        "--git-protocol https --insecure-storage, then remove the Keychain "
+        "item (gh auth logout for that login, or Keychain Access)",
+    )  # fmt: skip
