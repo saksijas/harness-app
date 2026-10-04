@@ -383,3 +383,31 @@ test("Check now keeps pending state and errors per account", async () => {
   await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
   expect(screen.getByRole("alert")).toHaveTextContent("claude-a: a is broken");
 });
+
+// M3c github login: Settings carries the GitHub section; it never raises an
+// alert of its own (the other sections' alerts stay the only ones).
+test("shows the GitHub login state next to the other sections", async () => {
+  mockApi({
+    "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
+    "GET /api/accounts": () => json(accounts()),
+    "GET /api/repos": () => json([]),
+    "GET /api/github": () =>
+      json({
+        configured: true,
+        signed_in: false,
+        login: null,
+        fix: "switchboard github login --config /home/me/sb",
+      }),
+  });
+  renderPage(<Settings />);
+  const github = await screen.findByRole("region", { name: "GitHub" });
+  expect(await within(github).findByText("GitHub: not signed in")).toBeInTheDocument();
+  expect(
+    within(github).getByText("switchboard github login --config /home/me/sb"),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByText("Signed in through Tailscale as me@example.com"),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+// end M3c github login

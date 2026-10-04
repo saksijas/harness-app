@@ -41,3 +41,6 @@ export type AddRepoStatus = Omit<Schemas["RepoAddStatusOut"], "state"> & {
   state: Schemas["RepoAddStatusOut"]["state"] | "needs_root";
   root_steps?: string[] | null;
 };
+
+// M3c github login
+export type GithubStatus = Schemas["GithubStatusOut"];

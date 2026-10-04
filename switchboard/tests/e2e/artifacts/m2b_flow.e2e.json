@@ -169,7 +169,8 @@
         "Check now"
       ],
       "check_now": "claude-a: health checks are off in this build",
-      "picker": "GitHub is not set up: gh_config_dir is missing from switchboard.yaml. fix: see deploy/README.md (GitHub), then run `switchboard doctor`"
+      "github_command": "switchboard github login, then restart the daemon",
+      "picker": "GitHub is not set up: gh_config_dir is missing from switchboard.yaml. fix: run `switchboard github login` (on a server as the daemon user), then restart the daemon"
     },
     "step": "9 on a phone no page is wider than the screen and Inbox stays in reach"
   }

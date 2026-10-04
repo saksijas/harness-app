@@ -296,6 +296,12 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const longSlug = `octo/${"a-very-long-repository-name-without-breaks".repeat(3)}`;
   await page.getByLabel("Repository (owner/name)").fill(longSlug);
   await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
+  // M3c github login: GitHub is not set up here, so the section shows the
+  // CLI command (with --config <dir>), which must wrap at phone width too.
+  const githubSection = page.getByRole("region", { name: "GitHub" });
+  await expect(githubSection.getByText("GitHub: not set up")).toBeVisible();
+  const githubCommand = await githubSection.locator("pre.command").innerText();
+  // end M3c github login
   const settingsOverflow = await overflow();
   expect(settingsOverflow, "Settings is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m3c-phone-settings.png", fullPage: true });
@@ -308,6 +314,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
       account_roles: accountRoles,
       check_now: await checkAlert.innerText(),
       picker: await pickerAlert.innerText(),
+      github_command: githubCommand, // M3c github login
     },
     overflow_px: {
       run: runOverflow,
