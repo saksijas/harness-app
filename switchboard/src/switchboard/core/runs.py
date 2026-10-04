@@ -76,6 +76,19 @@ class _Waiting:
     cause: Literal["account", "slot"]
 
 
+# M3c Task 5 fixes: the id of the task's latest `run.account_chosen` event
+# after event id `?` (the task's last wait), or NULL. `subject_id IN (...)`
+# with `id > ?` is a range SEARCH on events_subject (subject_type,
+# subject_id, id) per run of the task: only events written since the last
+# wait are read, never every run event (782 ms per tick at 1M events).
+_LAST_START_SQL = (
+    "SELECT MAX(id) AS id FROM events WHERE subject_type = 'run'"
+    " AND subject_id IN (SELECT id FROM runs WHERE task_id = ?)"
+    " AND id > ? AND kind = 'run.account_chosen'"
+)
+# end M3c Task 5 fixes
+
+
 def _reason_rows(refusals: tuple[capacity.Refusal, ...]) -> list[dict[str, str]]:
     """Refusals as event data (M3c Task 5)."""
     return [{"alias": r.alias, "reason": r.reason} for r in refusals]
@@ -440,11 +453,10 @@ class RunManager:
             (task_id,),
         ).fetchone()
         if last is not None:
+            # M3c Task 5 fixes: an indexed range search since the last wait
+            # (the JOIN form scanned every run event, 782 ms at 1M events).
             started = self.core.conn.execute(
-                "SELECT MAX(e.id) AS id FROM events e JOIN runs r"
-                " ON e.subject_type = 'run' AND e.subject_id = r.id"
-                " WHERE r.task_id = ? AND e.kind = 'run.account_chosen'",
-                (task_id,),
+                _LAST_START_SQL, (task_id, last["id"])
             ).fetchone()["id"]
             old = json.loads(last["data_json"])
             same = old.get("reasons") == reasons and old.get("global_slot") == slot

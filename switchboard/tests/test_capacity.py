@@ -1,4 +1,6 @@
-from datetime import timedelta
+import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -6,7 +8,7 @@ from switchboard.config import AccountConfig
 from switchboard.core import account_state as st
 from switchboard.core import capacity
 from switchboard.core.service import Core
-from switchboard.core.store import connect
+from switchboard.core.store import connect, iso
 
 
 @pytest.fixture
@@ -323,3 +325,111 @@ def test_waiting_note_agrees_with_select_account(core):
     st.record_health(core, "claude-b", "drift", "changed; fix: x")
     assert view() == (False, False)
     assert "disabled, logged out" in capacity.waiting_note(core, "claude")
+
+
+# --- M3c Task 5 fixes (review findings) -------------------------------------
+#
+# Failure modes, written before the code:
+#  1. a stored used_percent that is not an int ("93", true) raises in
+#     max()/>= or is read as 1% (bool), crashing selection for every account
+#     and stopping pump_queue;
+#  2. a float used_percent is dropped although it is a real reading (the
+#     probes round floats to int; a stored one is read the same way), or a
+#     NaN one is kept;
+#  3. a usage_at in the future (clock skew, a bad write) counts as fresh
+#     forever and pins an account as "over the limit";
+#  4. a cooldown reason changes text at UTC midnight ("14:00Z" becomes
+#     "2026-10-05 14:00Z"), so the dedupe sees a new reason set each day;
+#  5. waiting_note says "waiting" but not why, or grows without bound with
+#     long health details.
+
+
+def _raw_usage(core, alias, pct, at=None):
+    window = {"kind": "weekly", "used_percent": pct, "resets_at": None}
+    core.conn.execute(
+        "UPDATE accounts SET usage_json = ?, usage_at = ? WHERE alias = ?",
+        (json.dumps([window]), at or core.now(), alias),
+    )
+
+
+@pytest.mark.parametrize("bad", ["93", True, False, [93], {"v": 93}])
+def test_a_non_int_used_percent_is_dropped_not_fatal(core, bad):
+    _raw_usage(core, "claude-a", bad)
+    _usage(core, "claude-b", 40)
+    assert st.get_state(core, "claude-a").usage == ()
+    sel = capacity.select_account(core, "claude")
+    assert sel.alias == "claude-a" and sel.refusals == ()  # unknown usage is 0
+
+
+@pytest.mark.parametrize("bad", ["93", True])
+def test_fresh_windows_drops_a_non_int_percent_it_is_handed(core, bad):
+    good = st.UsageWindow("session", 95, None)
+    state = replace(
+        st.get_state(core, "claude-a"),
+        usage=(st.UsageWindow("weekly", bad, None), good),
+        usage_at=core.now(),
+    )
+    assert capacity._fresh_windows(state, core.clock()) == [good]
+
+
+def test_a_none_percent_is_unknown_and_a_float_is_read_as_int(core):
+    _raw_usage(core, "claude-a", None)
+    [w] = st.get_state(core, "claude-a").usage
+    assert w.used_percent is None
+    assert capacity.select_account(core, "claude").alias == "claude-a"
+    _raw_usage(core, "claude-a", 93.7)
+    [w] = st.get_state(core, "claude-a").usage
+    assert w.used_percent == 93 and type(w.used_percent) is int
+    sel = capacity.select_account(core, "claude")
+    assert sel.alias == "claude-b"
+    assert _reasons(sel) == [("claude-a", "weekly usage 93% (limit 90%)")]
+    core.conn.execute(
+        "UPDATE accounts SET usage_json = ? WHERE alias = 'claude-a'",
+        ('[{"kind": "weekly", "used_percent": NaN, "resets_at": null}]',),
+    )
+    assert st.get_state(core, "claude-a").usage == ()
+    assert capacity.select_account(core, "claude").alias == "claude-a"
+
+
+def test_a_usage_reading_from_the_future_is_stale(core):
+    now = core.clock()
+    _raw_usage(core, "claude-a", 99, at=iso(now + timedelta(minutes=10)))
+    sel = capacity.select_account(core, "claude")
+    assert sel.alias == "claude-a" and sel.refusals == ()
+    _raw_usage(core, "claude-a", 99, at=iso(now + timedelta(minutes=4)))  # skew
+    sel = capacity.select_account(core, "claude")
+    assert sel.alias == "claude-b"
+    assert _reasons(sel) == [("claude-a", "weekly usage 99% (limit 90%)")]
+
+
+def test_a_cooldown_reason_reads_the_same_before_and_after_midnight(core):
+    late = datetime(2026, 10, 4, 23, 50, tzinfo=UTC)
+    until = datetime(2026, 10, 5, 3, 0, tzinfo=UTC)
+    core.clock = lambda: late
+    st.set_typed_cooldown(core, "claude-a", until, "session", "s")
+    before = _reasons(capacity.select_account(core, "claude"))
+    core.clock = lambda: late + timedelta(minutes=20)  # past UTC midnight
+    after = _reasons(capacity.select_account(core, "claude"))
+    want = [("claude-a", "session cooldown until 2026-10-05 03:00Z")]
+    assert before == after == want
+
+
+def test_waiting_note_says_which_account_waits_for_what(core):
+    capacity.set_cooldown(core, "claude-a", core.clock() + timedelta(minutes=5))
+    busy(core, "claude-b")
+    note = capacity.waiting_note(core, "claude")
+    assert note.startswith("queued: waiting for a usable account")
+    assert "cooling down or busy" in note
+    assert "claude-a: rate cooldown until " in note
+    assert "claude-b: busy 1/1" in note
+    st.set_disabled(core, "claude-a", True)
+    st.record_health(core, "claude-b", "drift", "x" * 300)
+    note = capacity.waiting_note(core, "claude")
+    assert "disabled, logged out" in note
+    assert "claude-a: disabled by operator" in note
+    assert len(note) <= capacity.NOTE_MAX and note.endswith("...")
+    capacity.enable_account(core, "claude-a")
+    assert capacity.waiting_note(core, "claude").startswith("no free capacity")
+
+
+# end M3c Task 5 fixes

@@ -65,6 +65,11 @@ def pick_account(
 # M3c Task 5: usage-aware selection with refusal reasons.
 # A usage reading older than this is no longer evidence of anything.
 USAGE_FRESH = timedelta(hours=6)
+# M3c Task 5 fixes: how far in the future a reading may be (clock skew)
+# before it counts as stale.
+USAGE_SKEW = timedelta(minutes=5)
+# The longest `waiting_note` (the API and orchestrator tools return it).
+NOTE_MAX = 400
 
 
 @dataclass(frozen=True)
@@ -107,9 +112,14 @@ def _fresh_windows(s: st.AccountState, now: datetime) -> list[st.UsageWindow]:
     at = _parse(s.usage_at)
     if at is None or now - at > USAGE_FRESH:
         return []
+    # M3c Task 5 fixes: a reading from the future (beyond clock skew) is stale.
+    if at - now > USAGE_SKEW:
+        return []
     out = []
     for w in s.usage:
-        if w.used_percent is None:
+        # M3c Task 5 fixes: None is unknown; a non-int ("93", True) is dropped
+        # here too, so a state built outside `_load` cannot crash selection.
+        if not st.is_percent(w.used_percent):
             continue
         resets = w.resets_at
         if resets is not None and resets.tzinfo is None:
@@ -119,16 +129,18 @@ def _fresh_windows(s: st.AccountState, now: datetime) -> list[st.UsageWindow]:
     return out
 
 
-def _until(text: str, now: datetime) -> str:
-    """A cooldown end for a reason line: the time when it is today (UTC),
-    else the date too, so a weekly cooldown never reads as a time of day."""
+def _until(text: str) -> str:
+    """A cooldown end for a reason line, always with its date (UTC), so a
+    weekly cooldown never reads as a time of day.
+
+    M3c Task 5 fixes: the date is there even when the end is today. A
+    today-only short form changed the text at UTC midnight, and the
+    `task.no_capacity` dedupe compares reason text, so every long cooldown
+    wrote one extra event a day."""
     at = _parse(text)
     if at is None:
         return text
-    at = at.astimezone(UTC)
-    if at.date() == now.astimezone(UTC).date():
-        return f"{at:%H:%M}Z"
-    return f"{at:%Y-%m-%d %H:%M}Z"
+    return f"{at.astimezone(UTC):%Y-%m-%d %H:%M}Z"
 
 
 def _off_reason(core: Core, s: st.AccountState) -> str | None:
@@ -154,7 +166,7 @@ def _wait_reason(s: st.AccountState, active: int, now: datetime) -> str | None:
     # (account_state.utc_iso), and an unreadable one still refuses.
     if s.cooldown_until and s.cooldown_until > iso(now):
         kind = s.cooldown_kind or "rate"
-        return f"{kind} cooldown until {_until(s.cooldown_until, now)}"
+        return f"{kind} cooldown until {_until(s.cooldown_until)}"
     if active >= s.max_runs:
         return f"busy {active}/{s.max_runs}"
     return None
@@ -239,19 +251,27 @@ def has_usable_account(core: Core, provider: str) -> bool:
 def waiting_note(core: Core, provider: str) -> str:
     """Why a task for `provider` that was asked to start now is queued
     instead (M3b final review P1): no usable account is capacity, not a
-    refusal, so the caller is told it waits rather than retrying."""
+    refusal, so the caller is told it waits rather than retrying. M3c Task 5
+    fixes: a waiting note ends with each account's refusal reason, and the
+    whole note is at most NOTE_MAX characters."""
+    sel = select_account(core, provider)
     if not has_usable_account(core, provider):
-        return (
+        note = (
             f"queued: waiting for a usable account; every {provider} account is "
             "disabled, logged out or a flagged login (enable one with "
             "`switchboard account enable`, or fix the login its health names)"
         )
-    if pick_account(core, provider) is None:
-        return (
+    elif sel.alias is None:
+        note = (
             f"queued: waiting for a usable account; every {provider} account is "
             "cooling down or busy"
         )
-    return "no free capacity; it starts when a slot frees"
+    else:
+        return "no free capacity; it starts when a slot frees"
+    why = "; ".join(f"{r.alias}: {r.reason}" for r in sel.refusals)
+    if why:
+        note = f"{note}. Why: {why}"
+    return note if len(note) <= NOTE_MAX else note[: NOTE_MAX - 3] + "..."
 
 
 def has_global_slot(core: Core, max_concurrent: int) -> bool:
