@@ -349,11 +349,15 @@ def detect_setup(root: Path) -> RepoSetup:
         mcp = _json(root, ".mcp.json", problems)
         codex_hooks = _json(root, ".codex/hooks.json", problems)
         servers: tuple[str, ...] = ()
+        # Codex also loads project hooks from config.toml's `hooks` table
+        # (codex-cli 0.159.3 HookSource "project"), shaped like hooks.json.
+        codex_toml: dict[str, Any] = {}
         toml_text = _text(root, ".codex/config.toml", problems)
         if toml_text is not None:
             try:
+                codex_toml = tomllib.loads(toml_text)
                 servers = _names(
-                    tomllib.loads(toml_text).get("mcp_servers"),
+                    codex_toml.get("mcp_servers"),
                     ".codex/config.toml mcp_servers",
                     problems,
                 )
@@ -376,6 +380,7 @@ def detect_setup(root: Path) -> RepoSetup:
             hooks=tuple(
                 _hooks(root, ".claude/settings.json", settings)
                 + _hooks(root, ".codex/hooks.json", codex_hooks)
+                + _hooks(root, ".codex/config.toml", codex_toml)
             ),
             mcp_claude=mcp_claude,
             mcp_codex=servers,
