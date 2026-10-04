@@ -161,6 +161,12 @@ export function PersonaForm({ persona, onDone }: { persona: Persona | null; onDo
     problems.fields[field]
       ? { "aria-invalid": true as const, "aria-describedby": errorId(field) }
       : {};
+  /** For a fieldset of checkboxes: the group is described by the error, and
+   * aria-invalid (not allowed on role group) goes on each checkbox. */
+  const groupDescribed = (field: Field) =>
+    problems.fields[field] ? { "aria-describedby": errorId(field) } : {};
+  const boxInvalid = (field: Field) =>
+    problems.fields[field] ? { "aria-invalid": true as const } : {};
   const fieldError = (field: Field) =>
     problems.fields[field] && (
       <span id={errorId(field)} className="field-error">
@@ -325,7 +331,7 @@ export function PersonaForm({ persona, onDone }: { persona: Persona | null; onDo
         {fieldError("skills")}
       </div>
       {runtime === "claude" && (
-        <fieldset {...described("plugins")}>
+        <fieldset {...groupDescribed("plugins")}>
           <legend>Plugins</legend>
           {pluginChoices.length === 0 && <p className="muted small">No plugins provided.</p>}
           {pluginChoices.map((n) => (
@@ -334,6 +340,7 @@ export function PersonaForm({ persona, onDone }: { persona: Persona | null; onDo
                 type="checkbox"
                 checked={pluginNames.includes(n)}
                 onChange={() => setPluginNames(toggle(pluginNames, n))}
+                {...boxInvalid("plugins")}
               />
               {n}
               {!usable.includes(n) && " (not available)"}
@@ -342,7 +349,7 @@ export function PersonaForm({ persona, onDone }: { persona: Persona | null; onDo
           {fieldError("plugins")}
         </fieldset>
       )}
-      <fieldset {...described("preferred_accounts")}>
+      <fieldset {...groupDescribed("preferred_accounts")}>
         <legend>Preferred accounts</legend>
         {accountChoices.length === 0 && strayAccounts.length === 0 && (
           <p className="muted small">No {runtime} accounts.</p>
@@ -355,6 +362,7 @@ export function PersonaForm({ persona, onDone }: { persona: Persona | null; onDo
                 type="checkbox"
                 checked={aliases.includes(alias)}
                 onChange={() => setAliases(toggle(aliases, alias))}
+                {...boxInvalid("preferred_accounts")}
               />
               {alias}
               {strayAccounts.includes(alias) &&

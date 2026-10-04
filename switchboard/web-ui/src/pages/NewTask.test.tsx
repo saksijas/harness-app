@@ -226,3 +226,84 @@ test("personas that fail to load leave the mode's default and say so", async () 
   await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
   expect(posted(calls)).toEqual({ title: "T", repo: "app", body: "", mode: "code", start: false, queue: true });
 });
+
+// Review fixes: the repo skill hint must match what the server will do, a
+// picked persona must never fall back silently, and the selects need clean
+// accessible names (Playwright's getByLabel("Mode") is a substring match).
+const PLAN_CODEX = persona({ id: "p_plan_codex", name: "Codex Planner", role: "plan", runtime: "codex" });
+const repoSetup = (foundClaude: boolean, foundCodex: boolean) => () =>
+  json({
+    alias: "app",
+    allow_mcp: false,
+    roles: [{ role: "plan", skill: "platform-spec", found_claude: foundClaude, found_codex: foundCodex }],
+    setup: {},
+  });
+
+test("the repo skill hint says whether the chosen persona's runtime can see the skill", async () => {
+  setup({
+    "GET /api/personas": () => json([...PERSONAS, PLAN_CODEX]),
+    "GET /api/repos/app/setup": repoSetup(true, false),
+  });
+  open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "plan");
+  // Default: the server picks the persona, so the hint is conditional.
+  const hint = () => screen.getByText(/maps the plan role to its own skill/);
+  await waitFor(() => expect(hint()).toHaveTextContent(/Claude personas can see it; Codex personas cannot/));
+  expect(hint()).not.toHaveTextContent(/is used instead/);
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_plan");
+  expect(hint()).toHaveTextContent(/it is used instead of the persona's default skills/);
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_plan_codex");
+  expect(hint()).toHaveTextContent(/Codex cannot see it/);
+  expect(hint()).not.toHaveTextContent(/is used instead/);
+});
+
+/** Pick Builder, then refetch the personas with Builder archived. */
+async function loseThePickedPersona() {
+  let personas = [...PERSONAS];
+  const calls = setup({ "GET /api/personas": () => json(personas) });
+  const { client } = open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "p_build");
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  personas = PERSONAS.map((p) => (p.id === "p_build" ? { ...p, archived: true } : p));
+  await client.refetchQueries();
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    /Builder is no longer available.*default persona for this mode/,
+  );
+  // The select still shows what was picked, so choosing the default is a change.
+  expect(screen.getByLabelText("Persona")).toHaveValue("p_build");
+  expect(screen.getByRole("option", { name: "Builder (no longer available)" })).toBeDisabled();
+  return calls;
+}
+
+test("a picked persona that leaves the list is announced, not dropped silently", async () => {
+  const calls = await loseThePickedPersona();
+  await userEvent.type(screen.getByLabelText("Title"), "T");
+  await userEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+  expect("persona_id" in posted(calls)).toBe(false);
+});
+
+test("choosing the default after a persona left clears the notice", async () => {
+  await loseThePickedPersona();
+  await userEvent.selectOptions(screen.getByLabelText("Persona"), "");
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Persona")).toHaveValue("");
+});
+
+test("Mode and Persona have exact accessible names, matched by one label each", async () => {
+  setup();
+  open();
+  await screen.findByRole("option", { name: "Builder (claude)" });
+  expect(screen.getByRole("combobox", { name: "Mode" })).toHaveValue("code");
+  expect(screen.getByRole("combobox", { name: "Persona" })).toHaveValue("");
+  // Each label holds its text only: wrapping the select would pull the option
+  // texts ("Default for this mode") into the label Playwright matches against.
+  for (const name of ["Mode", "Persona"]) {
+    const select = screen.getByRole("combobox", { name }) as HTMLSelectElement;
+    expect([...(select.labels ?? [])].map((l) => l.textContent)).toEqual([name]);
+  }
+  expect(screen.getAllByLabelText(/mode/i)).toHaveLength(1);
+  expect(screen.getAllByLabelText(/persona/i)).toHaveLength(1);
+});

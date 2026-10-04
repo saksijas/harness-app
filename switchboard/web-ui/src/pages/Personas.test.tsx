@@ -274,3 +274,34 @@ test("a failing list is an alert, not a blank page", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
   expect(screen.getByRole("button", { name: "New persona" })).toBeInTheDocument();
 });
+
+test("a plugin or account rejection marks the checkboxes invalid, not the fieldset", async () => {
+  routes({
+    "POST /api/personas": () =>
+      json({
+        detail: [
+          { loc: ["body", "plugins"], msg: "Value error, plugin 'superpowers' is broken", type: "value_error" },
+          { loc: ["body", "preferred_accounts"], msg: "Value error, account 'claude-a' is busy", type: "value_error" },
+        ],
+      }, 422),
+  });
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: "New persona" }));
+  await userEvent.type(screen.getByLabelText("Name"), "X");
+  await userEvent.click(await screen.findByLabelText("superpowers"));
+  await userEvent.click(await screen.findByLabelText("claude-a"));
+  await userEvent.click(screen.getByRole("button", { name: "Save persona" }));
+  for (const [legend, message] of [
+    ["Plugins", "plugin 'superpowers' is broken"],
+    ["Preferred accounts", "account 'claude-a' is busy"],
+  ]) {
+    const group = screen.getByRole("group", { name: legend });
+    await waitFor(() => expect(group).toHaveAccessibleDescription(message));
+    // aria-invalid is not allowed on a fieldset (role group); it goes on the controls.
+    expect(group).not.toHaveAttribute("aria-invalid");
+    const boxes = within(group).getAllByRole("checkbox");
+    expect(boxes.length).toBeGreaterThan(0);
+    for (const box of boxes) expect(box).toHaveAttribute("aria-invalid", "true");
+  }
+  expect(screen.getByLabelText("Name")).not.toHaveAttribute("aria-invalid", "true");
+});

@@ -2,11 +2,34 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, unwrap } from "../api/client";
-import { usePersonas, useRepos } from "../api/queries";
+import { usePersonas, useRepoSetup, useRepos } from "../api/queries";
 import { MODES, type Mode, READ_ONLY_MODES, modeRole, personasForMode } from "../lib/modes";
 
 /** Exactly one of these is sent: start and queue are never both true. */
 type Then = "start" | "queue" | "draft";
+
+const RUNTIME_NAME: Record<string, string> = { claude: "Claude", codex: "Codex" };
+
+/** The rest of the repo-skill sentence: whether the skill replaces the
+ * persona's defaults depends on whether its runtime can see it. With the
+ * mode's default persona the server picks the runtime, so say both. */
+function skillHint(
+  runtime: string | undefined,
+  found: { found_claude: boolean; found_codex: boolean } | undefined,
+): string {
+  if (found === undefined) {
+    return "; it is used instead of the persona's default skills when the persona's runtime can see it.";
+  }
+  const sees = { claude: found.found_claude, codex: found.found_codex } as Record<string, boolean>;
+  if (runtime === undefined) {
+    const can = (r: string) => `${RUNTIME_NAME[r]} personas ${sees[r] ? "can" : "cannot"} see it`;
+    return `. Claude and Codex look in different skill folders: ${can("claude")}; ${can("codex")}. It replaces the default persona's skills only if that persona can see it.`;
+  }
+  const name = RUNTIME_NAME[runtime] ?? runtime;
+  return sees[runtime]
+    ? "; it is used instead of the persona's default skills."
+    : `, but ${name} cannot see it, so the persona's own skills are used.`;
+}
 
 export function NewTask() {
   const navigate = useNavigate();
@@ -18,12 +41,21 @@ export function NewTask() {
   const [mode, setMode] = useState<Mode>("code");
   const [personaId, setPersonaId] = useState("");
   const choices = personasForMode(personas.data ?? [], mode);
-  // A persona that left the list (archived, or another mode) is never sent.
+  // A persona that left the list (archived, or another mode) is never sent;
+  // the form says so (`lost`) instead of falling back silently.
   const chosen = choices.find((p) => p.id === personaId && p.available);
+  const lost =
+    personaId !== "" && personas.data !== undefined && chosen === undefined
+      ? (personas.data.find((p) => p.id === personaId)?.name ?? "The persona you picked")
+      : null;
   const repoAlias = repo || repos.data?.[0]?.alias || "";
   const role = chosen?.role ?? modeRole(mode);
   // Older servers send no `roles`.
   const mappedSkill = repos.data?.find((r) => r.alias === repoAlias)?.roles?.[role];
+  // Whether each runtime can see the mapped skill (undefined until known).
+  const mapped = useRepoSetup(mappedSkill ? repoAlias : "").data?.roles.find(
+    (r) => r.role === role && r.skill === mappedSkill,
+  );
   const noPersona =
     READ_ONLY_MODES.includes(mode) && personas.data !== undefined && choices.length === 0;
   const create = useMutation({
@@ -77,38 +109,48 @@ export function NewTask() {
         </label>
         {repos.isError && <p role="alert">{repos.error.message}</p>}
         {repos.data?.length === 0 && <p className="muted">No repositories configured.</p>}
-        <label>
-          Mode
-          <select
-            value={mode}
-            onChange={(event) => {
-              setMode(event.target.value as Mode);
-              setPersonaId(""); // a persona for another mode would be refused
-            }}
-          >
-            {MODES.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <label htmlFor="new-mode">Mode</label>
+        <select
+          id="new-mode"
+          value={mode}
+          onChange={(event) => {
+            setMode(event.target.value as Mode);
+            setPersonaId(""); // a persona for another mode would be refused
+          }}
+        >
+          {MODES.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
         <p className="muted small">{MODES.find((m) => m.value === mode)?.help}</p>
-        <label>
-          Persona
-          <select
-            value={chosen ? chosen.id : ""}
-            onChange={(event) => setPersonaId(event.target.value)}
-          >
-            <option value="">Default for this mode</option>
-            {choices.map((p) => (
-              <option key={p.id} value={p.id} disabled={!p.available}>
-                {p.name} ({p.runtime})
-                {p.available ? "" : ` - unavailable: ${p.unavailable_reason ?? ""}`}
-              </option>
-            ))}
-          </select>
-        </label>
+        <label htmlFor="new-persona">Persona</label>
+        <select
+          id="new-persona"
+          value={chosen || lost ? personaId : ""}
+          onChange={(event) => setPersonaId(event.target.value)}
+        >
+          <option value="">Default for this mode</option>
+          {/* Kept on screen (disabled) so picking the default is a real change. */}
+          {lost && !choices.some((p) => p.id === personaId) && (
+            <option value={personaId} disabled>
+              {lost} (no longer available)
+            </option>
+          )}
+          {choices.map((p) => (
+            <option key={p.id} value={p.id} disabled={!p.available}>
+              {p.name} ({p.runtime})
+              {p.available ? "" : ` - unavailable: ${p.unavailable_reason ?? ""}`}
+            </option>
+          ))}
+        </select>
+        {lost && (
+          <p className="muted" role="status">
+            {lost} is no longer available (archived or unavailable); the default persona for this
+            mode will be used unless you pick another.
+          </p>
+        )}
         {personas.isError && (
           <p className="muted small">
             Personas could not be loaded; the default persona for this mode will be used.
@@ -121,8 +163,8 @@ export function NewTask() {
         )}
         {mappedSkill && (
           <p className="muted small">
-            This repository maps the {role} role to its own skill <code>{mappedSkill}</code>; it is
-            used instead of the persona&apos;s default skills.
+            This repository maps the {role} role to its own skill <code>{mappedSkill}</code>
+            {skillHint(chosen?.runtime, mapped)}
           </p>
         )}
         <label>
