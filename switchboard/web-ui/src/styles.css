@@ -487,6 +487,8 @@ td {
 
 [aria-invalid="true"] {
   border-color: var(--danger);
+}
+
 /* Run setup: long repo paths, hook commands and instructions wrap at phone
    width instead of widening the page. */
 .setup p,
