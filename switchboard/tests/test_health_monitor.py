@@ -21,6 +21,7 @@ Failure modes pinned here (written before the code):
 """
 
 import asyncio
+import logging
 import time
 from datetime import timedelta
 
@@ -329,7 +330,7 @@ def counting_pump():
     return calls, pump
 
 
-async def test_ok_without_fingerprint_keeps_a_duplicate_flag(core, config):
+async def test_ok_without_fingerprint_keeps_a_duplicate_flag(core, config, caplog):
     calls, pump = counting_pump()
     results = {"claude-a": ok("f" * 16), "claude-b": ok("f" * 16)}
     m, _ = monitor(core, config, results, on_recovered=pump)
@@ -345,9 +346,22 @@ async def test_ok_without_fingerprint_keeps_a_duplicate_flag(core, config):
     assert b.health_at != before  # the probe was seen
     assert capacity.pick_account(core, "claude", ["claude-b"]) == "claude-a"
     assert calls == []  # not recovered, no pump
+    # M3c integration fixes: an exhausted window still sets the cooldown
+    # (the limit is read at the core's clock; no error on the tick).
+    reset = later + timedelta(hours=2)
+    results["claude-b"] = ProbeResult(
+        "ok", "logged in", windows=(st.UsageWindow("session", 100, reset),)
+    )
+    caplog.set_level(logging.ERROR)
+    await m.check()
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+    b = st.get_state(core, "claude-b")
+    assert b.health == "duplicate"
+    assert b.cooldown_until == st.utc_iso(reset)
+    assert calls == []
 
 
-async def test_ok_without_fingerprint_keeps_a_drift_flag(core, config):
+async def test_ok_without_fingerprint_keeps_a_drift_flag(core, config, caplog):
     calls, pump = counting_pump()
     results = {"claude-a": ok("a" * 16), "claude-b": ok("b" * 16)}
     m, _ = monitor(core, config, results, on_recovered=pump)
@@ -368,6 +382,17 @@ async def test_ok_without_fingerprint_keeps_a_drift_flag(core, config):
     )
     assert [w.used_percent for w in a.usage] == [30]  # usage still recorded
     assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+    assert calls == []
+    # M3c integration fixes: an exhausted window still sets the cooldown.
+    reset = core.clock() + timedelta(hours=2)
+    results["claude-a"] = ProbeResult(
+        "ok", "logged in", windows=(st.UsageWindow("session", 100, reset),)
+    )
+    caplog.set_level(logging.ERROR)
+    await m.check()
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+    a = st.get_state(core, "claude-a")
+    assert a.health == "drift" and a.cooldown_until == st.utc_iso(reset)
     assert calls == []
 
 

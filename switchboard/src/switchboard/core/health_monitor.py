@@ -213,7 +213,8 @@ class HealthMonitor:
             st.record_health(core, alias, cur.health, cur.health_detail or "")
             if r.windows:
                 st.record_usage(core, alias, r.windows)
-            if (limit := cooldowns.limit_from_probe(r)) is not None:
+            # M3c integration fixes: at the core's clock, like the rule below.
+            if (limit := cooldowns.limit_from_probe(r, core.clock())) is not None:
                 cooldowns.apply_limit(core, alias, limit)
             return False
 
