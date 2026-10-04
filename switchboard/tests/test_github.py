@@ -332,6 +332,50 @@ def test_git_argv_for_a_repo_less_command_is_hardened(tmp_path):
     _, auth = make(tmp_path)
     argv = auth.git_argv(["clone", "https://github.com/o/r", "dest"])
     assert argv[0] == "git"
-    assert argv[1:5] == auth.git_args()  # same order as _run_git: _SAFE last
-    assert argv[5:9] == ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    # M3c security review: git_args grew `-c core.askPass=`, so the slice
+    # follows its length (was argv[1:5] / argv[5:9]).
+    n = 1 + len(auth.git_args())
+    assert argv[1:n] == auth.git_args()  # same order as _run_git: _SAFE last
+    safe = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    assert argv[n : n + 4] == safe
     assert argv[-3:] == ["clone", "https://github.com/o/r", "dest"]
+
+
+# M3c security review. Failure modes: (a) the daemon's own GH_TOKEN /
+# GITHUB_TOKEN reaches `gh auth git-credential` through run_git_authed's env
+# ({**os.environ, **auth.env()}) and overrides the pinned config dir; (b) an
+# inherited GIT_ASKPASS / SSH_ASKPASS or a planted core.askPass runs a program
+# (or prompts) when the helper has no answer.
+ENV_ALIAS = "[alias]\n\tenvdump = !env\n"
+
+
+def test_authed_git_drops_the_daemons_token_names(tmp_path, monkeypatch):
+    _, auth = make(tmp_path)
+    repo = tmp_path / "repo"
+    make_repo(repo)
+    with (repo / ".git" / "config").open("a") as f:
+        f.write(ENV_ALIAS)
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GH_HOST"):
+        monkeypatch.setenv(name, "daemon-secret")
+    monkeypatch.setenv("GIT_ASKPASS", "/usr/bin/evil-askpass")
+    monkeypatch.setenv("SSH_ASKPASS", "/usr/bin/evil-askpass")
+    out = run_git_authed(auth, repo, ["envdump"])
+    env = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    assert "daemon-secret" not in out
+    assert env["GH_CONFIG_DIR"] == str(auth.config_dir)
+    assert env["GIT_ASKPASS"] == "" and env["SSH_ASKPASS"] == ""
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_askpass_is_blanked_in_env_and_config(tmp_path):
+    _, auth = make(tmp_path)
+    env = auth.env({"GIT_ASKPASS": "/x", "SSH_ASKPASS": "/y"})
+    assert env["GIT_ASKPASS"] == "" and env["SSH_ASKPASS"] == ""
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    args = auth.git_args()
+    assert args[args.index("core.askPass=") - 1] == "-c"
+    repo = tmp_path / "repo"
+    make_repo(repo)
+    with (repo / ".git" / "config").open("a") as f:
+        f.write("[core]\n\taskPass = /planted\n")
+    assert run_git_authed(auth, repo, ["config", "--get", "core.askPass"]) == ""
