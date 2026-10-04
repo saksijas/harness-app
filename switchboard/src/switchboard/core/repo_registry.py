@@ -19,8 +19,15 @@ repos.yaml byte-identical:
    GitHubAuth's (`credential.helper=` cleared, then the gh helper scoped to
    github.com, hooks and fsmonitor off, `--` before the URL), under
    CLONE_TIMEOUT, its process group killed on expiry.
-5. Detect or verify the default branch, rename staging to `<alias>`, harden
-   (server mode), append to repos.yaml (validated by reloading), reload.
+5. Detect or verify the default branch, harden the staging dir (server
+   mode), rename it to `<alias>`, append to repos.yaml (validated by
+   reloading), reload. Hardening first: a crash mid-harden never leaves a
+   half-hardened clone at the alias path (M3c Task 9 fixes).
+
+repos.yaml here is `Config.repos_path`: `repos_file` when set (server: a
+daemon-owned file, /etc/switchboard stays root-owned), else
+<config dir>/repos.yaml. Its line ending (LF or CRLF) and a UTF-8 BOM are
+kept.
 
 Any failure or interruption after the clone started moves the directory to
 `<alias>.failed-<stamp>` (kept; nothing here deletes anything) and records
@@ -36,6 +43,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import stat
 import time
 import weakref
@@ -48,7 +56,7 @@ import yaml
 
 from switchboard.activity import redact
 from switchboard.config import Config, RepoConfig
-from switchboard.core import worktrees
+from switchboard.core import repo_guard, worktrees
 from switchboard.core.github import GH_BASE_ENVS, GitHubAuth, Runner, run_cmd
 from switchboard.core.service import Core
 from switchboard.runtimes.home_confine import home_confinement
@@ -83,6 +91,14 @@ class _Failed(RepoError):
     """Already cleaned up and recorded (the clone moved aside, the event written)."""
 
 
+@dataclass
+class AddProgress:
+    """Filled in while `add_repo` runs, for a caller that is interrupted
+    (Ctrl-C) before it returns: where a moved-aside clone was kept."""
+
+    kept: Path | None = None
+
+
 @dataclass(frozen=True)
 class AddResult:
     repo: RepoConfig
@@ -110,6 +126,28 @@ def check_alias(alias: str) -> str:
             "starting with a letter or digit, at most 64"
         )
     return alias
+
+
+def aliases_in_use(core: Core) -> set[str]:
+    """Repo aliases of tasks that are not done or cancelled: the repo list
+    reload never drops or changes these (M3c Task 9 fixes)."""
+    rows = core.conn.execute(
+        "SELECT DISTINCT repo FROM tasks WHERE status NOT IN ('done', 'cancelled')"
+    )
+    return {row[0] for row in rows}
+
+
+def _default_alias(name: str) -> str:
+    """The repo name as the alias, or a refusal that suggests --alias."""
+    if _ALIAS.fullmatch(name):
+        return name
+    hint = name.lstrip("_.-")[:64].rstrip(".")
+    example = f" (e.g. --alias {hint})" if hint and _ALIAS.fullmatch(hint) else ""
+    raise RepoError(
+        f"the repo name {name[:80]!r} cannot be used as the alias: an alias has "
+        "letters, digits, '.', '_' and '-', starts with a letter or digit, at "
+        f"most 64. fix: pass --alias <short name>{example}"
+    )
 
 
 def check_branch(branch: str) -> str:
@@ -142,7 +180,10 @@ def _clean(text: str, limit: int = 300) -> str:
 # --- repos.yaml -------------------------------------------------------------
 
 _REPOS_LINE = re.compile(r"^repos:[ \t]*(#.*)?$", re.M)
-_REPOS_EMPTY_FLOW = re.compile(r"^repos:[ \t]*\[[ \t]*\][ \t]*(#.*)?$", re.M)
+# `repos: []`, and (M3c Task 9 fixes) `repos: ~` / `repos: null`: no entries.
+_REPOS_EMPTY_FLOW = re.compile(
+    r"^repos:[ \t]*(?:\[[ \t]*\]|~|null|Null|NULL)[ \t]*(#.*)?$", re.M
+)
 _FIRST_ITEM = re.compile(r"^repos:[^\n]*\n(?:[ \t]*(?:#[^\n]*)?\n)*( *)- ", re.M)
 
 
@@ -220,16 +261,56 @@ def _appended_text(path: Path, text: str, repo: RepoConfig) -> str:
     return new
 
 
-def _read_yaml_text(path: Path) -> str:
+def _read_yaml_bytes(path: Path) -> bytes:
     if path.is_symlink():
         raise RepoError(
             f"{path} is a symlink; `repo add` replaces the file atomically and "
             "would break it. fix: point config at the real directory"
         )
     try:
-        return path.read_text() if path.exists() else ""
-    except (OSError, UnicodeDecodeError) as exc:
+        return path.read_bytes() if path.exists() else b""
+    except OSError as exc:
         raise RepoError(f"cannot read {path}: {exc}") from exc
+
+
+# M3c Task 9 fixes: CRLF and a UTF-8 BOM are kept byte for byte.
+def _split_text(path: Path, raw: bytes) -> tuple[str, str, str]:
+    """(BOM or "", line ending, text with LF line endings)."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RepoError(f"cannot read {path}: {exc}") from exc
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    text = text[len(bom) :]
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lf = text.replace("\r\n", "\n")
+    if "\r" in lf or (newline == "\r\n" and lf.replace("\n", "\r\n") != text):
+        raise RepoError(
+            f"cannot append to {path} safely: it mixes line endings (LF, CRLF "
+            "or CR). fix: convert it to one line ending, or add the entry by hand"
+        )
+    return bom, newline, lf
+
+
+def _appended_bytes(path: Path, raw: bytes, repo: RepoConfig) -> bytes:
+    bom, newline, text = _split_text(path, raw)
+    new = _appended_text(path, text, repo)
+    return (bom + new.replace("\n", newline)).encode("utf-8")
+
+
+def _reserve(base: Path) -> Path:
+    """Create an empty file under a name nobody has (O_EXCL): never overwrites."""
+    for n in range(1000):
+        candidate = base if n == 0 else base.with_name(f"{base.name}.{n}")
+        try:
+            os.close(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except FileExistsError:
+            continue
+        return candidate
+    raise RepoError(f"too many files named {base.name}*")
+
+
+# end M3c Task 9 fixes
 
 
 def _exclusive_name(base: Path) -> Path:
@@ -248,19 +329,21 @@ def append_repo_yaml(path: Path, repo: RepoConfig) -> None:
     `repos.yaml.bak-<UTC stamp>` is kept (never deleted); the file is
     replaced atomically (temp file in the same dir, fsync, os.replace), with
     the old file's mode and group. Callers serialise (add_repo holds the
-    registry lock)."""
-    text = _read_yaml_text(path)
-    new = _appended_text(path, text, repo)
+    registry lock). The line ending (LF/CRLF) and a BOM are kept; the backup
+    is a byte copy (shutil.copy2) under a name reserved with O_EXCL."""
+    new = _appended_bytes(path, _read_yaml_bytes(path), repo)
     old_stat = path.stat() if path.exists() else None
     if old_stat is not None:
-        backup = _exclusive_name(path.with_name(f"{path.name}.bak-{_stamp()}"))
-        with open(backup, "x") as fh:
-            fh.write(text)
+        backup = _reserve(path.with_name(f"{path.name}.bak-{_stamp()}"))
+        try:
+            shutil.copy2(path, backup)
+        except OSError as exc:
+            raise RepoError(f"could not back up {path} to {backup}: {exc}") from exc
         with contextlib.suppress(OSError):
             os.chmod(backup, stat.S_IMODE(old_stat.st_mode))
     tmp = _exclusive_name(path.with_name(f".{path.name}.tmp-{os.getpid()}"))
     try:
-        with open(tmp, "x") as fh:
+        with open(tmp, "xb") as fh:
             fh.write(new)
             fh.flush()
             os.fsync(fh.fileno())
@@ -390,17 +473,18 @@ def _preflight(config: Config, alias: str) -> tuple[Path, str | None]:
         raise RepoError(
             f"the daemon user cannot write repos_root {root}. fix: chown it"
         )
-    cfg_dir = config.config_dir
-    if cfg_dir is None:
+    yaml_path = config.repos_path  # M3c Task 9 fixes: repos_file when set
+    if yaml_path is None:
         raise RepoError("this configuration was not loaded from a directory")
-    yaml_path = cfg_dir / "repos.yaml"
-    if not os.access(cfg_dir, os.W_OK) or (
+    if not os.access(yaml_path.parent, os.W_OK) or (
         yaml_path.exists() and not os.access(yaml_path, os.W_OK)
     ):
         raise RepoError(
             f"the daemon user cannot write {yaml_path} (it is replaced atomically, "
             "so the directory must be writable too). fix: give the daemon user "
-            "write access to both"
+            "write access to both, or (server: /etc/switchboard stays root-owned) "
+            "set repos_file in switchboard.yaml to a file in a daemon-owned "
+            "directory, e.g. /var/lib/switchboard/repos.yaml"
         )
     path = root / alias
     group = None
@@ -445,9 +529,9 @@ def _preflight(config: Config, alias: str) -> tuple[Path, str | None]:
     except ValueError as exc:
         raise RepoError(f"{exc}") from None
     # The append must be possible before anything is cloned.
-    _appended_text(
+    _appended_bytes(
         yaml_path,
-        _read_yaml_text(yaml_path),
+        _read_yaml_bytes(yaml_path),
         RepoConfig(alias=alias, path=path, default_branch="main"),
     )
     return path, group
@@ -523,16 +607,18 @@ async def add_repo(
     core: Core | None = None,
     runner: Runner = run_cmd,
     environ: Mapping[str, str] | None = None,
+    progress: AddProgress | None = None,
 ) -> AddResult:
     owner, name = parse_slug(slug)
-    alias = check_alias(alias if alias is not None else name)
+    alias = check_alias(alias) if alias is not None else _default_alias(name)
     if default_branch is not None:
         check_branch(default_branch)
     full = f"{owner}/{name}"
     _preflight(config, alias)
 
+    in_use = aliases_in_use(core) if core is not None else None
     async with _registry_lock(config):
-        config.reload_repos()
+        config.reload_repos(in_use=in_use)
         path, group = _preflight(config, alias)  # again: the file may have changed
         for r in config.repos:
             if r.alias == alias or _same_path(r.path, path):
@@ -553,6 +639,8 @@ async def add_repo(
 
         def failed(reason: str) -> RepoError:
             moved = _aside(where, alias)
+            if progress is not None:
+                progress.kept = moved
             _event(core, "repo.add_failed", alias, slug=full, reason=reason)
             kept = f" (kept at {moved})" if moved else ""
             return _Failed(f"{reason}{kept}; repos.yaml was not changed")
@@ -576,17 +664,21 @@ async def add_repo(
                 detail = _clean("\n".join(lines)) or f"exit {res.code}"
                 raise failed(f"clone failed for {full}: {detail}")
             branch = await asyncio.to_thread(_branch, staging, default_branch)
+            # M3c Task 9 fixes: harden the staging dir, then rename, then
+            # append: the alias path only ever holds a hardened clone.
+            steps: list[str] = []
+            if group is not None:
+                await asyncio.to_thread(harden, staging, group)
+                steps = repo_guard.chattr_steps(path)
             if os.path.lexists(path):
                 raise failed(f"{path} appeared during the clone")
             os.rename(staging, path)
             where = path
-            steps: list[str] = []
-            if group is not None:
-                steps = await asyncio.to_thread(harden, path, group)
             repo = RepoConfig(alias=alias, path=path, default_branch=branch)
             # Not in a thread: a cancellation must not land while the file is
             # being replaced (the clone would be moved aside under its entry).
-            append_repo_yaml(config.config_dir / "repos.yaml", repo)
+            assert config.repos_path is not None  # checked by _preflight
+            append_repo_yaml(config.repos_path, repo)
             registered = True
         except RepoError as exc:
             if registered or isinstance(exc, _Failed):
@@ -601,6 +693,6 @@ async def add_repo(
             if not registered:
                 failed("interrupted")
             raise
-        config.reload_repos(force=True)
+        config.reload_repos(force=True, in_use=in_use)
         _event(core, "repo.added", alias, slug=full, path=str(path), branch=branch)
         return AddResult(repo, tuple(steps))

@@ -22,6 +22,7 @@ from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.plugins import scan_plugins
+from switchboard.core.repo_guard import RepoGuard  # M3c Task 9 fixes
 from switchboard.core.service import Core
 from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
 
@@ -142,6 +143,9 @@ class RunManager:
         self.move_session: session_move.MoveSession = self._default_move
         self._moving: set[str] = set()
         # end M3c Task 7
+        # M3c Task 9 fixes: server mode on Linux, no start on a repo whose
+        # .git/config or .git/hooks lacks chattr +i (cached lsattr).
+        self.repo_guard = RepoGuard(config)
 
     # --- helpers ---------------------------------------------------------
 
@@ -379,6 +383,11 @@ class RunManager:
             raise RuntimeUnavailable(f"runtime {runtime!r} is not available")
         if reason := self.unavailable_reason(runtime):
             raise RuntimeUnavailable(reason)
+        # M3c Task 9 fixes: an unknown repo raises KeyError here (the queue
+        # parks the task); an unhardened one (server, Linux) is refused.
+        if reason := await self.repo_guard.problem(self.config.repo(task.repo)):
+            raise RuntimeUnavailable(reason)
+        # end M3c Task 9 fixes
         # Configured accounts that are all disabled or cooling down are
         # capacity, not a refusal (M3b final review P1): select_account finds
         # none below, so the task is queued and waits like any full queue.
@@ -527,6 +536,20 @@ class RunManager:
                 ) as exc:
                     await self._park(task.id, str(exc))
                     continue
+                # M3c Task 9 fixes: a repo that left the repo list (a restart
+                # after a hand edit) must not stall the queue.
+                except KeyError as exc:
+                    known = {r.alias for r in self.config.repos}
+                    why = (
+                        f"repo {task.repo!r} is not registered (not in "
+                        f"{self.config.repos_path or 'repos.yaml'}); fix: add it "
+                        "back, or create the task on a registered repo"
+                        if task.repo not in known
+                        else f"start failed: {exc!r}"
+                    )
+                    await self._park(task.id, why)
+                    continue
+                # end M3c Task 9 fixes
                 except WorkspaceBusy:
                     # Started elsewhere between our read and our claim. Still
                     # queued and held: leave it for the next tick, no spin.
@@ -948,7 +971,20 @@ class RunManager:
             if run.status not in ("done", "stopped", "failed"):
                 await self.stop(run.id)
         if task.worktree:
-            worktrees.release_worktree(self.config.repo(task.repo), Path(task.worktree))
+            # M3c Task 9 fixes: a repo gone from the list (restart after a
+            # hand edit) leaves its worktree in place; the task still closes.
+            try:
+                repo = self.config.repo(task.repo)
+            except KeyError:
+                log.warning(
+                    "task %s: repo %r is not registered; worktree %s left in place",
+                    task_id,
+                    task.repo,
+                    task.worktree,
+                )
+            else:
+                worktrees.release_worktree(repo, Path(task.worktree))
+            # end M3c Task 9 fixes
         return self.core.set_task_status(task_id, status)
 
     async def check_stalls(self) -> list[str]:

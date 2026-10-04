@@ -21,6 +21,7 @@ from switchboard.config import (
 from switchboard.core import capacity, persona_seed
 from switchboard.core.account_health import AccountProber  # M3c Task 3
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
+from switchboard.core.repo_registry import aliases_in_use  # M3c Task 9 fixes
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
@@ -204,7 +205,8 @@ def build(
             try:
                 # M3c Task 9: pick up `repo add` (CLI, API) and hand edits of
                 # repos.yaml; an invalid file keeps the current list.
-                config.reload_repos()
+                # M3c Task 9 fixes: additive while open tasks use an alias.
+                config.reload_repos(in_use=aliases_in_use(core))
                 # end M3c Task 9
                 await manager.pump_queue()
                 await manager.check_stalls()

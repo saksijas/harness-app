@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml  # M3c Task 9 fixes: repos_file_check
 from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
@@ -435,6 +436,42 @@ def _repo_permissions(
     if not linux:
         return Check("repo permissions", True, f"{detail}; immutability not checked")
     return Check("repo permissions", True, f"{detail} immutable")
+
+
+# M3c Task 9 fixes
+def repos_file_check(config: Config) -> Check:
+    """Which file holds the repo list (`repos_file`, else <config dir>/
+    repos.yaml), that only its owner can write (whoever writes it registers
+    any path as a repo), and that no entries are left in the config dir's
+    repos.yaml when repos_file is set (they would be silently ignored)."""
+    path = config.repos_path
+    if path is None:
+        return Check("repos file", True, "repo list built in code")
+    problems: list[str] = []
+    if os.path.lexists(path):
+        _not_writable(path, problems)
+    _not_writable(path.parent, problems)
+    old = None if config.config_dir is None else config.config_dir / "repos.yaml"
+    if config.settings.repos_file is not None and old is not None and old != path:
+        try:
+            data = yaml.safe_load(old.read_text()) if old.is_file() else None
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            data = None
+        entries = data.get("repos") if isinstance(data, dict) else None
+        if isinstance(entries, list) and entries:
+            aliases = [str(e.get("alias")) for e in entries if isinstance(e, dict)]
+            problems.append(
+                f"{old} still lists {', '.join(aliases[:10])}, ignored because "
+                f"repos_file is {path}; fix: move them into {path} and leave "
+                f"`repos: []` in {old}"
+            )
+    if problems:
+        return Check("repos file", False, "; ".join(problems))
+    where = "" if path.exists() else " (not created yet: `repo add` creates it)"
+    return Check("repos file", True, f"{path}{where}")
+
+
+# end M3c Task 9 fixes
 
 
 def _probe_python(python: str) -> Check:
@@ -956,6 +993,8 @@ def run_checks(
         _sdk_process(),
     ]
     checks += _github(config, environ, runner, daemon_user, uid_of)  # M3c Task 8
+    if config.repos_path is not None:  # M3c Task 9 fixes
+        checks.append(repos_file_check(config))
     laptop = not s.worker_user or s.worker_cli is None
     if laptop and _has_codex(config):
         checks.append(_codex_cli_local(config, runner))

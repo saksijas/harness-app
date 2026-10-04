@@ -6,8 +6,9 @@ import sys
 from pathlib import Path
 
 from switchboard.config import Config
+from switchboard.core import repo_guard
 from switchboard.core.github import github_auth
-from switchboard.core.repo_registry import RepoError, add_repo
+from switchboard.core.repo_registry import AddProgress, RepoError, add_repo
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 
@@ -41,6 +42,7 @@ def run(args: argparse.Namespace, config: Config) -> int:
         return 2
     config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     core = Core(connect(config.settings.db_path))
+    progress = AddProgress()  # M3c Task 9 fixes
     try:
         result = asyncio.run(
             add_repo(
@@ -50,18 +52,45 @@ def run(args: argparse.Namespace, config: Config) -> int:
                 alias=args.alias,
                 default_branch=args.default_branch,
                 core=core,
+                progress=progress,
             )
         )
     except RepoError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    # M3c Task 9 fixes: Ctrl-C: say what was kept, no traceback.
+    except KeyboardInterrupt:
+        where = (
+            f"clone kept at {progress.kept}"
+            if progress.kept is not None
+            else "nothing was kept"
+        )
+        print(f"interrupted; {where}; the repo list was not changed", file=sys.stderr)
+        return 130
+    # end M3c Task 9 fixes
     repo = result.repo
     print(
         f"registered {repo.alias} at {repo.path} (default branch {repo.default_branch})"
     )
     if config.settings.worker_user and result.root_steps:
-        print("as root:")
+        # M3c Task 9 fixes: on Linux no task starts until root ran these.
+        if repo_guard.enforced(config):
+            print(
+                f"tasks on {repo.alias} will not start (and doctor fails `repo "
+                "permissions`) until root runs:"
+            )
+        else:
+            print("as root:")
         for step in result.root_steps:
             print(f"  {step}")
+    # M3c Task 9 fixes: Codex skips an untrusted repo's AGENTS.md and .codex/.
+    if any(a.provider == "codex" for a in config.accounts):
+        cfg = getattr(args, "config", None) or "<config dir>"
+        print(
+            f"Codex accounts: trust {repo.path} in each account's config.toml: "
+            f"`switchboard codex-trust --config {cfg}` prints the blocks (as the "
+            "Codex user on a server; Codex also trusts it after a first build run)"
+        )
+    # end M3c Task 9 fixes
     print("a running daemon picks it up within 10 seconds")
     return 0
