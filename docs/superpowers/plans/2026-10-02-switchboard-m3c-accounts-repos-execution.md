@@ -39,9 +39,9 @@ described here. Keep it up to date when M3c code changes.
   `ruff check` clean.
   At `1ca51da` (Task 13 on top of `0ad8256`, which has the Task 12 fixes and Task 14):
   2119 passed, 4 skipped, 9 deselected (live); web-ui 147 passed; `npm run build` ok;
-  `ruff check` clean. Counts after the final review: see "Final review and fix wave".
+  `ruff check` clean. Final counts (2187 passed at `08d3db7`): see "Final review and fix wave".
 - E2E artifact (Task 13): `switchboard/tests/e2e/artifacts/m3c_flow.e2e.json`.
-  sha1 `bbafb4147b1db13b5c2414bfb3120f03a480536e`, generated 3 times while the test was
+  sha1 `bbafb4147b1db13b5c2414bfb3120f03a480536e` at Task 13 (after the final review's `move_kind` fix: `8d07cabfc71fd42e58ceb2c31b915ae427412609`), generated 3 times while the test was
   written (the last one final), then run 3 more times without
   `SWITCHBOARD_UPDATE_ARTIFACTS`: byte-identical. Times in it come from the injected
   clock only (2026-10-05 08:00Z on); temp paths are `<tmp>`, ids are aliases. Steps
@@ -190,9 +190,61 @@ Existing tests changed deliberately (each by a ruling or a reviewed behaviour ch
 
 ## Final review and fix wave
 
-**PLACEHOLDER (final review):** the final review of `switchboard-m3c` (verdict, findings,
-rulings, fix commits, tests changed deliberately, final counts) _to be filled in by the
-controller_.
+Two read-only reviewers over `f064d5a..6da8303`, in parallel: security/runtimes and
+product/API/UI/docs. Both: **ready with fixes**, no Critical. The product reviewer
+migrated a real M3b database built with the `f064d5a` code (user_version 2 -> 3, every
+row kept, a running task resumed, a queued task started).
+
+Important findings and rulings:
+
+- Security I1: an `auth` probe followed by an `ok` probe without a fingerprint dropped a
+  `duplicate`/`drift` flag and re-enabled the account. Ruling: a probe with no
+  fingerprint never records `ok` over `auth` and never re-enables an account that has a
+  baseline or a pending flag ("login not verified"); `account login` follows the same
+  rule (`26031f5`).
+- Security I2: `account check --accept-login` accepted a login another alias already
+  held. Ruling: refuse (`LoginHeld`, nothing written, `fix:` line) (`787bd3a`).
+- Security I3: laptop confinement checks were case-sensitive while APFS and the macOS
+  sandbox are not (`home_read_allow: [~/.SSH]` re-opened `~/.ssh`, proven with
+  `sandbox-exec`). Ruling: case-folded comparisons on case-insensitive volumes in every
+  check (`4234b13`).
+- Both reviewers: a second refused "retry on another account" lost the other accounts and
+  recorded reason "crash". Ruling: the refusal question carries `move_kind`, used for the
+  offer, the switch reason, the resume text and `_interrupted_move` (`59e9521`). The M3c
+  E2E artifact changed in exactly those two words: new sha1
+  `8d07cabfc71fd42e58ceb2c31b915ae427412609` (byte-identical over two more regenerations).
+- Product I2: deploy step 7 installed the example repo list with a placeholder `app`
+  repo. `config.example/repos.yaml` is now `repos: []` (`14c9726`).
+- Product I3: this record was stale on the Task 12 fixes and some deliberate test
+  changes (`98f60c3`).
+
+Security minors fixed: npm/mise/asdf `npmrc` denied by glob inside default allows and a
+doctor warning for a token in a git URL (`3cf7d37`); `RepoConfig.path` must be absolute
+(`1082781`); `claude-worker -v|--version` only with one argument (`d0a2398`); the gh
+login fix line has no `sudo` on a laptop and `--canary` checks for a `gh:github.com`
+Keychain item (`854eac7`). Product minors: see the subsection below.
+
+Added at the operator's request during the final wave (2026-10-04): `switchboard github
+login|status|logout`, `GET /api/github` and a GitHub row on the dashboard Settings page
+(branch `m3c-github-login`: `f59b22c`, `956c856`, `4887fde`; E2E
+`tests/e2e/test_m3c_github_login_flow.py` with artifact `m3c_github_login.e2e.json`).
+The daemon's login lives in its own dir (server `/srv/switchboard/gh`, laptop
+`<state dir>/gh`, never `~/.config/gh`), is created 0700 for the daemon user, and is
+never typed into the browser; doctor's and `repo add`'s fix lines point to the command.
+
+Tests changed deliberately in the final wave: two `claude-worker` version-line
+assertions in `test_deploy.py` (`d0a2398`); `test_doctor.py`
+`test_expired_login_fails_with_the_login_command` (`f59b22c`) and
+`test_laptop_gh_login_fix_has_no_sudo` (adapted at the merge `08d3db7` to the new
+command; it still pins no `sudo` on a laptop and `sudo` on a server); the product
+subsection lists its own.
+
+Merges: `m3c-final-product` (clean) and `m3c-github-login` (one `doctor.py` conflict:
+the fix line now comes from `github_setup.login_fix`) into `switchboard-m3c`.
+
+Final counts at `08d3db7`: 2187 passed, 4 skipped, 9 deselected (live); web-ui 153
+passed; `npm run build` ok; browser E2E ok; `tests/e2e` 6 passed with no artifact drift;
+`ruff check` clean.
 
 ### Final review: product fixes
 
