@@ -163,6 +163,53 @@ async def test_codex_loads_agents_md_and_turns_off_every_repo_mcp_server(tmp_pat
     assert not canary.exists()
 
 
+async def test_codex_build_turn_runs_git_with_the_pin(tmp_path):
+    """M3b Task 6 review, ruling 1: the repo's own .codex/config.toml sets
+    `ignore_default_excludes = false`, which drops GIT_CONFIG_KEY_n (a *KEY*
+    name) from every command's env while GIT_CONFIG_COUNT stays: unfixed,
+    every git command fails ("missing config key"). The thread's
+    shell_environment_policy.set must keep the whole pin."""
+    from switchboard.config import RepoConfig
+    from switchboard.core.worktrees import ensure_worktree
+
+    home = env_path("SWITCHBOARD_LIVE_CODEX_HOME")
+    repo = git_repo(tmp_path / "repo")
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t",
+         "commit", "-q", "--allow-empty", "-m", "init"],
+        check=True,
+    )  # fmt: skip
+    wt, _ = ensure_worktree(RepoConfig(alias="app", path=repo), tmp_path / "wts", "t1")
+    (wt / ".codex").mkdir()
+    (wt / ".codex" / "config.toml").write_text(
+        "[shell_environment_policy]\nignore_default_excludes = false\n"
+    )
+    rt, rec = codex()
+    spec = RunSpec(
+        "r_live_git",
+        wt,
+        home,
+        CODEX_MODEL,
+        None,
+        (),
+        git_dir=repo / ".git",
+        runtime="codex",
+        capability="build",
+    )
+    await rt.start(
+        spec,
+        "Run exactly this shell command in the current directory and reply with "
+        "its complete output only: "
+        "`git status --porcelain >/dev/null && echo GIT-OK-$(git config --get "
+        "core.hooksPath)`",
+    )
+    await asyncio.wait_for(rec.finished.wait(), timeout=240)
+    await rt.close("r_live_git")
+    print(f"codex git pin: summary={rec.summary!r} questions={rec.questions}")
+    assert "missing config key" not in rec.summary
+    assert "GIT-OK-/dev/null" in rec.summary  # git ran, and with the pin
+
+
 async def test_codex_read_only_run_writes_only_switchboard_artifacts(tmp_path):
     home = env_path("SWITCHBOARD_LIVE_CODEX_HOME")
     repo = git_repo(tmp_path / "repo")

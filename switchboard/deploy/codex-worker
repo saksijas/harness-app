@@ -70,6 +70,9 @@ fi
 # cannot use it to run a program as sbcodex: the three paths must name one
 # task (<repos>/<alias>/.git, its worktrees/<task>, <worktrees>/<repo>/<task>)
 # and every switch and config pair may only take a value Switchboard sets.
+# Codex's commands get the same variables again through the thread's
+# shell_environment_policy.set (sent over stdio, not through sudo), so an
+# operator or repo policy that drops *KEY* names cannot break git.
 git_refuse() {
   echo "codex-worker: $1" >&2
   exit 64

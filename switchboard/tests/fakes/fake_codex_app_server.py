@@ -20,6 +20,18 @@ if "launches" in RAW:  # one script per process launch, in launch order
 else:
     SCRIPT = RAW
 LOG = open(os.environ["FAKE_CODEX_LOG"], "a", buffering=1)  # noqa: SIM115
+DEFAULT_CONFIG_READ = {
+    "config": {},
+    "origins": {},
+    "layers": [
+        {
+            "name": {"type": "user", "file": "/h/config.toml", "profile": None},
+            "version": "v",
+            "config": {},
+            "disabledReason": None,
+        }
+    ],
+}
 state = {
     "thread": None,
     "turn": 0,
@@ -130,6 +142,10 @@ def handle(message: dict) -> None:
         reply(message, error=SCRIPT["config_read_error"])
     elif method == "config/read" and "config_read" in SCRIPT:
         reply(message, SCRIPT["config_read"])
+    elif method == "config/read" and not SCRIPT.get("config_read_missing"):
+        # The real app-server always answers: no project config, an empty
+        # user layer (codex-cli 0.159.3 shape).
+        reply(message, DEFAULT_CONFIG_READ)
     else:
         send({"id": message["id"], "error": {"code": -32601, "message": method}})
 

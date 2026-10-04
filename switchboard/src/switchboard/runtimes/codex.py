@@ -106,6 +106,33 @@ def project_mcp_overrides(result: Any) -> dict[str, dict[str, Any]]:
     return overrides
 
 
+def pin_env_policy(result: Any, git_env: Mapping[str, str]) -> dict[str, Any]:
+    """The thread's `shell_environment_policy` keeping the git pin in every
+    command's env (M3b Task 6 review, ruling 1).
+
+    Codex builds a command's env from that policy, not from its own: with
+    `ignore_default_excludes = false` (operator or repo config) it drops
+    every *KEY* name, so GIT_CONFIG_KEY_n go while GIT_CONFIG_COUNT stays and
+    every git command fails; `exclude`/`include_only` can drop the whole pin
+    (codex-cli 0.159.3). `set` is applied after the excludes and, sent as a
+    table, merges into the operator's own; `include_only` is applied last
+    and an array replaces the configured one, so it is only sent when one is
+    in effect (`result`: config/read, None when unread), extended by the pin's
+    names. Nothing else is widened."""
+    policy: dict[str, Any] = {"set": dict(git_env)}
+    config = result.get("config") if isinstance(result, dict) else None
+    current = (
+        config.get("shell_environment_policy") if isinstance(config, dict) else None
+    )
+    include = current.get("include_only") if isinstance(current, dict) else None
+    if isinstance(include, list) and include:
+        policy["include_only"] = [
+            *include,
+            *(name for name in sorted(git_env) if name not in include),
+        ]
+    return policy
+
+
 @dataclass
 class _Session:
     spec: RunSpec
@@ -221,22 +248,44 @@ class CodexRuntime:
         # serviceName is in ThreadStartParams only, not ThreadResumeParams
         return {**cls._thread_params(spec), "serviceName": "switchboard"}
 
-    @staticmethod
-    async def _mcp_config(conn: Any, spec: RunSpec) -> dict[str, Any]:
-        """The thread `config` turning off the repo's MCP servers ({} = none).
+    async def _thread_config(
+        self, conn: Any, spec: RunSpec, git_env: Mapping[str, str]
+    ) -> dict[str, Any]:
+        """The thread/start and thread/resume `config` ({} = none): the repo's
+        MCP servers turned off (unless allowed) and the git pin kept in every
+        command's env. Codex's own view (`config/read`) is read once, when
+        either needs it. Structured, never dotted `-c` keys: server names are
+        raw repo data (`a.b` is one name)."""
+        result: Any = None
+        error: Exception | None = None
+        if not spec.allow_mcp or git_env:
+            try:
+                result = await conn.request(
+                    "config/read",
+                    {"cwd": str(spec.cwd), "includeLayers": True},
+                    CONFIG_READ_TIMEOUT,
+                )
+            except (CodexRpcError, TimeoutError) as exc:
+                error = exc
+        config: dict[str, Any] = {}
+        if not spec.allow_mcp and (servers := self._mcp_config(spec, result, error)):
+            config["mcp_servers"] = servers
+        if git_env:
+            config["shell_environment_policy"] = pin_env_policy(result, git_env)
+        return {"config": config} if config else {}
 
-        Structured, never dotted `-c` keys: server names are raw repo data
-        (`a.b` is one name). Raises CodexSetupRefused when Codex's view cannot
-        be read and the worktree has a .codex/ that could define servers."""
-        if spec.allow_mcp:
-            return {}
+    @staticmethod
+    def _mcp_config(
+        spec: RunSpec, result: Any, error: Exception | None
+    ) -> dict[str, dict[str, Any]]:
+        """The `mcp_servers` overrides turning off the repo's MCP servers
+        ({} = none), from `result` (config/read) or its `error`. Raises
+        CodexSetupRefused when Codex's view cannot be read and the worktree
+        has a .codex/ that could define servers."""
         try:
-            result = await conn.request(
-                "config/read",
-                {"cwd": str(spec.cwd), "includeLayers": True},
-                CONFIG_READ_TIMEOUT,
-            )
-            overrides = project_mcp_overrides(result)
+            if error is not None:
+                raise error
+            return project_mcp_overrides(result)
         except (CodexRpcError, ValueError, TimeoutError) as exc:
             if not os.path.lexists(spec.cwd / ".codex"):
                 return {}  # nothing in the worktree can define a project server
@@ -247,7 +296,6 @@ class CodexRuntime:
                 "cannot be turned off. Fix the error, or set allow_mcp: true for "
                 "the repo in repos.yaml."
             ) from exc
-        return {"config": {"mcp_servers": overrides}} if overrides else {}
 
     async def _probe_project_trust(self, session: _Session) -> None:
         """Say so when Codex skipped the repo's AGENTS.md / .codex/config.toml.
@@ -334,7 +382,9 @@ class CodexRuntime:
         # commands inherit its env: the same git pin as a Claude run of this
         # capability (M3b re-review A4). Codex has no per-command git gate to
         # fall back on, so a read-only run whose pin cannot hold is refused
-        # like a build run (build_git_env raises).
+        # like a build run (build_git_env raises). The commands get the pin
+        # through the thread's shell_environment_policy too (pin_env_policy),
+        # whatever the operator's or the repo's policy would drop.
         if spec.capability == "build":
             git_env = await asyncio.to_thread(
                 worktrees.build_git_env, spec.git_dir, spec.cwd
@@ -355,12 +405,12 @@ class CodexRuntime:
         )
         try:
             await session.conn.start()
-            mcp = await self._mcp_config(session.conn, spec)
+            config = await self._thread_config(session.conn, spec, git_env)
             if resume:
-                params = {**self._thread_params(spec), **mcp, "threadId": resume}
+                params = {**self._thread_params(spec), **config, "threadId": resume}
                 result = await session.conn.request("thread/resume", params)
             else:
-                params = {**self._new_thread_params(spec), **mcp}
+                params = {**self._new_thread_params(spec), **config}
                 result = await session.conn.request("thread/start", params)
             session.thread_id = result["thread"]["id"]
         except BaseException:

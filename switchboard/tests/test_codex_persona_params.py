@@ -114,7 +114,7 @@ async def test_a_repo_that_allows_mcp_is_left_alone(tmp_path) -> None:
     "script",
     [
         {**OK, "config_read_error": "boom"},
-        OK,  # method not found
+        {**OK, "config_read_missing": True},  # method not found
         {**OK, "config_read": {"config": {}}},  # no layers
         {**OK, "config_read": {"layers": [{"name": {"type": "project"}, **BAD}]}},
         {**OK, "config_read": {"layers": "nope"}},
@@ -149,7 +149,8 @@ async def test_an_untrusted_project_is_reported_to_the_operator(tmp_path) -> Non
 
 
 async def test_a_trusted_project_and_a_failing_probe_are_silent(tmp_path) -> None:
-    for script in ({**OK, "config_read": layers(None)}, OK):  # OK: method not found
+    missing = {**OK, "config_read_missing": True}  # method not found
+    for script in ({**OK, "config_read": layers(None)}, missing):
         _fake, cb = await run_once(tmp_path, script, allow_mcp=True)
         assert cb.kinds("failed") == []
         assert not any("did not load" in e[1] for e in cb.kinds("message"))
