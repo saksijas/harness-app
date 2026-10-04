@@ -29,9 +29,33 @@ differ, the code is what is described here. Keep it up to date when M3b code cha
   Task 11 alone (on `switchboard-m3b`): 1282 passed.
 - E2E artifact (Task 11): `switchboard/tests/e2e/artifacts/m3b_flow.e2e.json`.
 
-  > **PLACEHOLDER (controller fills in after merging Task 11):** the artifact's sha1,
-  > how many regenerations were byte-identical, and the step summary
-  > (one line per step).
+  sha1 `7eaeeecb76de54bab9a626c9afdee4c6dd059e0a`, byte-identical across three
+  regenerations and seven further runs. Steps (Review Focus in brackets):
+  1. presets seeded; the stock-shaped `superpowers` (ships `hooks/`) shows unusable,
+     warnings on Planner and Builder [2];
+  2. persona create 201; `skills: ["all"]` a trimmed 422; case/space and fullwidth
+     (NFKC) name clashes 409; no partial write; PATCH effort [5];
+  3. Planner on a platform-like repo: `claude_code` preset + persona text + repo-first
+     + `platform-spec` + read-only paragraph; superpowers dropped because the repo
+     disables it (checked before the host rejection); `strict_mcp_config`, no `skills`
+     option, `setting_sources == ["project"]`, capability hook, git pin; dead graphify
+     hook is a warning and the run runs; out-of-repo skill symlink not listed [1, 2];
+  4. read-only routes: writes to `src/`, `.switchboard/../src`, `.switchboard/link -> ..`
+     denied; `.switchboard/plan.md`, `git status`, `Skill`, `Read` allowed; `sed -i`,
+     `git commit`, `echo >`, `tee` asked; operator deny holds, source unchanged [3];
+  5. Planner edited and the daemon restarted: the resumed run keeps the old text, a new
+     run gets the new one [4];
+  6. Codex Reviewer: read-only thread and turn, repo `linear` MCP server turned off,
+     skill MCP install off, git pin via `shell_environment_policy`; `src/a.py` change
+     declined without asking, `.switchboard/review.md` accepted; run notes for the MCP
+     servers and the untrusted project [1, 3];
+  7. archived Builder refused for a new task (422), still resolves for the draft that
+     named it; default `code` resolves to Fast Builder [4];
+  8. orchestrator `create_task` accepts `" planner "`, errors for `Wizard` and archived
+     `Builder` list the usable names [4];
+  9. `GET /api/repos/app/setup`: skills per directory, role mapping, hook `exists:
+     false`, MCP servers for both runtimes, `enabledPlugins` [2].
+  No production bug found.
 
 - Live tests: Codex 5/5 passed against codex-cli 0.159.3 (see "Live results"). The
   Claude live tests were not run.
@@ -54,7 +78,7 @@ are the separate reviewer's; "fix commits" are the fix agent's answers to that r
 | 9 | `686337c` | dashboard Personas page | reviewed with 10 as one | see 10 |
 | 10 | `7b25bbe` (merged with 9 as `4c585a0`) | New task mode and persona, run Setup section | **not ready** (the controller's merge dropped a `}` in `styles.css`: the Setup section overflowed by 1372 px at 390 px) | `7d33dd4` (brace), `42555bb`, `e9ecbfe` (phone-width E2E guard, nav wraps, honest skill hint, persona-gone notice, accessible labels) |
 | integration | `bf8a9e5`, `e25d450`, `ac964c9` | `m3b-dash` into `m3b-integ` into `switchboard-m3b`; a lint fix | controller | |
-| 11 | PLACEHOLDER (controller) | M3b E2E flow and artifact | PLACEHOLDER | |
+| 11 | `8317fbc` | M3b E2E flow and artifact (9 steps) | controller (deterministic artifact, no production bug) | |
 | 12 | `b1c74e4`, this commit | doctor checks, CLI, READMEs, config example, roadmap "As built (M3b)", this record | pending | |
 
 Security fix round after the Task 4 re-review (on `switchboard-m3b`):
@@ -246,7 +270,13 @@ Taken during execution:
   - The deploy README gained `sbcodex`'s git config in step 6 (`safe.directory`,
     `user.*`: Codex build runs run git as `sbcodex` in worktrees owned by
     `switchboard`), not verified on a host.
-- Task 11: PLACEHOLDER (controller).
+- Task 11: the plan's Codex thread config expected only `mcp_servers.linear.enabled=false`;
+  as built the runtime disables from `config/read` (transport key kept) and also sends
+  `skill_mcp_dependency_install=false` and the git pin, so the scripted project layer
+  carries `linear` with its `url`. The plan read Core from the test thread, which breaks
+  the single sqlite connection; the E2E goes through the HTTP API or `client.portal.call`.
+  Extra probes beyond the plan: the symlink route, `git commit`, `echo >`, `tee`, the
+  NFKC clash, the out-of-repo skill symlink, the archived name via the orchestrator.
 
 ## Live results
 
