@@ -161,6 +161,13 @@ class Settings(BaseModel):
     # Server mode: Codex runs as this OS user (sbcodex), not as worker_user, so
     # Claude credentials and Codex credentials are unreadable to each other.
     codex_worker_user: str | None = None
+    # M3c Task 2: account probes (core/account_health.py). Laptop mode: the
+    # `claude` binary for `claude auth status` and `switchboard account login`
+    # (None = `claude` on PATH); server mode uses worker_cli instead. Every
+    # probe call is killed after probe_timeout_seconds.
+    claude_cli: Path | None = None
+    probe_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    # end M3c Task 2
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header

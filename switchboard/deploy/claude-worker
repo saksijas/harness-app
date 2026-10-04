@@ -9,6 +9,37 @@ CLAUDE_BIN=/opt/switchboard/claude/claude
 case "${1:-}" in
   -v|--version) exec "$CLAUDE_BIN" "$@" ;;
 esac
+# `switchboard account check` (M3c) needs the account's identity, but the
+# daemon user cannot read sbworker's config dirs. Print exactly one field,
+# oauthAccount.accountUuid from <CLAUDE_CONFIG_DIR>/.claude.json, and nothing
+# else, and only for a directory directly under the accounts root that we own
+# (no '..', no symlink out, no nested dir). sudo's env_reset strips
+# SB_ACCOUNTS_ROOT in production (it is not in env_keep), so the default
+# holds; the variable exists for tests. Never runs the Claude binary.
+if [[ "${1:-}" == --sb-fingerprint ]]; then
+  fp_refuse() {
+    echo "claude-worker: $1" >&2
+    exit 64
+  }
+  ROOT="${SB_ACCOUNTS_ROOT:-/srv/switchboard/accounts}"
+  DIR="${CLAUDE_CONFIG_DIR:-}"
+  [[ $# -eq 1 ]] || fp_refuse "--sb-fingerprint takes no arguments"
+  [[ -n "$DIR" && "$DIR" != *..* ]] || fp_refuse "bad CLAUDE_CONFIG_DIR"
+  root_real=$(realpath -- "$ROOT" 2>/dev/null) || fp_refuse "accounts root $ROOT does not exist"
+  real=$(realpath -- "$DIR" 2>/dev/null) || fp_refuse "CLAUDE_CONFIG_DIR does not exist: $DIR"
+  [[ -d "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR does not exist: $DIR"
+  [[ "$real" == "$root_real"/?* && "$real" != "$root_real"/*/* ]] || fp_refuse "CLAUDE_CONFIG_DIR must be $ROOT/<dir>, got $real"
+  [[ -O "$real" ]] || fp_refuse "CLAUDE_CONFIG_DIR $real is not owned by $(id -un)"
+  exec /usr/bin/python3 -I -c 'import json, sys
+try:
+    u = json.load(open(sys.argv[1] + "/.claude.json"))["oauthAccount"]["accountUuid"]
+    ok = isinstance(u, str) and 0 < len(u) <= 200 and u.isprintable()
+except Exception:
+    ok = False
+if not ok:
+    sys.exit("claude-worker: no account uuid in .claude.json")
+print(u)' "$real"
+fi
 # Without the account's config dir the CLI would fall back to sbworker's own
 # ~/.claude (the wrong account, or a login prompt nobody answers): refuse.
 if [[ -z "${CLAUDE_CONFIG_DIR:-}" ]]; then
