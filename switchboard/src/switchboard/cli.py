@@ -3,10 +3,26 @@ import os
 import sys
 from pathlib import Path
 
-from switchboard.config import load_config
-from switchboard.core import capacity
+from switchboard.config import Config, load_config
+from switchboard.core import capacity, persona_seed, persona_store
+from switchboard.core.agent_setup import codex_trust_toml, describe_setup, detect_setup
+from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
+from switchboard.core.personas import MODES
 from switchboard.core.service import Core
 from switchboard.core.store import connect
+
+CODEX_TRUST_NOTE = (
+    "Append these blocks to each Codex account's config.toml (as the Codex "
+    "user, sbcodex on the server); without trust Codex ignores a repo's "
+    "AGENTS.md and .codex/config.toml. Codex also writes the entry itself on "
+    "an account's first build (workspace-write) run in a repo, so this is "
+    "only needed for accounts that have not run a build there yet, such as "
+    "one that only serves the read-only Reviewer."
+)
+CODEX_TRUST_HELP = (
+    'Print a [projects."<repo>"] trust_level = "trusted" block per '
+    "configured repo on stdout. " + CODEX_TRUST_NOTE
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -21,6 +37,37 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("--title", required=True)
     add.add_argument("--body", default="")
     add.add_argument("--queue", action="store_true")
+    add.add_argument(
+        "--mode",
+        choices=MODES,
+        default="code",
+        help="what the task is for; picks the role (default: code, the Builder)",
+    )
+    add.add_argument(
+        "--persona",
+        default=None,
+        help="persona name (any case); default: the mode's first persona",
+    )
+    persona = sub.add_parser("persona", help="list personas").add_subparsers(
+        dest="persona_command", required=True
+    )
+    plist = persona.add_parser("list", help="seeds the presets on a new database")
+    plist.add_argument("--config", type=Path, required=True)
+    plist.add_argument("--all", action="store_true", help="include archived ones")
+    repo = sub.add_parser("repo", help="repository setup").add_subparsers(
+        dest="repo_command", required=True
+    )
+    rsetup = repo.add_parser(
+        "setup", help="what a worker finds in each repo (skills, hooks, MCP, roles)"
+    )
+    rsetup.add_argument("alias", nargs="?", default=None)
+    rsetup.add_argument("--config", type=Path, required=True)
+    trust = sub.add_parser(
+        "codex-trust",
+        help="print the Codex trust blocks for every repo",
+        description=CODEX_TRUST_HELP,
+    )
+    trust.add_argument("--config", type=Path, required=True)
     account = sub.add_parser("account").add_subparsers(
         dest="account_command", required=True
     )
@@ -81,12 +128,35 @@ def main(argv: list[str] | None = None) -> int:
         print(doctor.format_report(checks))
         return 0 if all(c.ok for c in checks) else 1
 
+    if args.command == "persona":
+        core = _core(config)
+        persona_seed.seed_personas(core)
+        for p in persona_store.list_personas(core, include_archived=args.all):
+            flag = "\tarchived" if p.archived else ""
+            model = p.model or "(default model)"
+            print(f"{p.name}\t{p.role}\t{p.runtime}\t{model}\t{p.capability}{flag}")
+        return 0
+
+    if args.command == "repo":
+        known = [r.alias for r in config.repos]
+        if args.alias is not None and args.alias not in known:
+            print(f"unknown repo: {args.alias}", file=sys.stderr)
+            return 2
+        for alias in [args.alias] if args.alias else known:
+            repo = config.repo(alias)
+            print(f"{alias}: {describe_setup(repo, detect_setup(repo.path))}")
+        return 0
+
+    if args.command == "codex-trust":
+        print(codex_trust_toml(config.repos), end="")
+        print(CODEX_TRUST_NOTE, file=sys.stderr)
+        return 0
+
     if args.command == "account":
         if args.alias not in {a.alias for a in config.accounts}:
             print(f"unknown account: {args.alias}", file=sys.stderr)
             return 2
-        config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
-        core = Core(connect(config.settings.db_path))
+        core = _core(config)
         capacity.sync_accounts(core, config.accounts)
         capacity.enable_account(core, args.alias)
         print(f"enabled {args.alias}")
@@ -97,13 +167,49 @@ def main(argv: list[str] | None = None) -> int:
     except KeyError:
         print(f"unknown repo: {args.repo}", file=sys.stderr)
         return 2
-    config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
-    core = Core(connect(config.settings.db_path))
+    core = _core(config)
+    persona_seed.seed_personas(core)
+    persona_id = None
+    if args.persona is not None:
+        wanted = persona_store.name_key(args.persona.strip())
+        named = [
+            p
+            for p in persona_store.list_personas(core, include_archived=True)
+            if persona_store.name_key(p.name) == wanted
+        ]
+        # An active persona wins over an archived one of the same name.
+        match = next((p for p in named if not p.archived), named[0] if named else None)
+        if match is None:
+            print(f"unknown persona: {args.persona}", file=sys.stderr)
+            return 2
+        persona_id = match.id
+    try:
+        chosen, runtime = choose_for_new_task(
+            core, mode=args.mode, persona_id=persona_id, runtime=None
+        )
+    except PersonaMismatch as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    # As the API: a runtime with no configured account would park at once.
+    if not any(a.provider == runtime for a in config.accounts):
+        print(f"no account configured for runtime {runtime!r}", file=sys.stderr)
+        return 2
     task_row = core.create_task(
-        args.title, args.repo, body=args.body, queued=args.queue
+        args.title,
+        args.repo,
+        body=args.body,
+        runtime=runtime,
+        mode=args.mode,
+        persona_id=chosen.id if chosen else None,
+        queued=args.queue,
     )
     print(task_row.id)
     return 0
+
+
+def _core(config: Config) -> Core:
+    config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+    return Core(connect(config.settings.db_path))
 
 
 if __name__ == "__main__":

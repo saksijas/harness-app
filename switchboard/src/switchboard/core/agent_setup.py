@@ -451,6 +451,50 @@ def effective_setup(
     )
 
 
+def describe_setup(repo: RepoConfig, setup: RepoSetup) -> str:
+    """One line for doctor and `switchboard repo setup`: what a worker
+    started in this repo will find, and what repos.yaml adds or turns off.
+    Names come from detection (validated skill names, capped key names)."""
+
+    def names(items: Sequence[str]) -> str:
+        return "[" + ", ".join(items) + "]"
+
+    parts = [
+        f"CLAUDE.md {'yes' if setup.claude_md else 'no'}",
+        f"AGENTS.md {'yes' if setup.agents_md else 'no'}",
+        f"skills .claude {names(setup.claude_skills)}, "
+        f".agents {names(setup.agents_skills)}",
+        f"agents {names(setup.claude_agents)}",
+        f"hooks {len(setup.hooks)}",
+    ]
+    missing = sorted({h.binary for h in setup.hooks if h.exists is False})
+    if missing:
+        parts.append(
+            "WARNING hook binary not found: "
+            + ", ".join(missing)
+            + " (runs still start; install it for the worker user or edit the repo)"
+        )
+    servers = sorted({*setup.mcp_claude, *setup.mcp_codex})
+    parts.append(f"MCP {'on' if repo.allow_mcp else 'off'} {names(servers)}")
+    off = sorted(
+        {k.split("@")[0] for k, v in (setup.enabled_plugins or {}).items() if not v}
+    )
+    if off:
+        parts.append("plugins disabled by the repo: " + ", ".join(off))
+    for role, skill in sorted(repo.roles.items()):
+        claude, codex = skill in setup.claude_skills, skill in setup.agents_skills
+        if claude and not codex:
+            seen = " (Claude only: Codex reads .agents/skills)"
+        elif codex and not claude:
+            seen = " (Codex only: Claude reads .claude/skills)"
+        else:
+            seen = ""
+        found = "found" if claude or codex else "MISSING"
+        parts.append(f"{role}={skill} ({found}){seen}")
+    parts += [f"problem: {p}" for p in setup.problems]
+    return "; ".join(parts)
+
+
 def _report(setup: RepoSetup) -> dict[str, Any]:
     return json.loads(json.dumps(asdict(setup)))  # lists, so it round-trips as JSON
 

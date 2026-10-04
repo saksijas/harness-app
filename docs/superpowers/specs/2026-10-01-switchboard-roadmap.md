@@ -96,6 +96,60 @@ no Web Push, per the 2026-10-01 operator decisions).
   provider reset times for cooldowns, usage-aware selection, and resuming a rate-limited run
   on another account.
 
+#### As built (M3b)
+
+Personas, task modes and repo-native setup ([plan](../plans/2026-10-02-switchboard-m3b-personas.md),
+[execution record](../plans/2026-10-02-switchboard-m3b-personas-execution.md)). The
+account items above (login helper, health checks, usage-aware selection) remain for M3c.
+
+- **Schema**: migration version 2 on the M3a mechanism. New `personas` table (name unique
+  case-insensitively, NFKC-folded on write; unique `seed_key`; `archived`, never deleted);
+  defaulted columns `tasks.mode` (`code`), `tasks.persona_id`, `runs.persona_json`,
+  `runs.setup_json`. Pre-M3b rows keep working: tasks are `code`, runs have NULL snapshots.
+- **Presets** (committed YAML, seeded once per database by `seed_key`): Planner (Claude,
+  read-only), Builder (Claude, build), Reviewer (Codex, read-only), Stack Reviewer
+  (Claude, read-only).
+- **Modes** `deliver | plan | code | review | review_stack` pick the role; the persona picks
+  runtime, model, effort and instructions; capability is the stricter of the two. A `qa`
+  persona may have either capability. A NULL-persona `code` task runs as the Builder.
+- **Per-run snapshot**: persona and composed setup are frozen on the run at start; edits
+  affect future runs; resumes (also after a restart) read the snapshot. Resumed runs
+  re-check their plugins.
+- **Artifacts path**: `<worktree>/.switchboard/`, excluded from git through `info/exclude`.
+- **Capabilities enforced per runtime**: `runtimes/policy.py` `decide()` for both. Claude
+  read-only: in-process `PreToolUse` hook plus `can_use_tool`. Codex read-only: `read-only`
+  thread sandbox and `readOnly` turn policy (commands write nothing, not even `TMPDIR`);
+  `.switchboard/` file changes arrive as approvals that Codex applies outside the sandbox,
+  so the path check (`lstat`, `nlink == 1`, inside `.switchboard/`) is the only limit.
+  `Skill` is auto-allowed for both capabilities; `.codex/` and `.agents/` joined
+  `PROTECTED_DIRS`.
+- **Git pin**: read-only and build runs of both runtimes run git pinned to the repo's real
+  `.git` (`GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE`, forced `core.fsmonitor=false` and
+  `core.hooksPath=/dev/null`; read-only runs also drop system/global config). A tampered
+  admin-dir `commondir`, `extensions.worktreeConfig` or any unsafe pin refuses the run.
+  Repo hooks never run for agent commits. Sudoers keeps 14 `GIT_*` names for both workers;
+  `codex-worker` validates them, so Codex repos must live under `/srv/switchboard/repos`.
+- **Repo first**: the repo's CLAUDE.md/AGENTS.md, skills, hooks and settings load as the CLIs
+  load them; `skills=` is never set; `setting_sources` stays `["project"]`; a `roles:` mapping
+  to a repo skill replaces the persona's fallback skills and plugins; `enabledPlugins: false`
+  is honoured; hooks are reported, never stripped.
+- **System prompt**: every new Claude session gets the `claude_code` preset with the
+  composed instructions appended (M2/M3a workers ran with an empty one). Codex gets them
+  as `developerInstructions`.
+- **MCP default off** (`allow_mcp` per repo): Claude `--strict-mcp-config`; Codex turns off
+  every project-layer server from `config/read`, fails closed, notes what it turned off, and
+  sends `skill_mcp_dependency_install = false`.
+- **Plugins**: only from the operator's `plugin_dir`; no `hooks/`, `.mcp.json`, root
+  `settings.json`, hook/MCP/LSP declarations or escaping symlinks. The stock `superpowers`
+  plugin must be copied without `hooks/`. Codex personas take no plugins.
+- **Codex trust**: Codex itself trusts the main repo path in the account's `config.toml` on
+  any workspace-write thread start, so after one build run the account trusts the repo.
+  `switchboard codex-trust` and doctor's `codex trust` check cover accounts that have not.
+- **What M3c must keep**: `capacity.pick_account(core, provider, preferred)` (persona
+  `preferred_accounts`), and the `RunSpec` fields `instructions`, `skills`, `plugins`,
+  `capability`, `effort`, `allow_mcp`, `disable_mcp`, `legacy_setup`. Disabling every
+  account of a provider parks that runtime's queued tasks.
+
 ### M4 — Automatic task-to-reviewed-PR delivery
 
 ```text

@@ -178,6 +178,8 @@ def test_isolated_host_passes(host) -> None:
         "telegram", "dashboard", "sandbox", "sandbox exclusions", "sdk process",
         "worker user", "worker cli", "probe python", "repo permissions",
         "database", "state dir", "api socket",
+        # M3b: always reported (no plugin_dir: PASS "not set")
+        "repo setup app", "plugin dir",
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail

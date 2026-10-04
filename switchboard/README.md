@@ -5,16 +5,16 @@ Telegram; it creates tasks and starts Claude agents, each in its own git worktre
 question or permission request an agent raises reaches your phone as a Telegram message
 with buttons (and the dashboard); the run blocks until that exact question is answered.
 
-Status: **milestone M3a** (runtime foundation on top of M2b's dashboard, Telegram,
-orchestrator, worker isolation and deployment): Codex workers, one writer per task
-workspace, versioned schema migrations. Personas and task modes (M3b), accounts and
-repo management (M3c), routine questions answered by the orchestrator, Linear and PR
-creation come later.
+Status: **milestone M3b** (personas, task modes and repo-native agent setup on top of
+M3a's runtime foundation: Codex workers, one writer per task workspace, versioned schema
+migrations; and M2b's dashboard, Telegram, orchestrator, worker isolation and
+deployment). Accounts and repo management (M3c), routine questions answered by the
+orchestrator, Linear and PR creation come later.
 
 - Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md)
-- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md)
+- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md)
 - Roadmap: [docs/superpowers/specs/2026-10-01-switchboard-roadmap.md](../docs/superpowers/specs/2026-10-01-switchboard-roadmap.md)
-- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md) and [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md) and [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works
@@ -56,10 +56,10 @@ creation come later.
 
 ## Runtimes
 
-A task runs on one of two runtimes, chosen per task (`runtime: claude | codex`) through
-the API or the orchestrator in M3a (the dashboard's runtime picker arrives with M3b; the
-dashboard and `/new` start Claude tasks until then), each with accounts of its own
-provider in `accounts.yaml`:
+A task runs on one of two runtimes, each with accounts of its own provider in
+`accounts.yaml`. Since M3b the task's persona decides the runtime (see
+[Personas](#personas-modes-and-repo-native-setup)); a `runtime` passed to the API or the
+orchestrator only has to agree with it. The M1 `/new` page starts Claude tasks.
 
 - **Claude** (`runtimes/claude.py`): the Claude Agent SDK. On the server it runs as
   `sbworker` (`worker_cli`); model from `claude_model`.
@@ -70,7 +70,8 @@ provider in `accounts.yaml`:
   read risk documented in [deploy/README.md](deploy/README.md) ("Codex isolation")
   remains. Codex runs with approval policy `on-request` and the `workspace-write`
   sandbox limited to the worktree (and the repo's `.git`), network off, `/tmp` and
-  `$TMPDIR` excluded; each run's `TMPDIR` is its own `<worktree>/.switchboard/tmp`.
+  `$TMPDIR` excluded; each run's `TMPDIR` is its own `<worktree>/.switchboard/tmp`. A
+  read-only role (plan, review) gets the `read-only` sandbox instead (see below).
   Approvals become permission questions. A Codex command approval asks to run the
   command outside the sandbox (network on, writes beyond the worktree), so it is never
   auto-allowed: `auto_allow_commands` applies to Claude only. File changes inside the
@@ -92,6 +93,113 @@ between the claim and the run never blocks the task for good.
 **Schema.** `store.SCHEMA` is frozen; every later change is an entry in
 `core/migrations.py` keyed on `PRAGMA user_version` (additive only, one transaction per
 migration). A database newer than the code is refused with a clear error.
+
+## Personas, modes and repo-native setup
+
+**Personas** are editable worker profiles stored in the database: name, role (`plan`,
+`build`, `review`, `review_stack`, `qa`), runtime, model (blank = the runtime default),
+effort, instructions (the role text), skills, plugins, capability and preferred
+accounts. Four presets are seeded once per database: **Planner** (Claude, read-only),
+**Builder** (Claude, build), **Reviewer** (Codex, read-only) and **Stack Reviewer**
+(Claude, read-only). After that the database is the source of truth: edit them on the
+dashboard's Personas page (`/app/personas`) or through `/api/personas`. A renamed,
+edited or archived preset is never recreated. Personas are archived, never deleted: an
+archived persona cannot be chosen for a new task, but a task that already names it still
+runs with it. Each run stores a **snapshot** of its persona and of its composed setup
+when it starts, so an edit affects future runs only (a resumed run, also after a
+restart, keeps its snapshot).
+
+**Modes.** A task has a mode: `deliver | plan | code | review | review_stack`. Existing
+(pre-M3b) tasks are `code`. The mode picks the role (`plan` needs a `plan` persona,
+`code`/`deliver` a `build` one or a `qa` one, `review` a `review` one, `review_stack` a
+`review_stack` one); the persona picks runtime, model and instructions. Without an
+explicit persona a task gets the mode's first non-archived persona. Capability is the
+stricter of the two: `plan`, `review` and `review_stack` are read-only whatever the
+persona says. A `qa` persona may have either capability. A pre-M3b `code` task with no
+persona now runs as the Builder.
+
+**Role capabilities** are enforced in code, not by prompt text:
+
+- `build`: the M2 policy (edits in the worktree and `auto_allow_commands` are
+  auto-allowed). Changes from M2: `Skill` tool calls with a plain skill name are
+  auto-allowed (both capabilities), and edits under `.codex/` and `.agents/` now ask, like
+  `.claude/` and `.git`.
+- `read_only`: writes only under `<worktree>/.switchboard/` (plans, notes, reviews;
+  `.switchboard/` is excluded from git through `info/exclude`). Every other edit is
+  denied, not asked; an existing artifact must be a plain file with one link (no
+  symlink, no hard link to source). Bash is auto-allowed only for a short read-only list
+  with per-command allowed options (no `grep -r`; `rg` searches recursively); anything
+  else goes to you. Claude: an in-process `PreToolUse` hook plus `can_use_tool`, so a
+  repo's own `permissions.allow` cannot widen the role. Codex: the `read-only` kernel
+  sandbox (`sandboxPolicy: readOnly`): commands write nothing at all, not even the run's
+  private `TMPDIR`. File-change approvals inside `.switchboard/` are accepted, and Codex
+  applies them outside the sandbox, so that path check is the only limit; anything else
+  is declined with a run note. A command approval is titled "... can write product
+  source".
+
+**Repo first.** The repository's own setup (`CLAUDE.md`, `AGENTS.md`, `.claude/`
+skills, agents, hooks and settings, `.agents/skills`, `.codex/config.toml`) loads exactly
+as the CLIs load it; Switchboard adds the role on top and never removes repo setup.
+Claude runs keep `setting_sources: ["project"]` and never set `skills=` (it would hide
+the repo's skills). In `repos.yaml`:
+
+```yaml
+repos:
+  - alias: platform
+    path: /srv/switchboard/repos/platform
+    roles: {plan: platform-spec, build: platform-implement, review: platform-review}
+    allow_mcp: false
+```
+
+`roles:` maps a persona role to the repo's own skill; when the runtime can see it, the
+run is told to use it and the persona's fallback skills and plugins are dropped (Claude
+sees `.claude/skills`, Codex only `.agents/skills`). `enabledPlugins: false` in the
+repo's `.claude/settings.json` turns a persona plugin off. Hooks are reported, never
+stripped: a hook whose binary is missing is a warning (doctor PASS with WARNING, a line
+in the run's Setup), and the run still starts. `switchboard repo setup [ALIAS]` prints
+what a worker will find.
+
+**System prompt.** Every new Claude session gets Claude Code's own system prompt (the
+SDK's `claude_code` preset) with the composed instructions appended: persona text, the
+repo-first rule, the mapped repo skill or the persona's skills, and the read-only rule.
+M2 and M3a workers ran with an empty system prompt (the SDK sends
+`--system-prompt ""` for `system_prompt=None`); a resumed pre-M3b session keeps its old
+options. Codex gets the same composed text as `developerInstructions`.
+
+**MCP is off by default** (`allow_mcp: false` per repo). Claude runs use
+`--strict-mcp-config`, so the repo's `.mcp.json` (and user and plugin MCP servers) are
+ignored. Codex runs turn off every MCP server in the project layer of Codex's own
+configuration (read with `config/read`; the run is refused if that view cannot be read
+or has a shape Switchboard does not know), post a run note naming what was turned off,
+and send `features.skill_mcp_dependency_install = false`. MCP tool calls are never
+auto-allowed.
+
+**Plugins** come only from the operator-owned `plugin_dir` (`switchboard.yaml`; Claude
+only, loaded with `--plugin-dir`). A plugin is rejected if it has `hooks/`, `.mcp.json`
+or a root `settings.json`, if its `plugin.json` declares `hooks`, `mcpServers` or
+`lspServers`, if a Markdown file's frontmatter declares hooks or MCP servers, or if a
+symlink points outside it. The stock `superpowers` plugin ships `hooks/` and is
+therefore rejected as installed: copy it without hooks (deploy/README.md, Plugins). A
+plugin that cannot load is dropped from the run with a reason (shown in the run's
+Setup); a resumed run re-checks its plugins. Codex personas take no plugins.
+
+**Codex trust.** Codex reads a repo's `AGENTS.md` and `.codex/config.toml` only for a
+trusted project. Codex itself writes `trust_level = "trusted"` for the repo into the
+account's `config.toml` on any build (workspace-write) run, so after one build run on an
+account every later run there trusts the repo, read-only Reviewer runs included.
+`switchboard codex-trust` prints the blocks to add by hand for an account that has not
+run a build in the repo; doctor's `codex trust` check says which.
+
+**Dashboard and orchestrator.** New task has a Mode select and a Persona select (filtered
+to what fits the mode; the server derives the runtime from the persona). Run detail has
+a Setup section: persona, mapped repo skill and whether the runtime sees it, plugins
+loaded and dropped with reasons, the MCP policy, warnings, the repo's setup and the
+instructions sent. The orchestrator's `create_task` takes `mode` and `persona` (by
+name), and its status snapshot lists the personas.
+
+**Accounts.** When every account of a provider is disabled (`unusable`), queued tasks for
+that runtime are parked as drafts with the reason instead of blocking the queue; re-queue
+them after `switchboard account enable`.
 
 ## Telegram
 
@@ -132,11 +240,13 @@ What it shows (`/app/`, `/` redirects there once it is built):
   notice naming the question until you dismiss it.
 - **Chat** (`/app/chat`): the orchestrator conversation, Telegram and dashboard
   messages alike; "Load older" pages back.
-- **New task** (`/app/tasks/new`): repository, title and description; start now, queue,
-  or save as a draft.
+- **New task** (`/app/tasks/new`): repository, mode, persona, title and description;
+  start now, queue, or save as a draft.
 - **Task detail** (`/app/tasks/<id>`): the task's runs with the worker behind each
   (role, runtime, account, branch), the newest run's activity, and its phase and status
   history.
+- **Personas** (`/app/personas`): list, create, edit, archive and restore personas (see
+  [Personas](#personas-modes-and-repo-native-setup)).
 - **Settings** (`/app/settings`): read-only: your login, accounts and their capacity,
   repositories, the build version.
 - **Installable** (PWA): add it to the home screen or install it from the browser. The
@@ -203,19 +313,31 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, sandbox, optional `dashboard_dir` |
-| `accounts.yaml` | Claude accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR`), max concurrent runs |
-| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir` |
+| `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs |
+| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp` |
 
 ## Command line
 
 ```bash
 switchboard serve --config DIR
-switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue]
+switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
+  [--mode deliver|plan|code|review|review_stack] [--persona NAME]
 switchboard account enable <alias> --config DIR    # after re-logging in an account
+switchboard persona list --config DIR [--all]      # seeds the presets on a new database
+switchboard repo setup --config DIR [ALIAS]        # what a worker finds in each repo
+switchboard codex-trust --config DIR               # Codex trust blocks (see below)
 switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
 ```
+
+`task add` resolves the persona like the API (any case; an active persona wins over an
+archived one of the same name) and refuses, creating nothing, a persona that does not fit
+the mode, an unknown one, or a runtime with no configured account (`--mode review` picks
+the Reviewer, a Codex persona). `codex-trust` prints a
+`[projects."<repo>"] trust_level = "trusted"` block per repo on stdout and a note on
+stderr: append the blocks to a Codex account's `config.toml` only if that account has
+not run a build in the repo yet (Codex writes the entry itself on the first one).
 
 `doctor` runs on the host, as root, and checks worker isolation: the Telegram token is
 present, the dashboard is built (`index.html` and `sw.js` in `dashboard_dir`, else FAIL
@@ -227,7 +349,15 @@ read the database, list the state directory or connect to the API socket (or por
 probe runs first as root (the control) and then as the worker user; only an explicit
 denial after a successful control passes. `--python` (default `/usr/bin/python3`) runs
 those probes as root, so it must be a root-owned interpreter that nobody else can write.
-It exits 1 if any line is `FAIL`.
+Since M3b it also reports each repo's setup (`repo setup <alias>`: FAIL only when
+`roles:` names a skill the repo lacks; a missing hook binary is a WARNING in a PASS), the
+plugin directory (`plugin dir`: FAIL when missing, writable by group or others anywhere
+inside, or holding an unusable plugin; `plugin dir readable by worker` on a server), and
+`codex trust <repo>/<account>` for repos with `AGENTS.md` or `.codex/` (FAIL until the
+account trusts the repo: after its first build run there, or by hand with
+`switchboard codex-trust`). `repo permissions` also FAILs a repo whose `.git/config`
+enables `extensions.worktreeConfig`, has `include.path`/`includeIf` entries, or a
+planted `.git/commondir`. It exits 1 if any line is `FAIL`.
 
 ## Security
 
@@ -247,15 +377,18 @@ uv run pytest -q          # unit and end-to-end tests
 uv run ruff check .
 SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=~/.claude uv run pytest -m live -v   # real Claude session, uses your subscription
 SWITCHBOARD_LIVE_CODEX_HOME=<throwaway copy of a logged-in CODEX_HOME> \
-  uv run pytest tests/live/test_codex_live.py -m live -q -s   # real Codex; run once per Codex upgrade
+  uv run pytest tests/live/test_codex_live.py tests/live/test_persona_setup_live.py \
+  -m live -q -s   # real Codex (Claude too with SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR); per CLI upgrade
 ```
 
 `tests/fakes/` holds the scripted fake Codex app-server (a real subprocess speaking the
 protocol) used by the Codex runtime tests and the M3a flow.
 
-`tests/e2e/test_m1_flow.py`, `test_m2_flow.py` and `test_m3a_flow.py` (Codex runtime,
-competing starts, restart recovery) drive the whole app and compare against
-`tests/e2e/artifacts/m1_flow.e2e.json`, `m2_flow.e2e.json` and `m3a_flow.e2e.json`; set
+`tests/e2e/test_m1_flow.py`, `test_m2_flow.py`, `test_m3a_flow.py` (Codex runtime,
+competing starts, restart recovery) and `test_m3b_flow.py` (personas, modes, read-only
+roles, repo setup) drive the whole app and compare against
+`tests/e2e/artifacts/m1_flow.e2e.json`, `m2_flow.e2e.json`, `m3a_flow.e2e.json` and
+`m3b_flow.e2e.json`; set
 `SWITCHBOARD_UPDATE_ARTIFACTS=1` to regenerate them after an intended change.
 
 Dashboard tests (from `web-ui/`):
