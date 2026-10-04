@@ -23,10 +23,21 @@
  *    check blanks the page instead of showing the server's message.
  * 8. A check that is still running (`checking: true`) is never refreshed,
  *    so its result never shows.
+ *
+ * Task 12 review:
+ * 9. At phone width the accounts table is restyled as cards (`display:
+ *    block`), which drops its table semantics: screen readers lose the
+ *    rows, headers and cells unless the roles are explicit.
+ * 10. Every Check now button has the same accessible name, so a screen
+ *     reader cannot tell which account it checks.
+ * 11. A check that never finishes on the server is polled every few seconds
+ *     forever; or polling stops but the row stays disabled for good.
+ * 12. Checking account B clears A's "checking…" (A can be clicked again:
+ *     double probe) or replaces A's error.
  */
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { json, mockApi, renderPage } from "../test/utils";
 import { Settings } from "./Settings";
 
@@ -99,6 +110,14 @@ test("never shows config paths and offers no sign-out or push", async () => {
     "Check now",
     "Check now",
     "Check now",
+  ]);
+  // Task 12 review: each one is named after its account.
+  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+    null,
+    "Check claude-a now",
+    "Check claude-b now",
+    "Check claude-c now",
+    "Check codex-a now",
   ]);
   expect(container.textContent).not.toMatch(/sign out|notif|push/i);
 });
@@ -181,7 +200,7 @@ test("shows health status, usage and a fix line with Check now, and keeps old pa
   expect(container.textContent).not.toContain("/home/me");
   expect(container.textContent).not.toContain("abcd1234");
 
-  await userEvent.click(within(row("claude-b")).getByRole("button", { name: "Check now" }));
+  await userEvent.click(within(row("claude-b")).getByRole("button", { name: "Check claude-b now" }));
   await waitFor(() => expect(calls.some((c) => c.path === "/api/accounts/claude-b/check")).toBe(true));
   expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   expect(await within(row("claude-b")).findByText("logged in again")).toBeInTheDocument();
@@ -203,12 +222,12 @@ test("Check now is disabled while running and a server error does not blank the 
   });
   renderPage(<Settings />, { path: "/settings", route: "/settings" });
   await screen.findByRole("cell", { name: "claude-a" });
-  const button = within(row("claude-a")).getByRole("button", { name: "Check now" });
+  const button = within(row("claude-a")).getByRole("button", { name: "Check claude-a now" });
   await userEvent.click(button);
   await waitFor(() => expect(button).toBeDisabled());
   expect(within(row("claude-a")).getByText("checking…")).toBeInTheDocument();
   // Other rows can still be checked.
-  expect(within(row("claude-b")).getByRole("button", { name: "Check now" })).toBeEnabled();
+  expect(within(row("claude-b")).getByRole("button", { name: "Check claude-b now" })).toBeEnabled();
   await userEvent.click(button);
   release();
   expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -234,9 +253,9 @@ test("a check still running on the server keeps the row checking and refreshes u
   });
   renderPage(<Settings checkPollMs={10} />, { path: "/settings", route: "/settings" });
   await screen.findByRole("cell", { name: "claude-a" });
-  expect(within(row("claude-a")).getByRole("button", { name: "Check now" })).toBeDisabled();
+  expect(within(row("claude-a")).getByRole("button", { name: "Check claude-a now" })).toBeDisabled();
   expect(await within(row("claude-a")).findByText("checked again")).toBeInTheDocument();
-  expect(within(row("claude-a")).getByRole("button", { name: "Check now" })).toBeEnabled();
+  expect(within(row("claude-a")).getByRole("button", { name: "Check claude-a now" })).toBeEnabled();
 });
 
 test("Settings offers Add repo in the Repositories section", async () => {
@@ -250,4 +269,117 @@ test("Settings offers Add repo in the Repositories section", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Add repo" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("GitHub is not set up");
   expect(screen.getByRole("cell", { name: "app" })).toBeInTheDocument();
+});
+
+test("the accounts table keeps explicit table roles for its phone card layout", async () => {
+  mockApi({
+    "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
+    "GET /api/accounts": () => json(healthAccounts()),
+    "GET /api/repos": () => json([]),
+  });
+  renderPage(<Settings />, { path: "/settings", route: "/settings" });
+  const table = await screen.findByRole("table", { name: "Accounts" });
+  // Explicit, not implicit: CSS display:block on a phone drops the implicit ones.
+  expect(table).toHaveAttribute("role", "table");
+  const groups = table.querySelectorAll("thead, tbody");
+  expect(groups).toHaveLength(2);
+  for (const g of groups) expect(g).toHaveAttribute("role", "rowgroup");
+  const rows = table.querySelectorAll("tr");
+  expect(rows).toHaveLength(5);
+  for (const r of rows) expect(r).toHaveAttribute("role", "row");
+  const headers = table.querySelectorAll("th");
+  expect(headers).toHaveLength(6);
+  for (const h of headers) expect(h).toHaveAttribute("role", "columnheader");
+  const cells = table.querySelectorAll("td");
+  expect(cells).toHaveLength(4 * 6);
+  for (const c of cells) expect(c).toHaveAttribute("role", "cell");
+  expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+    "Account", "Provider", "Runs", "State", "Usage", "Health",
+  ]);
+});
+
+test("a check that never finishes is polled with backoff and given up after two minutes", async () => {
+  vi.useFakeTimers();
+  const start = Date.now();
+  const gets: number[] = [];
+  mockApi({
+    "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
+    "GET /api/accounts": () => {
+      gets.push(Date.now() - start);
+      const data = healthAccounts();
+      data.accounts[0] = { ...data.accounts[0]!, checking: true } as never;
+      return json(data);
+    },
+    "GET /api/repos": () => json([]),
+    "POST /api/accounts/claude-a/check": () =>
+      json({ ...healthAccounts().accounts[0], checking: true }),
+  });
+  renderPage(<Settings />, { path: "/settings", route: "/settings" });
+  await vi.advanceTimersByTimeAsync(0);
+  const button = () => within(row("claude-a")).getByRole("button", { name: "Check claude-a now" });
+  expect(button()).toBeDisabled();
+  for (let i = 0; i < 60; i++) await vi.advanceTimersByTimeAsync(10_000);
+  // Starts at 3 s, doubles, never waits more than 30 s, stops at 2 minutes
+  // (to the nearest 100 ms: React Query batches its updates on 0 ms timers).
+  expect(gets.map((t) => Math.round(t / 100) * 100)).toEqual([0, 3_000, 6_000, 12_000, 24_000, 48_000, 78_000, 108_000, 120_000]);
+  // Given up: the row can be checked again instead of staying disabled.
+  expect(button()).toBeEnabled();
+  expect(within(row("claude-a")).queryByText("checking…")).toBeNull();
+  expect(within(row("claude-a")).getByText(/still checking on the server/)).toBeInTheDocument();
+  // Checking again starts the backoff over.
+  const before = gets.length;
+  const clickedAt = Date.now() - start;
+  fireEvent.click(button());
+  await vi.advanceTimersByTimeAsync(0);
+  expect(button()).toBeDisabled();
+  await vi.advanceTimersByTimeAsync(3_500);
+  const again = gets.slice(before).map((t) => Math.round((t - clickedAt) / 100) * 100);
+  expect(again).toEqual([0, 3_000]); // the refetch after the answer, then 3 s later
+});
+
+test("Check now keeps pending state and errors per account", async () => {
+  const gates: Record<string, () => void> = {};
+  const gated = (alias: string, detail: string) => async () => {
+    await new Promise<void>((r) => {
+      gates[alias] = r;
+    });
+    return json({ detail }, 409);
+  };
+  const calls = mockApi({
+    "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
+    "GET /api/accounts": () => json(healthAccounts()),
+    "GET /api/repos": () => json([]),
+    "POST /api/accounts/claude-a/check": gated("claude-a", "a is broken"),
+    "POST /api/accounts/claude-b/check": gated("claude-b", "b is broken"),
+  });
+  renderPage(<Settings />, { path: "/settings", route: "/settings" });
+  await screen.findByRole("cell", { name: "claude-a" });
+  const a = within(row("claude-a")).getByRole("button", { name: "Check claude-a now" });
+  const b = within(row("claude-b")).getByRole("button", { name: "Check claude-b now" });
+  await userEvent.click(a);
+  await userEvent.click(b);
+  await waitFor(() => expect(Object.keys(gates).sort()).toEqual(["claude-a", "claude-b"]));
+  // B's click leaves A checking (and not clickable again).
+  expect(a).toBeDisabled();
+  expect(b).toBeDisabled();
+  expect(within(row("claude-a")).getByText("checking…")).toBeInTheDocument();
+  expect(within(row("claude-b")).getByText("checking…")).toBeInTheDocument();
+  await userEvent.click(a);
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
+  gates["claude-b"]!();
+  expect(await screen.findByRole("alert")).toHaveTextContent("claude-b: b is broken");
+  expect(b).toBeEnabled();
+  expect(a).toBeDisabled();
+  expect(within(row("claude-a")).getByText("checking…")).toBeInTheDocument();
+  gates["claude-a"]!();
+  await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+  expect(screen.getAllByRole("alert").map((p) => p.textContent).sort()).toEqual([
+    "claude-a: a is broken",
+    "claude-b: b is broken",
+  ]);
+  expect(a).toBeEnabled();
+  // A new check of B clears only B's error.
+  await userEvent.click(b);
+  await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
+  expect(screen.getByRole("alert")).toHaveTextContent("claude-a: a is broken");
 });

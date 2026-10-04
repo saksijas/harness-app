@@ -1,4 +1,5 @@
-import { useAccounts, useCheckAccount, useMe, useRepos } from "../api/queries";
+import { useState } from "react";
+import { useAccountChecks, useCheckAccount, useMe, useRepos } from "../api/queries";
 import type { Account } from "../api/types";
 import { AddRepo } from "../components/AddRepo";
 
@@ -44,8 +45,36 @@ function FixLine({ a }: { a: Account }) {
 }
 
 interface Props {
-  /** How often accounts are refetched while a check is still running. */
+  /** The first wait before accounts are refetched while a check is still
+   * running (it then backs off; see `CheckPoll`). */
   checkPollMs?: number;
+}
+
+/** Check now per account: which ones are waiting for an answer, and the last
+ * error of each (one account's click never clears another's). */
+function useChecks(restart: (alias: string) => void) {
+  const check = useCheckAccount();
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const run = (alias: string) => {
+    if (pending.has(alias)) return;
+    restart(alias);
+    setPending((p) => new Set(p).add(alias));
+    setErrors(({ [alias]: _, ...rest }) => rest);
+    // mutateAsync settles once per call (mutate's own callbacks only fire
+    // for the latest one).
+    check
+      .mutateAsync(alias)
+      .catch((error: Error) => setErrors((e) => ({ ...e, [alias]: error.message })))
+      .finally(() =>
+        setPending((p) => {
+          const next = new Set(p);
+          next.delete(alias);
+          return next;
+        }),
+      );
+  };
+  return { pending, errors, run };
 }
 
 /** Who is looking, run capacity and account health, repositories, this build.
@@ -56,11 +85,12 @@ interface Props {
  * fingerprints, ids) reaches the screen. */
 export function Settings({ checkPollMs }: Props = {}) {
   const me = useMe();
-  const accounts = useAccounts(checkPollMs);
+  const { accounts, givenUp, restart } = useAccountChecks(
+    checkPollMs === undefined ? {} : { baseMs: checkPollMs },
+  );
   const repos = useRepos();
-  const check = useCheckAccount();
+  const checks = useChecks(restart);
   const now = new Date();
-  const checkingHere = (alias: string) => check.isPending && check.variables === alias;
 
   return (
     <div className="panes two">
@@ -106,43 +136,58 @@ export function Settings({ checkPollMs }: Props = {}) {
             {accounts.data.accounts.length === 0 ? (
               <p className="muted">No accounts configured.</p>
             ) : (
-              <table className="accounts" aria-labelledby="capacity-heading">
-                <thead>
-                  <tr>
-                    <th>Account</th>
-                    <th>Provider</th>
-                    <th>Runs</th>
-                    <th>State</th>
-                    <th>Usage</th>
-                    <th>Health</th>
+              // Explicit roles: on a phone the rows are cards (display: block),
+              // which drops the implicit table semantics.
+              <table role="table" className="accounts" aria-labelledby="capacity-heading">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader">Account</th>
+                    <th role="columnheader">Provider</th>
+                    <th role="columnheader">Runs</th>
+                    <th role="columnheader">State</th>
+                    <th role="columnheader">Usage</th>
+                    <th role="columnheader">Health</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {(accounts.data.accounts as Account[]).map((a) => {
-                    const busy = checkingHere(a.alias) || a.checking === true;
+                    // A server-side check polled past its limit is given up:
+                    // the row can be checked again.
+                    const stale = a.checking === true && givenUp(a.alias);
+                    const busy = checks.pending.has(a.alias) || (a.checking === true && !stale);
                     return (
-                      <tr key={a.alias}>
-                        <td data-label="Account">{a.alias}</td>
-                        <td data-label="Provider">{a.provider}</td>
-                        <td data-label="Runs">
+                      <tr role="row" key={a.alias}>
+                        <td role="cell" data-label="Account">
+                          {a.alias}
+                        </td>
+                        <td role="cell" data-label="Provider">
+                          {a.provider}
+                        </td>
+                        <td role="cell" data-label="Runs">
                           {a.active_runs}/{a.max_runs}
                         </td>
-                        <td data-label="State">
+                        <td role="cell" data-label="State">
                           <span>{a.status ? a.status : accountState(a, now)}</span>
                           <FixLine a={a} />
                         </td>
-                        <td data-label="Usage">{usageText(a)}</td>
-                        <td data-label="Health">
+                        <td role="cell" data-label="Usage">
+                          {usageText(a)}
+                        </td>
+                        <td role="cell" data-label="Health">
                           {a.health_detail && (
                             <div className="muted small">{a.health_detail}</div>
                           )}
                           {busy && <div className="muted small">checking…</div>}
+                          {stale && !busy && (
+                            <div className="muted small">
+                              still checking on the server; Check now to look again
+                            </div>
+                          )}
                           <button
                             type="button"
+                            aria-label={`Check ${a.alias} now`}
                             disabled={busy}
-                            onClick={() => {
-                              if (!busy) check.mutate(a.alias);
-                            }}
+                            onClick={() => checks.run(a.alias)}
                           >
                             Check now
                           </button>
@@ -153,11 +198,11 @@ export function Settings({ checkPollMs }: Props = {}) {
                 </tbody>
               </table>
             )}
-            {check.isError && (
-              <p role="alert">
-                {check.variables}: {check.error.message}
+            {Object.entries(checks.errors).map(([alias, message]) => (
+              <p role="alert" key={alias}>
+                {alias}: {message}
               </p>
-            )}
+            ))}
           </>
         )}
       </section>

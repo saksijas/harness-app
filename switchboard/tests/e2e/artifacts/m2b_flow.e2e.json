@@ -148,6 +148,18 @@
       "settings": 0
     },
     "settings": {
+      "account_roles": {
+        "columnheaders": [
+          "Account",
+          "Provider",
+          "Runs",
+          "State",
+          "Usage",
+          "Health"
+        ],
+        "first_row_cells": 6,
+        "rows": 2
+      },
       "account_row": [
         "claude-a",
         "claude",

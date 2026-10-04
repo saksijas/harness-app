@@ -104,7 +104,8 @@ def test_retry_other_account_has_a_readable_label() -> None:
         },
     )
     r = render_question(q, RUN, TASK, BASE)
-    assert labels(r) == [["Retry", "Requeue", "Stop", "Retry on another account"]]
+    # Task 12 review: its own row (a long label squeezed four buttons on a phone).
+    assert labels(r) == [["Retry", "Requeue", "Stop"], ["Retry on another account"]]
     assert "retry_other_account" not in r.text.lower().replace(" ", "_")
     # No account: "the best other account" (the dashboard lets the operator pick).
     assert callback_to_answer(q, "3") == (
@@ -112,6 +113,43 @@ def test_retry_other_account_has_a_readable_label() -> None:
         "Retry on another account",
     )
     assert callback_to_answer(q, "0") == ({"action": "retry"}, "retry")
+
+
+# Task 12 review: four buttons on one row truncated the long label on a phone.
+# Failure modes: retry_other_account shares a row; it lands on its own row but
+# the callback index no longer matches its place in `actions`; an empty first
+# row is sent when it is the only action.
+def test_retry_other_account_gets_its_own_keyboard_row() -> None:
+    first = question(
+        "failure",
+        {
+            "error_kind": "rate_limit",
+            "detail": "429",
+            "actions": ["retry_other_account", "retry", "stop"],
+            "other_accounts": ["claude-b"],
+        },
+    )
+    r = render_question(first, RUN, TASK, BASE)
+    assert labels(r) == [["Retry", "Stop"], ["Retry on another account"]]
+    assert r.buttons is not None
+    assert r.buttons[1][0]["callback_data"].endswith(":0")
+    assert callback_to_answer(first, "0") == (
+        {"action": "retry_other_account"},
+        "Retry on another account",
+    )
+    assert callback_to_answer(first, "1") == ({"action": "retry"}, "retry")
+    only = question(
+        "failure",
+        {
+            "error_kind": "rate_limit",
+            "detail": "429",
+            "actions": ["retry_other_account"],
+            "other_accounts": ["claude-b"],
+        },
+    )
+    assert labels(render_question(only, RUN, TASK, BASE)) == [
+        ["Retry on another account"]
+    ]
 
 
 def test_single_choice_decision() -> None:

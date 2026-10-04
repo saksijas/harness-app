@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
 import type { Account, AddRepoStatus, Capacity, GithubRepos, NewRepo } from "./types";
 
@@ -82,16 +83,75 @@ export const useConversation = () =>
     queryFn: () => unwrap(api.GET("/api/conversation", { params: { query: { limit: 50 } } })),
   });
 
-/** Accounts. While a probe is still running on the server (`checking`, after
- * Check now answered before the probe finished) the list is polled every
- * `checkPollMs`, so the result shows even without a live event. */
-export const useAccounts = (checkPollMs = 3000) =>
-  useQuery({
+/** How a check still running on the server is polled: every `baseMs` at
+ * first, then waiting as long as the check has run so far (3 s, 3 s, 6 s,
+ * 12 s, ...), never more than `capMs`, and not at all after `giveUpMs`. */
+export interface CheckPoll {
+  baseMs?: number;
+  capMs?: number;
+  giveUpMs?: number;
+}
+
+const CHECK_POLL = { baseMs: 3_000, capMs: 30_000, giveUpMs: 120_000 };
+
+/** The wait before the next poll of a check that has run `elapsed` ms, or
+ * false once it is given up. */
+export function checkPollDelay(elapsed: number, poll: CheckPoll = {}): number | false {
+  const { baseMs, capMs, giveUpMs } = { ...CHECK_POLL, ...poll };
+  if (elapsed >= giveUpMs) return false;
+  return Math.min(Math.max(baseMs, elapsed), capMs, giveUpMs - elapsed);
+}
+
+/** Accounts, and the checks still running on the server (`checking`, after
+ * Check now answered before the probe finished). Those are polled with
+ * backoff (see `CheckPoll`), so the result shows even without a live event;
+ * a check polled for `giveUpMs` is given up (`givenUp`) so the row can be
+ * checked again, and `restart` starts the clock again for a new check. */
+export function useAccountChecks(poll: CheckPoll = {}) {
+  const giveUpMs = poll.giveUpMs ?? CHECK_POLL.giveUpMs;
+  // When each still-checking account was first seen checking.
+  const since = useRef(new Map<string, number>());
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const accounts = useQuery({
     queryKey: keys.accounts,
     queryFn: () => unwrap(api.GET("/api/accounts")),
-    refetchInterval: (q) =>
-      q.state.data?.accounts.some((a) => a.checking) ? checkPollMs : false,
+    refetchInterval: (q) => {
+      const now = Date.now();
+      const checking = new Set(
+        (q.state.data?.accounts ?? []).filter((a) => a.checking).map((a) => a.alias),
+      );
+      for (const alias of since.current.keys()) {
+        if (!checking.has(alias)) since.current.delete(alias);
+      }
+      for (const alias of checking) {
+        if (!since.current.has(alias)) since.current.set(alias, now);
+      }
+      // The newest check sets the pace; polling stops when all are given up.
+      const started = [...since.current.values()].filter((t) => now - t < giveUpMs);
+      if (started.length === 0) return false;
+      return checkPollDelay(now - Math.max(...started), poll);
+    },
   });
+  const pending = [...since.current.values()].filter((t) => Date.now() - t < giveUpMs);
+  const nextGiveUp = pending.length ? Math.min(...pending) + giveUpMs : null;
+  // Re-render when a check is given up (no fetch marks that moment).
+  useEffect(() => {
+    if (nextGiveUp === null) return;
+    const timer = setTimeout(rerender, Math.max(0, nextGiveUp - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextGiveUp]);
+  const givenUp = (alias: string): boolean => {
+    const t = since.current.get(alias);
+    return t !== undefined && Date.now() - t >= giveUpMs;
+  };
+  const restart = (alias: string) => {
+    since.current.delete(alias);
+  };
+  return { accounts, givenUp, restart };
+}
+
+/** Accounts (see `useAccountChecks`). */
+export const useAccounts = (poll: CheckPoll = {}) => useAccountChecks(poll).accounts;
 
 export const useRepos = () =>
   useQuery({

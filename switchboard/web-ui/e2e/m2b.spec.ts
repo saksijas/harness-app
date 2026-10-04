@@ -269,8 +269,25 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // the picker's 409 message, with its fix, must wrap; so must a long slug).
   await nav.getByRole("link", { name: "Settings" }).click();
   const accountsTable = page.getByRole("table", { name: "Accounts" });
-  await expect(accountsTable.getByRole("cell", { name: "claude-a" })).toBeVisible();
-  await accountsTable.getByRole("button", { name: "Check now" }).click();
+  // exact: the Health cell's name now includes "Check claude-a now".
+  await expect(accountsTable.getByRole("cell", { name: "claude-a", exact: true })).toBeVisible();
+  // Task 12 review: the cards keep their table semantics (explicit roles;
+  // the header row is visually hidden, not display: none).
+  const accountRoles = {
+    rows: await accountsTable.getByRole("row").count(),
+    columnheaders: await accountsTable.getByRole("columnheader").allInnerTexts(),
+    first_row_cells: await accountsTable.getByRole("row").nth(1).getByRole("cell").count(),
+  };
+  expect(accountRoles.columnheaders).toEqual([
+    "Account",
+    "Provider",
+    "Runs",
+    "State",
+    "Usage",
+    "Health",
+  ]);
+  expect(accountRoles.first_row_cells).toBe(6);
+  await accountsTable.getByRole("button", { name: "Check claude-a now" }).click();
   const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
   await expect(checkAlert).toBeVisible();
   await page.getByRole("button", { name: "Add repo" }).click();
@@ -288,6 +305,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     settings: {
       // By DOM: at phone width the rows are cards (display: block).
       account_row: await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts(),
+      account_roles: accountRoles,
       check_now: await checkAlert.innerText(),
       picker: await pickerAlert.innerText(),
     },

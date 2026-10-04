@@ -68,6 +68,8 @@ def _choice_question(q: Question) -> dict[str, Any] | None:
 # M3c Task 12: failure actions whose name is not a label. Telegram sends no
 # account for retry_other_account (the server picks the best other one).
 _ACTION_LABELS = {"retry_other_account": "Retry on another account"}
+# Failure actions shown on a keyboard row of their own (Task 12 review).
+_OWN_ROW = frozenset({"retry_other_account"})
 
 
 def _button(label: str, question_id: str, token: str) -> dict[str, str]:
@@ -93,14 +95,20 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
         )
         actions = q.body.get("actions", [])
         if actions:
-            buttons = [
-                [
-                    _button(
-                        _ACTION_LABELS.get(str(a), str(a).capitalize()), q.id, str(i)
-                    )
-                    for i, a in enumerate(actions)
-                ]
-            ]
+            # retry_other_account gets its own row: its label is long and four
+            # buttons on one row are truncated on a phone. The callback token
+            # stays the index into `actions`.
+            row: list[dict[str, str]] = []
+            own_rows: Buttons = []
+            for i, a in enumerate(actions):
+                b = _button(
+                    _ACTION_LABELS.get(str(a), str(a).capitalize()), q.id, str(i)
+                )
+                if str(a) in _OWN_ROW:
+                    own_rows.append([b])
+                else:
+                    row.append(b)
+            buttons = ([row] if row else []) + own_rows
     elif q.kind == "decision":
         lines: list[str] = []
         items = _items(q)
