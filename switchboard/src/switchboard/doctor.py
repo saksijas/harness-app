@@ -439,11 +439,18 @@ def _repo_permissions(
 
 
 # M3c Task 9 fixes
-def repos_file_check(config: Config) -> Check:
+def repos_file_check(
+    config: Config, owner_uid: int | None = None, owner: str = "<daemon user>"
+) -> Check:
     """Which file holds the repo list (`repos_file`, else <config dir>/
     repos.yaml), that only its owner can write (whoever writes it registers
     any path as a repo), and that no entries are left in the config dir's
-    repos.yaml when repos_file is set (they would be silently ignored)."""
+    repos.yaml when repos_file is set (they would be silently ignored).
+
+    M3c final review: with `owner_uid` (the daemon user's uid), the file and,
+    with `repos_file` set, its directory must belong to it: another owner
+    (a worker user) can make it writable again, and `repo add` must be able
+    to replace it."""
     path = config.repos_path
     if path is None:
         return Check("repos file", True, "repo list built in code")
@@ -451,6 +458,20 @@ def repos_file_check(config: Config) -> Check:
     if os.path.lexists(path):
         _not_writable(path, problems)
     _not_writable(path.parent, problems)
+    if owner_uid is not None:
+        owned = [path] if os.path.lexists(path) else []
+        if config.settings.repos_file is not None:
+            owned.append(path.parent)  # /etc/switchboard stays root's
+        for target in owned:
+            try:
+                uid = target.lstat().st_uid
+            except OSError:
+                continue  # reported above
+            if uid != owner_uid:
+                problems.append(
+                    f"{target} is owned by uid {uid}, not the daemon user (uid "
+                    f"{owner_uid}); fix: chown {owner} {target}"
+                )
     old = None if config.config_dir is None else config.config_dir / "repos.yaml"
     if config.settings.repos_file is not None and old is not None and old != path:
         try:
@@ -1037,7 +1058,15 @@ def run_checks(
     ]
     checks += _github(config, environ, runner, daemon_user, uid_of)  # M3c Task 8
     if config.repos_path is not None:  # M3c Task 9 fixes
-        checks.append(repos_file_check(config))
+        # M3c final review: owned by the daemon user (doctor's own user in
+        # laptop mode); no owner check when that user does not exist.
+        try:
+            owner = (
+                (uid_of or lookup_uid)(daemon_user) if s.worker_user else os.getuid()
+            )
+        except KeyError:
+            owner = None
+        checks.append(repos_file_check(config, owner, daemon_user))
     laptop = not s.worker_user or s.worker_cli is None
     if laptop and _has_codex(config):
         checks.append(_codex_cli_local(config, runner))
@@ -1193,6 +1222,9 @@ def home_checks(config: Config, home: Path | None = None) -> list[Check]:
             f"{len(conf.allow)} allowRead path(s) (worktrees, repos, toolchains, "
             "home_read_allow); the CLI's own tools are not sandboxed",
         ))  # fmt: skip
+    # UNUSED (M3c final review): run_checks drops "codex home reads", since
+    # laptop Codex is reported once as "codex read isolation"; kept, not
+    # deleted, for callers of home_checks alone.
     if any(a.provider == "codex" for a in config.accounts):
         checks.append(Check(
             "codex home reads", True,

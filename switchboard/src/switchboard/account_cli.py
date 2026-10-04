@@ -45,31 +45,33 @@ LOGIN_VERIFIED = "login verified by the operator"
 # M3c Task 6 fixes: each command's --help text, with its exit codes.
 DESCRIPTIONS = {
     "list": "Show each account's status, usage and fix line. Never probes.\n\n"
-    "exit codes: 0 always (2 on a usage error)",
+    "exit codes: 0 always; 2 on a usage error or when the database cannot be opened\n"
+    "(run it as the daemon user)",
     "check": "Probe logins now (all accounts, or ALIAS) and print each status.\n\n"
     "exit codes:\n"
     "  0  every checked account is logged in and verified (a cooling account\n"
     "     counts: it comes back by itself when the cooldown ends)\n"
     "  1  an account needs a fix (disabled, needs login, duplicate, changed\n"
     "     login, probe error); its fix line is printed\n"
-    "  2  unknown alias, or --accept-login without an alias or without a\n"
-    "     pending login change",
+    "  2  unknown alias, --accept-login without an alias or without a\n"
+    "     pending login change, or the database cannot be opened",
     "login": "Run the provider's own login for ALIAS in this terminal, then\n"
     "verify it (on a server: Codex uses device auth).\n\n"
     "exit codes:\n"
     "  0  logged in and verified\n"
     "  1  the provider's login failed, or the account still needs a fix\n"
     "     (duplicate, changed login, disabled); its fix line is printed\n"
-    "  2  unknown alias, no terminal, or (server) a missing account directory",
+    "  2  unknown alias, no terminal, (server) a missing account directory,\n"
+    "     or the database cannot be opened",
     "disable": "Stop using ALIAS until `account enable`. No probe clears it.\n\n"
-    "exit codes: 0 disabled; 2 unknown alias",
+    "exit codes: 0 disabled; 2 unknown alias or the database cannot be opened",
     "enable": "Clear `account disable` and a run's switch-off of ALIAS. A login\n"
     "that needs a fix (needs login, duplicate, changed login) stays off, and a\n"
     "cooldown stays unless --clear-cooldown.\n\n"
     "exit codes:\n"
     "  0  enabled (it may still be cooling)\n"
     "  1  the login needs its own fix first; the status and fix line are printed\n"
-    "  2  unknown alias",
+    "  2  unknown alias or the database cannot be opened",
 }
 
 

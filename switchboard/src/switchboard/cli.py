@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import os
+import sqlite3  # M3c final review
 import sys
 from pathlib import Path
 
@@ -29,10 +30,15 @@ CODEX_TRUST_HELP = (
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="switchboard")
     sub = parser.add_subparsers(dest="command", required=True)
-    serve = sub.add_parser("serve")
+    # M3c final review: help text for serve and task.
+    serve = sub.add_parser(
+        "serve", help="run the daemon: API, dashboard, queue, Telegram, health checks"
+    )
     add_config_argument(serve)  # M3c Task 6 fixes
-    task = sub.add_parser("task").add_subparsers(dest="task_command", required=True)
-    add = task.add_parser("add")
+    task = sub.add_parser("task", help="create tasks").add_subparsers(
+        dest="task_command", required=True
+    )
+    add = task.add_parser("add", help="create a task (a draft unless --queue)")
     add_config_argument(add)  # M3c Task 6 fixes
     add.add_argument("--repo", required=True)
     add.add_argument("--title", required=True)
@@ -172,6 +178,13 @@ def main(argv: list[str] | None = None) -> int:
         canary = None
         if args.canary and not config.settings.worker_user:
             canary = asyncio.run(doctor.home_canary(config))
+        elif args.canary:  # M3c final review: say so rather than ignore it
+            print(
+                "note: --canary is for laptop mode only (no worker_user); in "
+                "server mode the worker users are the read boundary, probed by "
+                "the checks below. The canary did not run.",
+                file=sys.stderr,
+            )
         checks = doctor.run_checks(
             config,
             environ,
@@ -220,7 +233,18 @@ def main(argv: list[str] | None = None) -> int:
         from switchboard import account_cli
 
         # M3c Task 6 fixes: absolute, so a fix line runs from any directory.
-        return account_cli.run(args, config, os.path.abspath(args.config))
+        try:
+            return account_cli.run(args, config, os.path.abspath(args.config))
+        except (sqlite3.Error, PermissionError) as exc:
+            # M3c final review: one line and exit 2, not a traceback (most
+            # often: not run as the daemon user).
+            print(
+                f"cannot open the database {config.settings.db_path}: {exc}. "
+                "Run account commands as the daemon user (deploy/README.md, "
+                "step 5).",
+                file=sys.stderr,
+            )
+            return 2
     # end M3c Task 6
 
     try:

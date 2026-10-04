@@ -248,10 +248,10 @@ class Settings(BaseModel):
     # `repo add` can write it while /etc/switchboard stays root-owned. Startup,
     # the tick's reload, `repo add`, `repo list` and doctor all use this file;
     # a missing one is an empty list (`repo add` creates it).
-    # TODO(Task 14, docs): switchboard.yaml and accounts.yaml stay
-    # root:switchboard 0640 in /etc/switchboard (deploy/README.md file table);
-    # only repos_file moves, into the daemon's 0700 state dir, never a
-    # worker-writable one (whoever edits it registers any path as a repo).
+    # Where each file lives on a server, and who owns it: deploy/README.md,
+    # "Layout" and step 7 (switchboard.yaml and accounts.yaml stay
+    # root:switchboard 0640 in /etc/switchboard; only the repo list moves,
+    # into the daemon's 0700 state dir, never a worker-writable one).
     repos_file: Path | None = None
 
     @field_validator("repos_file")
@@ -548,12 +548,25 @@ def load_config(config_dir: Path) -> Config:
     repos_path = settings.repos_file or config_dir / "repos.yaml"
     # M3c Task 9: the file's signature is taken before it is read, so a
     # change racing the read is picked up by the next reload_repos().
+    absent = False  # M3c final review
     try:
         info = repos_path.stat()
         repos_sig = (info.st_ino, info.st_mtime_ns, info.st_size)
+    except FileNotFoundError:
+        repos_sig, absent = None, True
     except OSError:
         repos_sig = None
     missing_ok = settings.repos_file is not None and repos_sig is None
+    # M3c final review: a missing default <config dir>/repos.yaml is an empty
+    # list too (logged once here; the reload stays quiet until the file
+    # appears), not a traceback in every command and the daemon.
+    if absent and not missing_ok:
+        logging.getLogger(__name__).warning(
+            "%s does not exist: the repo list is empty (`switchboard repo add` "
+            "creates it)",
+            repos_path,
+        )
+        missing_ok, repos_sig = True, (0, 0, -1)
     config = Config(
         settings=settings,
         accounts=_read(config_dir / "accounts.yaml").get("accounts", []),

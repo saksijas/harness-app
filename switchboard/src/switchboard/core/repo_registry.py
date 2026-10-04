@@ -629,6 +629,15 @@ async def add_repo(
     async with _registry_lock(config):
         config.reload_repos(in_use=in_use)
         path, group = _preflight(config, alias)  # again: the file may have changed
+        if core is not None:
+            # M3c final review: the same repo under a second alias, checked
+            # under the lock, so the CLI refuses it too and of a CLI and an
+            # API add racing under two aliases only the first registers it.
+            other = registered_slugs(core, config).get(full.lower())
+            if other is not None:
+                raise _conflict(
+                    f"{full} is already registered (as {other!r}); nothing was changed"
+                )
         for r in config.repos:
             if r.alias == alias or _same_path(r.path, path):
                 raise _conflict(

@@ -368,6 +368,7 @@ class Core:
         mode: str,
         reason: str,
         expected: Run,
+        skip_percent: int = 90,  # M3c final review: usage_skip_percent
     ) -> Run | None:
         """Move a run to account `alias`, with its event, in one transaction.
 
@@ -404,6 +405,7 @@ class Core:
             selection = capacity.select_account(
                 self,
                 target.provider,
+                skip_percent=skip_percent,
                 exclude={s.alias for s in states} - {alias},
             )
             if selection.alias != alias:
