@@ -510,3 +510,15 @@ def test_a_notice_reaches_the_operator_and_a_recovery_pumps(config, monkeypatch)
         client.app.state.health._last = None  # due now
         wait_for(lambda: bool(core.list_runs(task_id=tid)))
         assert core.list_runs(task_id=tid)[0].account == "claude-b"
+
+
+# M3c Task 4: a run's rate-limit failure is probed (auth vs limit) by the
+# same monitor; without probing it is decided from the text alone.
+def test_the_run_manager_probes_through_the_health_monitor(config):
+    from tests.test_health_monitor import FakeProber, ok
+
+    prober = FakeProber({"claude-a": ok(), "claude-b": ok()})
+    app, manager = build(config, runtimes={"claude": FakeRuntime()}, prober=prober)
+    assert manager.health is app.state.health is not None
+    _, manager = build(config, runtimes={"claude": FakeRuntime()})
+    assert manager.health is None

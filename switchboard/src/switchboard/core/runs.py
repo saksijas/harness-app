@@ -2,19 +2,29 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from switchboard.activity import summarize_tool
 from switchboard.config import Config, RepoConfig
-from switchboard.core import agent_setup, capacity, persona_resolve, worktrees
+from switchboard.core import account_state as st
+from switchboard.core import (
+    agent_setup,
+    capacity,
+    cooldowns,
+    persona_resolve,
+    worktrees,
+)
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.plugins import scan_plugins
 from switchboard.core.service import Core
 from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
+
+if TYPE_CHECKING:
+    from switchboard.core.health_monitor import HealthMonitor
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +111,12 @@ class RunManager:
         # A run has at most one pending question; parallel tool-permission
         # requests from one session queue here instead of hitting that index.
         self._question_locks: dict[str, asyncio.Lock] = {}
+        # M3c Task 4: probes a rate-limited account (auth vs limit, and for
+        # Codex the exhausted window's reset time); None: text only.
+        self.health: HealthMonitor | None = None
+        # The zone of a reset time given without one ("resets 3pm"); None:
+        # the operator's (cooldowns.local_zone).
+        self.local_tz: tzinfo | None = None
 
     # --- helpers ---------------------------------------------------------
 
@@ -516,11 +532,21 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return
+        limit: cooldowns.Limit | None = None
+        until: datetime | None = None
         if error_kind == "rate_limit" and run.account:
-            capacity.set_cooldown(
-                self.core, run.account, self.core.clock() + timedelta(minutes=30)
-            )
-        if error_kind == "auth" and run.account:
+            # Login expiry is not a rate limit: decide auth vs limit first.
+            limit, probed_auth = await self._rate_limit(run, detail)
+            if limit is None:
+                error_kind = "auth"
+                if not probed_auth:  # the monitor already switched it off
+                    capacity.mark_unusable(self.core, run.account)
+            else:
+                until = cooldowns.apply_limit(self.core, run.account, limit)
+            run = self.core.get_run(run_id)
+            if run.status in ("done", "stopped"):  # stopped while probing
+                return
+        elif error_kind == "auth" and run.account:
             capacity.mark_unusable(self.core, run.account)
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
@@ -530,16 +556,44 @@ class RunManager:
             waiter = self._waiters.get(pending.id)
             if waiter is not None and not waiter.done():
                 waiter.cancel()
-        q = self.core.raise_question(
-            run_id,
-            "failure",
-            {
-                "error_kind": error_kind,
-                "detail": detail[:2000],
-                "actions": ["retry", "requeue", "stop"],
-            },
-        )
+        body: dict[str, Any] = {
+            "error_kind": error_kind,
+            "detail": detail[:2000],
+            "actions": ["retry", "requeue", "stop"],
+        }
+        if limit is not None and until is not None and run.account:
+            # The effective cooldown: a longer standing one keeps its kind.
+            kind = st.get_state(self.core, run.account).cooldown_kind or limit.kind
+            body["limit"] = {"kind": kind, "until": st.utc_iso(until)}
+        q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
+
+    async def _rate_limit(
+        self, run: Run, detail: str
+    ) -> tuple[cooldowns.Limit | None, bool]:
+        """(the limit, None when it is really a login problem; whether a
+        probe said "not logged in"). The text decides unless a probe of the
+        account says otherwise: a definite "not logged in" makes it `auth`,
+        and an exhausted Codex window gives the exact kind and reset time.
+        A probe that fails or hangs falls back to the text."""
+        if cooldowns.looks_like_auth(detail):
+            return None, False
+        text = cooldowns.parse_limit_text(detail, self.core.clock(), self.local_tz)
+        if self.health is None or not run.account:
+            return text, False
+        try:
+            results = await asyncio.wait_for(
+                self.health.check({run.account}, pump=False), self.health.cap + 5
+            )
+        except Exception:  # TimeoutError included; never blocks the question
+            log.exception("probe after a rate limit failed for %s", run.account)
+            return text, False
+        result = results.get(run.account)
+        if result is None:
+            return text, False
+        if result.status == "auth":
+            return None, True
+        return cooldowns.limit_from_probe(result) or text, False
 
     # --- operator actions ------------------------------------------------
 

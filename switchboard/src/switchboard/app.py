@@ -163,6 +163,7 @@ def build(
             notify=send_to_user,
             on_recovered=manager.pump_queue,
         )
+        manager.health = monitor  # M3c Task 4: auth vs limit on a run failure
 
     async def health_forever(hm: HealthMonitor) -> None:
         # Its own loop, not the queue tick: a check can take up to its cap,

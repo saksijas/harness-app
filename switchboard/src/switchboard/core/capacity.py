@@ -119,7 +119,11 @@ def next_queued_task(core: Core) -> Task | None:
 
 
 def set_cooldown(core: Core, alias: str, until: datetime) -> None:
-    """The M1 untyped cooldown: clears any typed kind, so it reads as `other`
+    """UNUSED since M3c Task 4: every cooldown write goes through
+    `cooldowns.apply_limit`, which only extends; this one replaces any
+    standing cooldown (it could shorten a weekly one). Kept, not deleted.
+
+    The M1 untyped cooldown: clears any typed kind, so it reads as `other`
     (see account_state.set_typed_cooldown for weekly/session). Stored as UTC;
     a naive `until` is refused before the write."""
     stamp = utc_iso(until)

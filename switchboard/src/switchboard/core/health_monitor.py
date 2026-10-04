@@ -34,6 +34,7 @@ from typing import Any, Protocol
 
 from switchboard.config import AccountConfig
 from switchboard.core import account_state as st
+from switchboard.core import cooldowns
 from switchboard.core.account_state import ProbeResult
 from switchboard.core.capacity import FLAGGED_HEALTH
 from switchboard.core.service import Core
@@ -77,11 +78,13 @@ class HealthMonitor:
     # --- running ----------------------------------------------------------
 
     async def check(
-        self, aliases: Collection[str] | None = None
+        self, aliases: Collection[str] | None = None, *, pump: bool = True
     ) -> dict[str, ProbeResult]:
         """Probe the configured accounts (or only `aliases`) concurrently and
         apply each result as it arrives. Bounded by `cap`; never raises
-        except CancelledError (shutdown kills the probes' process groups)."""
+        except CancelledError (shutdown kills the probes' process groups).
+        pump=False skips `on_recovered` (M3c Task 4: a run failure may be
+        reported while the queue pump holds its lock; the tick pumps)."""
         targets = sorted(
             (a for a in self.accounts if aliases is None or a.alias in aliases),
             key=lambda a: a.alias,
@@ -91,7 +94,8 @@ class HealthMonitor:
             if aliases is None:
                 self._last = self.core.clock()
         out = {alias: result for alias, result, _ in pairs}
-        if any(recovered for _, _, recovered in pairs) and self.on_recovered:
+        recovered = any(r for _, _, r in pairs)
+        if pump and recovered and self.on_recovered:
             try:
                 await self.on_recovered()
             except Exception:
@@ -192,6 +196,10 @@ class HealthMonitor:
         st.record_health(core, alias, health, detail)
         if r.windows:
             st.record_usage(core, alias, r.windows)
+        # M3c Task 4: an exhausted window is a cooldown, through the same
+        # extend-only path as a run's rate limit (never shortens one).
+        if (limit := cooldowns.limit_from_probe(r)) is not None:
+            cooldowns.apply_limit(core, alias, limit)
         recovered = False
         if health == "ok":
             if not cur.usable and st.last_unusable_reason(core, alias) == LOGGED_OUT:
