@@ -43,6 +43,17 @@ class RuntimeUnavailable(Exception):
     """The task's runtime is not registered in this daemon."""
 
 
+class RuntimeLocked(RuntimeUnavailable):
+    """The task's worktree belongs to another runtime (its first run's).
+
+    Each runtime trusts files in the worktree that the other may write: Codex
+    (workspaceWrite) can write `.claude/settings.json`, whose `env` the Claude
+    CLI applies over the git pin; a Claude build run can rewrite
+    `.codex/config.toml` (M3b final security review S1a, S4). A subclass of
+    RuntimeUnavailable, so the API (409), the orchestrator (a tool error) and
+    the queue (parks the task) refuse it with this reason."""
+
+
 def build_prompt(task: Task, capability: str = "build") -> str:
     parts = [f"# Task: {task.title}"]
     if task.linear_id:
@@ -280,6 +291,19 @@ class RunManager:
         snap = persona_resolve.snapshot_for(self.core, task, runtime)
         runtime = snap.runtime
         role = role or snap.role
+        # The worktree stays with the runtime of the task's first run (its run
+        # rows are the record), refused before any claim, worktree or run.
+        if earlier := self.core.list_runs(task_id=task_id):
+            first = earlier[-1]  # list_runs is newest first
+            if first.runtime != runtime:
+                raise RuntimeLocked(
+                    f"task {task_id} ran on {first.runtime} (run {first.id}) and "
+                    f"its worktree stays with {first.runtime}: a {runtime} run "
+                    f"there could load files a {first.runtime} agent wrote "
+                    "(.claude/settings.json, .codex/config.toml). Switch the "
+                    f"task back to a {first.runtime} persona, or create a new "
+                    f"task for the {runtime} run."
+                )
         # The runtime the run will use (the persona's, not the task's
         # default_runtime), checked before any claim, worktree or run.
         if runtime not in self.runtimes:
