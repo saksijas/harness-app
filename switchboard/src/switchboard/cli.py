@@ -51,7 +51,9 @@ def main(argv: list[str] | None = None) -> int:
     persona = sub.add_parser("persona", help="list personas").add_subparsers(
         dest="persona_command", required=True
     )
-    plist = persona.add_parser("list", help="seeds the presets on a new database")
+    plist = persona.add_parser(
+        "list", help="list personas (seeds the presets on a new database)"
+    )
     plist.add_argument("--config", type=Path, required=True)
     plist.add_argument("--all", action="store_true", help="include archived ones")
     repo = sub.add_parser("repo", help="repository setup").add_subparsers(
@@ -144,6 +146,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         for alias in [args.alias] if args.alias else known:
             repo = config.repo(alias)
+            if not repo.path.exists():
+                print(f"{alias}: path does not exist ({repo.path})")
+                continue
             print(f"{alias}: {describe_setup(repo, detect_setup(repo.path))}")
         return 0
 
@@ -185,7 +190,11 @@ def main(argv: list[str] | None = None) -> int:
         persona_id = match.id
     try:
         chosen, runtime = choose_for_new_task(
-            core, mode=args.mode, persona_id=persona_id, runtime=None
+            core,
+            mode=args.mode,
+            persona_id=persona_id,
+            runtime=None,
+            available={a.provider for a in config.accounts},
         )
     except PersonaMismatch as exc:
         print(str(exc), file=sys.stderr)
