@@ -8,6 +8,7 @@ never reaches the table or an event.
 
 import json
 import logging
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -91,20 +92,49 @@ def _dump(windows: Sequence[UsageWindow]) -> str:
     )
 
 
+# M3c Task 5 fixes: a stored used_percent that is not a number would crash
+# selection (or a bool would read as 0/1 %); such a window is dropped.
+_NOT_A_PERCENT = object()
+
+
+def usage_percent(value: Any) -> Any:
+    """`value` as an int percent, None when unknown, or `_NOT_A_PERCENT`.
+    A finite float is truncated like the probes do (`int(usedPercent)`)."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return _NOT_A_PERCENT
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and math.isfinite(value):
+        return int(value)
+    return _NOT_A_PERCENT
+
+
+def is_percent(value: Any) -> bool:
+    """Whether `value` is a usable used_percent: an int that is not a bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+# end M3c Task 5 fixes
+
+
 def _load(text: str | None, alias: str = "") -> tuple[UsageWindow, ...]:
     """A malformed reading yields no usage for that row (and a warning), so
-    one bad row never breaks `list_states` for every account."""
+    one bad row never breaks `list_states` for every account. A window whose
+    used_percent is not a number is dropped on its own (M3c Task 5 fixes)."""
     if not text:
         return ()
     try:
-        return tuple(
-            UsageWindow(
-                d["kind"],
-                d["used_percent"],
-                datetime.fromisoformat(d["resets_at"]) if d["resets_at"] else None,
-            )
-            for d in json.loads(text)
-        )
+        windows = []
+        for d in json.loads(text):
+            pct = usage_percent(d["used_percent"])
+            if pct is _NOT_A_PERCENT:
+                log.warning("account %s: ignoring a non-numeric used_percent", alias)
+                continue
+            resets = datetime.fromisoformat(d["resets_at"]) if d["resets_at"] else None
+            windows.append(UsageWindow(d["kind"], pct, resets))
+        return tuple(windows)
     except (ValueError, KeyError, TypeError):
         log.warning("account %s: ignoring malformed usage_json", alias)
         return ()

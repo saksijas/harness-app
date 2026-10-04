@@ -1,12 +1,13 @@
 import asyncio
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from switchboard.core import account_state as st
 from switchboard.core import capacity, worktrees
+from switchboard.core import runs as runs_mod
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, Core
 from switchboard.core.store import connect, utcnow
@@ -658,3 +659,79 @@ async def test_accounts_all_over_the_usage_limit_still_start_the_queue(env):
     # the next start passes the busy hot account for the other hot one
     run2 = await manager.start_task(core.create_task("B", "app").id)
     assert run2.account == "claude-b"
+
+
+# --- M3c Task 5 fixes (review findings) -------------------------------------
+#
+# Failure modes, written before the code:
+#  1. the dedupe lookup of the task's last run.account_chosen walks every
+#     run event (782 ms per tick with 1M events, on the event loop);
+#  2. the faster lookup misses a run event and a requeued task's wait is
+#     not recorded again (covered by test_a_requeued_task_records_its_wait_again);
+#  3. a stored used_percent of "93" crashes selection and stops pump_queue;
+#  4. a long cooldown that crosses UTC midnight changes its reason text and
+#     writes one extra task.no_capacity row per day.
+
+
+def test_last_start_lookup_searches_the_events_subject_index(env):
+    core, *_ = env
+    plan = core.conn.execute(
+        "EXPLAIN QUERY PLAN " + runs_mod._LAST_START_SQL, ("task_x", 0)
+    ).fetchall()
+    details = [r["detail"] for r in plan]
+    on_events = [d for d in details if "events" in d]
+    assert on_events, details
+    # both columns, plus the id range since the last wait
+    want = "SEARCH events USING INDEX events_subject (subject_type=? AND subject_id=?"
+    assert all(d.startswith(want) and "id>?" in d for d in on_events), details
+    assert not any(d.startswith("SCAN events") for d in details), details
+
+
+async def test_last_start_lookup_finds_only_this_tasks_runs(env):
+    core, manager, _, _ = env
+    other = await manager.start_task(core.create_task("other", "app").id)
+    task = core.create_task("A", "app")
+    sql = runs_mod._LAST_START_SQL
+
+    def last_start(after=0):
+        return core.conn.execute(sql, (task.id, after)).fetchone()["id"]
+
+    assert last_start() is None
+    run = await manager.start_task(task.id)
+    [chosen] = core.conn.execute(
+        "SELECT id FROM events WHERE subject_id = ? AND kind = 'run.account_chosen'",
+        (run.id,),
+    ).fetchall()
+    core.record_event("run", run.id, "run.status", status="x")  # not a start
+    core.record_event("run", other.id, "run.account_chosen", account="claude-a")
+    assert last_start() == last_start(chosen["id"] - 1) == chosen["id"]
+    assert last_start(chosen["id"]) is None  # no start since that event
+
+
+async def test_a_string_used_percent_does_not_stop_the_pump(env):
+    core, manager, _, _ = env
+    core.conn.execute(
+        "UPDATE accounts SET usage_json = ?, usage_at = ? WHERE alias = 'claude-a'",
+        ('[{"kind": "weekly", "used_percent": "93", "resets_at": null}]', core.now()),
+    )
+    task = core.create_task("A", "app", queued=True)
+    [run] = await manager.pump_queue()
+    assert run.task_id == task.id and run.account == "claude-a"
+
+
+async def test_a_cooldown_across_utc_midnight_writes_no_extra_event(env):
+    core, manager, _, clock = env
+    clock.t = datetime(2026, 10, 4, 23, 50, tzinfo=UTC)
+    for alias in ("claude-a", "claude-b"):
+        st.set_typed_cooldown(
+            core, alias, clock.t + timedelta(days=3), "weekly", "weekly limit"
+        )
+    task = core.create_task("A", "app")
+    assert await manager.start_task(task.id) is None
+    await manager.pump_queue()
+    clock.t += timedelta(minutes=20)  # 00:10 the next day
+    await manager.pump_queue()
+    clock.t = datetime(2026, 10, 7, 0, 10, tzinfo=UTC)  # the cooldown ends today
+    await manager.pump_queue()
+    [row] = _kinds(core, task.id, "task.no_capacity")
+    assert row["reasons"][0]["reason"] == "weekly cooldown until 2026-10-07 23:50Z"
