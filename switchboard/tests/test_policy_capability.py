@@ -242,6 +242,14 @@ def test_a_missing_artifacts_dir_can_be_created_but_a_file_cannot_stand_in(
         "rg -nL x src",
         "grep -R x src",
         "grep -rR x src",
+        # M3b re-review A3: recursion walks hidden dirs (.git, .claude, ...);
+        # `rg` (which skips them) is the recursive search.
+        "grep -r x src",
+        "grep -rn foo src",
+        "grep -nr foo .",
+        "grep --recursive x src",
+        "grep -d recurse x src",
+        "grep --directories=recurse x src",
         "rg -z x",
         "rg --pre-glob=x x",
         "rg --ignore-file=x y",
@@ -294,7 +302,7 @@ def test_read_only_bash_only_allows_listed_options(cwd: Path, command: str) -> N
         "head -20 src/x.py",
         "tail -n 5 src/x.py",
         "wc -l src/x.py",
-        "grep -rn foo src",
+        "grep -n foo src/x.py",
         "grep -C 3 x src/x.py",
         "file src/x.py",
         "file -b src/x.py",

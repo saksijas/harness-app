@@ -170,11 +170,13 @@ _ALLOWED_OPTIONS: dict[str, _Options] = {
         ),
         words=_N({"-t", "-T", "--type", "--type-not"}),
     ),
+    # No `-r`/`-R`/`--recursive` (M3b re-review A3): recursion walks hidden
+    # dirs (.git, .claude, ...); `rg`, which skips them, is the recursive one.
     "grep": _opts(
-        "cEFHhIilnoqrsvwx",
+        "cEFHhIilnoqsvwx",
         *("--line-number", "--ignore-case", "--count", "--files-with-matches"),
         *("--invert-match", "--word-regexp", "--fixed-strings"),
-        *("--extended-regexp", "--recursive", "--only-matching"),
+        *("--extended-regexp", "--only-matching"),
         numeric=_N(
             {"-A", "-B", "-C", "-m", "--after-context", "--before-context"}
             | {"--context", "--max-count"}
