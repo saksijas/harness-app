@@ -16,6 +16,10 @@ from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
 
 log = logging.getLogger(__name__)
 
+# Repo setup detection reads the worktree (a huge or hung directory, a FUSE
+# mount); past this the run starts with a "timed out" setup instead.
+SETUP_DETECTION_TIMEOUT = 10.0
+
 Listener = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
@@ -136,6 +140,29 @@ class RunManager:
             failed = RepoSetup(problems=(f"setup detection failed: {exc!r}"[:300],))
             return agent_setup.effective_setup(snap, failed, repo, None)
 
+    async def _effective_setup_bounded(
+        self, snap: PersonaSnapshot, worktree: Path, repo: RepoConfig
+    ) -> EffectiveSetup:
+        """_effective_setup in a thread, at most SETUP_DETECTION_TIMEOUT. On a
+        timeout the run starts with only the persona's side composed (the
+        thread cannot be cancelled; it finishes on its own and is ignored)."""
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self._effective_setup, snap, worktree, repo),
+                timeout=SETUP_DETECTION_TIMEOUT,
+            )
+        except TimeoutError:
+            log.warning("setup detection timed out for %s", worktree)
+            timed_out = RepoSetup(problems=("setup detection timed out",))
+            # The operator's plugin dir is scanned (not the worktree).
+            return await asyncio.to_thread(
+                agent_setup.effective_setup,
+                snap,
+                timed_out,
+                repo,
+                self.config.settings.plugin_dir,
+            )
+
     def _closed(self, run_id: str) -> bool:
         return self.core.get_run(run_id).status in ("done", "stopped")
 
@@ -246,7 +273,7 @@ class RunManager:
                 repo, self.config.settings.worktree_root, task.id
             )
             self.core.set_task_worktree(task.id, str(path), branch)
-            eff = await asyncio.to_thread(self._effective_setup, snap, path, repo)
+            eff = await self._effective_setup_bounded(snap, path, repo)
             run = self.core.create_run(
                 task.id,
                 runtime,

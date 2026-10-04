@@ -424,3 +424,148 @@ async def test_a_run_without_a_setup_keeps_its_old_behaviour(duo) -> None:
     assert spec.instructions.startswith("You are the Builder")
     assert "This repository has its own agent setup" not in spec.instructions
     assert (spec.plugins, spec.allow_mcp, spec.disable_mcp) == ((), True, ())
+
+
+# --- Task 5 review minors (M3b fix round B1-B7) ------------------------------
+#
+# Failure modes written before the fix: the Codex trust block for a path with
+# a non-BMP character (or DEL) is invalid TOML, so Codex fails to load the
+# account config; a repo with thousands of MCP/plugin keys bloats setup_json
+# (stored per run, sent to the dashboard); a detection that hangs (a FUSE
+# mount, a huge dir) blocks start_task forever; a setup file hard-linked to a
+# file outside the repo is read (its content then steers the report); a hook
+# binary `../x` is probed outside the repo; an empty persona text still says
+# "the role description above"; 500 junk entries sorting before a real skill
+# hide it.
+
+
+def test_codex_trust_toml_is_valid_for_any_path(tmp_path: Path) -> None:
+    import tomllib
+
+    paths = [Path("/tmp/r😀"), Path('/tmp/q"b\\s'), Path("/tmp/d\x7fe"),
+             Path("/tmp/n\nl")]  # fmt: skip
+    text = codex_trust_toml([RepoConfig(alias=f"a{i}", path=p)
+                             for i, p in enumerate(paths)])  # fmt: skip
+    projects = tomllib.loads(text)["projects"]
+    assert projects == {str(p): {"trust_level": "trusted"} for p in paths}
+    assert "😀" in text and "\\ud83d" not in text
+
+
+def test_setup_json_stays_small_whatever_the_repo_lists(tmp_path: Path) -> None:
+    r = tmp_path / "huge"
+    (r / ".claude").mkdir(parents=True)
+    (r / ".codex").mkdir()
+
+    def junk(n: int, width: int = 40) -> list[str]:
+        return [f"k{i:06}-" + "x" * width for i in range(n)]
+
+    many = junk(4000)  # ~200 KB of keys, under the 256 KB read cap
+    plugins = {k: True for k in many}
+    plugins["superpowers@x"] = False  # a `false` beyond the cut still counts
+    plugins["z" * 200] = False  # too long to be a plugin name
+    (r / ".claude" / "settings.json").write_text(
+        json.dumps({"enabledPlugins": plugins})
+    )
+    (r / ".mcp.json").write_text(json.dumps({"mcpServers": {k: {} for k in many}}))
+    (r / ".codex" / "config.toml").write_text(
+        "".join(f'[mcp_servers."{k}"]\nurl = "u"\n' for k in junk(3000, 20))
+    )
+    for name in (".claude/settings.json", ".mcp.json"):
+        assert 200_000 < (r / name).stat().st_size <= 256 * 1024
+    s = detect_setup(r)
+    assert len(s.mcp_claude) <= 100 and len(s.mcp_codex) <= 100
+    assert len(s.enabled_plugins) <= 100
+    assert all(len(k) <= 128 for k in (*s.mcp_claude, *s.enabled_plugins))
+    assert s.enabled_plugins.get("superpowers@x") is False
+    assert any("truncated" in p for p in s.problems), s.problems
+    eff = effective_setup(
+        snap(plugins=["superpowers"]), s, repo(r), tmp_path / "plugins"
+    )
+    assert len(eff.to_json()) < 64 * 1024
+    assert dict(eff.plugins_dropped)["superpowers"].startswith("disabled by the repo")
+
+
+def test_a_hard_linked_setup_file_is_not_read(tmp_path: Path) -> None:
+    import os
+
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"enabledPlugins": {"superpowers@x": False}}))
+    r = tmp_path / "linked"
+    (r / ".claude").mkdir(parents=True)
+    os.link(outside, r / ".claude" / "settings.json")
+    s = detect_setup(r)
+    assert s.enabled_plugins == {}
+    assert any("hard link" in p for p in s.problems), s.problems
+
+
+def test_a_relative_hook_binary_outside_the_repo_is_not_probed(tmp_path: Path) -> None:
+    tool = tmp_path / "bin" / "tool"
+    tool.parent.mkdir()
+    tool.write_text("#!/bin/sh\n")
+    tool.chmod(0o755)
+    r = tmp_path / "hooky"
+    (r / ".claude").mkdir(parents=True)
+    (r / "scripts").mkdir()
+    (r / "scripts" / "link").symlink_to(tool)
+    (r / "scripts" / "own").write_text("#!/bin/sh\n")
+    (r / "scripts" / "own").chmod(0o755)
+    hooks = [{"type": "command", "command": c} for c in
+             ("../bin/tool x", "scripts/link", "scripts/own", "scripts/gone",
+              f"{tool} abs")]  # fmt: skip
+    (r / ".claude" / "settings.json").write_text(
+        json.dumps({"hooks": {"Stop": [{"hooks": hooks}]}})
+    )
+    found = {h.binary: h.exists for h in detect_setup(r).hooks}
+    assert found == {
+        "../bin/tool": None,  # cannot tell: outside the repo
+        "scripts/link": None,
+        "scripts/own": True,
+        "scripts/gone": False,
+        str(tool): True,  # absolute: the operator's host path, probed
+    }
+
+
+def test_an_empty_persona_text_is_not_called_the_role_description_above(
+    platform: Path,
+) -> None:
+    from dataclasses import replace
+
+    s = detect_setup(platform)
+    with_text = effective_setup(snap(), s, repo(platform), None)
+    assert "takes priority over the role description above" in with_text.instructions
+    empty = effective_setup(replace(snap(), instructions="  "), s, repo(platform), None)
+    assert "above" not in empty.instructions
+    assert empty.instructions.startswith("This repository has its own agent setup")
+
+
+def test_junk_entries_do_not_hide_a_real_skill(tmp_path: Path) -> None:
+    r = tmp_path / "junky"
+    skills = r / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    for i in range(600):
+        (skills / f"!junk{i:04}").write_text("")  # sorts before any skill name
+    skill(r, ".claude/skills", "real-skill")
+    assert detect_setup(r).claude_skills == ("real-skill",)
+
+
+async def test_a_hung_setup_detection_does_not_stop_the_start(duo, monkeypatch) -> None:
+    import threading
+
+    from switchboard.core import agent_setup, runs
+
+    release = threading.Event()
+
+    def hang(root):
+        release.wait(10)
+        return agent_setup.RepoSetup()
+
+    monkeypatch.setattr(agent_setup, "detect_setup", hang)
+    monkeypatch.setattr(runs, "SETUP_DETECTION_TIMEOUT", 0.2)
+    try:
+        task = duo.core.create_task("t", "app", mode="plan")
+        run = await duo.manager.start_task(task.id)
+    finally:
+        release.set()
+    assert run.status == "running"
+    eff = EffectiveSetup.from_json(run.setup_json)
+    assert "setup detection timed out" in eff.warnings

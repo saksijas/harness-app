@@ -33,6 +33,8 @@ MAX_FILE = 256 * 1024
 MAX_HOOKS = 50
 MAX_ENTRIES = 500  # skill / agent directory entries looked at
 MAX_TEXT = 300  # characters of a hook command kept for the report
+MAX_NAMES = 100  # MCP server / plugin names kept per table (setup_json size)
+MAX_NAME = 128  # characters; a longer key is dropped, never cut to a new name
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,10 @@ def _text(root: Path, rel: str, problems: list[str]) -> str | None:
                     f"{rel} is not a regular file inside the repo (ignored)"
                 )
                 return None
+            if st.st_nlink > 1:
+                # A hard link may share the inode of a file outside the repo.
+                problems.append(f"{rel} is a hard link (ignored)")
+                return None
             if st.st_size > MAX_FILE:
                 problems.append(f"{rel} is larger than {MAX_FILE // 1024} KB (ignored)")
                 return None
@@ -117,16 +123,29 @@ def _entries(root: Path, rel: str) -> list[Path]:
     if not _inside(root, base) or not base.is_dir():
         return []
     try:
-        names = sorted(os.listdir(base))[:MAX_ENTRIES]
+        names = sorted(os.listdir(base))
     except OSError:
         return []
-    return [base / n for n in names if _inside(root, base / n)]
+    return [base / n for n in names[:MAX_ENTRIES] if _inside(root, base / n)]
+
+
+def _skill_entries(root: Path, rel: str) -> list[Path]:
+    """Like _entries, but names are filtered by SKILL_RE before the
+    MAX_ENTRIES cut, so junk sorting first cannot hide a real skill."""
+    base = root / rel
+    if not _inside(root, base) or not base.is_dir():
+        return []
+    try:
+        names = sorted(n for n in os.listdir(base) if SKILL_RE.fullmatch(n))
+    except OSError:
+        return []
+    return [base / n for n in names[:MAX_ENTRIES] if _inside(root, base / n)]
 
 
 def _skills(root: Path, rel: str) -> tuple[str, ...]:
     return tuple(
         e.name
-        for e in _entries(root, rel)
+        for e in _skill_entries(root, rel)
         if SKILL_RE.fullmatch(e.name)
         and _inside(root, e / "SKILL.md")
         and (e / "SKILL.md").is_file()
@@ -154,9 +173,16 @@ def _hook(root: Path, source: str, event: str, matcher: Any, command: str) -> Ho
     try:
         if not binary or binary.startswith(("$", "~")):
             exists = None  # expands on the worker host, not here
-        elif "/" in binary:
-            p = Path(binary) if os.path.isabs(binary) else root / binary
+        elif "/" in binary and os.path.isabs(binary):
+            p = Path(binary)  # the operator's host path (a dead one is reported)
             exists = p.is_file() and os.access(p, os.X_OK)
+        elif "/" in binary:
+            p = root / binary
+            # Relative: probe only inside the repo; `../x` or a symlink out
+            # is the worker host's business, not something to stat here.
+            exists = (
+                (p.is_file() and os.access(p, os.X_OK)) if _inside(root, p) else None
+            )
         else:
             exists = shutil.which(binary) is not None  # the daemon's PATH
     except (OSError, ValueError):
@@ -192,8 +218,33 @@ def _hooks(root: Path, rel: str, data: dict[str, Any]) -> list[HookInfo]:
     return out
 
 
-def _names(table: Any) -> tuple[str, ...]:
-    return tuple(sorted(str(k) for k in table)) if isinstance(table, dict) else ()
+def _names(table: Any, rel: str, problems: list[str]) -> tuple[str, ...]:
+    """Sorted key names, at most MAX_NAMES of at most MAX_NAME characters
+    (setup_json is stored per run and sent to the dashboard)."""
+    if not isinstance(table, dict):
+        return ()
+    names = sorted(str(k) for k in table)
+    kept = [n for n in names if len(n) <= MAX_NAME][:MAX_NAMES]
+    if len(kept) < len(names):
+        problems.append(f"{rel}: {len(names)} names, list truncated to {len(kept)}")
+    return tuple(kept)
+
+
+def _enabled_plugins(table: Any, problems: list[str]) -> dict[str, bool]:
+    """`enabledPlugins`, bounded like _names. `false` entries are kept first:
+    they turn a persona plugin off, so a long list must not hide one."""
+    if not isinstance(table, dict):
+        return {}
+    items = [(str(k), v) for k, v in table.items() if isinstance(v, bool)]
+    fits = [(k, v) for k, v in items if len(k) <= MAX_NAME]
+    fits.sort(key=lambda kv: (kv[1], kv[0]))  # False first
+    kept = dict(fits[:MAX_NAMES])
+    if len(kept) < len(items):
+        problems.append(
+            f".claude/settings.json enabledPlugins: {len(items)} entries, "
+            f"list truncated to {len(kept)}"
+        )
+    return dict(sorted(kept.items()))
 
 
 def detect_setup(root: Path) -> RepoSetup:
@@ -209,10 +260,15 @@ def detect_setup(root: Path) -> RepoSetup:
         toml_text = _text(root, ".codex/config.toml", problems)
         if toml_text is not None:
             try:
-                servers = _names(tomllib.loads(toml_text).get("mcp_servers"))
+                servers = _names(
+                    tomllib.loads(toml_text).get("mcp_servers"),
+                    ".codex/config.toml mcp_servers",
+                    problems,
+                )
             except (tomllib.TOMLDecodeError, RecursionError):
                 problems.append(".codex/config.toml is not valid TOML (ignored)")
-        plugins = settings.get("enabledPlugins")
+        plugins = _enabled_plugins(settings.get("enabledPlugins"), problems)
+        mcp_claude = _names(mcp.get("mcpServers"), ".mcp.json mcpServers", problems)
         return RepoSetup(
             claude_md=_inside(root, root / "CLAUDE.md")
             and (root / "CLAUDE.md").is_file(),
@@ -225,13 +281,9 @@ def detect_setup(root: Path) -> RepoSetup:
                 _hooks(root, ".claude/settings.json", settings)
                 + _hooks(root, ".codex/hooks.json", codex_hooks)
             ),
-            mcp_claude=_names(mcp.get("mcpServers")),
+            mcp_claude=mcp_claude,
             mcp_codex=servers,
-            enabled_plugins={
-                str(k): v for k, v in plugins.items() if isinstance(v, bool)
-            }
-            if isinstance(plugins, dict)
-            else {},
+            enabled_plugins=plugins,
             problems=tuple(problems),
         )
     except Exception as exc:  # detection must never stop a run from starting
@@ -269,6 +321,11 @@ REPO_FIRST = (
     "This repository has its own agent setup (CLAUDE.md / AGENTS.md, skills, "
     "hooks). It takes priority over the role description above: read it and "
     "follow the repository's own process."
+)
+# The same, for a persona without text (nothing "above" to refer to).
+REPO_FIRST_ALONE = (
+    "This repository has its own agent setup (CLAUDE.md / AGENTS.md, skills, "
+    "hooks). Read it and follow the repository's own process."
 )
 READ_ONLY = (
     "You are in a read-only role. You cannot change product source. Write "
@@ -353,7 +410,8 @@ def effective_setup(
             for s in snap.skills
             if (s.split(":")[0] in loaded if ":" in s else s in visible)
         )
-    parts = [snap.instructions.strip(), REPO_FIRST]
+    text = snap.instructions.strip()
+    parts = [text, REPO_FIRST if text else REPO_FIRST_ALONE]
     if found:
         parts.append(
             f"For this role use the repository skill `{mapped}`. It replaces any "
@@ -392,6 +450,13 @@ def codex_trust_toml(repos: Sequence[RepoConfig]) -> str:
     """The blocks to append to each Codex account's config.toml: Codex reads a
     repo's AGENTS.md and .codex/config.toml only for a trusted project."""
     return "".join(
-        f'[projects.{json.dumps(str(r.path))}]\ntrust_level = "trusted"\n'
-        for r in repos
+        f'[projects.{_toml_key(str(r.path))}]\ntrust_level = "trusted"\n' for r in repos
     )
+
+
+def _toml_key(text: str) -> str:
+    """A TOML basic-string key. json.dumps' default `\\ud83d\\ude00` surrogate
+    escapes are invalid TOML; with ensure_ascii=False it writes the character
+    itself and escapes U+0000-U+001F, `"` and `\\`; TOML also forbids a raw
+    U+007F."""
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007F")
