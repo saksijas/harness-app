@@ -84,7 +84,8 @@ worker_cli: /usr/local/libexec/switchboard/worker-cli
 # The daemon user's own gh config dir (absolute; 0700, owned by the daemon
 # user). Unset: `repo add` and the dashboard's Add repo are off; ~/.config/gh
 # is never used. Never set GH_TOKEN, GITHUB_TOKEN or GH_CONFIG_DIR in the unit
-# or /etc/switchboard/env (doctor FAILs `github env`).
+# or /etc/switchboard/env (doctor FAILs `github env` for its own environment
+# and the file `--env-file` names; it does not read the unit).
 # gh_config_dir: /srv/switchboard/gh
 # `switchboard repo add` clones into repos_root/<alias>. Server: exactly
 # /srv/switchboard/repos when a Codex account exists (codex-worker checks it).

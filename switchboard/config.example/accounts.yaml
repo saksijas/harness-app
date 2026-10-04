@@ -7,8 +7,9 @@ accounts:
     provider: claude
     config_dir: /srv/switchboard/accounts/claude-a
     max_runs: 1
-  # A Codex account (on a server its dir belongs to sbcodex and is named
-  # codex-<...>; deploy/README.md step 5b):
+  # A Codex account (on a server its alias starts with codex- and its dir is
+  # /srv/switchboard/accounts/<codex alias>, owned by sbcodex;
+  # deploy/README.md step 5b):
   # - alias: codex-a
   #   provider: codex
   #   config_dir: /srv/switchboard/accounts/codex-a

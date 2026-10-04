@@ -12,6 +12,8 @@ described here. Keep it up to date when M3c code changes.
   2026-10-04). First code commit `3014cee`; integration head when this record was written
   `db4afda` (2026-10-04, every task merged except Task 13, the E2E flow, and the Task 12
   fix round). This record and the docs were written on `m3c-task14` (off `db4afda`).
+  Since then: the Task 12 fixes (`13d3969`, `70fb9fd`) merged as `44206e9`, Task 14
+  merged as `0ad8256`, Task 13 is `1ca51da` on top of it.
 - Method: subagent-driven development, as in M1 to M3b, but in **parallel waves from the
   start** (user preference): implementer, then a separate read-only reviewer, then a fix
   agent, for every task. Every task ran in its own git worktree and branch
@@ -30,7 +32,8 @@ described here. Keep it up to date when M3c code changes.
   - Then Tasks 12, 13 and 14, with an integration review of the merged fix rounds.
 
   Nothing was deleted at any point (standing user instruction).
-- Result: at `4be22c1` (all of Tasks 1 to 12 and every fix round but Task 7's merged):
+- Result: at `4be22c1` (the merge of Task 12, `751d998` and `390c3dd`: Tasks 1 to 12
+  and every fix round except Task 7's and Task 12's merged):
   2085 passed; web-ui 143 passed, `npm run build` ok, the M2b browser E2E ok, no artifact
   drift. At `db4afda` (Task 7 fixes merged): 2112 passed, 4 skipped, 9 deselected (live);
   `ruff check` clean.
@@ -104,7 +107,7 @@ reviewer's; "fix commits" are the fix agent's answers to that review.
 | 7 | `61476d1` | "retry on another account": Claude session copy (`claude-worker --sb-session-copy`), Codex handoff, `Core.switch_run_account` CAS | ready with fixes (I1, reproduced: a message sent during the copy opened the old session after the check, leaving two live sessions, one untracked) | `9c353ae` (copy through directory fds and `O_NOFOLLOW`, `O_EXCL` random temp, 512 MB cap, own timeout `session_copy_timeout_seconds`, append on move back, quoted handoff summary), `d500aed` (messages held during a move; target re-checked inside the switch transaction; a refused move offers retry again; restart mid-move records a refusal and asks again) (merged `db4afda`) |
 | 10 | `821141a` (merged `c9e4a01`) | account health API (`AccountOut`, `POST /api/accounts/{alias}/check`), GitHub repo picker, `POST /api/repos` (202 + status), orchestrator status carries the live repo list | ready with fixes (I1: dashboard fix lines lacked `--config`; I2: the cooling override lost its warning; I3: API adds dropped the root steps) | `f87f1f5` (`config_hint`; `fix_warning`; `root_steps` + state `needs_root`; `repo.add_refused`; same slug under a second alias 409; picker stale-while-revalidate + 60 s failure cache; Check now 30 s minimum interval; shutdown cancels checks and picker; stuck "cloning" detected by a flock probe; `check_new_repo_paths` wired to `check_read_allow`) |
 | integration | `3b8037c`, `3b1d813`, `3ca2b30`, `0424406` (merged `5d60374`) | integration review of the merged fix rounds | sound with fixes (I1, a real merge break: Task 3's fix called `limit_from_probe(r)` after Task 4's fix changed it to `(r, now)`: a TypeError on every tick for a flagged `ok(None)` account, cooldown never applied, tests green; I2: contradictory re-enable rules, a revoked-token loop) | in the same row: clock passed; ruling 6 (below); per-alias in-flight probes, `result_for` joins; doctor `claude homes` on every server, `codex-worker` pinned text, deploy README section 5 paragraph |
-| 12 | `751d998`, `390c3dd` (merged `4be22c1`) | dashboard: Settings health + Check now, Add repo, "Retry on another account", feed lines for the new run events, Telegram label | ready with fixes (phone table lost its ARIA roles; identical "Check now" labels) | **pending**: `m3c-task12-fixes` (`13d3969`, Telegram puts the retry button on its own keyboard row, so far) not merged when this was written |
+| 12 | `751d998`, `390c3dd` (merged `4be22c1`) | dashboard: Settings health + Check now, Add repo, "Retry on another account", feed lines for the new run events, Telegram label | ready with fixes (phone table lost its ARIA roles; identical "Check now" labels) | `13d3969` (Telegram puts "Retry on another account" on its own keyboard row), `70fb9fd` (explicit table/row/cell roles, the header row visually hidden on a phone; "Check <alias> now" names; a running check polled with backoff, capped at 30 s, given up after 2 minutes; pending state and errors per account; `aria-controls` on the retry disclosure) (merged `44206e9`) |
 | 13 | `1ca51da` | M3c E2E flow and artifact (`tests/e2e/test_m3c_flow.py`, `m3c_flow.e2e.json`): steps 1 to 9 above | no production bug found (two observations for the final review, below) | |
 | 14 | this branch (`m3c-task14`) | READMEs, deploy README, config example, roadmap "As built (M3c)", plans index, this record, `tests/test_docs_m3c.py` | final review (below) | |
 
@@ -126,12 +129,22 @@ Existing tests changed deliberately (each by a ruling or a reviewed behaviour ch
   `retry_other_account`). Task 7 fixes: the server-mode copy test expects
   `session_copy_timeout_seconds`; `test_a_session_reopened_while_copying_is_not_switched`
   became `test_a_message_sent_while_copying_waits_for_the_new_account`.
-- Integration fixes: a monitor test renamed `..._stays_off` (ruling 6).
+- Integration fixes: a monitor test renamed `..._stays_off` (ruling 6); `0424406` gave
+  `test_doctor.py`'s `host` and `codex_homes` fixtures server-shaped Claude account dirs
+  (directly under `/srv/switchboard/accounts`, owned by the worker, 0700, and the
+  `root:root 0711` parent), since doctor now checks them on every server.
 - Task 10 fixes: `test_api_github.py` (`root_steps` key, 422 detail shape, background
   refresh).
 - Task 12: the `m2b_flow` artifact (settings block, `overflow_px.settings`, "account
-  claude-a chosen", stale since Task 5). Task 12 fixes (pending): `test_render`'s
-  readable-label test expects the two-row keyboard.
+  claude-a chosen", stale since Task 5); `Settings.test.tsx`'s "no buttons" assertion
+  (`queryByRole("button")` null) became an exact list ("Add repo" and one "Check now"
+  per account), since M3c adds those actions.
+- Task 12 fixes (merged `44206e9`): `13d3969`, `test_render`'s readable-label test
+  expects the two-row keyboard; `70fb9fd`, `Settings.test.tsx` finds Check now by its
+  per-account name ("Check claude-a now"), `web-ui/e2e/m2b.spec.ts` matches the
+  claude-a cell exactly (`exact: true`: the Health cell's name now contains "Check
+  claude-a now") and records the table roles at phone width, so `m2b_flow.e2e.json`
+  gained `settings.account_roles`.
 
 ## Rulings during execution
 
@@ -180,6 +193,61 @@ Existing tests changed deliberately (each by a ruling or a reviewed behaviour ch
 **PLACEHOLDER (final review):** the final review of `switchboard-m3c` (verdict, findings,
 rulings, fix commits, tests changed deliberately, final counts) _to be filled in by the
 controller_.
+
+### Final review: product fixes
+
+Branch `m3c-final-product` off `6da8303`, in parallel with the security fix agent on
+`switchboard-m3c` (which owns `health_monitor.py`, `account_state.py`, `home_confine.py`,
+the `runs.py` move kind, `deploy/claude-worker`, doctor's gh checks and the
+`m3c_flow` artifact). Tests first: `tests/test_m3c_final_product.py` (17) and more
+`tests/test_docs_m3c.py` guards.
+
+- `14c9726` (code):
+  - API `GET /api/accounts` lists configured accounts only, like `account list` (a
+    removed alias's fix line would refuse it). `health_detail` drops the monitor's
+    `; fix: ...` part (cut at 300 characters it could split a long `--config`); `fix`
+    carries the whole command. The `m3c_flow` E2E already stripped the same part, so
+    its artifact is unchanged.
+  - A missing default `<config dir>/repos.yaml` is an empty repo list, logged once (the
+    reload stays quiet until the file appears); an explicit missing `repos_file` is
+    unchanged. A file that cannot be read for another reason still fails.
+  - `add_repo` checks the slug against `registered_slugs` under the registry lock, so
+    `switchboard repo add` refuses the same repo under another alias (exit 1) and of a
+    CLI and an API add racing under two aliases only the first registers it (the other
+    is a 409 / `repo.add_refused`).
+  - `waiting_note(core, provider, *, skip_percent, config_hint)`: with every account
+    switched off it lists each one's `account_status` label, one runnable fix
+    (`switchboard account enable <alias> --config ...` for a disabled account, else the
+    first account's own fix) and `switchboard account list --config ...`; the prefixes
+    and "Why: ..." stay. The API and the orchestrator pass `usage_skip_percent` and the
+    same `--config` (`capacity.config_hint_of`), so their notes are identical.
+    `Core.switch_run_account` takes `skip_percent` (one line in `runs.py` passes it; the
+    refusal text is the only effect, the target is selected alone).
+  - Account commands: a database that cannot be opened prints one line and exits 2 (the
+    catch is in `cli.py`; each `--help` lists it). `doctor --canary` in server mode
+    prints a note. `serve`, `task` and `task add` have help text.
+  - doctor `repos file`: the file (and, with `repos_file`, its directory) must be owned
+    by the daemon user (`--daemon-user`; doctor's own user on a laptop) or root (root
+    accepted in the docs commit below: a root-owned list is safe, `repo add` refuses
+    it and says why; a worker-owned one is not). The
+    `codex home reads` check is marked UNUSED (run_checks drops it), not deleted.
+  - `config.py`'s `TODO(Task 14)` comment points at the deploy README.
+- This record's commit (docs): `config.example/repos.yaml` installs `repos: []` with
+  the old entry kept as a comment (deploy step 7 copied a live placeholder `app` repo);
+  the deploy README no longer says a `fix:` line "runs as written" (a bare
+  `switchboard` is not on root's `PATH` and must run as the daemon user); doctor's
+  `github env` is documented as reading its own environment and `--env-file`, not the
+  unit (`systemctl show switchboard -p Environment`); the `repos file` owner rule, the
+  exit 2 for an unopenable database and `--canary` in server mode are documented; Codex
+  dirs are `/srv/switchboard/accounts/<codex alias>` everywhere.
+- Tests changed deliberately: `test_deploy.py`'s Codex isolation test pins
+  `/srv/switchboard/accounts/<codex alias>` instead of `.../codex-<alias>` (one name
+  for Codex dirs). `test_docs_m3c.py` gained guards, among them that every doctor check
+  name the docs give is produced by a real `run_checks` (server with Codex and GitHub,
+  laptop with `--canary` on macOS), using `test_doctor.py`'s fixtures.
+- Counts on `m3c-final-product`: after `14c9726` 2136 passed, after the docs commit
+  2143 passed, 4 skipped, 9 deselected (live); `ruff check` clean; every E2E artifact
+  unchanged. web-ui untouched.
 
 ## Decisions as built
 
@@ -261,7 +329,7 @@ Taken during execution:
 21. **Orchestrator**: status and wake messages carry the live repo list (it no longer
     sees only the repos known at session start); it never registers a repo.
 22. **Dashboard retry** as a disclosure button (ruling 10); under 600 px the accounts
-    table becomes stacked cards (its ARIA roles are a Task 12 review item, pending).
+    table becomes stacked cards (with explicit table roles since `70fb9fd`).
 
 ## Deviations from the plan
 
@@ -363,11 +431,14 @@ and record a mismatch as an open item rather than adjusting a fake.
 
 - Everything under "Live results".
 - `account check` no longer shows which alias a duplicate matches (stored in the health
-  detail only): consider showing it.
+  detail only): consider showing it. (The dashboard shows it since the final review:
+  the API's `health_detail` keeps "same login as <alias>".)
 - The health detail is cut at 300 characters, which may truncate a long `--config` fix
   line. Task 13 saw it: with a pytest temp path the drift detail's second command lost
   its `--config` (the API `fix` field is whole; the E2E records the detail only up to
-  its fix line, so the artifact does not depend on the path length).
+  its fix line, so the artifact does not depend on the path length). Since the final
+  review the API drops the detail's `fix:` part, so nothing shows a cut command; the
+  stored detail is still cut.
 - Task 13 observation: a move answered on the question a refused move raised records
   `reason: "crash"` on `run.account_switched` and tells the resumed agent it "stopped
   with crash", although the failure that started it was a rate limit (`_refused_kind`
@@ -379,12 +450,11 @@ and record a mismatch as an open item rather than adjusting a fake.
   `flock` probe, but the `<alias>.cloning-*` directory stays (it never blocks a retry).
 - `shellcheck` and `visudo` were not run on the Mac: run `visudo -cf deploy/sudoers` on
   the host after reinstalling the wrappers.
-- `config.py` still carries a `TODO(Task 14, docs)` comment about the file table; the
-  table is now in `deploy/README.md` (Layout), the comment is code and was left for the
-  final wave.
-- Task 12 review items (pending in `m3c-task12-fixes`): phone accounts cards lose table
-  ARIA roles; identical "Check now" labels; polling cap and backoff; per-alias check
-  state; `aria-controls`.
+- Done in the final review: `config.py`'s `TODO(Task 14, docs)` comment now points at
+  `deploy/README.md` ("Layout", step 7).
+- Done (`70fb9fd`, merged `44206e9`): the Task 12 review items (phone accounts cards
+  lose table ARIA roles; identical "Check now" labels; polling cap and backoff;
+  per-alias check state; `aria-controls`).
 - From M3b, still open: `create_task(start=True)` refused after creation leaves a draft
   with no task id in the error; Codex read-only runs cannot use tools that need a
   writable temp dir; `ruff format --check` not clean for pre-existing files.

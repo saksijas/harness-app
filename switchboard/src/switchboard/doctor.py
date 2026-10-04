@@ -448,9 +448,9 @@ def repos_file_check(
     repos.yaml when repos_file is set (they would be silently ignored).
 
     M3c final review: with `owner_uid` (the daemon user's uid), the file and,
-    with `repos_file` set, its directory must belong to it: another owner
-    (a worker user) can make it writable again, and `repo add` must be able
-    to replace it."""
+    with `repos_file` set, its directory must belong to it or to root: any
+    other owner (a worker user) can make it writable again and so register
+    any path. (Root-owned is safe; `repo add` then refuses and says why.)"""
     path = config.repos_path
     if path is None:
         return Check("repos file", True, "repo list built in code")
@@ -467,10 +467,10 @@ def repos_file_check(
                 uid = target.lstat().st_uid
             except OSError:
                 continue  # reported above
-            if uid != owner_uid:
+            if uid not in (owner_uid, 0):
                 problems.append(
                     f"{target} is owned by uid {uid}, not the daemon user (uid "
-                    f"{owner_uid}); fix: chown {owner} {target}"
+                    f"{owner_uid}) or root; fix: chown {owner} {target}"
                 )
     old = None if config.config_dir is None else config.config_dir / "repos.yaml"
     if config.settings.repos_file is not None and old is not None and old != path:
