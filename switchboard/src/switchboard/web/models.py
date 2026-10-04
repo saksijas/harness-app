@@ -142,13 +142,41 @@ class FilesOut(BaseModel):
     error: str | None
 
 
+# M3c Task 10
+class UsageOut(BaseModel):
+    kind: str  # session | weekly
+    used_percent: int | None
+    resets_at: str | None  # UTC ISO
+
+
+# end M3c Task 10
+
+
 class AccountOut(BaseModel):
     alias: str
     provider: str
     max_runs: int
     cooldown_until: str | None
+    # M3c Task 10: switched on (not disabled, logged out or a flagged login).
+    # A cooling-down or full account is still usable; `status` says which.
     usable: bool
     active_runs: int
+    # M3c Task 10 (additive, defaulted). Never config_dir; the fingerprint
+    # is cut to 8 characters.
+    status: str = ""  # core.account_status label: ready, disabled, ...
+    fix: str | None = None  # a ready-to-run command, None when ready
+    health: str = "unknown"
+    health_detail: str | None = None
+    health_at: str | None = None
+    disabled: bool = False
+    cooldown_kind: str | None = None
+    cooldown_reason: str | None = None
+    fingerprint: str | None = None
+    usage: list[UsageOut] = []
+    usage_at: str | None = None
+    # True while a "Check now" probe of this account is still running.
+    checking: bool = False
+    # end M3c Task 10
 
 
 class CapacityOut(BaseModel):

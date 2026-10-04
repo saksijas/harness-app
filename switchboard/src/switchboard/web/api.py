@@ -9,8 +9,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from switchboard.core import capacity, worktrees
+from switchboard.core import account_state, capacity, worktrees
+from switchboard.core.account_status import account_status  # M3c Task 10
 from switchboard.core.agent_setup import EffectiveSetup
+from switchboard.core.github import GitHubAuth, Runner, run_cmd  # M3c Task 10
+from switchboard.core.health_monitor import HealthMonitor  # M3c Task 10
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Event, Run
 from switchboard.core.persona_resolve import (
     PersonaMismatch,
@@ -30,6 +33,7 @@ from switchboard.web.auth import (
     require_login,
     require_same_origin,
 )
+from switchboard.web.github_api import RepoAdds, add_routes  # M3c Task 10
 from switchboard.web.models import (
     AccountOut,
     ActiveRunOut,
@@ -53,6 +57,7 @@ from switchboard.web.models import (
     SentOut,
     TaskDetailOut,
     TaskOut,
+    UsageOut,
 )
 from switchboard.web.personas_api import error_item, persona_router, setup_out
 from switchboard.web.stream import EventStreams
@@ -62,6 +67,11 @@ PAGE_MAX = 200
 
 # A task body, a steering message and a chat message share one cap.
 MAX_TEXT = 32000
+
+# M3c Task 10: how long "Check now" waits for its probe before answering with
+# `checking: true` (the probe goes on; its result lands in Core). A probe can
+# queue behind a running full check, each bounded by the monitor's cap.
+CHECK_WAIT = 20.0
 
 
 class NewTask(BaseModel):
@@ -133,6 +143,13 @@ def api_router(
     *,
     chat: Callable[[str], Awaitable[None]] | None = None,
     streams: EventStreams | None = None,
+    # M3c Task 10: None = probing off ("Check now" is a 409) / GitHub not set
+    # up (the picker and POST /repos are 409s). `repo_adds` lets the app
+    # cancel background clones at shutdown.
+    health: HealthMonitor | None = None,
+    github: GitHubAuth | None = None,
+    gh_runner: Runner = run_cmd,
+    repo_adds: RepoAdds | None = None,
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
     when the orchestrator is off. The only locks are the Tailscale header and
@@ -427,14 +444,89 @@ def api_router(
         await chat(text)
         return SentOut(status="queued")
 
+    # M3c Task 10: account health, status and "Check now".
+    checks: dict[str, asyncio.Task[Any]] = {}
+
+    def checking(alias: str) -> bool:
+        task = checks.get(alias)
+        return task is not None and not task.done()
+
+    def account_rows() -> list[AccountOut]:
+        active = {a.alias: a.active_runs for a in core.list_accounts()}
+        now = core.clock()
+        rows = []
+        for s in account_state.list_states(core):
+            status = account_status(s, now)
+            rows.append(
+                AccountOut(
+                    alias=s.alias,
+                    provider=s.provider,
+                    max_runs=s.max_runs,
+                    cooldown_until=s.cooldown_until,
+                    # Switched on: what capacity.has_usable_account counts.
+                    usable=s.usable
+                    and not s.disabled
+                    and s.health not in (*capacity.FLAGGED_HEALTH, "auth"),
+                    active_runs=active.get(s.alias, 0),
+                    status=status.label,
+                    fix=status.fix,
+                    health=s.health,
+                    health_detail=s.health_detail,
+                    health_at=s.health_at,
+                    disabled=s.disabled,
+                    cooldown_kind=s.cooldown_kind,
+                    cooldown_reason=s.cooldown_reason,
+                    fingerprint=(s.fingerprint or "")[:8] or None,
+                    usage=[
+                        UsageOut(
+                            kind=w.kind,
+                            used_percent=w.used_percent,
+                            resets_at=_utc(w.resets_at),
+                        )
+                        for w in s.usage
+                    ],
+                    usage_at=s.usage_at,
+                    checking=checking(s.alias),
+                )
+            )
+        return rows
+
     @router.get("/accounts")
     async def accounts() -> CapacityOut:
-        rows = core.list_accounts()
         return CapacityOut(
-            accounts=[AccountOut(**asdict(a)) for a in rows],
+            accounts=account_rows(),
             max_concurrent_runs=settings.max_concurrent_runs,
             active_runs=len(core.list_runs(statuses=ACTIVE_RUN_STATUSES)),
         )
+
+    @router.post(
+        "/accounts/{alias}/check",
+        responses={404: {}, 409: {"description": "probing off / not configured"}},
+    )
+    async def check_account(alias: str) -> AccountOut:
+        """Probe one account now through the health monitor (its rules, caps
+        and notices). Answers within CHECK_WAIT: with the result, or with
+        `checking: true` while the probe is still queued or running (GET
+        /accounts and the live stream show the result when it lands). A
+        second request for the same account joins the probe in flight."""
+        if alias not in {a.alias for a in core.list_accounts()}:
+            raise HTTPException(404, f"not found: {alias}")
+        if health is None:
+            raise HTTPException(409, "health checks are off in this build")
+        if alias not in {a.alias for a in health.accounts}:
+            raise HTTPException(
+                409, f"{alias} is not in accounts.yaml; it cannot be checked"
+            )
+        task = checks.get(alias)
+        if task is None or task.done():
+            # pump=True: a recovered account starts the tasks waiting for it.
+            task = checks[alias] = asyncio.create_task(health.check({alias}))
+        # asyncio.wait never cancels the probe; a client that goes away
+        # leaves it running too.
+        await asyncio.wait({task}, timeout=CHECK_WAIT)
+        return next(a for a in account_rows() if a.alias == alias)
+
+    # end M3c Task 10
 
     @router.get("/repos")
     async def repos() -> list[RepoOut]:
@@ -449,7 +541,22 @@ def api_router(
         ]
 
     router.include_router(persona_router(manager))
+    # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
+    # the schema has them; 409 when GitHub is not set up).
+    add_routes(router, manager, github, gh_runner, repo_adds)
     return router
+
+
+# M3c Task 10
+def _utc(when: Any) -> str | None:
+    """A usage reset time as UTC ISO; None when absent or naive (unknown
+    offset)."""
+    if when is None or when.tzinfo is None:
+        return None
+    return account_state.utc_iso(when)
+
+
+# end M3c Task 10
 
 
 def _message(message: Any) -> dict[str, Any]:
