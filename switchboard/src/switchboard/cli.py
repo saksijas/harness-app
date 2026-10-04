@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import os
 import sys
 from pathlib import Path
@@ -81,6 +82,12 @@ def main(argv: list[str] | None = None) -> int:
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
     doctor_cmd.add_argument("--daemon-user", default="switchboard")
     doctor_cmd.add_argument("--python", default="/usr/bin/python3")
+    # M3c Task 11: laptop mode only; one real model turn.
+    doctor_cmd.add_argument(
+        "--canary",
+        action="store_true",
+        help="laptop mode: run one real sandboxed `cat` of a file in $HOME",
+    )
     openapi_cmd = sub.add_parser("openapi", help="print the API's OpenAPI schema")
     openapi_cmd.add_argument("--out", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -120,12 +127,17 @@ def main(argv: list[str] | None = None) -> int:
         environ = dict(os.environ)
         if args.env_file is not None:
             environ.update(doctor.read_env_file(args.env_file))
+        # M3c Task 11
+        canary = None
+        if args.canary and not config.settings.worker_user:
+            canary = asyncio.run(doctor.home_canary(config))
         checks = doctor.run_checks(
             config,
             environ,
             doctor.run_command,
             daemon_user=args.daemon_user,
             python=args.python,
+            canary=canary,
         )
         print(doctor.format_report(checks))
         return 0 if all(c.ok for c in checks) else 1

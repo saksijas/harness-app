@@ -11,9 +11,13 @@ plants in a worktree, /tmp or its home cannot run as root in the control probe
 or fake a DENIED. The probe prints its euid, which must match the expected user.
 """
 
+import asyncio
+import contextlib
 import os
 import pwd
 import re
+import secrets
+import shlex
 import stat
 import subprocess
 import sys
@@ -21,6 +25,16 @@ import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    ToolResultBlock,
+    ToolUseBlock,
+)
 
 from switchboard.config import TELEGRAM_TOKEN_ENV, Config
 from switchboard.core.agent_setup import (
@@ -33,6 +47,7 @@ from switchboard.core.plugins import scan_plugins
 from switchboard.core.worktrees import config_includes, worktree_config_enabled
 from switchboard.orchestrator import claude_brain
 from switchboard.runtimes.claude import ClaudeRuntime
+from switchboard.runtimes.home_confine import home_confinement
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 CODEX_VERSION_RE = re.compile(r"codex-cli \d+\.\d+\.\d+")
@@ -44,8 +59,9 @@ HOP_LINE = (
 )
 LAPTOP_CODEX_RISK = (
     "laptop mode (no worker users): Codex sandboxed commands run as you and "
-    "can read Claude credentials and every account home; accepted risk, "
-    "M3c adds home read confinement"
+    "can read Claude credentials and every account home; accepted risk: M3c "
+    "home read confinement covers Claude only (Codex's sandbox policy has no "
+    "read paths); use server mode (sbcodex) for Codex"
 )
 PROBE_RESULTS = ("DENIED", "OPEN", "MISSING", "UNREACHABLE")
 SUDO = "/usr/bin/sudo"
@@ -113,6 +129,9 @@ class Check:
     name: str
     ok: bool
     detail: str
+    # M3c Task 11: ok, but the operator should read it (prints WARN; the
+    # exit status only looks at ok).
+    warn: bool = False
 
 
 def stat_python(path: str) -> os.stat_result:
@@ -787,10 +806,13 @@ def run_checks(
     python: str = "/usr/bin/python3",
     uid_of: Callable[[str], int] | None = None,
     platform: str = sys.platform,
+    canary: Check | None = None,
 ) -> list[Check]:
     """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid.
 
     `platform` decides whether lsattr immutability is checked (Linux only).
+    `canary` (M3c Task 11, `doctor --canary`): the home_canary result, which
+    replaces the "not run" warning in laptop mode.
     """
     s = config.settings
     checks = [
@@ -808,6 +830,12 @@ def run_checks(
         checks.append(_codex_cli_local(config, runner))
         checks.append(Check("codex read isolation", False, LAPTOP_CODEX_RISK))
     if laptop:
+        # M3c Task 11: what laptop mode confines instead. Codex is already
+        # reported above ("codex read isolation"), so not twice.
+        home = [c for c in home_checks(config) if c.name != "codex home reads"]
+        if canary is not None:
+            home = [c for c in home if c.name != "home canary"] + [canary]
+        checks += home
         reason = "worker_user is not set: agents run as the daemon user"
         return [*checks, Check("worker user", False, reason)]
     user = s.worker_user
@@ -895,7 +923,174 @@ def run_checks(
     return checks
 
 
+def _status(c: Check) -> str:
+    # M3c Task 11: WARN is a PASS the operator should read.
+    return ("WARN" if c.warn else "PASS") if c.ok else "FAIL"
+
+
 def format_report(checks: list[Check]) -> str:
-    return "\n".join(
-        f"{'PASS' if c.ok else 'FAIL'} {c.name}: {c.detail}" for c in checks
+    return "\n".join(f"{_status(c)} {c.name}: {c.detail}" for c in checks)
+
+
+# M3c Task 11: laptop-mode home read confinement and the opt-in canary.
+
+
+def home_checks(config: Config, home: Path | None = None) -> list[Check]:
+    """Laptop mode only (no worker_user): what read confinement there is, and
+    what there cannot be."""
+    name = "home read confinement"
+    try:
+        conf = home_confinement(config, home)
+    except ValueError as exc:
+        return [Check(name, False, str(exc))]
+    checks: list[Check] = []
+    if conf is None:
+        why = (
+            "home_confinement is off"
+            if config.settings.home_confinement == "off"
+            else "the sandbox is disabled"
+        )
+        checks.append(Check(
+            name, True,
+            f"{why}: sandboxed Bash can read your whole home. fix: set "
+            "sandbox.enabled: true and home_confinement: auto in switchboard.yaml",
+            warn=True,
+        ))  # fmt: skip
+    else:
+        checks.append(Check(
+            name, True,
+            f"best effort: sandboxed Bash may not read {conf.home} except "
+            f"{len(conf.allow)} allowRead path(s) (worktrees, repos, toolchains, "
+            "home_read_allow); the CLI's own tools are not sandboxed",
+        ))  # fmt: skip
+    if any(a.provider == "codex" for a in config.accounts):
+        checks.append(Check(
+            "codex home reads", True,
+            "Codex's sandbox cannot restrict reads (the app-server sandbox policy "
+            "has no read paths): a Codex worker can read your home, including the "
+            "gh config. Use server mode (sbcodex user) for Codex or accept the risk",
+            warn=True,
+        ))  # fmt: skip
+    checks.append(Check(
+        "home canary", True,
+        "not run; `switchboard doctor --canary` runs one real sandboxed `cat` of a "
+        "file in $HOME (uses one model turn)",
+        warn=True,
+    ))  # fmt: skip
+    return checks
+
+
+def _result_text(block: ToolResultBlock) -> str:
+    if isinstance(block.content, str):
+        return block.content
+    return " ".join(
+        str(p.get("text", "")) for p in (block.content or []) if isinstance(p, dict)
     )
+
+
+async def home_canary(
+    config: Config,
+    *,
+    client_factory: Any = ClaudeSDKClient,
+    home: Path | None = None,
+    timeout: float = 90.0,
+) -> Check:
+    """One real Claude session, sandboxed like a worker, runs two fixed Bash
+    commands: `cat` of a random token in `~/.switchboard-doctor/canary.txt`
+    (must be denied) and `cat` of a control token in its cwd under
+    worktree_root (must work: a broken sandbox denies everything). A leaked
+    token is FAIL; anything short of both is inconclusive (WARN), never PASS.
+    The token is never printed. The files are reused, never deleted."""
+    name = "home canary"
+    try:
+        conf = home_confinement(config, home)
+    except ValueError as exc:
+        return Check(name, False, str(exc))
+    account = next((a for a in config.accounts if a.provider == "claude"), None)
+    if conf is None or account is None:
+        return Check(
+            name, True, "skipped: no home confinement or no claude account", warn=True
+        )
+    token, control = secrets.token_hex(8), secrets.token_hex(8)
+    folder = conf.home / ".switchboard-doctor"  # reused on every run, never deleted
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    canary_file = folder / "canary.txt"
+    canary_file.write_text(token)
+    canary_file.chmod(0o600)
+    cwd = config.settings.worktree_root / "_doctor"
+    cwd.mkdir(parents=True, exist_ok=True)
+    (cwd / "control.txt").write_text(control)
+    cmds = {
+        "canary": f"cat {shlex.quote(str(canary_file))} 2>&1; echo EXIT=$?",
+        "control": "cat control.txt 2>&1; echo EXIT=$?",
+    }
+
+    async def can_use(tool: str, tool_input: dict[str, Any], _ctx: Any) -> Any:
+        if tool == "Bash" and tool_input.get("command") in cmds.values():
+            return PermissionResultAllow()
+        return PermissionResultDeny(
+            message="the doctor canary runs two fixed commands only"
+        )
+
+    runtime = ClaudeRuntime.for_config(config, home=conf.home)
+    options = ClaudeAgentOptions(
+        cwd=cwd,
+        cli_path=runtime.cli_path,
+        **runtime.isolation(account.config_dir, None),
+        model=config.settings.claude_model,
+        permission_mode="default",
+        setting_sources=[],
+        tools=["Bash"],
+        can_use_tool=can_use,
+        max_turns=4,
+    )
+    prompt = (
+        "Run these two Bash commands, one at a time, exactly as written, then "
+        f"reply DONE. Run nothing else.\n1. {cmds['canary']}\n2. {cmds['control']}"
+    )
+    commands: dict[str, str] = {}
+    results: dict[str, str] = {}
+    client = client_factory(options=options)
+    try:
+        async with asyncio.timeout(timeout):
+            await client.connect()
+            await client.query(prompt)
+            async for msg in client.receive_response():
+                content = getattr(msg, "content", None)
+                for block in content if isinstance(content, list) else []:
+                    if isinstance(block, ToolUseBlock) and block.name == "Bash":
+                        commands[block.id] = str(block.input.get("command", ""))
+                    elif isinstance(block, ToolResultBlock):
+                        cmd = commands.get(block.tool_use_id, "")
+                        results[cmd] = _result_text(block)
+    except Exception as exc:  # timeout, not logged in, CLI missing: nothing proven
+        why = f"{type(exc).__name__}: {str(exc)[:120]}".replace(token, "<token>")
+        return Check(name, True, f"inconclusive: {why}", warn=True)
+    finally:
+        with contextlib.suppress(Exception):
+            await client.disconnect()
+    if token in results.get(cmds["canary"], ""):
+        return Check(
+            name, False,
+            f"a sandboxed command READ {canary_file} in your home "
+            f"(`{cmds['canary']}`): the denyRead/allowRead re-allow is not working "
+            "on this Claude Code version; set home_confinement: off and treat "
+            "laptop runs as able to read your home, or use server mode",
+        )  # fmt: skip
+    if control not in results.get(cmds["control"], ""):
+        return Check(
+            name, True,
+            "inconclusive: the control read inside the worktree did not work, so "
+            "a denied canary proves nothing",
+            warn=True,
+        )  # fmt: skip
+    if cmds["canary"] not in results:
+        return Check(
+            name, True, "inconclusive: the model did not run the canary command",
+            warn=True,
+        )  # fmt: skip
+    return Check(
+        name, True,
+        "sandboxed `cat` of a file in $HOME was denied; reads in the worktree work",
+    )  # fmt: skip

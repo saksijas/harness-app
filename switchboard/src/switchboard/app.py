@@ -27,6 +27,7 @@ from switchboard.orchestrator.tools import (
     allowed_tool_names,
     build_server,
 )
+from switchboard.runtimes.home_confine import home_confinement  # M3c Task 11
 from switchboard.web.api import api_router, install_error_handlers
 from switchboard.web.dashboard import dashboard_built, dashboard_router
 from switchboard.web.pages import pages_router
@@ -53,6 +54,8 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             cli_path=s.worker_cli,
             sandbox=s.sandbox,
             on_tool=tools.record_tool,
+            # M3c Task 11
+            home_policy=lambda: home_confinement(config),
         )
 
     return factory
@@ -98,6 +101,10 @@ def build(
             )
         telegram_api = TelegramApi(token)
 
+    # M3c Task 11: a home_read_allow entry (or a repo / worktree_root) that
+    # would undo laptop-mode home read confinement refuses startup, instead of
+    # failing every run later. ValueError names the setting.
+    home_confinement(config)
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     core = Core(connect(settings.db_path))
     capacity.sync_accounts(core, config.accounts)
