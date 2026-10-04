@@ -632,15 +632,28 @@ class RunManager:
             return
         limit: cooldowns.Limit | None = None
         until: datetime | None = None
+        kind: str | None = None
         if error_kind == "rate_limit" and run.account:
+            # M3c Task 4 fixes: the run's last status transition on entry; a
+            # stop, a second failure or a retry while probing changes it.
+            mark = self._status_mark(run_id)
             # Login expiry is not a rate limit: decide auth vs limit first.
             limit, probed_auth = await self._rate_limit(run, detail)
+            if self._status_mark(run_id) != mark:
+                return  # stopped, failed or restarted while probing
             if limit is None:
                 error_kind = "auth"
                 if not probed_auth:  # the monitor already switched it off
-                    capacity.mark_unusable(self.core, run.account)
+                    # M3c Task 4 fixes: the monitor's reason, so a probe
+                    # that later says "logged in" brings the account back.
+                    from switchboard.core.health_monitor import LOGGED_OUT
+
+                    st.set_usable(self.core, run.account, False, LOGGED_OUT)
             else:
                 until = cooldowns.apply_limit(self.core, run.account, limit)
+                # M3c Task 4 fixes: the effective cooldown's stored kind; a
+                # standing one without a kind (M1) is "other", never ours.
+                kind = st.get_state(self.core, run.account).cooldown_kind or "other"
             run = self.core.get_run(run_id)
             if run.status in ("done", "stopped"):  # stopped while probing
                 return
@@ -659,9 +672,8 @@ class RunManager:
             "detail": detail[:2000],
             "actions": ["retry", "requeue", "stop"],
         }
-        if limit is not None and until is not None and run.account:
+        if kind is not None and until is not None:
             # The effective cooldown: a longer standing one keeps its kind.
-            kind = st.get_state(self.core, run.account).cooldown_kind or limit.kind
             body["limit"] = {"kind": kind, "until": st.utc_iso(until)}
         # M3c Task 7: offer the operator another account of the same provider.
         if other := self._other_accounts(run, error_kind):
@@ -675,28 +687,39 @@ class RunManager:
         self, run: Run, detail: str
     ) -> tuple[cooldowns.Limit | None, bool]:
         """(the limit, None when it is really a login problem; whether a
-        probe said "not logged in"). The text decides unless a probe of the
-        account says otherwise: a definite "not logged in" makes it `auth`,
-        and an exhausted Codex window gives the exact kind and reset time.
-        A probe that fails or hangs falls back to the text."""
-        if cooldowns.looks_like_auth(detail):
-            return None, False
+        probe said "not logged in").
+
+        M3c Task 4 fixes: with a monitor the account is always probed, and
+        the probe decides: `auth` is a login problem, `ok` is a limit (an
+        exhausted Codex window gives the exact kind and reset time). The
+        text decides only without a monitor, or when the probe fails or
+        hangs; an HTTP 429 is never `auth` by its text alone."""
         text = cooldowns.parse_limit_text(detail, self.core.clock(), self.local_tz)
+        by_text = None if cooldowns.text_says_auth(detail) else text
         if self.health is None or not run.account:
-            return text, False
+            return by_text, False
         try:
-            results = await asyncio.wait_for(
-                self.health.check({run.account}, pump=False), self.health.cap + 5
+            result = await asyncio.wait_for(
+                self.health.result_for(run.account), self.health.cap + 5
             )
         except Exception:  # TimeoutError included; never blocks the question
             log.exception("probe after a rate limit failed for %s", run.account)
-            return text, False
-        result = results.get(run.account)
-        if result is None:
-            return text, False
+            return by_text, False
+        if result is None or result.status == "error":
+            return by_text, False
         if result.status == "auth":
             return None, True
-        return cooldowns.limit_from_probe(result) or text, False
+        return cooldowns.limit_from_probe(result, self.core.clock()) or text, False
+
+    def _status_mark(self, run_id: str) -> int:
+        """M3c Task 4 fixes: the id of the run's latest status event (0 for
+        none). Any transition (stop, failure, retry) moves it."""
+        row = self.core.conn.execute(
+            "SELECT MAX(id) FROM events WHERE subject_type = 'run'"
+            " AND subject_id = ? AND kind = 'run.status'",
+            (run_id,),
+        ).fetchone()
+        return int(row[0] or 0)
 
     # --- operator actions ------------------------------------------------
 

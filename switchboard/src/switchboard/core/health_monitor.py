@@ -82,6 +82,8 @@ class HealthMonitor:
         self.on_recovered = on_recovered
         self._lock = asyncio.Lock()
         self._last: datetime | None = None
+        # M3c Task 4 fixes: the results of the full check now running.
+        self._full: asyncio.Future[dict[str, ProbeResult]] | None = None
 
     # --- running ----------------------------------------------------------
 
@@ -98,10 +100,23 @@ class HealthMonitor:
             key=lambda a: a.alias,
         )
         async with self._lock:
-            pairs = await asyncio.gather(*(self._probe_and_apply(a) for a in targets))
+            # M3c Task 4 fixes: publish a full check's results to result_for.
+            full = None
+            if aliases is None:
+                full = self._full = asyncio.get_running_loop().create_future()
+            try:
+                pairs = await asyncio.gather(
+                    *(self._probe_and_apply(a) for a in targets)
+                )
+            except BaseException:
+                if full is not None:
+                    full.set_result({})  # cancelled: waiters fall back
+                raise
             if aliases is None:
                 self._last = self.core.clock()
         out = {alias: result for alias, result, _ in pairs}
+        if full is not None:
+            full.set_result(out)
         recovered = any(r for _, _, r in pairs)
         if pump and recovered and self.on_recovered:
             try:
@@ -109,6 +124,18 @@ class HealthMonitor:
             except Exception:
                 log.exception("pumping the queue after an account recovered failed")
         return out
+
+    # M3c Task 4 fixes: a run's rate-limit probe must not queue behind a
+    # running full check's lock (and time out, or probe the account twice).
+    async def result_for(self, alias: str) -> ProbeResult | None:
+        """`alias`'s result from the full check now running, else from a
+        fresh probe of it alone (no queue pump). None: no result for it."""
+        full = self._full
+        if full is not None and not full.done():
+            return (await asyncio.shield(full)).get(alias)
+        return (await self.check({alias}, pump=False)).get(alias)
+
+    # end M3c Task 4 fixes
 
     async def tick(self) -> None:
         """Run a full check when `interval` has passed since the last one (at
@@ -226,7 +253,9 @@ class HealthMonitor:
             st.record_usage(core, alias, r.windows)
         # M3c Task 4: an exhausted window is a cooldown, through the same
         # extend-only path as a run's rate limit (never shortens one).
-        if (limit := cooldowns.limit_from_probe(r)) is not None:
+        # M3c Task 4 fixes: at the core's clock (a window already reset is
+        # not exhausted).
+        if (limit := cooldowns.limit_from_probe(r, core.clock())) is not None:
             cooldowns.apply_limit(core, alias, limit)
         recovered = False
         if health == "ok":
