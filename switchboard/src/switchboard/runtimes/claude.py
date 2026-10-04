@@ -184,16 +184,19 @@ class ClaudeRuntime:
                 worktrees.readonly_git_env, spec.git_dir, spec.cwd
             )
             isolation["env"] = {**isolation["env"], **git_env}
-        # Persona (M3b): role text appended to the stock prompt, effort, and
-        # operator plugins (each becomes --plugin-dir). Unset stays the M2
-        # default.
+        # Persona (M3b): role text appended to Claude Code's own prompt,
+        # effort, and operator plugins (each becomes --plugin-dir). Every new
+        # session gets the claude_code preset: system_prompt=None makes the
+        # SDK send `--system-prompt ""`, an EMPTY prompt, which is what M2 and
+        # M3a workers ran with (M3b Task 6 review, ruling 3). A resumed
+        # pre-M3b session (no stored setup: started by code that sent Claude
+        # no persona text) keeps exactly that, so it is not changed mid-way.
         extra: dict[str, Any] = {}
-        if spec.instructions:
-            extra["system_prompt"] = {
-                "type": "preset",
-                "preset": "claude_code",
-                "append": spec.instructions,
-            }
+        if not (resume and spec.legacy_setup):
+            prompt: dict[str, Any] = {"type": "preset", "preset": "claude_code"}
+            if spec.instructions:
+                prompt["append"] = spec.instructions
+            extra["system_prompt"] = prompt
         if spec.effort:
             extra["effort"] = spec.effort
         options = ClaudeAgentOptions(

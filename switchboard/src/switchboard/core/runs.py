@@ -124,6 +124,7 @@ class RunManager:
             capability=snap.capability,
             allow_mcp=eff.allow_mcp if eff else True,
             disable_mcp=eff.disable_mcp if eff else (),
+            legacy_setup=eff is None,
         )
 
     def _effective_setup(

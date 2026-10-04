@@ -34,6 +34,9 @@ class RunSpec:
     # send it, since a name Codex cannot resolve fails the whole thread.
     allow_mcp: bool = False
     disable_mcp: tuple[str, ...] = ()
+    # The run has no stored setup (started before M3b Task 5). A resumed
+    # Claude session of such a run keeps its old system-prompt options.
+    legacy_setup: bool = False
 
 
 class RuntimeCallbacks(Protocol):

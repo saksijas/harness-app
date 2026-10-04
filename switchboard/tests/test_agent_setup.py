@@ -424,6 +424,9 @@ async def test_a_run_without_a_setup_keeps_its_old_behaviour(duo) -> None:
     assert spec.instructions.startswith("You are the Builder")
     assert "This repository has its own agent setup" not in spec.instructions
     assert (spec.plugins, spec.allow_mcp, spec.disable_mcp) == ((), True, ())
+    # Ruling 3: a resumed pre-M3b Claude session keeps its old prompt options.
+    assert spec.legacy_setup is True
+    assert duo.manager._spec(run).legacy_setup is False  # setup stored
 
 
 # --- Task 5 review minors (M3b fix round B1-B7) ------------------------------
