@@ -1,0 +1,662 @@
+[
+  {
+    "claude_b_while_duplicate": "duplicate login",
+    "duplicate_output": [
+      "claude-b: duplicate login",
+      "  fix: switchboard account login claude-b --config <tmp>/cfg"
+    ],
+    "exit_codes": {
+      "claude-a": 0,
+      "claude-b relogin": 0,
+      "claude-b same login": 1,
+      "claude-c": 0,
+      "codex-a": 0,
+      "codex-b": 0
+    },
+    "statuses_after_relogin": {
+      "claude-a": "ready",
+      "claude-b": "ready",
+      "claude-c": "ready",
+      "codex-a": "ready",
+      "codex-b": "ready"
+    },
+    "step": "1 login helper refuses a duplicate login"
+  },
+  {
+    "accounts": {
+      "claude-a": {
+        "fix": null,
+        "fix_warning": null,
+        "health": "ok",
+        "health_detail": "logged in",
+        "status": "ready",
+        "usable": true
+      },
+      "claude-b": {
+        "fix": null,
+        "fix_warning": null,
+        "health": "ok",
+        "health_detail": "logged in",
+        "status": "ready",
+        "usable": true
+      },
+      "claude-c": {
+        "fix": "switchboard account check claude-c --config <tmp>/cfg",
+        "fix_warning": null,
+        "health": "error",
+        "health_detail": "claude auth status timed out after 3s",
+        "status": "probe error",
+        "usable": true
+      },
+      "codex-a": {
+        "fix": null,
+        "fix_warning": null,
+        "health": "ok",
+        "health_detail": "logged in",
+        "status": "ready",
+        "usable": true
+      },
+      "codex-b": {
+        "fix": null,
+        "fix_warning": null,
+        "health": "ok",
+        "health_detail": "logged in",
+        "status": "ready",
+        "usable": true
+      }
+    },
+    "claude_c_health_and_check_running_at_first_request": [
+      "ok",
+      true
+    ],
+    "codex_usage": {
+      "codex-a": [
+        [
+          "session",
+          10
+        ],
+        [
+          "weekly",
+          95
+        ]
+      ],
+      "codex-b": [
+        [
+          "session",
+          10
+        ],
+        [
+          "weekly",
+          20
+        ]
+      ]
+    },
+    "config_dir_in_api": false,
+    "step": "2 startup is not blocked by a hung probe"
+  },
+  {
+    "accept": [
+      0,
+      [
+        "claude-a: ok - logged in"
+      ]
+    ],
+    "accept_without_change": [
+      2,
+      [
+        "claude-b has no login change to accept; run switchboard account check claude-b --config <tmp>/cfg"
+      ]
+    ],
+    "after": {
+      "fix": null,
+      "fix_warning": null,
+      "health": "ok",
+      "health_detail": "logged in",
+      "status": "ready",
+      "usable": true
+    },
+    "drift": {
+      "fix": "switchboard account check claude-a --accept-login --config <tmp>/cfg",
+      "fix_warning": null,
+      "health": "drift",
+      "health_detail": "the login changed since it was verified",
+      "status": "login changed",
+      "usable": false
+    },
+    "notices": [
+      "claude-a: the login changed since it was verified; fix: if this is still your account run switchboard account check claude-a --accept-login --config <tmp>/cfg, else fix: switchboard account login claude-a --config <tmp>/cfg"
+    ],
+    "step": "3 a changed login is flagged until --accept-login"
+  },
+  {
+    "api_add": [
+      202,
+      {
+        "alias": "app",
+        "status": "accepted"
+      }
+    ],
+    "api_add_status": {
+      "alias": "app",
+      "reason": null,
+      "root_steps": [],
+      "state": "added"
+    },
+    "cli_add_other_repo": [
+      0,
+      [
+        "registered lib at <tmp>/home/Repos/lib (default branch main)",
+        "Codex accounts: trust <tmp>/home/Repos/lib in each account's config.toml: `switchboard codex-trust --config <tmp>/cfg` prints the blocks (as the Codex user on a server; Codex also trusts it after a first build run)",
+        "a running daemon picks it up within 10 seconds"
+      ]
+    ],
+    "cli_add_same_repo_meanwhile": [
+      1,
+      true
+    ],
+    "daemon_repos": [
+      "app",
+      "lib"
+    ],
+    "hostile_cli": [
+      1,
+      [
+        "not a GitHub repo name: 'octo/app;touch pwned' (want owner/name)"
+      ]
+    ],
+    "hostile_slugs": {
+      "-x/y": 422,
+      "../x": 422,
+      "octo/..": 422,
+      "octo/app --upload-pack=touch": 422
+    },
+    "hostile_started_nothing": true,
+    "orchestrator_repos": [
+      {
+        "alias": "app",
+        "path": "<tmp>/home/Repos/app"
+      },
+      {
+        "alias": "lib",
+        "path": "<tmp>/home/Repos/lib"
+      }
+    ],
+    "orchestrator_unknown_repo": [
+      true,
+      "unknown repo 'octo-web'; configured repos: app, lib. It is not registered: ask the operator whether to add it (Settings > Add repo, or `switchboard repo add owner/name`); do not register it yourself."
+    ],
+    "picker_after": [
+      [
+        "octo/app",
+        true,
+        "app"
+      ],
+      [
+        "octo/lib",
+        true,
+        "lib"
+      ]
+    ],
+    "picker_before": [
+      [
+        "octo/app",
+        "private",
+        false
+      ],
+      [
+        "octo/lib",
+        "public",
+        false
+      ]
+    ],
+    "repos_file": "# Repos Switchboard may touch. Hand edits are fine; `repo add` appends.\n# (this comment must survive every add)\nrepos:  # none yet\n  - alias: \"app\"\n    path: \"<tmp>/home/Repos/app\"\n    default_branch: \"main\"\n  - alias: \"lib\"\n    path: \"<tmp>/home/Repos/lib\"\n    default_branch: \"main\"\n",
+    "repos_file_backups": 2,
+    "repos_root": [
+      "app",
+      "lib"
+    ],
+    "same_slug_again": 409,
+    "step": "4 repos are registered from the API and the CLI",
+    "task_on_cli_repo": 201
+  },
+  {
+    "account_chosen": {
+      "first": [
+        {
+          "account": "codex-b",
+          "kind": "run.account_chosen",
+          "over_limit": [],
+          "refused": [
+            {
+              "alias": "codex-a",
+              "reason": "weekly usage 95% (limit 90%)"
+            }
+          ]
+        }
+      ],
+      "second": [
+        {
+          "account": "codex-a",
+          "kind": "run.account_chosen",
+          "over_limit": [
+            {
+              "alias": "codex-a",
+              "reason": "weekly usage 95% (limit 90%)"
+            }
+          ],
+          "refused": [
+            {
+              "alias": "codex-b",
+              "reason": "busy 1/1"
+            }
+          ]
+        }
+      ]
+    },
+    "first_account": "codex-b",
+    "second_account": "codex-a",
+    "step": "5a codex: the 95%-used account is passed over while another is free",
+    "third": [
+      201,
+      "queued",
+      "queued: waiting for a usable account; every codex account is cooling down or busy. Why: codex-a: busy 1/1; codex-b: busy 1/1"
+    ]
+  },
+  {
+    "answer": 200,
+    "limit_kind": "other",
+    "other_accounts": [
+      "codex-a"
+    ],
+    "prompt_quotes_summary": true,
+    "prompt_restates_task": true,
+    "prompt_says_no_memory": true,
+    "question_actions": [
+      "retry",
+      "requeue",
+      "stop",
+      "retry_other_account"
+    ],
+    "resumed_on": "<tmp>/accounts/codex-a",
+    "resumed_session": null,
+    "run_account": "codex-a",
+    "step": "5b codex: retry on another account is a handoff",
+    "switched": [
+      {
+        "from": "codex-b",
+        "kind": "run.account_switched",
+        "mode": "handoff",
+        "reason": "rate_limit",
+        "session_kept": false,
+        "to": "codex-a"
+      }
+    ]
+  },
+  {
+    "account": "claude-a",
+    "actions": [
+      "retry",
+      "requeue",
+      "stop",
+      "retry_other_account"
+    ],
+    "cooldown": [
+      "weekly",
+      "2026-10-09T09:00:00+00:00"
+    ],
+    "limit": {
+      "kind": "weekly",
+      "until": "2026-10-09T09:00:00+00:00"
+    },
+    "moved_before_answer": false,
+    "other_accounts": [
+      "claude-b",
+      "claude-c"
+    ],
+    "step": "6a a weekly limit: weekly cooldown, other accounts offered"
+  },
+  {
+    "account": "claude-a",
+    "answer": 200,
+    "disable_exit": 0,
+    "new_actions": [
+      "retry",
+      "requeue",
+      "stop",
+      "retry_other_account"
+    ],
+    "new_other_accounts": [
+      "claude-b"
+    ],
+    "new_question": [
+      "crash",
+      "retry on another account refused: claude-c: disabled by operator"
+    ],
+    "refusal": [
+      {
+        "kind": "run.account_switch_refused",
+        "reason": "claude-c: disabled by operator"
+      }
+    ],
+    "step": "6b a refused target gets a new question with the other accounts"
+  },
+  {
+    "account": "claude-b",
+    "answer": 200,
+    "copy": "{\"type\":\"user\",\"message\":\"Fix login\"}\n",
+    "copy_side_dir": [
+      "r1.txt"
+    ],
+    "delivered_after_move": [
+      [
+        "Also check the README",
+        "queue"
+      ]
+    ],
+    "delivered_during_move": 0,
+    "message_during_move": 200,
+    "original": "{\"type\":\"user\",\"message\":\"Fix login\"}\n",
+    "original_side_dir": [
+      "r1.txt"
+    ],
+    "resume_prompt": "The previous account (claude-a) stopped with crash; this session continues on another account (claude-b) with the same history. Check the state of the worktree and continue the task.",
+    "resumed_on": "<tmp>/accounts/claude-b",
+    "resumed_session": "0b0f8c5e-6d0a-4a54-9d3a-4f9d2b0c1e11",
+    "second_answer": 409,
+    "session_kept": true,
+    "step": "6c retry on another account copies the session and resumes it",
+    "switched": [
+      {
+        "from": "claude-a",
+        "kind": "run.account_switched",
+        "mode": "session_copy",
+        "reason": "crash",
+        "session_kept": true,
+        "to": "claude-b"
+      }
+    ]
+  },
+  {
+    "account": "claude-b",
+    "account_now": "claude-c",
+    "answer": 200,
+    "cooldown": [
+      "session",
+      "2026-10-05T13:00:00+00:00"
+    ],
+    "enable": [
+      0,
+      [
+        "enabled claude-c",
+        "claude-c: probe error",
+        "  fix: switchboard account check claude-c --config <tmp>/cfg"
+      ]
+    ],
+    "limit": {
+      "kind": "session",
+      "until": "2026-10-05T13:00:00+00:00"
+    },
+    "not_copied": [
+      {
+        "kind": "run.session_not_copied",
+        "reason": "session not found in the old account"
+      }
+    ],
+    "other_accounts": [
+      "claude-c"
+    ],
+    "prompt_is_a_handoff": true,
+    "prompt_restates_task": true,
+    "resumed_on": "<tmp>/accounts/claude-c",
+    "resumed_session": null,
+    "step": "6d no transcript in the old account: the task is restated",
+    "switched": [
+      {
+        "from": "claude-b",
+        "kind": "run.account_switched",
+        "mode": "handoff",
+        "reason": "rate_limit",
+        "session_kept": false,
+        "to": "claude-c"
+      }
+    ]
+  },
+  {
+    "limits": [
+      {
+        "cooldown": [
+          "session",
+          "2026-10-05T09:01:00+00:00"
+        ],
+        "limit": "an invalid date (Feb 30)",
+        "now": "2026-10-05T08:01:00+00:00",
+        "question_limit": {
+          "kind": "session",
+          "until": "2026-10-05T09:01:00+00:00"
+        }
+      },
+      {
+        "cooldown": [
+          "session",
+          "2026-10-05T09:11:00+00:00"
+        ],
+        "limit": "a year-2100 epoch",
+        "now": "2026-10-05T08:11:00+00:00",
+        "question_limit": {
+          "kind": "session",
+          "until": "2026-10-05T09:11:00+00:00"
+        }
+      },
+      {
+        "cooldown": [
+          "session",
+          "2026-10-05T13:11:00+00:00"
+        ],
+        "limit": "7am, already past today",
+        "now": "2026-10-05T08:11:00+00:00",
+        "question_limit": {
+          "kind": "session",
+          "until": "2026-10-05T13:11:00+00:00"
+        }
+      },
+      {
+        "cooldown": [
+          "weekly",
+          "2026-10-09T09:00:00+00:00"
+        ],
+        "limit": "weekly",
+        "now": "2026-10-05T08:11:00+00:00",
+        "question_limit": {
+          "kind": "weekly",
+          "until": "2026-10-09T09:00:00+00:00"
+        }
+      },
+      {
+        "cooldown": [
+          "weekly",
+          "2026-10-09T09:00:00+00:00"
+        ],
+        "limit": "a 5-hour limit after the weekly one",
+        "now": "2026-10-05T08:11:00+00:00",
+        "question_limit": {
+          "kind": "weekly",
+          "until": "2026-10-09T09:00:00+00:00"
+        }
+      }
+    ],
+    "step": "6e cooldowns: weekly vs 5-hour, bad times, extend only"
+  },
+  {
+    "api": [
+      201,
+      "queued",
+      "queued: waiting for a usable account; every claude account is cooling down or busy. Why: claude-a: weekly cooldown until 2026-10-09 09:00Z; claude-b: session cooldown until 2026-10-05 13:00Z; claude-c: weekly cooldown until 2026-10-09 09:00Z"
+    ],
+    "no_capacity": [
+      {
+        "alias": "claude-a",
+        "reason": "weekly cooldown until 2026-10-09 09:00Z"
+      },
+      {
+        "alias": "claude-b",
+        "reason": "session cooldown until 2026-10-05 13:00Z"
+      },
+      {
+        "alias": "claude-c",
+        "reason": "weekly cooldown until 2026-10-09 09:00Z"
+      }
+    ],
+    "orchestrator": [
+      "queued",
+      "queued: waiting for a usable account; every claude account is cooling down or busy. Why: claude-a: weekly cooldown until 2026-10-09 09:00Z; claude-b: session cooldown until 2026-10-05 13:00Z; claude-c: weekly cooldown until 2026-10-09 09:00Z"
+    ],
+    "step": "6f every account cooling: the task is queued and says why"
+  },
+  {
+    "claude_a": {
+      "fix": "switchboard account enable claude-a --clear-cooldown --config <tmp>/cfg",
+      "fix_warning": "not needed: the account comes back by itself when the cooldown ends; cleared early, the limit hits again (a weekly limit will hit again at once and stays for days)",
+      "health": "error",
+      "health_detail": "unreadable auth status (exit 0)",
+      "status": "cooling (weekly) until Oct 09 09:00Z",
+      "usable": true
+    },
+    "claude_a_cooldown": [
+      "weekly",
+      "2026-10-09T09:00:00+00:00"
+    ],
+    "claude_b": {
+      "fix": "switchboard account check claude-b --config <tmp>/cfg",
+      "fix_warning": null,
+      "health": "error",
+      "health_detail": "claude auth status timed out after 3s",
+      "status": "probe error",
+      "usable": true
+    },
+    "other_task": [
+      "queued",
+      [
+        {
+          "alias": "claude-a",
+          "reason": "weekly cooldown until 2026-10-09 09:00Z"
+        },
+        {
+          "alias": "claude-b",
+          "reason": "busy 1/1"
+        },
+        {
+          "alias": "claude-c",
+          "reason": "weekly cooldown until 2026-10-09 09:00Z"
+        }
+      ]
+    ],
+    "queued_task_started_on": "claude-b",
+    "step": "7 a garbage or hung probe on the tick neither blocks nor disables"
+  },
+  {
+    "accounts": {
+      "claude-a": {
+        "cooldown": [
+          "weekly",
+          "2026-10-09T09:00:00+00:00"
+        ],
+        "fix": "switchboard account enable claude-a --clear-cooldown --config <tmp>/cfg",
+        "fix_warning": "not needed: the account comes back by itself when the cooldown ends; cleared early, the limit hits again (a weekly limit will hit again at once and stays for days)",
+        "health": "error",
+        "health_detail": "unreadable auth status (exit 0)",
+        "status": "cooling (weekly) until Oct 09 09:00Z",
+        "usable": true
+      },
+      "claude-b": {
+        "cooldown": [
+          "session",
+          "2026-10-05T13:00:00+00:00"
+        ],
+        "fix": "switchboard account check claude-b --config <tmp>/cfg",
+        "fix_warning": null,
+        "health": "error",
+        "health_detail": "claude auth status timed out after 3s",
+        "status": "probe error",
+        "usable": true
+      },
+      "claude-c": {
+        "cooldown": [
+          "weekly",
+          "2026-10-09T09:00:00+00:00"
+        ],
+        "fix": "switchboard account enable claude-c --clear-cooldown --config <tmp>/cfg",
+        "fix_warning": "not needed: the account comes back by itself when the cooldown ends; cleared early, the limit hits again (a weekly limit will hit again at once and stays for days)",
+        "health": "ok",
+        "health_detail": "logged in",
+        "status": "cooling (weekly) until Oct 09 09:00Z",
+        "usable": true
+      },
+      "codex-a": {
+        "cooldown": [
+          null,
+          null
+        ],
+        "fix": null,
+        "fix_warning": null,
+        "health": "ok",
+        "health_detail": "logged in",
+        "status": "ready",
+        "usable": true
+      },
+      "codex-b": {
+        "cooldown": [
+          "other",
+          "2026-10-05T08:31:00+00:00"
+        ],
+        "fix": null,
+        "fix_warning": null,
+        "health": "ok",
+        "health_detail": "logged in",
+        "status": "ready",
+        "usable": true
+      }
+    },
+    "cli_list": [
+      0,
+      [
+        "claude-a      claude  cooling (weekly) until Oct 09 09:00Z    -",
+        "  override: switchboard account enable claude-a --clear-cooldown --config <tmp>/cfg",
+        "  warning: not needed: the account comes back by itself when the cooldown ends; cleared early, the limit hits again (a weekly limit will hit again at once and stays for days)",
+        "claude-b      claude  probe error                             -",
+        "  fix: switchboard account check claude-b --config <tmp>/cfg",
+        "claude-c      claude  cooling (weekly) until Oct 09 09:00Z    -",
+        "  override: switchboard account enable claude-c --clear-cooldown --config <tmp>/cfg",
+        "  warning: not needed: the account comes back by itself when the cooldown ends; cleared early, the limit hits again (a weekly limit will hit again at once and stays for days)",
+        "codex-a       codex   ready                                   session 10%, weekly 95%",
+        "codex-b       codex   ready                                   session 10%, weekly 20%"
+      ]
+    ],
+    "step": "8 account health with fix lines, --config and override warnings"
+  },
+  {
+    "allow_read_has_clone": true,
+    "deny_read_has_gh_dir": true,
+    "deny_read_has_home": true,
+    "gh_config_dir": "",
+    "gh_token": "",
+    "step": "8b a worker sees no GitHub token and cannot read the gh dir"
+  },
+  {
+    "add_status": {
+      "alias": "app",
+      "reason": "registered, but no task starts on it until root runs root_steps (server mode: chattr +i)",
+      "root_steps": [
+        "chattr +i <tmp>/srv/repos/app/.git/config",
+        "chattr +i <tmp>/srv/repos/app/.git/hooks"
+      ],
+      "state": "needs_root"
+    },
+    "api_add": 202,
+    "repos_file": "repos:\n  - alias: \"app\"\n    path: \"<tmp>/srv/repos/app\"\n    default_branch: \"main\"\n",
+    "step": "9 server mode: a new clone waits for root's chattr +i",
+    "task_start": [
+      409,
+      "repo at <tmp>/srv/repos/app is not hardened yet: <tmp>/srv/repos/app/.git/config is not immutable (chattr +i); <tmp>/srv/repos/app/.git/hooks is not immutable (chattr +i). No task starts on it until root runs: chattr +i <tmp>/srv/repos/app/.git/config && chattr +i <tmp>/srv/repos/app/.git/hooks (fix: run those as root, then start the task again)"
+    ]
+  }
+]
