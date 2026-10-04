@@ -1,0 +1,180 @@
+"""GitHub access for Core only: gh runs as the daemon user with a pinned
+GH_CONFIG_DIR, and git reaches the token only through `gh auth git-credential`.
+
+How the credential reaches git, and only git: Core's git calls that talk to
+GitHub run `git <git_args()> ...` with `env()`. `git_args()` first sets
+`credential.helper=` (empty), which clears every helper git collected from the
+system, global and repo config (a planted or inherited helper would otherwise
+answer `get` or be told the token on `store`), then sets a helper scoped to
+`https://github.com` only, so no other host ever sees the token. Remotes are
+https, never ssh. GH_CONFIG_DIR is set per command, never in the daemon's own
+environment, so no child inherits it.
+
+Calls inside an existing repo go through `run_git_authed`, i.e.
+`worktrees._run_git` with its M3b pin (GIT_DIR, GIT_COMMON_DIR,
+GIT_CONFIG_NOSYSTEM, core.hooksPath=/dev/null, the planted-commondir refusal).
+Repo-less calls (clone) use `git_argv`, which carries the same `-c` hardening.
+
+Workers never see it: runtimes/env.py scrubs every GH_* / GITHUB_* name (Claude
+CLI env blanked, Codex env an allowlist), the gh config dir is in the Claude
+sandbox denyRead (workers and orchestrator), and in server mode the dir is 0700
+and owned by the daemon user, so sbworker and sbcodex cannot open it (doctor
+probes both). Known gap: Codex has no read-deny list, so in laptop mode a Codex
+worker (same OS user) can read the gh dir; doctor reports it.
+"""
+
+import asyncio
+import contextlib
+import json
+import os
+import shlex
+import signal
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from switchboard.config import Config
+from switchboard.core.worktrees import _SAFE, _run_git
+
+GH_HOST = "github.com"
+REMOTE_GIT_TIMEOUT_SECONDS = 120.0
+# Names that would override the pinned config dir if a child inherited them.
+TOKEN_ENVS = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+)
+GH_BASE_ENVS = ("PATH", "HOME", "LANG", "TMPDIR")
+
+
+class GitHubError(Exception):
+    pass
+
+
+# Same shape as account_health.CmdResult / Runner / run_cmd (M3c Task 2), so
+# that runner plugs in here; kept local so this module does not depend on it.
+@dataclass(frozen=True)
+class CmdResult:
+    code: int
+    out: str
+    err: str
+    timed_out: bool = False
+
+
+Runner = Callable[[Sequence[str], Mapping[str, str], float], Awaitable[CmdResult]]
+
+
+async def run_cmd(
+    argv: Sequence[str], env: Mapping[str, str], timeout: float
+) -> CmdResult:
+    """Run argv in its own process group from "/"; killed on timeout. Never raises."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            env=dict(env),
+            cwd="/",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return CmdResult(127, "", str(exc))
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(proc.wait(), 5)
+        return CmdResult(124, "", "", timed_out=True)
+    return CmdResult(
+        proc.returncode or 0,
+        out.decode(errors="replace")[:2_000_000],
+        err.decode(errors="replace")[:2000],
+    )
+
+
+@dataclass(frozen=True)
+class GitHubAuth:
+    gh: str
+    config_dir: Path
+
+    def env(self, base: Mapping[str, str] | None = None) -> dict[str, str]:
+        """`base` plus the pinned gh config and no prompts; token names dropped
+        (the pinned config dir is the only credential)."""
+        env = {k: v for k, v in (base or {}).items() if k not in TOKEN_ENVS}
+        env.update(
+            GH_CONFIG_DIR=str(self.config_dir),
+            GH_PROMPT_DISABLED="1",
+            GH_NO_UPDATE_NOTIFIER="1",
+            NO_COLOR="1",
+            GIT_TERMINAL_PROMPT="0",
+            # A system-wide config is never needed for a GitHub call.
+            GIT_CONFIG_NOSYSTEM="1",
+        )
+        return env
+
+    def git_args(self) -> list[str]:
+        helper = f"!{shlex.quote(self.gh)} auth git-credential"
+        return [
+            "-c",
+            "credential.helper=",
+            "-c",
+            f"credential.https://{GH_HOST}.helper={helper}",
+        ]
+
+    def git_argv(self, args: Sequence[str]) -> list[str]:
+        """A repo-less git command (clone): credential args, then the daemon's
+        hooks/fsmonitor hardening (same order as worktrees._run_git)."""
+        return ["git", *self.git_args(), *_SAFE, *args]
+
+
+def github_auth(config: Config) -> GitHubAuth | None:
+    """None when gh_config_dir is unset: GitHub features are off and nothing
+    guesses ~/.config/gh."""
+    s = config.settings
+    if s.gh_config_dir is None:
+        return None
+    return GitHubAuth(str(s.gh_cli or "gh"), s.gh_config_dir)
+
+
+async def gh_json(
+    auth: GitHubAuth,
+    args: Sequence[str],
+    timeout: float = 30.0,
+    runner: Runner = run_cmd,
+) -> Any:
+    base = {k: os.environ[k] for k in GH_BASE_ENVS if k in os.environ}
+    res = await runner([auth.gh, *args], auth.env(base), timeout)
+    if res.timed_out:
+        raise GitHubError(f"gh {args[0]} timed out after {timeout:g}s")
+    if res.code != 0:
+        # stderr is deliberately not echoed: it can carry token fragments and
+        # reaches API clients.
+        raise GitHubError(f"gh {' '.join(args[:2])} failed (exit {res.code})")
+    try:
+        return json.loads(res.out)
+    except ValueError as exc:
+        raise GitHubError("gh returned something that is not JSON") from exc
+
+
+def run_git_authed(
+    auth: GitHubAuth,
+    repo: Path,
+    args: list[str],
+    *,
+    timeout: float = REMOTE_GIT_TIMEOUT_SECONDS,
+) -> str:
+    """git in an existing repo with the GitHub helper (fetch, push: M4), still
+    pinned to the repo's real .git like every other daemon git call. Blocking;
+    raises worktrees.WorktreeError."""
+    return _run_git(
+        repo,
+        args,
+        timeout=timeout,
+        config_args=auth.git_args(),
+        extra_env=auth.env(),
+    )

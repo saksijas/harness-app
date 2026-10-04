@@ -4,7 +4,7 @@ import asyncio
 import logging
 import re
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -133,8 +133,12 @@ class ClaudeBrain:
         sandbox: SandboxConfig | None = None,
         client_factory: Callable[..., Any] = ClaudeSDKClient,
         on_tool: Callable[[str, str, bool], None] | None = None,
+        # M3c Task 8: besides its own config dir, paths sandboxed commands may
+        # not read (every account dir, the gh config dir).
+        deny_read: Sequence[Path] = (),
         home_policy: Callable[[], HomeConfinement | None] | None = None,
     ) -> None:
+        self.deny_read = list(deny_read)  # M3c Task 8
         self.model = model
         self.config_dir = config_dir
         self.cwd = cwd
@@ -165,6 +169,7 @@ class ClaudeBrain:
             **isolation_options(
                 self.config_dir,
                 self.sandbox,
+                deny_read=self.deny_read,  # M3c Task 8
                 home=self.home_policy() if self.home_policy else None,  # M3c Task 11
             ),
             # Constant for a given config, so the prompt prefix caches.

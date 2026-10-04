@@ -1,8 +1,10 @@
 """The environment a worker CLI child gets, for both runtimes.
 
-One scrub list: every secret the daemon owns. M3c appends the GitHub names
-(GH_TOKEN, GITHUB_TOKEN, GH_CONFIG_DIR) to SCRUB_ENVS / SCRUB_PREFIXES; no
-other file needs to change.
+One scrub list: every secret the daemon owns, including the GitHub names
+(M3c: GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN,
+GH_CONFIG_DIR, and every other GH_* / GITHUB_* by prefix). It covers Claude
+workers and the orchestrator brain (blanked, runtimes/sandbox.py) and Codex
+workers (codex_env is an allowlist that also drops scrubbed names).
 """
 
 import os
@@ -11,8 +13,16 @@ from pathlib import Path
 
 from switchboard.config import SECRET_ENVS
 
-SCRUB_ENVS: tuple[str, ...] = SECRET_ENVS
-SCRUB_PREFIXES: tuple[str, ...] = ()
+# M3c Task 8: GitHub credentials belong to Core's own git calls only.
+GITHUB_ENVS = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_CONFIG_DIR",
+)
+SCRUB_ENVS: tuple[str, ...] = (*SECRET_ENVS, *GITHUB_ENVS)
+SCRUB_PREFIXES: tuple[str, ...] = ("GH_", "GITHUB_")
 CODEX_PASS_THROUGH = (
     "PATH",
     "HOME",

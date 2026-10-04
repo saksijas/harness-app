@@ -3,6 +3,7 @@ import logging
 import os
 import stat
 import subprocess
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +38,10 @@ def _run_git(
     admin_dir: Path | None = None,
     work_tree: Path | None = None,
     timeout: float | None = None,
+    # M3c Task 8 (core/github.run_git_authed): `-c` credential settings and
+    # GH_CONFIG_DIR & co. The pin below still wins over both.
+    config_args: Sequence[str] = (),
+    extra_env: Mapping[str, str] | None = None,
 ) -> str:
     # .git itself stays group-writable, so a worker could also plant
     # .git/commondir pointing at a git dir it controls; git would then read
@@ -68,10 +73,14 @@ def _run_git(
             f"{admin_dir}/commondir does not point at {git_dir} (planted?): "
             "write `../..` into it (and review the task) before continuing"
         )
-    env = {**os.environ, **_pinned_env(git_dir, admin_dir, work_tree)}
+    env = {
+        **os.environ,
+        **(extra_env or {}),
+        **_pinned_env(git_dir, admin_dir, work_tree),
+    }
     try:
         proc = subprocess.run(
-            ["git", *_SAFE, "-C", str(work_tree or repo), *args],
+            ["git", *config_args, *_SAFE, "-C", str(work_tree or repo), *args],
             capture_output=True,
             text=True,
             # Paths are worker-chosen bytes; an undecodable one is shown with
