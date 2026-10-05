@@ -103,14 +103,14 @@ commit.
 | 17 | `73458ba` (`d6627ea`) | E2E scenarios 1 (`m4b_stack_review`) and 5 (`m4b_cross_stack`) | no separate review; no production bug | |
 | 19 | `9257a10` (`8111449`) | E2E scenario 6 (`m4b_recovery`) | no separate review; no production bug | |
 | 18 | `4c6f3af` (`22b3843`) | E2E scenarios 2 (`m4b_wrong_order`), 3 (`m4b_stale_head`), 4 (`m4b_rerun`) | no separate review; no production bug; the fake gh `headRefOid` gap | |
-| 21 | this branch (`m4b-t21`) | README "Stack review (M4b)", deploy README (item 18, the M4b live checklist, Upgrading to M4b), the `stack_review:` example, roadmap "As built (M4b)", plans index, this record, `tests/test_docs_m4b.py` | final review: PLACEHOLDER | |
+| 21 | this branch (`m4b-t21`) | README "Stack review (M4b)", deploy README (item 18, the M4b live checklist, Upgrading to M4b), the `stack_review:` example, roadmap "As built (M4b)", plans index, this record, `tests/test_docs_m4b.py` | final review: security *ready with fixes* (1 Critical), product *ready with fixes* | `m4b-final-fixes` (`681cb91`..`c431eef`) |
 
 Test counts along the way (`uv run pytest -q` from `switchboard/`): each wave-1 task's
 own count (T2 29 new tests plus 476 targeted, T3 92, T4 96, T5 32, T6 129, T8 32); **at
 the wave-1 gate (`ca7b881`) 4005 passed, 8 failed**, the 8 being path-dependent artifact
 drift from M4L's neutraliser (see "Production bugs"), not an M4b regression; T11 43; the
 stack tests 569 passed at `427eaad`; T13 277 orchestrator tests passed; **M4b E2E 13
-passed at `22b3843`**. Final counts: PLACEHOLDER (final review).
+passed at `22b3843`**. **Final counts at `c63c80e`:** full suite 4261 passed, 17 skipped, 9 deselected (12m46s); `ruff check .` clean; E2E 65 passed, stable on two runs; web-ui vitest 284 passed, build ok, `e2e` 1, `e2e:m4` 2, `e2e:m4l` 1, `e2e:m4b` 1.
 
 ## Rulings
 
@@ -466,9 +466,37 @@ with Linear key `ENG`); dashboard: `StackReviewPage.test.tsx` ("Cancel review"),
 
 ## Final review and fix round
 
-PLACEHOLDER: the controller fills this in (two read-only reviewers over the whole
-branch, security and runtime / product, API, UI and docs; their verdicts, findings,
-fixes with commits, artifacts changed and why, and the final counts).
+Two read-only reviewers ran over M4b's own changes at `22b3843`. Both returned *ready with fixes*.
+
+**Security and runtime.**
+- **Held:**
+  - read-only toward GitHub (the gh allowlist, the checked refspecs, publication refusing other kinds)
+  - git integrity (S1, S2)
+  - untrusted PR text (S3, S5, S6)
+  - authority (user-wake only, the per-message guard, S4, S7)
+  - verdict binding and concurrency
+- **C1 (Critical):** the agent-config gate measured only each PR's own diff. Config already on the bottom PR's base branch (for example #11 adding a `SessionStart` hook while only #12 was reviewed) loaded with no question asked, and the checklist was read from that untrusted base. A probe confirmed both.
+- **Minor:**
+  - M1: two GETs that call GitHub skipped the same-origin check
+  - M2: the export had no `nosniff`
+  - M3: bidi characters in Telegram gate paths
+  - M4: reviewer-written text in Telegram failure detail
+
+**Product, API, UI and docs.**
+- **Held:**
+  - every surface works end to end
+  - migration 6 upgraded 10 real M4L databases cleanly
+  - M4/M4L artifacts were unchanged
+- **Important:**
+  - stack reviews said "Cancel delivery"
+  - a refused draft start or rerun was a dead end (a CLI draft in the wrong order could never start)
+- **Minor:** 15 items, plus confirmation of the four known open items.
+
+**Rulings.**
+- **C1:** fetch the default branch as `refs/switchboard/stack/<ss>/trusted`, gate agent config over `merge-base(trusted, top)..top`, and read the checklist at `merge-base(trusted, combined_base)`. This needed a column for that SHA, so the fix added **migration 7**. M4S, planned for 7, therefore takes 8, and M5 takes 9 (roadmap updated).
+- **Everything else:** as listed in "Final fix round" above.
+
+**After the fixes:** `main` (M4L, follow-ups 001-012, the M4S plan, the ledger) was merged in at `c63c80e`. The new root README ships with this milestone too.
 
 ## Post-implementation cleanup proposal
 
