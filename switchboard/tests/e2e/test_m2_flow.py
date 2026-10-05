@@ -30,6 +30,7 @@ SWITCHBOARD_UPDATE_ARTIFACTS=1 to rewrite it after an intended change.
 import asyncio
 import json
 import os
+import re  # M4 Task 16
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -278,6 +279,23 @@ def test_m2_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
     config.settings.telegram_chat_id = CHAT
     config.settings.web_base_url = "https://box.example.ts.net"
     tr = Transcript(tmp_path)
+    # M4 Task 16: user wakes name their message id (`[m_…] The user wrote`);
+    # alias each id in order of first appearance so the artifact stays
+    # deterministic.
+    add_step = tr.add
+
+    def add_aliasing_message_ids(step: str, **facts: Any) -> None:
+        text = json.dumps(facts)
+        for real in re.findall(r"\[(m_[0-9a-f]+)\] The user wrote", text):
+            if real not in message_ids:
+                message_ids.append(real)
+                tr.alias(real, f"m{len(message_ids)}")
+        add_step(step, **facts)
+
+    message_ids: list[str] = []
+
+    tr.add = add_aliasing_message_ids  # type: ignore[method-assign]
+    # end M4 Task 16
     server = FakeTelegram()
     brains: list[ScriptedBrain] = []
 

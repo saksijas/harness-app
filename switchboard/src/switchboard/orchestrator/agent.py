@@ -53,13 +53,40 @@ class OrchestratorBrain(Protocol):
 
 @dataclass(frozen=True)
 class WakeEvent:
-    kind: str  # user_message | run_idle | task_start_failed | question | events
+    # user_message | run_idle | task_start_failed | question | events
+    # | routine_question (M4 Task 13a)
+    kind: str
     text: str
     message_rowid: int | None = None  # user_message: its messages rowid
     replayed: bool = False  # re-enqueued by recover(): may have partly run
+    # M4 Task 16: a user_message wake's messages id (create_delivery reads it
+    # through the WakeContext; never set on other kinds).
+    message_id: str | None = None
+    # end M4 Task 16
 
 
-INFO_KINDS = ("run_idle", "question", "task_start_failed")
+# M4 Task 16: routine questions are informational wakes (they may share a
+# wake with other info events; the snapshot lists the pending ones).
+INFO_KINDS = ("run_idle", "question", "task_start_failed", "routine_question")
+# end M4 Task 16
+
+
+# M4 Task 16
+@dataclass
+class WakeContext:
+    """What caused the turn in progress, shared by the Orchestrator (which
+    alone sets it, in `_attempt`, around `brain.ask`) and OrchestratorTools
+    (which only reads it). Outside a turn both fields are None, so a tool
+    call that is not inside a wake is never a user-message wake.
+
+    `kind == "user_message"` is what allows a delivery to start from chat
+    (spec §11.4, D14); merged wakes are `events`, never a user message."""
+
+    kind: str | None = None
+    message_id: str | None = None
+
+
+# end M4 Task 16
 
 
 def mark_user_message_handled(core: Core, rowid: int) -> None:
@@ -108,7 +135,10 @@ class Orchestrator:
         degraded_timeout: float = DEGRADED_TIMEOUT_SECONDS,
         # M3c Task 10: the live repo list, added to every wake's snapshot.
         repos: Callable[[], list[RepoConfig]] | None = None,
+        # M4 Task 16: shared with OrchestratorTools (app.build).
+        wake: WakeContext | None = None,
     ) -> None:
+        self.wake = wake if wake is not None else WakeContext()  # M4 Task 16
         self.repos = repos  # M3c Task 10
         self.core = core
         self.brain = brain
@@ -149,11 +179,24 @@ class Orchestrator:
             except Exception:
                 log.exception("unknown user message %s; it will not be replayed",
                               message_id)
-        self.submit(WakeEvent("user_message", self._user_text(text), rowid))
+        # M4 Task 16: the wake carries the message id (create_delivery).
+        self.submit(
+            WakeEvent(
+                "user_message",
+                self._user_text(text, message_id),
+                rowid,
+                message_id=message_id,
+            )
+        )
+        # end M4 Task 16
 
     @staticmethod
-    def _user_text(text: str) -> str:
-        return f"The user wrote:\n{text}"
+    def _user_text(text: str, message_id: str | None = None) -> str:
+        # M4 Task 16: `[m_…]` names the message for create_delivery's
+        # from_message_id; omitted when the id is unknown.
+        head = f"[{message_id}] " if message_id is not None else ""
+        return f"{head}The user wrote:\n{text}"
+        # end M4 Task 16
 
     async def recover(self) -> None:
         """Re-enqueue user messages recorded after the last finished one.
@@ -175,9 +218,10 @@ class Orchestrator:
                 self.submit(
                     WakeEvent(
                         "user_message",
-                        self._user_text(message.text),
+                        self._user_text(message.text, message.id),  # M4 Task 16
                         rowid,
                         replayed=True,
+                        message_id=message.id,  # M4 Task 16
                     )
                 )
         except Exception:
@@ -200,6 +244,11 @@ class Orchestrator:
     def _describe(self, kind: str, data: dict[str, Any]) -> WakeEvent | None:
         if kind == "run_idle":
             run = self.core.get_run(data["run_id"])
+            # M4 Task 16: the engine owns step runs; the operator hears "PR
+            # opened" or a question (D15), so no narration wake.
+            if run.step_id is not None:
+                return None
+            # end M4 Task 16
             task = self.core.get_task(run.task_id)
             return WakeEvent(
                 "run_idle",
@@ -215,6 +264,11 @@ class Orchestrator:
             )
         if kind == "question":
             q = self.core.get_question(data["question_id"])
+            # M4 Task 16: a workflow question (no run) went to the operator;
+            # the orchestrator cannot answer it, so no wake.
+            if q.run_id is None:
+                return None
+            # end M4 Task 16
             # M4 Task 13a: a routine question is the orchestrator's to answer
             # or escalate (spec §10.4); the wake names the brief and plan.
             if q.kind == "routine" and q.run_id is not None:
@@ -359,7 +413,16 @@ class Orchestrator:
                     resume = None if self._fresh else self.core.get_kv(SESSION_KEY)
                     await self.brain.open(resume)
                     self._open = True
-                reply = await self.brain.ask(prompt)
+                # M4 Task 16: the tools see this wake only during the turn.
+                self.wake.kind = event.kind
+                self.wake.message_id = (
+                    event.message_id if event.kind == "user_message" else None
+                )
+                try:
+                    reply = await self.brain.ask(prompt)
+                finally:
+                    self.wake.kind = self.wake.message_id = None
+                # end M4 Task 16
             if reply.session_id:
                 self.core.set_kv(SESSION_KEY, reply.session_id)
                 self._fresh = False
