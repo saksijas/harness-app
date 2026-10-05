@@ -431,6 +431,59 @@ stacks after M4L but depends only on M4. In short:
   Telegram notice ("ready" or "stale" + link) plus questions that block it, and a Markdown
   export to paste into GitHub by hand.
 
+#### As built (M4b)
+
+Read-only review of an existing PR stack
+([design](2026-10-04-switchboard-m4b-stack-review-design.md),
+[plan](../plans/2026-10-04-switchboard-m4b-stack-review.md),
+[execution record](../plans/2026-10-04-switchboard-m4b-stack-review-execution.md)).
+Built unattended by parallel waves on `switchboard-m4b`, started from M4L's state at
+`630452e` while M4L was still finishing (M4L merged in as it landed). The plan predated
+M4's final fix wave and M4L, so a drift audit came first and the controller's rulings
+S1-S7 (security) and the design rulings for Tasks 2, 10 and 13 were given to every
+agent. Six E2E scenarios and a browser flow are green with deterministic artifacts, each
+proving no forbidden `gh` call and unchanged remote refs; nothing has run against real
+GitHub yet (the deploy README's "M4b live checklist").
+
+- **Data and config.** Migration 6 (`stack_reviews`, `stack_snapshots`,
+  `stack_snapshot_prs`, `stack_findings`); the `stack_review:` block (seven keys);
+  `WORKFLOW_KINDS` gains `review_stack`, M4's records gain `completed`, the stack step,
+  agent, gate and review kinds; `create_workflow_tx(kind=)` and `admit_tx(first_step=,
+  first_input=)` keep M4's defaults.
+- **Kind seam.** `workflow/kinds.py`: a lazily resolved kind table on M4's engine.
+  Agent starts still go through M4's `_start_agent_step` (busy waits, failure
+  questions), failure actions are filtered per kind (no "take over"), persona slots
+  `pr`/`stack`, the kind also answers `waiting_reason`, and recovery is spawned per
+  kind. Publication refuses non-delivery workflows; `start-delivery` and the
+  orchestrator's `start_run` refuse a stack draft; no review-type step (stack kinds
+  included) gets `ask_orchestrator` (S4).
+- **Reading GitHub (read-only).** `gh` is allowlisted to `pr view` and `api user`; the
+  snapshot fetch goes through M4's pinned remote with the engine's `RemoteAuth` (S1)
+  into `refs/switchboard/stack/<ss>/` only; an AST guard keeps the package away from
+  publication, push and authed git. Measurement uses M4's pinned readers,
+  `verify_objects` per range (`bad_objects`), `refuse_shallow` and M4's agent-config
+  rule with symlinks (S2).
+- **Intake.** URLs strictly parsed (bottom first, 1-8, one registered repo), personas
+  never substituted, the synchronous snapshot with one retry for a moved PR or a lagging
+  pull ref; refusals carry a kind, reason, fix and (for `wrong_order`) the suggested
+  order; a per-message duplicate guard for chat. Dashboard, chat
+  (`create_stack_review`, `rerun_stack_review`), API and a draft-only CLI (U17).
+- **Review.** `StackKind`: the agent-config gate (`stack_config`, Allow/Cancel, on
+  Telegram too) and S7's re-check at launch; one per-PR run then one combined run, each
+  in a read-only checkout; prompts `stackpr-v1` / `stackcombined-v1` with every
+  PR-author value fenced (S3); `switchboard.stack_verdict/1` checked against the
+  snapshot (binding, file and line at the PR head, commit in range).
+- **Results.** The review page, inbox *Ready to inspect*, one Telegram notice (a
+  recorded message row, so a restart re-sends it), the Markdown export (S5: only
+  Switchboard-built PR links live) on the page, API and CLI; findings rendered as plain
+  text (S6). Freshness on finish and on read (60 s cache, Check now every 10 s), stale
+  sticky, reruns as new snapshots under the same review.
+- **Unattended decisions.** U1-U22 hold as built. U23 resolved to migration 6. U11's
+  notice is a recorded message row (M4's model) instead of `notified_at`
+  (`stack_snapshots.notified_at` is UNUSED). U10 gained S7's launch re-check.
+- **Open:** see the execution record ("Open items"; the final review fixes are recorded
+  there).
+
 ### M5 — LangGraph workflow execution
 
 Introduce `langgraph` and its SQLite checkpointer inside the existing daemon.
