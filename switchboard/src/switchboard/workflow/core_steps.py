@@ -398,8 +398,11 @@ class FreezeStep:
                         measured.base_sha,
                         measured.head_sha,
                     )
+                    keys = tuple(
+                        r.linear_team for r in self.e.config.repos if r.linear_team
+                    )
                     if others := gitops.other_linear_refs(
-                        messages, own=view.task.linear_id
+                        messages, own=view.task.linear_id, team_keys=keys
                     ):
                         raise gitops.FreezeRefusal(
                             "linear_refs",

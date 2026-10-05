@@ -336,8 +336,17 @@ def linear_identity(core: Core, task: Any) -> str:
 # end M4L Task 6
 
 
-def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> dict:
-    """Every SQLite read the PR body needs (on the event loop)."""
+def body_rows(
+    core: Core,
+    view: WorkflowView,
+    step: Step,
+    cand: Candidate,
+    *,
+    team_keys: tuple[str, ...] = (),
+) -> dict:
+    """Every SQLite read the PR body needs (on the event loop). `team_keys`:
+    every repo's configured `linear_team` (M4L final fixes (7, 12): a Linear
+    delivery's body breaks references to those teams' issues)."""
     wf, task = view.workflow, view.task
     plan = None
     if wf.approved_plan_id:
@@ -378,8 +387,11 @@ def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> di
         identity["plan"] = f"{plan.id} (sha256 {plan.sha256[:16]})"
     identity["brief source"] = source.source if source else "none"
     # M4L Task 6: a Linear delivery names its issue (spec §6.4, U19).
+    linear_keys: tuple[str, ...] = ()
     if source is not None and source.source == "linear":
         identity["brief source"] = linear_identity(core, task)
+        own = (task.linear_id or "").split("-")[0]
+        linear_keys = tuple(sorted({*team_keys, own} - {""}))
     # end M4L Task 6
     not_approved = None
     if step.input.get("not_approved"):
@@ -434,6 +446,7 @@ def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> di
         ],
         "identity": identity,
         "not_approved": not_approved,
+        "linear_keys": linear_keys,
     }
 
 
@@ -985,7 +998,8 @@ class PublishStep:
                 continue
             if n == PR_ATTEMPTS:
                 break
-            rows = body_rows(core, view, step, cand)  # SQLite, on the loop
+            keys = tuple(r.linear_team for r in e.config.repos if r.linear_team)
+            rows = body_rows(core, view, step, cand, team_keys=keys)  # on the loop
             body_file = await asyncio.to_thread(
                 _make_body, e.state_dir, op_id, repo, rows
             )  # git and file IO, in a thread
@@ -997,7 +1011,7 @@ class PublishStep:
                     slug=wf.repo_slug,
                     base=wf.base_ref,
                     head=wf.branch,
-                    title=body.title(view.task.title),
+                    title=body.title(view.task.title, linear_keys=rows["linear_keys"]),
                     body_file=body_file,
                     draft=draft,
                     runner=e.gh_runner,

@@ -329,6 +329,13 @@ LINEAR_EVIL = (
 )
 
 
+# M4L final fixes (7, 12), deliberate: only a Linear delivery's body breaks
+# Linear references, only for the configured team keys (case-sensitive) and
+# `linear.app/`, and only in single-line agent fields and the title: never
+# inside a code span or a fence, never in repo- or Switchboard-written text.
+KEYS = ("ENG", "OPS")
+
+
 def test_linear_references_are_broken_in_agent_text_and_the_title():
     text = b.render(
         inputs(
@@ -337,16 +344,72 @@ def test_linear_references_are_broken_in_agent_text_and_the_title():
             notes=[LINEAR_EVIL],
             commit_subjects=[LINEAR_EVIL],
             files=[("docs/ENG-2.md", 1, 0)],
+            linear_keys=KEYS,
         )
     )
-    for raw in ("ENG-2", "eng-3", "OPS-4", "linear.app/", "LINEAR.APP/"):
-        assert raw not in text, raw
-    assert f"ENG{ZWJ}-2" in text and f"linear{ZWJ}.app/" in text
-    assert f"LINEAR{ZWJ}.APP/" in text
-    title = b.title("Closes ENG-2: see linear.app/acme/issue/ENG-2")
-    assert "ENG-2" not in title and "linear.app/" not in title
+    subject = next(x for x in text.splitlines() if x.startswith("- Fixes"))
+    for raw in ("ENG-2", "OPS-4", "linear.app/", "LINEAR.APP/"):
+        assert raw not in subject, raw
+    assert f"ENG{ZWJ}-2" in subject and f"linear{ZWJ}.app/" in subject
+    assert f"LINEAR{ZWJ}.APP/" in subject and "eng-3" in subject
+    assert "`docs/ENG-2.md`" in text  # a code span: untouched
+    assert "```text\n" + LINEAR_EVIL + "\n```" in text  # a fence: untouched
+    title = b.title("Closes ENG-2: see linear.app/acme/issue/ENG-2", linear_keys=KEYS)
     assert title == f"Closes ENG{ZWJ}-2: see linear{ZWJ}.app/acme/issue/ENG{ZWJ}-2"
-    assert b.neutralise("ENG-2", 100) == f"ENG{ZWJ}-2"
+    assert b.neutralise("ENG-2", 100, linear_keys=KEYS) == f"ENG{ZWJ}-2"
+    assert b.neutralise("ENG-2 utf-8", 100) == "ENG-2 utf-8"  # not a Linear body
+
+
+def test_final_a_non_linear_body_leaves_dashes_alone():
+    words = "UTF-8, SHA-256 and python-3.12 at /private/tmp/claude-501/x"
+    text = b.render(
+        inputs(
+            task_title=words,
+            plan_summary=words,
+            verdict_summary=words,
+            notes=[words],
+            commit_subjects=[words],
+            files=[("/private/tmp/claude-501/x.py", 1, 0)],
+            checks=[
+                b.Check(
+                    "unit-3",
+                    ["/private/tmp/claude-501/venv/bin/pytest", "-q"],
+                    "passed",
+                    True,
+                    1000,
+                    0,
+                    False,
+                )
+            ],
+        )
+    )
+    assert ZWJ not in text
+    assert "`/private/tmp/claude-501/venv/bin/pytest -q`" in text
+    assert ZWJ not in b.title(words)
+
+
+def test_final_a_linear_body_breaks_only_configured_keys_in_agent_fields():
+    words = "UTF-8, SHA-256, python-3.12, Eng-2 and /private/tmp/claude-501/x"
+    text = b.render(
+        inputs(
+            notes=[words],
+            commit_subjects=[words],
+            checks=[
+                b.Check(
+                    "ENG-9 smoke",
+                    ["/private/tmp/claude-501/venv/bin/pytest", "ENG-9"],
+                    "passed",
+                    True,
+                    1000,
+                    0,
+                    False,
+                )
+            ],
+            linear_keys=KEYS,
+        )
+    )
+    assert ZWJ not in text  # nothing here is a configured key or linear.app/
+    assert ZWJ not in b.title(words, linear_keys=KEYS)
 
 
 def test_the_identity_line_still_links_the_own_issue():
