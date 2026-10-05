@@ -39,7 +39,140 @@ _SAFE = (
     # daemon git call reads the commit objects themselves. (M11: the graft
     # advice GIT_GRAFT_FILE=/dev/null would print is noise.)
     *("-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false"),
+    # M4S Task 20: no command recurses into a submodule (checkout, reset,
+    # read-tree, grep, fetch, push), a tree-to-tree patch never opens one
+    # (`diff.submodule=log|diff` would), and no attribute comes from the
+    # daemon user's ~/.config/git/attributes, which git reads even with
+    # GIT_CONFIG_GLOBAL=/dev/null (system attributes: ATTR_ENV).
+    *("-c", "submodule.recurse=false", "-c", "diff.submodule=short"),
+    *("-c", "core.attributesFile=/dev/null"),
+    # end M4S Task 20
 )
+
+
+# M4S Task 20: nested repositories, attributes and merge drivers.
+#
+# A build run can stage a nested repository in its worktree: a directory
+# with its own .git, added to the index as a gitlink (mode 160000).
+# `git status`, or a diff against the work tree, then runs `git status`
+# inside it as the daemon user with THAT repository's config, so its clean
+# filter executes (M4R Task 6). The -c values in _SAFE reach that child (git
+# keeps GIT_CONFIG_PARAMETERS for a submodule), so its core.fsmonitor and
+# core.hooksPath stay off; its filter.* do not. `diff.ignoreSubmodules=all`
+# from config is not enough: a worker's .gitmodules `ignore = none` beats
+# it. Only the command-line --ignore-submodules=all holds, so `daemon_git`
+# (every _run_git and gitops._git_raw call) adds it to each work-tree
+# compare, and refuses a command that writes a task worktree or its index
+# (git enters a nested repository there too: `git add -A` does).
+#
+# `merge-tree` (the freeze's and the publish step's conflict check) runs a
+# merge driver defined in the repo's config for any path an attribute
+# assigns it to: the main checkout's .gitattributes, the worker-writable
+# .git/info/attributes (which nothing can switch off) or
+# ~/.config/git/attributes. Every driver the call's config defines is
+# replaced for that call by `git merge-file` (the built-in 3-way merge, as
+# GitHub merges), so no configured driver program ever runs there.
+IGNORE_SUBMODULES = "--ignore-submodules=all"
+# Commands that always compare the index or a work tree.
+_COMPARES = frozenset({"status", "diff-files", "diff-index"})
+# Commands the daemon never runs in a task worktree.
+WORKTREE_WRITERS = frozenset(
+    {
+        "add", "am", "apply", "checkout", "checkout-index", "cherry-pick",
+        "clean", "commit", "merge", "mv", "pull", "read-tree", "rebase",
+        "reset", "restore", "revert", "rm", "sparse-checkout", "stash",
+        "submodule", "switch", "update-index",
+    }
+)  # fmt: skip
+_MERGES = frozenset({"merge-tree", "merge", "cherry-pick", "rebase", "revert", "am"})
+NEUTRAL_MERGE_DRIVER = "git merge-file --marker-size=%L %A %O %B"
+MAX_MERGE_DRIVERS = 256
+# No system-wide attributes file (GIT_CONFIG_NOSYSTEM does not cover it).
+ATTR_ENV = {"GIT_ATTR_NOSYSTEM": "1"}
+
+
+def submodule_args(args: Sequence[str], work_tree: Path | None) -> list[str]:
+    """`args` with --ignore-submodules after the subcommand where git could
+    enter a nested repository: `all` for a work-tree compare (status,
+    diff-files, diff-index, and `diff` with a work tree); `dirty` for a
+    repo-side `diff` (a tree-to-tree read keeps showing gitlinks; a diff
+    against the main checkout still never enters one). A weaker value from
+    the caller, or a worktree-writing command in a task worktree, raises
+    WorktreeError."""
+    if not args:
+        return []
+    cmd, rest = args[0], list(args[1:])
+    if work_tree is not None and cmd in WORKTREE_WRITERS:
+        raise WorktreeError(
+            f"the daemon never runs `git {cmd}` in a task worktree (M4S): it "
+            "writes the worktree or its index, and git would enter a nested "
+            "repository there"
+        )
+    if cmd not in _COMPARES and cmd != "diff":
+        return [cmd, *rest]
+    strict = cmd in _COMPARES or work_tree is not None
+    wanted = IGNORE_SUBMODULES if strict else "--ignore-submodules=dirty"
+    options = rest[: rest.index("--")] if "--" in rest else rest
+    given = [
+        a for a in options if a.split("=", 1)[0] == "--ignore-submodules"
+    ]  # fmt: skip
+    for flag in given:
+        if flag not in (IGNORE_SUBMODULES, "--ignore-submodules", wanted):
+            raise WorktreeError(
+                f"`git {cmd} {flag}` could enter a nested repository; the "
+                f"daemon only runs it with {wanted} (M4S)"
+            )
+    return [cmd, *rest] if given else [cmd, wanted, *rest]
+
+
+def _merge_driver_names(env: Mapping[str, str], cwd: Path) -> list[str]:
+    """Every `merge.<name>.driver` key the call's config defines (the repo's
+    config and its includes, the command line). Blocking; WorktreeError
+    when the config cannot be listed (the caller fails closed)."""
+    argv = ["git", *_SAFE, "-C", str(cwd), "config", "--name-only", "-z"]
+    argv += ["--get-regexp", r"^merge\..+\.driver$"]
+    try:
+        code, out, err = _run_bounded(argv, env, GIT_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise WorktreeError("git config timed out listing merge drivers") from exc
+    if code == 1 and not out:
+        return []
+    if code != 0:
+        raise WorktreeError(
+            f"the repo's merge drivers cannot be listed: {err.strip()[:200]}"
+        )
+    names = [n for n in out.split("\0") if n.strip()]
+    if len(names) > MAX_MERGE_DRIVERS:
+        raise WorktreeError(f"the repo's config defines {len(names)} merge drivers")
+    return names
+
+
+def daemon_git(
+    config_args: Sequence[str],
+    args: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    cwd: Path,
+    work_tree: Path | None,
+) -> tuple[list[str], dict[str, str]]:
+    """(argv, env) of one daemon git call: `config_args`, the pin (_SAFE,
+    and diff.ignoreSubmodules=all with a work tree), `-C cwd`, then
+    `submodule_args(args)`; no system attributes; for a merging command,
+    every configured merge driver replaced. Blocking for a merge (it lists
+    the drivers); raises WorktreeError."""
+    sub = submodule_args(args, work_tree)
+    full = {**env, **ATTR_ENV}
+    if sub and sub[0] in _MERGES and (names := _merge_driver_names(full, cwd)):
+        full["GIT_CONFIG_COUNT"] = str(len(names))
+        for i, name in enumerate(names):
+            full[f"GIT_CONFIG_KEY_{i}"] = name
+            full[f"GIT_CONFIG_VALUE_{i}"] = NEUTRAL_MERGE_DRIVER
+    worktree_off = ("-c", "diff.ignoreSubmodules=all") if work_tree else ()
+    argv = ["git", *config_args, *_SAFE, *worktree_off, "-C", str(cwd), *sub]
+    return argv, full
+
+
+# end M4S Task 20
 
 
 GIT_TIMEOUT_SECONDS = 10.0
@@ -101,12 +234,13 @@ def _run_git(
         **(extra_env or {}),
         **_pinned_env(git_dir, admin_dir, work_tree),
     }
+    # M4S Task 20: submodules, attributes and merge drivers (daemon_git).
+    argv, env = daemon_git(
+        config_args, args, env, cwd=work_tree or repo, work_tree=work_tree
+    )
+    # end M4S Task 20
     try:
-        code, out, err = _run_bounded(
-            ["git", *config_args, *_SAFE, "-C", str(work_tree or repo), *args],
-            env,
-            timeout,
-        )
+        code, out, err = _run_bounded(argv, env, timeout)
     except subprocess.TimeoutExpired as exc:
         raise WorktreeError(f"git {args[0]} timed out after {timeout}s") from exc
     if code != 0:
@@ -320,7 +454,16 @@ def readonly_git_env(
     )
     env.update(_config_env(pairs))
     # end M4 Task 10
-    return env, pin_problem(git_dir, worktree) is None
+    # M4S Task 20: with the pin holding, a nested repository still refuses
+    # the start (nested_repo_problem): the CLI's own `git status` runs
+    # whether or not git commands are auto-allowed.
+    pinned = pin_problem(git_dir, worktree) is None
+    if pinned and (problem := nested_repo_problem(git_dir, worktree)):
+        raise WorktreeError(
+            f"[switchboard] refused to start a read-only run: {problem}"
+        )
+    return env, pinned
+    # end M4S Task 20
 
 
 # Set for a build run's CLI and its commands (M3b re-review A2). Only what
@@ -382,6 +525,10 @@ def build_git_env(git_dir: Path | None, worktree: Path) -> dict[str, str]:
             "a planted commondir: remove it, or write `../..` into the "
             "task's), review the task, then start the run again."
         )
+    # M4S Task 20: the CLI's own `git status` would enter a nested repository.
+    if problem := nested_repo_problem(git_dir, worktree):
+        raise WorktreeError(f"[switchboard] refused to start a build run: {problem}")
+    # end M4S Task 20
     env = {
         "GIT_DIR": str(_admin_for(git_dir, worktree) or git_dir),
         "GIT_COMMON_DIR": str(git_dir),
@@ -389,6 +536,56 @@ def build_git_env(git_dir: Path | None, worktree: Path) -> dict[str, str]:
     }
     env.update(_config_env(BUILD_GIT_CONFIG))
     return env
+
+
+# M4S Task 20
+MAX_NESTED_SHOWN = 3
+
+
+def nested_repo_problem(git_dir: Path, worktree: Path) -> str | None:
+    """Why no agent CLI may start in `worktree`, or None: its index holds a
+    gitlink whose directory has its own `.git` (a nested repository a build
+    staged or committed, or a populated submodule). The CLI (and the Codex
+    app-server) runs `git status` itself at session start, outside the
+    sandbox (on a laptop as the operator): git would run `git status` inside
+    that repository with its config, and a planted clean filter would run.
+    No config can stop it there (.gitmodules `ignore = none` beats
+    diff.ignoreSubmodules), so the session is refused. A fresh checkout
+    (plan, check, review) has empty gitlink directories and passes. Reads
+    the index only (`ls-files --stage`), pinned. Blocking."""
+    try:
+        out = _run_git(
+            git_dir.parent,
+            ["ls-files", "--stage", "-z"],
+            admin_dir=_admin_for(git_dir, worktree),
+            work_tree=worktree,
+            extra_env=NO_GLOBAL_GIT_CONFIG,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except WorktreeError as exc:
+        return f"the index of {worktree} cannot be read ({str(exc)[:200]})"
+    nested = []
+    for record in out.split("\0"):
+        meta, _, path = record.partition("\t")
+        if not path or not meta.startswith("160000 "):
+            continue
+        if os.path.lexists(worktree / path / ".git"):
+            nested.append(path)
+    if not nested:
+        return None
+    shown = ", ".join(nested[:MAX_NESTED_SHOWN])
+    extra = len(nested) - MAX_NESTED_SHOWN
+    more = f" and {extra} more" if extra > 0 else ""
+    return (
+        f"{worktree} holds a nested git repository at {shown}{more} (a gitlink "
+        "whose directory has its own .git): the agent's own `git status` would "
+        "run that repository's config (a filter) outside the sandbox. Fix: "
+        "move its .git aside (or unstage it: `git rm --cached <path>`), review "
+        "the task, then start the run again"
+    )
+
+
+# end M4S Task 20
 
 
 def worktree_config_enabled(git_dir: Path) -> bool:
