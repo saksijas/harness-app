@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useOutput, useTask } from "../api/queries";
-import type { Delivery, Output, TaskDetail } from "../api/types";
+import type { Delivery, LinearLink, Output, TaskDetail } from "../api/types";
+import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { useAnswer } from "../components/QuestionCard";
 import { Markdown } from "../lib/markdown";
 
@@ -28,7 +29,14 @@ export function PlanPage() {
       </section>
     );
   }
-  return <Plan taskId={taskId} title={task.data.title} delivery={delivery} />;
+  return (
+    <Plan
+      taskId={taskId}
+      title={task.data.title}
+      delivery={delivery}
+      linear={task.data.linear ?? null} // M4L Task 12
+    />
+  );
 }
 
 /** A 409 from approving a replaced version: its message and the latest id. */
@@ -42,7 +50,17 @@ function staleOf(error: Error | null): { message: string; latest: string | null 
   };
 }
 
-function Plan({ taskId, title, delivery }: { taskId: string; title: string; delivery: Delivery }) {
+function Plan({
+  taskId,
+  title,
+  delivery,
+  linear,
+}: {
+  taskId: string;
+  title: string;
+  delivery: Delivery;
+  linear: LinearLink | null; // M4L Task 12
+}) {
   const client = useQueryClient();
   // The version on screen stays put when a newer one arrives: the banner says so.
   const [shownId, setShownId] = useState<string | null>(null);
@@ -105,6 +123,8 @@ function Plan({ taskId, title, delivery }: { taskId: string; title: string; deli
             <code>{plan.data.sha256.slice(0, 12)}</code>
           </p>
         )}
+        {/* M4L Task 12: the changed/detached banner, without the ops. */}
+        {linear && <LinearBadge link={linear} ops={false} />}
         {newer && (
           <div className="banner" role="status">
             {/* M4 final product: said once; the server's 409 text repeats it. */}

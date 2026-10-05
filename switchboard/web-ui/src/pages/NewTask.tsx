@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, refusalOf, unwrap } from "../api/client";
 import { usePersonas, useRepoSetup, useRepos } from "../api/queries";
+import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; // M4L Task 12
 import type { CreatedTask, Persona } from "../api/types";
 import {
   DELIVERY_ROLES,
@@ -299,6 +300,79 @@ export function NewTask() {
         )}
         {/* end M4 Task 19 */}
       </form>
+      {/* M4L Task 12 */}
+      <FromLinear />
+      {/* end M4L Task 12 */}
     </section>
   );
 }
+
+// M4L Task 12
+/** "From Linear": the manual pick. One field (an identifier such as ENG-123,
+ * an issue URL or its id), Start now, and the API's refusal as returned
+ * (422 "<reason>; fix: <fix>", 409 already delivered or no free slot). The
+ * server checks the workspace, routing and slots; nothing is fetched here.
+ * Shown only while Linear is on. */
+function FromLinear() {
+  const navigate = useNavigate();
+  const status = useLinearStatus();
+  const deliver = useDeliverLinear();
+  const [issue, setIssue] = useState("");
+  const [start, setStart] = useState(true);
+  const [refused, setRefused] = useState<CreatedTask | null>(null);
+  if (!linearOn(status.data)) return null;
+  const ref = issue.trim();
+  return (
+    <section className="from-linear" aria-labelledby="from-linear-heading">
+      <h3 id="from-linear-heading">From Linear</h3>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ref === "" || deliver.isPending) return;
+          setRefused(null);
+          deliver.mutate(
+            { issue: ref, start },
+            {
+              onSuccess: (task) => {
+                if (task.refused) setRefused(task);
+                else void navigate(`/tasks/${task.id}`);
+              },
+            },
+          );
+        }}
+      >
+        <label>
+          Linear issue
+          <input
+            value={issue}
+            maxLength={300}
+            placeholder="ENG-123 or the issue URL"
+            autoComplete="off"
+            onChange={(event) => setIssue(event.target.value)}
+          />
+        </label>
+        <label className="option">
+          <input
+            type="checkbox"
+            checked={start}
+            onChange={(event) => setStart(event.target.checked)}
+          />
+          Start now
+        </label>
+        <div className="actions">
+          <button type="submit" className="primary" disabled={ref === "" || deliver.isPending}>
+            Deliver from Linear
+          </button>
+        </div>
+        {deliver.error && <p role="alert">{deliver.error.message}</p>}
+        {refused?.refused && (
+          <p role="alert">
+            Created, but not started: {refused.refused.error}.{" "}
+            <Link to={`/tasks/${refused.id}`}>Open the task</Link> to start it again.
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
+// end M4L Task 12
