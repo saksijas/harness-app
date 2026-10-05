@@ -181,7 +181,19 @@ def test_accounts_and_repos_hide_paths(env):
     assert [a["alias"] for a in body["accounts"]] == ["claude-a", "claude-b"]
     assert "config_dir" not in body["accounts"][0]
     assert client.get("/api/repos", headers=H).json() == [
-        {"alias": "app", "default_branch": "main", "roles": {}, "allow_mcp": False}
+        {
+            "alias": "app",
+            "default_branch": "main",
+            "roles": {},
+            "allow_mcp": False,
+            # M4 Task 17: the delivery settings (still no path).
+            "github": None,
+            "validation": None,
+            "macos_network": False,
+            "checklist": None,
+            "publish_draft": False,
+            # end M4 Task 17
+        }
     ]
 
 

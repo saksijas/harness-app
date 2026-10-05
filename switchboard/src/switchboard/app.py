@@ -357,6 +357,7 @@ def build(
             github=github_auth(config),
             repo_adds=repo_adds,
             config_hint=config_hint,  # M3c Task 10 fixes
+            engine=engine,  # M4 Task 17
         ),
         prefix="/api",
     )

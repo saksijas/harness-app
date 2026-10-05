@@ -35,6 +35,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     TaskClosedError,
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
+from switchboard.web import workflow_api as wapi  # M4 Task 17
 from switchboard.web.auth import (
     check_same_origin,
     require_login,
@@ -48,6 +49,7 @@ from switchboard.web.models import (
     CapacityOut,
     ConversationPage,
     CreatedTaskOut,
+    DeliveryPersonasIn,  # M4 Task 17
     EventOut,
     FileChangeOut,
     FilesOut,
@@ -58,6 +60,7 @@ from switchboard.web.models import (
     PersonaSnapshotOut,
     QuestionOut,
     QueueOut,
+    RefusedStartOut,  # M4 Task 17
     RepoOut,
     RunDetailOut,
     RunOut,
@@ -65,10 +68,12 @@ from switchboard.web.models import (
     TaskDetailOut,
     TaskOut,
     UsageOut,
+    ValidationCommandOut,  # M4 Task 17
 )
 from switchboard.web.personas_api import error_item, persona_router, setup_out
 from switchboard.web.stream import EventStreams
 from switchboard.workflow import questions as wq  # M4 Task 9
+from switchboard.workflow import records as wf_records  # M4 Task 17
 
 PAGE_MAX = 200
 
@@ -96,6 +101,10 @@ class NewTask(BaseModel):
     persona_id: str | None = None
     start: bool = False
     queue: bool = False
+    # M4 Task 17: a `deliver` task's personas (None: each role's default;
+    # `persona_id` stands for the build persona when `build` is unset).
+    personas: DeliveryPersonasIn | None = None
+    # end M4 Task 17
 
 
 class AnswerBody(BaseModel):
@@ -179,6 +188,9 @@ def api_router(
     # M3c Task 10 fixes: the `--config <abs dir>` the fix lines name (the
     # CLI's and the health monitor's); None: no flag.
     config_hint: str | None = None,
+    # M4 Task 17: the delivery engine (None: the manager's workflow guard,
+    # when it is one).
+    engine: Any | None = None,
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
     when the orchestrator is off. The only locks are the Tailscale header and
@@ -190,6 +202,10 @@ def api_router(
     # M3c Task 10 fixes: shutdown (RepoAdds.stop) cancels clones, "Check now"
     # probes and the picker's listing.
     adds = repo_adds if repo_adds is not None else RepoAdds()
+    # M4 Task 17
+    if engine is None and hasattr(manager.workflow_guard, "waiting_reason"):
+        engine = manager.workflow_guard
+    # end M4 Task 17
     router = APIRouter(
         dependencies=[
             Depends(require_login(settings)),
@@ -248,6 +264,7 @@ def api_router(
             # M4 Task 9: run and workflow questions.
             questions=[question_out(q) for q in core.all_pending_questions()],
             runs=[RunOut(**asdict(r)) for r in core.list_runs()[:50]],
+            delivered=wapi.delivered(core),  # M4 Task 17
         )
 
     @router.get("/overview")
@@ -284,6 +301,11 @@ def api_router(
             manager.config.repo(body.repo)
         except KeyError as exc:
             raise HTTPException(422, f"unknown repo {body.repo}") from exc
+        # M4 Task 17: a delivery is admitted through intake (one transaction:
+        # task, draft workflow, brief) and started, never queued.
+        if body.mode == "deliver":
+            return await create_delivery(body)
+        # end M4 Task 17
         try:
             persona, runtime = choose_for_new_task(
                 core,
@@ -324,9 +346,64 @@ def api_router(
             await manager.pump_queue()
         return CreatedTaskOut(**asdict(core.get_task(task.id)), note=note)
 
+    # M4 Task 17
+    async def create_delivery(body: NewTask) -> CreatedTaskOut:
+        from switchboard.workflow import intake
+
+        if engine is None:
+            raise HTTPException(409, "delivery workflows are not running")
+        if body.runtime is not None:
+            raise HTTPException(
+                422,
+                "a delivery takes each runtime from its persona; leave runtime out",
+            )
+        chosen = body.personas or DeliveryPersonasIn()
+        build = chosen.build
+        if body.persona_id is not None:
+            if build is not None and build != body.persona_id:
+                raise HTTPException(
+                    422, "persona_id and personas.build name different personas"
+                )
+            build = body.persona_id
+        brief = intake.FormSource().capture(
+            title=body.title, repo=body.repo, body=body.body, now=core.clock()
+        )
+        try:
+            admitted = await intake.admit_delivery(
+                engine,
+                brief,
+                personas=intake.DeliveryPersonas(
+                    plan=chosen.plan, build=build, review=chosen.review
+                ),
+                admitted_by="operator",
+                via="api",
+                start=body.start,
+            )
+        except intake.AdmissionRefused as exc:
+            raise HTTPException(422, wapi.refusal(exc)) from exc
+        reply = admitted.refused_reply()
+        return CreatedTaskOut(
+            **asdict(core.get_task(admitted.task.id)),
+            note=admitted.error,
+            refused=RefusedStartOut(**reply) if reply else None,
+        )
+
+    # end M4 Task 17
+
     @router.get("/tasks/{task_id}")
     async def task(task_id: str) -> TaskDetailOut:
         t = found(core.get_task, task_id)
+        # M4 Task 17: a delivery adds its read model and its workflow's
+        # events; a manual task is unchanged (delivery: null).
+        wf = wf_records.workflow_for_task(core, task_id)
+        if wf is not None:
+            return TaskDetailOut(
+                **asdict(t),
+                runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
+                events=wapi.task_events(core, t, wf),
+                delivery=wapi.delivery_out(core, engine, wf),
+            )
+        # end M4 Task 17
         return TaskDetailOut(
             **asdict(t),
             runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
@@ -625,11 +702,33 @@ def api_router(
                 default_branch=r.default_branch,
                 roles=dict(r.roles),
                 allow_mcp=r.allow_mcp,
+                # M4 Task 17: the delivery settings.
+                github=r.github,
+                validation=(
+                    None
+                    if r.validation is None
+                    else [
+                        ValidationCommandOut(
+                            name=c.name,
+                            run=list(c.run),
+                            cwd=c.cwd,
+                            required=c.required,
+                            network=c.network,
+                            timeout_seconds=c.timeout_seconds,
+                        )
+                        for c in r.validation.commands
+                    ]
+                ),
+                macos_network=bool(r.validation and r.validation.macos_network),
+                checklist=r.review.checklist,
+                publish_draft=r.publish.draft,
+                # end M4 Task 17
             )
             for r in manager.config.repos
         ]
 
     router.include_router(persona_router(manager))
+    router.include_router(wapi.workflow_router(manager, engine))  # M4 Task 17
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)
