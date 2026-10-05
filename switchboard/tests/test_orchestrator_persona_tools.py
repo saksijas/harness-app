@@ -266,6 +266,9 @@ async def test_a_persona_mismatch_inside_start_is_a_readable_error(
     result = await seeded.tools.create_task(new_task(start=True))
     # M4 Task 16 (spec §11.5 carry-over): the task exists, so the refused
     # start comes back with its id and the readable error, not a tool error.
+    # M4 final product: pinned explicitly (the pre-M4 `error_text` asserted
+    # the opposite).
+    assert is_error(result) is False
     body = json.loads(result["content"][0]["text"])
     text = body["error"]
     assert "could not start" in text and "has role plan" in text

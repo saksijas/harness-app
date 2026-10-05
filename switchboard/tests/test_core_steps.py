@@ -918,3 +918,42 @@ async def test_correction_prompt_marks_packets_outside_the_change(world):
     health = prompt.split(f"[{vd.id}/p1]", 1)[1].split(f"[{vd.id}/p2]", 1)[0]
     assert "outside this change" in readme.split("[", 1)[0]
     assert "outside this change" not in health
+
+
+# M4 final product: the cap question's sentence per correction source, with
+# correct plurals (was "1 correction(s) after 1 correction cycles").
+@pytest.mark.parametrize(
+    ("source", "n", "cycles", "want"),
+    [
+        (
+            "agent_config",
+            1,
+            1,
+            "You denied the agent-configuration change; 1 correction is still"
+            " required after 1 correction cycle.",
+        ),
+        (
+            "review",
+            1,
+            5,
+            "The independent review still requires 1 correction after 5"
+            " correction cycles.",
+        ),
+        (
+            "review",
+            3,
+            1,
+            "The independent review still requires 3 corrections after 1"
+            " correction cycle.",
+        ),
+        (
+            "validation",
+            2,
+            5,
+            "Required validation still fails; 2 corrections are still required"
+            " after 5 correction cycles.",
+        ),
+    ],
+)
+def test_cap_detail_sentence(source, n, cycles, want):
+    assert core_steps.cap_detail(source, n, cycles) == want

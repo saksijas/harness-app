@@ -14,6 +14,8 @@ Failure modes pinned here:
    Markdown structure (a forged heading or list item).
 """
 
+import pytest
+
 from switchboard.workflow import body as b
 
 ZWJ = "\u200d"
@@ -285,3 +287,32 @@ def test_a_cut_inside_a_fence_still_closes_it(monkeypatch):
 def test_single_line_fields_keep_plain_text_readable():
     text = b.render(inputs(notes=["Use a.b(c) - see docs: 1+1=2."]))
     assert "- Use a.b(c) - see docs: 1+1=2." in text
+
+
+# M4 final product: a draft published at the cap says where its unresolved
+# items came from (validation failures are not review findings).
+@pytest.mark.parametrize(
+    ("source", "heading"),
+    [
+        ("review", "**Unresolved review findings**"),
+        ("validation", "**Unresolved validation failures**"),
+        ("agent_config", "**Unresolved corrections** (agent configuration denied)"),
+    ],
+)
+def test_not_approved_heading_names_its_source(source, heading):
+    na = b.NotApproved(
+        5,
+        6,
+        "a" * 40,
+        [b.OpenPacket("Important", "a.py", 1, 2, "x")],
+        ["unit"],
+        source=source,
+    )
+    text = b.render(inputs(not_approved=na))
+    assert heading in text
+    others = {
+        "**Unresolved review findings**",
+        "**Unresolved validation failures**",
+        "**Unresolved corrections**",
+    } - {heading.split(" (")[0]}
+    assert not any(o in text for o in others)

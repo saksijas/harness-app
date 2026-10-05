@@ -101,6 +101,14 @@
     }
   },
   {
+    "step": "1b 1000 queue passes while the review waits",
+    "waiting": {
+      "events_added": 0,
+      "reservations_added": 0,
+      "step_unchanged": true
+    }
+  },
+  {
     "queue": {
       "claude_task": [
         "t3",

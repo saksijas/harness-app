@@ -107,10 +107,8 @@ function Plan({ taskId, title, delivery }: { taskId: string; title: string; deli
         )}
         {newer && (
           <div className="banner" role="status">
-            <p>
-              A newer version exists.
-              {stale && ` ${stale.message}`}
-            </p>
+            {/* M4 final product: said once; the server's 409 text repeats it. */}
+            <p>{stale ? "A newer version exists. Nothing was approved." : "A newer version exists."}</p>
             {latest && latest !== shown && (
               <button
                 type="button"
@@ -207,6 +205,19 @@ function Plan({ taskId, title, delivery }: { taskId: string; title: string; deli
             }}
           >
             Edit
+          </button>
+          {/* M4 final product: the gate's cancel, after a confirmation. */}
+          <button
+            type="button"
+            className="danger"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm("Cancel this delivery? The task is cancelled and nothing is built.")) {
+                send({ action: "cancel" });
+              }
+            }}
+          >
+            Cancel delivery
           </button>
         </div>
       )}

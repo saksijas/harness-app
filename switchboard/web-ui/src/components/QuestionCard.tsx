@@ -2,8 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
-import { keys } from "../api/queries";
+import { keys, useTask } from "../api/queries";
 import type { Question } from "../api/types";
+import actionLabels from "../../../src/switchboard/channels/action_labels.json";
 import { useHotkeys } from "../lib/hotkeys";
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
@@ -478,21 +479,16 @@ function workflowTitle(question: Question): string | undefined {
 }
 
 /** Clear labels for the workflow actions; unknown ones keep their name. */
-const ACTION_LABELS: Record<string, string> = {
-  one_more_cycle: "One more correction cycle",
-  publish_draft: "Publish as draft PR, not approved",
-  publish_anyway: "Publish anyway",
-  retry_step: "Retry this step",
-  retry_validation: "Retry validation",
-  allow: "Allow these changes",
-  deny: "Deny: send back to the builder",
-  manual: "Take over manually",
-  cancel: "Cancel delivery",
-};
+// M4 final product: the one action-label table, shared with Telegram
+// (switchboard/channels/render.py reads the same file).
+const ACTION_LABELS: Record<string, string> = actionLabels;
 
 const CONFIRM: Record<string, string> = {
   publish_draft:
     "This opens a draft PR marked not approved: the reviewer has not approved this code. Publish it?",
+  // M4 final product: publishing over a moved target is confirmed too.
+  publish_anyway:
+    "The target branch moved since this candidate was validated. Publish the PR anyway, without rebuilding on the new base?",
   cancel: "Cancel this delivery? Nothing more is built or published.",
 };
 
@@ -536,7 +532,7 @@ function WorkflowActions({
           <button
             key={action}
             type="button"
-            className={action === "cancel" ? "danger" : action === "publish_draft" ? "warn" : undefined}
+            className={action === "cancel" ? "danger" : action === "publish_draft" || action === "publish_anyway" ? "warn" : undefined}
             disabled={busy}
             onClick={() => send(action)}
           >
@@ -557,7 +553,7 @@ function CapDetails({ body }: { body: Body }) {
     <>
       {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
       {packets.length > 0 && (
-        <ul className="small" aria-label="Unresolved findings">
+        <ul className="small unresolved" aria-label="Unresolved findings">
           {packets.map((p, i) => (
             <li key={i}>
               {str(p.summary_plain)}
@@ -594,7 +590,14 @@ function CapDetails({ body }: { body: Body }) {
 
 function PlanGate({ question }: { question: Question }) {
   const body = question.body;
-  const version = typeof body.version === "number" ? ` (v${body.version})` : "";
+  // M4 final product: the plan page shows the latest version (an operator
+  // edit after the gate was asked adds one), so the link names that version;
+  // the gate's own version until the task is read.
+  const task = useTask(question.task_id ?? "");
+  const d = task.data?.delivery;
+  const latest = d?.plans.find((p) => p.id === d.latest_plan_id)?.version;
+  const shown = typeof latest === "number" ? latest : body.version;
+  const version = typeof shown === "number" ? ` (v${shown})` : "";
   return (
     <>
       {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}

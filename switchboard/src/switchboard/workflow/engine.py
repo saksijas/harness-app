@@ -1216,6 +1216,15 @@ class DeliveryEngine:
         step = records.open_step(self.core, wf.id)
         if step is None:
             return None
+        # M4 final product: a step still waiting for capacity is left
+        # untouched (no step move, no workspace claim, no event): the pump
+        # retries it every tick, and each retry used to flip it to `pending`
+        # and back, writing events without bound.
+        if step.state == "waiting_capacity":
+            still = self._still_waiting(wf.id, step)
+            if still is not None:
+                return still
+        # end M4 final product
         if step.state == "waiting_capacity" and not transitions.cas_step(
             self.core, step.id, ("waiting_capacity",), "pending"
         ):
@@ -1233,6 +1242,39 @@ class DeliveryEngine:
         if run is not None and run.status not in ("done", "stopped"):
             return run
         return None
+
+    # M4 final product
+    def _still_waiting(self, wf_id: str, step: Step) -> StartWaiting | None:
+        """The capacity wait a start of the waiting `step` would meet now,
+        read without writing anything: no pickable account of its persona's
+        runtime (builder accounts excluded for a review, as the start does),
+        or every global run slot taken. None: a start may succeed (or the
+        persona is gone, which the start reports), so try it."""
+        if step.kind not in AGENT_KINDS:
+            return None
+        try:
+            persona = self._step_persona(wf_id, step)
+        except (KeyError, NotFound):
+            return None
+        runtime = str(persona.runtime)
+        excluded = (
+            self.builder_accounts(wf_id) if step.kind == "review" else frozenset()
+        )
+        settings = self.config.settings
+        if not capacity.has_global_slot(self.core, settings.max_concurrent_runs):
+            return StartWaiting(runtime, "slot")
+        sel = capacity.select_account(
+            self.core,
+            runtime,
+            tuple(persona.preferred_accounts),
+            skip_percent=settings.usage_skip_percent,
+            exclude=excluded,
+        )
+        if sel.alias is None:
+            return StartWaiting(runtime, "account")
+        return None
+
+    # end M4 final product
 
     def before_close(self, task: Task) -> None:
         wf = records.workflow_for_task(self.core, task.id)

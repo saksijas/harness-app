@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from switchboard.channels import action_labels
 from switchboard.channels.telegram_api import Buttons
 from switchboard.core.models import Question, Run, Task
 from switchboard.text import MAX_UNITS as MAX_UNITS  # re-exported
@@ -67,24 +68,11 @@ def _choice_question(q: Question) -> dict[str, Any] | None:
 
 # M3c Task 12: failure actions whose name is not a label. Telegram sends no
 # account for retry_other_account (the server picks the best other one).
-_ACTION_LABELS = {"retry_other_account": "Retry on another account"}
+# M4 Task 9: workflow question actions (spec §14.3). M4 final product: one
+# table shared with the dashboard (channels/action_labels.json).
+_ACTION_LABELS = dict(action_labels.ACTION_LABELS)
 # Failure actions shown on a keyboard row of their own (Task 12 review).
 _OWN_ROW = frozenset({"retry_other_account"})
-# M4 Task 9: workflow question actions (spec §14.3).
-_ACTION_LABELS.update(
-    {
-        "one_more_cycle": "One more cycle",
-        "publish_draft": "Publish draft (not approved)",
-        "manual": "Take over (manual)",
-        "cancel": "Cancel delivery",
-        "retry_step": "Retry step",
-        "retry_validation": "Retry validation",
-        "rebuild": "Rebuild on new base",
-        "publish_anyway": "Publish anyway",
-        "allow": "Allow",
-        "deny": "Deny",
-    }
-)
 _OWN_ROW = _OWN_ROW | {"publish_draft"}
 # end M4 Task 9
 

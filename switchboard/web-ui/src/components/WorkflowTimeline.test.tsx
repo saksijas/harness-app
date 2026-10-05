@@ -203,6 +203,17 @@ test("a draft PR is marked draft and not approved", async () => {
   expect(screen.getByText("not approved")).toBeInTheDocument();
 });
 
+// M4 final product: a PR URL is a link only when it is https (a recorded
+// javascript:/http: URL is shown as text, never followed).
+test.each(["javascript:alert(1)", "http://github.com/octo/app/pull/1", "//evil/x"])(
+  "a PR url %s is not a link",
+  async (url) => {
+    show({ ...wf, pr: { ...wf.pr!, url } });
+    expect(await screen.findByText("PR #1")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "PR #1" })).toBeNull();
+  },
+);
+
 test("a waiting delivery says why and links the plan page", async () => {
   show(
     delivery({

@@ -322,7 +322,7 @@ an unregistered repo, a repo without `validation:` (deploy/README.md, step 6, "D
 repos") or without a GitHub slug, the root `chattr +i` steps, no working sandbox, no gh
 login, a persona that does not fit, or a Reviewer on the Builder's runtime with no
 second account of it (the review must run on another account). `switchboard task add
---mode deliver` still creates a plain task, not a delivery.
+--mode deliver` is refused: create deliveries from the dashboard or chat.
 
 **Plan and the plan gate (always asked).** A Planner (Claude by default, read-only, in a
 detached checkout of the target at the start SHA) writes `plan.md` and a structured
@@ -368,12 +368,12 @@ previous correction set.
 **Corrections and the cap.** Failed required validation or `corrections_required` sends
 the correction set to the Builder; every correction is a new candidate, validated and
 reviewed again. After `delivery.max_correction_cycles` (5) cycles the cap question
-offers **One more cycle** (`one_more_cycle`), **Publish draft (not approved)**
+offers **One more correction cycle** (`one_more_cycle`), **Publish draft (not approved)**
 (`publish_draft`: the latest candidate as a draft PR whose body opens with a "Not
 approved by review" block listing the unresolved packets; agent-config changes need your
-Allow first), **Take over (manual)** (the task becomes an ordinary draft with its branch
+Allow first), **Take over manually** (the task becomes an ordinary draft with its branch
 and history) and **Cancel delivery**. Other stops (an invalid output after
-`output_retries` follow-ups, a refused publication) ask with **Retry step** /
+`output_retries` follow-ups, a refused publication) ask with **Retry this step** /
 **Retry validation**, which may carry a note to the agent, plus manual and cancel.
 
 **Publication.** Core alone publishes, and every external effect is journaled before it
@@ -388,7 +388,8 @@ branch and base, ever; a PR by someone else, or with a head other than the candi
 stops with a question. Approved deliveries open **ready for review**; set
 `publish.draft: true` on a repo to open them as drafts (a not-approved PR is always a
 draft). Then the delivery is `delivered`, the task closes `done` (branches kept), and
-you get one "PR opened: <title> <url>" notice, also after a crash in between.
+you get one "PR opened: <title> <url>" notice ("PR opened (draft): ..." for a draft,
+"(draft, not approved)" for a not-approved one), also after a crash in between.
 
 **Routine questions.** A worker of a delivery step may ask the orchestrator a routine
 question (`ask_orchestrator`): Claude step runs always have it (an in-process
@@ -569,7 +570,7 @@ Configuration (`config.example/`):
 ```bash
 switchboard serve --config DIR
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
-  [--mode deliver|plan|code|review|review_stack] [--persona NAME]
+  [--mode plan|code|review|review_stack] [--persona NAME]
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
 switchboard account list [--json]                   # status, usage and fix line; never probes
 switchboard account check [ALIAS] [--accept-login]  # probe now
@@ -594,9 +595,9 @@ to accept) or when the database cannot be opened; each command's `--help` lists 
 `repos.yaml` is an empty repo list. `doctor --canary` is for laptop mode; in server mode
 it prints a note and runs no canary. `account enable` never revives a login
 that needs a fix (needs login, duplicate, changed login) and keeps a cooldown unless
-`--clear-cooldown` (it warns: the limit hits again). `task add --mode deliver` creates
-a plain task with that mode, not a delivery: deliveries start from the chat or the
-dashboard (no CLI command in M4). `repo add` needs `gh_config_dir`,
+`--clear-cooldown` (it warns: the limit hits again). `task add --mode deliver` is
+refused (exit 2, nothing written): create deliveries from the dashboard or chat (no CLI
+command in M4). `repo add` needs `gh_config_dir`,
 `repos_root` (and `worker_group` on a server); it prints the root `chattr +i` steps and,
 with Codex accounts, the `codex-trust` hint.
 

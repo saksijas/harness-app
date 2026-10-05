@@ -12,7 +12,7 @@
         "status": 422
       },
       "no_codex_account": {
-        "fix": "add a codex account (`switchboard account add`), or pick a review persona on another runtime",
+        "fix": "add a codex account to accounts.yaml and log it in (`switchboard account login ALIAS`), or pick a review persona on another runtime",
         "reason": "review persona Reviewer: no account configured for runtime 'codex'",
         "status": 422
       },

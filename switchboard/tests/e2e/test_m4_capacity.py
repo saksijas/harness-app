@@ -80,7 +80,9 @@ def _waiting_view(w: World, tid: str) -> tuple[dict, dict]:
     pump retries the waiting step on every tick: `start_waiting_step` moves
     it to `pending`, finds no capacity and puts it back to
     `waiting_capacity`, so a read can land in that retry. Poll for a read
-    outside it (both reads agree the step waits and the task is queued)."""
+    outside it (both reads agree the step waits and the task is queued).
+    Since the M4 final product fix a still-waiting step is left untouched
+    (no flicker); the poll stays as a harmless guard."""
 
     def read() -> tuple[dict, dict] | None:
         snap = w.snapshot()
@@ -95,6 +97,31 @@ def _waiting_view(w: World, tid: str) -> tuple[dict, dict]:
         return None
 
     return w.wait(read, "a read outside the queue's retry")
+
+
+def _footprint(w: World) -> dict:
+    """What a queue pass could write while the review waits: the event and
+    reservation row counts, the open review step's row and the workflow's
+    `updated_at`."""
+
+    def read() -> dict:
+        conn = w.core.conn
+        step = conn.execute(
+            "SELECT state, started_at, finished_at, run_id FROM workflow_steps"
+            " WHERE kind = 'review' ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        return {
+            "events": conn.execute("SELECT COUNT(*) FROM events").fetchone()[0],
+            "reservations": conn.execute(
+                "SELECT COUNT(*) FROM reservations"
+            ).fetchone()[0],
+            "step": dict(step),
+            "workflow_updated_at": conn.execute(
+                "SELECT updated_at FROM workflows"
+            ).fetchone()[0],
+        }
+
+    return w.call(read)
 
 
 def test_m4_capacity(tmp_path, monkeypatch):
@@ -157,6 +184,29 @@ def test_m4_capacity(tmp_path, monkeypatch):
             },
             questions=_questions(w),
             **{k: snap[k] for k in SNAPSHOT_KEYS},
+        )
+
+        # 1b. the wait is quiet: 1000 more queue passes while codex-a still
+        #     cools add no event, no reservation and no step change (each
+        #     pass used to flip the step waiting_capacity -> pending -> back,
+        #     claim and release the workspace, and write an event each time).
+        before = _footprint(w)
+        for _ in range(1000):
+            w.call(w.manager.pump_queue)
+        w.settle()
+        after = _footprint(w)
+        assert after["events"] - before["events"] <= 2, (before, after)
+        assert after["reservations"] == before["reservations"]
+        assert after["step"] == before["step"]
+        assert after["workflow_updated_at"] == before["workflow_updated_at"]
+        assert w.step("review", "waiting_capacity") is not None
+        w.record(
+            "1b 1000 queue passes while the review waits",
+            waiting={
+                "events_added": after["events"] - before["events"],
+                "reservations_added": after["reservations"] - before["reservations"],
+                "step_unchanged": after["step"] == before["step"],
+            },
         )
 
         # 2. a manual Codex task queued behind the review waits its turn;

@@ -798,6 +798,11 @@
             "title": "Cycles Used",
             "type": "integer"
           },
+          "events_truncated": {
+            "default": false,
+            "title": "Events Truncated",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"

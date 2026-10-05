@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useInbox } from "../api/queries";
 import type { ActiveRun, Overview, Question } from "../api/types";
 import { ago } from "../lib/format";
+import { PrLink } from "./PrLink";
 import { questionLabel } from "./QuestionCard";
 
 /** The one inbox: what waits on the operator, in three groups.
@@ -85,9 +86,7 @@ export function Inbox({ overview }: { overview: Overview }) {
             <li key={d.workflow_id ?? d.task_id}>
               <Link to={`/tasks/${d.task_id}`}>{d.title}</Link>
               <div className="muted small">
-                <a href={d.pr.url} rel="noreferrer noopener" target="_blank">
-                  PR #{d.pr.number}
-                </a>
+                <PrLink url={d.pr.url} number={d.pr.number} />
                 {d.pr.not_approved
                   ? " · draft, not approved"
                   : d.pr.draft

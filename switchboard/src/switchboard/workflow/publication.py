@@ -365,6 +365,10 @@ def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> di
                 if r.required and (r.exit_code != 0 or r.timed_out)
             ],
             agent_config_paths=_config_paths(step, cand) if allowed else [],
+            # M4 final product: the unresolved items' source names the
+            # body's heading (a cap raised before this was recorded: review).
+            source=str(step.input.get("unresolved_source") or "review"),
+            # end M4 final product
         )
     plan_summary = None
     if plan is not None and isinstance(plan.body, dict):
@@ -478,6 +482,10 @@ class PublishStep:
             return
         cand = _candidate(core, view, step)
         draft = " (draft, not approved)" if receipt.get("not_approved") else ""
+        # M4 final product: an approved PR opened as a draft says so too.
+        if not draft and receipt.get("draft") is True:
+            draft = " (draft)"
+        # end M4 final product
         with core.tx():  # plan review I10: the notice row is part of delivering
             notice_id = transitions.deliver_tx(
                 core,

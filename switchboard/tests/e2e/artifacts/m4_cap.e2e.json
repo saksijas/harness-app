@@ -8,7 +8,7 @@
         "cancel"
       ],
       "agent_config_paths": [],
-      "detail": "The independent review still requires 1 correction(s) after 5 correction cycles.",
+      "detail": "The independent review still requires 1 correction after 5 correction cycles.",
       "error_kind": "cycle_cap",
       "packets": [
         {
@@ -20,8 +20,8 @@
         }
       ],
       "telegram_buttons": [
-        "One more cycle",
-        "Take over (manual)",
+        "One more correction cycle",
+        "Take over manually",
         "Cancel delivery",
         "Publish draft (not approved)"
       ]
@@ -386,7 +386,7 @@
           "> **Not approved by review.** Switchboard stopped after 5 correction cycles (the cap) and",
           "> the operator chose to publish this as a draft. Do not merge without reviewing it.",
           "",
-          "**Unresolved review findings** (review r5):",
+          "**Unresolved validation failures** (review r5):",
           "- **Critical** (no file) \u2014 The required check unit failed.",
           "",
           "**Failed required checks** (candidate `2cc4cb8`): unit",
@@ -479,7 +479,7 @@
           "agent_config_paths": [
             ".codex/config.toml"
           ],
-          "detail": "Core's validation of the required commands still requires 1 correction(s) after 5 correction cycles.",
+          "detail": "Required validation still fails; 1 correction is still required after 5 correction cycles.",
           "error_kind": "cycle_cap",
           "packets": [
             {
@@ -491,8 +491,8 @@
             }
           ],
           "telegram_buttons": [
-            "One more cycle",
-            "Take over (manual)",
+            "One more correction cycle",
+            "Take over manually",
             "Cancel delivery",
             "Publish draft (not approved)"
           ]

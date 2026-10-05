@@ -438,6 +438,9 @@ class DeliveryOut(BaseModel):  # plan review I8: was WorkflowOut
     admitted_by: str | None = None
     admitted_via: str | None = None
     source: str | None = None  # the brief's intake source (form, conversation)
+    # M4 final product: the task detail's `events` (the delivery's timeline)
+    # keep only the newest TASK_EVENTS_LIMIT; True when older ones exist.
+    events_truncated: bool = False
 
 
 class OutputOut(BaseModel):

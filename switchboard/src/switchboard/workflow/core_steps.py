@@ -200,6 +200,27 @@ def prior_correction_set(core: Core, wf_id: str, prior: Verdict) -> list[dict]:
     ]
 
 
+# M4 final product: the cap question's sentence, per correction source, with
+# correct plurals.
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def cap_detail(source: str, corrections: int, cycles: int) -> str:
+    n = _count(corrections, "correction")
+    after = f"after {_count(cycles, 'correction cycle')}"
+    still = f"{n} {'is' if corrections == 1 else 'are'} still required {after}"
+    if source == "agent_config":
+        return f"You denied the agent-configuration change; {still}."
+    if source == "validation":
+        return f"Required validation still fails; {still}."
+    who = CORRECTION_SOURCES.get(source, source)
+    return f"{who[0].upper()}{who[1:]} still requires {n} {after}."
+
+
+# end M4 final product
+
+
 def _cap_summary(source: str, packets: list[dict]) -> str:
     who = CORRECTION_SOURCES.get(source, source)
     lines = [f"{who} still asks for:"]
@@ -239,13 +260,9 @@ def return_to_builder_tx(
         if latest is None:
             raise InvariantBroken(f"workflow {wf.id} reached its cap with no candidate")
         qid = new_id("q")  # the publish_draft plan names its own question
-        who = CORRECTION_SOURCES.get(source, source)
         body = {
             "error_kind": "cycle_cap",
-            "detail": (
-                f"{who[0].upper()}{who[1:]} still requires {len(packets)}"
-                f" correction(s) after {wf.cycles_used} correction cycles."
-            ),
+            "detail": cap_detail(source, len(packets), wf.cycles_used),
             "summary_plain": _cap_summary(source, packets),
             "packets": [
                 {
@@ -278,6 +295,8 @@ def return_to_builder_tx(
                         "candidate_id": latest.id,
                         "not_approved": True,
                         "unresolved": packets,
+                        # M4 final product: the PR body's heading names it.
+                        "unresolved_source": source,
                         "cap_question": qid,
                         "agent_config_paths": list(latest.agent_config_paths),
                         "agent_config_allowed_by": allowed_by(core, latest),
