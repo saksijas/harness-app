@@ -50,6 +50,10 @@ TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 TOTAL_SECONDS = 60.0
 MAX_RESPONSE_BYTES = 2_000_000
 MAX_TRACKED = 50
+# M4L wave-1 fixes (I3): the detail query's `history(last: 50)`. A window
+# that came back full may have cut older entries whatever hasPreviousPage
+# says, so it counts as incomplete (provenance fails closed).
+HISTORY_WINDOW = 50
 DEFAULT_LABEL = "switchboard"  # LinearSettings.label's default
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -580,6 +584,8 @@ def _history(node: Any) -> HistoryEntry:
 
 def _detail(node: Any) -> IssueDetail:
     history = node["history"]
+    entries = [_history(n) for n in _nodes(history)]
+    more = _bool(history["pageInfo"]["hasPreviousPage"])
     return IssueDetail(
         summary=_summary(node),
         description=_opt(node["description"], _str) or "",
@@ -589,12 +595,10 @@ def _detail(node: Any) -> IssueDetail:
                 key=lambda c: c.created_at,
             )
         ),
-        history=tuple(
-            sorted((_history(n) for n in _nodes(history)), key=lambda h: h.created_at)
-        ),
+        history=tuple(sorted(entries, key=lambda h: h.created_at)),
         creator_id=_opt(node["creator"], lambda c: _uuid(c["id"])),
         created_at=_time(node["createdAt"]),  # M4L wave-1 fixes (I2)
-        history_complete=not _bool(history["pageInfo"]["hasPreviousPage"]),
+        history_complete=not more and len(entries) < HISTORY_WINDOW,  # I3
     )
 
 

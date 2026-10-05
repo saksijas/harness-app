@@ -497,6 +497,27 @@ async def test_hidden_history_is_reported_incomplete(client, fake):
     assert d.history_complete is False and d.history == ()
 
 
+# M4L wave-1 fixes (I3): a full history window (50 entries, the query's
+# `last: 50`) may have cut older entries even when Linear does not say so
+# with hasPreviousPage: it counts as incomplete.
+async def test_a_full_history_window_is_incomplete(client, fake):
+    assert "history(last: 50," in queries.ISSUE and lc.HISTORY_WINDOW == 50
+    issue = fake.add_issue("ENG", "x", assignee="me", labels=["switchboard"])
+    for _ in range(48):
+        fake.move(issue.id, "Todo", by="ana")
+    fake.add_label(issue.id, "switchboard", by="me")  # 49 entries
+    d = await client.issue(issue.id)
+    assert len(d.history) == 49 and d.history_complete is True
+    fake.move(issue.id, "Todo", by="ana")  # 50: hasPreviousPage stays false
+    node = fake._detail_node(fake.issues[issue.id])
+    assert node["history"]["pageInfo"]["hasPreviousPage"] is False
+    d = await client.issue(issue.id)
+    assert len(d.history) == 50 and d.history_complete is False
+
+
+# end M4L wave-1 fixes (I3)
+
+
 async def test_a_label_set_at_creation_has_no_history_entry(client, fake):
     issue = fake.add_issue(
         "ENG", "x", assignee="me", labels=["switchboard"], creator="ana"
