@@ -386,17 +386,43 @@ test("cap question: clear labels; publish_draft only after confirmation", async 
     screen.getAllByRole("button").map((b) => b.textContent),
   ).toEqual([
     "One more correction cycle",
-    "Publish as draft PR, not approved",
+    "Publish draft (not approved)",
     "Take over manually",
     "Cancel delivery",
   ]);
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-  await userEvent.click(screen.getByRole("button", { name: "Publish as draft PR, not approved" }));
+  await userEvent.click(screen.getByRole("button", { name: "Publish draft (not approved)" }));
   expect(confirm.mock.calls[0]?.[0]).toMatch(/draft PR marked not approved/);
   expect(calls).toHaveLength(0);
   confirm.mockReturnValue(true);
-  await userEvent.click(screen.getByRole("button", { name: "Publish as draft PR, not approved" }));
+  await userEvent.click(screen.getByRole("button", { name: "Publish draft (not approved)" }));
   await waitFor(() => expect(calls[0]?.body).toEqual({ answer: { action: "publish_draft" } }));
+});
+
+// M4 final product: publishing over a moved target needs a confirmation too,
+// and its buttons read as Telegram's (the shared table).
+test("publish_anyway only after confirmation", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
+  const body = {
+    error_kind: "target_moved",
+    detail: "main moved and conflicts.",
+    actions: ["rebuild", "publish_anyway", "manual", "cancel"],
+    plan: {},
+  };
+  renderPage(<QuestionCard question={question({ ...WF, kind: "failure", body })} />);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Rebuild on new base",
+    "Publish anyway",
+    "Take over manually",
+    "Cancel delivery",
+  ]);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await userEvent.click(screen.getByRole("button", { name: "Publish anyway" }));
+  expect(confirm.mock.calls[0]?.[0]).toMatch(/Publish the PR anyway/);
+  expect(calls).toHaveLength(0);
+  confirm.mockReturnValue(true);
+  await userEvent.click(screen.getByRole("button", { name: "Publish anyway" }));
+  await waitFor(() => expect(calls[0]?.body).toEqual({ answer: { action: "publish_anyway" } }));
 });
 
 test("workflow retry takes an optional note", async () => {
@@ -466,8 +492,8 @@ test("plan gate link names the latest plan version", async () => {
         delivery: delivery({
           latest_plan_id: "so_2",
           plans: [
-            { id: "so_1", step_id: "st_1", version: 1, author: "agent", sha256: "a", summary_plain: null, created_at: "2026-10-01T12:00:00+00:00" },
-            { id: "so_2", step_id: "st_1", version: 2, author: "operator", sha256: "b", summary_plain: null, created_at: "2026-10-01T12:00:00+00:00" },
+            { id: "so_1", step_id: "st_1", version: 1, author: "agent", sha256: "a", summary_plain: "", created_at: "2026-10-01T12:00:00+00:00" },
+            { id: "so_2", step_id: "st_1", version: 2, author: "operator", sha256: "b", summary_plain: "", created_at: "2026-10-01T12:00:00+00:00" },
           ],
         }),
       }),

@@ -350,7 +350,13 @@ def test_agent_config_gate_actions(gate):
     assert "agent configuration" in r.text and ".claude/f9" in r.text
     assert ".claude/f10" not in r.text  # the first 10 paths only
     labels = [b["text"] for row in r.buttons for b in row]
-    assert labels == ["Allow", "Deny", "Take over (manual)", "Cancel delivery"]
+    # M4 final product: the shared action-label table (dashboard wording).
+    assert labels == [
+        "Allow these changes",
+        "Deny: back to the builder",
+        "Take over manually",
+        "Cancel delivery",
+    ]
     assert render.callback_to_answer(q, "1")[0] == {"action": "deny"}
 
 
@@ -404,7 +410,7 @@ def test_telegram_render_failure(gate):
     assert "plan" not in json.dumps([b["text"] for row in r.buttons for b in row])
     assert "retry_step" not in r.text and '"kind"' not in r.text  # plan never shown
     labels = [b["text"] for row in r.buttons for b in row]
-    assert labels == ["Retry step", "Take over (manual)", "Cancel delivery"]
+    assert labels == ["Retry this step", "Take over manually", "Cancel delivery"]
     assert f"{BASE}/app/tasks/{task.id}" in r.text
     assert render.callback_to_answer(q, "0")[0] == {"action": "retry_step"}
     assert render.text_reply_to_answer(q, "do it") is None
@@ -660,3 +666,18 @@ def test_question_page_sends_workflow_questions_to_the_dashboard(api):
     )
     assert r.status_code == 303 and r.headers["location"] == f"/app/tasks/{task.id}"
     assert env.core.get_question(qid).status == "pending"
+
+
+# M4 final product: one action-label table for Telegram and the dashboard.
+def test_action_labels_are_one_shared_table():
+    from pathlib import Path
+
+    from switchboard.channels import action_labels
+
+    table = json.loads(action_labels.TABLE_PATH.read_text())
+    assert render._ACTION_LABELS == table == action_labels.ACTION_LABELS
+    assert table["one_more_cycle"] == "One more correction cycle"
+    assert table["publish_draft"] == "Publish draft (not approved)"
+    # the dashboard imports this very file (no copy to drift)
+    web = Path(__file__).parents[1] / "web-ui/src/components/QuestionCard.tsx"
+    assert "switchboard/channels/action_labels.json" in web.read_text()

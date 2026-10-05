@@ -361,12 +361,12 @@ previous correction set.
 **Corrections and the cap.** Failed required validation or `corrections_required` sends
 the correction set to the Builder; every correction is a new candidate, validated and
 reviewed again. After `delivery.max_correction_cycles` (5) cycles the cap question
-offers **One more cycle** (`one_more_cycle`), **Publish draft (not approved)**
+offers **One more correction cycle** (`one_more_cycle`), **Publish draft (not approved)**
 (`publish_draft`: the latest candidate as a draft PR whose body opens with a "Not
 approved by review" block listing the unresolved packets; agent-config changes need your
-Allow first), **Take over (manual)** (the task becomes an ordinary draft with its branch
+Allow first), **Take over manually** (the task becomes an ordinary draft with its branch
 and history) and **Cancel delivery**. Other stops (an invalid output after
-`output_retries` follow-ups, a refused publication) ask with **Retry step** /
+`output_retries` follow-ups, a refused publication) ask with **Retry this step** /
 **Retry validation**, which may carry a note to the agent, plus manual and cancel.
 
 **Publication.** Core alone publishes, and every external effect is journaled before it

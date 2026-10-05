@@ -10,6 +10,7 @@ import type {
   Validation,
   Verdict,
 } from "../api/types";
+import { PrLink } from "./PrLink";
 import { QuestionCard } from "./QuestionCard";
 
 type Dict = Record<string, unknown>;
@@ -152,9 +153,7 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
         {delivery.pr && (
           <li className="phase phase-pr">
             <h4>
-              <a href={delivery.pr.url} rel="noreferrer noopener" target="_blank">
-                PR #{delivery.pr.number}
-              </a>
+              <PrLink url={delivery.pr.url} number={delivery.pr.number} />
             </h4>
             <p className="small">
               {delivery.pr.draft ? (

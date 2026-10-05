@@ -262,6 +262,31 @@ test("workflow questions name their task; delivered PRs have their own section",
   expect(delivered).toHaveTextContent("draft, not approved");
 });
 
+// M4 final product: the inbox's PR link is https only.
+test("a delivered PR with a non-https url is text, not a link", async () => {
+  mockApi({
+    "GET /api/overview": () => json(overview()),
+    "GET /api/inbox": () =>
+      json({
+        questions: [],
+        runs: [],
+        delivered: [
+          {
+            task_id: "t_3",
+            title: "Add logging",
+            workflow_id: "wf_3",
+            delivered_at: "2026-10-01T12:00:00+00:00",
+            pr: { number: 7, url: "javascript:alert(1)", draft: false, not_approved: false, adopted: false, head_sha: "c".repeat(40) },
+          },
+        ],
+      }),
+  });
+  renderPage(<Overview />);
+  const delivered = await screen.findByRole("region", { name: "Delivered" });
+  expect(await within(delivered).findByText("PR #7")).toBeInTheDocument();
+  expect(within(delivered).queryByRole("link", { name: "PR #7" })).toBeNull();
+});
+
 test("an inbox without delivered entries says so", async () => {
   mockApi({
     "GET /api/overview": () => json(overview()),

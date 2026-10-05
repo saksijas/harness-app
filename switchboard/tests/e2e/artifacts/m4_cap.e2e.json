@@ -20,8 +20,8 @@
         }
       ],
       "telegram_buttons": [
-        "One more cycle",
-        "Take over (manual)",
+        "One more correction cycle",
+        "Take over manually",
         "Cancel delivery",
         "Publish draft (not approved)"
       ]
@@ -491,8 +491,8 @@
             }
           ],
           "telegram_buttons": [
-            "One more cycle",
-            "Take over (manual)",
+            "One more correction cycle",
+            "Take over manually",
             "Cancel delivery",
             "Publish draft (not approved)"
           ]

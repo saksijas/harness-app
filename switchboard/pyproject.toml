@@ -40,6 +40,8 @@ switchboard = [
     # M4 Task 1: phase prompt templates and generated output schemas.
     "workflow/prompts/*.md",
     "workflow/schemas/*.json",
+    # M4 final product: the action-label table shared with the dashboard.
+    "channels/action_labels.json",
     # end M4 Task 1
 ]
 
