@@ -26,6 +26,7 @@ from switchboard.core import agent_setup, worktrees
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes import worker_tools  # M4 Task 13a
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
+from switchboard.runtimes.claude_signals import ConnectionSignals, cli_pid  # M4R T2
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import decide
 from switchboard.runtimes.sandbox import isolation_options
@@ -148,12 +149,14 @@ class ClaudeRuntime:
     def has_session(self, run_id: str) -> bool:
         return run_id in self._sessions
 
-    # M4R Task 1: unknown until Task 2 reads it; None means "pid unknown"
-    # (the heartbeat then judges open tools by tool_overrun only).
+    # M4R Task 2 (replaces Task 1's stub): the CLI child's pid through the
+    # SDK transport; None means "pid unknown" (no session, or the SDK moved
+    # it), and the heartbeat then judges open tools by tool_overrun only.
     def session_pid(self, run_id: str) -> int | None:
-        return None
+        session = self._sessions.get(run_id)
+        return cli_pid(session.client) if session is not None else None
 
-    # end M4R Task 1
+    # end M4R Task 2
 
     async def start(self, spec: RunSpec, prompt: str) -> None:
         await self._open(spec, resume=None)
@@ -283,10 +286,15 @@ class ClaudeRuntime:
     async def _pump(self, run_id: str, client: Any) -> None:
         assert self.callbacks
         cb = self.callbacks
+        signals = ConnectionSignals(run_id)  # M4R Task 2: one per connection
         try:
             async for msg in client.receive_messages():
                 # Tool-only turns carry no text; any message proves liveness.
                 await cb.activity(run_id)
+                # M4R Task 2: tool closes, usage (before turn_finished/failed),
+                # a reset, a rate limit (runtimes/claude_signals); never raises.
+                await signals.observe(cb, msg)
+                # end M4R Task 2
                 if isinstance(msg, SystemMessage) and msg.subtype == "init":
                     if sid := msg.data.get("session_id"):
                         await cb.session_started(run_id, sid)
@@ -299,6 +307,7 @@ class ClaudeRuntime:
                     for block in msg.content:
                         if isinstance(block, ToolUseBlock):
                             await self._report_tool(cb, run_id, block)
+                            await signals.opened(cb, block)  # M4R Task 2
                 elif isinstance(msg, ResultMessage):
                     await cb.session_started(run_id, msg.session_id)
                     if msg.is_error:

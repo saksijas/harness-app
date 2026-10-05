@@ -78,6 +78,15 @@ class CodexConnection:
     def alive(self) -> bool:
         return self._failure is None and not self._closed and self._proc is not None
 
+    # M4R Task 3: the app-server's process group, read-only (pid == pgid:
+    # start_new_session). None before start() and once the connection is
+    # closed or has failed: a reaped group's id may name another process.
+    @property
+    def pgid(self) -> int | None:
+        return self._pgid if self.alive else None
+
+    # end M4R Task 3
+
     async def start(self) -> None:
         try:
             self._proc = await asyncio.create_subprocess_exec(
