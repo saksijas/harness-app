@@ -5,19 +5,20 @@ Telegram; it creates tasks and starts Claude agents, each in its own git worktre
 question or permission request an agent raises reaches your phone as a Telegram message
 with buttons (and the dashboard); the run blocks until that exact question is answered.
 
-Status: **milestone M4** (automatic delivery: a chat request becomes a planned, approved,
-built, validated, independently reviewed pull request; see
-[Deliveries](#deliveries-m4)), on top of M3c's account login, health checks, cooldowns,
+Status: **milestone M4L** (Linear issues as delivery briefs, with journaled write-back;
+see [Linear intake](#linear-intake-m4l)), on top of M4's automatic delivery (a chat
+request becomes a planned, approved, built, validated, independently reviewed pull
+request; see [Deliveries](#deliveries-m4)), M3c's account login, health checks, cooldowns,
 "retry on another account", GitHub repo registration and laptop home read confinement,
 M3b's personas, task modes and repo-native agent setup, M3a's runtime foundation (Codex
 workers, one writer per task workspace, versioned schema migrations) and M2b's
-dashboard, Telegram, orchestrator, worker isolation and deployment. Linear intake (M4L),
-read-only PR-stack review (M4b) and LangGraph execution (M5) come later.
+dashboard, Telegram, orchestrator, worker isolation and deployment. Read-only PR-stack
+review (M4b) and LangGraph execution (M5) come later.
 
-- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md)
-- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md)
+- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md); M4L: [Linear intake design](../docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md)
+- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md)
 - Roadmap: [docs/superpowers/specs/2026-10-01-switchboard-roadmap.md](../docs/superpowers/specs/2026-10-01-switchboard-roadmap.md)
-- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md) and [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md) and [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works
@@ -40,7 +41,8 @@ read-only PR-stack review (M4b) and LangGraph execution (M5) come later.
 - **Orchestrator** (`src/switchboard/orchestrator/`) is one long-lived Claude session
   with a closed tool list (`status`, `create_task`, `reorder_queue`, `start_run`,
   `send_to_run`, `interrupt_run`, `stop_run`, `close_task`, `reply_to_user`, and since
-  M4 `create_delivery`, `answer_question`, `escalate_question`) plus
+  M4 `create_delivery`, `answer_question`, `escalate_question`, and since M4L
+`deliver_linear_issue`) plus
   read-only Read/Glob/Grep inside your repos. It wakes for your messages and when runs
   go idle, with a status snapshot each time. It cannot answer permission, approval,
   decision or failure questions, nor resume a run that has one pending: those come to
@@ -430,6 +432,132 @@ time) and never moves to another runtime. A restart resumes where it was: open r
 resume, an interrupted freeze or validation runs again, uncertain pushes and PRs are
 reconciled, and pending questions are re-sent once.
 
+## Linear intake (M4L)
+
+Linear issues become deliveries: the same pipeline as above (plan, plan gate, build,
+validate, review, one PR), with the issue as the brief instead of the chat. Core polls
+Linear (`src/switchboard/linear/`, migration 5: `linear_issues`, `linear_ops`); nothing
+reaches Switchboard from Linear except through that poll, and Linear never controls a
+delivery once it runs.
+
+**Setup.** Linear is off until `linear_config_dir` is set in `switchboard.yaml`:
+
+```bash
+switchboard linear login --config DIR      # laptop: asks for the key without echo
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard linear login \
+  --config /etc/switchboard                # server: as the daemon user (deploy/README.md, step 6c)
+switchboard linear status --config DIR     # who the key is, the mapping, the last poll
+switchboard linear logout --yes --config DIR   # moves the key aside; revoke it in Linear too
+```
+
+`linear login` takes a personal API key (linear.app → Settings → Security & access →
+Personal API keys), asked without echo or read from one line of stdin with
+`--key-stdin` (never from argv or the environment), asks Linear who it belongs to, and
+only then writes it to `<linear_config_dir>/api_key` (0600 in a 0700 dir; default
+`/srv/switchboard/linear` on a server, `<state dir>/linear` on a laptop). An existing
+key is moved aside (`api_key.replaced-<stamp>`), never deleted; `logout` moves it to
+`api_key.disabled-<stamp>`. It prints the Linear user and workspace, never the key, and
+adds `linear_config_dir` to `switchboard.yaml` (or prints the line when the file is
+root's). On a server root and every user but the daemon user are refused with the exact
+`sudo -u` command. Restart the daemon once to turn Linear on; after that the key is
+read on every poll, so a new key needs no restart. Then give each repo that should take
+Linear work its team in the repo list: `linear_team: ENG` and, when two repos share a
+team, `linear_project: <name or id>`. A repo without `linear_team` never gets Linear
+work. The key is the gh token's twin: `LINEAR_*` and `SWITCHBOARD_LINEAR_*` are
+scrubbed from every worker, the dir is denied to the sandboxes (and masked in
+`check-worker`), and `lin_api_…` is redacted from activity.
+
+**How the label works.** Every `linear.poll_seconds` (60) Switchboard asks Linear for
+open issues **assigned to the key's user** that carry the label **`switchboard`**
+(`linear.label`, any case). Each is routed to exactly one repo by `linear_team` /
+`linear_project` (none or several: "unroutable", with the fix). Then:
+
+- the key's own user added the label (read from the issue's history) → planning starts
+  by itself (`linear.auto_start`). Planning is read-only and the plan gate always asks,
+  so this costs tokens, never code.
+- someone else added it, or the history cannot tell (too long, renamed label) →
+  **needs you**: a **Start** button in the dashboard inbox and one Telegram notice. With
+  `linear.require_own_label: false` any labelled, assigned issue starts (weaker: anyone
+  who can label and assign in your workspace starts planning).
+- at most `linear.max_open` (3) Linear deliveries are open at once (draft, active or
+  waiting for you); further issues wait for a slot, oldest first, with no task made.
+- one delivery per issue, ever (the database enforces it); a cancelled delivery's issue
+  is not picked up again.
+
+You can also pick any issue of a mapped team without the label or assignee: paste
+`ENG-123`, its UUID or its `linear.app/<your workspace>/issue/...` URL into New task's
+**From Linear** (`POST /api/linear/deliver`), or say "deliver ENG-123" in chat (the
+orchestrator's `deliver_linear_issue`, which starts planning only while handling your
+message and otherwise makes a draft). An issue that cannot start (unroutable, or
+refused by M4's admission checks) is listed with its reason and fix and re-checked
+every poll, so fixing the repo list lets it through.
+
+**The brief.** Core captures the issue once, at admission: title, description and the
+newest `linear.max_comments` (30) comments with their authors ("(you)" for the key's
+user, "(bot)" for bots), without Switchboard's own comments, empty ones or system
+entries, capped (description 20 000, comment 4 000, total 30 000 characters; "N earlier
+comments omitted"). It is anyone-in-the-workspace text, so agents see it only inside a
+`brief_linear_issue_untrusted` data fence, and the task title they, the orchestrator and
+the Telegram plan gate see is Switchboard's own "Linear issue ENG-123" (the real title
+stays inside the fence; the dashboard shows it as plain text). Switchboard never fetches
+a URL from an issue. An edit after capture is flagged, never acted on: the task and plan
+pages say "The Linear issue changed after the brief was captured (…)"; use Request
+changes at the plan gate to take it in. An issue moved to Done, unassigned or unlabelled
+during a delivery gets a banner too, and the delivery continues.
+
+**What is written back.** Only at three milestones, journaled like M4's publication
+(each operation recorded before it is sent, reconciled before any retry, exactly once;
+1, 2, 4, 8, 16 minutes between attempts, `failed` after 6 with a **Retry** button on the
+task page):
+
+| milestone | on the issue |
+| --- | --- |
+| plan approved | a comment (the plan summary and up to 10 acceptance criteria, in code blocks) and the state `linear.started_state` ("In Progress") |
+| PR opened | the PR attached ("PR #n: <title>", "Ready for review" / "Draft" / "Draft — not approved …"), a comment with the URL, and the state `linear.review_state` ("In Review"), except for a not-approved draft |
+| stopped (cancelled or taken over) after the plan-approved write-back | one comment, no state change |
+
+Nothing is written at pickup, at the plan gate or per review round. Comments are posted
+as the key's user and start with **Switchboard**; their ids are derived from a secret
+of this install, and an id someone else took fails the operation visibly. State moves
+are forward only (never backwards, never Done; a missing state name or an issue already
+further is `skipped` with the reason). `linear.write_back: false` writes nothing,
+`linear.write_state: false` only comments. Linear trouble never holds up a delivery:
+it still ends with its PR, and the write-backs follow when Linear answers. The PR body's
+identity block says `brief source linear ENG-123 (<issue url>)`; no magic words, and
+other Linear identifiers in the PR title and agent text are broken so Linear's GitHub
+integration cannot link or close them. A commit message naming another Linear issue is
+sent back to the builder as a fix-up.
+
+**What reaches Telegram.** No new milestone messages: the plan gate (headed "🧭 Linear
+issue ENG-123 · delivery") and "PR opened" are M4's. Added: one notice per issue that
+needs you ("Linear ENG-123 (labelled by Ana) is waiting for you: <link>") or cannot
+start ("Linear ENG-123 was not started: <reason>. Fix: <fix>."), and one per rejected
+key ("Linear rejected the API key; Switchboard stopped reading Linear. Fix: switchboard
+linear login"). A rejected key pauses polling and write-back until the key file
+changes; outages and rate limits back off (doubling from the poll interval up to 30
+minutes, never earlier than Linear's reset time).
+
+**Dashboard and API.** Settings has a **Linear** card ("Linear: signed in as …", the
+last poll and backoff, **Poll now**, or the login command when off); the inbox's *Needs
+you* has **From Linear** (Start, and the reasons issues cannot start); a Linear task's
+page shows "From Linear ENG-123", the changed/detached banners and its write-back rows;
+New task has **From Linear**. The orchestrator's status snapshot lists Linear
+identifiers only (open, waiting, needs you).
+
+- `GET /api/linear`: status (signed in, viewer, workspace, last poll, error, backoff,
+  open / max open); with Linear off, how to turn it on
+- `GET /api/linear/issues`: the issues Switchboard has seen, with intake state, reason,
+  fix and task
+- `POST /api/linear/issues/<id>/start`: start an issue that needs you (201; 409 without
+  a slot)
+- `POST /api/linear/deliver`: the manual pick (`{issue, start}`)
+- `POST /api/linear/poll`: poll now (409 while a poll runs)
+- `POST /api/linear/ops/<id>/retry`: retry a failed write-back
+- `GET /api/tasks/<id>`: a Linear task also has `linear` (identifier, URL, changes,
+  detached, write-back ops)
+
+With Linear off every route but `GET /api/linear` is 409 "Linear is off".
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -452,7 +580,9 @@ With Telegram on, the Chat page shows the messages of both channels.
 
 Since M4, Telegram carries only what needs you plus "PR opened" (see
 [Deliveries](#deliveries-m4), "What reaches Telegram"); a routine question reaches it
-only once escalated, and a restart re-sends pending delivery questions once.
+only once escalated, and a restart re-sends pending delivery questions once. M4L adds
+only the Linear notices that need you (see [Linear intake](#linear-intake-m4l), "What
+reaches Telegram").
 
 ## Dashboard
 
@@ -497,6 +627,9 @@ What it shows (`/app/`, `/` redirects there once it is built):
   (`/app/tasks/<id>/plan`: approve, request changes, edit), the inbox's Delivered
   section with PR links, workflow question cards, New task's Deliver mode and each
   repo's delivery settings under Settings (see [Deliveries](#deliveries-m4)).
+- **Linear** (M4L): the Linear card under Settings, *From Linear* in the inbox's *Needs
+  you* (Start), the Linear badge, banners and write-back rows on a Linear task's page
+  and plan page, and New task's From Linear (see [Linear intake](#linear-intake-m4l)).
 - **Installable** (PWA): add it to the home screen or install it from the browser. The
   service worker caches the app shell only and never answers `/api` requests. There is
   no Web Push: Telegram is the notification channel.
@@ -561,9 +694,9 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs |
-| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`, `network`; `macos_network`), `review.checklist`, `publish.draft`. `switchboard repo add` appends to it (at `repos_file` when set) |
+| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`, `network`; `macos_network`), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`. `switchboard repo add` appends to it (at `repos_file` when set) |
 
 ## Command line
 
@@ -581,6 +714,9 @@ switchboard repo add owner/name [--alias A] [--default-branch B]   # clone and r
 switchboard repo list                               # registered repos
 switchboard repo setup --config DIR [ALIAS]        # what a worker finds in each repo
 switchboard codex-trust --config DIR               # Codex trust blocks (see below)
+switchboard linear login [--key-stdin]              # store the daemon's Linear key (M4L)
+switchboard linear status                           # who the key is, mapping, last poll
+switchboard linear logout --yes                     # move the key aside (never deleted)
 switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH] [--canary]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
 ```
@@ -642,7 +778,13 @@ block), `delivery sandbox` (laptop: bubblewrap or `sandbox-exec` works; server: 
 check-worker hop is set, both wrappers are root-owned and `sudo -l` lets the daemon run
 `check-worker` as the worker user) and one `delivery <alias>` per repo (the GitHub slug
 and its match with the origin, the review checklist on the default branch, the macOS
-network opt-in, the gh login; "manual tasks only" without `validation:`). A WARN line
+network opt-in, the gh login; "manual tasks only" without `validation:`). Since M4L:
+`linear` (one PASS "off" line without `linear_config_dir`, and nothing else), `linear
+env` (FAIL when a `LINEAR_*` / `SWITCHBOARD_LINEAR_*` name is set), `linear key` (0600 in
+a 0700 dir, daemon-owned; only the fingerprint is printed), `linear auth` (two read-only
+queries: who the key is and the workspace), `linear mapping` (each `linear_team` is a
+team with both state names, and the label exists) and, on a server, `linear config
+isolation` / `sbcodex linear config isolation`. A WARN line
 is a PASS to read. It exits 1 if any line is `FAIL`.
 
 ## Security
@@ -690,6 +832,14 @@ path, corrections, failed validation, stale verdicts, the cap, the agent-config 
 exactly one PR, restarts mid-publication and mid-steps, routine questions, capacity
 waits, admission and the M3 carry-overs. The M4 live checklist (deploy/README.md, step
 11) has no automated live test yet.
+
+M4L's five scenarios (`tests/e2e/test_m4l_*.py`: intake, brief, write-back, resilience,
+auth and secrecy, plus a harness smoke; artifacts `tests/e2e/artifacts/m4l_*.e2e.json`,
+where `m4l_linear_login` comes from `tests/test_linear_cli.py`) run on `tests/e2e/m4l_harness.py`, M4's harness
+plus `tests/fakes/fake_linear.py`, an in-process Linear GraphQL server behind
+`httpx.MockTransport` (strict about the queries it accepts, with fault injection). `npm
+run e2e:m4l` runs the M4L browser flow (`tests/e2e/m4l_server.py`). Nothing has run
+against real Linear yet: the M4L live checklist is in deploy/README.md (step 11).
 
 Dashboard tests (from `web-ui/`):
 
