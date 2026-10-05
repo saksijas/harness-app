@@ -46,6 +46,31 @@ class RunSpec:
     # (runtimes/tool_profiles); () = the capability's profile.
     tools: tuple[str, ...] = ()
     # end M4S Task 5
+    # M4S Task 11: the task's repo, which picks a build run's egress
+    # namespace (runtimes/egress.plan_for). None (tests, an unknown repo):
+    # the read-only namespace, model hosts only.
+    repo_alias: str | None = None
+    # end M4S Task 11
+
+
+# M4S Task 11
+class RunRefused(Exception):
+    """A runtime refused to open a session for a reason the operator must
+    fix, not a crash: RunManager fails the run with `error_kind` (never
+    "crash") and the message, which carries the reason and the fix line.
+    Subclasses name their kind: runtimes/egress.EgressNotReady is "egress"
+    (Task 12's MCP refusal can be "mcp" the same way)."""
+
+    error_kind = "refused"
+
+    def __init__(self, reason: str, fix: str) -> None:
+        self.reason, self.fix = reason, fix
+        super().__init__(
+            f"[switchboard] refused to start the run: {reason}. Fix: {fix}"
+        )
+
+
+# end M4S Task 11
 
 
 class RuntimeCallbacks(Protocol):

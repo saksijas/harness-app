@@ -53,6 +53,7 @@ BrainFactory = Callable[[OrchestratorTools], OrchestratorBrain]
 def claude_brain_factory(config: Config) -> BrainFactory:
     def factory(tools: OrchestratorTools) -> OrchestratorBrain:
         from switchboard.orchestrator.claude_brain import ClaudeBrain
+        from switchboard.runtimes.egress import plan_for  # M4S Task 11
 
         s = config.settings
         return ClaudeBrain(
@@ -69,6 +70,8 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             deny_read=config.sandbox_deny_read(),
             # M3c Task 11
             home_policy=lambda: home_confinement(config),
+            # M4S Task 11: the read-only namespace (sb-ro) on a server.
+            egress=plan_for("read_only", None, config),
         )
 
     return factory

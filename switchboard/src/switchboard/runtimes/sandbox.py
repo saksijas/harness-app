@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from switchboard.config import SandboxConfig
+from switchboard.runtimes.egress import EgressPlan, hop_env, proxy_port  # M4S Task 11
 from switchboard.runtimes.env import scrubbed_overrides
 
 # M3c Task 11
@@ -22,6 +23,8 @@ def sandbox_settings(
     git_dir: Path | None = None,
     deny_read: Sequence[Path] = (),
     allow_read: Sequence[Path] = (),  # M3c Task 11
+    allowed_domains: Sequence[str] | None = None,  # M4S Task 11
+    http_proxy_port: int | None = None,  # M4S Task 11
 ) -> dict[str, Any] | None:
     """The `sandbox` settings object for ClaudeAgentOptions, or None if disabled.
 
@@ -38,6 +41,12 @@ def sandbox_settings(
     `allow_read` (M3c Task 11, laptop mode): paths re-allowed inside a
     `deny_read` region (`filesystem.allowRead`, Claude Code >= 2.1.246; the
     narrower rule wins), see runtimes/home_confine.py.
+
+    `allowed_domains`, `http_proxy_port` (M4S Task 11): the run's own
+    `network.allowedDomains` (runtimes/egress.EgressPlan.sandbox_domains,
+    which already adds `network_allowed_domains` for builders) and, on a
+    server, `network.httpProxyPort`: the namespace proxy becomes the
+    sandbox's upstream (spec §5.3). Neither given: the pre-M4S settings.
     """
     if not cfg.enabled:
         return None
@@ -52,6 +61,12 @@ def sandbox_settings(
         "excludedCommands": list(cfg.excluded_commands),
         "network": {"allowedDomains": list(cfg.network_allowed_domains)},
     }
+    # M4S Task 11
+    if allowed_domains is not None:
+        settings["network"]["allowedDomains"] = list(allowed_domains)
+    if http_proxy_port is not None:
+        settings["network"]["httpProxyPort"] = http_proxy_port
+    # end M4S Task 11
     filesystem: dict[str, list[str]] = {}
     if git_dir is not None:
         # A worktree's commits write objects and refs into the main repo's .git,
@@ -77,6 +92,7 @@ def isolation_options(
     git_dir: Path | None = None,
     deny_read: Sequence[Path] = (),
     home: "HomeConfinement | None" = None,  # M3c Task 11
+    egress: EgressPlan | None = None,  # M4S Task 11
 ) -> dict[str, Any]:
     """`env` and `sandbox` keyword arguments for ClaudeAgentOptions.
 
@@ -91,6 +107,10 @@ def isolation_options(
 
     `home` (M3c Task 11, laptop mode): $HOME and the narrower denies are
     appended to denyRead and its allow list becomes allowRead.
+
+    `egress` (M4S Task 11, runtimes/egress): the run's sandbox domains and
+    proxy port, and SB_EGRESS_NS for the sudo hop on a server. None: the
+    pre-M4S options (callers that pass nothing are unchanged).
     """
     denied = [config_dir, *deny_read]
     # M3c Task 11: `allow_read` is passed only when there is a policy, so the
@@ -99,10 +119,16 @@ def isolation_options(
     if home is not None:
         denied += home.deny
         home_kw["allow_read"] = home.allow
+    # M4S Task 11: home_kw carries every optional sandbox_settings keyword.
+    if egress is not None:
+        home_kw["allowed_domains"] = egress.sandbox_domains
+        home_kw["http_proxy_port"] = proxy_port(egress)
+    # end M4S Task 11
     return {
         "env": {
             "CLAUDE_CONFIG_DIR": str(config_dir),
             **scrubbed_overrides(),
+            **hop_env(egress),  # M4S Task 11: {} without a server plan
         },
         "sandbox": (
             sandbox_settings(sandbox, git_dir=git_dir, deny_read=denied, **home_kw)
