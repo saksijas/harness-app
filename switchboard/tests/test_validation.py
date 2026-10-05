@@ -43,6 +43,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -928,11 +929,20 @@ def new_db_name() -> str:
 
 
 async def _wait_for(path: Path, seconds: float) -> bool:
-    for _ in range(int(seconds * 10)):
+    """True once `path` exists; polled until a monotonic deadline (M4L final
+    fixes (11): wall time, however slowly the loop runs under load)."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
         if path.exists():
             return True
         await asyncio.sleep(0.1)
     return path.exists()
+
+
+# M4L final fixes (11): launchd may take long to start the control's app
+# when the whole suite loads the Mac; the control waits up to this long (it
+# returns as soon as the marker appears).
+CONTROL_ESCAPE_SECONDS = 120
 
 
 @darwin_only
@@ -992,7 +1002,9 @@ async def test_macos_sandbox_stops_the_launchservices_escape(
         timeout=60,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert await _wait_for(marker, 20), "the control escape did not run"
+    assert await _wait_for(marker, CONTROL_ESCAPE_SECONDS), (
+        "the control escape did not run"
+    )
     assert marker.read_text() == "TOPSECRET\n"
 
 
