@@ -1,0 +1,810 @@
+"""The Core steps of a delivery (M4 Task 14): freeze and validate, the
+verdict acceptor, returns to the builder (corrections and the cycle cap)
+and the agent-configuration gate. Resolved by the engine through its
+tables: `STEP_RUNNERS` (FreezeStep, ValidateStep), `VERDICT_ACCEPTOR`
+(accept_verdict), `RETURN_TO_BUILDER` (return_to_builder_tx) and
+`CORE_RECOVER` (recover).
+
+Rules this module keeps:
+- A Core step runs no agent: it claims the task reservation as
+  `core:<kind>` (or waits: a run still holds it and its end kicks
+  `advance`) and releases it in `finally`.
+- A candidate is a SHA Core measured itself (`gitops.measure`) against a
+  target SHA the remote reported (`gitops.fetch_target`, ls-remote); the
+  candidate row and the next step are one transaction.
+- Fix-ups at freeze (dirty tree, wrong branch, detached HEAD, empty change,
+  conflicts, a `git status` that timed out) consume no cycle; after
+  `delivery.fixup_cap` of them in a row a failure question asks.
+- Validation runs through the daemon's runner (`validation.runner_for` when
+  none was injected): a missing sandbox or a preflight refusal is
+  `infra_error` (no cycle, `retry_validation`); a failed required command is
+  one cycle with one Critical packet per failed command.
+- One counter (`cycles_used`) covers validation, review and agent-config
+  returns; at the cap a return raises the cap question instead (its
+  `one_more_cycle` is the only plan entry that may consume a cycle past
+  the cap: the engine's `_check_answerable`).
+- A verdict is bound to the step's binding and step id (`review.py`); a
+  stale or foreign one is rejected with the expected values, never fixed.
+- A candidate changing agent configuration reaches no reviewer without an
+  operator `allow` on a question about that very candidate.
+- Git, sandbox and file IO run in threads; SQLite stays on the loop.
+"""
+
+import asyncio
+import json
+import logging
+import sys
+from pathlib import Path
+from typing import Any
+
+from switchboard.core.github import GitHubError
+from switchboard.core.service import Core, NotFound
+from switchboard.core.store import new_id
+from switchboard.core.worktrees import WorktreeError
+from switchboard.workflow import (
+    gitops,
+    questions,
+    records,
+    review,
+    transitions,
+    validation,
+)
+from switchboard.workflow.agent_steps import _fresh_detached
+from switchboard.workflow.engine import DeliveryEngine, InvariantBroken, failure_body
+from switchboard.workflow.outputs import Read
+from switchboard.workflow.prompting import CORRECTION_SOURCES
+from switchboard.workflow.records import (
+    OPEN_STATES,
+    Candidate,
+    Step,
+    Validation,
+    Verdict,
+    WorkflowView,
+)
+from switchboard.workflow.transitions import Conflict
+
+log = logging.getLogger(__name__)
+
+FREEZE_ACTIONS = ["retry_step", "manual", "cancel"]
+INFRA_ACTIONS = ["retry_validation", "manual", "cancel"]
+CAP_ACTIONS = list(questions.CAP_ACTIONS)
+CORE_STEP_KINDS = ("freeze", "validate")
+
+
+# --- shared helpers ----------------------------------------------------------
+
+
+def _candidate(core: Core, cand_id: Any) -> Candidate:
+    if not isinstance(cand_id, str):
+        raise InvariantBroken("the step names no candidate")
+    try:
+        return records.get_candidate(core, cand_id)
+    except NotFound:
+        raise InvariantBroken(f"candidate {cand_id} does not exist") from None
+
+
+async def _after(engine: DeliveryEngine, wf_id: str) -> None:
+    """Post a question the transaction may have raised; a step run that
+    ended there freed a run slot, so pump the queue in the background."""
+    await engine.notify_workflow_question(wf_id)
+    if not engine._stopped:
+        engine._spawn(engine.manager.pump_queue())
+
+
+def allowed_by(core: Core, candidate: Candidate) -> str | None:
+    """The id of an answered agent-config question about exactly this
+    candidate whose answer was `allow` (the newest), or None."""
+    rows = core.conn.execute(
+        "SELECT id, body_json, answer_json FROM workflow_questions"
+        " WHERE workflow_id = ? AND kind = 'approval' AND status = 'answered'"
+        " ORDER BY created_at DESC, rowid DESC",
+        (candidate.workflow_id,),
+    ).fetchall()
+    for row in rows:
+        body = json.loads(row["body_json"])
+        answer = json.loads(row["answer_json"] or "{}")
+        if (
+            body.get("gate") == "agent_config"
+            and body.get("candidate_id") == candidate.id
+            and answer.get("action") == "allow"
+        ):
+            return str(row["id"])
+    return None
+
+
+def agent_config_body(
+    question_id: str,
+    candidate: Candidate,
+    *,
+    allow: dict,
+    deny: dict | None,
+    detail: str | None = None,
+) -> dict:
+    """An agent-config approval question about `candidate` (spec §4.4).
+    Without `deny` (Task 15's draft publish) the actions are allow, manual
+    and cancel. `question_id` is the id the question is raised with (the
+    deny packet is named after it)."""
+    paths = list(candidate.agent_config_paths)
+    stat = [
+        {"path": c["path"], "added": c.get("added"), "deleted": c.get("deleted")}
+        for c in candidate.changed
+        if c.get("path") in paths
+    ]
+    actions = (
+        ["allow", "deny", "manual", "cancel"] if deny else ["allow", "manual", "cancel"]
+    )
+    plan = {"allow": allow, **({"deny": deny} if deny else {})}
+    body = {
+        "gate": "agent_config",
+        "question_id": question_id,
+        "candidate_id": candidate.id,
+        "head_sha": candidate.head_sha,
+        "paths": paths,
+        "diff_stat": stat,
+        "actions": actions,
+        "plan": plan,
+    }
+    if detail:
+        body["detail"] = detail
+    return body
+
+
+def rereview_target(core: Core, wf_id: str, candidate: Candidate) -> Verdict | None:
+    """The verdict this candidate answers: the newest accepted verdict on an
+    earlier candidate of the workflow (stale ones never count)."""
+    row = core.conn.execute(
+        "SELECT v.* FROM verdicts v JOIN candidates c ON c.id = v.candidate_id"
+        " WHERE c.workflow_id = ? AND c.seq < ? AND v.status = 'accepted'"
+        " ORDER BY v.created_at DESC, v.rowid DESC LIMIT 1",
+        (wf_id, candidate.seq),
+    ).fetchone()
+    return Verdict.from_row(row) if row else None
+
+
+def review_input(
+    core: Core, view: WorkflowView, candidate: Candidate, va: Validation
+) -> dict[str, Any]:
+    """The review step's input: the candidate, its passed validation, the
+    binding the verdict must echo, and the verdict it re-reviews (if any)."""
+    inp: dict[str, Any] = {
+        "candidate_id": candidate.id,
+        "validation_id": va.id,
+        "binding": review.binding_for(view, candidate, va),
+    }
+    prior = rereview_target(core, view.workflow.id, candidate)
+    if prior is not None:
+        inp["rereview_of"] = prior.id
+    return inp
+
+
+def prior_correction_set(core: Core, wf_id: str, prior: Verdict) -> list[dict]:
+    """The correction set the builder answered for `prior` (the packets the
+    re-review must resolve, with their stable refs): the newest build step
+    whose correction set came from that verdict; without one (none was
+    opened), the verdict's own packets."""
+    for s in reversed(records.steps_of(core, wf_id)):
+        cs = s.input.get("correction_set") if s.kind == "build" else None
+        if isinstance(cs, dict) and cs.get("source_id") == prior.id:
+            return list(cs.get("packets") or [])
+    return [
+        {**p, "ref": f"{prior.id}/{p['id']}", "carried": False} for p in prior.packets
+    ]
+
+
+def _cap_summary(source: str, packets: list[dict]) -> str:
+    who = CORRECTION_SOURCES.get(source, source)
+    lines = [f"{who} still asks for:"]
+    lines += [f"- {p.get('summary_plain', '')}" for p in packets[:20]]
+    if len(packets) > 20:
+        lines.append(f"- and {len(packets) - 20} more")
+    return "\n".join(lines)
+
+
+# --- returns to the builder ---------------------------------------------------
+
+
+def return_to_builder_tx(
+    engine: DeliveryEngine,
+    view: WorkflowView,
+    step: Step,
+    *,
+    packets: list[dict],
+    source: str,
+    source_id: str,
+    outcome: str,
+) -> str | None:
+    """In the caller's transaction (spec §7): either the cap question (its
+    id is returned) or one cycle and the correction build step (None).
+    `step` is closed `succeeded` only if it is still open (an agent-config
+    `deny` comes after its validate step closed)."""
+    core = engine.core
+    wf = records.get_workflow(core, view.workflow.id)  # this transaction's rows
+    still_open = records.get_step(core, step.id).state in OPEN_STATES
+    correction = {
+        "correction_set": {"source": source, "source_id": source_id, "packets": packets}
+    }
+    if wf.cycles_used >= wf.cycle_cap:
+        if still_open:
+            transitions.close_and_next_tx(core, step.id, "succeeded", None)
+        latest = records.latest_candidate(core, wf.id)
+        if latest is None:
+            raise InvariantBroken(f"workflow {wf.id} reached its cap with no candidate")
+        qid = new_id("q")  # the publish_draft plan names its own question
+        who = CORRECTION_SOURCES.get(source, source)
+        body = {
+            "error_kind": "cycle_cap",
+            "detail": (
+                f"{who[0].upper()}{who[1:]} still requires {len(packets)}"
+                f" correction(s) after {wf.cycles_used} correction cycles."
+            ),
+            "summary_plain": _cap_summary(source, packets),
+            "packets": [
+                {
+                    "id": p.get("ref"),
+                    "summary_plain": p.get("summary_plain"),
+                    "file": p.get("file"),
+                    "line_start": p.get("line_start"),
+                    "severity": p.get("severity"),
+                }
+                for p in packets
+            ],
+            "actions": list(CAP_ACTIONS),
+            # Plan review I6: the paths a draft would publish (Task 15 gates
+            # publish_draft on an explicit allow for them).
+            "agent_config_paths": list(latest.agent_config_paths),
+            "plan": {
+                "one_more_cycle": {
+                    "next": "build",
+                    "purpose": "correction",
+                    "cycle": True,
+                    "extend_cap": True,
+                    "reason": outcome,
+                    "source": source_id,
+                    "input": correction,
+                },
+                "publish_draft": {
+                    "next": "publish",
+                    "purpose": "initial",
+                    "input": {
+                        "candidate_id": latest.id,
+                        "not_approved": True,
+                        "unresolved": packets,
+                        "cap_question": qid,
+                        "agent_config_paths": list(latest.agent_config_paths),
+                        "agent_config_allowed_by": allowed_by(core, latest),
+                    },
+                },
+            },
+        }
+        return questions.raise_tx(
+            core,
+            wf_id=wf.id,
+            step_id=step.id,
+            kind="failure",
+            body=body,
+            question_id=qid,
+        )
+    transitions.bump_cycle_tx(core, wf.id, reason=outcome, source=source_id)
+    if still_open:
+        transitions.close_and_next_tx(
+            core, step.id, "succeeded", "build", purpose="correction", input=correction
+        )
+    else:
+        transitions.insert_step_tx(
+            core, wf.id, "build", purpose="correction", input=correction
+        )
+    return None
+
+
+# --- freeze -------------------------------------------------------------------
+
+
+def _since_last_candidate(view: WorkflowView, step: Step) -> list[Step]:
+    """The steps before `step`, newest first, back to (not including) the
+    freeze that recorded the last candidate."""
+    out: list[Step] = []
+    for s in reversed(view.steps):
+        if s.seq >= step.seq:
+            continue
+        if s.kind == "freeze" and s.candidate_id is not None:
+            break
+        out.append(s)
+    return out
+
+
+def pushed_decision(core: Core, wf_id: str) -> bool:
+    """Core's answer to "is the task branch on GitHub already?" for a
+    conflicts fix-up: any push op of this workflow may have landed, so the
+    builder merges (never rewrites). Task 15 may pass its own reconciled
+    value in the fix-up input instead."""
+    return any(op.kind == "push" for op in records.ops_of(core, wf_id))
+
+
+class FreezeStep:
+    """The `freeze` Core step (spec §3.2)."""
+
+    def __init__(self, engine: DeliveryEngine) -> None:
+        self.e = engine
+
+    async def run(self, view: WorkflowView, step: Step) -> None:
+        e, core, wf = self.e, self.e.core, view.workflow
+        if not core.claim_workspace(view.task.id, holder="core:freeze"):
+            return  # a run still holds it; its end kicks advance
+        try:
+            if not transitions.cas_step(
+                core, step.id, ("pending", "running"), "running"
+            ):
+                return
+            build = records.live_workspace(core, view.task.id, "build")
+            if build is None:
+                raise InvariantBroken(f"task {view.task.id} has no live build worktree")
+            try:
+                repo = e.config.repo(view.task.repo)
+            except KeyError:
+                await self._fail(
+                    view, step, f"repo {view.task.repo!r} is not registered"
+                )
+                return
+            if e.github is None:
+                await self._fail(view, step, "GitHub auth is not configured here")
+                return
+            fetched: gitops.Fetched | None = None
+            try:
+                auth = await e.remote_auth()
+                fetched = await asyncio.to_thread(
+                    gitops.fetch_target, auth, repo, wf.repo_slug, wf.base_ref
+                )
+                measured = await asyncio.to_thread(
+                    gitops.measure,
+                    repo,
+                    Path(build.path),
+                    wf.branch,
+                    fetched.target_sha,
+                )
+            except gitops.FreezeRefusal as refusal:
+                assert fetched is not None  # measure runs after the fetch
+                await self._refused(view, step, refusal, fetched)
+                return
+            except (WorktreeError, GitHubError, OSError, ValueError) as exc:
+                # incl. gitops.TargetMismatch (C1) and a planted .git/shallow
+                await self._fail(view, step, str(exc))
+                return
+            correction_of = next(
+                (
+                    s.input["correction_set"].get("source_id")
+                    for s in _since_last_candidate(view, step)
+                    if s.kind == "build"
+                    and isinstance(s.input.get("correction_set"), dict)
+                ),
+                None,
+            )
+            with core.tx():
+                cand_id = transitions.insert_candidate_tx(
+                    core,
+                    wf_id=wf.id,
+                    step_id=step.id,
+                    measured=measured,
+                    target_ref=fetched.target_ref,
+                    branch=wf.branch,
+                    correction_of=correction_of,
+                )
+                if not transitions.cas_step_tx(
+                    core, step.id, ("running",), "running", candidate_id=cand_id
+                ):
+                    raise Conflict(f"freeze step {step.id} is not running")
+                transitions.close_and_next_tx(
+                    core,
+                    step.id,
+                    "succeeded",
+                    "validate",
+                    input={"candidate_id": cand_id},
+                )
+        finally:
+            core.release_workspace(view.task.id, run_id=None, reason="freeze done")
+
+    async def _fail(self, view: WorkflowView, step: Step, detail: str) -> None:
+        await self.e.fail_step(
+            view,
+            step,
+            error_kind="freeze_failed",
+            detail=f"could not freeze the candidate: {detail}"[:1000],
+            actions=list(FREEZE_ACTIONS),
+        )
+
+    async def _refused(
+        self,
+        view: WorkflowView,
+        step: Step,
+        refusal: gitops.FreezeRefusal,
+        fetched: gitops.Fetched,
+    ) -> None:
+        """A fix-up build (no cycle), or after `fixup_cap` of them since the
+        last candidate a failure question whose retry freezes again."""
+        e, core, wf = self.e, self.e.core, view.workflow
+        paths = list(refusal.paths[:50])
+        detail = str(refusal) + (f": {', '.join(paths[:20])}" if paths else "")
+        done = sum(
+            1
+            for s in _since_last_candidate(view, step)
+            if s.kind == "build" and s.purpose == "fixup"
+        )
+        cap = e.config.settings.delivery.fixup_cap
+        if done >= cap:
+            await e.fail_step(
+                view,
+                step,
+                error_kind=f"freeze_{refusal.kind}",
+                detail=f"{detail} (still, after {done} fix-up build(s))"[:1000],
+                actions=list(FREEZE_ACTIONS),
+            )
+            return
+        fixup: dict[str, Any] = {
+            "kind": refusal.kind,
+            "reason": str(refusal),
+            "paths": paths,
+            "target_ref": fetched.target_ref,
+            "target_sha": fetched.target_sha,
+        }
+        if refusal.kind == "conflicts":
+            fixup["pushed"] = pushed_decision(core, wf.id)
+        with core.tx():
+            transitions.close_and_next_tx(
+                core,
+                step.id,
+                "failed",
+                "build",
+                purpose="fixup",
+                input={"fixup": fixup},
+                error=detail,
+            )
+
+
+# --- validate -----------------------------------------------------------------
+
+
+class ValidateStep:
+    """The `validate` Core step (spec §5)."""
+
+    platform: str = sys.platform  # what validation.runner_for checks
+
+    def __init__(self, engine: DeliveryEngine) -> None:
+        self.e = engine
+
+    def runner(self) -> validation.CheckRunner:
+        """The injected runner (tests, app.build), else the daemon's: a
+        sandbox, or one that refuses with the reason (never unsandboxed)."""
+        if self.e.check_runner is not None:
+            return self.e.check_runner
+        return validation.runner_for(self.e.config, platform=self.platform)
+
+    async def run(self, view: WorkflowView, step: Step) -> None:
+        e, core = self.e, self.e.core
+        cand = _candidate(core, step.input.get("candidate_id"))
+        if not core.claim_workspace(view.task.id, holder="core:validate"):
+            return
+        try:
+            if not transitions.cas_step(
+                core, step.id, ("pending", "running"), "running", candidate_id=cand.id
+            ):
+                return
+            try:
+                repo = e.config.repo(view.task.repo)
+            except KeyError:
+                await self._infra(
+                    view, step, f"repo {view.task.repo!r} is not registered"
+                )
+                return
+            if repo.validation is None:
+                await self._infra(
+                    view, step, "the repo has no validation block in repos.yaml"
+                )
+                return
+            attempt = len(records.validations_of(core, cand.id)) + 1
+            root = e.config.settings.worktree_root / repo.alias
+            try:
+                # A path that exists (an earlier attempt ran candidate code
+                # there, or it was planted) is never reused: -2, -3, ...
+                path = await asyncio.to_thread(
+                    _fresh_detached,
+                    repo,
+                    root,
+                    f"{view.task.id}.c{cand.seq}.check",
+                    cand.head_sha,
+                )
+            except (WorktreeError, OSError, ValueError) as exc:
+                await self._infra(view, step, f"the check checkout failed: {exc}")
+                return
+            ws = transitions.add_workspace(
+                core,
+                task_id=view.task.id,
+                kind="check",
+                path=str(path),
+                sha=cand.head_sha,
+                candidate_id=cand.id,
+            )
+            with core.tx():
+                transitions.set_candidate_status_tx(core, cand.id, "validating")
+            out = await validation.run_validation(
+                core,
+                wf_id=view.workflow.id,
+                candidate_id=cand.id,
+                candidate_sha=cand.head_sha,
+                tree_sha=cand.tree_sha,
+                checkout=path,
+                workspace_id=ws,
+                validation=repo.validation,
+                runner=self.runner(),
+                attempt=attempt,
+                log_dir=e.validation_log_dir,
+                monotonic=e.monotonic,
+            )
+            if out.status == "infra_error":
+                await self._infra(
+                    view, step, out.infra_reason or "infrastructure error"
+                )
+            elif out.status == "passed":
+                await self._passed(view, step, cand, out)
+            else:
+                await self._failed(view, step, cand, out)
+        finally:
+            core.release_workspace(view.task.id, run_id=None, reason="validation done")
+
+    async def _infra(self, view: WorkflowView, step: Step, reason: str) -> None:
+        """No cycle: `retry_validation` reruns this step's input in a fresh
+        check checkout."""
+        await self.e.fail_step(
+            view,
+            step,
+            error_kind="infra_error",
+            detail=f"validation could not run: {reason}"[:2000],
+            actions=list(INFRA_ACTIONS),
+        )
+
+    async def _passed(
+        self, view: WorkflowView, step: Step, cand: Candidate, out: validation.Outcome
+    ) -> None:
+        core, wf_id = self.e.core, view.workflow.id
+        va = records.get_validation(core, out.validation_id)
+        inp = review_input(core, view, cand, va)
+        gate = bool(cand.agent_config_paths) and allowed_by(core, cand) is None
+        with core.tx():
+            transitions.set_candidate_status_tx(core, cand.id, "validated")
+            if gate:
+                # Spec §4.4: the operator allows the reviewer to load it
+                # first; deny is a return to the builder like any other.
+                qid = new_id("q")
+                body = agent_config_body(
+                    qid,
+                    cand,
+                    allow={"next": "review", "input": inp, "candidate_id": cand.id},
+                    deny={
+                        "return_to_builder": {
+                            "source": "agent_config",
+                            "source_id": qid,
+                            "outcome": "agent_config_denied",
+                            "packets": [
+                                review.agent_config_packet(
+                                    qid, list(cand.agent_config_paths)
+                                )
+                            ],
+                        }
+                    },
+                )
+                transitions.close_and_next_tx(core, step.id, "succeeded", None)
+                questions.raise_tx(
+                    core,
+                    wf_id=wf_id,
+                    step_id=step.id,
+                    kind="approval",
+                    body=body,
+                    question_id=qid,
+                )
+            else:
+                transitions.close_and_next_tx(core, step.id, "succeeded", None)
+                transitions.insert_step_tx(
+                    core, wf_id, "review", input=inp, candidate_id=cand.id
+                )
+        await self.e.notify_workflow_question(wf_id)
+
+    async def _failed(
+        self, view: WorkflowView, step: Step, cand: Candidate, out: validation.Outcome
+    ) -> None:
+        core = self.e.core
+        packets = review.validation_packets(
+            out.validation_id, records.receipts_of(core, out.validation_id)
+        )
+        with core.tx():
+            transitions.set_candidate_status_tx(core, cand.id, "validation_failed")
+            return_to_builder_tx(
+                self.e,
+                view,
+                step,
+                packets=packets,
+                source="validation",
+                source_id=out.validation_id,
+                outcome="failed",
+            )
+        await self.e.notify_workflow_question(view.workflow.id)
+
+
+# --- verdicts -----------------------------------------------------------------
+
+
+async def accept_verdict(
+    engine: DeliveryEngine, view: WorkflowView, step: Step, got: Read
+) -> list[str]:
+    """Check a schema-valid verdict against the step's binding and scope
+    (problems go back to the reviewer as a follow-up); an accepted one is
+    stored and moves the workflow on in one transaction: publish on
+    `approved`, a return to the builder (or the cap question) on
+    `corrections_required`. Empty list: accepted."""
+    core, wf = engine.core, view.workflow
+    body = got.body
+    if body is None:
+        raise InvariantBroken(f"review step {step.id} handed over no verdict body")
+    cand = _candidate(core, step.input.get("candidate_id"))
+    repo = engine.config.repo(view.task.repo)
+    prior: Verdict | None = None
+    if rid := step.input.get("rereview_of"):
+        try:
+            prior = records.get_verdict(core, rid)
+        except NotFound:
+            raise InvariantBroken(f"verdict {rid} does not exist") from None
+    prior_set = prior_correction_set(core, wf.id, prior) if prior else []
+    delta: list[str] = []
+    if prior is not None:
+        delta = await asyncio.to_thread(
+            gitops.delta_files, repo, prior.reviewed_sha, cand.head_sha
+        )
+
+    def exists(sha: str, path: str) -> bool:
+        return gitops.exists_at(repo, sha, path)
+
+    problems = await asyncio.to_thread(
+        review.check_verdict,
+        step,
+        body,
+        prior=prior,
+        prior_set=prior_set,
+        delta=delta,
+        exists_at=exists,
+    )
+    if problems:
+        return problems
+    run = view.run
+    if run is None:
+        raise InvariantBroken(f"review step {step.id} has no run")
+    current = records.get_candidate(core, cand.id)
+    va = records.latest_validation(core, cand.id)
+    stale = (
+        current.status == "superseded"
+        or va is None
+        or va.evidence_digest != body["evidence_digest"]
+    )
+    await engine.manager.close_session(run.id)
+    with core.tx():
+        out = transitions.record_output_tx(
+            core,
+            wf_id=wf.id,
+            step_id=step.id,
+            run_id=run.id,
+            kind="verdict",
+            schema=got.schema,
+            author="agent",
+            status="accepted",
+            body=body,
+            text=None,
+            sha256=got.sha256,
+            problems=[],
+        )
+        vd = transitions.insert_verdict_tx(
+            core,
+            step=step,
+            run=run,
+            output_id=out,
+            body=body,
+            candidate_id=cand.id,
+            status="stale" if stale else "accepted",
+            persona_id=wf.personas.get("review"),
+        )
+        core._set_run_status_tx(
+            run.id, "done", reason="verdict recorded", step_id=step.id
+        )
+        if stale:
+            # A guard (one open step per workflow means a candidate cannot
+            # move while its review is open): never publish on it.
+            detail = f"verdict {vd} was recorded for a candidate that changed"
+            transitions.close_and_next_tx(
+                core, step.id, "superseded", None, error=detail, output_id=out
+            )
+            latest = records.latest_candidate(core, wf.id)
+            latest_va = records.latest_validation(core, latest.id) if latest else None
+            plan: dict[str, dict] = {}
+            actions = ["manual", "cancel"]
+            if (
+                latest is not None
+                and latest_va is not None
+                and latest_va.status == "passed"
+            ):
+                actions = ["retry_step", "manual", "cancel"]
+                plan["retry_step"] = {
+                    "next": "review",
+                    "purpose": "retry",
+                    "input": review_input(core, view, latest, latest_va),
+                    "candidate_id": latest.id,
+                }
+            questions.raise_tx(
+                core,
+                wf_id=wf.id,
+                step_id=step.id,
+                kind="failure",
+                body=failure_body(
+                    step,
+                    error_kind="stale_verdict",
+                    detail=detail,
+                    actions=actions,
+                    plan=plan,
+                ),
+            )
+        elif body["verdict"] == "approved":
+            transitions.set_candidate_status_tx(core, cand.id, "approved")
+            transitions.close_and_next_tx(
+                core,
+                step.id,
+                "succeeded",
+                "publish",
+                input={
+                    "candidate_id": cand.id,
+                    "verdict_id": vd,
+                    "not_approved": False,
+                },
+                output_id=out,
+            )
+        else:
+            transitions.set_candidate_status_tx(core, cand.id, "corrections_required")
+            # The step keeps its verdict output (return_to_builder_tx closes it).
+            transitions.cas_step_tx(
+                core, step.id, ("running",), "running", output_id=out
+            )
+            return_to_builder_tx(
+                engine,
+                view,
+                step,
+                packets=review.correction_set(vd, body, prior_set=prior_set),
+                source="review",
+                source_id=vd,
+                outcome="corrections_required",
+            )
+    await _after(engine, wf.id)
+    return []
+
+
+# --- recovery -----------------------------------------------------------------
+
+
+def recover(engine: DeliveryEngine) -> None:
+    """Daemon start (before the engine kicks workflows): every `running`
+    validation was interrupted (no digest; spec §5.5), and an open Core step
+    left `running` goes back to `pending`, so `advance` starts a fresh
+    attempt (a validation in a fresh check checkout)."""
+    core = engine.core
+    rows = core.conn.execute(
+        "SELECT DISTINCT c.workflow_id FROM validations v JOIN candidates c"
+        " ON c.id = v.candidate_id WHERE v.status = 'running'"
+    ).fetchall()
+    for row in rows:
+        ids = validation.mark_interrupted(core, row["workflow_id"])
+        if ids:
+            log.warning(
+                "workflow %s: validation(s) %s interrupted by a restart",
+                row["workflow_id"],
+                ", ".join(ids),
+            )
+    for wf in records.workflows_with_status(core, ("active", "waiting_operator")):
+        step = records.open_step(core, wf.id)
+        if (
+            step is not None
+            and step.kind in CORE_STEP_KINDS
+            and step.state == "running"
+        ):
+            transitions.cas_step(core, step.id, ("running",), "pending")
