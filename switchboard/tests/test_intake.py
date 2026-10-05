@@ -554,6 +554,14 @@ def test_register_source_replaces_by_name(monkeypatch):
 
     class Fake:
         name = "linear"
+        # M4S Task 4 (deliberate): register_source refuses a source that does
+        # not declare its tracker secrets (S18; test_egress_config.py).
+        secret_envs = ()
+
+        def secret_dirs(self, config):
+            return ()
+
+        # end M4S Task 4
 
         def capture(self, *a, **k):
             raise NotImplementedError

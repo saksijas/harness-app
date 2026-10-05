@@ -111,14 +111,15 @@ worker_cli: /usr/local/libexec/switchboard/worker-cli
 # Claude Code bash sandbox for every agent session: seatbelt on macOS,
 # bubblewrap (plus socat) on Linux. Sessions refuse to start when it is
 # unavailable. Set enabled: false only on a machine without it (doctor FAILs).
+# M4S: enabled: false is a config error in server mode (worker_user set).
 sandbox:
   enabled: true
-  network_allowed_domains:
-    - pypi.org
-    - files.pythonhosted.org
-    - registry.npmjs.org
-  # github.com is not listed (M4S): it accepts uploads. Add it only if a
-  # build truly needs it; doctor warns.
+  # M4S: empty. Each repo lists the exact hosts its builder may reach in
+  # repos.yaml (`egress: {hosts: [pypi.org, files.pythonhosted.org]}`).
+  # Anything listed here is added to every builder run; exact hostnames
+  # only (a wildcard is a config error). github.com and registry.npmjs.org
+  # accept uploads: add one only if a build truly needs it; doctor warns.
+  network_allowed_domains: []
   excluded_commands: []
 #
 # --- Deliveries (M4) ----------------------------------------------------------

@@ -34,9 +34,10 @@ import sys
 import weakref
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path  # M4S Task 4
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from switchboard.config import RepoConfig
+from switchboard.config import Config, RepoConfig  # M4S Task 4: Config
 from switchboard.core import persona_resolve, worktrees
 from switchboard.core.github import GitHubError
 from switchboard.core.models import Message, Task
@@ -268,6 +269,16 @@ class IntakeSource(Protocol):
     """Spec §11.3 (plan review: the protocol carries the capture too)."""
 
     name: str
+    # M4S Task 4 (spec §7.4, S18): the tracker secrets this source's Core
+    # side uses (env names; dirs or files under `config`). The worker env
+    # scrub and the sandbox deny-list must cover them; the tracker-token
+    # test (Task 17) plants a canary in each. `register_source` refuses a
+    # source that does not declare them.
+    secret_envs: tuple[str, ...]
+
+    def secret_dirs(self, config: Config) -> tuple[Path, ...]: ...
+
+    # end M4S Task 4
 
     def capture(self, *args: Any, **kwargs: Any) -> Brief: ...
 
@@ -276,6 +287,13 @@ class IntakeSource(Protocol):
 
 class ConversationSource:
     name = "conversation"
+    # M4S Task 4: the conversation is Core's own table; no tracker secret.
+    secret_envs: tuple[str, ...] = ()
+
+    def secret_dirs(self, config: Config) -> tuple[Path, ...]:
+        return ()
+
+    # end M4S Task 4
 
     def capture(
         self,
@@ -342,6 +360,13 @@ def _after(at: str, since: datetime) -> bool:
 
 class FormSource:
     name = "form"
+    # M4S Task 4: the dashboard form; no tracker secret.
+    secret_envs: tuple[str, ...] = ()
+
+    def secret_dirs(self, config: Config) -> tuple[Path, ...]:
+        return ()
+
+    # end M4S Task 4
 
     def capture(self, *, title: str, repo: str, body: str, now: datetime) -> Brief:
         at = iso(now)
@@ -372,6 +397,16 @@ def register_source(source: IntakeSource) -> None:
     module dict; replacing by name keeps one source per name). The engine
     resolves SOURCES lazily, so a source registered after it is built is
     still the one `on_delivered` reaches."""
+    # M4S Task 4: a source must declare its tracker secrets (S18), else a
+    # new one would escape the tracker-token test silently.
+    if not isinstance(getattr(source, "secret_envs", None), tuple) or not callable(
+        getattr(source, "secret_dirs", None)
+    ):
+        raise TypeError(
+            f"intake source {type(source).__name__} ({getattr(source, 'name', '?')})"
+            " must declare secret_envs (a tuple) and secret_dirs(config) (M4S)"
+        )
+    # end M4S Task 4
     SOURCES[source.name] = source
 
 
