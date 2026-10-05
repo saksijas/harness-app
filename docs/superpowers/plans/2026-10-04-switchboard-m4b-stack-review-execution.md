@@ -316,7 +316,7 @@ fix round changed it, see "Final fix round" for why):
 | 5 cross-stack | `test_m4b_cross_stack.py` | `m4b_cross_stack.e2e.json` | `519ac08a703ee440f5b163307febbb0ff0f91a7d` |
 | 6 recovery | `test_m4b_recovery.py` | `m4b_recovery.e2e.json` | `086c3663cbbcd3ee66ce6ed9509dc17cfe4acd0d` (was `dfed28b…`) |
 | 7 trusted base (final fix C1) | `test_m4b_trusted_base.py` | `m4b_trusted_base.e2e.json` | `6386d12a64c0045e6144f85b2d2a00694f91fbc8` (new) |
-| browser flow (Task 20) | `web-ui/e2e/m4b.spec.ts` | `m4b_browser.e2e.json` | `5c6948d7f26306a7fd9682a3625069d16464957c` (was `e842d7a…`) |
+| browser flow (Task 20) | `web-ui/e2e/m4b.spec.ts` | `m4b_browser.e2e.json` | `790aa974a36f7eb0064db45e2dc67b81c6d560c7` (was `e842d7a…`) |
 
 The Markdown export's golden file is `tests/golden/stack_export.md` (Task 8).
 
@@ -434,14 +434,14 @@ the final M4L merged). Each item: a failing test or probe first, then the fix.
 | 12 live updates | `ce38b17` | workflow-subject events also invalidate the stack queries. |
 | 13 request form | `ce38b17` | an unavailable picked persona is shown and refused (no silent substitution); cooling personas stay selectable (pinned by a test); "Reading the stack from GitHub…" while the snapshot is taken; the repository picker lists only repos registered for the links' slug. |
 | 14 wording | `2a96ef4`, `aa866f1`, `ce38b17` | "Cancelled after PR #12" (spec §12); "Whole-stack review waiting…"; the S7 failure heading "🧭 Stack review of N PRs on owner/repo". |
-| 15 `_fenced` | `0aeaf85` | no HTML escaping inside a fence (GitHub shows it literally); the fence-length rule and Linear-ref breaking are kept. No M4, M4L or M4b E2E artifact and no golden file changed: none has `<`, `>` or `&` inside a fence. |
+| 15 `_fenced` | `0aeaf85` | no HTML escaping inside a fence (GitHub shows it literally); the fence-length rule and Linear-ref breaking are kept. No pytest E2E artifact (M4, M4L or M4b) and no golden file changed: none has `<`, `>` or `&` inside a fence. The browser flow's `m4b_browser.e2e.json` changed in exactly one line, inside the export's Evidence fence (`&lt;img …&gt;` became `<img …>`). |
 | 16 test hygiene | `eeaf5ff` | one set of stack HTTP helpers (`post_stack`, `stack_call`, `get_stack`, `export_md`), one `restack` (also used by `m4b_server.py`), `_ticks` pumps the queue instead of sleeping 0.5 s. No artifact changed. |
 | export Linear keys | `0aeaf85` | the two `test_stack_export` hostile-value tests had failed since the M4L merge (M4L's final ruling breaks Linear references only for configured keys). `render_markdown(linear_keys=)` takes every repo's `linear_team`; the API and CLI pass them. |
 
 **Artifacts changed, and why:** `m4b_rerun.e2e.json` (the daemon's snapshot refs gain
 `trusted`, C1); `m4b_recovery.e2e.json` ("Cancel review" twice, the S7 heading, the
 "Whole-stack review waiting" reason; items 6 and 14); `m4b_browser.e2e.json` (one
-string, "Open the running review's activity", item 8); `m4b_trusted_base.e2e.json`
+string, "Open the running review's activity", item 8; and one Evidence line unescaped inside its fence, item 15); `m4b_trusted_base.e2e.json`
 (new, C1). No M4 or M4L artifact changed.
 
 **Tests changed on purpose in this round:** `test_stack_github_read` (the fetch's

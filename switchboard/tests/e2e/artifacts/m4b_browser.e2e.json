@@ -169,7 +169,7 @@
       "Evidence:",
       "",
       "```text",
-      "core/lock.py:3 the lock is module-wide &lt;img src=x onerror=\"window.sbPwned='evidence'\"&gt;",
+      "core/lock.py:3 the lock is module-wide <img src=x onerror=\"window.sbPwned='evidence'\">",
       "```",
       "",
       "Acceptance:",
