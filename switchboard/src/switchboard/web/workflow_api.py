@@ -324,19 +324,42 @@ def delivery_out(
         admitted_by=wf.admitted_by,
         admitted_via=wf.admitted_via,
         source=_source(core, wf.task_id),
+        events_truncated=timeline_truncated(core, wf),  # M4 final product
     )
+
+
+# M4 final product: the newest events a delivery's timeline carries.
+TASK_EVENTS_LIMIT = 500
+
+
+_TIMELINE_WHERE = (
+    "(subject_type = 'task' AND subject_id = ?)"
+    " OR (subject_type = 'workflow' AND subject_id = ?)"
+)
+
+
+def timeline_truncated(core: Core, wf: Workflow) -> bool:
+    """M4 final product: the delivery's timeline has more than
+    `TASK_EVENTS_LIMIT` events (`task_events` left the older ones out)."""
+    row = core.conn.execute(
+        f"SELECT 1 FROM events WHERE {_TIMELINE_WHERE} LIMIT 1 OFFSET ?",
+        (wf.task_id, wf.id, TASK_EVENTS_LIMIT),
+    ).fetchone()
+    return row is not None
 
 
 def task_events(core: Core, task: Task, wf: Workflow) -> list[dict[str, Any]]:
     """A delivery's timeline: the task's events and its workflow's events
     (plan decision: every M4 event is on the workflow), in one order, in the
-    shape `Core.events_for` gives."""
+    shape `Core.events_for` gives. M4 final product: only the newest
+    `TASK_EVENTS_LIMIT`, oldest first (`delivery.events_truncated` says
+    whether older ones were left out)."""
     rows = core.conn.execute(
-        "SELECT at, kind, data_json FROM events WHERE (subject_type = 'task'"
-        " AND subject_id = ?) OR (subject_type = 'workflow' AND subject_id = ?)"
-        " ORDER BY id",
-        (task.id, wf.id),
-    )
+        f"SELECT at, kind, data_json FROM events WHERE {_TIMELINE_WHERE}"
+        " ORDER BY id DESC LIMIT ?",
+        (task.id, wf.id, TASK_EVENTS_LIMIT),
+    ).fetchall()
+    rows = list(reversed(rows))
     out = []
     for row in rows:
         data = json.loads(row["data_json"])

@@ -853,6 +853,11 @@ export interface components {
             cycle_cap: number;
             /** Cycles Used */
             cycles_used: number;
+            /**
+             * Events Truncated
+             * @default false
+             */
+            events_truncated: boolean;
             /** Id */
             id: string;
             /** Latest Plan Id */

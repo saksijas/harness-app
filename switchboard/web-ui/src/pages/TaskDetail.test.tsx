@@ -148,3 +148,17 @@ test("run events keep the task view live", async () => {
     expect(calls.filter((c) => c.path === "/api/tasks/t_1")).toHaveLength(2),
   );
 });
+
+// M4 final product: a long delivery's timeline is capped by the server; the
+// page says older events are not shown (and says nothing otherwise).
+test.each([true, false])("a delivery timeline truncated=%s", async (truncated) => {
+  const events = [{ at: "2026-10-01T12:00:00+00:00", kind: "task.status", status: "active" }];
+  mockApi({
+    "GET /api/tasks/t_1": () =>
+      json({ ...task({ mode: "deliver" }), runs: [], events, delivery: delivery({ events_truncated: truncated }) }),
+  });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByText("task.status → active");
+  const note = screen.queryByText("Showing the newest 1 events; older ones are not shown.");
+  expect(note !== null).toBe(truncated);
+});

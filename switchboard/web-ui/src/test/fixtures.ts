@@ -196,6 +196,7 @@ export function delivery(overrides: Partial<Delivery> = {}): Delivery {
     admitted_by: "operator",
     admitted_via: "api",
     source: "form",
+    events_truncated: false,
     ...overrides,
   };
 }

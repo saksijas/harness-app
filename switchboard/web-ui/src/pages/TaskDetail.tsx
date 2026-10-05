@@ -152,6 +152,10 @@ export function TaskDetail() {
       <section aria-labelledby="timeline-heading">
         <h2 id="timeline-heading">Timeline</h2>
         {t.events.length === 0 && <p className="muted">No events yet.</p>}
+        {/* M4 final product: a long delivery's timeline keeps its newest events. */}
+        {delivery?.events_truncated && (
+          <p className="muted small">Showing the newest {t.events.length} events; older ones are not shown.</p>
+        )}
         <ol className="feed">
           {t.events.map((event, i) => (
             // Task events have no id in this payload; the list only grows.

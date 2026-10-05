@@ -138,6 +138,26 @@ async def test_deliver_task_creation_and_detail(api, world):
     assert same["id"] == delivery["id"] and same["status"] == "active"
 
 
+# M4 final product: a delivery's timeline is capped (a long-lived workflow
+# must not ship every event it ever wrote on each detail poll).
+async def test_delivery_timeline_keeps_the_newest_events_and_says_so(api, world):
+    world.admittable()
+    r = await create(api, world)
+    assert r.status_code == 201, r.text
+    task_id = r.json()["id"]
+    wf = rec.workflow_for_task(world.core, task_id)
+    d = (await api.get(f"/api/tasks/{task_id}")).json()
+    assert d["delivery"]["events_truncated"] is False
+    for i in range(wapi.TASK_EVENTS_LIMIT + 20):
+        world.core.record_event("workflow", wf.id, "test.filler", n=i)
+    d = (await api.get(f"/api/tasks/{task_id}")).json()
+    assert d["delivery"]["events_truncated"] is True
+    assert len(d["events"]) == wapi.TASK_EVENTS_LIMIT == 500
+    # the newest kept, oldest first
+    assert d["events"][-1]["n"] == wapi.TASK_EVENTS_LIMIT + 19
+    assert d["events"][0]["n"] == 20
+
+
 async def test_deliver_refusal_is_422_and_writes_nothing(api, world):
     world.admittable()
     world.break_("no_codex_account")
