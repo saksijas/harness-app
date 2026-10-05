@@ -44,3 +44,19 @@ export type AddRepoStatus = Omit<Schemas["RepoAddStatusOut"], "state"> & {
 
 // M3c github login
 export type GithubStatus = Schemas["GithubStatusOut"];
+
+// M4 Task 19: delivery read models (plan review I8: the field is `delivery`).
+export type Delivery = Schemas["DeliveryOut"];
+export type Step = Schemas["StepOut"];
+export type PlanVersion = Schemas["PlanVersionOut"];
+export type Output = Schemas["OutputOut"];
+export type Candidate = Schemas["CandidateOut"];
+export type Validation = Schemas["ValidationOut"];
+export type Receipt = Schemas["ReceiptOut"];
+export type Verdict = Schemas["VerdictRowOut"];
+export type PublicationOp = Schemas["PublicationOpOut"];
+export type Pr = Schemas["PrOut"];
+export type Delivered = Schemas["DeliveredOut"];
+export type ValidationCommand = Schemas["ValidationCommandOut"];
+export type CreatedTask = Schemas["CreatedTaskOut"];
+// end M4 Task 19
