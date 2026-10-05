@@ -411,3 +411,55 @@ test("shows the GitHub login state next to the other sections", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 // end M3c github login
+
+// M4 Task 19: each repo's delivery settings, read-only. Failure modes: a
+// repo without a validation block reads as "nothing to check" instead of
+// "deliveries are refused"; argv shown as one shell string; the draft
+// switch missing; settings offered as editable; an older payload without
+// the fields crashes.
+test("shows each repository's delivery settings, read-only", async () => {
+  mockApi({
+    "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
+    "GET /api/accounts": () => json(accounts()),
+    "GET /api/repos": () =>
+      json([
+        {
+          alias: "app",
+          default_branch: "main",
+          roles: {},
+          allow_mcp: false,
+          github: "octo/app",
+          publish_draft: true,
+          checklist: "docs/review-checklist.md",
+          macos_network: false,
+          validation: [
+            { name: "tests", run: ["uv", "run", "pytest", "-q"], cwd: ".", required: true, network: false, timeout_seconds: 600 },
+            { name: "lint", run: ["ruff", "check", "."], cwd: "src", required: false, network: true, timeout_seconds: 60 },
+          ],
+        },
+        { alias: "docs", default_branch: "trunk" },
+      ]),
+  });
+  renderPage(<Settings />);
+  const app = await screen.findByRole("region", { name: "Delivery settings: app" });
+  expect(within(app).getByText("octo/app")).toBeInTheDocument();
+  expect(within(app).getByText("draft PRs")).toBeInTheDocument();
+  expect(within(app).getByText("docs/review-checklist.md")).toBeInTheDocument();
+  const commands = within(app).getByRole("list", { name: "Validation commands" });
+  const items = within(commands).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("tests");
+  expect(items[0]).toHaveTextContent("uv run pytest -q");
+  expect(items[0]).toHaveTextContent("required");
+  expect(items[1]).toHaveTextContent("optional");
+  expect(items[1]).toHaveTextContent("network");
+  expect(items[1]).toHaveTextContent("in src");
+  const docs = screen.getByRole("region", { name: "Delivery settings: docs" });
+  expect(within(docs).getByText("not set")).toBeInTheDocument();
+  expect(within(docs).getByText(/deliveries are refused/)).toBeInTheDocument();
+  expect(within(docs).getByText("ready for review")).toBeInTheDocument();
+  for (const region of [app, docs]) {
+    expect(within(region).queryByRole("button")).toBeNull();
+    expect(within(region).queryByRole("textbox")).toBeNull();
+    expect(within(region).queryByRole("checkbox")).toBeNull();
+  }
+});

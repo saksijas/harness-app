@@ -207,3 +207,67 @@ test("a question arriving live shows up in Needs you", async () => {
   );
   expect(await screen.findByRole("link", { name: /Claude wants to push/ })).toBeInTheDocument();
 });
+
+// M4 Task 19. Failure modes: a workflow question (no run) shows no task; a
+// plan gate lands under Failures; delivered PRs are missing or link
+// somewhere other than the PR; an older inbox payload without `delivered`
+// crashes the page.
+test("workflow questions name their task; delivered PRs have their own section", async () => {
+  mockApi({
+    "GET /api/overview": () => json(overview()),
+    "GET /api/inbox": () =>
+      json({
+        questions: [
+          question({
+            id: "q_gate",
+            run_id: null,
+            kind: "approval",
+            workflow_id: "wf_1",
+            task_id: "t_1",
+            task_title: "Add health",
+            body: { gate: "plan", title: "Approve the plan", actions: ["approve"] },
+          }),
+          question({
+            id: "q_cap",
+            run_id: null,
+            kind: "failure",
+            workflow_id: "wf_2",
+            task_id: "t_2",
+            task_title: "Add metrics",
+            body: { error_kind: "cycle_cap", actions: ["manual"] },
+          }),
+        ],
+        runs: [],
+        delivered: [
+          {
+            task_id: "t_3",
+            title: "Add logging",
+            workflow_id: "wf_3",
+            delivered_at: "2026-10-01T12:00:00+00:00",
+            pr: { number: 7, url: "https://github.com/octo/app/pull/7", draft: true, not_approved: true, adopted: false, head_sha: "c".repeat(40) },
+          },
+        ],
+      }),
+  });
+  renderPage(<Overview />);
+  const needs = await screen.findByRole("region", { name: "Needs you" });
+  expect(await within(needs).findByText(/Add health/)).toBeInTheDocument();
+  const failures = screen.getByRole("region", { name: "Failures" });
+  expect(within(failures).getByText(/Add metrics/)).toBeInTheDocument();
+  const delivered = screen.getByRole("region", { name: "Delivered" });
+  const pr = within(delivered).getByRole("link", { name: "PR #7" });
+  expect(pr).toHaveAttribute("href", "https://github.com/octo/app/pull/7");
+  expect(pr).toHaveAttribute("rel", "noreferrer noopener");
+  expect(within(delivered).getByRole("link", { name: "Add logging" })).toHaveAttribute("href", "/tasks/t_3");
+  expect(delivered).toHaveTextContent("draft, not approved");
+});
+
+test("an inbox without delivered entries says so", async () => {
+  mockApi({
+    "GET /api/overview": () => json(overview()),
+    "GET /api/inbox": () => json({ questions: [], runs: [] }),
+  });
+  renderPage(<Overview />);
+  const delivered = await screen.findByRole("region", { name: "Delivered" });
+  expect(await within(delivered).findByText("No pull requests yet.")).toBeInTheDocument();
+});

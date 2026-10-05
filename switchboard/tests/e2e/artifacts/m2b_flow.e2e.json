@@ -131,6 +131,34 @@
     ]
   },
   {
+    "delivery": {
+      "plan_bar_on_screen": true,
+      "plan_html": {
+        "img": 0,
+        "links": [
+          "https://example.com/docs"
+        ],
+        "script": 0
+      },
+      "timeline_headings": [
+        "Brief",
+        "Plan v1",
+        "Plan approval",
+        "Build #1",
+        "Candidate c1",
+        "Validation of c1",
+        "Build #2 (correction 1)",
+        "Candidate c2",
+        "Validation of c2",
+        "Review r1",
+        "Build #3 (correction 2)",
+        "Candidate c3",
+        "Validation of c3",
+        "Review r2",
+        "Publish",
+        "PR #1"
+      ]
+    },
     "hook": "Hook Stop: ./scripts/check-everything-before-the-agent-stopscheck-everything-before-the-agent-stopscheck-everything-before-the-agent-stopscheck-everything-before-the-agent-stops.sh (binary missing)",
     "inbox_on_screen_after_personas": true,
     "nav_on_screen": {
@@ -142,8 +170,12 @@
       "Settings": true
     },
     "overflow_px": {
+      "delivery_timeline": 0,
       "new_task": 0,
       "personas": 0,
+      "plan_editor": 0,
+      "plan_page": 0,
+      "plan_request_changes": 0,
       "run": 0,
       "settings": 0
     },

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAccountChecks, useCheckAccount, useMe, useRepos } from "../api/queries";
-import type { Account } from "../api/types";
+import type { Account, Repo } from "../api/types";
 import { AddRepo } from "../components/AddRepo";
 import { GithubLogin } from "../components/GithubLogin"; // M3c github login
 
@@ -44,6 +44,60 @@ function FixLine({ a }: { a: Account }) {
   }
   return <div className="muted small fix">fix: {a.fix}</div>;
 }
+
+// M4 Task 19
+/** A repo's delivery settings from repos.yaml, read-only (they change in
+ * the file, not here). Older payloads carry none of the fields. */
+function RepoDelivery({ repo }: { repo: Repo }) {
+  const commands = repo.validation ?? null;
+  const id = `repo-delivery-${repo.alias}`;
+  return (
+    <section className="repo-delivery" aria-labelledby={id}>
+      <h3 id={id}>Delivery settings: {repo.alias}</h3>
+      <dl className="facts">
+        <div>
+          <dt>GitHub</dt>
+          <dd>{repo.github ?? "not set"}</dd>
+        </div>
+        <div>
+          <dt>Pull requests</dt>
+          <dd>{repo.publish_draft ? "draft PRs" : "ready for review"}</dd>
+        </div>
+        <div>
+          <dt>Review checklist</dt>
+          <dd>{repo.checklist ?? "none"}</dd>
+        </div>
+        {repo.macos_network && (
+          <div>
+            <dt>macOS network</dt>
+            <dd>allowed for validation</dd>
+          </div>
+        )}
+      </dl>
+      {commands === null ? (
+        <p className="muted small">
+          No validation commands: deliveries are refused until repos.yaml has a validation block.
+        </p>
+      ) : (
+        <ul className="small commands" aria-label="Validation commands">
+          {commands.map((c) => (
+            <li key={c.name}>
+              <strong>{c.name}</strong> <code>{c.run.join(" ")}</code>
+              <span className="muted">
+                {" · "}
+                {c.required ? "required" : "optional"}
+                {c.network && " · network"}
+                {c.cwd && c.cwd !== "." && ` · in ${c.cwd}`}
+                {` · ${c.timeout_seconds} s`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+// end M4 Task 19
 
 interface Props {
   /** The first wait before accounts are refetched while a check is still
@@ -124,6 +178,9 @@ export function Settings({ checkPollMs }: Props = {}) {
               </tbody>
             </table>
           ))}
+        {/* M4 Task 19 */}
+        {repos.data?.map((r) => <RepoDelivery key={r.alias} repo={r} />)}
+        {/* end M4 Task 19 */}
         <AddRepo />
         <h2>App</h2>
         <p className="muted small">Switchboard {__APP_VERSION__}</p>

@@ -25,6 +25,11 @@ export const keys = {
   repoAdd: (alias: string) => ["repo-add", alias] as const,
   // M3c github login
   github: ["github"] as const,
+  // M4 Task 19: every query of one delivery workflow starts with this.
+  workflow: (id: string) => ["workflow", id] as const,
+  candidates: (id: string) => ["workflow", id, "candidates"] as const,
+  publication: (id: string) => ["workflow", id, "publication"] as const,
+  output: (id: string, outputId: string) => ["workflow", id, "output", outputId] as const,
 };
 
 export const useMe = () =>
@@ -264,3 +269,36 @@ export const useGithub = () =>
     staleTime: 30_000,
   });
 // end M3c github login
+
+// M4 Task 19: a delivery's candidates (validations, receipts, verdicts),
+// publication operations and step outputs (plans, build reports).
+export const useCandidates = (wfId: string) =>
+  useQuery({
+    queryKey: keys.candidates(wfId),
+    queryFn: () =>
+      unwrap(api.GET("/api/workflows/{wf_id}/candidates", { params: { path: { wf_id: wfId } } })),
+    enabled: wfId !== "",
+  });
+
+export const usePublication = (wfId: string, enabled = true) =>
+  useQuery({
+    queryKey: keys.publication(wfId),
+    queryFn: () =>
+      unwrap(api.GET("/api/workflows/{wf_id}/publication", { params: { path: { wf_id: wfId } } })),
+    enabled: enabled && wfId !== "",
+  });
+
+/** An output never changes once stored: fetched once. */
+export const useOutput = (wfId: string, outputId: string | null | undefined) =>
+  useQuery({
+    queryKey: keys.output(wfId, outputId ?? ""),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/workflows/{wf_id}/outputs/{output_id}", {
+          params: { path: { wf_id: wfId, output_id: outputId ?? "" } },
+        }),
+      ),
+    enabled: wfId !== "" && Boolean(outputId),
+    staleTime: Infinity,
+  });
+// end M4 Task 19

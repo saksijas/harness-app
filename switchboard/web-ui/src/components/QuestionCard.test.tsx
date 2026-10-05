@@ -355,3 +355,114 @@ test("failure: the retry disclosure controls its account group", async () => {
   expect(first).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("group", { name: "Retry on another account" })).toBe(target);
 });
+
+// M4 Task 19: workflow questions (no run). Failure modes, written first:
+// 10. A workflow approval (plan gate, agent-config gate) answered with the
+//     run shape {allow} (always refused), or by the a/d shortcuts.
+// 11. Cap actions shown as raw names; `publish_draft` sent without the
+//     operator confirming that the PR will be a not-approved draft.
+// 12. The agent-config gate hides which paths it is about.
+// 13. An escalated routine question cannot be answered; an empty answer is
+//     sent; a non-escalated one offers an answer (it is the orchestrator's).
+const WF = { run_id: null, workflow_id: "wf_1", task_id: "t_1", task_title: "Add health" };
+
+test("cap question: clear labels; publish_draft only after confirmation", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
+  const body = {
+    error_kind: "cycle_cap",
+    detail: "The reviewer still requires 1 correction(s) after 5 correction cycles.",
+    summary_plain: "One problem is left.",
+    packets: [{ id: "P1", summary_plain: "Lock kept", file: "core/runs.py", line_start: 41 }],
+    agent_config_paths: [".claude/settings.json"],
+    actions: ["one_more_cycle", "publish_draft", "manual", "cancel"],
+    plan: {},
+  };
+  renderPage(<QuestionCard question={question({ ...WF, kind: "failure", body })} focused />);
+  expect(screen.getByRole("link", { name: "Add health" })).toHaveAttribute("href", "/tasks/t_1");
+  expect(screen.getByText("One problem is left.")).toBeInTheDocument();
+  expect(screen.getByText("Lock kept")).toBeInTheDocument();
+  expect(screen.getByText(".claude/settings.json")).toBeInTheDocument();
+  expect(
+    screen.getAllByRole("button").map((b) => b.textContent),
+  ).toEqual([
+    "One more correction cycle",
+    "Publish as draft PR, not approved",
+    "Take over manually",
+    "Cancel delivery",
+  ]);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await userEvent.click(screen.getByRole("button", { name: "Publish as draft PR, not approved" }));
+  expect(confirm.mock.calls[0]?.[0]).toMatch(/draft PR marked not approved/);
+  expect(calls).toHaveLength(0);
+  confirm.mockReturnValue(true);
+  await userEvent.click(screen.getByRole("button", { name: "Publish as draft PR, not approved" }));
+  await waitFor(() => expect(calls[0]?.body).toEqual({ answer: { action: "publish_draft" } }));
+});
+
+test("workflow retry takes an optional note", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
+  const body = { error_kind: "step_failed", detail: "boom", actions: ["retry_step", "manual", "cancel"], plan: {} };
+  renderPage(<QuestionCard question={question({ ...WF, kind: "failure", body })} />);
+  await userEvent.type(screen.getByRole("textbox", { name: "Note for the retry (optional)" }), "try again");
+  await userEvent.click(screen.getByRole("button", { name: "Retry this step" }));
+  await waitFor(() =>
+    expect(calls[0]?.body).toEqual({ answer: { action: "retry_step", note: "try again" } }),
+  );
+});
+
+test("agent-config gate lists its paths and answers with actions, never allow/deny", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
+  const body = {
+    gate: "agent_config",
+    paths: [".claude/settings.json", "AGENTS.md"],
+    diff_stat: [{ path: ".claude/settings.json", added: 3, deleted: 1 }],
+    detail: "This draft PR would publish changes to agent configuration.",
+    actions: ["allow", "manual", "cancel"],
+    plan: {},
+  };
+  renderPage(<QuestionCard question={question({ ...WF, kind: "approval", body })} focused />);
+  const paths = screen.getByRole("list", { name: "Agent configuration paths" });
+  expect(within(paths).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    ".claude/settings.json +3 −1",
+    "AGENTS.md",
+  ]);
+  expect(screen.queryByRole("textbox", { name: "Reason (optional)" })).toBeNull();
+  await userEvent.keyboard("a");
+  expect(calls).toHaveLength(0);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Allow these changes",
+    "Take over manually",
+    "Cancel delivery",
+  ]);
+  await userEvent.click(screen.getByRole("button", { name: "Allow these changes" }));
+  await waitFor(() => expect(calls[0]?.body).toEqual({ answer: { action: "allow" } }));
+});
+
+test("plan gate links to the plan page and offers no inline allow/deny", () => {
+  const body = {
+    gate: "plan",
+    version: 2,
+    summary_plain: "Add GET /health",
+    actions: ["approve", "request_changes", "cancel"],
+  };
+  renderPage(<QuestionCard question={question({ ...WF, kind: "approval", body })} />);
+  expect(screen.getByText("Add GET /health")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Open the plan (v2)" })).toHaveAttribute(
+    "href",
+    "/tasks/t_1/plan",
+  );
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+});
+
+test("an escalated routine question takes a text answer", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
+  const body = { question: "Which port?", context: "the config has two", escalated: true, note: "not sure" };
+  renderPage(<QuestionCard question={question({ kind: "routine", body })} />);
+  expect(screen.getByText("Which port?")).toBeInTheDocument();
+  expect(screen.getByText("the config has two")).toBeInTheDocument();
+  const send = screen.getByRole("button", { name: "Send answer" });
+  expect(send).toBeDisabled();
+  await userEvent.type(screen.getByRole("textbox", { name: "Your answer" }), "8080");
+  await userEvent.click(send);
+  await waitFor(() => expect(calls[0]?.body).toEqual({ answer: { text: "8080" } }));
+});

@@ -9,6 +9,10 @@ import { questionLabel } from "./QuestionCard";
  * - Needs you: pending questions other than failures.
  * - Ready to inspect: runs that finished their turn (idle) with nothing pending.
  * - Failures: failure questions, and failed runs that have none.
+ * - Delivered (M4 Task 19): delivered workflows with their PR links.
+ *
+ * Workflow questions (plan gate, agent-config gate, failures, the cap) sit
+ * in the same groups and name their task.
  *
  * Read-only on purpose: entries link to the question or run; nothing here
  * answers (no a/d shortcuts, so a key can never hit a question the operator
@@ -23,6 +27,7 @@ export function Inbox({ overview }: { overview: Overview }) {
   const failedRuns = overview.runs.filter((r) => r.status === "failed" && !explained.has(r.id));
   const ready = overview.runs.filter((r) => r.status === "idle" && !r.pending_question_id);
   const loading = inbox.isPending && <p className="muted">Loading…</p>;
+  const delivered = inbox.data?.delivered ?? []; // M4 Task 19 (older payloads: none)
 
   return (
     <section className="inbox" aria-labelledby="inbox-heading">
@@ -67,6 +72,34 @@ export function Inbox({ overview }: { overview: Overview }) {
           ))}
         </ul>
       </section>
+
+      {/* M4 Task 19: delivered workflows and their pull requests. */}
+      <section aria-labelledby="delivered-heading">
+        <h3 id="delivered-heading">Delivered</h3>
+        {loading}
+        {inbox.isSuccess && delivered.length === 0 && (
+          <p className="muted">No pull requests yet.</p>
+        )}
+        <ul>
+          {delivered.map((d) => (
+            <li key={d.workflow_id ?? d.task_id}>
+              <Link to={`/tasks/${d.task_id}`}>{d.title}</Link>
+              <div className="muted small">
+                <a href={d.pr.url} rel="noreferrer noopener" target="_blank">
+                  PR #{d.pr.number}
+                </a>
+                {d.pr.not_approved
+                  ? " · draft, not approved"
+                  : d.pr.draft
+                    ? " · draft"
+                    : " · ready for review"}
+                {d.delivered_at && ` · ${ago(d.delivered_at)}`}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {/* end M4 Task 19 */}
 
       <p className="small">
         <Link to="/questions">All questions</Link>

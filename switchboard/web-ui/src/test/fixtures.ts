@@ -147,3 +147,153 @@ export function setupOut(overrides: Partial<Setup> = {}): Setup {
       claude_agents: [], hooks: [], mcp_claude: [], mcp_codex: [], enabled_plugins: {}, problems: [] },
     ...overrides };
 }
+
+// M4 Task 19: delivery read models.
+import type { Candidate, Delivery, Output, Receipt, Repo, Step, Verdict } from "../api/types";
+
+export function step(overrides: Partial<Step> = {}): Step {
+  return {
+    id: "st_1",
+    seq: 1,
+    kind: "plan",
+    purpose: "initial",
+    state: "succeeded",
+    run_id: null,
+    candidate_id: null,
+    output_id: null,
+    error: null,
+    created_at: AT,
+    started_at: AT,
+    finished_at: AT,
+    ...overrides,
+  };
+}
+
+export function delivery(overrides: Partial<Delivery> = {}): Delivery {
+  return {
+    id: "wf_1",
+    status: "active",
+    cycles_used: 0,
+    cycle_cap: 5,
+    personas: {
+      build: { id: "p_build", name: "Builder", runtime: "claude" },
+      plan: { id: "p_plan", name: "Planner", runtime: "claude" },
+      review: { id: "p_review", name: "Reviewer", runtime: "codex" },
+    },
+    branch: "sb/t_1",
+    base_ref: "main",
+    repo_slug: "octo/app",
+    start_sha: "a".repeat(40),
+    approved_plan_id: null,
+    latest_plan_id: null,
+    open_step: null,
+    waiting_reason: null,
+    question_id: null,
+    steps: [],
+    pr: null,
+    plans: [],
+    questions: [],
+    admitted_by: "operator",
+    admitted_via: "api",
+    source: "form",
+    ...overrides,
+  };
+}
+
+export function output(overrides: Partial<Output> = {}): Output {
+  return {
+    id: "so_1",
+    step_id: "st_1",
+    kind: "plan",
+    schema_id: "switchboard.plan/1",
+    author: "agent",
+    status: "accepted",
+    version: 1,
+    body: { summary_plain: "Add GET /health", acceptance_criteria: ["returns 200"] },
+    text: "# Health endpoint\n\nAdd it.",
+    sha256: "0".repeat(64),
+    problems: [],
+    created_at: AT,
+    ...overrides,
+  };
+}
+
+export function receipt(overrides: Partial<Receipt> = {}): Receipt {
+  return {
+    seq: 1,
+    name: "tests",
+    argv: ["uv", "run", "pytest", "-q"],
+    cwd: ".",
+    required: true,
+    network: false,
+    status: "passed",
+    exit_code: 0,
+    timed_out: false,
+    duration_ms: 1200,
+    output_sha256: "1".repeat(64),
+    output_bytes: 10,
+    output_tail: "3 passed",
+    receipt_sha256: "2".repeat(64),
+    ...overrides,
+  };
+}
+
+export function verdict(overrides: Partial<Verdict> = {}): Verdict {
+  return {
+    id: "vd_1",
+    verdict: "approved",
+    status: "accepted",
+    runtime: "codex",
+    account: "codex-b",
+    persona_id: "p_review",
+    reviewed_sha: "c".repeat(40),
+    summary_plain: "Looks right.",
+    packets: [],
+    resolved: [],
+    notes: [],
+    base_sha: "a".repeat(40),
+    evidence_digest: `sha256:${"d".repeat(64)}`,
+    step_id: "st_review",
+    created_at: AT,
+    ...overrides,
+  };
+}
+
+export function candidate(overrides: Partial<Candidate> = {}): Candidate {
+  return {
+    id: "cd_1",
+    seq: 1,
+    status: "frozen",
+    head_sha: "c".repeat(40),
+    base_sha: "a".repeat(40),
+    target_sha: "a".repeat(40),
+    files_changed: 2,
+    insertions: 10,
+    deletions: 1,
+    changed: [],
+    agent_config_paths: [],
+    validations: [],
+    verdicts: [],
+    tree_sha: "e".repeat(40),
+    step_id: "st_freeze",
+    correction_of: null,
+    created_at: AT,
+    ...overrides,
+  };
+}
+
+export function repo(overrides: Partial<Repo> = {}): Repo {
+  return {
+    alias: "app",
+    default_branch: "main",
+    roles: {},
+    allow_mcp: false,
+    github: null,
+    validation: null,
+    macos_network: false,
+    checklist: null,
+    publish_draft: false,
+    ...overrides,
+  };
+}
+// end M4 Task 19
