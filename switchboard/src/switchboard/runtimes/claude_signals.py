@@ -1,0 +1,256 @@
+"""M4R Task 2: the Claude runtime's signals for the heartbeat and the caps
+(M4R spec §2.1, §2.3, §7.1), read only from the SDK's structured messages,
+never from agent text.
+
+`ClaudeRuntime._pump` keeps one `ConnectionSignals` per connection:
+- **tools**: a `ToolUseBlock` opens its id (reported right after the M4
+  `tool_use` of the same block); a `ToolResultBlock` in a `UserMessage`
+  closes it, named "unknown" if this connection never saw it open. A
+  `ResultMessage` ends the turn, so it closes whatever is still open: a tool
+  whose result never came (an interrupt) must not look like a tool running
+  for hours in the next turn (a false `tool_overrun`).
+- **usage**: each `ResultMessage` becomes one `UsageSample`, sent before the
+  runtime reports `turn_finished`/`failed`.
+- **rate limits**: a `RateLimitEvent` becomes one `run.runtime.rate_limit`
+  timeline event with its status and reset time only (the heartbeat's
+  `usage_limit` label reads it).
+
+Usage semantics, from the result schema of the CLI the locked SDK bundles
+(claude-agent-sdk 0.2.162, CLI 2.1.285): `modelUsage` and `total_cost_usd`
+are running totals across the turns of a connection ("read the latest result
+rather than summing across results"); "a resumed or forked session continues
+from the totals its transcript saved, when it has them (so the first result
+already carries the earlier turns)"; "a mid-session /clear resets the running
+total"; "crash/startup-error results may carry zeroed usage"; `usage` is
+"MAIN AGENT LOOP ONLY ... per-turn". Hence:
+- a **segment is one session**, `<run>:<session id>`, not one connection: a
+  resumed connection continues its session's totals, so Core's delta against
+  the previous sample of the segment stays right across resumes and daemon
+  restarts. A reset gives later messages a new session id, hence a new
+  segment; if the CLI kept the id, the connection rolls the segment itself.
+  A total that went down anyway (a transcript without saved totals) is Core's
+  down-going rule (Task 4): a new segment, never a negative delta.
+- `seq` must therefore be unique across connections of one segment, after a
+  daemon restart too: it is microseconds since the epoch, strictly increasing
+  in this process (`MonotonicSeq`). It orders; it does not count.
+- a sample whose token counts are all zero is not sent: it carries nothing,
+  and a zeroed crash result would read as a reset to Core, which would then
+  count the next total in full.
+- without `model_usage`, the per-turn `usage` is a `delta`, and the cost is
+  None: `total_cost_usd` is a running total, so it cannot be a delta (Core
+  marks the task's cost incomplete). It stays in `raw`.
+
+The field names below are the SDK's (`ResultMessage`, `types.ModelUsage`) and
+the bundled CLI's schema; `usage` is the Anthropic API shape, which the SDK
+does not type. Live item L1 confirms them and the semantics on a host's CLI.
+"""
+
+import logging
+import math
+import time
+import uuid
+from collections.abc import Callable, Mapping
+from typing import Any, Literal
+
+from claude_agent_sdk import (
+    ConversationResetMessage,
+    RateLimitEvent,
+    ResultMessage,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+)
+
+from switchboard.runtimes.base import UsageSample
+
+log = logging.getLogger(__name__)
+
+# UsageSample counter -> key of one `model_usage` entry (running totals).
+MODEL_USAGE_KEYS = {
+    "input_tokens": "inputTokens",
+    "output_tokens": "outputTokens",  # thinking included
+    "cache_read_tokens": "cacheReadInputTokens",
+    "cache_write_tokens": "cacheCreationInputTokens",
+    # Optional in the CLI schema, "already counted inside outputTokens".
+    "reasoning_tokens": "thinkingTokens",
+}
+# UsageSample counter -> key of the per-turn `usage` dict (a delta).
+TURN_USAGE_KEYS = {
+    "input_tokens": "input_tokens",
+    "output_tokens": "output_tokens",
+    "cache_read_tokens": "cache_read_input_tokens",
+    "cache_write_tokens": "cache_creation_input_tokens",
+}
+TOKEN_FIELDS = tuple(MODEL_USAGE_KEYS)
+
+RATE_LIMIT_EVENT = "run.runtime.rate_limit"
+RATE_LIMIT_STATUSES = frozenset({"allowed", "allowed_warning", "rejected"})
+
+# ClaudeSDKClient._transport (set by connect, cleared by disconnect) ->
+# SubprocessCLITransport._process (the anyio Process of the CLI, or of the
+# worker_cli sudo hop, which execs it). The same path the orchestrator's kill
+# walks (orchestrator/claude_brain.CLI_PROCESS_PATH), so doctor's "sdk
+# process" line covers the worker pid too; a test pins both against the SDK.
+CLI_PROCESS_PATH = ("_transport", "_process")
+
+
+def cli_pid(client: Any) -> int | None:
+    """The pid of the CLI behind a ClaudeSDKClient, or None if the session,
+    the transport or the process is not there (or the SDK moved them): the
+    heartbeat then judges open tools by `tool_overrun` only (spec §2.1, K3)."""
+    obj = client
+    for name in CLI_PROCESS_PATH:
+        obj = getattr(obj, name, None)
+    pid = getattr(obj, "pid", None)
+    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+        return pid
+    return None
+
+
+class MonotonicSeq:
+    """Sample numbers that never repeat in a segment: microseconds since the
+    epoch, bumped past the last one handed out (a clock step back, two samples
+    in one microsecond). Unique across daemon restarts unless the wall clock
+    went back by more than the outage."""
+
+    def __init__(self, clock_ns: Callable[[], int] = time.time_ns) -> None:
+        self._clock_ns = clock_ns
+        self._last = 0
+
+    def __call__(self) -> int:
+        self._last = max(self._clock_ns() // 1000, self._last + 1)
+        return self._last
+
+
+next_seq = MonotonicSeq()  # module-level so tests can swap it
+
+
+def _count(value: Any) -> int:
+    """A token count, or 0 for anything that is not a finite count."""
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return max(value, 0)
+    if isinstance(value, float) and math.isfinite(value) and value >= 0:
+        return int(value)
+    return 0
+
+
+def _cost(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    value = float(value)
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def usage_sample(msg: ResultMessage, segment: str, seq: int) -> UsageSample | None:
+    """One ResultMessage as a sample (spec §7.1), or None if it carries no
+    tokens (a zeroed crash or startup result, or no usage at all)."""
+    mu = msg.model_usage
+    counts = dict.fromkeys(TOKEN_FIELDS, 0)
+    kind: Literal["running_total", "delta"]
+    if isinstance(mu, Mapping):  # running totals per session, summed over models
+        kind = "running_total"
+        for entry in mu.values():
+            if isinstance(entry, Mapping):
+                for field, key in MODEL_USAGE_KEYS.items():
+                    counts[field] += _count(entry.get(key))
+        cost = _cost(msg.total_cost_usd)
+    else:  # per-turn usage only: a delta; the running-total cost cannot be one
+        kind = "delta"
+        turn = msg.usage if isinstance(msg.usage, Mapping) else {}
+        for field, key in TURN_USAGE_KEYS.items():
+            counts[field] = _count(turn.get(key))
+        cost = None
+    if not any(counts.values()):
+        return None
+    return UsageSample(
+        segment=segment,
+        seq=seq,
+        kind=kind,
+        cost_usd=cost,
+        raw={
+            "usage": msg.usage,
+            "model_usage": mu,
+            "total_cost_usd": msg.total_cost_usd,
+            "num_turns": msg.num_turns,
+        },
+        **counts,
+    )
+
+
+def rate_limit_data(msg: RateLimitEvent) -> dict[str, Any]:
+    """Status and reset time only; an unknown status is "unknown"."""
+    info = msg.rate_limit_info
+    status = getattr(info, "status", None)
+    resets_at = getattr(info, "resets_at", None)
+    if isinstance(resets_at, bool) or not isinstance(resets_at, int):
+        resets_at = None
+    known = isinstance(status, str) and status in RATE_LIMIT_STATUSES
+    return {
+        "status": status if known else "unknown",
+        "resets_at": resets_at,
+    }
+
+
+class ConnectionSignals:
+    """The signal state of one Claude connection. Never raises into the
+    stream: every callback is guarded, as `ClaudeRuntime._report_tool` is."""
+
+    def __init__(self, run_id: str) -> None:
+        self.run_id = run_id
+        self.open_tools: dict[str, str] = {}  # tool id -> name, this connection
+        # session id -> suffix, for a session whose totals this connection
+        # saw reset without the CLI changing the id.
+        self._rolled: dict[str, str] = {}
+        self._nonce = uuid.uuid4().hex[:8]  # for a result with no session id
+
+    async def observe(self, cb: Any, msg: Any) -> None:
+        """Everything but tool opens, before the runtime's own handling of
+        `msg` (usage must reach Core before `turn_finished`/`failed`)."""
+        try:
+            if isinstance(msg, UserMessage) and isinstance(msg.content, list):
+                for block in msg.content:
+                    if isinstance(block, ToolResultBlock):
+                        name = self.open_tools.pop(block.tool_use_id, "unknown")
+                        await self._tool_state(cb, block.tool_use_id, "closed", name)
+            elif isinstance(msg, ResultMessage):
+                sample = usage_sample(msg, self.segment(msg.session_id), next_seq())
+                if sample is not None:
+                    await self._guard(cb, "usage", self.run_id, sample)
+                # The turn is over: nothing of it is still running.
+                for tool_id, name in list(self.open_tools.items()):
+                    del self.open_tools[tool_id]
+                    await self._tool_state(cb, tool_id, "closed", name)
+            elif isinstance(msg, ConversationResetMessage):
+                self._rolled[msg.session_id] = uuid.uuid4().hex[:8]
+            elif isinstance(msg, RateLimitEvent):
+                await self._guard(
+                    cb,
+                    "record_runtime_event",
+                    self.run_id,
+                    RATE_LIMIT_EVENT,
+                    rate_limit_data(msg),
+                )
+        except Exception:
+            log.exception("could not read the signals of a message for %s", self.run_id)
+
+    async def opened(self, cb: Any, block: ToolUseBlock) -> None:
+        """A tool started (after the M4 `tool_use` of the same block)."""
+        self.open_tools[block.id] = block.name
+        await self._tool_state(cb, block.id, "open", block.name)
+
+    def segment(self, session_id: str | None) -> str:
+        sid = session_id or f"c{self._nonce}"
+        base = f"{self.run_id}:{sid}"
+        suffix = self._rolled.get(sid)
+        return f"{base}:{suffix}" if suffix else base
+
+    async def _tool_state(self, cb: Any, tool_id: str, state: str, name: str) -> None:
+        await self._guard(cb, "tool_state", self.run_id, tool_id, state, name)
+
+    async def _guard(self, cb: Any, method: str, *args: Any) -> None:
+        try:
+            await getattr(cb, method)(*args)
+        except Exception:
+            log.exception("could not report %s for %s", method, self.run_id)
