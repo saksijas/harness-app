@@ -11,6 +11,8 @@
         },
         "note": {
           "default": "",
+          "maxLength": 2000,
+          "minLength": 0,
           "title": "Note",
           "type": "string"
         },
@@ -37,6 +39,8 @@
         "file": {
           "anyOf": [
             {
+              "maxLength": 500,
+              "minLength": 0,
               "type": "string"
             },
             {
@@ -48,6 +52,7 @@
         "line": {
           "anyOf": [
             {
+              "minimum": 1,
               "type": "integer"
             },
             {
@@ -194,6 +199,8 @@
       "properties": {
         "note": {
           "default": "",
+          "maxLength": 2000,
+          "minLength": 0,
           "title": "Note",
           "type": "string"
         },
@@ -228,6 +235,8 @@
       "type": "string"
     },
     "branch": {
+      "maxLength": 255,
+      "minLength": 1,
       "title": "Branch",
       "type": "string"
     },
@@ -261,6 +270,8 @@
       "type": "array"
     },
     "repository": {
+      "maxLength": 200,
+      "minLength": 1,
       "title": "Repository",
       "type": "string"
     },
@@ -283,6 +294,7 @@
       "type": "string"
     },
     "step_id": {
+      "pattern": "^st_[0-9a-f]{12}$",
       "title": "Step Id",
       "type": "string"
     },

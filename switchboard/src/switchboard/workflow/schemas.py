@@ -21,6 +21,8 @@ DIGEST_RE = r"^sha256:[0-9a-f]{64}$"
 # (q_.../c1, named after that question).
 PACKET_REF_RE = r"^(vd|va|q)_[0-9a-f]{12}/(p|c)[0-9]{1,3}$"
 PACKET_ID_RE = r"^p[0-9]{1,3}$"
+# M4 security review: Task 2's step ids (store.new_id("st"): 12 lowercase hex).
+STEP_ID_RE = r"^st_[0-9a-f]{12}$"
 
 
 def _text(lo: int, hi: int) -> Any:
@@ -30,15 +32,17 @@ def _text(lo: int, hi: int) -> Any:
 Sha = Annotated[str, StringConstraints(pattern=SHA_RE)]
 Digest = Annotated[str, StringConstraints(pattern=DIGEST_RE)]
 PacketRef = Annotated[str, StringConstraints(pattern=PACKET_REF_RE)]
+StepId = Annotated[str, StringConstraints(pattern=STEP_ID_RE)]
 
 
 class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, populate_by_name=True)
+    # M4 security review: no populate_by_name, so `schema_` is an extra key.
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class PlanOut(Strict):
     schema_: Literal["switchboard.plan/1"] = Field(alias="schema")
-    step_id: str
+    step_id: StepId
     plan_file: Literal["plan.md"]
     summary_plain: _text(1, 4000)
     acceptance_criteria: list[_text(1, 1000)] = Field(min_length=1, max_length=50)
@@ -62,7 +66,7 @@ class Addressed(Strict):
 
 class BuildOut(Strict):
     schema_: Literal["switchboard.build/1"] = Field(alias="schema")
-    step_id: str
+    step_id: StepId
     summary_plain: _text(1, 4000)
     claimed_head_sha: Sha | None
     tests_run: list[TestRun] = Field(max_length=50)
@@ -98,26 +102,26 @@ class Packet(Strict):
 class Resolution(Strict):
     packet_id: PacketRef
     status: Literal["resolved", "unresolved"]
-    note: str = ""
+    note: _text(0, 2000) = ""
 
 
 class Note(Strict):
-    file: str | None
-    line: int | None
+    file: _text(0, 500) | None
+    line: Annotated[int, Field(ge=1)] | None
     text: _text(1, 2000)
 
 
 class ContractCheck(Strict):
     item: _text(1, 200)
     result: Literal["pass", "finding", "n/a"]
-    note: str = ""
+    note: _text(0, 2000) = ""
 
 
 class VerdictOut(Strict):
     schema_: Literal["switchboard.verdict/1"] = Field(alias="schema")
-    step_id: str
-    repository: str
-    branch: str
+    step_id: StepId
+    repository: _text(1, 200)
+    branch: _text(1, 255)
     reviewed_sha: Sha
     base_sha: Sha
     evidence_digest: Digest

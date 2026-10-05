@@ -392,3 +392,107 @@ def test_committed_json_schemas_match_the_models(tmp_path):
     packaged = Path(schemas.__file__).parent / "schemas"
     for path in written:
         assert path.read_text() == (packaged / path.name).read_text(), path.name
+
+
+# M4 security review (Task 3 fixes). Failure modes: (I) a 5 000-digit integer
+# makes json.loads raise ValueError (int max str digits), which escaped the
+# "never raises" reader; a lone surrogate (\ud800) is valid JSON but cannot be
+# encoded later (a crash when Core stores it); (minor) unbounded strings
+# (step_id, repository, branch, note file/text, resolution/contract notes),
+# Note.line < 1, and `schema_` accepted as an alias of `schema`.
+@pytest.mark.parametrize(
+    "raw, needle",
+    [
+        (b'{"x": ' + b"1" * 5000 + b"}", "integer"),
+        (b'{"x": ' + b"1" * 21 + b"}", "integer"),
+        (b'{"x": -' + b"9" * 21 + b"}", "integer"),
+        (b'{"x": "\\ud800"}', "surrogate"),
+    ],
+    ids=["5000-digits", "21-digits", "negative-21-digits", "lone-surrogate"],
+)
+def test_hostile_numbers_and_surrogates_are_rejected(raw, needle):
+    with pytest.raises(outputs.OutputRejected, match=needle):
+        outputs.parse_json(raw)
+    assert outputs.parse_json(b'{"x": ' + b"9" * 20 + b"}")["x"] == int("9" * 20)
+
+
+def test_a_huge_integer_in_a_step_file_is_a_problem_not_a_crash(tmp_path):
+    d = out(tmp_path)
+    (d / "plan.json").write_bytes(b'{"x": ' + b"1" * 5000 + b"}")
+    (d / "plan.md").write_text("# p\n")
+    r = outputs.read_step_output("plan", tmp_path, STEP)
+    assert not r.ok and "integer" in r.problems[0]
+
+
+@pytest.mark.parametrize(
+    "kind, name, body, needle",
+    [
+        ("plan", "plan.json", plan_json(step_id="x" * 200_000), "step_id: "),
+        ("plan", "plan.json", plan_json(step_id="st_0123456789AB"), "step_id: "),
+        ("build_report", "build.json", build_json(step_id="st_1"), "step_id: "),
+        ("verdict", "verdict.json", verdict_json(repository="r" * 300), "repository"),
+        ("verdict", "verdict.json", verdict_json(branch="b" * 300), "branch"),
+        ("verdict", "verdict.json", verdict_json(repository=""), "repository"),
+        (
+            "verdict",
+            "verdict.json",
+            verdict_json(notes=[{"file": "f" * 600, "line": 1, "text": "t"}]),
+            "notes.0.file",
+        ),
+        (
+            "verdict",
+            "verdict.json",
+            verdict_json(notes=[{"file": None, "line": -5, "text": "t"}]),
+            "notes.0.line",
+        ),
+        (
+            "verdict",
+            "verdict.json",
+            verdict_json(notes=[{"file": "a", "line": 0, "text": "t"}]),
+            "notes.0.line",
+        ),
+        (
+            "verdict",
+            "verdict.json",
+            verdict_json(
+                resolved=[
+                    {
+                        "packet_id": "vd_0123456789ab/p1",
+                        "status": "resolved",
+                        "note": "n" * 5000,
+                    }
+                ]
+            ),
+            "resolved.0.note",
+        ),
+        (
+            "verdict",
+            "verdict.json",
+            verdict_json(
+                contract_checks=[{"item": "x", "result": "pass", "note": "n" * 5000}]
+            ),
+            "contract_checks.0.note",
+        ),
+    ],
+)
+def test_strings_are_bounded(tmp_path, kind, name, body, needle):
+    if kind == "plan":
+        write_plan(tmp_path, body)
+    else:
+        write_one(tmp_path, name, body)
+    r = outputs.read_step_output(kind, tmp_path, STEP)
+    assert not r.ok and any(p.startswith(needle) for p in r.problems), r.problems
+    assert all(len(p) <= 300 for p in r.problems)
+
+
+def test_schema_underscore_is_not_an_alias(tmp_path):
+    body = plan_json()
+    body["schema_"] = body.pop("schema")
+    write_plan(tmp_path, body)
+    r = outputs.read_step_output("plan", tmp_path, STEP)
+    assert not r.ok and any("schema" in p for p in r.problems)
+    write_plan(tmp_path, {**plan_json(), "schema_": "switchboard.plan/1"})
+    assert not outputs.read_step_output("plan", tmp_path, STEP).ok
+    write_plan(tmp_path, plan_json())
+    r = outputs.read_step_output("plan", tmp_path, STEP)
+    assert r.ok and r.body["schema"] == "switchboard.plan/1"

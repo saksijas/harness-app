@@ -176,6 +176,15 @@ def _no_constants(name: str) -> Any:
     raise OutputRejected(f"JSON contains {name}")
 
 
+MAX_INT_DIGITS = 20  # M4 security review: no output needs more
+
+
+def _small_int(literal: str) -> int:
+    if len(literal.lstrip("-")) > MAX_INT_DIGITS:
+        raise OutputRejected(f"JSON has an integer longer than {MAX_INT_DIGITS} digits")
+    return int(literal)
+
+
 def parse_json(data: bytes) -> Any:
     try:
         text = data.decode("utf-8", errors="strict")
@@ -184,13 +193,26 @@ def parse_json(data: bytes) -> Any:
     _scan_depth(text, MAX_DEPTH)
     try:
         value = json.loads(
-            text, object_pairs_hook=_no_duplicates, parse_constant=_no_constants
+            text,
+            object_pairs_hook=_no_duplicates,
+            parse_constant=_no_constants,
+            parse_int=_small_int,  # M4 security review
         )
     except json.JSONDecodeError as exc:
         raise OutputRejected(f"not valid JSON: {exc.msg} at line {exc.lineno}") from exc
     except RecursionError as exc:  # belt and braces: the scan should prevent it
         raise OutputRejected(f"JSON is nested deeper than {MAX_DEPTH} levels") from exc
+    # M4 security review: json raises ValueError for an integer past Python's
+    # digit limit (parse_int refuses those first; this is the backstop).
+    except ValueError as exc:
+        raise OutputRejected("JSON has an integer or number it cannot read") from exc
     _depth(value, MAX_DEPTH)
+    # A lone surrogate (\ud800) is valid JSON but no UTF-8: refused here,
+    # before anything tries to store or send it.
+    try:
+        json.dumps(value, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise OutputRejected("JSON has a lone surrogate (not encodable text)") from exc
     return value
 
 

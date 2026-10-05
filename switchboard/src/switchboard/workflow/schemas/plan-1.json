@@ -42,6 +42,7 @@
       "type": "string"
     },
     "step_id": {
+      "pattern": "^st_[0-9a-f]{12}$",
       "title": "Step Id",
       "type": "string"
     },
