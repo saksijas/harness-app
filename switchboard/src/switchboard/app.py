@@ -213,6 +213,14 @@ def build(
             core.set_kv(linear_intake.POLL_KEY, replace(st, on=False).to_json())
     # end M4L Task 10
 
+    # M4b Task 11: stack review tasks carry a `stack_review` task source;
+    # registered for this app's life like M4L's LinearSource.
+    from switchboard.workflow.stack import intake as stack_intake
+
+    stack_source = stack_intake.StackSource()
+    workflow_intake.register_source(stack_source)
+    # end M4b Task 11
+
     async def send_to_user(text: str) -> None:
         if telegram is not None:
             await telegram.send_to_user(text)
@@ -381,6 +389,9 @@ def build(
             if linear_source is not None:
                 workflow_intake.unregister_source(linear_source)
             # end M4L Task 10
+            # M4b Task 11
+            workflow_intake.unregister_source(stack_source)
+            # end M4b Task 11
             # M3c Task 10: a clone in flight is cancelled (moved aside, and
             # recorded as failed), not left running past shutdown; M3c Task 10
             # fixes: "Check now" probes and the picker's listing too.
