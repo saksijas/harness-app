@@ -1,0 +1,563 @@
+[
+  {
+    "links": [
+      "https://github.com/octo/app/pull/11",
+      "https://github.com/octo/app/pull/12",
+      "https://github.com/octo/app/pull/13"
+    ],
+    "order": "#11 \u2192 #12 \u2192 #13",
+    "refusal": [
+      "PR #11's base is `main`, but the PR before it (#12) has head `stack-b`. Did you mean #11, #12, #13?",
+      "Fix: list the PRs bottom first",
+      "Use #11, #12, #13"
+    ],
+    "step": "1 the wrong order is refused; the suggestion rewrites the links"
+  },
+  {
+    "badges": [
+      "reviewing",
+      "waiting",
+      "waiting",
+      "waiting"
+    ],
+    "chips": [
+      [
+        "#11",
+        "https://github.com/octo/app/pull/11"
+      ],
+      [
+        "#12",
+        "https://github.com/octo/app/pull/12"
+      ],
+      [
+        "#13",
+        "https://github.com/octo/app/pull/13"
+      ]
+    ],
+    "header": [
+      "Stack review",
+      "octo/app",
+      "#11 \u2192 #12 \u2192 #13",
+      "current Snapshot 1 \u00b7 taken <ago> \u00b7 checked <ago>",
+      "Reviewers: Stack Reviewer (claude) per PR \u00b7 Stack Reviewer (claude) whole stack",
+      "Open the task (runs and activity)",
+      "Check now",
+      "Rerun",
+      "Export"
+    ],
+    "step": "2 Review starts the review; PR #11 is reviewing",
+    "url": "/app/stack-reviews/sr1"
+  },
+  {
+    "agents": [
+      {
+        "kind": "review_pr",
+        "pr": 11
+      },
+      {
+        "open": [
+          "review_pr",
+          12,
+          "running"
+        ],
+        "workflow": "active"
+      },
+      {
+        "kind": "review_pr",
+        "pr": 12
+      },
+      {
+        "open": [
+          "review_pr",
+          13,
+          "running"
+        ],
+        "workflow": "active"
+      },
+      {
+        "kind": "review_pr",
+        "pr": 13
+      },
+      {
+        "open": [
+          "review_combined",
+          null,
+          "running"
+        ],
+        "workflow": "active"
+      },
+      {
+        "kind": "review_combined",
+        "pr": null
+      },
+      {
+        "open": null,
+        "workflow": "completed"
+      }
+    ],
+    "badges": [
+      "reviewed",
+      "reviewed",
+      "reviewed",
+      "reviewed"
+    ],
+    "finding": [
+      "Important",
+      "so1/p1",
+      "One lock serialises every queue <img src=x onerror=\"window.sbPwned='finding'\"> <script>window.sbPwned='finding'</script>",
+      "core/lock.py:3-5 \u00b7 commit sha5:7",
+      "Details",
+      "Evidence",
+      "core/lock.py:3 the lock is module-wide <img src=x onerror=\"window.sbPwned='evidence'\">",
+      "Acceptance criterion",
+      "each queue has its own lock",
+      "Required correction",
+      "move the lock onto the queue",
+      "Required tests",
+      "two queues push concurrently"
+    ],
+    "finding_links": [
+      "https://github.com/octo/app/blob/sha5/core/lock.py#L3-L5",
+      "https://github.com/octo/app/commit/sha5"
+    ],
+    "header": [
+      "Stack review",
+      "octo/app",
+      "#11 \u2192 #12 \u2192 #13",
+      "current Snapshot 1 \u00b7 taken <ago> \u00b7 checked <ago>",
+      "Reviewers: Stack Reviewer (claude) per PR \u00b7 Stack Reviewer (claude) whole stack",
+      "Open the task (runs and activity)",
+      "Check now",
+      "Rerun",
+      "Export"
+    ],
+    "step": "3 the reviewers finish; the cards fill live, one finding on #12",
+    "title_12_is_text": true,
+    "verdicts": [
+      "No blocking findings",
+      "Changes suggested: 1 important",
+      "No blocking findings",
+      "No blocking findings"
+    ]
+  },
+  {
+    "export": [
+      "## Switchboard stack review: `octo/app` [#11](https://github.com/octo/app/pull/11) \u2192 [#12](https://github.com/octo/app/pull/12) \u2192 [#13](https://github.com/octo/app/pull/13)",
+      "",
+      "Snapshot `ss2` taken `2026-10-05T09:00:00+00:00` on `sha6:7` (base `main`). Reviewed by Stack Reviewer (claude). Read-only: Switchboard posted nothing to GitHub.",
+      "",
+      "### PR [#11](https://github.com/octo/app/pull/11) \u2014 Add the queue (`sha3:7`, range `sha1:7`..`sha3:7`, 1 commit)",
+      "",
+      "**No blocking findings.**",
+      "",
+      "```text",
+      "PR #\u200d11 is fine.",
+      "```",
+      "",
+      "### PR [#12](https://github.com/octo/app/pull/12) \u2014 Add the queue lock \\<img src=x onerror=\"window.sbPwned='title'\"\\> \\<script\\>window.sbPwned='title'\\</script\\> (`sha5:7`, range `sha3:7`..`sha5:7`, 1 commit)",
+      "",
+      "**Changes suggested**: 1 important.",
+      "",
+      "```text",
+      "The lock is shared by every queue.",
+      "```",
+      "",
+      "- **Important** `core/lock.py:3-5` in `sha5:7` \u2014 One lock serialises every queue \\<img src=x onerror=\"window.sbPwned='finding'\"\\> \\<script\\>window.sbPwned='finding'\\</script\\>",
+      "",
+      "<details><summary>Details</summary>",
+      "",
+      "Evidence:",
+      "",
+      "```text",
+      "core/lock.py:3 the lock is module-wide &lt;img src=x onerror=\"window.sbPwned='evidence'\"&gt;",
+      "```",
+      "",
+      "Acceptance:",
+      "",
+      "```text",
+      "each queue has its own lock",
+      "```",
+      "",
+      "Correction:",
+      "",
+      "```text",
+      "move the lock onto the queue",
+      "```",
+      "",
+      "Tests:",
+      "",
+      "- two queues push concurrently",
+      "",
+      "</details>",
+      "",
+      "### PR [#13](https://github.com/octo/app/pull/13) \u2014 Expose the lock in the API (`sha6:7`, range `sha5:7`..`sha6:7`, 1 commit)",
+      "",
+      "**No blocking findings.**",
+      "",
+      "```text",
+      "PR #\u200d13 is fine.",
+      "```",
+      "",
+      "### Cross-stack",
+      "",
+      "**No blocking findings.**",
+      "",
+      "```text",
+      "The stack fits together.",
+      "```",
+      ""
+    ],
+    "has_stale_block": false,
+    "inbox": "Stack review: octo/app #11 \u2192 #12 \u2192 #13",
+    "step": "4 Export shows the Markdown and copies it; the inbox lists the review"
+  },
+  {
+    "banner": [
+      "PR #12 changed after this review. Findings may no longer apply.",
+      "Rerun"
+    ],
+    "check_now_disabled": true,
+    "export_stale": [
+      "> **Stale:** PR #12 head `sha5:7` \u2192 `sha4:7` after this review. Rerun before relying on these findings."
+    ],
+    "header": [
+      "Stack review",
+      "octo/app",
+      "#11 \u2192 #12 \u2192 #13",
+      "stale: #12 changed Snapshot 1 \u00b7 taken <ago> \u00b7 checked <ago>",
+      "Reviewers: Stack Reviewer (claude) per PR \u00b7 Stack Reviewer (claude) whole stack",
+      "Open the task (runs and activity)",
+      "Check now",
+      "Rerun",
+      "Export"
+    ],
+    "pr_view_calls_for_check": 3,
+    "pushed": {
+      "head": "sha4"
+    },
+    "step": "5 #12 moves; Check now marks the review stale"
+  },
+  {
+    "badges": [
+      "reviewing",
+      "waiting",
+      "waiting",
+      "waiting"
+    ],
+    "header": [
+      "Stack review",
+      "octo/app",
+      "#11 \u2192 #12 \u2192 #13",
+      "current Snapshot 2 \u00b7 taken <ago> \u00b7 checked <ago>",
+      "Reviewers: Stack Reviewer (claude) per PR \u00b7 Stack Reviewer (claude) whole stack",
+      "Open the task (runs and activity)",
+      "Check now",
+      "Rerun",
+      "Export"
+    ],
+    "history": [
+      "Snapshot 2 \u00b7 active \u00b7 current \u00b7 0 findings \u00b7 <ago> (shown)",
+      "Snapshot 1 \u00b7 completed \u00b7 stale \u00b7 1 finding \u00b7 <ago>"
+    ],
+    "progress": [
+      "Reviewing PR #11.",
+      "reviewer working"
+    ],
+    "refused": [
+      "PR #13 is not based on the current head of PR #12 (`sha4:7`)",
+      "Fix: restack the PRs above it (for example `git rebase --update-refs`), push, and try again"
+    ],
+    "restacked": {
+      "head": "sha2"
+    },
+    "step": "6 Rerun is refused until #13 is restacked, then snapshot 2 runs"
+  },
+  {
+    "header": [
+      "Stack review",
+      "octo/app",
+      "#11 \u2192 #12 \u2192 #13",
+      "stale: #12 changed Snapshot 1 \u00b7 taken <ago> \u00b7 checked <ago>",
+      "Reviewers: Stack Reviewer (claude) per PR \u00b7 Stack Reviewer (claude) whole stack",
+      "Open the task (runs and activity)",
+      "Check now",
+      "Rerun",
+      "Export"
+    ],
+    "step": "7 snapshot 1 stays readable from History",
+    "verdicts": [
+      "No blocking findings",
+      "Changes suggested: 1 important",
+      "No blocking findings",
+      "No blocking findings"
+    ]
+  },
+  {
+    "dialogs": [
+      "Take a new snapshot and review the stack again?",
+      "Take a new snapshot and review the stack again?"
+    ],
+    "pages": {
+      "export": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "inbox": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "request refused": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "request reordered": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "rerun refused": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "results": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "review started": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "snapshot 1 from history": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "snapshot 2 running": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "stale": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      }
+    },
+    "step": "8 every page fits the phone and kept PR and agent HTML as text"
+  },
+  {
+    "checkouts": [
+      [
+        "t1.pr11",
+        "review_pr",
+        "sha3",
+        false,
+        true
+      ]
+    ],
+    "forbidden_gh_calls": [],
+    "gh_calls": [
+      "api user",
+      "pr view"
+    ],
+    "remote_refs_unchanged": true,
+    "review": "sr1",
+    "snapshots": [
+      {
+        "agent_config_paths": [],
+        "changes": [],
+        "combined_base": "sha1",
+        "digest": "dig1",
+        "findings": [],
+        "freshness": "current",
+        "id": "ss1",
+        "prs": [
+          [
+            1,
+            11,
+            "main",
+            "sha1",
+            "sha3",
+            "sha1",
+            [
+              "sha3"
+            ]
+          ],
+          [
+            2,
+            12,
+            "stack-a",
+            "sha3",
+            "sha4",
+            "sha3",
+            [
+              "sha5",
+              "sha4"
+            ]
+          ],
+          [
+            3,
+            13,
+            "stack-b",
+            "sha4",
+            "sha2",
+            "sha4",
+            [
+              "sha2"
+            ]
+          ]
+        ],
+        "seq": 2,
+        "superseded_by": null,
+        "top_head": "sha2",
+        "verdicts": []
+      },
+      {
+        "agent_config_paths": [],
+        "changes": [
+          {
+            "field": "head",
+            "now": "sha4",
+            "pr": 12,
+            "was": "sha5"
+          }
+        ],
+        "combined_base": "sha1",
+        "digest": "dig2",
+        "findings": [
+          [
+            "so1/p1",
+            "packet",
+            "pr",
+            12,
+            [],
+            "sha5",
+            "sha5",
+            "core/lock.py:3-5",
+            "Important"
+          ]
+        ],
+        "freshness": "stale",
+        "id": "ss2",
+        "prs": [
+          [
+            1,
+            11,
+            "main",
+            "sha1",
+            "sha3",
+            "sha1",
+            [
+              "sha3"
+            ]
+          ],
+          [
+            2,
+            12,
+            "stack-a",
+            "sha3",
+            "sha5",
+            "sha3",
+            [
+              "sha5"
+            ]
+          ],
+          [
+            3,
+            13,
+            "stack-b",
+            "sha5",
+            "sha6",
+            "sha5",
+            [
+              "sha6"
+            ]
+          ]
+        ],
+        "seq": 1,
+        "superseded_by": "ss1",
+        "top_head": "sha6",
+        "verdicts": [
+          [
+            "pr",
+            11,
+            "approved"
+          ],
+          [
+            "pr",
+            12,
+            "corrections_required"
+          ],
+          [
+            "pr",
+            13,
+            "approved"
+          ],
+          [
+            "stack",
+            null,
+            "approved"
+          ]
+        ]
+      }
+    ],
+    "step": "server facts",
+    "steps": [
+      [
+        "review_pr",
+        11,
+        "running"
+      ]
+    ],
+    "telegram": [
+      "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 1 important, 0 cross-stack. https://box.ts.net/app/stack-reviews/sr1"
+    ],
+    "workflow": "active"
+  }
+]
