@@ -110,7 +110,9 @@ def test_denies_non_string_paths_and_patterns(tmp_path, bad) -> None:
     [
         "Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "WebFetch",
         "WebSearch", "Task", "Agent", "LS", "TodoWrite", "KillShell", "Unknown",
-        "", "mcp__other__read", "mcp__switchboard__answer_question",
+        # M4 Task 16: answer_question is now a tool (routine questions only);
+        # any other answering name stays denied.
+        "", "mcp__other__read", "mcp__switchboard__answer_permission",
         "mcp__switchboard__", "mcp__switchboard__status_x",
     ],
 )  # fmt: skip

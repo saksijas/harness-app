@@ -1,0 +1,254 @@
+[
+  {
+    "build_run": {
+      "account": "claude-a",
+      "id": "r1",
+      "session_id": "sess-r1"
+    },
+    "builder_session": [
+      "resumed"
+    ],
+    "correction_run": {
+      "account": "claude-a",
+      "id": "r2",
+      "session_id": "sess-r1"
+    },
+    "correction_step": {
+      "id": "st1",
+      "kind": "build",
+      "purpose": "correction"
+    },
+    "cycles": [
+      1,
+      5
+    ],
+    "packets": [
+      [
+        "vd1/p1",
+        "core/queue.py",
+        3,
+        4
+      ],
+      [
+        "vd1/p2",
+        "tests/test_queue.py",
+        1,
+        2
+      ]
+    ],
+    "prompt_refs_in_order": true,
+    "step": "1 r1 corrections_required (p1, p2) -> correction build resumes"
+  },
+  {
+    "candidates": [
+      [
+        1,
+        "superseded",
+        "sha1",
+        null
+      ],
+      [
+        2,
+        "validated",
+        "sha2",
+        "vd1"
+      ]
+    ],
+    "delta_range": "sha1..sha2",
+    "prompt_carries_dispute": true,
+    "rereview_of": "vd1",
+    "step": "2 p1 fixed, p2 disputed -> c2 frozen, c1 superseded -> r2 re-review",
+    "validation": [
+      "passed"
+    ]
+  },
+  {
+    "body": [
+      "Plan summary:",
+      "",
+      "```text",
+      "Make POST /queue answer 409 for a locked task.",
+      "```",
+      "",
+      "## What changed",
+      "- queue: 409 for a locked task",
+      "- queue: name the unlocked status",
+      "",
+      "## Files",
+      "2 files, +12 \u22120",
+      "- `core/queue.py` (+6 \u22120)",
+      "- `tests/test_queue.py` (+6 \u22120)",
+      "",
+      "## Verification",
+      "| command | result | duration |",
+      "|---|---|---|",
+      "| unit (`<python> -m pytest -q -p no:cacheprovider tests`), required | passed | 1s |",
+      "",
+      "Evidence digest `dig1` (Switchboard receipts; candidate `1d14d9f`).",
+      "",
+      "## Review",
+      "",
+      "Reviewed by Reviewer (codex) at `1d14d9f`: approved after 1 correction cycle (2 review rounds).",
+      "",
+      "Reviewer's summary:",
+      "",
+      "```text",
+      "Reviewed against the plan.",
+      "```",
+      "",
+      "<details><summary>Switchboard identity</summary>",
+      "",
+      "- task t1",
+      "- workflow wf1",
+      "- candidate cd1 (c2)",
+      "- verdict vd2",
+      "- plan so1 (sha256 <plan>)",
+      "- brief source form",
+      "- head `sha2` on base `sha3`",
+      "",
+      "</details>"
+    ],
+    "candidates": [
+      [
+        1,
+        "superseded",
+        "sha1"
+      ],
+      [
+        2,
+        "published",
+        "sha2"
+      ]
+    ],
+    "cycles": [
+      1,
+      5
+    ],
+    "followups": [
+      [
+        "packet p1 is outside the delta: a re-review opens new packets only for regressions in the changed files (file in the delta, or regression_of a delta file); the delta is: core/queue.py"
+      ]
+    ],
+    "ops": [
+      [
+        "push",
+        "succeeded",
+        1
+      ],
+      [
+        "pr",
+        "succeeded",
+        1
+      ]
+    ],
+    "prs": [
+      [
+        1,
+        false,
+        "sha2",
+        "sb-bot"
+      ]
+    ],
+    "step": "3 r2: outside-delta packet rejected -> resolved -> approved -> PR",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        7,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        8,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        9,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        10,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        11,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "telegram": [
+      [
+        "\ud83e\udded Queue answers 409 \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ],
+      [
+        "PR opened: Queue answers 409 https://github.com/octo/app/pull/1",
+        "https://github.com/octo/app/pull/1"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig2"
+      ],
+      [
+        1,
+        "passed",
+        "dig1"
+      ]
+    ],
+    "verdicts": [
+      [
+        "corrections_required",
+        "accepted"
+      ],
+      [
+        "approved",
+        "accepted"
+      ]
+    ]
+  }
+]

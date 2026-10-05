@@ -1,0 +1,1150 @@
+[
+  {
+    "cap": {
+      "actions": [
+        "one_more_cycle",
+        "publish_draft",
+        "manual",
+        "cancel"
+      ],
+      "agent_config_paths": [],
+      "detail": "The independent review still requires 1 correction after 5 correction cycles.",
+      "error_kind": "cycle_cap",
+      "packets": [
+        {
+          "file": "core/queue.py",
+          "id": "vd1/p1",
+          "line_start": 8,
+          "severity": "Important",
+          "summary_plain": "Round 6: the status table is still incomplete."
+        }
+      ],
+      "telegram_buttons": [
+        "One more correction cycle",
+        "Take over manually",
+        "Cancel delivery",
+        "Publish draft (not approved)"
+      ]
+    },
+    "step": "1 the sixth review still requires corrections -> cap"
+  },
+  {
+    "candidates": [
+      [
+        1,
+        "superseded",
+        "sha2"
+      ],
+      [
+        2,
+        "superseded",
+        "sha3"
+      ],
+      [
+        3,
+        "superseded",
+        "sha4"
+      ],
+      [
+        4,
+        "superseded",
+        "sha5"
+      ],
+      [
+        5,
+        "superseded",
+        "sha6"
+      ],
+      [
+        6,
+        "superseded",
+        "sha7"
+      ],
+      [
+        7,
+        "published",
+        "sha1"
+      ]
+    ],
+    "cycles": [
+      6,
+      6
+    ],
+    "ops": [
+      [
+        "push",
+        "succeeded",
+        1
+      ],
+      [
+        "pr",
+        "succeeded",
+        1
+      ]
+    ],
+    "pr": {
+      "headRefOid": "sha1",
+      "isDraft": false,
+      "number": 1
+    },
+    "prs": [
+      [
+        1,
+        false,
+        "sha1",
+        "sb-bot"
+      ]
+    ],
+    "step": "2 world A: one_more_cycle -> cycle 6 -> approved -> PR",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        7,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        8,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        9,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        10,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        11,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        12,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        13,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        14,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        15,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        16,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        17,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        18,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        19,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        20,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        21,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        22,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        23,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        24,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        25,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        26,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        27,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        28,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        29,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        30,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        31,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "telegram": [
+      [
+        "\ud83e\udded Queue answers 409 \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ],
+      [
+        "\ud83e\udded Queue answers 409 \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1"
+      ],
+      [
+        "PR opened: Queue answers 409 https://github.com/octo/app/pull/1",
+        "https://github.com/octo/app/pull/1"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig1"
+      ],
+      [
+        1,
+        "passed",
+        "dig2"
+      ],
+      [
+        1,
+        "passed",
+        "dig3"
+      ],
+      [
+        1,
+        "passed",
+        "dig4"
+      ],
+      [
+        1,
+        "passed",
+        "dig5"
+      ],
+      [
+        1,
+        "passed",
+        "dig6"
+      ],
+      [
+        1,
+        "passed",
+        "dig7"
+      ]
+    ],
+    "verdicts": [
+      [
+        "corrections_required",
+        "accepted"
+      ],
+      [
+        "corrections_required",
+        "accepted"
+      ],
+      [
+        "corrections_required",
+        "accepted"
+      ],
+      [
+        "corrections_required",
+        "accepted"
+      ],
+      [
+        "corrections_required",
+        "accepted"
+      ],
+      [
+        "corrections_required",
+        "accepted"
+      ],
+      [
+        "approved",
+        "accepted"
+      ]
+    ]
+  },
+  {
+    "step": "3 worlds B, C, D",
+    "worlds": {
+      "agent_config": {
+        "agent_config_question": {
+          "actions": [
+            "allow",
+            "manual",
+            "cancel"
+          ],
+          "context": "publish_draft",
+          "gate": "agent_config",
+          "paths": [
+            ".codex/config.toml"
+          ]
+        },
+        "body": [
+          "> **Not approved by review.** Switchboard stopped after 5 correction cycles (the cap) and",
+          "> the operator chose to publish this as a draft. Do not merge without reviewing it.",
+          "",
+          "**Unresolved validation failures** (review r5):",
+          "- **Critical** (no file) \u2014 The required check unit failed.",
+          "",
+          "**Failed required checks** (candidate `2cc4cb8`): unit",
+          "",
+          "**Agent configuration changed** (allowed by the operator): `.codex/config.toml`",
+          "",
+          "Plan summary:",
+          "",
+          "```text",
+          "Make POST /queue answer 409 for a locked task.",
+          "```",
+          "",
+          "## What changed",
+          "- queue: 409 for a locked task",
+          "- queue: correction 1",
+          "- queue: correction 2",
+          "- queue: correction 3",
+          "- queue: correction 4",
+          "- queue: correction 5",
+          "",
+          "## Files",
+          "4 files, +17 \u22120",
+          "- `.codex/config.toml` (+1 \u22120)",
+          "- `core/queue.py` (+8 \u22120)",
+          "- `tests/test_cap.py` (+2 \u22120)",
+          "- `tests/test_queue.py` (+6 \u22120)",
+          "",
+          "## Verification",
+          "| command | result | duration |",
+          "|---|---|---|",
+          "| unit (`<python> -m pytest -q -p no:cacheprovider tests`), required | failed (exit 1) | 1s |",
+          "",
+          "Evidence digest `dig1` (Switchboard receipts; candidate `2cc4cb8`).",
+          "",
+          "## Review",
+          "",
+          "Review did not approve this candidate (see above).",
+          "",
+          "<details><summary>Switchboard identity</summary>",
+          "",
+          "- task t1",
+          "- workflow wf1",
+          "- candidate cd1 (c6)",
+          "- plan so1 (sha256 <plan>)",
+          "- brief source form",
+          "- head `sha1` on base `sha2`",
+          "- status not approved",
+          "",
+          "</details>"
+        ],
+        "candidates": [
+          [
+            1,
+            "superseded",
+            "sha3"
+          ],
+          [
+            2,
+            "superseded",
+            "sha4"
+          ],
+          [
+            3,
+            "superseded",
+            "sha5"
+          ],
+          [
+            4,
+            "superseded",
+            "sha6"
+          ],
+          [
+            5,
+            "superseded",
+            "sha7"
+          ],
+          [
+            6,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cap": {
+          "actions": [
+            "one_more_cycle",
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "agent_config_paths": [
+            ".codex/config.toml"
+          ],
+          "detail": "Required validation still fails; 1 correction is still required after 5 correction cycles.",
+          "error_kind": "cycle_cap",
+          "packets": [
+            {
+              "file": null,
+              "id": "va1/c1",
+              "line_start": null,
+              "severity": "Critical",
+              "summary_plain": "The required check unit failed."
+            }
+          ],
+          "telegram_buttons": [
+            "One more correction cycle",
+            "Take over manually",
+            "Cancel delivery",
+            "Publish draft (not approved)"
+          ]
+        },
+        "cycles": [
+          5,
+          5
+        ],
+        "delivered_not_approved": true,
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "pr_receipt_not_approved": true,
+        "prs": [
+          [
+            1,
+            true,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "step": "agent_config",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            8,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            9,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            10,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            11,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            12,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            13,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            14,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            15,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            16,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            17,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            18,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            19,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            20,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            21,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            22,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            23,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            24,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            25,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            26,
+            "publish",
+            "initial",
+            "superseded"
+          ],
+          [
+            27,
+            "publish",
+            "retry",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ],
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ],
+          [
+            "PR opened (draft, not approved): Queue answers 409 https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig2"
+          ],
+          [
+            1,
+            "passed",
+            "dig3"
+          ],
+          [
+            1,
+            "passed",
+            "dig4"
+          ],
+          [
+            1,
+            "passed",
+            "dig5"
+          ],
+          [
+            1,
+            "passed",
+            "dig6"
+          ],
+          [
+            1,
+            "failed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ]
+        ]
+      },
+      "manual": {
+        "cycles": [
+          5,
+          5
+        ],
+        "manual_run": {
+          "in_build_worktree": true,
+          "runtime": "claude"
+        },
+        "ops": [],
+        "prs": [],
+        "queue_status": 200,
+        "step": "manual",
+        "task_status": "draft",
+        "telegram": [
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ]
+        ],
+        "workflow": "manual"
+      },
+      "publish_draft": {
+        "body": [
+          "> **Not approved by review.** Switchboard stopped after 5 correction cycles (the cap) and",
+          "> the operator chose to publish this as a draft. Do not merge without reviewing it.",
+          "",
+          "**Unresolved review findings** (review r6 at `af661ff`):",
+          "- **Important** `core/queue.py:8` \u2014 Round 6: the status table is still incomplete.",
+          "",
+          "**Failed required checks** (candidate `af661ff`): none",
+          "",
+          "Plan summary:",
+          "",
+          "```text",
+          "Make POST /queue answer 409 for a locked task.",
+          "```",
+          "",
+          "## What changed",
+          "- queue: 409 for a locked task",
+          "- queue: correction 1",
+          "- queue: correction 2",
+          "- queue: correction 3",
+          "- queue: correction 4",
+          "- queue: correction 5",
+          "",
+          "## Files",
+          "2 files, +14 \u22120",
+          "- `core/queue.py` (+8 \u22120)",
+          "- `tests/test_queue.py` (+6 \u22120)",
+          "",
+          "## Verification",
+          "| command | result | duration |",
+          "|---|---|---|",
+          "| unit (`<python> -m pytest -q -p no:cacheprovider tests`), required | passed | 1s |",
+          "",
+          "Evidence digest `dig1` (Switchboard receipts; candidate `af661ff`).",
+          "",
+          "## Review",
+          "",
+          "Review did not approve this candidate (see above).",
+          "",
+          "Reviewer's summary:",
+          "",
+          "```text",
+          "Reviewed against the plan.",
+          "```",
+          "",
+          "<details><summary>Switchboard identity</summary>",
+          "",
+          "- task t1",
+          "- workflow wf1",
+          "- candidate cd1 (c6)",
+          "- verdict vd1",
+          "- plan so1 (sha256 <plan>)",
+          "- brief source form",
+          "- head `sha1` on base `sha2`",
+          "- status not approved",
+          "",
+          "</details>"
+        ],
+        "candidates": [
+          [
+            1,
+            "superseded",
+            "sha3"
+          ],
+          [
+            2,
+            "superseded",
+            "sha4"
+          ],
+          [
+            3,
+            "superseded",
+            "sha5"
+          ],
+          [
+            4,
+            "superseded",
+            "sha6"
+          ],
+          [
+            5,
+            "superseded",
+            "sha7"
+          ],
+          [
+            6,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          5,
+          5
+        ],
+        "delivered_not_approved": true,
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "pr_receipt_not_approved": true,
+        "prs": [
+          [
+            1,
+            true,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "step": "publish_draft",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            8,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            9,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            10,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            11,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            12,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            13,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            14,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            15,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            16,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            17,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            18,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            19,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            20,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            21,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            22,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            23,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            24,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            25,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            26,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            27,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ],
+          [
+            "PR opened (draft, not approved): Queue answers 409 https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "unresolved_listed": [
+          "- **Important** `core/queue.py:8` \u2014 Round 6: the status table is still incomplete."
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig2"
+          ],
+          [
+            1,
+            "passed",
+            "dig3"
+          ],
+          [
+            1,
+            "passed",
+            "dig4"
+          ],
+          [
+            1,
+            "passed",
+            "dig5"
+          ],
+          [
+            1,
+            "passed",
+            "dig6"
+          ],
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ]
+        ]
+      }
+    }
+  }
+]

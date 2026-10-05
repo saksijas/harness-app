@@ -3,13 +3,16 @@ import base64
 import binascii
 import logging
 import os  # M3c Task 6 fixes
+import re  # M4 Task 1
+import stat  # M4 final security review (I4)
 from collections.abc import Collection, Mapping, MutableMapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Self
 
 import yaml
 from pydantic import (
     BaseModel,
+    ConfigDict,  # M4 Task 1
     Field,
     PrivateAttr,  # M3c Task 9
     field_validator,
@@ -42,6 +45,136 @@ class AccountConfig(BaseModel):
     max_runs: int = 1
 
 
+# M4 Task 1: per-repo delivery settings (spec §5, §6.3, §8) and the daemon's
+# delivery settings. Defined before RepoConfig, whose fields use them.
+# M4 Task 1 fixes: the owner cannot start with '-' (an option to gh/git);
+# GitHub's own length limits (owner 39, name 100).
+SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
+# end M4 Task 1 fixes
+CHECK_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+def _relative_inside(value: str, what: str, *, allow_dot: bool = False) -> str:
+    """A relative POSIX path with no '..', no NUL, not absolute, not empty."""
+    if not value or "\0" in value or value.startswith(("/", "~")):
+        raise ValueError(f"{what} must be a relative path inside the checkout")
+    parts = PurePosixPath(value).parts
+    if ".." in parts:
+        raise ValueError(f"{what} must not contain '..'")
+    # M4 Task 1 fixes: one spelling per path ('./a' and 'a//b' fold), '.'
+    # (the checkout itself) only where the caller allows it, and never the
+    # git dir or anything in it (case-folded: macOS volumes ignore case).
+    normal = str(PurePosixPath(value))
+    if normal == "." and not allow_dot:
+        raise ValueError(f"{what} must name a path inside the checkout, not '.'")
+    if any(p.lower() == ".git" for p in parts):
+        raise ValueError(f"{what} must not be .git or inside it")
+    # end M4 Task 1 fixes
+    return normal
+
+
+class ValidationCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    run: list[str] = Field(min_length=1, max_length=64)  # argv, never a shell string
+    cwd: str = "."
+    timeout_seconds: int = Field(default=1200, ge=1, le=7200)
+    required: bool = True
+    network: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not CHECK_NAME_RE.fullmatch(v):
+            raise ValueError("name: lowercase letters, digits, '-', '_', at most 32")
+        return v
+
+    @field_validator("run")
+    @classmethod
+    def _argv(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("cwd")
+    @classmethod
+    def _cwd(cls, v: str) -> str:
+        return _relative_inside(v, "cwd", allow_dot=True)  # M4 Task 1 fixes
+
+
+class ValidationConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    commands: list[ValidationCommand] = Field(default_factory=list, max_length=20)
+    # Plan review I3 (unattended): on a macOS laptop a `network: true` command
+    # is refused unless the operator opts this repo in explicitly; sandbox-exec
+    # with network open is weaker than bubblewrap's namespace (spec §5.3).
+    macos_network: bool = False
+    # M4 final security review (I3): the same opt-in on a Linux laptop
+    # (bubblewrap started by the daemon as the operator). A server's
+    # check-worker needs none. Separate from macos_network, so an existing
+    # macOS opt-in never opens the network on Linux.
+    linux_network: bool = False
+
+    @model_validator(mode="after")
+    def _unique_names(self) -> Self:
+        names = [c.name for c in self.commands]
+        if len(set(names)) != len(names):
+            raise ValueError("validation command names must be unique")
+        return self
+
+
+class ReviewConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    checklist: str | None = None  # read at base_sha with `git show` (spec §6.3)
+
+    @field_validator("checklist")
+    @classmethod
+    def _checklist(cls, v: str | None) -> str | None:
+        return None if v is None else _relative_inside(v, "review.checklist")
+
+
+class PublishConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    draft: bool = False  # D13: approved PRs open ready for review unless true
+
+
+class DeliverySettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_correction_cycles: int = Field(default=5, ge=1, le=20)  # D4
+    output_retries: int = Field(default=2, ge=0, le=5)
+    fixup_cap: int = Field(default=2, ge=0, le=5)  # per candidate (spec §3.2)
+    rebuild_cap: int = Field(default=2, ge=0, le=5)  # per workflow (spec §8.5)
+    routine_answer_minutes: int = Field(default=10, ge=1, le=1440)
+    # Plan review I7 (unattended): Codex's experimentalApi + dynamic tools stay
+    # off until live checklist item (c) passes; off, a Codex worker's questions
+    # go to the operator as `decision` questions (requestUserInput).
+    codex_routine_tool: bool = False
+    # Server: the sudo hop deploy/check-worker-cli. None: laptop mode, the
+    # daemon starts bwrap (Linux) or sandbox-exec (macOS) itself (Task 5).
+    check_worker_cli: Path | None = None
+    # Where daemon-owned validation logs go; None: <db dir>/validation.
+    validation_log_dir: Path | None = None
+
+    # M4 Task 1 fixes: the same rule plugin_dir follows (no daemon-cwd paths).
+    @field_validator("validation_log_dir")
+    @classmethod
+    def _validation_log_dir_absolute(cls, v: Path | None) -> Path | None:
+        if v is not None and not v.is_absolute():
+            raise ValueError("delivery.validation_log_dir must be an absolute path")
+        return v
+
+    # end M4 Task 1 fixes
+
+
+# end M4 Task 1
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -52,6 +185,26 @@ class RepoConfig(BaseModel):
     roles: dict[str, str] = Field(default_factory=dict)
     # Project .mcp.json / .codex MCP servers are off unless the operator opts in.
     allow_mcp: bool = False
+    # M4 Task 1: delivery (spec §5, §6.3, §8). RepoConfig keeps extra="ignore"
+    # (an older daemon still reads a newer repos.yaml); the nested models
+    # forbid unknown keys, so a typo inside `validation:` fails at load.
+    github: str | None = None  # owner/name; a trailing .git is stripped
+    validation: ValidationConfig | None = None
+    review: ReviewConfig = Field(default_factory=ReviewConfig)
+    publish: PublishConfig = Field(default_factory=PublishConfig)
+
+    @field_validator("github")
+    @classmethod
+    def _github_slug(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip().removesuffix(".git")
+        name = s.split("/")[-1] if "/" in s else ""
+        if not SLUG_RE.fullmatch(s) or not name.strip("."):  # M4 Task 1 fixes
+            raise ValueError(f"github must be owner/name, got {v!r}")
+        return s
+
+    # end M4 Task 1
 
     # M3c final fixes: startup and `Config.reload_repos` both validate here.
     @field_validator("path")
@@ -168,6 +321,12 @@ class Settings(BaseModel):
     bind_socket: Path | None = None
     web_base_url: str = "http://localhost:8700"
     telegram_chat_id: int | None = None
+    # M4 final security review (I4): the bot token from a file (0600, owned
+    # by the daemon user) instead of SWITCHBOARD_TELEGRAM_TOKEN. Popping the
+    # variable does not erase the daemon's launch environment, which a
+    # same-user process can read (on macOS a validation command too). The
+    # variable still wins when both are set.
+    telegram_token_file: Path | None = None
     orchestrator_enabled: bool | None = None
     orchestrator_model: str = "claude-opus-5-5"
     orchestrator_account: str | None = None
@@ -199,6 +358,9 @@ class Settings(BaseModel):
     usage_skip_percent: int = Field(default=90, ge=1, le=100)
     # end M3c Task 5
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
+    # M4 Task 1: delivery workflows (caps, routine questions, check-worker).
+    delivery: DeliverySettings = Field(default_factory=DeliverySettings)
+    # end M4 Task 1
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header
     # only, in every bind mode (bind_socket does not require `auth`), and
@@ -356,6 +518,14 @@ class Config(BaseModel):
             raise ValueError("codex_worker_user must differ from worker_user")
         return self
 
+    # M4 Task 1
+    @model_validator(mode="after")
+    def _check_worker_in_server_mode(self) -> Self:
+        check_worker_rule(self.settings, self.repos)  # M4 Task 1 fixes
+        return self
+
+    # end M4 Task 1
+
     def codex_cli_prefix(self) -> list[str]:
         s = self.settings
         if s.worker_user and s.codex_worker_cli is not None:
@@ -457,9 +627,14 @@ class Config(BaseModel):
             merged, kept = self._merge_repos(
                 [RepoConfig.model_validate(r) for r in entries]
             )
+            warn_ignored_repo_keys(entries, path)  # M4 Task 1 fixes
             current = {r.alias: r for r in self.repos}
             fresh = [r for r in merged if current.get(r.alias) != r]
             candidate = self.model_copy(update={"repos": merged})
+            # M4 Task 1 fixes: model_copy skips the model validators; the
+            # rule startup enforces is checked on the candidate list here.
+            check_worker_rule(self.settings, merged)
+            # end M4 Task 1 fixes
             # Imported here: home_confine imports this module.
             from switchboard.runtimes.home_confine import home_confinement
 
@@ -518,6 +693,53 @@ class Config(BaseModel):
     # end M3c Task 9
 
 
+# M4 Task 1 fixes
+def check_worker_rule(settings: Settings, repos: Collection[RepoConfig]) -> None:
+    """Server mode (worker_user) runs validation commands through the sudo hop
+    deploy/check-worker-cli: a repo with a `validation:` block needs
+    `delivery.check_worker_cli`, which must be absolute. Raises ValueError.
+    Config's model validator and `Config.reload_repos` (whose model_copy
+    skips validators) both call it."""
+    d = settings.delivery
+    if d.check_worker_cli is not None and not d.check_worker_cli.is_absolute():
+        raise ValueError("delivery.check_worker_cli must be an absolute path")
+    if (
+        settings.worker_user
+        and d.check_worker_cli is None
+        and any(r.validation is not None for r in repos)
+    ):
+        raise ValueError(
+            "delivery.check_worker_cli is required when worker_user is set and a "
+            "repo has a validation block (deploy/check-worker-cli)"
+        )
+
+
+def warn_ignored_repo_keys(entries: object, source: Path) -> None:
+    """RepoConfig ignores unknown top-level keys (an older daemon reads a
+    newer file), so a typo like `valdation:` would turn checks off silently:
+    one warning per repo naming the ignored keys. Never their values."""
+    if not isinstance(entries, list):
+        return
+    known = set(RepoConfig.model_fields)
+    for i, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        extra = sorted(str(k)[:64] for k in entry if k not in known)
+        if not extra:
+            continue
+        alias = entry.get("alias")
+        name = repr(alias[:64]) if isinstance(alias, str) else f"#{i + 1}"
+        logging.getLogger(__name__).warning(
+            "%s: repo %s has unknown keys, ignored: %s",
+            source,
+            name,
+            ", ".join(extra),
+        )
+
+
+# end M4 Task 1 fixes
+
+
 def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
     """Take a secret out of the environment so no child process inherits it."""
     return environ.pop(name, None) or None
@@ -526,6 +748,46 @@ def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
 def pop_telegram_token(environ: MutableMapping[str, str]) -> str | None:
     """Take the bot token out of the environment so no child process inherits it."""
     return pop_secret(environ, TELEGRAM_TOKEN_ENV)
+
+
+# M4 final security review (I4)
+def read_secret_file(path: Path, setting: str) -> str:
+    """The stripped text of a secret file: a regular file (no symlink) that
+    only its owner can read or write. ValueError names `setting` and the
+    fix otherwise."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise ValueError(f"{setting} {path} cannot be opened: {exc.strerror}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"{setting} {path} is not a regular file")
+        if st.st_mode & 0o077:
+            raise ValueError(
+                f"{setting} {path} is readable by others; fix: chmod 600 {path}"
+            )
+        with os.fdopen(fd, closefd=False) as fh:
+            text = fh.read(4096).strip()
+    finally:
+        os.close(fd)
+    if not text:
+        raise ValueError(f"{setting} {path} is empty")
+    return text
+
+
+def telegram_token(
+    settings: "Settings", environ: MutableMapping[str, str]
+) -> str | None:
+    """The bot token: SWITCHBOARD_TELEGRAM_TOKEN (always popped from
+    `environ`), else `telegram_token_file`. ValueError for an unsafe file."""
+    token = pop_telegram_token(environ)
+    if token is None and settings.telegram_token_file is not None:
+        token = read_secret_file(settings.telegram_token_file, "telegram_token_file")
+    return token
+
+
+# end M4 final security review (I4)
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -577,11 +839,13 @@ def load_config(config_dir: Path) -> Config:
             repos_path,
         )
         missing_ok, repos_sig = True, (0, 0, -1)
+    repo_entries = [] if missing_ok else _read(repos_path).get("repos", [])
     config = Config(
         settings=settings,
         accounts=_read(config_dir / "accounts.yaml").get("accounts", []),
-        repos=[] if missing_ok else _read(repos_path).get("repos", []),
+        repos=repo_entries,
     )
+    warn_ignored_repo_keys(repo_entries, repos_path)  # M4 Task 1 fixes
     config._remember_dir(config_dir, repos_sig)
     return config
 

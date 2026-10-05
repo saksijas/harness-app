@@ -1,3 +1,4 @@
+import pytest
 import yaml
 from fastapi.testclient import TestClient
 
@@ -122,6 +123,26 @@ def test_repo_add_without_github_set_up_explains_the_fix(tmp_path, monkeypatch, 
     err = capsys.readouterr().err
     assert "gh_config_dir" in err and "fix:" in err
     assert list((tmp_path / "repos").iterdir()) == []
+
+
+# M4 final product: `task add --mode deliver` made a plain task in deliver
+# mode (a manual builder); it is refused, and nothing is written.
+def test_task_add_mode_deliver_is_refused_and_creates_nothing(tmp_path, capsys):
+    cfg_dir = write_config(tmp_path)
+    argv = ["task", "add", "--config", str(cfg_dir), "--repo", "app",
+            "--title", "Ship it", "--mode", "deliver", "--queue"]  # fmt: skip
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "create deliveries from the dashboard or chat" in captured.err
+    assert Core(connect(tmp_path / "sb.db")).list_tasks() == []
+
+
+def test_task_add_help_says_deliver_is_not_a_cli_mode(capsys):
+    with pytest.raises(SystemExit):
+        main(["task", "add", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "create deliveries from the dashboard or chat" in out
 
 
 def test_repo_add_hostile_slug_exits_1(tmp_path, monkeypatch, capsys):

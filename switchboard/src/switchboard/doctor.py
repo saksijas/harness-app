@@ -237,6 +237,15 @@ def _isolation(name: str, control: str, outcome: str, what: str) -> Check:
 def _telegram(config: Config, environ: Mapping[str, str]) -> Check:
     if config.settings.telegram_chat_id is None:
         return Check("telegram", True, "disabled (no telegram_chat_id)")
+    # M4 final security review (I4): a token file keeps it out of the env.
+    if (path := config.settings.telegram_token_file) is not None:
+        from switchboard.config import read_secret_file
+
+        try:
+            read_secret_file(path, "telegram_token_file")
+        except ValueError as exc:
+            return Check("telegram", False, str(exc))
+        return Check("telegram", True, f"telegram_token_file {path} is set")
     if environ.get(TELEGRAM_TOKEN_ENV):
         return Check("telegram", True, f"{TELEGRAM_TOKEN_ENV} is set")
     missing = (
@@ -1031,6 +1040,241 @@ def _github(
 # end M3c Task 8
 
 
+# M4 Task 10: delivery checks. Nothing here runs a validation command or any
+# repo code: git version through the runner, repo reads through the pinned
+# worktrees._run_git (hooks and fsmonitor off), the sandbox through Task 5's
+# validation.sandbox_problem and a `sudo -l` listing.
+CHECK_WORKER = "/usr/local/libexec/switchboard/check-worker"
+MIN_GIT = (2, 38)  # `git merge-tree --write-tree` (freeze conflict check)
+GIT_VERSION_RE = re.compile(r"^git version (\d+)\.(\d+)")
+ORIGIN_RE = re.compile(
+    r"^(?:https://(?:[^@/\s]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)"
+    r"([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$"
+)
+DELIVERY_DOC = "deploy/README.md"
+
+
+def origin_slug(url: str | None) -> str | None:
+    """owner/name of a github.com remote URL (https, ssh or scp form), else
+    None. Never a guess: another host or an odd shape is None."""
+    if not url:
+        return None
+    m = ORIGIN_RE.fullmatch(url.strip())
+    if m is None or m[1].split("/")[1] in (".", ".."):
+        return None
+    return m[1]
+
+
+def _git_version(runner: Runner, needed: bool) -> Check:
+    if not needed:
+        return Check(
+            "git version", True,
+            "not checked: no repo has a validation block (deliveries need git "
+            f">= {MIN_GIT[0]}.{MIN_GIT[1]})",
+        )  # fmt: skip
+    want = f"{MIN_GIT[0]}.{MIN_GIT[1]}"
+    res = runner(["git", "--no-pager", "version"])
+    m = GIT_VERSION_RE.match(res.stdout.strip()) if res.returncode == 0 else None
+    if m is None:
+        why = _reason(res) if res.returncode != 0 else repr(res.stdout.strip()[:80])
+        detail = f"cannot read the git version ({why}); deliveries need git >= {want}"
+        return Check("git version", False, f"{detail}; fix: install or upgrade git")
+    found = (int(m[1]), int(m[2]))
+    line = res.stdout.strip().splitlines()[0][:80]
+    if found < MIN_GIT:
+        return Check(
+            "git version", False,
+            f"{line}: deliveries need git >= {want} (merge-tree --write-tree); "
+            "fix: upgrade git",
+        )  # fmt: skip
+    return Check("git version", True, line)
+
+
+def _root_owned_problem(path: str) -> str | None:
+    try:
+        info = stat_path(path)
+    except OSError as exc:
+        return f"{path}: {exc.strerror or exc}"
+    if info.st_uid != 0:
+        return f"{path} is not owned by root (uid {info.st_uid})"
+    if info.st_mode & 0o022:
+        return f"{path} is group/world-writable ({stat.S_IMODE(info.st_mode):04o})"
+    return None
+
+
+# M4 final security review (C1): what doctor says about a macOS laptop.
+MACOS_BEST_EFFORT = (
+    "laptop sandbox on darwin (sandbox-exec), best effort: the profile is "
+    "(allow default) with denials (network, writes outside the checkout and "
+    "per-user temp, credential reads, every mach service but a short "
+    "allowlist, LaunchServices, AppleEvents, launcher binaries); other "
+    "escape vectors may exist, and a command can read the launch environment "
+    "of the operator's processes (keep the Telegram token in "
+    "telegram_token_file). Validate untrusted code on a Linux server "
+    f"(check-worker, {DELIVERY_DOC})"
+)
+
+
+def _delivery_sandbox(
+    config: Config, runner: Runner, platform: str, daemon_user: str
+) -> Check:
+    s = config.settings
+    name = "delivery sandbox"
+    if not any(r.validation is not None for r in config.repos):
+        return Check(name, True, "skipped: no repo has a validation block")
+    hop = s.delivery.check_worker_cli
+    if s.worker_user and hop is None:
+        # Config refuses this at startup, but Config.reload_repos swaps a new
+        # repo list in with model_copy, which skips that validator: without
+        # the hop the validation runner would be a laptop sandbox started
+        # as the daemon user.
+        with_validation = [r.alias for r in config.repos if r.validation is not None]
+        return Check(
+            name, False,
+            f"worker_user is set and {', '.join(with_validation)} has a validation "
+            "block, but delivery.check_worker_cli is not set; fix: install "
+            "deploy/check-worker and deploy/check-worker-cli and set "
+            f"delivery.check_worker_cli in switchboard.yaml ({DELIVERY_DOC}), then "
+            "restart",
+        )  # fmt: skip
+    try:
+        from switchboard.workflow.validation import sandbox_problem
+    except ImportError:
+        return Check(
+            name, False,
+            "not built: this switchboard has no validation sandbox "
+            "(switchboard.workflow.validation); fix: upgrade switchboard",
+        )  # fmt: skip
+    if (problem := sandbox_problem(config, platform=platform)) is not None:
+        return Check(name, False, problem)
+    if not (s.worker_user and hop is not None):
+        # M4 final security review (C1): sandbox-exec is best effort.
+        if platform == "darwin":
+            return Check(name, True, MACOS_BEST_EFFORT, warn=True)
+        return Check(name, True, f"laptop sandbox on {platform}")
+    problems = [p for p in map(_root_owned_problem, (str(hop), CHECK_WORKER)) if p]
+    if problems:
+        detail = "; ".join(problems)
+        return Check(name, False, f"{detail}; fix: install -o root -g root -m 0755")
+    worker = s.worker_user
+    listed = runner(
+        [SUDO, "-n", "-u", daemon_user, "--", SUDO, "-n", "-l", "-u", worker,
+         CHECK_WORKER]
+    )  # fmt: skip
+    if listed.returncode != 0:
+        return Check(
+            name, False,
+            f"{daemon_user} may not run {CHECK_WORKER} as {worker} "
+            f"({_reason(listed)}); fix: install deploy/sudoers "
+            f"({DELIVERY_DOC}, step 4)",
+        )  # fmt: skip
+    return Check(name, True, f"{hop} -> {CHECK_WORKER} as {worker}")
+
+
+def _repo_delivery(
+    config: Config, repo: Any, platform: str, github_auth: Check | None
+) -> Check:
+    from switchboard.core.worktrees import WorktreeError, _run_git
+
+    name = f"delivery {repo.alias}"
+    if repo.validation is None:
+        return Check(
+            name, True,
+            "manual tasks only: add a `validation:` block to deliver "
+            f"({DELIVERY_DOC})",
+        )  # fmt: skip
+    problems: list[str] = []
+    net = [c.name for c in repo.validation.commands if c.network]
+    if platform == "darwin" and net and not repo.validation.macos_network:
+        problems.append(
+            f"{', '.join(net)} has network: true, which a macOS laptop refuses "
+            "without the repo's opt-in; fix: set `validation.macos_network: true` "
+            "(sandbox-exec cannot confine an open network) or drop network"
+        )
+    # M4 final security review (I3): a Linux laptop needs its own opt-in.
+    laptop = config.settings.worker_user is None
+    if (
+        laptop
+        and platform.startswith("linux")
+        and net
+        and not (repo.validation.linux_network)
+    ):
+        problems.append(
+            f"{', '.join(net)} has network: true, which a Linux laptop refuses "
+            "without the repo's opt-in; fix: set `validation.linux_network: true` "
+            "(the command runs as you) or drop network"
+        )
+    try:
+        origin_url = _run_git(
+            repo.path, ["config", "--local", "--no-includes", "--get",
+                        "remote.origin.url"],
+        )  # fmt: skip
+    except (WorktreeError, OSError):
+        origin_url = None
+    origin = origin_slug(origin_url)
+    slug = repo.github or origin
+    if slug is None:
+        problems.append(
+            "no GitHub repo: remote.origin.url is not a github.com URL; fix: set "
+            "`github: owner/name` in repos.yaml"
+        )
+    elif repo.github and origin and repo.github.lower() != origin.lower():
+        problems.append(
+            f"github: {repo.github} but remote.origin.url names {origin}; "
+            "publication refuses this; fix: correct one of them"
+        )
+    # M4 final security review (M7): what would make remote calls refuse.
+    from switchboard.workflow.gitops import remote_config_problem
+
+    if (steer := remote_config_problem(repo)) is not None:
+        problems.append(steer)
+    checklist = repo.review.checklist
+    if checklist is not None:
+        ref = f"refs/heads/{repo.default_branch}"
+        try:
+            _run_git(repo.path, ["cat-file", "-e", f"{ref}:{checklist}"])
+        except (WorktreeError, OSError):
+            problems.append(
+                f"review.checklist {checklist} does not exist at {ref}; fix: "
+                "commit it to the default branch or remove review.checklist"
+            )
+    if config.settings.gh_config_dir is None:
+        problems.append(
+            "GitHub is not configured (publication needs gh); fix: switchboard "
+            "github login"
+        )
+    elif github_auth is not None and not github_auth.ok:
+        problems.append("github auth failed (see the `github auth` check)")
+    if problems:
+        return Check(name, False, "; ".join(problems))
+    commands = len(repo.validation.commands)
+    return Check(name, True, f"{slug}, {commands} validation command(s)")
+
+
+def delivery_checks(
+    config: Config,
+    runner: Runner,
+    *,
+    platform: str = sys.platform,
+    daemon_user: str = "switchboard",
+    github_auth: Check | None = None,
+) -> list[Check]:
+    """`git version`, `delivery sandbox` and one `delivery <alias>` per repo.
+
+    `github_auth` is the M3c `github auth` result run_checks already has (no
+    second gh call); None when it did not run."""
+    needed = any(r.validation is not None for r in config.repos)
+    checks = [
+        _git_version(runner, needed),
+        _delivery_sandbox(config, runner, platform, daemon_user),
+    ]
+    checks += [_repo_delivery(config, r, platform, github_auth) for r in config.repos]
+    return checks
+
+
+# end M4 Task 10
+
+
 def run_checks(
     config: Config,
     environ: Mapping[str, str],
@@ -1060,6 +1304,13 @@ def run_checks(
         _sdk_process(),
     ]
     checks += _github(config, environ, runner, daemon_user, uid_of)  # M3c Task 8
+    # M4 Task 10: before any early return, so laptop mode reports them too.
+    gh_auth = next((c for c in checks if c.name == "github auth"), None)
+    checks += delivery_checks(
+        config, runner, platform=platform, daemon_user=daemon_user,
+        github_auth=gh_auth,
+    )  # fmt: skip
+    # end M4 Task 10
     if config.repos_path is not None:  # M3c Task 9 fixes
         # M3c final review: owned by the daemon user (doctor's own user in
         # laptop mode); no owner check when that user does not exist.

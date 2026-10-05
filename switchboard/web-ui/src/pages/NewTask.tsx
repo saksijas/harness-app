@@ -1,9 +1,19 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate } from "react-router";
-import { api, unwrap } from "../api/client";
+import { Link, useNavigate } from "react-router";
+import { api, refusalOf, unwrap } from "../api/client";
 import { usePersonas, useRepoSetup, useRepos } from "../api/queries";
-import { MODES, type Mode, READ_ONLY_MODES, modeRole, personasForMode } from "../lib/modes";
+import type { CreatedTask, Persona } from "../api/types";
+import {
+  DELIVERY_ROLES,
+  type DeliveryRole,
+  MODES,
+  type Mode,
+  READ_ONLY_MODES,
+  modeRole,
+  personasForMode,
+  personasForRole,
+} from "../lib/modes";
 
 /** Exactly one of these is sent: start and queue are never both true. */
 type Then = "start" | "queue" | "draft";
@@ -58,6 +68,29 @@ export function NewTask() {
   );
   const noPersona =
     READ_ONLY_MODES.includes(mode) && personas.data !== undefined && choices.length === 0;
+  // M4 Task 19: Deliver takes one persona per role (runtime from each).
+  const deliver = mode === "deliver";
+  const [rolePicks, setRolePicks] = useState<Record<DeliveryRole, string | null>>({
+    plan: null,
+    build: null,
+    review: null,
+  });
+  const roleChoices = (role: DeliveryRole) => personasForRole(personas.data ?? [], role);
+  /** The operator's pick, else the role's first available persona. */
+  const rolePersona = (role: DeliveryRole): Persona | undefined => {
+    const list = roleChoices(role);
+    const picked = rolePicks[role];
+    if (picked !== null) return list.find((p) => p.id === picked && p.available);
+    return list.find((p) => p.available);
+  };
+  const deliveryPersonas = Object.fromEntries(
+    DELIVERY_ROLES.flatMap((r) => {
+      const p = rolePersona(r.role);
+      return p ? [[r.role, p.id]] : [];
+    }),
+  );
+  const [refused, setRefused] = useState<CreatedTask | null>(null);
+  // end M4 Task 19
   const create = useMutation({
     mutationFn: (then: Then) =>
       unwrap(
@@ -69,15 +102,31 @@ export function NewTask() {
             // No runtime: the server derives it from the persona, so a
             // Codex persona never meets a hard-coded "claude".
             mode,
-            ...(chosen ? { persona_id: chosen.id } : {}),
+            // M4 Task 19: a delivery names its three personas instead.
+            ...(deliver
+              ? Object.keys(deliveryPersonas).length > 0
+                ? { personas: deliveryPersonas }
+                : {}
+              : chosen
+                ? { persona_id: chosen.id }
+                : {}),
             start: then === "start",
-            queue: then === "queue",
+            queue: !deliver && then === "queue",
           },
         }),
       ),
-    onSuccess: (task) => void navigate(`/tasks/${task.id}`),
+    onSuccess: (task: CreatedTask) => {
+      // M4 Task 19: created, but its start was refused: say so here, with
+      // the task's link (creating it again would duplicate it).
+      if (task.refused) {
+        setRefused(task);
+        return;
+      }
+      void navigate(`/tasks/${task.id}`);
+    },
   });
   const ready = title.trim() !== "" && repoAlias !== "" && !noPersona;
+  const refusal = refusalOf(create.error); // M4 Task 19
 
   return (
     <section aria-labelledby="new-heading">
@@ -125,6 +174,38 @@ export function NewTask() {
           ))}
         </select>
         <p className="muted small">{MODES.find((m) => m.value === mode)?.help}</p>
+        {/* M4 Task 19: one picker per role; each runtime comes from its persona. */}
+        {deliver &&
+          DELIVERY_ROLES.map(({ role, label }) => {
+            const list = roleChoices(role);
+            const current = rolePersona(role);
+            return (
+              <div key={role}>
+                <label htmlFor={`new-persona-${role}`}>{label}</label>
+                <select
+                  id={`new-persona-${role}`}
+                  value={current?.id ?? ""}
+                  onChange={(event) =>
+                    setRolePicks((picks) => ({ ...picks, [role]: event.target.value }))
+                  }
+                >
+                  {!current && <option value="">No available {role} persona</option>}
+                  {list.map((p) => (
+                    <option key={p.id} value={p.id} disabled={!p.available}>
+                      {p.name} ({p.runtime})
+                      {p.available ? "" : ` - unavailable: ${p.unavailable_reason ?? ""}`}
+                    </option>
+                  ))}
+                </select>
+                {current && (
+                  <p className="muted small">Runs on {RUNTIME_NAME[current.runtime] ?? current.runtime}.</p>
+                )}
+              </div>
+            );
+          })}
+        {!deliver && (
+          <>
+        {/* end M4 Task 19 */}
         <label htmlFor="new-persona">Persona</label>
         <select
           id="new-persona"
@@ -167,6 +248,8 @@ export function NewTask() {
             {skillHint(chosen?.runtime, mapped)}
           </p>
         )}
+          </>
+        )}
         <label>
           What should the agent do?
           <textarea
@@ -178,13 +261,16 @@ export function NewTask() {
           <button type="submit" className="primary" disabled={!ready || create.isPending}>
             Start now
           </button>
-          <button
-            type="button"
-            disabled={!ready || create.isPending}
-            onClick={() => create.mutate("queue")}
-          >
-            Add to queue
-          </button>
+          {/* M4 Task 19: a delivery starts or stays a draft; it is never queued. */}
+          {!deliver && (
+            <button
+              type="button"
+              disabled={!ready || create.isPending}
+              onClick={() => create.mutate("queue")}
+            >
+              Add to queue
+            </button>
+          )}
           <button
             type="button"
             disabled={!ready || create.isPending}
@@ -193,7 +279,25 @@ export function NewTask() {
             Save as draft
           </button>
         </div>
-        {create.error && <p role="alert">{create.error.message}</p>}
+        {/* M4 Task 19: an admission refusal says why and what fixes it. */}
+        {create.error && (
+          <p role="alert">
+            {refusal ? refusal.reason : create.error.message}
+            {refusal?.fix && (
+              <>
+                <br />
+                Fix: {refusal.fix}
+              </>
+            )}
+          </p>
+        )}
+        {refused?.refused && (
+          <p role="alert">
+            Created, but not started: {refused.refused.error}.{" "}
+            <Link to={`/tasks/${refused.id}`}>Open the task</Link> to start it again.
+          </p>
+        )}
+        {/* end M4 Task 19 */}
       </form>
     </section>
   );

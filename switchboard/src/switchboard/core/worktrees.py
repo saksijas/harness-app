@@ -1,6 +1,7 @@
 import contextlib
 import logging
 import os
+import re  # M4 Task 4
 import signal
 import stat
 import subprocess
@@ -21,7 +22,15 @@ class WorktreeError(Exception):
 # Workers can write inside the repo's .git (sandboxed commits); the daemon must
 # never execute anything from there as its own user: command-line -c beats the
 # repo's .git/config, so a planted core.hooksPath / core.fsmonitor is ignored.
-_SAFE = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+_SAFE = (
+    *("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"),
+    # M4 final security review (I1): a worker-planted
+    # .git/objects/info/commit-graph can name another root tree (or parents)
+    # for a commit; git then reads that instead of the commit object. Every
+    # daemon git call reads the commit objects themselves. (M11: the graft
+    # advice GIT_GRAFT_FILE=/dev/null would print is noise.)
+    *("-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false"),
+)
 
 
 GIT_TIMEOUT_SECONDS = 10.0
@@ -68,16 +77,10 @@ def _run_git(
     # re-review A1): one repointed at another git dir makes the branch (and
     # HEAD) resolve there. Such a query is refused, like a main commondir.
     git_dir = repo.absolute() / ".git"
-    if os.path.lexists(git_dir / "commondir"):
-        raise WorktreeError(
-            f"{git_dir}/commondir exists: a main repository never has one, so "
-            "it was planted; remove it (and review the repo) before continuing"
-        )
-    if admin_dir is not None and not admin_commondir_ok(git_dir, admin_dir):
-        raise WorktreeError(
-            f"{admin_dir}/commondir does not point at {git_dir} (planted?): "
-            "write `../..` into it (and review the task) before continuing"
-        )
+    # M4 Task 4: the two planted-commondir checks, factored out unchanged so
+    # workflow/gitops._git_raw applies exactly the same refusals.
+    refuse_planted(git_dir, admin_dir)
+    # end M4 Task 4
     base: Mapping[str, str] = os.environ
     if extra_env is not None:
         # M3c security review: an authed call (run_git_authed) must not hand
@@ -221,6 +224,10 @@ def pin_problem(git_dir: Path, worktree: Path) -> str | None:
     return None
 
 
+# M4 security: see _pinned_env.
+NO_REPLACE_GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull}
+
+
 def _pinned_env(
     git_dir: Path, admin_dir: Path | None, work_tree: Path | None
 ) -> dict[str, str]:
@@ -231,6 +238,13 @@ def _pinned_env(
         # A system-wide filter (`git lfs install --system`) would run for any
         # path a committed .gitattributes assigns to it.
         "GIT_CONFIG_NOSYSTEM": "1",
+        # M4 security
+        # A worker can write .git/refs/replace/* and .git/info/grafts: with
+        # them, git shows a benign object (or parent) in place of the real
+        # one, so a review or measurement would see one commit while a push
+        # sends another. Every daemon git call reads the real objects.
+        **NO_REPLACE_GIT_ENV,
+        # end M4 security
     }
     if work_tree is not None:
         env["GIT_WORK_TREE"] = str(work_tree)
@@ -251,6 +265,11 @@ READONLY_GIT_CONFIG = (
     ("core.fsmonitor", "false"),
     ("core.hooksPath", os.devnull),
     ("core.pager", "cat"),
+    # M4 security: the reviewer's own git reads the real objects, never a
+    # worker-planted replace ref (grafts: GIT_GRAFT_FILE in _pinned_env).
+    ("core.useReplaceRefs", "false"),
+    # M4 final security review (I1): nor a planted commit-graph (see _SAFE).
+    ("core.commitGraph", "false"),
 )
 
 
@@ -280,7 +299,18 @@ def readonly_git_env(
     worktree = worktree.absolute()
     env = _pinned_env(git_dir, _admin_for(git_dir, worktree), worktree)
     env["GIT_PAGER"] = "cat"
-    env.update(_config_env(READONLY_GIT_CONFIG))
+    # M4 Task 10: command-line safe.directory for exactly this run's checkout
+    # and its repo (never `*`): GIT_CONFIG_GLOBAL=/dev/null hides the worker
+    # user's own entries, and on a server the repo and worktrees belong to
+    # switchboard:sbwork while sbworker/sbcodex run git (spec §19).
+    # deploy/codex-worker admits no other safe.directory value.
+    pairs = (
+        *READONLY_GIT_CONFIG,
+        ("safe.directory", str(worktree)),
+        ("safe.directory", str(git_dir.parent)),
+    )
+    env.update(_config_env(pairs))
+    # end M4 Task 10
     return env, pin_problem(git_dir, worktree) is None
 
 
@@ -290,6 +320,8 @@ def readonly_git_env(
 BUILD_GIT_CONFIG = (
     ("core.fsmonitor", "false"),
     ("core.hooksPath", os.devnull),
+    ("core.useReplaceRefs", "false"),  # M4 security (see READONLY_GIT_CONFIG)
+    ("core.commitGraph", "false"),  # M4 final security review (I1)
 )
 
 
@@ -352,7 +384,9 @@ def worktree_config_enabled(git_dir: Path) -> bool:
     try:
         proc = subprocess.run(
             [
-                *("git", "config", "--file", str(git_dir / "config")),
+                "git",
+                *_SAFE,
+                *("config", "--file", str(git_dir / "config")),
                 *("--type=bool", "--get", "extensions.worktreeConfig"),
             ],
             capture_output=True,
@@ -382,7 +416,9 @@ def config_includes(git_dir: Path) -> list[str] | None:
     try:
         proc = subprocess.run(
             [
-                *("git", "config", "--file", str(git_dir / "config")),
+                "git",
+                *_SAFE,
+                *("config", "--file", str(git_dir / "config")),
                 *("--no-includes", "--name-only", "--list"),
             ],
             capture_output=True,
@@ -505,6 +541,102 @@ def release_worktree(repo: RepoConfig, path: Path) -> None:
     # config, all of which the worker can write. With --force git deletes the
     # directory without that check (the branch keeps every commit).
     _git(repo.path, "worktree", "remove", "--force", str(path))
+
+
+# M4 Task 4
+def refuse_planted(git_dir: Path, admin_dir: Path | None) -> None:
+    """The planted-commondir refusals of `_run_git` (see its comments): a main
+    .git with a commondir file, or an admin dir whose commondir does not point
+    at the real .git, raises WorktreeError. Never followed, never repaired."""
+    if os.path.lexists(git_dir / "commondir"):
+        raise WorktreeError(
+            f"{git_dir}/commondir exists: a main repository never has one, so "
+            "it was planted; remove it (and review the repo) before continuing"
+        )
+    if admin_dir is not None and not admin_commondir_ok(git_dir, admin_dir):
+        raise WorktreeError(
+            f"{admin_dir}/commondir does not point at {git_dir} (planted?): "
+            "write `../..` into it (and review the task) before continuing"
+        )
+
+
+# Plan review I1: a checkout (or read) of a worker-written commit runs the
+# commit's .gitattributes; with no global or system config, only the repo's
+# immutable .git/config can define the filter, merge driver or lfs hook that
+# such an attribute names.
+# M4 security: no replace refs or grafts either (also in _pinned_env).
+NO_GLOBAL_GIT_CONFIG = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    **NO_REPLACE_GIT_ENV,
+}
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+_TASK_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
+
+
+def _quiet(repo: RepoConfig, *args: str) -> str:
+    """M4 final security review (M11): a pinned call with no global or system
+    config and the usual timeout (gitops._read's twin, which cannot be
+    imported here)."""
+    return _run_git(
+        repo.path,
+        list(args),
+        extra_env=NO_GLOBAL_GIT_CONFIG,
+        timeout=GIT_TIMEOUT_SECONDS,
+    )
+
+
+def ensure_worktree_at(
+    repo: RepoConfig, root: Path, task_id: str, start_sha: str
+) -> tuple[Path, str]:
+    """The task worktree on branch sb/<task_id>, which a delivery starts at the
+    freshly fetched `start_sha` (spec §3.2), not the local default branch. An
+    existing path or branch is reused as is (recovery). Blocking."""
+    if not _HEX40.fullmatch(start_sha):
+        raise ValueError(f"start_sha must be 40 hex characters, got {start_sha!r}")
+    if not _TASK_ID.fullmatch(task_id) or ".." in task_id:
+        raise ValueError(f"unsafe task id for a branch name: {task_id!r}")
+    branch = f"sb/{task_id}"
+    path = root / repo.alias / task_id
+    if path.exists():
+        exclude_artifacts(repo)
+        return path, branch
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _quiet(repo, "worktree", "prune")  # M4 final security review (M11)
+    # A reused branch holds worker commits: check them out without the daemon
+    # user's global/system config (I1). --no-track: nothing into .git/config.
+    if _quiet(repo, "branch", "--list", branch):
+        args = ["worktree", "add", str(path), branch]
+    else:
+        args = ["worktree", "add", "--no-track", "-b", branch, str(path), start_sha]
+    _run_git(
+        repo.path, args, extra_env=NO_GLOBAL_GIT_CONFIG, timeout=GIT_TIMEOUT_SECONDS * 6
+    )
+    exclude_artifacts(repo)
+    return path, branch
+
+
+def add_detached(repo: RepoConfig, path: Path, sha: str) -> Path:
+    """A checkout of `sha` with no branch (plan, check and review workspaces).
+    A path that exists is refused: a workspace is never reused for another
+    SHA. Blocking."""
+    if not _HEX40.fullmatch(sha):
+        raise ValueError(f"sha must be 40 hex characters, got {sha!r}")
+    if os.path.lexists(path):
+        raise WorktreeError(f"{path} already exists")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _quiet(repo, "worktree", "prune")  # M4 final security review (M11)
+    _run_git(
+        repo.path,
+        ["worktree", "add", "--detach", str(path), sha],
+        extra_env=NO_GLOBAL_GIT_CONFIG,
+        timeout=GIT_TIMEOUT_SECONDS * 6,
+    )
+    exclude_artifacts(repo)
+    return path
+
+
+# end M4 Task 4
 
 
 SWITCHBOARD_DIR = ".switchboard"  # per-worktree scratch (M3b artifacts, tmp)

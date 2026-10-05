@@ -1,0 +1,333 @@
+{
+  "$defs": {
+    "ContractCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Item",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 2000,
+          "minLength": 0,
+          "title": "Note",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "pass",
+            "finding",
+            "n/a"
+          ],
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "result"
+      ],
+      "title": "ContractCheck",
+      "type": "object"
+    },
+    "Note": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 0,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "File"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Line"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "line",
+        "text"
+      ],
+      "title": "Note",
+      "type": "object"
+    },
+    "Packet": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance_criterion": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Acceptance Criterion",
+          "type": "string"
+        },
+        "evidence": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "file": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 0,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "File"
+        },
+        "id": {
+          "pattern": "^p[0-9]{1,3}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "line_end": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Line End"
+        },
+        "line_start": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Line Start"
+        },
+        "regression_of": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 0,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Regression Of"
+        },
+        "required_correction": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Required Correction",
+          "type": "string"
+        },
+        "required_tests": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Required Tests",
+          "type": "array"
+        },
+        "severity": {
+          "enum": [
+            "Critical",
+            "Important"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "summary_plain": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Summary Plain",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "severity",
+        "file",
+        "line_start",
+        "line_end",
+        "regression_of",
+        "evidence",
+        "acceptance_criterion",
+        "required_correction",
+        "required_tests",
+        "summary_plain"
+      ],
+      "title": "Packet",
+      "type": "object"
+    },
+    "Resolution": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "default": "",
+          "maxLength": 2000,
+          "minLength": 0,
+          "title": "Note",
+          "type": "string"
+        },
+        "packet_id": {
+          "pattern": "^(vd|va|q)_[0-9a-f]{12}/(p|c)[0-9]{1,3}$",
+          "title": "Packet Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "resolved",
+            "unresolved"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "packet_id",
+        "status"
+      ],
+      "title": "Resolution",
+      "type": "object"
+    }
+  },
+  "$id": "switchboard.verdict/1",
+  "additionalProperties": false,
+  "properties": {
+    "base_sha": {
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Base Sha",
+      "type": "string"
+    },
+    "branch": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Branch",
+      "type": "string"
+    },
+    "contract_checks": {
+      "items": {
+        "$ref": "#/$defs/ContractCheck"
+      },
+      "maxItems": 40,
+      "title": "Contract Checks",
+      "type": "array"
+    },
+    "evidence_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Evidence Digest",
+      "type": "string"
+    },
+    "notes": {
+      "items": {
+        "$ref": "#/$defs/Note"
+      },
+      "maxItems": 50,
+      "title": "Notes",
+      "type": "array"
+    },
+    "packets": {
+      "items": {
+        "$ref": "#/$defs/Packet"
+      },
+      "maxItems": 50,
+      "title": "Packets",
+      "type": "array"
+    },
+    "repository": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Repository",
+      "type": "string"
+    },
+    "resolved": {
+      "items": {
+        "$ref": "#/$defs/Resolution"
+      },
+      "maxItems": 100,
+      "title": "Resolved",
+      "type": "array"
+    },
+    "reviewed_sha": {
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Reviewed Sha",
+      "type": "string"
+    },
+    "schema": {
+      "const": "switchboard.verdict/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "step_id": {
+      "pattern": "^st_[0-9a-f]{12}$",
+      "title": "Step Id",
+      "type": "string"
+    },
+    "summary_plain": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Summary Plain",
+      "type": "string"
+    },
+    "verdict": {
+      "enum": [
+        "approved",
+        "corrections_required"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "step_id",
+    "repository",
+    "branch",
+    "reviewed_sha",
+    "base_sha",
+    "evidence_digest",
+    "verdict",
+    "summary_plain",
+    "contract_checks",
+    "packets",
+    "resolved",
+    "notes"
+  ],
+  "title": "VerdictOut",
+  "type": "object"
+}

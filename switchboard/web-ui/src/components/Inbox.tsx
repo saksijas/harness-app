@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useInbox } from "../api/queries";
 import type { ActiveRun, Overview, Question } from "../api/types";
 import { ago } from "../lib/format";
+import { PrLink } from "./PrLink";
 import { questionLabel } from "./QuestionCard";
 
 /** The one inbox: what waits on the operator, in three groups.
@@ -9,6 +10,10 @@ import { questionLabel } from "./QuestionCard";
  * - Needs you: pending questions other than failures.
  * - Ready to inspect: runs that finished their turn (idle) with nothing pending.
  * - Failures: failure questions, and failed runs that have none.
+ * - Delivered (M4 Task 19): delivered workflows with their PR links.
+ *
+ * Workflow questions (plan gate, agent-config gate, failures, the cap) sit
+ * in the same groups and name their task.
  *
  * Read-only on purpose: entries link to the question or run; nothing here
  * answers (no a/d shortcuts, so a key can never hit a question the operator
@@ -23,6 +28,7 @@ export function Inbox({ overview }: { overview: Overview }) {
   const failedRuns = overview.runs.filter((r) => r.status === "failed" && !explained.has(r.id));
   const ready = overview.runs.filter((r) => r.status === "idle" && !r.pending_question_id);
   const loading = inbox.isPending && <p className="muted">Loading…</p>;
+  const delivered = inbox.data?.delivered ?? []; // M4 Task 19 (older payloads: none)
 
   return (
     <section className="inbox" aria-labelledby="inbox-heading">
@@ -37,7 +43,7 @@ export function Inbox({ overview }: { overview: Overview }) {
         )}
         <ul>
           {needs.map((q) => (
-            <QuestionItem key={q.id} question={q} title={titles.get(q.run_id)} />
+            <QuestionItem key={q.id} question={q} title={questionTitle(q, titles)} />
           ))}
         </ul>
       </section>
@@ -60,13 +66,39 @@ export function Inbox({ overview }: { overview: Overview }) {
         )}
         <ul>
           {failureQuestions.map((q) => (
-            <QuestionItem key={q.id} question={q} title={titles.get(q.run_id)} />
+            <QuestionItem key={q.id} question={q} title={questionTitle(q, titles)} />
           ))}
           {failedRuns.map((r) => (
             <RunItem key={r.id} run={r} />
           ))}
         </ul>
       </section>
+
+      {/* M4 Task 19: delivered workflows and their pull requests. */}
+      <section aria-labelledby="delivered-heading">
+        <h3 id="delivered-heading">Delivered</h3>
+        {loading}
+        {inbox.isSuccess && delivered.length === 0 && (
+          <p className="muted">No pull requests yet.</p>
+        )}
+        <ul>
+          {delivered.map((d) => (
+            <li key={d.workflow_id ?? d.task_id}>
+              <Link to={`/tasks/${d.task_id}`}>{d.title}</Link>
+              <div className="muted small">
+                <PrLink url={d.pr.url} number={d.pr.number} />
+                {d.pr.not_approved
+                  ? " · draft, not approved"
+                  : d.pr.draft
+                    ? " · draft"
+                    : " · ready for review"}
+                {d.delivered_at && ` · ${ago(d.delivered_at)}`}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {/* end M4 Task 19 */}
 
       <p className="small">
         <Link to="/questions">All questions</Link>
@@ -77,12 +109,18 @@ export function Inbox({ overview }: { overview: Overview }) {
   );
 }
 
+// M4 Task 9: a workflow question has no run; it carries its task title.
+function questionTitle(q: Question, titles: Map<string, string>): string | undefined {
+  return q.run_id ? titles.get(q.run_id) : (q.task_title ?? undefined);
+}
+// end M4 Task 9
+
 function QuestionItem({ question, title }: { question: Question; title?: string }) {
   return (
     <li>
       <Link to={`/questions/${question.id}`}>{questionLabel(question)}</Link>
       <div className="muted small">
-        {question.kind} · {title ?? question.run_id} · {ago(question.created_at)}
+        {question.kind} · {title ?? question.run_id ?? question.workflow_id} · {ago(question.created_at)}
       </div>
     </li>
   );

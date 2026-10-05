@@ -5,6 +5,7 @@ import { Chat } from "./pages/Chat";
 import { NewTask } from "./pages/NewTask";
 import { Overview } from "./pages/Overview";
 import { Personas } from "./pages/Personas";
+import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage, Questions } from "./pages/Questions";
 import { RunDetail } from "./pages/RunDetail";
 import { Settings } from "./pages/Settings";
@@ -49,6 +50,7 @@ export function App() {
           <Route path="/runs/:runId" element={<RunDetail />} />
           <Route path="/tasks/new" element={<NewTask />} />
           <Route path="/tasks/:taskId" element={<TaskDetail />} />
+          <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
           <Route path="/chat" element={<Chat />} />
           <Route path="/personas" element={<Personas />} />
           <Route path="/settings" element={<Settings />} />

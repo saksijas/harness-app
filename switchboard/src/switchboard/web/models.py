@@ -6,7 +6,12 @@ of the M1 endpoints is unchanged by typing them.
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import (  # M4 Task 17: Field; Wave 3 review B: field_validator
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 
 
 class MeOut(BaseModel):
@@ -48,7 +53,8 @@ class RunOut(BaseModel):
 
 class QuestionOut(BaseModel):
     id: str
-    run_id: str
+    # M4 Task 9: None for a workflow question (plan gate, workflow failures).
+    run_id: str | None
     kind: str
     body: dict[str, Any]
     status: str
@@ -57,6 +63,12 @@ class QuestionOut(BaseModel):
     answered_via: str | None
     answered_at: str | None
     created_at: str
+    # M4 Task 9: set for workflow questions.
+    workflow_id: str | None = None
+    step_id: str | None = None
+    task_id: str | None = None
+    task_title: str | None = None
+    # end M4 Task 9
 
 
 class EventOut(BaseModel):
@@ -80,17 +92,29 @@ class MessageOut(BaseModel):
 class InboxOut(BaseModel):
     questions: list[QuestionOut]
     runs: list[RunOut]
+    # M4 Task 17: the most recent delivered workflows with their PR.
+    delivered: list["DeliveredOut"] = []
+    # end M4 Task 17
 
 
 class CreatedTaskOut(TaskOut):
     # Set when "start now" queued the task instead (no free slot, or every
     # account of its runtime disabled or cooling down): why it waits.
     note: str | None = None
+    # M4 Task 17: a delivery created but whose start was refused (spec
+    # §11.5): the task exists; start it with POST /tasks/{id}/start-delivery,
+    # never create it again.
+    refused: "RefusedStartOut | None" = None
+    # end M4 Task 17
 
 
 class TaskDetailOut(TaskOut):
     runs: list[RunOut]
     events: list[dict[str, Any]]
+    # M4 Task 17 (plan review I8): named `delivery`, never `workflow` (that
+    # is the tasks.workflow column). None for a manual task.
+    delivery: "DeliveryOut | None" = None
+    # end M4 Task 17
 
 
 class RunDetailOut(RunOut):
@@ -197,6 +221,14 @@ class RepoOut(BaseModel):
     default_branch: str
     roles: dict[str, str]
     allow_mcp: bool
+    # M4 Task 17: per-repo delivery settings (repos.yaml). `validation` None:
+    # no `validation:` block (a delivery is refused until one exists).
+    github: str | None = None
+    validation: "list[ValidationCommandOut] | None" = None
+    macos_network: bool = False
+    checklist: str | None = None
+    publish_draft: bool = False
+    # end M4 Task 17
 
 
 class QueueOut(BaseModel):
@@ -326,4 +358,248 @@ class RepoSetupReport(BaseModel):
     setup: RepoSetupOut
 
 
+# M4 Task 17: delivery read models (the task page's timeline, the plan page,
+# the inbox's delivered list and the repo settings).
+
+
+class ValidationCommandOut(BaseModel):
+    name: str
+    run: list[str]  # argv, never a shell string
+    cwd: str
+    required: bool
+    network: bool
+    timeout_seconds: int
+
+
+class PersonaRefOut(BaseModel):
+    id: str
+    name: str
+    runtime: str
+
+
+class StepOut(BaseModel):
+    id: str
+    seq: int
+    kind: str
+    purpose: str
+    state: str  # stored state; "waiting" when its run waits on a question
+    run_id: str | None
+    candidate_id: str | None
+    output_id: str | None
+    error: str | None
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+
+
+class PrOut(BaseModel):
+    number: int
+    url: str
+    draft: bool
+    not_approved: bool
+    adopted: bool
+    head_sha: str
+
+
+class PlanVersionOut(BaseModel):
+    """One accepted plan version (agent or operator); the text is at
+    GET /workflows/{wf}/outputs/{id}."""
+
+    id: str
+    step_id: str
+    version: int | None
+    author: str  # agent | operator
+    sha256: str
+    summary_plain: str
+    created_at: str
+
+
+class DeliveryOut(BaseModel):  # plan review I8: was WorkflowOut
+    id: str
+    status: str
+    cycles_used: int
+    cycle_cap: int
+    personas: dict[str, PersonaRefOut]
+    branch: str
+    base_ref: str
+    repo_slug: str
+    start_sha: str | None
+    approved_plan_id: str | None
+    latest_plan_id: str | None
+    open_step: StepOut | None
+    # Why it is not moving (capacity names each account and its reset time).
+    waiting_reason: str | None
+    question_id: str | None  # the pending workflow question, if any
+    steps: list[StepOut]
+    pr: PrOut | None
+    plans: list[PlanVersionOut] = []
+    # Workflow questions (any status) and the step runs' own questions.
+    questions: list[QuestionOut] = []
+    admitted_by: str | None = None
+    admitted_via: str | None = None
+    source: str | None = None  # the brief's intake source (form, conversation)
+    # M4 final product: the task detail's `events` (the delivery's timeline)
+    # keep only the newest TASK_EVENTS_LIMIT; True when older ones exist.
+    events_truncated: bool = False
+
+
+class OutputOut(BaseModel):
+    id: str
+    step_id: str
+    kind: str
+    schema_id: str
+    author: str
+    status: str
+    version: int | None
+    body: dict[str, Any] | None
+    text: str | None  # plan Markdown; rendered without raw HTML by the dashboard
+    sha256: str
+    problems: list[str]
+    created_at: str
+
+
+class ReceiptOut(BaseModel):
+    seq: int
+    name: str
+    argv: list[str]
+    cwd: str
+    required: bool
+    network: bool
+    status: str
+    exit_code: int | None
+    timed_out: bool
+    duration_ms: int | None
+    output_sha256: str | None
+    output_bytes: int | None
+    output_tail: str | None  # redacted, newline-normalised; never a log path
+    receipt_sha256: str | None
+
+
+class ValidationOut(BaseModel):
+    id: str
+    attempt: int
+    status: str
+    evidence_digest: str | None
+    started_at: str | None = None
+    finished_at: str | None = None
+    receipts: list[ReceiptOut]
+
+
+class VerdictRowOut(BaseModel):  # not workflow.schemas.VerdictOut
+    id: str
+    verdict: str
+    status: str
+    runtime: str
+    account: str | None
+    persona_id: str | None
+    reviewed_sha: str
+    summary_plain: str
+    # Each packet carries its plain-language summary and its technical part.
+    packets: list[dict[str, Any]]
+    resolved: list[dict[str, Any]]
+    notes: list[dict[str, Any]]
+    base_sha: str | None = None
+    evidence_digest: str | None = None
+    step_id: str | None = None
+    created_at: str | None = None
+
+
+class CandidateOut(BaseModel):
+    id: str
+    seq: int
+    status: str
+    head_sha: str
+    base_sha: str
+    target_sha: str
+    files_changed: int
+    insertions: int | None
+    deletions: int | None
+    changed: list[dict[str, Any]]
+    agent_config_paths: list[str]
+    validations: list[ValidationOut]
+    verdicts: list[VerdictRowOut]
+    tree_sha: str | None = None
+    step_id: str | None = None
+    correction_of: str | None = None
+    created_at: str | None = None
+
+
+class PublicationOpOut(BaseModel):
+    id: str
+    kind: str
+    op_key: str
+    state: str
+    attempts: int
+    receipt: dict[str, Any] | None  # pr: number, url, draft, ...; push: sha
+    error: str | None
+    updated_at: str
+    candidate_id: str | None = None
+
+
+class DeliveredOut(BaseModel):
+    task_id: str
+    title: str
+    pr: PrOut
+    workflow_id: str | None = None
+    delivered_at: str | None = None
+
+
+class RefusedStartOut(BaseModel):
+    """`intake.Admitted.refused_reply()`: created, start refused."""
+
+    task_id: str
+    status: str
+    error: str
+    note: str
+
+
+class DeliveryPersonasIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan: str | None = None
+    build: str | None = None
+    review: str | None = None
+
+
+class PlanEditIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    markdown: str = Field(min_length=1, max_length=200_000)
+    summary_plain: str | None = Field(default=None, max_length=4000)
+
+    # M4 Wave 3 review B (M4): the same bound as an agent's plan.md (MD_CAP
+    # UTF-8 bytes, not characters), never blank, never a NUL; a summary, when
+    # given, is not empty. Validators only: the OpenAPI schema is unchanged.
+    @field_validator("markdown")
+    @classmethod
+    def _markdown(cls, v: str) -> str:
+        from switchboard.workflow.outputs import MD_CAP
+
+        if not v.strip():
+            raise ValueError("the plan is blank")
+        if "\x00" in v:
+            raise ValueError("the plan contains a NUL character")
+        if len(v.encode("utf-8")) > MD_CAP:
+            raise ValueError(f"the plan is over {MD_CAP} bytes (UTF-8)")
+        return v
+
+    @field_validator("summary_plain")
+    @classmethod
+    def _summary(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        if len(v) < 1:
+            raise ValueError("summary_plain is empty; leave it out instead")
+        if "\x00" in v:
+            raise ValueError("summary_plain contains a NUL character")
+        return v
+
+
+# end M4 Task 17
+
+
 RunDetailOut.model_rebuild()
+# M4 Task 17
+InboxOut.model_rebuild()
+CreatedTaskOut.model_rebuild()
+TaskDetailOut.model_rebuild()
+RepoOut.model_rebuild()
+# end M4 Task 17

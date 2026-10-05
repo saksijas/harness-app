@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { event, run, task } from "../test/fixtures";
+import { delivery, event, run, task } from "../test/fixtures";
 import { json, latestSource, mockApi, renderPage } from "../test/utils";
 import { TaskDetail } from "./TaskDetail";
 
@@ -91,6 +91,47 @@ test("closed tasks offer no actions", async () => {
   }
 });
 
+// M4 Task 19. Failure modes: (a) a delivery's page lacks its timeline, or a
+// manual task's page gains one; (b) a draft delivery offers Queue (always a
+// 409: the workflow owns it) instead of Start delivery; (c) a refused start
+// hides its reason and fix.
+test("a delivery shows its timeline; a draft starts with Start delivery", async () => {
+  let status = "draft";
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () =>
+      json({ ...task({ status: "draft", mode: "deliver" }), runs: [], events: [], delivery: delivery({ status }) }),
+    "GET /api/workflows/wf_1/candidates": () => json([]),
+    "POST /api/tasks/t_1/start-delivery": () => {
+      status = "active";
+      return json(
+        {
+          detail: {
+            reason: "repo app has no validation commands",
+            fix: "add a validation: block to repos.yaml",
+            message: "repo app has no validation commands (fix: add a validation: block to repos.yaml)",
+          },
+        },
+        422,
+      );
+    },
+  });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  expect(await screen.findByRole("region", { name: /Delivery/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Start delivery" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("repo app has no validation commands");
+  expect(alert).toHaveTextContent("add a validation: block to repos.yaml");
+  expect(calls.filter((c) => c.path === "/api/tasks/t_1/start-delivery")).toHaveLength(1);
+});
+
+test("a manual task has no delivery section", async () => {
+  mockApi({ "GET /api/tasks/t_1": () => json({ ...detail, delivery: null }) });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByRole("list", { name: "Runs" });
+  expect(screen.queryByRole("region", { name: /Delivery/ })).toBeNull();
+});
+
 test("run events keep the task view live", async () => {
   const calls = mockApi({
     "GET /api/tasks/t_1": () => json(detail),
@@ -106,4 +147,18 @@ test("run events keep the task view live", async () => {
   await waitFor(() =>
     expect(calls.filter((c) => c.path === "/api/tasks/t_1")).toHaveLength(2),
   );
+});
+
+// M4 final product: a long delivery's timeline is capped by the server; the
+// page says older events are not shown (and says nothing otherwise).
+test.each([true, false])("a delivery timeline truncated=%s", async (truncated) => {
+  const events = [{ at: "2026-10-01T12:00:00+00:00", kind: "task.status", status: "active" }];
+  mockApi({
+    "GET /api/tasks/t_1": () =>
+      json({ ...task({ mode: "deliver" }), runs: [], events, delivery: delivery({ events_truncated: truncated }) }),
+  });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByText("task.status → active");
+  const note = screen.queryByText("Showing the newest 1 events; older ones are not shown.");
+  expect(note !== null).toBe(truncated);
 });

@@ -27,8 +27,28 @@ function describe(status: number, detail: unknown): string {
     if (d.status === "cancelled") return "This question was cancelled.";
     return `Already answered by ${String(d.answered_by)} via ${String(d.answered_via)}.`;
   }
+  // M4 Task 19: an admission refusal {reason, fix, message} or a stale plan
+  // answer {stale, message, latest_plan_output_id}.
+  if (detail && typeof detail === "object") {
+    const d = detail as { message?: unknown; reason?: unknown; fix?: unknown };
+    if (typeof d.message === "string" && d.message) return d.message;
+    if (typeof d.reason === "string" && d.reason) {
+      return typeof d.fix === "string" && d.fix ? `${d.reason}. Fix: ${d.fix}` : d.reason;
+    }
+  }
+  // end M4 Task 19
   return `Request failed (HTTP ${status})`;
 }
+
+// M4 Task 19
+/** An admission refusal's two parts, when the error carries them. */
+export function refusalOf(error: unknown): { reason: string; fix: string | null } | null {
+  if (!(error instanceof ApiError) || !error.detail || typeof error.detail !== "object") return null;
+  const d = error.detail as { reason?: unknown; fix?: unknown };
+  if (typeof d.reason !== "string" || !d.reason) return null;
+  return { reason: d.reason, fix: typeof d.fix === "string" && d.fix ? d.fix : null };
+}
+// end M4 Task 19
 
 // There is no sign-in: Tailscale is the only lock. A 401/403 is an ApiError
 // the page shows ("not authorized — open through Tailscale"), not a redirect.

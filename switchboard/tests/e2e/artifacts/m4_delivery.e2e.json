@@ -1,0 +1,273 @@
+[
+  {
+    "approved_plan_id": "so1",
+    "build_run": {
+      "account": "claude-a",
+      "id": "r1",
+      "runtime": "claude"
+    },
+    "gate": {
+      "id": "q1",
+      "plan_output_id": "so1"
+    },
+    "head": "sha1",
+    "message": "m1",
+    "step": "1 chat -> admission -> plan gate -> approve -> build",
+    "task": "t1"
+  },
+  {
+    "binding": {
+      "base_sha": "sha2",
+      "branch": "sb/t1",
+      "evidence_digest": "dig1",
+      "repository": "app",
+      "reviewed_sha": "sha1"
+    },
+    "candidate": {
+      "base_sha": "sha2",
+      "changed": [
+        {
+          "added": 3,
+          "deleted": 0,
+          "path": "core/queue.py"
+        },
+        {
+          "added": 6,
+          "deleted": 0,
+          "path": "tests/test_queue.py"
+        }
+      ],
+      "files_changed": 2,
+      "head_sha": "sha1",
+      "id": "cd1",
+      "seq": 1,
+      "status": "validated"
+    },
+    "prompt_carries_binding": true,
+    "review_capability": "read_only",
+    "review_run": {
+      "account": "codex-a",
+      "id": "r2",
+      "runtime": "codex",
+      "worktree": "<tmp>/worktrees/app/t1.c1.review"
+    },
+    "step": "2 freeze -> validate -> review starts on Codex",
+    "validation": {
+      "evidence_digest": "dig1",
+      "receipts": [
+        [
+          "unit",
+          "passed",
+          0
+        ]
+      ],
+      "status": "passed"
+    }
+  },
+  {
+    "body": [
+      "Plan summary:",
+      "",
+      "```text",
+      "Make POST /queue answer 409 for a locked task.",
+      "```",
+      "",
+      "## What changed",
+      "- queue: 409 for a runtime-locked task",
+      "",
+      "## Files",
+      "2 files, +9 \u22120",
+      "- `core/queue.py` (+3 \u22120)",
+      "- `tests/test_queue.py` (+6 \u22120)",
+      "",
+      "## Verification",
+      "| command | result | duration |",
+      "|---|---|---|",
+      "| unit (`<python> -m pytest -q -p no:cacheprovider tests`), required | passed | 1s |",
+      "",
+      "Evidence digest `dig1` (Switchboard receipts; candidate `2323c7f`).",
+      "",
+      "## Review",
+      "",
+      "Reviewed by Reviewer (codex) at `2323c7f`: approved after 0 correction cycles (1 review round).",
+      "",
+      "Reviewer's summary:",
+      "",
+      "```text",
+      "Reviewed against the plan.",
+      "```",
+      "",
+      "<details><summary>Switchboard identity</summary>",
+      "",
+      "- task t1",
+      "- workflow wf1",
+      "- candidate cd1 (c1)",
+      "- verdict vd1",
+      "- plan so1 (sha256 <plan>)",
+      "- brief source conversation",
+      "- head `sha1` on base `sha2`",
+      "",
+      "</details>"
+    ],
+    "branches": [
+      "sb/t1"
+    ],
+    "candidates": [
+      [
+        1,
+        "published",
+        "sha1"
+      ]
+    ],
+    "cycles": [
+      0,
+      5
+    ],
+    "delivery_status": "delivered",
+    "draft_repo": {
+      "pr": {
+        "headRefOid": "sha1",
+        "isDraft": true,
+        "number": 1,
+        "url": "https://github.com/octo/app/pull/1"
+      },
+      "step": "draft repo",
+      "telegram": [
+        [
+          "\ud83e\udded make POST /queue on a runtime-locked task answer 409 in app \u00b7 delivery",
+          "https://box.ts.net/app/tasks/t1/plan"
+        ],
+        [
+          "PR opened (draft): make POST /queue on a runtime-locked task answer 409 in app https://github.com/octo/app/pull/1",
+          "https://github.com/octo/app/pull/1"
+        ]
+      ],
+      "workflow": "delivered"
+    },
+    "ops": [
+      [
+        "push",
+        "succeeded",
+        1
+      ],
+      [
+        "pr",
+        "succeeded",
+        1
+      ]
+    ],
+    "pr": {
+      "base": "main",
+      "head": "sb/t1",
+      "headRefOid": "sha1",
+      "isDraft": false,
+      "number": 1,
+      "title": "make POST /queue on a runtime-locked task answer 409 in app",
+      "url": "https://github.com/octo/app/pull/1"
+    },
+    "prs": [
+      [
+        1,
+        false,
+        "sha1",
+        "sb-bot"
+      ]
+    ],
+    "remote_branch": "sha1",
+    "step": "3 review approved -> push -> one PR -> delivered",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        7,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "task_status": "done",
+    "telegram": [
+      [
+        "\ud83e\udded make POST /queue on a runtime-locked task answer 409 in app \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ],
+      [
+        "PR opened: make POST /queue on a runtime-locked task answer 409 in app https://github.com/octo/app/pull/1",
+        "https://github.com/octo/app/pull/1"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig1"
+      ]
+    ],
+    "verdicts": [
+      [
+        "approved",
+        "accepted"
+      ]
+    ],
+    "worktrees": [
+      [
+        "plan",
+        "t1.plan",
+        true,
+        false
+      ],
+      [
+        "build",
+        "t1",
+        true,
+        false
+      ],
+      [
+        "check",
+        "t1.c1.check",
+        true,
+        false
+      ],
+      [
+        "review",
+        "t1.c1.review",
+        true,
+        false
+      ]
+    ]
+  }
+]

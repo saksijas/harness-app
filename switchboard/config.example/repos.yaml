@@ -40,3 +40,44 @@ repos: []
 #     # Repo MCP servers are off by default: Claude runs use --strict-mcp-config,
 #     # Codex runs turn off every project-layer server (and say which).
 #     # allow_mcp: false  # true lets this repo's .mcp.json / .codex MCP servers run
+#     # --- Deliveries (M4) ---------------------------------------------------
+#     # A repo can be delivered to (chat "deliver: ...", the dashboard's Deliver
+#     # mode) once it has `github:` and a `validation:` block; without them its
+#     # tasks are manual (doctor's `delivery <alias>` says which).
+#     # The GitHub repository PRs open on: owner/name. `switchboard repo add`
+#     # writes it; for an older entry it is read from remote.origin.url, and
+#     # when both exist and differ, admission and publication refuse.
+#     github: octo/app
+#     # Validation: Core runs each command in a throwaway checkout of the
+#     # candidate, in order, every one even after a required one failed. Server:
+#     # as sbworker in bubblewrap (deploy/check-worker); laptop: bwrap on
+#     # Linux, sandbox-exec on macOS (best effort). The command gets a fixed
+#     # environment (PATH=/usr/local/bin:/usr/bin:/bin, CI=1, HOME and TMPDIR
+#     # inside the checkout's .switchboard/), no credentials and no network
+#     # unless `network: true`. `commands: []` is allowed (nothing to run).
+#     validation:
+#       commands:
+#         - name: deps            # lowercase, digits, '-', '_'; at most 32
+#           run: [uv, sync, --frozen]   # an argv list, never a shell string
+#           network: true         # this one downloads
+#           timeout_seconds: 600  # 1..7200, default 1200
+#         - name: tests
+#           run: [uv, run, --offline, pytest, -q]
+#           cwd: .                # relative to the checkout, no '..'
+#           required: true        # default; a failure sends the builder back
+#         - name: lint
+#           run: [uv, run, --offline, ruff, check, .]
+#           required: false       # advisory: recorded, never fails validation
+#       # macOS laptops refuse `network: true` commands unless this is true
+#       # (sandbox-exec cannot confine an open network the way bwrap does).
+#       macos_network: false
+#       linux_network: false   # a Linux laptop's own opt-in (M4 final security review)
+#     # A checklist file the reviewer must apply, read at the candidate's base
+#     # commit on the target branch (never from the candidate, which the
+#     # builder wrote). Relative to the repo root; doctor checks it exists.
+#     review:
+#       checklist: docs/review-checklist.md
+#     # Approved deliveries open ready-for-review PRs; true opens drafts.
+#     # A "Publish draft (not approved)" PR is always a draft.
+#     publish:
+#       draft: false

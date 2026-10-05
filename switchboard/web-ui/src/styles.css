@@ -644,3 +644,223 @@ table.accounts td button {
   max-width: 100%;
 }
 /* end M3c github login */
+
+/* M4 Task 19: the delivery timeline, the plan page and the repo delivery
+   settings. SHAs, paths, argv and agent text have no break opportunity:
+   they wrap instead of widening the page (phone first). */
+.timeline,
+.timeline p,
+.timeline li,
+.timeline code,
+.timeline dd,
+.plan-page,
+.plan-page code,
+.markdown,
+.markdown code,
+.repo-delivery,
+.repo-delivery code,
+.question .paths code,
+.question .unresolved,
+.question .unresolved code {
+  overflow-wrap: anywhere;
+}
+
+.timeline pre,
+.markdown pre,
+.plan-page pre {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 8px;
+  border-radius: 8px;
+  max-width: 100%;
+}
+
+.timeline {
+  margin: 12px 0;
+}
+
+.timeline .waiting {
+  color: var(--warn);
+}
+
+.rail {
+  border-left: 2px solid var(--border);
+  margin-left: 6px;
+  padding-left: 12px;
+}
+
+.rail > .phase {
+  position: relative;
+  padding: 4px 0 10px;
+}
+
+.rail > .phase::before {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 2px solid var(--border);
+}
+
+.rail > .state-succeeded::before,
+.rail > .phase-pr::before {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.rail > .state-failed::before {
+  border-color: var(--danger);
+}
+
+.rail > .state-running::before,
+.rail > .state-waiting::before,
+.rail > .state-pending::before,
+.rail > .state-waiting_capacity::before {
+  border-color: var(--accent);
+}
+
+.rail h4 {
+  margin: 0 0 2px;
+  font-size: 0.95rem;
+}
+
+.rail p {
+  margin: 2px 0;
+}
+
+.rail ul,
+.question .paths,
+.repo-delivery .commands {
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.packets {
+  list-style: none;
+}
+
+.packets > li {
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+
+.packets dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.packets dd {
+  margin: 0 0 4px;
+}
+
+.ok,
+.status-ok {
+  color: var(--ok);
+}
+
+.badge.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button.warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  margin: 12px 0 4px;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 1.4em;
+}
+
+.markdown ul {
+  list-style: disc;
+}
+
+.markdown ol {
+  list-style: decimal;
+}
+
+.banner {
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  border-radius: 8px;
+  padding: 8px;
+  margin: 8px 0;
+}
+
+.banner p {
+  margin: 0 0 6px;
+}
+
+/* Room under the plan for the bar, so its last lines stay reachable. */
+.plan-page.with-bar {
+  padding-bottom: 72px;
+}
+
+.sticky-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.sticky-bar button {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.sheet {
+  margin-top: 12px;
+}
+
+/* The editor takes the whole screen on a phone. */
+.editor {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  padding: 8px;
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+
+.editor textarea.mono {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  resize: none;
+}
+
+.repo-delivery {
+  margin: 8px 0;
+}
+
+.repo-delivery h3 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+/* end M4 Task 19 */

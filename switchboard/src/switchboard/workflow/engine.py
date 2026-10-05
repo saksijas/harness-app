@@ -1,0 +1,1539 @@
+"""The delivery engine core (M4 Task 11a): the pure `decide(view)`, the
+recipe, the idempotent `advance` loop, the RunManager `WorkflowGuard`,
+failure questions with an answerable `retry_step`, answers and recovery.
+
+Rules this module keeps:
+- A step advances only in the transaction that records its result; `decide`
+  re-reads the rows every time, so a lost race (`transitions.Conflict`) is
+  just decided again (once: a second Conflict with nothing moved is asked
+  about). Rows that should exist and do not are `InvariantBroken`: asked
+  about at once, never retried.
+- SQLite never leaves the event-loop thread: git, sandbox and file IO run in
+  `asyncio.to_thread` (here: worktree release and the remote gitconfig);
+  every read and write of `core.conn` stays on the loop.
+- The agent steps (Task 11b), the Core step runners and the verdict acceptor
+  (Tasks 14, 15) are resolved lazily from the tables below, so they plug in
+  without editing this file; until they exist the step fails with a failure
+  question saying so ("not built in this daemon").
+- A workflow is never left stuck silently: an unexpected exception fails the
+  open step with a failure question whose `retry_step` is answerable.
+"""
+
+import asyncio
+import contextlib
+import importlib
+import json
+import logging
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+from switchboard.config import Config
+from switchboard.core import capacity, persona_store, worktrees
+from switchboard.core.github import GitHubAuth, Runner, run_cmd
+from switchboard.core.models import Question, Run, Task
+from switchboard.core.persona_resolve import PersonaMismatch
+from switchboard.core.runs import (
+    STOP_REASON_CLOSE,
+    PublicationInProgress,
+    RunManager,
+    RuntimeLocked,
+    RuntimeUnavailable,
+    StartWaiting,
+    StepLaunch,
+    WorkspaceBusy,
+)
+from switchboard.core.service import Core, NotFound, TaskClosedError
+from switchboard.workflow import questions, records, transitions
+from switchboard.workflow.records import (
+    AGENT_KINDS,
+    OPEN_STATES,
+    PURPOSES,
+    STEP_KINDS,
+    TERMINAL,
+    Step,
+    WorkflowView,
+)
+from switchboard.workflow.transitions import Conflict
+
+if TYPE_CHECKING:
+    from switchboard.workflow.gitops import RemoteAuth
+    from switchboard.workflow.validation import CheckRunner
+
+log = logging.getLogger(__name__)
+
+CORE_KINDS = ("freeze", "validate", "publish")
+TASK_CLOSED = ("done", "cancelled")
+# Run statuses that still hold a session or a question (never done/stopped).
+_LIVE_RUN = ("starting", "running", "waiting", "idle", "failed")
+# Persona slot (workflow.personas) and RunManager mode per agent step kind.
+PERSONA_SLOT = {"plan": "plan", "build": "build", "review": "review"}
+STEP_MODE = {"plan": "plan", "build": "code", "review": "review"}
+# The stop reason fail_step and `manual` give a step run they end (the
+# listener re-decides; nothing reads it as the operator stopping the step,
+# because the step is already closed when it lands).
+STOP_REASON_STEP = "step closed"
+MANUAL_STOP_REASON = "taken over by the operator"
+DEFAULT_FAILURE_ACTIONS = ["retry_step", "manual", "cancel"]
+# Task 11a review M7: keys a step's input gains at launch (the template the
+# prompt came from) or from one answer (its note); a retry starts without
+# them (a new note comes with the retry's own answer).
+LAUNCH_KEYS = ("template", "template_sha256", "operator_note")
+# Task 11a review I2: how long a start that met a busy workspace waits before
+# it is tried again (a holder ending `done` notifies nothing).
+BUSY_RETRY_SECONDS = 5.0
+
+
+# --- actions -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StartAgentStep:
+    step_id: str
+
+
+@dataclass(frozen=True)
+class ReadOutput:
+    step_id: str
+
+
+@dataclass(frozen=True)
+class RaiseGate:
+    step_id: str
+
+
+@dataclass(frozen=True)
+class RunCoreStep:
+    step_id: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class StepRunEnded:
+    step_id: str
+    run_status: str
+
+
+@dataclass(frozen=True)
+class RaiseFailure:
+    step_id: str
+
+
+@dataclass(frozen=True)
+class Finish:
+    status: str
+
+
+@dataclass(frozen=True)
+class Wait:
+    reason: str
+
+
+@dataclass(frozen=True)
+class TaskClosed:
+    """Carry-over (Wave 1 review): the task is done/cancelled but its workflow
+    is still open (an `after_close` that failed, or a crash between the two):
+    finish the workflow close."""
+
+    status: str
+
+
+Action = (
+    StartAgentStep
+    | ReadOutput
+    | RaiseGate
+    | RunCoreStep
+    | StepRunEnded
+    | RaiseFailure
+    | Finish
+    | Wait
+    | TaskClosed
+)
+
+
+# --- decide and the recipe ---------------------------------------------------
+
+
+def decide(view: WorkflowView) -> Action:
+    """The next action for a workflow, from its rows alone (pure; first match
+    wins). `S` is the open step, `R` its newest run."""
+    wf = view.workflow
+    if wf.status in TERMINAL:
+        return Wait(wf.status)
+    if view.task.status in TASK_CLOSED:
+        return TaskClosed(view.task.status)
+    if wf.status == "draft":
+        return Wait("not admitted")
+    if view.question is not None or wf.status == "waiting_operator":
+        return Wait("waiting for the operator")
+    s = view.open_step
+    if s is None:
+        last = view.last_step
+        if last is not None and last.kind == "publish" and last.state == "succeeded":
+            return Finish("delivered")
+        if last is not None and last.state == "failed":
+            return RaiseFailure(last.id)
+        return Wait("no open step")
+    if s.kind in AGENT_KINDS:
+        r = view.run
+        if s.state == "pending":
+            return StartAgentStep(s.id)
+        if s.state == "waiting_capacity":
+            return Wait("capacity")
+        if r is None:
+            return StartAgentStep(s.id)
+        if r.status in ("idle", "done"):
+            return ReadOutput(s.id)
+        if r.status == "stopped":
+            return StepRunEnded(s.id, "stopped")
+        if r.status == "failed":
+            return Wait("the run's failure question")
+        return Wait("agent working")
+    if s.kind == "plan_gate":
+        return RaiseGate(s.id)
+    if s.kind in CORE_KINDS:
+        return RunCoreStep(s.id, s.kind)
+    return Wait(f"unknown step kind {s.kind}")
+
+
+RECIPE: dict[tuple[str, str], str | None] = {
+    ("plan", "accepted"): "plan_gate",
+    ("plan_gate", "approve"): "build",
+    ("plan_gate", "request_changes"): "plan",  # purpose "revision"
+    ("build", "accepted"): "freeze",
+    ("freeze", "frozen"): "validate",
+    ("freeze", "refused"): "build",  # purpose "fixup" (no cycle; cap)
+    ("validate", "passed"): "review",  # agent-config gate first (Task 14)
+    ("validate", "failed"): "build",  # purpose "correction" (cycle) or cap
+    ("review", "approved"): "publish",
+    ("review", "corrections_required"): "build",  # "correction" (cycle) or cap
+    ("publish", "published"): None,  # Finish("delivered")
+}
+
+
+def next_after(kind: str, outcome: str) -> str | None:
+    """The step kind after `kind` ends with `outcome` (KeyError: unknown)."""
+    return RECIPE[(kind, outcome)]
+
+
+# --- lazily resolved plug-ins -----------------------------------------------
+
+# Each runner class is built as `cls(engine)` and has `async run(view, step)`.
+STEP_RUNNERS: dict[str, str] = {
+    "freeze": "switchboard.workflow.core_steps:FreezeStep",
+    "validate": "switchboard.workflow.core_steps:ValidateStep",
+    "publish": "switchboard.workflow.publication:PublishStep",
+}
+# `async accept_verdict(engine, view, step, got) -> list[str]` (Task 14).
+VERDICT_ACCEPTOR = "switchboard.workflow.core_steps:accept_verdict"
+# `AgentSteps(engine)` with `start`, `read`, `raise_gate` (Task 11b).
+AGENT_STEPS = "switchboard.workflow.agent_steps:AgentSteps"
+# `return_to_builder_tx(engine, view, step, *, packets, source, source_id,
+# outcome) -> str | None` (Task 14), for the `return_to_builder` plan entry.
+RETURN_TO_BUILDER = "switchboard.workflow.core_steps:return_to_builder_tx"
+# `recover(engine) -> None` (Task 14: interrupted validations).
+CORE_RECOVER = "switchboard.workflow.core_steps:recover"
+# M4 Task 15: `recover(engine) -> None` (ops left `attempted` -> `uncertain`).
+PUBLICATION_RECOVER = "switchboard.workflow.publication:recover"
+# end M4 Task 15
+# `SOURCES: dict[str, IntakeSource]` (Task 12), for `on_delivered`.
+INTAKE_SOURCES = "switchboard.workflow.intake:SOURCES"
+
+
+class NotBuilt(RuntimeError):
+    """A plug-in this step needs is not in this daemon (yet)."""
+
+
+class InvariantBroken(RuntimeError):
+    """Task 11b review I1: rows that should exist do not (a build with no
+    approved plan, a gate with no accepted plan, a workflow with no start
+    SHA, an adopted run outside every live workspace). Not a lost race:
+    deciding again cannot fix it, so `advance` fails the open step with an
+    `internal` failure question (answerable `retry_step`) at once. Keep
+    `transitions.Conflict` for lost compare-and-set races only."""
+
+
+def _resolve(path: str) -> Any | None:
+    """`module:attr`, or None when the module itself does not exist. A
+    missing dependency *inside* an existing module is a real error."""
+    module, _, name = path.partition(":")
+    try:
+        mod = importlib.import_module(module)
+    except ModuleNotFoundError as exc:
+        if exc.name == module:
+            return None
+        raise
+    return getattr(mod, name, None)
+
+
+class StepRunner(Protocol):
+    async def run(self, view: WorkflowView, step: Step) -> None: ...
+
+
+class _NotBuiltRunner:
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+
+    async def run(self, view: WorkflowView, step: Step) -> None:
+        raise NotBuilt(f"the {self.kind} step is not built in this daemon")
+
+
+class _NotBuiltAgentSteps:
+    async def start(self, view: WorkflowView, step: Step) -> None:
+        raise NotBuilt(f"the {step.kind} agent step is not built in this daemon")
+
+    async def read(self, view: WorkflowView, step: Step) -> None:
+        raise NotBuilt(f"reading {step.kind} outputs is not built in this daemon")
+
+    async def raise_gate(self, view: WorkflowView, step: Step) -> None:
+        raise NotBuilt("the plan gate is not built in this daemon")
+
+
+async def _verdicts_not_built(*_: Any, **__: Any) -> list[str]:
+    raise NotBuilt("verdict acceptance is not built in this daemon")
+
+
+# --- failure questions -------------------------------------------------------
+
+
+def failure_body(
+    step: Step,
+    *,
+    error_kind: str,
+    detail: str,
+    actions: list[str],
+    plan: dict[str, dict] | None = None,
+    extra: dict | None = None,
+) -> dict:
+    """A workflow failure question's body. `retry_step` defaults to the same
+    step kind, purpose "retry", the same input (plus `retry_of` and the
+    purpose being retried, so an agent step keeps its original prompt); the
+    operator may add a note (spec §2.3), which `questions.validate` admits
+    and `apply_plan_tx` passes on as `operator_note`. `retry_validation`
+    likewise reruns the validate step."""
+    plan = dict(plan or {})
+    retried = {
+        **{k: v for k, v in step.input.items() if k not in LAUNCH_KEYS},
+        "retry_of": step.id,
+        "purpose_of_retry": step.input.get("purpose_of_retry", step.purpose),
+    }
+    if "retry_step" in actions:
+        plan.setdefault(
+            "retry_step", {"next": step.kind, "purpose": "retry", "input": retried}
+        )
+    if "retry_validation" in actions:
+        plan.setdefault(
+            "retry_validation",
+            {"next": "validate", "purpose": "retry", "input": retried},
+        )
+    return {
+        "error_kind": error_kind,
+        "detail": detail[:2000],
+        "actions": list(actions),
+        "plan": plan,
+        **(extra or {}),
+    }
+
+
+def _check_entry(action: str, entry: Any) -> None:
+    """A precomputed plan entry the generic applier can carry out (refused
+    before the compare-and-set; an answer is irrevocable)."""
+    if not isinstance(entry, dict):
+        raise ValueError(f"the plan for {action!r} is not an object")
+    if "return_to_builder" in entry:
+        spec = entry["return_to_builder"]
+        if not isinstance(spec, dict) or not {"source", "source_id"} <= set(spec):
+            raise ValueError(f"the return_to_builder plan for {action!r} is malformed")
+        return
+    nxt = entry.get("next")
+    if nxt is not None and nxt not in STEP_KINDS:
+        raise ValueError(f"the plan for {action!r} names an unknown step kind {nxt!r}")
+    if entry.get("purpose", "initial") not in PURPOSES:
+        raise ValueError(f"the plan for {action!r} names an unknown purpose")
+    if not isinstance(entry.get("input", {}), dict):
+        raise ValueError(f"the plan for {action!r} has a non-object input")
+
+
+def _fingerprint(view: WorkflowView, workspaces: tuple[str, ...] = ()) -> tuple:
+    """What an action can change; equal before and after: no progress.
+    `workspaces`: the task's live workspace ids (Task 11a review M4)."""
+    wf = view.workflow
+    return (
+        wf.status,
+        wf.cycles_used,
+        wf.cycle_cap,
+        wf.rebuilds_used,
+        wf.approved_plan_id,
+        view.task.status,
+        tuple((s.id, s.state, s.run_id, s.output_retries) for s in view.steps),
+        (view.run.id, view.run.status) if view.run else None,
+        view.question.id if view.question else None,
+        view.candidate.id if view.candidate else None,
+        (view.validation.id, view.validation.status) if view.validation else None,
+        view.verdict.id if view.verdict else None,
+        tuple((o.id, o.state, o.attempts) for o in view.ops),
+        workspaces,
+    )
+
+
+# --- the engine --------------------------------------------------------------
+
+
+class DeliveryEngine:
+    """Drives delivery workflows and implements RunManager's WorkflowGuard."""
+
+    MAX_STEPS_PER_ADVANCE = 25  # a bug cannot spin forever
+
+    def __init__(
+        self,
+        core: Core,
+        manager: RunManager,
+        config: Config,
+        *,
+        github: GitHubAuth | None,
+        check_runner: "CheckRunner | None",
+        gh_runner: Runner = run_cmd,
+        monotonic: Callable[[], float] = time.monotonic,
+        notify_operator: Callable[[str], None] | None = None,
+    ) -> None:
+        self.core = core
+        self.manager = manager
+        self.config = config
+        self.github = github
+        self.check_runner = check_runner
+        self.gh_runner = gh_runner
+        self.monotonic = monotonic
+        self.notify_operator = notify_operator
+        delivery = config.settings.delivery
+        self.state_dir: Path = config.settings.db_path.parent
+        self.validation_log_dir: Path = (
+            delivery.validation_log_dir or self.state_dir / "validation"
+        )
+        self.runners: dict[str, StepRunner] = {}
+        self._agent_steps: Any = None
+        self._verdict_acceptor: Callable[..., Awaitable[list[str]]] | None = None
+        self._remote: RemoteAuth | None = None
+        self._locks: dict[str, asyncio.Lock] = {}
+        # Task 11b review M2: tasks holding or waiting for each lock; a lock
+        # is dropped only when nobody does.
+        self._lock_users: dict[str, int] = {}
+        # Task 11b review M8: workflows whose intake write-back is running.
+        self._delivering: set[str] = set()
+        self._waiting: dict[str, str] = {}
+        # The StartWaiting the last start of a workflow's step returned (the queue
+        # needs it: "slot" stops the pump, "account" holds back the runtime).
+        self._start_waits: dict[str, StartWaiting] = {}
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self._posted: set[str] = set()
+        self._stopped = False
+        # Task 11a review I1/I2: the task holding each workflow's lock (the
+        # lock is re-entered by that task: a close inside an advance), and
+        # the delayed re-kicks of starts that met a busy workspace.
+        self._owners: dict[str, asyncio.Task[Any] | None] = {}
+        self._busy_timers: dict[str, asyncio.TimerHandle] = {}
+        self.busy_retry_seconds = BUSY_RETRY_SECONDS
+
+    # --- plug-ins --------------------------------------------------------
+
+    @property
+    def agent_steps(self) -> Any:
+        if self._agent_steps is None:
+            cls = _resolve(AGENT_STEPS)
+            if cls is None:
+                return _NotBuiltAgentSteps()
+            self._agent_steps = cls(self)
+        return self._agent_steps
+
+    @agent_steps.setter
+    def agent_steps(self, value: Any) -> None:
+        self._agent_steps = value
+
+    @property
+    def verdict_acceptor(self) -> Callable[..., Awaitable[list[str]]]:
+        if self._verdict_acceptor is None:
+            fn = _resolve(VERDICT_ACCEPTOR)
+            if fn is None:
+                return _verdicts_not_built
+            self._verdict_acceptor = fn
+        return self._verdict_acceptor
+
+    @verdict_acceptor.setter
+    def verdict_acceptor(self, value: Callable[..., Awaitable[list[str]]]) -> None:
+        self._verdict_acceptor = value
+
+    def runner_for(self, kind: str) -> StepRunner:
+        """The Core step runner for `kind` (tests replace `runners[kind]`)."""
+        if kind in self.runners:
+            return self.runners[kind]
+        cls = _resolve(STEP_RUNNERS[kind])
+        if cls is None:
+            return _NotBuiltRunner(kind)
+        runner = cls(self)
+        self.runners[kind] = runner
+        return runner
+
+    async def remote_auth(self) -> "RemoteAuth":
+        """The auth every delivery remote git call uses (carry-over: never a
+        plain GitHubAuth, so no global git config is read):
+        `gitops.remote_auth(github, state_dir)`, made once, in a thread."""
+        if self.github is None:
+            raise RuntimeError("GitHub auth is not configured in this daemon")
+        if self._remote is None:
+            from switchboard.workflow import gitops
+
+            self._remote = await asyncio.to_thread(
+                gitops.remote_auth, self.github, self.state_dir
+            )
+        return self._remote
+
+    # --- background work -------------------------------------------------
+
+    def _spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
+        task = asyncio.get_running_loop().create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._reap)
+        return task
+
+    def _reap(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and (exc := task.exception()) is not None:
+            log.error("delivery engine task failed", exc_info=exc)
+
+    def kick(self, wf_id: str) -> asyncio.Task[Any] | None:
+        """Advance the workflow in the background (never awaited by callers
+        that run inside RunManager's notifications or the lifespan)."""
+        if self._stopped:
+            return None
+        return self._spawn(self.advance(wf_id))
+
+    async def settle(self) -> None:
+        """Wait until no kicked work is left (tests, shutdown helpers)."""
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            # A finished task leaves `_tasks` only when its `_reap` callback
+            # runs; gathering only finished tasks does not yield, so without
+            # this the loop never lets it run (found by the Task 11a review
+            # fix tests).
+            await asyncio.sleep(0)
+
+    async def stop(self) -> None:
+        """Cancel and await every kicked task (daemon shutdown)."""
+        self._stopped = True
+        for timer in self._busy_timers.values():
+            timer.cancel()
+        self._busy_timers.clear()
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def notify_workflow_question(self, wf_id: str) -> "asyncio.Future[Any]":
+        """After a transaction that may have raised a question: notify the
+        listeners `"workflow_question"` for the workflow's pending question.
+        Scheduled at once; the returned future may be awaited (or not)."""
+        q = records.pending_question(self.core, wf_id)
+        if q is None or self._stopped:
+            done: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+            done.set_result(None)
+            return done
+        return self._spawn(
+            self.manager._notify("workflow_question", {"question_id": q.id})
+        )
+
+    # --- the loop --------------------------------------------------------
+
+    @contextlib.asynccontextmanager
+    async def _wf_lock(self, wf_id: str) -> AsyncIterator[None]:
+        """The workflow's lock; re-entered by the task already holding it
+        (Task 11a review I1: a close inside an advance must not deadlock)."""
+        me = asyncio.current_task()
+        if me is not None and self._owners.get(wf_id) is me:
+            yield
+            return
+        lock = self._locks.setdefault(wf_id, asyncio.Lock())
+        self._lock_users[wf_id] = self._lock_users.get(wf_id, 0) + 1
+        try:
+            async with lock:
+                self._owners[wf_id] = me
+                try:
+                    yield
+                finally:
+                    self._owners.pop(wf_id, None)
+        finally:
+            left = self._lock_users.get(wf_id, 1) - 1
+            if left > 0:
+                self._lock_users[wf_id] = left
+            else:
+                self._lock_users.pop(wf_id, None)
+
+    def _forget_lock(self, wf_id: str) -> None:
+        """Task 11a review M9: a finished workflow keeps no lock (a later
+        advance only reads it and makes a new one). Task 11b review M2: never
+        while a task holds or waits for it (a waiter woken by the release has
+        not taken it yet; a new lock would let a later advance run beside
+        it)."""
+        lock = self._locks.get(wf_id)
+        busy = self._lock_users.get(wf_id, 0) > 0
+        if lock is not None and not lock.locked() and not busy:
+            try:
+                done = records.get_workflow(self.core, wf_id).status in TERMINAL
+            except NotFound:
+                done = True
+            if done:
+                self._locks.pop(wf_id, None)
+                self._waiting.pop(wf_id, None)
+                if timer := self._busy_timers.pop(wf_id, None):
+                    timer.cancel()
+
+    async def advance(self, wf_id: str) -> None:
+        try:
+            async with self._wf_lock(wf_id):
+                await self._advance(wf_id)
+        finally:
+            self._forget_lock(wf_id)
+
+    async def _advance(self, wf_id: str) -> None:
+        before: tuple | None = None
+        conflicted: tuple | None = None  # Task 11b review I1
+        for _ in range(self.MAX_STEPS_PER_ADVANCE):
+            try:
+                view = records.load_view(self.core, wf_id)  # on the loop
+            except NotFound:
+                log.error("workflow %s does not exist", wf_id)
+                return
+            action = decide(view)
+            if isinstance(action, Wait):
+                self._waiting[wf_id] = action.reason
+                if action.reason == "no open step":
+                    log.error("workflow %s has no open step and no outcome", wf_id)
+                return
+            mark = _fingerprint(view, self._live_workspaces(view))
+            if mark == before:
+                # The last action changed nothing (a start waiting on a
+                # busy workspace, a runner with work in flight): deciding
+                # again would only repeat it. A busy wait keeps its reason.
+                self._waiting.setdefault(wf_id, "in progress")
+                return
+            self._waiting.pop(wf_id, None)
+            try:
+                await self._perform(view, action)
+            except Conflict as exc:
+                # Task 11b review I1: a lost race moved the rows, so a second
+                # Conflict on the very same rows is no race: a bug, asked.
+                if mark == conflicted:
+                    log.error("workflow %s: %s, and nothing moved", wf_id, exc)
+                    await self._fail_unexpected(wf_id, action, exc)
+                    return
+                conflicted = mark
+                before = None  # someone else moved it: decide again
+                continue
+            except Exception as exc:
+                log.exception("workflow %s: %s failed", wf_id, type(action).__name__)
+                await self._fail_unexpected(wf_id, action, exc)
+                return
+            before = mark
+        log.error(
+            "workflow %s did not settle after %d actions",
+            wf_id,
+            self.MAX_STEPS_PER_ADVANCE,
+        )
+
+    def _live_workspaces(self, view: WorkflowView) -> tuple[str, ...]:
+        return tuple(w.id for w in records.live_workspaces(self.core, view.task.id))
+
+    async def _perform(self, view: WorkflowView, action: Action) -> None:
+        if isinstance(action, StartAgentStep):
+            await self._start_agent_step(view, self._step(view, action.step_id))
+        elif isinstance(action, ReadOutput):
+            await self.agent_steps.read(view, self._step(view, action.step_id))
+        elif isinstance(action, RaiseGate):
+            await self.agent_steps.raise_gate(view, self._step(view, action.step_id))
+        elif isinstance(action, RunCoreStep):
+            step = self._step(view, action.step_id)
+            await self.runner_for(action.kind).run(view, step)
+        elif isinstance(action, StepRunEnded):
+            await self.fail_step(
+                view,
+                self._step(view, action.step_id),
+                error_kind="run_stopped",
+                detail=("the step's run was stopped before it handed over its output"),
+                actions=list(DEFAULT_FAILURE_ACTIONS),
+            )
+        elif isinstance(action, RaiseFailure):
+            await self._raise_failure(view, self._step(view, action.step_id))
+        elif isinstance(action, Finish):
+            await self._finish(view)
+        elif isinstance(action, TaskClosed):
+            await self._close_workflow(view.task, action.status)
+        else:  # pragma: no cover - decide returns only the types above
+            raise TypeError(f"unknown action {action!r}")
+
+    @staticmethod
+    def _step(view: WorkflowView, step_id: str) -> Step:
+        for s in view.steps:
+            if s.id == step_id:
+                return s
+        raise Conflict(f"step {step_id} is not in the view")
+
+    async def _start_agent_step(self, view: WorkflowView, step: Step) -> None:
+        """The agent step's start (Task 11b), with every start refusal turned
+        into an answerable failure question (carry-over: a refusal is never
+        silent, and the engine owns the operator-facing question)."""
+        # Task 11a review M5: an unregistered repo is named here; a KeyError
+        # anywhere else is a bug (an "internal" failure), never a refusal.
+        if view.task.repo not in {r.alias for r in self.config.repos}:
+            await self.fail_step(
+                view,
+                step,
+                error_kind="start_failed",
+                detail=(
+                    f"could not start the {step.kind} step: repo "
+                    f"{view.task.repo!r} is not registered (add it back to "
+                    "repos.yaml, then retry)"
+                ),
+                actions=list(DEFAULT_FAILURE_ACTIONS),
+            )
+            return
+        try:
+            await self.agent_steps.start(view, step)
+        except WorkspaceBusy as exc:
+            self._busy_wait(view.workflow.id, exc)
+            return
+        except TaskClosedError:
+            return  # closed during the start: decide sees TaskClosed next
+        except RuntimeLocked as exc:
+            await self.fail_step(
+                view,
+                step,
+                error_kind="runtime_locked",
+                detail=f"could not start the {step.kind} step: {exc}",
+                actions=["manual", "cancel"],
+            )
+        except (
+            RuntimeUnavailable,
+            PersonaMismatch,
+            worktrees.WorktreeError,
+            NotFound,
+            OSError,
+        ) as exc:
+            await self.fail_step(
+                view,
+                step,
+                error_kind="start_failed",
+                detail=f"could not start the {step.kind} step: {exc}",
+                actions=list(DEFAULT_FAILURE_ACTIONS),
+            )
+
+    def _busy_wait(self, wf_id: str, exc: WorkspaceBusy) -> None:
+        """Task 11a review I2: the reservation is held by another holder,
+        whose end may notify nothing (a run set `done` in a transaction):
+        record why and try again after `busy_retry_seconds`."""
+        holder = exc.holder_run or "a start in flight"
+        self._waiting[wf_id] = f"workspace busy ({holder})"
+        if self._stopped or wf_id in self._busy_timers:
+            return
+
+        def again() -> None:
+            self._busy_timers.pop(wf_id, None)
+            self.kick(wf_id)
+
+        loop = asyncio.get_running_loop()
+        self._busy_timers[wf_id] = loop.call_later(self.busy_retry_seconds, again)
+
+    async def start_step_run(
+        self,
+        view: WorkflowView,
+        step: Step,
+        launch: StepLaunch,
+        *,
+        workspace_id: str | None = None,
+        input: dict[str, Any] | None = None,
+    ) -> Run | None:
+        """Start the step's run through `RunManager.start_step_or_wait` and
+        record it on the step (Task 11b's `AgentSteps.start` calls this).
+        No capacity: the step goes `waiting_capacity` (the task is queued, so
+        FIFO per runtime holds) and None is returned. Start refusals
+        (RuntimeUnavailable, RuntimeLocked, PersonaMismatch, RepoGuard,
+        WorkspaceBusy) propagate to `_start_agent_step`."""
+        out = await self.manager.start_step_or_wait(view.task.id, launch)
+        cols: dict[str, Any] = {}
+        if workspace_id is not None:
+            cols["workspace_id"] = workspace_id
+        if isinstance(out, StartWaiting):
+            self._start_waits[view.workflow.id] = out
+            if not transitions.cas_step(
+                self.core, step.id, ("pending", "running"), "waiting_capacity", **cols
+            ):
+                self._unqueue(view.workflow.id, view.task.id)
+            return None
+        cols["run_id"] = out.id
+        if input is not None:
+            cols["input"] = input
+        if not transitions.cas_step(
+            self.core,
+            step.id,
+            ("pending", "waiting_capacity", "running"),
+            "running",
+            **cols,
+        ):
+            # Task 11a review I1: the step closed while its run started (an
+            # answer, a close): the run must not live on.
+            log.warning("step %s closed while its run %s started", step.id, out.id)
+            await self.manager.stop(out.id, reason=STOP_REASON_STEP)
+        return out
+
+    def _unqueue(self, wf_id: str, task_id: str) -> None:
+        """A capacity wait whose step closed meanwhile (Task 11a review I1):
+        `_start` queued the task; put it back where the workflow left it
+        (a draft after `manual`, else active)."""
+        task = self.core.get_task(task_id)
+        if task.status != "queued":
+            return
+        wf = records.get_workflow(self.core, wf_id)
+        self.core.set_task_status(
+            task_id, "draft" if wf.status == "manual" else "active"
+        )
+
+    async def _fail_unexpected(
+        self, wf_id: str, action: Action, exc: Exception
+    ) -> None:
+        """An action raised: fail the open step with a question, so the
+        workflow is never left stuck silently."""
+        try:
+            view = records.load_view(self.core, wf_id)
+            step = view.open_step
+            wanted = getattr(action, "step_id", None)
+            if step is None or view.question is not None:
+                return
+            if wanted is not None and step.id != wanted:
+                return
+            not_built = isinstance(exc, NotBuilt)
+            # Task 11b review I1: a broken invariant says what is missing.
+            plain = not_built or isinstance(exc, InvariantBroken | Conflict)
+            await self.fail_step(
+                view,
+                step,
+                error_kind="not_built" if not_built else "internal",
+                detail=str(exc) if plain else repr(exc)[:500],
+                actions=list(DEFAULT_FAILURE_ACTIONS),
+            )
+        except Exception:
+            log.exception("workflow %s: could not raise its failure question", wf_id)
+
+    async def fail_step(
+        self,
+        view: WorkflowView,
+        step: Step,
+        *,
+        error_kind: str,
+        detail: str,
+        actions: list[str],
+        plan: dict[str, dict] | None = None,
+        extra: dict | None = None,
+    ) -> None:
+        """Step `failed` and its failure question, in one transaction (the
+        body from `failure_body`: an offered `retry_step` is answerable).
+        A live run of the step is stopped first (its session closed, its
+        reservation released), so a retry can claim the workspace. Conflict
+        when the step is no longer open."""
+        run = records.run_for_step(self.core, step.id)
+        if run is not None and run.status in _LIVE_RUN:
+            await self.manager.stop(run.id, reason=STOP_REASON_STEP)
+        body = failure_body(
+            step,
+            error_kind=error_kind,
+            detail=detail,
+            actions=actions,
+            plan=plan,
+            extra=extra,
+        )
+        wf_id = view.workflow.id
+        with self.core.tx():
+            if not transitions.cas_step_tx(
+                self.core, step.id, OPEN_STATES, "failed", error=detail[:2000]
+            ):
+                raise Conflict(f"step {step.id} is not open")
+            questions.raise_tx(
+                self.core, wf_id=wf_id, step_id=step.id, kind="failure", body=body
+            )
+            task = self.core.get_task(view.task.id)
+            if task.status == "queued":  # it waited for capacity: off the queue
+                self.core._set_task_status_tx(task.id, "active")
+        await self.notify_workflow_question(wf_id)
+
+    async def raise_question(
+        self, view: WorkflowView, step: Step | None, kind: str, body: dict
+    ) -> str:
+        """A workflow question in its own transaction, then the notice."""
+        with self.core.tx():
+            qid = questions.raise_tx(
+                self.core,
+                wf_id=view.workflow.id,
+                step_id=step.id if step is not None else None,
+                kind=kind,  # type: ignore[arg-type]
+                body=body,
+            )
+        await self.notify_workflow_question(view.workflow.id)
+        return qid
+
+    async def _raise_failure(self, view: WorkflowView, step: Step) -> None:
+        """A failed last step with no question (a crash between the two, or
+        a question cancelled while the workflow stayed open): ask again."""
+        await self.raise_question(
+            view,
+            step,
+            "failure",
+            failure_body(
+                step,
+                error_kind="step_failed",
+                detail=step.error or f"the {step.kind} step failed",
+                actions=list(DEFAULT_FAILURE_ACTIONS),
+            ),
+        )
+
+    async def _finish(self, view: WorkflowView) -> None:
+        """The publish step succeeded but the workflow was not delivered
+        (Task 15's `deliver_tx` normally does both at once)."""
+        with self.core.tx():
+            if not transitions.set_status_tx(
+                self.core,
+                view.workflow.id,
+                "delivered",
+                expect=("active",),
+                reason="publish step succeeded",
+            ):
+                raise Conflict(f"workflow {view.workflow.id} is not active")
+        await self.finish_delivered(view.workflow.id)
+
+    # --- delivered ---------------------------------------------------------
+
+    def _delivered_event(self, wf_id: str) -> dict[str, Any] | None:
+        for event in reversed(self.core.events_for("workflow", wf_id)):
+            if event["kind"] == "workflow.delivered":
+                return event
+        return None
+
+    async def finish_delivered(
+        self, wf_id: str, *, notice_id: str | None = None
+    ) -> None:
+        """After `deliver_tx` (and from `recover()`): close the task `done`
+        unless it is closed, post the recorded "PR opened" row once through
+        `notify_operator`, run the intake source's `on_delivered` once.
+        Idempotent."""
+        wf = records.get_workflow(self.core, wf_id)
+        if wf.status != "delivered":
+            return
+        task = self.core.get_task(wf.task_id)
+        if task.status not in TASK_CLOSED:
+            try:
+                task = await self.manager.close_task(task.id, "done")
+            except Exception:
+                log.exception("closing delivered task %s failed", task.id)
+                return
+        delivered = self._delivered_event(wf_id) or {}
+        notice_id = notice_id or delivered.get("notice_message_id")
+        posting = notice_id and self.notify_operator is not None
+        if posting and notice_id not in self._posted:
+            assert notice_id is not None and self.notify_operator is not None
+            self._posted.add(notice_id)
+            try:
+                self.notify_operator(notice_id)
+            except Exception:
+                log.exception("posting the delivered notice %s failed", notice_id)
+        await self._on_delivered(wf_id, task, delivered)
+
+    async def _on_delivered(
+        self, wf_id: str, task: Task, delivered: dict[str, Any]
+    ) -> None:
+        # Task 11b review M8: one write-back at a time per workflow (the
+        # event below is written only after the source's await).
+        if wf_id in self._delivering:
+            return
+        self._delivering.add(wf_id)
+        try:
+            await self._on_delivered_once(wf_id, task, delivered)
+        finally:
+            self._delivering.discard(wf_id)
+
+    async def _on_delivered_once(
+        self, wf_id: str, task: Task, delivered: dict[str, Any]
+    ) -> None:
+        if any(
+            e["kind"] == "intake.delivered"
+            for e in self.core.events_for("workflow", wf_id)
+        ):
+            return
+        source = records.task_source(self.core, task.id)
+        sources = _resolve(INTAKE_SOURCES)
+        if source is None or not sources or source.source not in sources:
+            return
+        receipt = {k: v for k, v in delivered.items() if k not in ("kind", "at")}
+        try:
+            await sources[source.source].on_delivered(task, receipt)
+        except Exception:
+            log.exception("on_delivered of %s failed for %s", source.source, wf_id)
+            return
+        self.core.record_event(
+            "workflow", wf_id, "intake.delivered", source=source.source
+        )
+
+    # --- answers -----------------------------------------------------------
+
+    def _publishing(self, wf_id: str) -> bool:
+        return any(op.state == "attempted" for op in records.ops_of(self.core, wf_id))
+
+    def _check_answerable(self, q: Question, answer: dict[str, Any]) -> None:
+        action = answer["action"]
+        if action in ("manual", "cancel"):
+            if q.workflow_id and self._publishing(q.workflow_id):
+                raise ValueError("publication in progress; try again in a minute")
+            return
+        if questions.is_plan_gate(q):
+            return
+        entry = q.body.get("plan", {}).get(action)
+        _check_entry(action, entry)
+        # Task 11a review M3, moved here by Task 11b review M4 (so
+        # `validate_answer` refuses it too): a cycle past the cap needs an
+        # extension (the cap question's one_more_cycle).
+        if entry.get("cycle") and not entry.get("extend_cap") and q.workflow_id:
+            wf = records.get_workflow(self.core, q.workflow_id)
+            if wf.cycles_used >= wf.cycle_cap:
+                raise ValueError(
+                    f"this delivery has used {wf.cycles_used} of {wf.cycle_cap}"
+                    " correction cycles; another needs the cap question's"
+                    " one more cycle"
+                )
+
+    def validate_answer(self, question: Question, answer: dict[str, Any]) -> None:
+        """WorkflowGuard: refuse a malformed answer before anything changes
+        (`answer` checks it again, with the real `by`, in its transaction)."""
+        normalised = questions.validate(self.core, question, answer, by="user")
+        self._check_answerable(question, normalised)
+
+    async def answer(
+        self, question: Question, answer: dict[str, Any], *, by: str, via: str
+    ) -> Question:
+        """Re-validate inside the transaction (a plan version that was
+        replaced since `validate_answer` is StaleAnswer, a race lost is
+        AlreadyAnswered), store the answer (compare-and-set) and apply its
+        plan in the same transaction; then close/stop/notify/kick."""
+        wf_id = question.workflow_id
+        if wf_id is None:
+            raise ValueError(f"{question.id} is not a workflow question")
+        try:
+            with self.core.tx():
+                current = questions.get(self.core, question.id)
+                normalised = questions.validate(self.core, current, answer, by=by)
+                self._check_answerable(current, normalised)
+                view = records.load_view(self.core, wf_id)
+                questions.answer_tx(self.core, current, normalised, by=by, via=via)
+                close_after = self.apply_plan_tx(view, current, normalised)
+        except Conflict as exc:
+            raise ValueError(
+                f"the delivery moved on; reload and answer again ({exc})"
+            ) from exc
+        except NotBuilt as exc:
+            raise ValueError(str(exc)) from exc
+        if normalised["action"] == "manual":
+            await self._stop_step_runs(wf_id, MANUAL_STOP_REASON)
+        if close_after:
+            try:
+                await self.manager.close_task(view.task.id, close_after)  # type: ignore[arg-type]
+            except Exception:
+                log.exception(
+                    "closing task %s after %s failed", view.task.id, close_after
+                )
+        await self.notify_workflow_question(wf_id)
+        self.kick(wf_id)
+        return self.core.get_question(question.id)
+
+    def _close_open_step_tx(self, wf_id: str, state: str, why: str) -> None:
+        step = records.open_step(self.core, wf_id)
+        if step is not None and not transitions.cas_step_tx(
+            self.core, step.id, OPEN_STATES, state, error=why
+        ):
+            raise Conflict(f"step {step.id} is not open")
+
+    def apply_plan_tx(
+        self, view: WorkflowView, q: Question, answer: dict[str, Any]
+    ) -> str | None:
+        """Carry out a validated answer in the caller's transaction. Returns
+        a task status to close the task with afterwards, or None."""
+        core, wf_id, action = self.core, view.workflow.id, answer["action"]
+        if questions.is_plan_gate(q) and action in ("approve", "request_changes"):
+            gate = records.open_step(core, wf_id)
+            if gate is None or gate.kind != "plan_gate":
+                raise Conflict("the plan gate is not open")
+            if action == "approve":
+                plan_id = answer["plan_output_id"]
+                transitions.set_approved_plan_tx(core, wf_id, plan_id)
+                transitions.close_and_next_tx(
+                    core,
+                    gate.id,
+                    "succeeded",
+                    "build",
+                    input={"plan_output_id": plan_id},
+                )
+                return None
+            latest = records.latest_plan(core, wf_id)
+            transitions.close_and_next_tx(
+                core,
+                gate.id,
+                "succeeded",
+                "plan",
+                purpose="revision",
+                input={
+                    "feedback": answer["feedback"],
+                    "previous_plan_id": latest.id if latest else None,
+                },
+            )
+            return None
+        if action == "cancel":
+            self._close_open_step_tx(wf_id, "cancelled", "cancelled by the operator")
+            if not transitions.set_status_tx(
+                core, wf_id, "cancelled", expect=("active",), question_id=q.id
+            ):
+                raise Conflict(f"workflow {wf_id} is not active")
+            return "cancelled"
+        if action == "manual":
+            self._close_open_step_tx(wf_id, "cancelled", "taken over by the operator")
+            if not transitions.set_status_tx(
+                core, wf_id, "manual", expect=("active",), question_id=q.id
+            ):
+                raise Conflict(f"workflow {wf_id} is not active")
+            # Plan review I13: the task is an ordinary draft from now on.
+            core._set_task_status_tx(view.task.id, "draft")
+            return None
+        entry = q.body["plan"][action]
+        if "return_to_builder" in entry:
+            fn = _resolve(RETURN_TO_BUILDER)
+            if fn is None:
+                raise NotBuilt("returning to the builder is not built in this daemon")
+            spec = entry["return_to_builder"]
+            step = (
+                records.get_step(core, q.step_id)
+                if q.step_id is not None
+                else view.last_step
+            )
+            fn(
+                self,
+                view,
+                step,
+                packets=list(spec.get("packets", [])),
+                source=spec["source"],
+                source_id=spec["source_id"],
+                outcome=spec.get("outcome", action),
+            )
+            return None
+        # Task 11b review M4: the cycle cap is checked by _check_answerable
+        # (in `validate_answer` and again in this transaction).
+        if entry.get("extend_cap"):
+            transitions.extend_cap_tx(core, wf_id, by_whom="operator")
+        if entry.get("cycle"):
+            transitions.bump_cycle_tx(
+                core,
+                wf_id,
+                reason=str(entry.get("reason", action)),
+                source=str(entry.get("source", "operator")),
+            )
+        if entry.get("rebuild"):
+            transitions.bump_rebuilds_tx(core, wf_id)
+        open_ = records.open_step(core, wf_id)
+        if open_ is not None:
+            if q.step_id is not None and open_.id != q.step_id:
+                raise Conflict(f"step {open_.id} is open, not {q.step_id}")
+            if not transitions.cas_step_tx(core, open_.id, OPEN_STATES, "succeeded"):
+                raise Conflict(f"step {open_.id} is not open")
+        nxt = entry.get("next")
+        if nxt is not None:
+            inp = dict(entry.get("input") or {})
+            if "note" in answer:
+                inp["operator_note"] = answer["note"]
+            transitions.insert_step_tx(
+                core,
+                wf_id,
+                nxt,
+                purpose=entry.get("purpose", "initial"),
+                input=inp,
+                workspace_id=entry.get("workspace_id"),
+                candidate_id=entry.get("candidate_id"),
+            )
+        return None
+
+    async def _stop_step_runs(self, wf_id: str, reason: str) -> None:
+        marks = ",".join("?" * len(_LIVE_RUN))
+        rows = self.core.conn.execute(
+            "SELECT r.id FROM runs r JOIN workflow_steps s ON s.id = r.step_id"
+            f" WHERE s.workflow_id = ? AND r.status IN ({marks})",
+            (wf_id, *_LIVE_RUN),
+        ).fetchall()
+        for row in rows:
+            try:
+                await self.manager.stop(row["id"], reason=reason)
+            except Exception:
+                log.exception("stopping step run %s failed", row["id"])
+
+    # --- the guard ---------------------------------------------------------
+
+    def owns(self, task: Task) -> bool:
+        """The workflow drives the task: active, waiting on the operator, or
+        a draft not admitted yet (a manual start of a delivery task before
+        admission would build without a plan; fail closed)."""
+        wf = records.workflow_for_task(self.core, task.id)
+        return wf is not None and wf.status in ("draft", "active", "waiting_operator")
+
+    def _step_persona(self, wf_id: str, step: Step) -> Any:
+        wf = records.get_workflow(self.core, wf_id)
+        return persona_store.get_persona(
+            self.core, wf.personas[PERSONA_SLOT[step.kind]]
+        )
+
+    def queued_runtime(self, task: Task) -> str | None:
+        wf = records.workflow_for_task(self.core, task.id)
+        if wf is None:
+            return None
+        step = records.open_step(self.core, wf.id)
+        if (
+            step is None
+            or step.state != "waiting_capacity"
+            or step.kind not in AGENT_KINDS
+        ):
+            return None
+        try:
+            return str(self._step_persona(wf.id, step).runtime)
+        except (KeyError, NotFound):
+            return None
+
+    async def start_waiting_step(self, task: Task) -> Run | StartWaiting | None:
+        """The queue reached this delivery: try its waiting step again. A Run:
+        started; a StartWaiting: still no capacity (the cause `_start` gave);
+        None: nothing to start now."""
+        wf = records.workflow_for_task(self.core, task.id)
+        if wf is None or wf.status != "active":
+            return None
+        step = records.open_step(self.core, wf.id)
+        if step is None:
+            return None
+        # M4 final product: a step still waiting for capacity is left
+        # untouched (no step move, no workspace claim, no event): the pump
+        # retries it every tick, and each retry used to flip it to `pending`
+        # and back, writing events without bound.
+        if step.state == "waiting_capacity":
+            still = self._still_waiting(wf.id, step)
+            if still is not None:
+                return still
+        # end M4 final product
+        if step.state == "waiting_capacity" and not transitions.cas_step(
+            self.core, step.id, ("waiting_capacity",), "pending"
+        ):
+            return None
+        self._start_waits.pop(wf.id, None)
+        await self.advance(wf.id)
+        waited = self._start_waits.pop(wf.id, None)
+        current = records.get_step(self.core, step.id)
+        if current.state == "waiting_capacity":
+            if waited is not None:
+                return waited
+            runtime = self.queued_runtime(task)
+            return StartWaiting(runtime, "account") if runtime else None
+        run = records.run_for_step(self.core, step.id)
+        if run is not None and run.status not in ("done", "stopped"):
+            return run
+        return None
+
+    # M4 final product
+    def _still_waiting(self, wf_id: str, step: Step) -> StartWaiting | None:
+        """The capacity wait a start of the waiting `step` would meet now,
+        read without writing anything: no pickable account of its persona's
+        runtime (builder accounts excluded for a review, as the start does),
+        or every global run slot taken. None: a start may succeed (or the
+        persona is gone, which the start reports), so try it."""
+        if step.kind not in AGENT_KINDS:
+            return None
+        try:
+            persona = self._step_persona(wf_id, step)
+        except (KeyError, NotFound):
+            return None
+        runtime = str(persona.runtime)
+        excluded = (
+            self.builder_accounts(wf_id) if step.kind == "review" else frozenset()
+        )
+        settings = self.config.settings
+        if not capacity.has_global_slot(self.core, settings.max_concurrent_runs):
+            return StartWaiting(runtime, "slot")
+        sel = capacity.select_account(
+            self.core,
+            runtime,
+            tuple(persona.preferred_accounts),
+            skip_percent=settings.usage_skip_percent,
+            exclude=excluded,
+        )
+        if sel.alias is None:
+            return StartWaiting(runtime, "account")
+        return None
+
+    # end M4 final product
+
+    def before_close(self, task: Task) -> None:
+        wf = records.workflow_for_task(self.core, task.id)
+        if wf is not None and self._publishing(wf.id):
+            raise PublicationInProgress(
+                "publication in progress; try again in a minute"
+            )
+
+    async def after_close(self, task: Task, status: str) -> None:
+        await self._close_workflow(task, status)
+
+    async def _close_workflow(self, task: Task, status: str) -> None:
+        """The task closed with `status`: an open workflow is cancelled (its
+        pending question and open step too); a delivered or manual one keeps
+        its status. Then every live workspace of the task is released.
+        Idempotent (recovery replays it). Holds the workflow's lock (Task 11a
+        review I1/M2): never beside a step start or a second close."""
+        wf = records.workflow_for_task(self.core, task.id)
+        if wf is None:
+            return
+        try:
+            async with self._wf_lock(wf.id):
+                await self._close_workflow_locked(task, wf.id, status)
+        finally:
+            self._forget_lock(wf.id)
+
+    async def _close_workflow_locked(self, task: Task, wf_id: str, status: str) -> None:
+        wf = records.get_workflow(self.core, wf_id)
+        # Task 11b review M3: a close the engine makes (TaskClosed, a replay)
+        # did not go through close_task's stops: no step run lives on.
+        await self._stop_step_runs(wf.id, STOP_REASON_CLOSE)
+        with self.core.tx():
+            # Re-read inside the transaction: a concurrent close (a replay
+            # beside a TaskClosed kick) finds it terminal and does nothing.
+            if records.get_workflow(self.core, wf.id).status not in TERMINAL:
+                questions.cancel_pending_tx(self.core, wf.id)
+                self._close_open_step_tx(wf.id, "cancelled", f"task {status}")
+                transitions.set_status_tx(
+                    self.core,
+                    wf.id,
+                    "cancelled",
+                    expect=("draft", "active", "waiting_operator"),
+                    reason=f"task {status}",
+                )
+        await self._release_workspaces(task, status)
+
+    async def _release_workspaces(self, task: Task, status: str) -> None:
+        live = records.live_workspaces(self.core, task.id)
+        if not live:
+            return
+        try:
+            repo = self.config.repo(task.repo)
+        except KeyError:
+            log.warning(
+                "task %s: repo %r is not registered; workspaces kept",
+                task.id,
+                task.repo,
+            )
+            return
+        for ws in live:
+            # The build worktree is usually gone already (close_task released
+            # it); release_worktree is a no-op on a missing path.
+            await asyncio.to_thread(worktrees.release_worktree, repo, Path(ws.path))
+            transitions.release_workspace(self.core, ws.id, f"task {status}")
+
+    def builder_accounts(self, wf_id: str) -> frozenset[str]:
+        """Every account a build run of this workflow used: the run's account,
+        the one it was created on, and every account it was moved away from
+        (reviewer independence, plan review I5)."""
+        rows = self.core.conn.execute(
+            "SELECT r.id, r.account FROM runs r JOIN workflow_steps s"
+            " ON s.id = r.step_id WHERE s.workflow_id = ? AND s.kind = 'build'",
+            (wf_id,),
+        ).fetchall()
+        used = {row["account"] for row in rows if row["account"]}
+        for row in rows:
+            for event in self.core.conn.execute(
+                "SELECT kind, data_json FROM events WHERE subject_type = 'run'"
+                " AND subject_id = ? AND kind IN ('run.created',"
+                " 'run.account_switched', 'run.account_chosen')",
+                (row["id"],),
+            ):
+                data = json.loads(event["data_json"])
+                for key in ("account", "from", "to"):
+                    if isinstance(data.get(key), str) and data[key]:
+                        used.add(data[key])
+        return frozenset(used)
+
+    def excluded_accounts(self, run: Run) -> frozenset[str]:
+        if run.step_id is None:
+            return frozenset()
+        step = records.get_step(self.core, run.step_id)
+        if step.kind != "review":
+            return frozenset()
+        return self.builder_accounts(step.workflow_id)
+
+    # --- reading -----------------------------------------------------------
+
+    def waiting_reason(self, wf_id: str) -> str | None:
+        """Why the workflow is not moving (API and dashboard; never Telegram,
+        D15). A step waiting for capacity names its runtime and, per account,
+        why it cannot take the step now (reset times included)."""
+        try:
+            view = records.load_view(self.core, wf_id)
+        except NotFound:
+            return None
+        step = view.open_step
+        if (
+            step is not None
+            and step.kind in AGENT_KINDS
+            and step.state == "waiting_capacity"
+        ):
+            return self._capacity_reason(view, step)
+        action = decide(view)
+        if isinstance(action, Wait):
+            return action.reason
+        return self._waiting.get(wf_id)
+
+    def _capacity_reason(self, view: WorkflowView, step: Step) -> str:
+        name = step.kind.capitalize()
+        try:
+            persona = self._step_persona(view.workflow.id, step)
+        except (KeyError, NotFound):
+            return f"{name} waiting: its persona is gone"
+        runtime = str(persona.runtime)
+        excluded = (
+            self.builder_accounts(view.workflow.id)
+            if step.kind == "review"
+            else frozenset()
+        )
+        settings = self.config.settings
+        sel = capacity.select_account(
+            self.core,
+            runtime,
+            tuple(persona.preferred_accounts),
+            skip_percent=settings.usage_skip_percent,
+            exclude=excluded,
+        )
+        mine = {a.alias for a in self.config.accounts if a.provider == runtime}
+        parts = [f"{r.alias}: {r.reason}" for r in sel.refusals]
+        parts += [
+            f"{a}: built this delivery (independence)" for a in sorted(excluded & mine)
+        ]
+        if not capacity.has_global_slot(self.core, settings.max_concurrent_runs):
+            parts.append(f"every run slot is taken ({settings.max_concurrent_runs})")
+        elif sel.alias is not None:
+            parts.append(
+                f"{sel.alias} is free now; the step starts on the next queue pass"
+            )
+        if not mine:
+            parts.append(f"no {runtime} account is configured")
+        return f"{name} waiting for a {runtime} account: " + "; ".join(parts)
+
+    # --- notifications -----------------------------------------------------
+
+    async def listener(self, kind: str, data: dict[str, Any]) -> None:
+        """RunManager listener: never awaits `advance` (it runs inside
+        RunManager._notify), never raises."""
+        if kind not in ("run_idle", "run_stopped", "task_start_failed"):
+            return
+        try:
+            if kind == "task_start_failed":
+                wf = records.workflow_for_task(self.core, data["task_id"])
+                if wf is None or wf.status != "active":
+                    return
+                self.kick(wf.id)
+                return
+            # Carry-over: a stop made by close_task is the task closing, not
+            # the operator stopping the step (after_close follows).
+            if kind == "run_stopped" and data.get("reason") == STOP_REASON_CLOSE:
+                return
+            run = self.core.get_run(data["run_id"])
+            if run.step_id is None:
+                return  # a manual run
+            wf_id = records.get_step(self.core, run.step_id).workflow_id
+        except Exception:
+            log.exception("workflow listener could not place %s %s", kind, data)
+            return
+        self.kick(wf_id)
+
+    # --- recovery ----------------------------------------------------------
+
+    def recover(self) -> None:
+        """Daemon start (after RunManager.recover): only kicks, never awaits
+        `advance` (plan review I11). Interrupted Core steps (Task 14), every
+        active workflow, open workflows whose task closed, delivered
+        workflows whose task is still open (I10), cancelled workflows whose
+        task is still open, and close failures recorded by close_task."""
+        hook = _resolve(CORE_RECOVER)
+        if hook is not None:
+            try:
+                out = hook(self)
+                if asyncio.iscoroutine(out):
+                    self._spawn(out)
+            except Exception:
+                log.exception("core step recovery failed")
+        # M4 Task 15: publication ops a crash left `attempted` become
+        # `uncertain` before any workflow is kicked (reconciled, never blind).
+        publication_hook = _resolve(PUBLICATION_RECOVER)
+        if publication_hook is not None:
+            try:
+                publication_hook(self)
+            except Exception:
+                log.exception("publication recovery failed")
+        # end M4 Task 15
+        for wf in records.workflows_with_status(
+            self.core, ("draft", "active", "waiting_operator")
+        ):
+            task = self.core.get_task(wf.task_id)
+            if wf.status == "active" or task.status in TASK_CLOSED:
+                self.kick(wf.id)
+        for wf in records.workflows_with_status(self.core, ("delivered",)):
+            # M4 Task 22 fix: finish_delivered for a closed task too. It skips
+            # the close and posts the recorded "PR opened" row unless Telegram
+            # stamped it: resend_undelivered skips a row older than the newest
+            # sent one, so a notice queued behind a later message (the close
+            # awaits between deliver_tx and the post) and lost at a restart
+            # was never sent. Task 11a review M1 still holds: finish_delivered
+            # runs the intake write-back (_on_delivered) once.
+            self._spawn(self.finish_delivered(wf.id))
+            # end M4 Task 22 fix
+        for wf in records.workflows_with_status(self.core, ("cancelled",)):
+            if self.core.get_task(wf.task_id).status not in TASK_CLOSED:
+                self._spawn(self._close_cancelled(wf.task_id))
+        for task_id, status in self._unreplayed_close_failures():
+            self._spawn(self._replay_close(task_id, status))
+
+    async def _close_cancelled(self, task_id: str) -> None:
+        try:
+            await self.manager.close_task(task_id, "cancelled")
+        except Exception:
+            log.exception("closing task %s of a cancelled delivery failed", task_id)
+
+    def _unreplayed_close_failures(self) -> list[tuple[str, str]]:
+        """Tasks whose latest `workflow.close_failed` has no later
+        `workflow.close_replayed` event."""
+        rows = self.core.conn.execute(
+            "SELECT f.subject_id, f.data_json FROM events f"
+            " WHERE f.subject_type = 'task' AND f.kind = 'workflow.close_failed'"
+            " AND f.id = (SELECT MAX(id) FROM events WHERE subject_type = 'task'"
+            " AND subject_id = f.subject_id AND kind = 'workflow.close_failed')"
+            " AND NOT EXISTS (SELECT 1 FROM events r WHERE r.subject_type = 'task'"
+            " AND r.subject_id = f.subject_id AND r.kind = 'workflow.close_replayed'"
+            " AND r.id > f.id) ORDER BY f.id"
+        ).fetchall()
+        return [
+            (row["subject_id"], str(json.loads(row["data_json"]).get("status") or ""))
+            for row in rows
+        ]
+
+    async def _replay_close(self, task_id: str, status: str) -> None:
+        """Replay a close whose `after_close` failed (w1b I4b)."""
+        try:
+            task = self.core.get_task(task_id)
+            await self._close_workflow(task, status or task.status)
+        except Exception as exc:
+            log.exception("replaying the workflow close of %s failed", task_id)
+            self.core.record_task_event(
+                task_id, "workflow.close_failed", status=status, error=repr(exc)[:500]
+            )
+            return
+        self.core.record_task_event(task_id, "workflow.close_replayed", status=status)

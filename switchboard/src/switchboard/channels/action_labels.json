@@ -1,0 +1,13 @@
+{
+  "allow": "Allow these changes",
+  "cancel": "Cancel delivery",
+  "deny": "Deny: back to the builder",
+  "manual": "Take over manually",
+  "one_more_cycle": "One more correction cycle",
+  "publish_anyway": "Publish anyway",
+  "publish_draft": "Publish draft (not approved)",
+  "rebuild": "Rebuild on new base",
+  "retry_other_account": "Retry on another account",
+  "retry_step": "Retry this step",
+  "retry_validation": "Retry validation"
+}

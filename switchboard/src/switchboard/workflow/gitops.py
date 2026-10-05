@@ -1,0 +1,698 @@
+"""Core's git for M4: every call pinned (worktrees._run_git / _git_raw below)
+and every remote named by URL with an explicit refspec (nothing written to
+.git/config, which is immutable on servers). Blocking: call from
+asyncio.to_thread.
+
+Remote calls (ls-remote, fetch, push) go through `github.run_git_authed`, so
+the GitHub credential helper comes from command-line `-c`; a remote, pushurl
+or credential helper in .git/config is never used because the URL is named.
+M4 security review (T4 I): the daemon user's global config never applies to
+them. Their global config is Switchboard's own `<state_dir>/git/
+remote.gitconfig` (`remote_auth`; created empty, 0600; a `url.insteadOf` there
+is how the E2E bare "GitHub" remote is reached), or /dev/null for a plain
+GitHubAuth, and command-line `-c` turns off followTags and every submodule
+recursion. Every local read of a worker-written commit runs with
+NO_GLOBAL_GIT_CONFIG (plan review I1); every daemon git call ignores replace
+refs and grafts (worktrees._pinned_env)."""
+
+import contextlib
+import os
+import posixpath
+import re
+import stat
+import subprocess
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Literal
+
+from switchboard.config import SLUG_RE, RepoConfig
+from switchboard.core import worktrees
+from switchboard.core.github import (
+    REMOTE_GIT_TIMEOUT_SECONDS,
+    GitHubAuth,
+    run_git_authed,
+)
+from switchboard.core.worktrees import (
+    _DIFF,
+    GIT_TIMEOUT_SECONDS,
+    NO_GLOBAL_GIT_CONFIG,
+    FileChange,
+    WorktreeError,
+    _numstat,
+    _run_git,
+)
+
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
+T = GIT_TIMEOUT_SECONDS
+MAX_DIRTY_PATHS = 200
+
+
+def _branch(name: str) -> str:
+    if (
+        not BRANCH_RE.fullmatch(name)
+        or ".." in name
+        or "//" in name
+        or name.startswith(("-", "/", "."))
+        or name.endswith(("/", ".", ".lock"))
+    ):
+        raise ValueError(f"unsafe branch name {name!r}")
+    return name
+
+
+def _sha(value: str) -> str:
+    if not HEX40.fullmatch(value):
+        raise ValueError(f"not a 40-hex SHA: {value!r}")
+    return value
+
+
+def remote_url(slug: str) -> str:
+    if not SLUG_RE.fullmatch(slug) or slug.split("/")[1] in (".", ".."):
+        raise ValueError(f"not a GitHub slug: {slug!r}")
+    return f"https://github.com/{slug}.git"
+
+
+# --- remote calls (M4 security review, T4 I) ---------------------------------
+
+# Beats any config file, ours included: a tag or a submodule never travels.
+REMOTE_SAFE_CONFIG = (
+    *("-c", "push.followTags=false"),
+    *("-c", "push.recurseSubmodules=no"),
+    *("-c", "submodule.recurse=false"),
+    *("-c", "fetch.recurseSubmodules=false"),
+)
+
+
+@dataclass(frozen=True)
+class RemoteAuth(GitHubAuth):
+    """GitHubAuth whose git calls read `remote_config` as their only global
+    config (never the daemon user's ~/.gitconfig) and carry REMOTE_SAFE_CONFIG.
+    gh itself ignores both."""
+
+    remote_config: Path = Path(os.devnull)
+
+    def env(self, base: Mapping[str, str] | None = None) -> dict[str, str]:
+        env = super().env(base)
+        env["GIT_CONFIG_GLOBAL"] = str(self.remote_config)
+        return env
+
+    def git_args(self) -> list[str]:
+        return [*super().git_args(), *REMOTE_SAFE_CONFIG]
+
+
+def remote_gitconfig(state_dir: Path) -> Path:
+    """`<state_dir>/git/remote.gitconfig`, created empty (0600) in a 0700 dir
+    if missing, never truncated. A symlink at either level is refused."""
+    git_dir = state_dir / "git"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(git_dir, 0o700)
+    dir_fd = os.open(git_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fd = os.open(
+            "remote.gitconfig",
+            os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=dir_fd,
+        )
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError(f"{git_dir}/remote.gitconfig is not a regular file")
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dir_fd)
+    return git_dir / "remote.gitconfig"
+
+
+def remote_auth(auth: GitHubAuth, state_dir: Path) -> RemoteAuth:
+    """The auth every delivery remote call should get (Tasks 11-15, 18):
+    `auth` reading `<state_dir>/git/remote.gitconfig`. Blocking."""
+    return RemoteAuth(auth.gh, auth.config_dir, remote_gitconfig(state_dir))
+
+
+# M4 final security review (M7): keys in the repo's own .git/config that
+# steer a remote call (where it goes, through what, with which credential,
+# or more config from elsewhere). A worker that can write .git/config (a
+# laptop Codex run: accepted risk, deploy/README.md) could plant them.
+REMOTE_STEERING_PREFIXES = ("url.", "http.", "credential.", "include.", "includeif.")
+
+
+def remote_config_problem(repo: RepoConfig) -> str | None:
+    """Why remote calls refuse this repo (with the fix), or None: its
+    .git/config (read as a file, includes not followed) has a key under
+    REMOTE_STEERING_PREFIXES, or cannot be read (fail closed). Blocking."""
+    config = repo.path.absolute() / ".git" / "config"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    try:
+        proc = subprocess.run(
+            ["git", *worktrees._SAFE, "config", "--file", str(config),
+             "--no-includes", "--name-only", "--list"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env=env,
+            cwd=repo.path,
+            timeout=T,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"{config} cannot be read ({exc}); fix: check the repository"
+    if proc.returncode != 0:
+        return (
+            f"{config} cannot be read ({proc.stderr.strip()[:200]}); fix: check "
+            "the repository"
+        )
+    keys = sorted(
+        {
+            k
+            for k in proc.stdout.split()
+            if k.casefold().startswith(REMOTE_STEERING_PREFIXES)
+        }
+    )
+    if not keys:
+        return None
+    return (
+        f"{config} sets {', '.join(keys[:10])}, which would steer Switchboard's "
+        "fetch and push (where they go, a proxy, a credential helper, or more "
+        "config from elsewhere); a worker may have planted them. fix: review "
+        "and remove them (`git config --file .git/config --unset ...`); put "
+        "what you need in <state dir>/git/remote.gitconfig instead"
+    )
+
+
+def _remote(auth: GitHubAuth, repo: RepoConfig, args: list[str]) -> str:
+    """A remote call: a plain GitHubAuth gets /dev/null as global config.
+    Refused (WorktreeError) when the repo's config steers it (M7)."""
+    if problem := remote_config_problem(repo):
+        raise WorktreeError(f"refusing git {args[0]}: {problem}")
+    if not isinstance(auth, RemoteAuth):
+        auth = RemoteAuth(auth.gh, auth.config_dir)
+    return run_git_authed(auth, repo.path, args, timeout=REMOTE_GIT_TIMEOUT_SECONDS)
+
+
+# end M4 security review (T4 I)
+
+
+def _read(repo: RepoConfig, *args: str) -> str:
+    """A pinned local read (stripped output) with no global/system config."""
+    return _run_git(repo.path, list(args), extra_env=NO_GLOBAL_GIT_CONFIG, timeout=T)
+
+
+def _git_raw(
+    repo: RepoConfig,
+    args: list[str],
+    *,
+    admin_dir: Path | None = None,
+    work_tree: Path | None = None,
+    timeout: float = T,
+) -> tuple[int, str, str]:
+    """(code, stdout, stderr), unstripped, for calls where a non-zero exit is
+    data or leading whitespace matters. Same pin, _SAFE flags and planted-
+    commondir refusals as _run_git, plus no global/system config (I1)."""
+    git_dir = repo.path.absolute() / ".git"
+    worktrees.refuse_planted(git_dir, admin_dir)
+    env = {
+        **os.environ,
+        **NO_GLOBAL_GIT_CONFIG,
+        **worktrees._pinned_env(git_dir, admin_dir, work_tree),
+    }
+    argv = ["git", *worktrees._SAFE, "-C", str(work_tree or repo.path), *args]
+    try:
+        return worktrees._run_bounded(argv, env, timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise GitTimeout(f"git {args[0]} timed out after {timeout}s") from exc
+
+
+class GitTimeout(WorktreeError):
+    """A local git call (_git_raw) ran out of time (M4 security review)."""
+
+
+def refuse_shallow(repo: RepoConfig) -> None:
+    """M4 security review: a worker can plant .git/shallow (it can write .git)
+    and cut history at any commit, which changes merge-base and ancestry
+    answers. Switchboard never makes a shallow clone, so the file is refused
+    like a planted commondir: a WorktreeError, never a freeze verdict."""
+    shallow = repo.path.absolute() / ".git" / "shallow"
+    if os.path.lexists(shallow):
+        raise WorktreeError(
+            f"{shallow} exists: Switchboard never makes shallow clones, so it "
+            "was planted (or the repo is a shallow clone: run `git fetch "
+            "--unshallow`); review the repo and remove it before continuing"
+        )
+
+
+# --- the target --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Fetched:
+    target_ref: str
+    target_sha: str
+
+
+class TargetMismatch(WorktreeError):
+    """refs/switchboard/target/<base> does not hold the SHA the remote
+    reported."""
+
+
+TARGET_REF_PREFIX = "refs/switchboard/target/"
+
+
+def _refuse_symref(repo: RepoConfig, ref: str) -> None:
+    """A worker can turn `ref` into a symbolic ref: Core's fetch would then
+    move the branch it names. Refused, never followed or removed."""
+    code, out, err = _git_raw(repo, ["symbolic-ref", "-q", ref])
+    if code == 0:
+        raise WorktreeError(
+            f"{ref} is a symbolic ref to {out.strip()[:200]} (planted?): remove "
+            "it (and review the repo) before continuing"
+        )
+    if code != 1:
+        raise WorktreeError(err.strip() or f"git symbolic-ref {ref} failed")
+
+
+def fetch_target(
+    auth: GitHubAuth, repo: RepoConfig, slug: str, base_ref: str
+) -> Fetched:
+    """Plan review C1: the target SHA is what the remote says (ls-remote, read
+    from git's stdout by the daemon), never a ref a worker can write. That exact
+    commit is fetched, and the ref is checked against it afterwards.
+
+    M4 security review: the ref is Core's own refs/switchboard/target/<base>
+    (not refs/remotes/origin/<base>, which git and workers use), and it is
+    refused as a symbolic ref before and after the fetch."""
+    base = _branch(base_ref)
+    url = remote_url(slug)
+    ref = f"{TARGET_REF_PREFIX}{base}"
+    _refuse_symref(repo, ref)
+    listed = _remote(auth, repo, ["ls-remote", url, f"refs/heads/{base}"])
+    shas = [
+        sha
+        for sha, _, name in (line.partition("\t") for line in listed.splitlines())
+        if name == f"refs/heads/{base}"
+    ]
+    if len(shas) != 1 or not HEX40.fullmatch(shas[0]):
+        raise WorktreeError(f"the remote has no single refs/heads/{base}")
+    target = shas[0]
+    _remote(
+        auth,
+        repo,
+        [
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--quiet",
+            url,
+            f"+{target}:{ref}",
+        ],
+    )
+    _refuse_symref(repo, ref)
+    got = _read(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    if got != target:
+        raise TargetMismatch(
+            f"{ref} is {got[:12]} but the remote reported {target[:12]}: the ref was "
+            "rewritten during the fetch; refusing to use it"
+        )
+    return Fetched(ref, target)
+
+
+def ls_remote(auth: GitHubAuth, repo: RepoConfig, slug: str, branch: str) -> str | None:
+    """The SHA of refs/heads/<branch> on the remote, or None if it has none."""
+    ref = f"refs/heads/{_branch(branch)}"
+    out = _remote(auth, repo, ["ls-remote", "--heads", remote_url(slug), ref])
+    for line in out.splitlines():
+        sha, _, name = line.partition("\t")
+        if name == ref and HEX40.fullmatch(sha):
+            return sha
+    return None
+
+
+# --- the build worktree ------------------------------------------------------
+
+
+def admin_dir(repo: RepoConfig, worktree: Path) -> Path:
+    return repo.path.absolute() / ".git" / "worktrees" / worktree.name
+
+
+def head_branch(repo: RepoConfig, worktree: Path) -> str | None:
+    """The worktree's HEAD symbolic ref (`refs/heads/...`) read through the
+    pinned admin dir, or None when HEAD is detached."""
+    code, out, err = _git_raw(
+        repo,
+        ["symbolic-ref", "-q", "HEAD"],
+        admin_dir=admin_dir(repo, worktree),
+        work_tree=worktree,
+    )
+    if code == 0:
+        return out.strip()
+    if code == 1:
+        return None
+    raise WorktreeError(err.strip() or "git symbolic-ref failed")
+
+
+def dirty_paths(repo: RepoConfig, worktree: Path) -> list[str]:
+    """Uncommitted and untracked paths (at most MAX_DIRTY_PATHS); .switchboard/
+    is hidden by info/exclude."""
+    code, out, err = _git_raw(
+        repo,
+        ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"],
+        admin_dir=admin_dir(repo, worktree),
+        work_tree=worktree,
+    )
+    if code != 0:
+        raise WorktreeError(err.strip() or "git status failed")
+    # "XY <path>" per NUL-terminated record; never strip: X is often a space.
+    return [rec[3:] for rec in out.split("\0") if len(rec) > 3][:MAX_DIRTY_PATHS]
+
+
+class FreezeRefusal(Exception):
+    """kind: dirty | detached | wrong_branch | empty | conflicts | objects
+    (M4 final security review: `verify_objects`) |
+    status_timeout (M4 security review: `git status` in the build worktree did
+    not finish within GIT_TIMEOUT_SECONDS, e.g. a worker left millions of
+    files; Task 14 reports it to the builder like `dirty`)."""
+
+    def __init__(self, kind: str, message: str, paths: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.paths = paths or []
+
+
+@dataclass(frozen=True)
+class Measured:
+    head_sha: str
+    tree_sha: str
+    base_sha: str
+    target_sha: str
+    files: list[FileChange]
+    total: int
+    insertions: int
+    deletions: int
+    agent_config_paths: list[str] = field(default_factory=list)
+
+
+def measure(repo: RepoConfig, worktree: Path, branch: str, target_sha: str) -> Measured:
+    """Spec §3.2 steps 2-7: Core measures the candidate itself. A pin problem
+    (planted commondir) is a WorktreeError, never a FreezeRefusal."""
+    branch, target_sha = _branch(branch), _sha(target_sha)
+    head_ref = head_branch(repo, worktree)
+    if head_ref is None:
+        raise FreezeRefusal("detached", f"HEAD is detached; check out {branch}")
+    if head_ref != f"refs/heads/{branch}":
+        raise FreezeRefusal("wrong_branch", f"HEAD is {head_ref}; check out {branch}")
+    refuse_shallow(repo)
+    try:
+        dirty = dirty_paths(repo, worktree)
+    except GitTimeout as exc:
+        raise FreezeRefusal(
+            "status_timeout",
+            f"git status in the worktree did not finish within {T:g}s: too many "
+            "files? Delete generated files or add them to .gitignore, commit, "
+            "and finish again",
+        ) from exc
+    if dirty:
+        raise FreezeRefusal("dirty", "uncommitted or untracked files", dirty)
+    # M4 final security review (I1): before anything reads the branch.
+    verify_objects(repo, f"refs/heads/{branch}", "--not", target_sha)
+    head = _sha(_read(repo, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}"))
+    tree = _sha(_read(repo, "rev-parse", "--verify", f"{head}^{{tree}}"))
+    base = _sha(_read(repo, "merge-base", head, target_sha))
+    verify_objects(repo, f"{base}..{head}")  # exactly what is measured
+    diff = _numstat(_read(repo, "diff", *_DIFF, base, head, "--"))
+    if base == head or not diff:
+        raise FreezeRefusal("empty", f"no change on {branch} since {base[:12]}")
+    if base != target_sha and (paths := conflicts(repo, target_sha, head)):
+        raise FreezeRefusal(
+            "conflicts", f"conflicts with the target at {target_sha[:12]}", paths
+        )
+    return Measured(
+        head_sha=head,
+        tree_sha=tree,
+        base_sha=base,
+        target_sha=target_sha,
+        files=diff[: worktrees.MAX_CHANGED_FILES],
+        total=len(diff),
+        insertions=sum(c.added or 0 for c in diff),
+        deletions=sum(c.deleted or 0 for c in diff),
+        agent_config_paths=_config_union(
+            agent_config_paths([c.path for c in diff]),
+            symlinks_into_agent_config(repo, base, head),
+        ),
+    )
+
+
+# M4 final security review (I1)
+def verify_objects(repo: RepoConfig, *revs: str) -> None:
+    """`git rev-list --objects --verify-objects <revs>`: every commit, tree
+    and blob in the range is read and its content hashed against its name.
+    A builder can write .git/objects: a loose object stored under the name
+    of an evil commit already on GitHub (a fork's PR) but holding a benign
+    one makes every local read see the benign commit while the push of that
+    name sends the evil one. A mismatch (or a missing object) is a
+    FreezeRefusal("objects"): a fix-up build, never a measurement."""
+    try:
+        code, _out, err = _git_raw(
+            repo,
+            ["rev-list", "--objects", "--verify-objects", *revs],
+            timeout=T * 6,
+        )
+    except GitTimeout as exc:
+        raise FreezeRefusal(
+            "objects", f"git could not verify the task branch's objects: {exc}"
+        ) from exc
+    if code != 0:
+        detail = " ".join(err.split())[:300] or f"exit {code}"
+        raise FreezeRefusal(
+            "objects",
+            f"the task branch's objects do not verify ({detail}): an object's "
+            "content does not match its id, or one is missing",
+        )
+
+
+# end M4 final security review (I1)
+
+
+def _config_union(paths: list[str], links: list[str]) -> list[str]:
+    return paths + [p for p in links if p not in paths]
+
+
+def conflicts(repo: RepoConfig, a: str, b: str) -> list[str]:
+    """`git merge-tree --write-tree` (git >= 2.38; doctor checks the version):
+    [] when `a` and `b` merge cleanly, else the conflicted paths."""
+    code, out, err = _git_raw(
+        repo,
+        [
+            "merge-tree",
+            "--write-tree",
+            "--name-only",
+            "--no-messages",
+            _sha(a),
+            _sha(b),
+        ],
+    )
+    lines = out.splitlines()
+    tree_ok = bool(lines) and HEX40.fullmatch(lines[0]) is not None
+    if code == 0 and tree_ok:
+        return []
+    # git 2.54 also exits 1 for "not something we can merge" (a missing
+    # object), with nothing on stdout: exit 1 is a conflict only with a tree id
+    # and at least one path, so an error is never read as "no conflicts".
+    paths = [line for line in lines[1:] if line][:MAX_DIRTY_PATHS]
+    if code == 1 and tree_ok and paths:
+        return paths
+    raise WorktreeError(err.strip() or f"git merge-tree failed (exit {code})")
+
+
+AGENT_CONFIG_DIRS = (".claude", ".codex", ".agents")
+# M4 Wave 3 review A (I2): CLAUDE.local.md and AGENTS.override.md are read
+# like CLAUDE.md/AGENTS.md. Compared casefolded, like the rest.
+AGENT_CONFIG_FILES = (
+    ".mcp.json",
+    "claude.md",
+    "agents.md",
+    "claude.local.md",
+    "agents.override.md",
+)
+SYMLINK_MODE = "120000"
+MAX_LINK_TARGET = 4096
+
+
+def _is_agent_config(path: str) -> bool:
+    parts = [x.casefold() for x in PurePosixPath(path).parts]
+    # M4 Wave 3 review A (I1): a path that IS one of the directories (e.g. a
+    # symlink committed in its place) counts too, hence parts[-1].
+    return any(x in AGENT_CONFIG_DIRS for x in parts) or (
+        bool(parts) and parts[-1] in AGENT_CONFIG_FILES
+    )
+
+
+def agent_config_paths(paths: list[str]) -> list[str]:
+    return [p for p in paths if _is_agent_config(p)]
+
+
+def symlinks_into_agent_config(repo: RepoConfig, base: str, head: str) -> list[str]:
+    """M4 Wave 3 review A (I1): paths the change makes symlinks (mode 120000
+    in `git diff --raw`) whose link target, read from the blob and resolved
+    against the link's directory (or taken as is when absolute), falls inside
+    the agent-config set. An unreadable or oversized target counts as agent
+    config (fail closed)."""
+    raw = _read(
+        repo, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, head, "--"
+    )
+    fields = raw.split("\0")
+    hits: list[str] = []
+    for meta, path in zip(fields[0::2], fields[1::2], strict=False):
+        meta = meta.lstrip("\n")
+        parts = meta.lstrip(":").split()
+        if len(parts) < 4 or parts[1] != SYMLINK_MODE:
+            continue
+        if _is_agent_config(path):
+            hits.append(path)
+            continue
+        target = _link_target(repo, parts[3])
+        if target is None:
+            hits.append(path)
+            continue
+        joined = posixpath.normpath(
+            target
+            if target.startswith("/")
+            else posixpath.join(posixpath.dirname(path), target)
+        )
+        if _is_agent_config(target) or _is_agent_config(joined):
+            hits.append(path)
+    return hits
+
+
+def _link_target(repo: RepoConfig, blob: str) -> str | None:
+    try:
+        blob = _sha(blob)
+        if int(_read(repo, "cat-file", "-s", blob)) > MAX_LINK_TARGET:
+            return None
+        code, out, _err = _git_raw(repo, ["cat-file", "blob", blob])
+    except (WorktreeError, ValueError):
+        return None
+    return out if code == 0 and out and "\0" not in out else None
+
+
+# --- reading commits ---------------------------------------------------------
+
+
+def show_at(repo: RepoConfig, sha: str, path: str, cap: int) -> str | None:
+    """The text of `path` at `sha`, or None when it is missing, not a blob,
+    over `cap` bytes (never read), binary or not valid UTF-8."""
+    spec = f"{_sha(sha)}:{path}"
+    try:
+        if _read(repo, "cat-file", "-t", spec) != "blob":
+            return None
+        if int(_read(repo, "cat-file", "-s", spec)) > cap:
+            return None
+    except (WorktreeError, ValueError):
+        return None
+    code, data, _ = _git_raw(repo, ["cat-file", "blob", spec])
+    # _run_bounded decodes with errors="replace": U+FFFD marks invalid UTF-8.
+    if code != 0 or "\0" in data or "�" in data:
+        return None
+    return data
+
+
+def exists_at(repo: RepoConfig, sha: str, path: str) -> bool:
+    code, _, _ = _git_raw(repo, ["cat-file", "-e", f"{_sha(sha)}:{path}"])
+    return code == 0
+
+
+def commit_subjects(
+    repo: RepoConfig, base: str, head: str, limit: int = 50
+) -> list[str]:
+    out = _read(
+        repo,
+        "log",
+        "--reverse",
+        "--no-merges",
+        "--format=%s",
+        "-n",
+        str(limit * 2),
+        f"{_sha(base)}..{_sha(head)}",
+    )
+    return [line for line in out.splitlines() if line][:limit]
+
+
+def delta_files(repo: RepoConfig, prev_sha: str, new_sha: str) -> list[str]:
+    out = _read(
+        repo,
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        _sha(prev_sha),
+        _sha(new_sha),
+        "--",
+    )
+    return [p for p in out.split("\0") if p]
+
+
+def _is_docs(path: str) -> bool:
+    p = PurePosixPath(path)
+    name = p.name.casefold()
+    return (
+        name.endswith((".md", ".txt"))
+        or (len(p.parts) > 1 and p.parts[0] == "docs")
+        or name.startswith(("license", "changelog"))
+    )
+
+
+def classify_delta(paths: list[str]) -> Literal["semantic", "administrative", "none"]:
+    """administrative: every path is documentation; none: no path at all."""
+    if not paths:
+        return "none"
+    return "administrative" if all(_is_docs(p) for p in paths) else "semantic"
+
+
+def is_ancestor(repo: RepoConfig, a: str, b: str) -> bool:
+    refuse_shallow(repo)
+    code, _, err = _git_raw(repo, ["merge-base", "--is-ancestor", _sha(a), _sha(b)])
+    if code in (0, 1):
+        return code == 0
+    raise WorktreeError(err.strip() or "git merge-base --is-ancestor failed")
+
+
+# --- publishing --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Pushed:
+    ok: bool  # False: uncertain; reconcile with ls_remote (plan review I9)
+    detail: str
+
+
+def push_sha(
+    auth: GitHubAuth, repo: RepoConfig, slug: str, sha: str, branch: str
+) -> Pushed:
+    """Push exactly `sha` to refs/heads/<branch>: no --force, no remote name,
+    no upstream. Plan review I9: any non-zero exit is uncertain (a rejection, a
+    lost connection after the remote updated, a timeout): the caller reconciles
+    with ls_remote and never retries blindly, and never with force."""
+    refspec = f"{_sha(sha)}:refs/heads/{_branch(branch)}"
+    url = remote_url(slug)
+    try:
+        out = _remote(
+            auth,
+            repo,
+            [
+                "push",
+                "--porcelain",
+                "--no-verify",
+                "--no-recurse-submodules",
+                url,
+                refspec,
+            ],
+        )
+    except WorktreeError as exc:
+        return Pushed(False, str(exc)[:500])
+    return Pushed(True, out[:500])

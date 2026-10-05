@@ -1,0 +1,71 @@
+[
+  {
+    "refusals": {
+      "claude_reviewer_one_account": {
+        "fix": "add a second claude account, or pick a reviewer on the other runtime",
+        "reason": "the reviewer runs on claude like the builder, and there is no second claude account (an independent review needs one)",
+        "status": 422
+      },
+      "github_origin_mismatch": {
+        "fix": "set `github: owner/name` on the 'mismatch' entry in repos.yaml to the repository its origin really is, or correct the origin",
+        "reason": "repo 'mismatch' says github: octo/app but its origin is octo/other",
+        "status": 422
+      },
+      "no_codex_account": {
+        "fix": "add a codex account to accounts.yaml and log it in (`switchboard account login ALIAS`), or pick a review persona on another runtime",
+        "reason": "review persona Reviewer: no account configured for runtime 'codex'",
+        "status": 422
+      },
+      "no_github": {
+        "fix": "set `github: owner/name` on the 'nogithub' entry in repos.yaml",
+        "reason": "repo 'nogithub' has no github slug and its origin is not a GitHub URL",
+        "status": 422
+      },
+      "no_validation": {
+        "fix": "add a `validation:` block to repos.yaml (an empty `commands: []` is allowed)",
+        "reason": "repo 'noval' has no validation block",
+        "status": 422
+      }
+    },
+    "step": "1 refused admissions write nothing"
+  },
+  {
+    "candidates": [],
+    "cycles": [
+      0,
+      5
+    ],
+    "ops": [],
+    "pre_m4": {
+      "capability": "build",
+      "delivery": null,
+      "mode": "deliver",
+      "owned": {
+        "delivery": "draft",
+        "queue_detail": "this task is driven by its delivery workflow",
+        "queue_status": 409,
+        "status": "draft",
+        "task": "t2",
+        "workflow": "deliver"
+      },
+      "queue_status": 200,
+      "routine_tool": false,
+      "run": {
+        "account": "claude-a",
+        "id": "r1",
+        "role": "build",
+        "runtime": "claude",
+        "step_id": null
+      },
+      "task": "t1",
+      "workflow": "manual",
+      "workflow_rows": 0
+    },
+    "prs": [],
+    "step": "2 pre-M4 deliver task runs by hand; a workflow-owned task is not queued",
+    "steps": [],
+    "telegram": [],
+    "validations": [],
+    "verdicts": []
+  }
+]

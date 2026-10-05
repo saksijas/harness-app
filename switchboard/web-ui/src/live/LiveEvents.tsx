@@ -41,8 +41,18 @@ export function keysFor(event: ApiEvent): QueryKey[] {
       // resumed run also gets its own run.status event).
       const runId = event.data.run_id;
       const run = typeof runId === "string" ? keys.run(runId) : keys.runs;
+      // M4 Task 19: a workflow question changes its task's timeline.
+      const wfId = event.data.workflow_id;
+      if (typeof wfId === "string") {
+        return [keys.inbox, keys.overview, keys.question(id), run, keys.tasks, keys.workflow(wfId)];
+      }
+      // end M4 Task 19
       return [keys.inbox, keys.overview, keys.question(id), run];
     }
+    // M4 Task 19: every M4 event is on its workflow (plan decision).
+    case "workflow":
+      return [keys.overview, keys.inbox, keys.tasks, keys.workflow(id)];
+    // end M4 Task 19
     case "task":
       return [keys.overview, keys.task(id)];
     case "queue":

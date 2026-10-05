@@ -149,3 +149,32 @@ def snapshot_for(core: Core, task: Task, runtime: str | None = None) -> PersonaS
         tuple(p.preferred_accounts),
         task.mode,
     )
+
+
+# M4 Task 8
+def snapshot_for_persona(core: Core, persona_id: str, mode: str) -> PersonaSnapshot:
+    """A delivery step's snapshot: the workflow's persona, the step's mode.
+
+    Never substitutes: a persona whose role cannot serve `mode` is refused
+    (PersonaMismatch). Archived personas are allowed, as for tasks (the
+    workflow recorded its personas when it started). The capability is
+    narrowed by the mode, so a Planner persona marked `build` is still
+    read-only in `plan`."""
+    p = _explicit(core, mode, persona_id, None)
+    return PersonaSnapshot(
+        p.id,
+        p.name,
+        p.role,
+        p.runtime,
+        p.model,
+        p.effort,
+        p.instructions,
+        tuple(p.skills),
+        tuple(p.plugins),
+        effective_capability(mode, p.capability),
+        tuple(p.preferred_accounts),
+        mode,
+    )
+
+
+# end M4 Task 8

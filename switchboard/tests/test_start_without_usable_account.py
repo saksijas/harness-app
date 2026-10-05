@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 from switchboard.core import account_state, capacity
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.web.api import api_router, install_error_handlers
+from tests.workflow_fixtures import user_wake_context
 
 H = {"Tailscale-User-Login": "me@example.com"}
 START = {"title": "T", "repo": "app", "start": True}
@@ -50,7 +51,8 @@ def tools(harness):
     async def send(text: str) -> None:
         return None
 
-    harness.tools = OrchestratorTools(harness.manager, send)
+    # M4 final security review (I2), a deliberate change: a user-message wake.
+    harness.tools = OrchestratorTools(harness.manager, send, wake=user_wake_context())
     return harness
 
 

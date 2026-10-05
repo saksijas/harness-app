@@ -70,6 +70,7 @@ from switchboard.runtimes.fake import FakeRuntime
 from tests.e2e.test_m1_flow import H, Transcript
 from tests.fakes.fake_codex import SERVER
 from tests.test_worktrees import _ENV, make_repo
+from tests.workflow_fixtures import user_wake_context
 
 ARTIFACT = Path(__file__).parent / "artifacts" / "m3c_flow.e2e.json"
 T0 = datetime(2026, 10, 5, 8, 0, tzinfo=UTC)  # a Monday
@@ -450,7 +451,9 @@ def test_m3c_flow(tmp_path: Path, monkeypatch, capsys) -> None:
         async def to_user(text: str) -> None:
             pass
 
-        tools = OrchestratorTools(manager, to_user)
+        # M4 final security review (I2), a deliberate change: these calls
+        # model the user's own request (starts need a user-message wake).
+        tools = OrchestratorTools(manager, to_user, wake=user_wake_context())
         tool_status = json.loads(call(tools.status, {})["content"][0]["text"])
         unknown = call(tools.create_task, {"title": "X", "repo": "octo-web"})
         backups = [p for p in os.listdir(state) if p.startswith("repos.yaml.bak-")]

@@ -5,6 +5,12 @@ from typing import Any, Self
 
 ACTIVE_RUN_STATUSES = ("starting", "running", "waiting")
 USER_ONLY_KINDS = ("permission", "approval", "decision", "failure")
+# M4 Task 1: routine questions are a worker tool only the orchestrator answers
+# (spec §10); workflow kinds name what drives a task (spec §1).
+ROUTINE_KIND = "routine"
+QUESTION_KINDS = (*USER_ONLY_KINDS, ROUTINE_KIND)
+WORKFLOW_KINDS = ("manual", "deliver")
+# end M4 Task 1
 
 
 @dataclass(frozen=True)
@@ -25,6 +31,9 @@ class Task:
     # M3b (migration 2), defaulted and last so positional constructors still work.
     mode: str = "code"
     persona_id: str | None = None
+    # M4 Task 1 (migration 4): 'manual' for every pre-M4 task.
+    workflow: str = "manual"
+    # end M4 Task 1
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
@@ -47,6 +56,10 @@ class Run:
     # M3b (migration 2): frozen PersonaSnapshot / effective setup, NULL before M3b.
     persona_json: str | None = None
     setup_json: str | None = None
+    # M4 Task 1 (migration 4): the workflow step this run serves; NULL for
+    # manual runs.
+    step_id: str | None = None
+    # end M4 Task 1
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
@@ -56,7 +69,8 @@ class Run:
 @dataclass(frozen=True)
 class Question:
     id: str
-    run_id: str
+    # M4 Task 1: None for a workflow question (no run; see from_workflow_row).
+    run_id: str | None
     kind: str
     body: dict[str, Any]
     status: str
@@ -65,6 +79,10 @@ class Question:
     answered_via: str | None
     answered_at: str | None
     created_at: str
+    # M4 Task 1: set only for workflow questions (table workflow_questions).
+    workflow_id: str | None = None
+    step_id: str | None = None
+    # end M4 Task 1
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
@@ -73,6 +91,28 @@ class Question:
         raw = d.pop("answer_json")
         d["answer"] = json.loads(raw) if raw else None
         return cls(**d)
+
+    # M4 Task 1
+    @classmethod
+    def from_workflow_row(cls, row: sqlite3.Row) -> Self:
+        """A `workflow_questions` row: no run; its workflow and step instead."""
+        d = dict(row)
+        return cls(
+            id=d["id"],
+            run_id=None,
+            kind=d["kind"],
+            body=json.loads(d["body_json"]),
+            status=d["status"],
+            answer=json.loads(d["answer_json"]) if d["answer_json"] else None,
+            answered_by=d["answered_by"],
+            answered_via=d["answered_via"],
+            answered_at=d["answered_at"],
+            created_at=d["created_at"],
+            workflow_id=d["workflow_id"],
+            step_id=d["step_id"],
+        )
+
+    # end M4 Task 1
 
 
 MESSAGE_DIRECTIONS = ("user_to_orch", "orch_to_user", "core_to_user")

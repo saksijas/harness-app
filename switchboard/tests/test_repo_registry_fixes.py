@@ -565,6 +565,29 @@ async def test_harden_runs_on_the_staging_dir_before_the_rename(tmp_path, monkey
 # 8. Ctrl-C ------------------------------------------------------------------------
 
 
+def _foreground_tty() -> bool:
+    """M4 final product: the process has a controlling terminal and its
+    process group is that terminal's foreground group (a foreground run).
+    A background or detached suite run can hang on the SIGINT this test
+    sends itself, so it runs only in the foreground. /dev/tty, not fd 0:
+    pytest's capture replaces stdin."""
+    try:
+        fd = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
+    except OSError:
+        return False
+    try:
+        return os.tcgetpgrp(fd) == os.getpgrp()
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.skipif(
+    not _foreground_tty(),
+    reason="sends itself SIGINT: runs only in a foreground terminal (stdin a "
+    "TTY owned by this process group), so background suite runs cannot hang",
+)
 def test_ctrl_c_in_repo_add_keeps_the_clone_and_exits_130(
     tmp_path, monkeypatch, capsys
 ):

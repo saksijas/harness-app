@@ -14,7 +14,7 @@
       }
     ],
     "brain_wakes": [
-      "[user_message] The user wrote:\nfix the readme in app"
+      "[user_message] [m1] The user wrote:\nfix the readme in app"
     ],
     "ignored_before_my_text": {
       "brain_wakes": 0,
@@ -39,7 +39,7 @@
   },
   {
     "brain_wakes": [
-      "[user_message] The user wrote:\nfix the readme in app",
+      "[user_message] [m1] The user wrote:\nfix the readme in app",
       "[question] A decision question q1 from run r1 (task 'Fix the README') was sent to the user directly. You cannot answer it; do not relay it again."
     ],
     "question_message": {
@@ -152,7 +152,7 @@
       }
     ],
     "brain_wakes": [
-      "[user_message] The user wrote:\nfix the readme in app",
+      "[user_message] [m1] The user wrote:\nfix the readme in app",
       "[question] A decision question q1 from run r1 (task 'Fix the README') was sent to the user directly. You cannot answer it; do not relay it again.",
       "[run_idle] Run r1 of task t1 ('Fix the README') finished its turn and is idle. Its summary:\nAdded a Usage section"
     ],
@@ -203,7 +203,7 @@
       }
     ],
     "brain_wakes": [
-      "[user_message] The user wrote:\nalso add a changelog"
+      "[user_message] [m2] The user wrote:\nalso add a changelog"
     ],
     "question_message_external_id": null,
     "replay_marker_at_latest_message": false,
@@ -267,7 +267,7 @@
       }
     ],
     "brain_wakes": [
-      "The previous attempt at this event may have partly run; check the status snapshot before acting again.\n\n[user_message] The user wrote:\nalso add a changelog"
+      "The previous attempt at this event may have partly run; check the status snapshot before acting again.\n\n[user_message] [m2] The user wrote:\nalso add a changelog"
     ],
     "messages": [
       [
