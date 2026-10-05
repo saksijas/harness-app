@@ -33,6 +33,35 @@ TOOL_NAMES = (
     "rerun_stack_review",
     # end M4b Task 13
 )
+# M4S Task 2: every tool above is in exactly one of these two (pinned by
+# tests/test_m4s_wake.py). A wake that is not the user's own message carries
+# worker-written text, so these refuse there (OrchestratorTools.
+# _needs_user_message, or a draft-only path through _user_wake()).
+USER_WAKE_TOOLS: frozenset[str] = frozenset(
+    {
+        "create_task",  # its start=true path
+        "start_run",
+        "send_to_run",
+        "interrupt_run",
+        "stop_run",
+        "create_delivery",  # starts only from a user message; otherwise a draft
+        "deliver_linear_issue",
+        "create_stack_review",
+        "rerun_stack_review",
+    }
+)
+# The rest, with the reason each is safe from any wake.
+UNGATED_TOOLS: dict[str, str] = {
+    "status": "read-only: Switchboard's own snapshot",
+    "reorder_queue": "reorders queued tasks only; starts, steers or stops nothing",
+    "close_task": "closes a manual task only once no question is pending; a "
+    "delivery's close needs a user-message wake (checked in close_task)",
+    "reply_to_user": "talks to the user only, who is the human in the loop",
+    "answer_question": "routine questions only, in their own wake or a user "
+    "wake; Core refuses every other kind",
+    "escalate_question": "escalation: hands a routine question to the user",
+}
+# end M4S Task 2
 _MCP_TOOLS = frozenset(f"{MCP_PREFIX}{name}" for name in TOOL_NAMES)
 _PATH_KEY = {"Read": "file_path", "Glob": "path", "Grep": "path"}
 _PATTERN_KEY = {"Glob": "pattern", "Grep": "glob"}  # Grep's "pattern" is a regex
