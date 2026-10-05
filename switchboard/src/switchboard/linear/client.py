@@ -519,7 +519,11 @@ def _viewer(data: dict) -> Viewer:
 
 
 def _label(node: Any) -> Label:
-    return Label(id=_uuid(node["id"]), name=_str(node["name"]))
+    return Label(
+        id=_uuid(node["id"]),
+        name=_str(node["name"]),
+        updated_at=_time(node["updatedAt"]),  # M4L wave-1 fixes (I2)
+    )
 
 
 def _summary(node: Any) -> IssueSummary:
@@ -589,6 +593,7 @@ def _detail(node: Any) -> IssueDetail:
             sorted((_history(n) for n in _nodes(history)), key=lambda h: h.created_at)
         ),
         creator_id=_opt(node["creator"], lambda c: _uuid(c["id"])),
+        created_at=_time(node["createdAt"]),  # M4L wave-1 fixes (I2)
         history_complete=not _bool(history["pageInfo"]["hasPreviousPage"]),
     )
 

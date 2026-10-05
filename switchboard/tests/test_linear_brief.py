@@ -58,7 +58,9 @@ from switchboard.linear.models import (
 
 ME = Viewer("u-me", "Mustafa", "m@example.com", "acme", "Acme")
 NOW = datetime(2026, 10, 4, 9, 30, tzinfo=UTC)
-LABEL = Label("l-sb", "switchboard")
+# M4L wave-1 fixes (I2): the label's updatedAt ("t0", before every history
+# entry and the issue's creation below) is part of provenance now.
+LABEL = Label("l-sb", "switchboard", "t0")
 UUID = "8a1c0000-0000-4000-8000-000000000001"
 
 
@@ -89,10 +91,11 @@ def comment(n, user="u-ana", name="Ana", body=None, bot=False):
 
 
 def detail(*, comments=(), history=(), creator="u-me", complete=True,
-           desc="Make it 409.", **kw):  # fmt: skip
+           desc="Make it 409.", created="t0", **kw):  # fmt: skip
     return IssueDetail(summary=summary(**kw), description=desc,
                        comments=tuple(comments), history=tuple(history),
-                       creator_id=creator, history_complete=complete)  # fmt: skip
+                       creator_id=creator, history_complete=complete,
+                       created_at=created)  # fmt: skip
 
 
 def repo(alias, team="ENG", project=None):
@@ -164,6 +167,33 @@ def test_route_reason_never_carries_raw_project_text():
 def test_label_provenance_fails_closed(history, creator, complete, want):
     d = detail(history=history, creator=creator, complete=complete)
     assert b.label_added_by_me(d, viewer_id="u-me", label="Switchboard") is want
+
+
+# M4L wave-1 fixes (I2): the label is matched by name, and anyone in the
+# workspace can rename a label. A label I added as "bug" and someone renamed
+# to "switchboard" afterwards was not added as "switchboard" by me: a label
+# changed after the add (or after the issue's creation, on the creator path)
+# needs confirmation. An unknown change time fails closed too.
+@pytest.mark.parametrize("history, label_at, created, want", [
+    ([HistoryEntry("h1", "t2", "u-me", ("l-sb",))], "t3", "t0", None),
+    ([HistoryEntry("h1", "t2", "u-me", ("l-sb",))], "t2", "t0", True),
+    ([HistoryEntry("h1", "t2", "u-me", ("l-sb",))], "t1", "t0", True),
+    ([HistoryEntry("h1", "t2", "u-me", ("l-sb",))], None, "t0", None),
+    ([HistoryEntry("h1", "t2", "u-ana", ("l-sb",))], "t3", "t0", False),
+    ([], "t3", "t2", None),
+    ([], "t1", "t2", True),
+    ([], "t1", None, None),
+    ([], None, "t2", None),
+])  # fmt: skip
+def test_a_label_changed_after_my_add_needs_confirmation(
+    history, label_at, created, want
+):
+    d = detail(history=history, created=created,
+               labels=(Label("l-sb", "switchboard", label_at),))  # fmt: skip
+    assert b.label_added_by_me(d, viewer_id="u-me", label="switchboard") is want
+
+
+# end M4L wave-1 fixes (I2)
 
 
 def test_label_not_on_the_issue_is_not_mine():

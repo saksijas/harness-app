@@ -505,6 +505,40 @@ async def test_a_label_set_at_creation_has_no_history_entry(client, fake):
     assert d.history == () and d.creator_id == fake.users["ana"]["id"]
 
 
+# M4L wave-1 fixes (I2): the reviewer's rename scenario, through the client.
+async def test_a_label_renamed_after_my_add_needs_confirmation(client, fake):
+    from switchboard.linear import brief
+
+    fake.clock_now = fake.t0
+    issue = fake.add_issue("ENG", "x", assignee="me", labels=["bug"], labelled_by="me")
+    fake.clock_now = fake.t0.replace(minute=1)
+    d = await client.issue(issue.id)
+    assert d.created_at == "2026-10-05T09:00:00.000+00:00"
+    (bug,) = d.summary.labels
+    assert bug.updated_at == "2026-10-05T09:00:00.000+00:00"
+    assert brief.label_added_by_me(d, viewer_id=fake.users["me"]["id"], label="bug")
+    # Ana renames the workspace label "bug" to "Switchboard".
+    fake.clock_now = fake.t0.replace(minute=2)
+    fake.rename_label("bug", "Switchboard")
+    d = await client.issue(issue.id)
+    assert d.summary.has_label("switchboard")
+    assert d.summary.labels[0].updated_at == "2026-10-05T09:02:00.000+00:00"
+    me = fake.users["me"]["id"]
+    assert brief.label_added_by_me(d, viewer_id=me, label="switchboard") is None
+    # The creator path: set at creation by me, renamed afterwards.
+    fake.clock_now = fake.t0.replace(minute=3)
+    made = fake.add_issue("ENG", "y", assignee="me", labels=["ops"], creator="me")
+    d = await client.issue(made.id)
+    assert brief.label_added_by_me(d, viewer_id=me, label="ops") is True
+    fake.clock_now = fake.t0.replace(minute=4)
+    fake.rename_label("ops", "switchboard-2")
+    d = await client.issue(made.id)
+    assert brief.label_added_by_me(d, viewer_id=me, label="switchboard-2") is None
+
+
+# end M4L wave-1 fixes (I2)
+
+
 async def test_an_unknown_issue_is_rejected(client, fake):
     with pytest.raises(lc.LinearRejected):
         await client.issue("ENG-404")

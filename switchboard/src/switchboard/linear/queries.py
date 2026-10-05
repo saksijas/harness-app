@@ -18,7 +18,7 @@ state { id name type }
 team { id key }
 project { id name }
 assignee { id }
-labels(first: 50) { nodes { id name } }
+labels(first: 50) { nodes { id name updatedAt } }
 """.strip()
 
 DISCOVER = f"""
@@ -33,6 +33,7 @@ query SbDiscover($filter: IssueFilter!, $after: String) {{
 _DETAIL_FIELDS = f"""
 {_ISSUE_FIELDS}
 description
+createdAt
 creator {{ id }}
 comments(last: 100, orderBy: createdAt) {{
   nodes {{ id body createdAt user {{ id name }} botActor {{ name }} }}

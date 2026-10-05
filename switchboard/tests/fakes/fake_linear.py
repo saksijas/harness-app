@@ -180,6 +180,7 @@ class FakeLinear:
         self.me: str | None = None
         self.teams: dict[str, dict] = {}  # key -> {id, key, states, next}
         self.labels: dict[str, str] = {}  # name -> id
+        self.label_updated: dict[str, datetime] = {}  # id -> updatedAt
         self.projects: dict[str, str] = {}  # name -> id
         self.issues: dict[str, dict] = {}  # id -> issue
         self.comments: dict[str, str] = {}  # comment id -> issue id
@@ -245,7 +246,14 @@ class FakeLinear:
             if existing.casefold() == name.casefold():
                 return lid
         self.labels[name] = self._id("label")
+        self.label_updated[self.labels[name]] = self.clock()
         return self.labels[name]
+
+    def rename_label(self, old: str, new: str) -> None:
+        """Someone renames a workspace label (bumps its ``updatedAt``)."""
+        lid = self.labels.pop(old)
+        self.labels[new] = lid
+        self.label_updated[lid] = self.clock()
 
     def add_project(self, name: str) -> str:
         if name not in self.projects:
@@ -739,7 +747,11 @@ class FakeLinear:
             else {"id": issue["assignee"]},
             "labels": {
                 "nodes": [
-                    {"id": lid, "name": self._label_name(lid)}
+                    {
+                        "id": lid,
+                        "name": self._label_name(lid),
+                        "updatedAt": _ts(self.label_updated[lid]),
+                    }
                     for lid in issue["labels"]
                 ]
             },
@@ -753,6 +765,7 @@ class FakeLinear:
         history = visible[-50:]
         node.update(
             description=issue["description"],
+            createdAt=_ts(issue["createdAt"]),
             creator=None if issue["creator"] is None else {"id": issue["creator"]},
             # Newest first on the wire: the client must sort.
             comments={
