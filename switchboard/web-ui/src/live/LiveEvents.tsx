@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { keys } from "../api/queries";
+import { keys, linearKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 
 export type LiveStatus = "connecting" | "live" | "offline";
@@ -63,6 +63,11 @@ export function keysFor(event: ApiEvent): QueryKey[] {
       return [keys.accounts, keys.overview];
     case "repo": // M3c: a repo add (dashboard or CLI) progressed
       return [keys.repos, keys.githubRepos, keys.repoAdd(id)];
+    // M4L Task 12: linear.seen/intake/admitted/issue_changed/detached/op are
+    // on the issue (not its task): refresh the Linear views and every task view.
+    case "linear":
+      return [linearKeys.all, keys.inbox, keys.overview, keys.tasks];
+    // end M4L Task 12
     default:
       return [];
   }

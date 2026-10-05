@@ -302,6 +302,12 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(githubSection.getByText("GitHub: not set up")).toBeVisible();
   const githubCommand = await githubSection.locator("pre.command").innerText();
   // end M3c github login
+  // M4L Task 12: this daemon has no Linear intake, so Settings shows the
+  // off card with its login command, which must wrap at phone width too.
+  const linearCard = page.getByRole("region", { name: "Linear", exact: true });
+  await expect(linearCard.getByText(/^Linear is off/)).toBeVisible();
+  await expect(linearCard.locator("pre.command")).toBeVisible();
+  // end M4L Task 12
   const settingsOverflow = await overflow();
   expect(settingsOverflow, "Settings is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m3c-phone-settings.png", fullPage: true });

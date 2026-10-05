@@ -4,6 +4,7 @@ import { api, refusalOf, unwrap } from "../api/client";
 import { keys, useActivity, useTask } from "../api/queries";
 import type { Run } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
+import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
 
 /** A task: its runs with the worker behind each, the newest run's activity,
@@ -71,6 +72,9 @@ export function TaskDetail() {
             </>
           )}
         </p>
+        {/* M4L Task 12 */}
+        {t.linear && <LinearBadge link={t.linear} />}
+        {/* end M4L Task 12 */}
         {t.body && <pre className="input">{t.body}</pre>}
         <div className="actions">
           {/* M4 Task 19 */}
