@@ -521,6 +521,35 @@ AGENT_CONFIG_FILES = (
     "claude.local.md",
     "agents.override.md",
 )
+# M4S Task 1: CI and automation that run with credentials outside Switchboard
+# (spec §2, S1). Same casefold and symlink rules as the agent set; compared
+# casefolded, so these are lower case.
+CI_CONFIG_DIRS = (
+    ".github",
+    ".gitlab",
+    ".circleci",
+    ".buildkite",
+    ".azure-pipelines",
+    ".woodpecker",
+    ".husky",
+    ".devcontainer",
+    ".vscode",
+)
+CI_CONFIG_FILES = (
+    ".gitlab-ci.yml",
+    ".travis.yml",
+    "azure-pipelines.yml",
+    "bitbucket-pipelines.yml",
+    "jenkinsfile",
+    ".drone.yml",
+    ".woodpecker.yml",
+    "cloudbuild.yaml",
+    ".pre-commit-config.yaml",
+    ".envrc",
+)
+GATED_DIRS = AGENT_CONFIG_DIRS + CI_CONFIG_DIRS
+GATED_FILES = AGENT_CONFIG_FILES + CI_CONFIG_FILES
+# end M4S Task 1
 SYMLINK_MODE = "120000"
 MAX_LINK_TARGET = 4096
 
@@ -529,9 +558,11 @@ def _is_agent_config(path: str) -> bool:
     parts = [x.casefold() for x in PurePosixPath(path).parts]
     # M4 Wave 3 review A (I1): a path that IS one of the directories (e.g. a
     # symlink committed in its place) counts too, hence parts[-1].
-    return any(x in AGENT_CONFIG_DIRS for x in parts) or (
-        bool(parts) and parts[-1] in AGENT_CONFIG_FILES
+    # M4S Task 1: the agent set and the CI set (GATED_*).
+    return any(x in GATED_DIRS for x in parts) or (
+        bool(parts) and parts[-1] in GATED_FILES
     )
+    # end M4S Task 1
 
 
 def agent_config_paths(paths: list[str]) -> list[str]:
