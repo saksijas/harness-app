@@ -1,0 +1,582 @@
+{
+  "worlds": {
+    "foreign_pr": [
+      {
+        "candidates": [
+          [
+            1,
+            "approved",
+            "sha1"
+          ]
+        ],
+        "create_calls": 0,
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "failed",
+            0
+          ]
+        ],
+        "pr_op_error": "a pull request for sb/t1 already exists (https://github.com/octo/app/pull/1, open, by someone-else); Switchboard opens exactly one PR per branch and will not open another",
+        "prs": [
+          [
+            1,
+            false,
+            "sha2",
+            "someone-else"
+          ]
+        ],
+        "push": {
+          "refspec": "sha1:refs/heads/sb/t1",
+          "url": "https://github.com/octo/app.git"
+        },
+        "question": {
+          "actions": [
+            "manual",
+            "cancel"
+          ],
+          "detail": "a pull request for sb/t1 already exists (https://github.com/octo/app/pull/1, open, by someone-else); Switchboard opens exactly one PR per branch and will not open another",
+          "error_kind": "pr_refused",
+          "id": "q1"
+        },
+        "remote_reflog": [
+          "sha1"
+        ],
+        "step": "a foreign open PR for the branch -> pr_refused",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "failed"
+          ]
+        ],
+        "task": "t1",
+        "telegram": [
+          [
+            "\ud83e\udded One PR beside a foreign PR \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded One PR beside a foreign PR \u00b7 delivery",
+            "https://github.com/octo/app/pull/1,",
+            "https://box.ts.net/app/tasks/t1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ],
+        "workflow": "waiting_operator"
+      }
+    ],
+    "push_adopted": [
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "push": {
+          "refspec": "sha1:refs/heads/sb/t1",
+          "url": "https://github.com/octo/app.git"
+        },
+        "push_calls": 1,
+        "push_op": {
+          "adopted": true,
+          "attempts": 1,
+          "error": "fatal: the remote end hung up unexpectedly",
+          "state": "succeeded"
+        },
+        "remote_reflog": [
+          "sha1"
+        ],
+        "step": "remote already at the candidate; lost push response -> adopted",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "task": "t1",
+        "telegram": [
+          [
+            "\ud83e\udded One push when the remote has it \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: One push when the remote has it https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ],
+    "push_already_there": [
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "push": {
+          "refspec": "sha1:refs/heads/sb/t1",
+          "url": "https://github.com/octo/app.git"
+        },
+        "push_op": {
+          "adopted": false,
+          "attempts": 1,
+          "state": "succeeded"
+        },
+        "remote_reflog": [
+          "sha1"
+        ],
+        "step": "remote already at the candidate; pending op -> one no-op push",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "task": "t1",
+        "telegram": [
+          [
+            "\ud83e\udded One update when the remote has it \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: One update when the remote has it https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ],
+    "target_rewritten": [
+      {
+        "candidates": [
+          [
+            1,
+            "approved",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "ops": [],
+        "prs": [],
+        "question": {
+          "actions": [
+            "manual",
+            "cancel"
+          ],
+          "detail": "the candidate's base e324c983ea8d is not in origin/main at 0f0a2eeb87d9 (the target branch was rewritten?); nothing was pushed",
+          "error_kind": "publish_preconditions"
+        },
+        "remote_branch": null,
+        "rewritten_main": "sha2",
+        "step": "target rewritten after review -> refused before any push",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "failed"
+          ]
+        ],
+        "task": "t1",
+        "telegram": [
+          [
+            "\ud83e\udded No push onto a rewritten target \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded No push onto a rewritten target \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ],
+    "timeout_after_create": [
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "create_calls": 1,
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "pr_op": {
+          "adopted": true,
+          "attempts": 1,
+          "error": "gh pr create timed out after 3s",
+          "state": "succeeded"
+        },
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "push": {
+          "refspec": "sha1:refs/heads/sb/t1",
+          "url": "https://github.com/octo/app.git"
+        },
+        "remote_reflog": [
+          "sha1"
+        ],
+        "step": "lost create response -> uncertain -> listed and adopted",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "task": "t1",
+        "task_status": "done",
+        "telegram": [
+          [
+            "\ud83e\udded One PR after a lost create \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: One PR after a lost create https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ]
+  }
+}

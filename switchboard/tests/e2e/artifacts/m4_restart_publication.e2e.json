@@ -1,0 +1,579 @@
+{
+  "worlds": {
+    "before_close": [
+      {
+        "notice_rows": [
+          {
+            "id": "m1",
+            "sent": false,
+            "text": "PR opened: Restart before the task closed https://github.com/octo/app/pull/1"
+          }
+        ],
+        "opened_on_telegram": 0,
+        "step": "delivered, task still open when the daemon stops",
+        "task_status": "active",
+        "workflow": "delivered"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "create_calls": 1,
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "notice_rows": [
+          {
+            "id": "m1",
+            "sent": true,
+            "text": "PR opened: Restart before the task closed https://github.com/octo/app/pull/1"
+          }
+        ],
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "ops_detail": [
+          [
+            "push",
+            "succeeded",
+            1,
+            false
+          ],
+          [
+            "pr",
+            "succeeded",
+            1,
+            false
+          ]
+        ],
+        "pr_opened_rows": 1,
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "step": "restart -> recover closes the task, the notice sent once",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "task": "t1",
+        "task_status": "done",
+        "telegram": [
+          [
+            "\ud83e\udded Restart before the task closed \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Restart before the task closed https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ],
+    "before_deliver": [
+      {
+        "notice_rows": [],
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1,
+            false
+          ],
+          [
+            "pr",
+            "succeeded",
+            1,
+            false
+          ]
+        ],
+        "publish_step": "running",
+        "step": "PR receipt stored, deliver_tx never committed",
+        "workflow": "active"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "create_calls": 1,
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "notice_rows": [
+          {
+            "id": "m1",
+            "sent": true,
+            "text": "PR opened: Restart before delivered https://github.com/octo/app/pull/1"
+          }
+        ],
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "ops_detail": [
+          [
+            "push",
+            "succeeded",
+            1,
+            false
+          ],
+          [
+            "pr",
+            "succeeded",
+            1,
+            false
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "step": "restart -> delivered, task closed, one notice",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "task": "t1",
+        "task_status": "done",
+        "telegram": [
+          [
+            "\ud83e\udded Restart before delivered \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Restart before delivered https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ],
+    "no_pr_op": [
+      {
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1,
+            false
+          ]
+        ],
+        "step": "push succeeded, no PR op when the daemon stops"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "create_calls": 1,
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "notice_rows": [
+          {
+            "id": "m1",
+            "sent": true,
+            "text": "PR opened: Restart between push and PR op https://github.com/octo/app/pull/1"
+          }
+        ],
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "ops_detail": [
+          [
+            "push",
+            "succeeded",
+            1,
+            false
+          ],
+          [
+            "pr",
+            "succeeded",
+            1,
+            false
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "step": "restart -> PR op pending, reconciled, created",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "task": "t1",
+        "task_status": "done",
+        "telegram": [
+          [
+            "\ud83e\udded Restart between push and PR op \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Restart between push and PR op https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ],
+    "pr_attempted": [
+      {
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1,
+            false
+          ],
+          [
+            "pr",
+            "attempted",
+            1,
+            null
+          ]
+        ],
+        "step": "the PR op attempted when the daemon stops"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "create_calls": 1,
+        "cycles": [
+          0,
+          5
+        ],
+        "head": "sha1",
+        "notice_rows": [
+          {
+            "id": "m1",
+            "sent": true,
+            "text": "PR opened: Restart while gh pr create hangs https://github.com/octo/app/pull/1"
+          }
+        ],
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "ops_detail": [
+          [
+            "push",
+            "succeeded",
+            1,
+            false
+          ],
+          [
+            "pr",
+            "succeeded",
+            1,
+            true
+          ]
+        ],
+        "pr_op_error": "the daemon restarted during this call; reconcile",
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "step": "restart -> reconcile lists, adopts, delivers",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "task": "t1",
+        "task_status": "done",
+        "telegram": [
+          [
+            "\ud83e\udded Restart while gh pr create hangs \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Restart while gh pr create hangs https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ]
+  }
+}
