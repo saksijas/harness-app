@@ -440,7 +440,14 @@ def test_brief_json_and_markdown(world):
     data = brief.to_json()
     assert data["schema"] == "switchboard.brief/1" and data["source"] == "conversation"
     assert data["transcript"][0]["text"] == evil  # stored as data, verbatim
-    assert set(data["transcript"][0]) == {"id", "direction", "channel", "at", "text"}
+    # M4L Task 1: one JSON shape for every source (`author`, `external_label`
+    # are null outside Linear).
+    assert set(data["transcript"][0]) == {
+        "id", "direction", "channel", "at", "text", "author"
+    }  # fmt: skip
+    assert data["transcript"][0]["author"] is None
+    assert data["external_label"] is None
+    # end M4L Task 1
     assert json.loads(json.dumps(data)) == data
     md = brief.markdown()
     assert "Orchestrator's summary" in md and "The summary." in md
@@ -461,3 +468,112 @@ def test_sources_table(world):
     for name, source in i.SOURCES.items():
         assert source.name == name
         assert isinstance(source, i.IntakeSource)
+
+
+# M4L Task 1: the brief seams Linear needs (plan Task 1, failure mode 8):
+# (a) the brief JSON loses a key depending on the source (one shape: every
+#     brief carries `external_label`, every message `author`, null outside
+#     Linear);
+# (b) a Linear brief's markdown drops an author, renders "None" for the
+#     omitted marker, or exceeds the 32 000 character body budget;
+# (c) `tasks.linear_id` stays NULL for a Linear delivery, or is set from a
+#     non-Linear brief that happens to carry an `external_label`;
+# (d) `register_source` keeps two sources for one name.
+
+
+def _linear_brief(**kw):
+    base = dict(
+        source="linear",
+        external_ref="8a1c0000-0000-4000-8000-000000000001",
+        title="Refuse queueing",
+        request="Linear issue ENG-1 (team ENG): Refuse queueing.",
+        transcript=(
+            i.BriefMessage(id="li_1", direction="linear_description",
+                           channel="linear", at="2026-10-04T09:00:00+00:00",
+                           text="Make it 409.", author="Mustafa (you)"),
+            i.BriefMessage(id="omitted", direction="linear_comment",
+                           channel="linear", at="2026-10-04T09:05:00+00:00",
+                           text="2 earlier comments omitted", author=None),
+            i.BriefMessage(id="lc_1", direction="linear_comment", channel="linear",
+                           at="2026-10-04T09:12:00+00:00", text="Also the API text.",
+                           author="Ana"),
+        ),
+        repo="app",
+        captured_at="2026-10-04T09:30:00+00:00",
+        external_label="ENG-1",
+    )  # fmt: skip
+    return i.Brief(**{**base, **kw})
+
+
+async def test_linear_brief_sets_linear_id_and_renders_authors(world):
+    brief = _linear_brief()
+    md = brief.markdown()
+    assert md.startswith("# Linear issue ENG-1 — Refuse queueing\n")
+    assert "## Issue\n\nLinear issue ENG-1 (team ENG): Refuse queueing." in md
+    assert "### Description (by Mustafa (you))\n\nMake it 409." in md
+    assert "### Comment by Ana, 2026-10-04 09:12\n\nAlso the API text." in md
+    assert "_2 earlier comments omitted_" in md and "None" not in md
+    assert md.index("Make it 409.") < md.index("omitted") < md.index("Also the API")
+    data = brief.to_json()
+    assert data["external_label"] == "ENG-1" and data["source"] == "linear"
+    assert [m["author"] for m in data["transcript"]] == ["Mustafa (you)", None, "Ana"]
+    huge = _linear_brief(
+        transcript=(
+            i.BriefMessage("li_1", "linear_description", "linear",
+                           "2026-10-04T09:00:00+00:00", "x" * 50_000, "A"),
+        )
+    )  # fmt: skip
+    assert len(huge.markdown()) <= 32_000
+    assert huge.markdown().rstrip().endswith("(cut: the rest is in the stored brief)")
+    world.admittable()
+    got = await admit(world, brief, start=False)
+    assert got.task.linear_id == "ENG-1"
+    assert got.task.body == md
+    src = rec.task_source(world.core, got.task.id)
+    assert src.brief["external_label"] == "ENG-1"
+    assert src.brief["transcript"][0]["author"] == "Mustafa (you)"
+
+
+async def test_a_brief_from_another_source_never_sets_linear_id(world):
+    world.admittable()
+    got = await admit(world, form(world), start=False)
+    assert got.task.linear_id is None
+    odd = i.Brief(
+        source="form", external_ref=None, title="t", request="r", transcript=(),
+        repo="app", captured_at="2026-10-04T09:30:00+00:00", external_label="ENG-9",
+    )  # fmt: skip
+    got = await admit(world, odd, start=False)
+    assert got.task.linear_id is None
+
+
+def test_register_source_replaces_by_name(monkeypatch):
+    monkeypatch.setattr(i, "SOURCES", dict(i.SOURCES))
+
+    class Fake:
+        name = "linear"
+
+        def capture(self, *a, **k):
+            raise NotImplementedError
+
+        async def on_delivered(self, task, receipt):
+            return None
+
+    first, second = Fake(), Fake()
+    i.register_source(first)
+    assert i.SOURCES["linear"] is first and isinstance(first, i.IntakeSource)
+    i.register_source(second)
+    assert i.SOURCES["linear"] is second
+    assert set(i.SOURCES) == {"conversation", "form", "linear"}
+    # (e) a stopped app's source outlives it, or removes a newer one.
+    i.unregister_source(first)  # replaced already: the newer one stays
+    assert i.SOURCES["linear"] is second
+    i.unregister_source(second)
+    assert set(i.SOURCES) == {"conversation", "form"}
+    i.unregister_source(second)  # twice: nothing to do
+    impostor = Fake()
+    impostor.name = "form"
+    i.unregister_source(impostor)  # not the registered object: kept
+    assert set(i.SOURCES) == {"conversation", "form"}
+
+
+# end M4L Task 1

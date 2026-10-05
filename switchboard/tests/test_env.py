@@ -52,4 +52,7 @@ def test_scrub_list_is_extensible_by_prefix(monkeypatch) -> None:
 def test_scrubbed_overrides_default_is_exactly_the_secrets_and_github_names() -> None:
     expected = {*SECRET_ENVS, "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
                 "GITHUB_ENTERPRISE_TOKEN", "GH_CONFIG_DIR"}  # fmt: skip
+    # M4L Task 1: and the Linear names (spec §3.2).
+    expected |= {"LINEAR_API_KEY", "SWITCHBOARD_LINEAR_API_KEY"}
+    # end M4L Task 1
     assert scrubbed_overrides({}) == {name: "" for name in expected}
