@@ -1635,3 +1635,22 @@ async def outbox_world(world: World) -> OutboxWorld:
 
 
 # end M4L Task 8
+
+
+# M4b Task 1: row-level helpers for stack tests. `make_task(core)` is a draft
+# task on repo `app` (pass workflow="review_stack" for a stack review task);
+# `core_db` (assign it: `core_db = workflow_fixtures.core_db`) is a migrated
+# Core and its connection, without the world's git or runtimes.
+def make_task(
+    core: Core, *, workflow: str = "deliver", mode: str = "deliver", title: str = "t"
+) -> str:
+    return core.create_task(title, "app", mode=mode, workflow=workflow).id
+
+
+@pytest.fixture
+def core_db(tmp_path: Path) -> tuple[Core, Any]:
+    core = Core(connect(tmp_path / "db.sqlite"))
+    return core, core.conn
+
+
+# end M4b Task 1
