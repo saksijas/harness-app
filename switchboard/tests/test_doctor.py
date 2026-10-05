@@ -1997,10 +1997,17 @@ def test_macos_network_needs_the_repo_opt_in(tmp_path, config, sandbox_ok) -> No
     mac = check("darwin")
     assert not mac.ok and "validation.macos_network: true" in mac.detail
     assert "deps" in mac.detail
-    assert check("linux").ok  # bubblewrap's namespace confines it
+    # M4 final security review (I3), a deliberate change: a Linux laptop needs
+    # its own opt-in too (was: no opt-in on Linux).
+    linux = check("linux")
+    assert not linux.ok and "validation.linux_network: true" in linux.detail
     validation = config.repos[0].validation.model_copy(update={"macos_network": True})
     config.repos[0] = config.repos[0].model_copy(update={"validation": validation})
     assert check("darwin").ok
+    assert not check("linux").ok  # macOS's opt-in is not Linux's
+    validation = validation.model_copy(update={"linux_network": True})
+    config.repos[0] = config.repos[0].model_copy(update={"validation": validation})
+    assert check("linux").ok
 
 
 def test_a_repo_without_validation_is_manual_only(tmp_path, config, sandbox_ok):

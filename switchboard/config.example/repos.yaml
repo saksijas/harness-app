@@ -71,6 +71,7 @@ repos: []
 #       # macOS laptops refuse `network: true` commands unless this is true
 #       # (sandbox-exec cannot confine an open network the way bwrap does).
 #       macos_network: false
+#       linux_network: false   # a Linux laptop's own opt-in (M4 final security review)
 #     # A checklist file the reviewer must apply, read at the candidate's base
 #     # commit on the target branch (never from the candidate, which the
 #     # builder wrote). Relative to the repo root; doctor checks it exists.

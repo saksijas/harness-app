@@ -177,7 +177,14 @@ of each command.
 
 Laptop mode (no `worker_user`): Linux runs the same bubblewrap profile directly as you,
 with the account dirs, the gh dir, the state dir and every M3c credential location in
-your home masked. macOS uses `sandbox-exec`
+your home masked. M4 final security review (I3): it also masks your session runtime dir
+`/run/user/<uid>` (user D-Bus, ssh/gpg agents, podman, `systemd --user`, which could
+start a unit outside the sandbox) with an empty tmpfs, binds `/dev/null` over the
+container daemon sockets that exist (`/run/docker.sock`, `/var/run/docker.sock`,
+containerd, podman), and unshares SysV IPC (`--unshare-ipc`); a `network: true` command
+there needs `validation.linux_network: true` (the macOS opt-in, `macos_network`, is
+separate and does not open Linux; neither applies to a server, whose `check-worker`
+runs as `sbworker`). macOS uses `sandbox-exec`
 (`deploy/check-worker.sb`), **best effort**: it denies the network, writes outside the
 checkout (and `/dev/null`, `/dev/tty`, the per-user temp folders under
 `/private/var/folders`), reads of the account dirs, the gh dir, the state dir and every
@@ -942,6 +949,7 @@ A repo takes deliveries (README, "Deliveries (M4)") once its entry in the repo l
           cwd: .                   # relative, inside the checkout
           required: true           # false: advisory, never fails validation
       macos_network: false         # laptops on macOS only (Appendix)
+      linux_network: false         # laptops on Linux only (M4 final security review)
     review:
       checklist: docs/review-checklist.md   # read at the base commit, never the candidate
     publish:

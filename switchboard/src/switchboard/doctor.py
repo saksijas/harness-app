@@ -1182,6 +1182,19 @@ def _repo_delivery(
             "without the repo's opt-in; fix: set `validation.macos_network: true` "
             "(sandbox-exec cannot confine an open network) or drop network"
         )
+    # M4 final security review (I3): a Linux laptop needs its own opt-in.
+    laptop = config.settings.worker_user is None
+    if (
+        laptop
+        and platform.startswith("linux")
+        and net
+        and not (repo.validation.linux_network)
+    ):
+        problems.append(
+            f"{', '.join(net)} has network: true, which a Linux laptop refuses "
+            "without the repo's opt-in; fix: set `validation.linux_network: true` "
+            "(the command runs as you) or drop network"
+        )
     try:
         origin_url = _run_git(
             repo.path, ["config", "--local", "--no-includes", "--get",

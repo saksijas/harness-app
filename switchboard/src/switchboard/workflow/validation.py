@@ -131,6 +131,24 @@ MACOS_NETWORK_RULE = """\
 # the killed process group). See _kill_marked.
 CHECK_ID_ENV = "SB_CHECK_ID"
 
+LINUX_NETWORK_REFUSAL = (
+    "network: true needs `validation.linux_network: true` on a Linux laptop "
+    "(the command runs as you; with the network open it can reach anything "
+    "you can) (M4 final security review)"
+)
+# M4 final security review (I3): what a Linux laptop's bubblewrap masks
+# besides credentials: the operator's session runtime dir (user D-Bus,
+# ssh/gpg agents, podman, systemd --user, which can start a unit outside the
+# sandbox) and container daemon sockets (root-equivalent). Constants so the
+# argv-level tests can point them at temp paths.
+RUN_USER_DIR = "/run/user/{uid}"
+CONTAINER_SOCKETS = (
+    "/run/docker.sock",
+    "/var/run/docker.sock",
+    "/run/containerd/containerd.sock",
+    "/run/podman/podman.sock",
+)
+
 MACOS_NETWORK_REFUSAL = (
     "network: true needs `validation.macos_network: true` on a macOS laptop "
     "(sandbox-exec cannot confine an open network the way bubblewrap's "
@@ -175,6 +193,7 @@ class CommandSpec:
     required: bool
     network: bool
     macos_network: bool = False  # the repo's opt-in (plan review I3)
+    linux_network: bool = False  # M4 final security review (I3)
 
     @classmethod
     def from_config(
@@ -188,6 +207,7 @@ class CommandSpec:
             cmd.required,
             cmd.network,
             validation.macos_network,
+            validation.linux_network,
         )
 
 
@@ -351,6 +371,8 @@ class SandboxCheckRunner:
             return Launch(argv, {"PATH": SERVER_PATH, "LANG": "C.UTF-8"}, checkout)
         if self.mode == "macos" and cmd.network and not cmd.macos_network:
             raise SandboxRefusal(MACOS_NETWORK_REFUSAL)
+        if self.mode == "linux" and cmd.network and not cmd.linux_network:
+            raise SandboxRefusal(LINUX_NETWORK_REFUSAL)  # final review (I3)
         real, workdir = _checkout_paths(checkout, cmd.cwd)
         env = {
             "PATH": LINUX_PATH if self.mode == "linux" else MACOS_PATH,
@@ -405,6 +427,7 @@ def _bwrap_argv(
         "--die-with-parent",
         "--new-session",
         "--unshare-pid",
+        "--unshare-ipc",  # M4 final security review (I3)
         "--ro-bind",
         "/",
         "/",
@@ -422,6 +445,7 @@ def _bwrap_argv(
             args += ["--tmpfs", str(p)]
         elif p.exists():
             args += ["--ro-bind", "/dev/null", str(p)]
+    args += _session_masks()  # M4 final security review (I3)
     args += ["--bind", str(real), str(real)]
     if not network:
         args.append("--unshare-net")
@@ -429,6 +453,24 @@ def _bwrap_argv(
     for key, value in env.items():
         args += ["--setenv", key, value]
     return [*args, "--", *inner]
+
+
+def _session_masks() -> list[str]:
+    """M4 final security review (I3): an empty tmpfs over the operator's
+    /run/user/<uid> and /dev/null over each container daemon socket that
+    exists (by real path, once: /var/run is usually a link to /run)."""
+    args: list[str] = []
+    run_user = RUN_USER_DIR.format(uid=os.getuid())
+    if os.path.isdir(run_user) and not os.path.islink(run_user):
+        args += ["--tmpfs", run_user]
+    seen: set[str] = set()
+    for sock in CONTAINER_SOCKETS:
+        real = os.path.realpath(sock)
+        if real in seen or not os.path.exists(real):
+            continue
+        seen.add(real)
+        args += ["--ro-bind", "/dev/null", real]
+    return args
 
 
 class RefusingCheckRunner:

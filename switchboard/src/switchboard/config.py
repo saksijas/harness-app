@@ -111,6 +111,11 @@ class ValidationConfig(BaseModel):
     # is refused unless the operator opts this repo in explicitly; sandbox-exec
     # with network open is weaker than bubblewrap's namespace (spec §5.3).
     macos_network: bool = False
+    # M4 final security review (I3): the same opt-in on a Linux laptop
+    # (bubblewrap started by the daemon as the operator). A server's
+    # check-worker needs none. Separate from macos_network, so an existing
+    # macOS opt-in never opens the network on Linux.
+    linux_network: bool = False
 
     @model_validator(mode="after")
     def _unique_names(self) -> Self:

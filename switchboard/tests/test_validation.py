@@ -480,7 +480,12 @@ def test_linux_argv_masks_secrets_and_network(tmp_path, config, monkeypatch):
     # dir stays visible); the command last.
     assert text.index("--tmpfs " + str(home / ".ssh")) < text.index("--bind ")
     assert argv[-3:] == ["uv", "run", "pytest"]
-    net = runner.launch(checkout, v.CommandSpec("d", ("true",), ".", 10, True, True))
+    # M4 final security review (I3), a deliberate change: with the repo's
+    # linux_network opt-in (without it the command is refused).
+    net = runner.launch(
+        checkout,
+        v.CommandSpec("d", ("true",), ".", 10, True, True, linux_network=True),
+    )
     assert "--unshare-net" not in net.argv
 
 
@@ -1130,6 +1135,72 @@ def test_doctor_calls_the_macos_sandbox_best_effort(tmp_path, config, monkeypatc
         "delivery sandbox"
     ]
     assert linux.ok and not linux.warn
+
+
+# I3 (written before the code; there is no Linux host here, so argv-level):
+# the Linux laptop bwrap leaves the operator's session sockets reachable
+# (/run/user/<uid>: the user D-Bus, ssh/gpg agents, podman, systemd --user,
+# which can start a unit outside the sandbox), shares SysV IPC with the
+# host, and leaves docker.sock (root-equivalent) bound; a `network: true`
+# command gets the open network without a per-repo opt-in.
+def test_linux_laptop_bwrap_masks_session_sockets_and_ipc(
+    tmp_path, config, monkeypatch
+):
+    separate_state(config, tmp_path)
+    run_user = tmp_path / "run" / "user" / "1000"
+    run_user.mkdir(parents=True)
+    docker = tmp_path / "run" / "docker.sock"
+    docker.write_text("")  # a socket on a real host; any existing file here
+    var_link = tmp_path / "var-run-docker.sock"
+    var_link.symlink_to(docker)  # /var/run -> /run: one mask, the real path
+    monkeypatch.setattr(v, "RUN_USER_DIR", str(tmp_path / "run" / "user" / "{uid}"))
+    monkeypatch.setattr(v.os, "getuid", lambda: 1000)
+    monkeypatch.setattr(
+        v, "CONTAINER_SOCKETS", (str(docker), str(var_link), str(tmp_path / "none"))
+    )
+    checkout = tmp_path / "chk"
+    checkout.mkdir()
+    runner = v.SandboxCheckRunner(config, mode="linux")
+    for launch in (
+        runner.preflight(checkout, v.CommandSpec("u", ("true",), ".", 10, True, False)),
+        runner.launch(checkout, v.CommandSpec("u", ("true",), ".", 10, True, False)),
+    ):
+        argv = launch.argv
+        text = " ".join(argv)
+        assert "--unshare-ipc" in argv and "--unshare-pid" in argv
+        assert f"--tmpfs {run_user}" in text
+        assert f"--ro-bind /dev/null {docker}" in text
+        assert text.count("/dev/null " + str(docker)) == 1  # deduped
+        assert str(tmp_path / "none") not in text
+        # masks before the checkout bind, the command last
+        assert text.index(f"--tmpfs {run_user}") < text.index("--bind ")
+
+
+def test_linux_laptop_network_needs_the_repo_opt_in(tmp_path, config):
+    separate_state(config, tmp_path)
+    checkout = tmp_path / "chk"
+    checkout.mkdir()
+    runner = v.SandboxCheckRunner(config, mode="linux")
+    net = v.CommandSpec("deps", ("npm", "ci"), ".", 10, True, True)
+    for build in (runner.preflight, runner.launch):
+        with pytest.raises(v.SandboxRefusal, match="linux_network"):
+            build(checkout, net)
+    opted = v.CommandSpec(
+        "deps", ("npm", "ci"), ".", 10, True, True, linux_network=True
+    )
+    assert "--unshare-net" not in runner.launch(checkout, opted).argv
+    offline = v.CommandSpec("unit", ("true",), ".", 10, True, False)
+    assert "--unshare-net" in runner.launch(checkout, offline).argv
+    # the opt-in is per repo and copied from its validation block
+    validation = cfg(
+        {"name": "deps", "run": ["npm", "ci"], "network": True}, linux_network=True
+    )
+    spec = v.CommandSpec.from_config(validation.commands[0], validation)
+    assert spec.linux_network is True and spec.macos_network is False
+    # the server (check-worker) is not a laptop: no opt-in there
+    config.settings.delivery.check_worker_cli = Path("/usr/local/bin/check-worker-cli")
+    server = v.SandboxCheckRunner(config, mode="server")
+    assert server.launch(checkout, net).argv[5] == "1"
 
 
 # end M4 final security review (C1, I4, M10)

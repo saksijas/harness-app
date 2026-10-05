@@ -490,6 +490,16 @@ def _check_validation(engine: "DeliveryEngine", repo: RepoConfig) -> None:
                 f"set `validation.macos_network: true` for {repo.alias!r} in "
                 "repos.yaml, or make the command work offline",
             )
+    # M4 final security review (I3): a Linux laptop too.
+    if laptop and PLATFORM.startswith("linux") and not repo.validation.linux_network:
+        net = [c.name for c in cmds if c.network]
+        if net:
+            raise AdmissionRefused(
+                f"validation command(s) {', '.join(net)} need the network, which "
+                "the Linux laptop sandbox only allows with an explicit opt-in",
+                f"set `validation.linux_network: true` for {repo.alias!r} in "
+                "repos.yaml, or make the command work offline",
+            )
 
 
 async def check_admission(

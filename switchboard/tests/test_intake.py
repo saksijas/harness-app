@@ -158,9 +158,13 @@ async def test_macos_laptop_network_command_needs_the_opt_in(world, monkeypatch)
     assert counts(world.core) == before
     world.set_repo(validation=ValidationConfig(commands=[net], macos_network=True))
     assert (await admit(world, start=False)).task
-    # Linux laptops (bubblewrap) need no opt-in.
+    # M4 final security review (I3), a deliberate change: Linux laptops need
+    # their own opt-in too (was: none).
     monkeypatch.setattr(i, "PLATFORM", "linux")
     world.set_repo(validation=ValidationConfig(commands=[net]))
+    with pytest.raises(i.AdmissionRefused, match="linux_network"):
+        await admit(world)
+    world.set_repo(validation=ValidationConfig(commands=[net], linux_network=True))
     assert (await admit(world, start=False)).task
 
 
