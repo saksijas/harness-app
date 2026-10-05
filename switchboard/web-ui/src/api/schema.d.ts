@@ -508,6 +508,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/start-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Delivery */
+        post: operations["start_delivery_api_tasks__task_id__start_delivery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/{wf_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Delivery */
+        get: operations["get_delivery_api_workflows__wf_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/{wf_id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Candidates */
+        get: operations["get_candidates_api_workflows__wf_id__candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/{wf_id}/outputs/{output_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Output */
+        get: operations["get_output_api_workflows__wf_id__outputs__output_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/{wf_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Plan
+         * @description The operator's edit: a new plan version (author operator) on the
+         *     pending gate. It does not approve; approve it with the gate
+         *     question's answer naming the new id.
+         */
+        put: operations["put_plan_api_workflows__wf_id__plan_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/{wf_id}/publication": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Publication */
+        get: operations["get_publication_api_workflows__wf_id__publication_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -612,6 +719,45 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** CandidateOut */
+        CandidateOut: {
+            /** Agent Config Paths */
+            agent_config_paths: string[];
+            /** Base Sha */
+            base_sha: string;
+            /** Changed */
+            changed: {
+                [key: string]: unknown;
+            }[];
+            /** Correction Of */
+            correction_of?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Deletions */
+            deletions: number | null;
+            /** Files Changed */
+            files_changed: number;
+            /** Head Sha */
+            head_sha: string;
+            /** Id */
+            id: string;
+            /** Insertions */
+            insertions: number | null;
+            /** Seq */
+            seq: number;
+            /** Status */
+            status: string;
+            /** Step Id */
+            step_id?: string | null;
+            /** Target Sha */
+            target_sha: string;
+            /** Tree Sha */
+            tree_sha?: string | null;
+            /** Validations */
+            validations: components["schemas"]["ValidationOut"][];
+            /** Verdicts */
+            verdicts: components["schemas"]["VerdictRowOut"][];
+        };
         /** CapacityOut */
         CapacityOut: {
             /** Accounts */
@@ -669,6 +815,7 @@ export interface components {
             phase: string;
             /** Queue Pos */
             queue_pos: number | null;
+            refused?: components["schemas"]["RefusedStartOut"] | null;
             /** Repo */
             repo: string;
             /** Status */
@@ -677,6 +824,78 @@ export interface components {
             title: string;
             /** Worktree */
             worktree: string | null;
+        };
+        /** DeliveredOut */
+        DeliveredOut: {
+            /** Delivered At */
+            delivered_at?: string | null;
+            pr: components["schemas"]["PrOut"];
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Workflow Id */
+            workflow_id?: string | null;
+        };
+        /** DeliveryOut */
+        DeliveryOut: {
+            /** Admitted By */
+            admitted_by?: string | null;
+            /** Admitted Via */
+            admitted_via?: string | null;
+            /** Approved Plan Id */
+            approved_plan_id: string | null;
+            /** Base Ref */
+            base_ref: string;
+            /** Branch */
+            branch: string;
+            /** Cycle Cap */
+            cycle_cap: number;
+            /** Cycles Used */
+            cycles_used: number;
+            /** Id */
+            id: string;
+            /** Latest Plan Id */
+            latest_plan_id: string | null;
+            open_step: components["schemas"]["StepOut"] | null;
+            /** Personas */
+            personas: {
+                [key: string]: components["schemas"]["PersonaRefOut"];
+            };
+            /**
+             * Plans
+             * @default []
+             */
+            plans: components["schemas"]["PlanVersionOut"][];
+            pr: components["schemas"]["PrOut"] | null;
+            /** Question Id */
+            question_id: string | null;
+            /**
+             * Questions
+             * @default []
+             */
+            questions: components["schemas"]["QuestionOut"][];
+            /** Repo Slug */
+            repo_slug: string;
+            /** Source */
+            source?: string | null;
+            /** Start Sha */
+            start_sha: string | null;
+            /** Status */
+            status: string;
+            /** Steps */
+            steps: components["schemas"]["StepOut"][];
+            /** Waiting Reason */
+            waiting_reason: string | null;
+        };
+        /** DeliveryPersonasIn */
+        DeliveryPersonasIn: {
+            /** Build */
+            build?: string | null;
+            /** Plan */
+            plan?: string | null;
+            /** Review */
+            review?: string | null;
         };
         /** DroppedPluginOut */
         DroppedPluginOut: {
@@ -782,6 +1001,11 @@ export interface components {
         };
         /** InboxOut */
         InboxOut: {
+            /**
+             * Delivered
+             * @default []
+             */
+            delivered: components["schemas"]["DeliveredOut"][];
             /** Questions */
             questions: components["schemas"]["QuestionOut"][];
             /** Runs */
@@ -833,6 +1057,7 @@ export interface components {
             mode: "deliver" | "plan" | "code" | "review" | "review_stack";
             /** Persona Id */
             persona_id?: string | null;
+            personas?: components["schemas"]["DeliveryPersonasIn"] | null;
             /**
              * Queue
              * @default false
@@ -849,6 +1074,35 @@ export interface components {
             start: boolean;
             /** Title */
             title: string;
+        };
+        /** OutputOut */
+        OutputOut: {
+            /** Author */
+            author: string;
+            /** Body */
+            body: {
+                [key: string]: unknown;
+            } | null;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Problems */
+            problems: string[];
+            /** Schema Id */
+            schema_id: string;
+            /** Sha256 */
+            sha256: string;
+            /** Status */
+            status: string;
+            /** Step Id */
+            step_id: string;
+            /** Text */
+            text: string | null;
+            /** Version */
+            version: number | null;
         };
         /** OverviewOut */
         OverviewOut: {
@@ -938,6 +1192,15 @@ export interface components {
             /** Skills */
             skills?: string[] | null;
         };
+        /** PersonaRefOut */
+        PersonaRefOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Runtime */
+            runtime: string;
+        };
         /** PersonaSnapshotOut */
         PersonaSnapshotOut: {
             /** Capability */
@@ -1005,6 +1268,34 @@ export interface components {
             /** Skills */
             skills?: string[];
         };
+        /** PlanEditIn */
+        PlanEditIn: {
+            /** Markdown */
+            markdown: string;
+            /** Summary Plain */
+            summary_plain?: string | null;
+        };
+        /**
+         * PlanVersionOut
+         * @description One accepted plan version (agent or operator); the text is at
+         *     GET /workflows/{wf}/outputs/{id}.
+         */
+        PlanVersionOut: {
+            /** Author */
+            author: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Sha256 */
+            sha256: string;
+            /** Step Id */
+            step_id: string;
+            /** Summary Plain */
+            summary_plain: string;
+            /** Version */
+            version: number | null;
+        };
         /** PluginOut */
         PluginOut: {
             /** Name */
@@ -1013,6 +1304,44 @@ export interface components {
             problems: string[];
             /** Usable */
             usable: boolean;
+        };
+        /** PrOut */
+        PrOut: {
+            /** Adopted */
+            adopted: boolean;
+            /** Draft */
+            draft: boolean;
+            /** Head Sha */
+            head_sha: string;
+            /** Not Approved */
+            not_approved: boolean;
+            /** Number */
+            number: number;
+            /** Url */
+            url: string;
+        };
+        /** PublicationOpOut */
+        PublicationOpOut: {
+            /** Attempts */
+            attempts: number;
+            /** Candidate Id */
+            candidate_id?: string | null;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Op Key */
+            op_key: string;
+            /** Receipt */
+            receipt: {
+                [key: string]: unknown;
+            } | null;
+            /** State */
+            state: string;
+            /** Updated At */
+            updated_at: string;
         };
         /** QuestionOut */
         QuestionOut: {
@@ -1054,6 +1383,51 @@ export interface components {
             /** Queue */
             queue: components["schemas"]["TaskOut"][];
         };
+        /** ReceiptOut */
+        ReceiptOut: {
+            /** Argv */
+            argv: string[];
+            /** Cwd */
+            cwd: string;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Exit Code */
+            exit_code: number | null;
+            /** Name */
+            name: string;
+            /** Network */
+            network: boolean;
+            /** Output Bytes */
+            output_bytes: number | null;
+            /** Output Sha256 */
+            output_sha256: string | null;
+            /** Output Tail */
+            output_tail: string | null;
+            /** Receipt Sha256 */
+            receipt_sha256: string | null;
+            /** Required */
+            required: boolean;
+            /** Seq */
+            seq: number;
+            /** Status */
+            status: string;
+            /** Timed Out */
+            timed_out: boolean;
+        };
+        /**
+         * RefusedStartOut
+         * @description `intake.Admitted.refused_reply()`: created, start refused.
+         */
+        RefusedStartOut: {
+            /** Error */
+            error: string;
+            /** Note */
+            note: string;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string;
+        };
         /** ReorderBody */
         ReorderBody: {
             /** Task Ids */
@@ -1092,12 +1466,28 @@ export interface components {
             alias: string;
             /** Allow Mcp */
             allow_mcp: boolean;
+            /** Checklist */
+            checklist?: string | null;
             /** Default Branch */
             default_branch: string;
+            /** Github */
+            github?: string | null;
+            /**
+             * Macos Network
+             * @default false
+             */
+            macos_network: boolean;
+            /**
+             * Publish Draft
+             * @default false
+             */
+            publish_draft: boolean;
             /** Roles */
             roles: {
                 [key: string]: string;
             };
+            /** Validation */
+            validation?: components["schemas"]["ValidationCommandOut"][] | null;
         };
         /** RepoSetupOut */
         RepoSetupOut: {
@@ -1246,6 +1636,33 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** StepOut */
+        StepOut: {
+            /** Candidate Id */
+            candidate_id: string | null;
+            /** Created At */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Output Id */
+            output_id: string | null;
+            /** Purpose */
+            purpose: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Seq */
+            seq: number;
+            /** Started At */
+            started_at: string | null;
+            /** State */
+            state: string;
+        };
         /** TaskDetailOut */
         TaskDetailOut: {
             /** Body */
@@ -1256,6 +1673,7 @@ export interface components {
             created_at: string;
             /** Default Runtime */
             default_runtime: string;
+            delivery?: components["schemas"]["DeliveryOut"] | null;
             /** Events */
             events: {
                 [key: string]: unknown;
@@ -1327,6 +1745,21 @@ export interface components {
             /** Used Percent */
             used_percent: number | null;
         };
+        /** ValidationCommandOut */
+        ValidationCommandOut: {
+            /** Cwd */
+            cwd: string;
+            /** Name */
+            name: string;
+            /** Network */
+            network: boolean;
+            /** Required */
+            required: boolean;
+            /** Run */
+            run: string[];
+            /** Timeout Seconds */
+            timeout_seconds: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1339,6 +1772,62 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** ValidationOut */
+        ValidationOut: {
+            /** Attempt */
+            attempt: number;
+            /** Evidence Digest */
+            evidence_digest: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /** Receipts */
+            receipts: components["schemas"]["ReceiptOut"][];
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
+        };
+        /** VerdictRowOut */
+        VerdictRowOut: {
+            /** Account */
+            account: string | null;
+            /** Base Sha */
+            base_sha?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Evidence Digest */
+            evidence_digest?: string | null;
+            /** Id */
+            id: string;
+            /** Notes */
+            notes: {
+                [key: string]: unknown;
+            }[];
+            /** Packets */
+            packets: {
+                [key: string]: unknown;
+            }[];
+            /** Persona Id */
+            persona_id: string | null;
+            /** Resolved */
+            resolved: {
+                [key: string]: unknown;
+            }[];
+            /** Reviewed Sha */
+            reviewed_sha: string;
+            /** Runtime */
+            runtime: string;
+            /** Status */
+            status: string;
+            /** Step Id */
+            step_id?: string | null;
+            /** Summary Plain */
+            summary_plain: string;
+            /** Verdict */
+            verdict: string;
         };
     };
     responses: never;
@@ -2475,6 +2964,221 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_delivery_api_tasks__task_id__start_delivery_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description not a draft delivery */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description admission refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_delivery_api_workflows__wf_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                wf_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_candidates_api_workflows__wf_id__candidates_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                wf_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_output_api_workflows__wf_id__outputs__output_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                wf_id: string;
+                output_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutputOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_plan_api_workflows__wf_id__plan_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                wf_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutputOut"];
+                };
+            };
+            /** @description no plan gate is pending */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_publication_api_workflows__wf_id__publication_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                wf_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationOpOut"][];
                 };
             };
             /** @description Validation Error */
