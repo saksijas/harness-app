@@ -980,3 +980,123 @@ class Agents:
         rid, _ = self._rid(run)
         self.w.call(self.w.manager.turn_finished, rid, summary)
         self.w.settle()
+
+
+# M4 Task 20
+_ESCAPED_ID = re.compile(r"\b([a-z]{1,4})\\_([0-9a-f]{12})\b")
+_PLAN_SHA = re.compile(r"\bsha256 [0-9a-f]{16}\b")
+
+
+def pr_body_lines(text: str) -> list[str]:
+    """A PR body as an artifact may hold it: Markdown-escaped ids
+    (`t\\_<hex>`) unescaped so `World.record` aliases them, and the test
+    interpreter's path (it appears in a validation command's argv) replaced
+    by `<python>`; the plan's short sha256 (`sha256 <16 hex>`, a hash of a
+    plan output that names its random step id) becomes `sha256 <plan>`.
+    Everything else is kept verbatim, line by line."""
+    text = _ESCAPED_ID.sub(r"\1_\2", text)
+    text = _PLAN_SHA.sub("sha256 <plan>", text)
+    text = text.replace(sys.executable, "<python>")
+    return text.splitlines()
+
+
+# end M4 Task 20
+
+
+# M4 Task 21
+QUEUE_PY = '''def queue_status(locked: bool) -> int:
+    """POST /queue on a runtime-locked task answers 409."""
+    return 409 if locked else 202
+'''
+QUEUE_TEST = """from core.queue import queue_status
+
+
+def test_locked_task_is_409():
+    assert queue_status(True) == 409
+    assert queue_status(False) == 202
+"""
+CHANGE = {"core/queue.py": QUEUE_PY, "tests/test_queue.py": QUEUE_TEST}
+
+
+def packet(
+    pid: str,
+    file: str | None,
+    lines: tuple[int, int] | None,
+    summary: str,
+    *,
+    regression_of: str | None = None,
+    severity: str = "Important",
+) -> dict:
+    """One schema-valid review packet (`p<n>`) on `file` at `lines`."""
+    return {
+        "id": pid,
+        "severity": severity,
+        "file": file,
+        "line_start": lines[0] if lines else None,
+        "line_end": lines[1] if lines else None,
+        "regression_of": regression_of,
+        "evidence": f"{file or 'core/queue.py'}: {summary}",
+        "acceptance_criterion": f"{summary} no longer holds",
+        "required_correction": f"fix: {summary}",
+        "required_tests": ["python -m pytest -q tests"],
+        "summary_plain": summary,
+    }
+
+
+def open_run(
+    w: World, kind: str, seen: set[str], seconds: float = 60
+) -> tuple[dict, dict]:
+    """The next running `kind` step whose id is not in `seen` (added to it),
+    and its run row."""
+
+    def find() -> dict | None:
+        for s in reversed(w.steps()):
+            if (
+                s["kind"] == kind
+                and s["state"] == "running"
+                and s["run_id"]
+                and s["id"] not in seen
+            ):
+                return s
+        return None
+
+    step = w.wait(find, f"a new {kind} run", seconds)
+    seen.add(step["id"])
+    run = w.wait(lambda: w.run_of(step), f"the {kind} run row")
+    return step, run
+
+
+def to_build(
+    w: World, a: Agents, seen: set[str], title: str = "Queue answers 409"
+) -> tuple[dict, dict]:
+    """A dashboard-form delivery through plan and gate (approved): the first
+    build step and its run."""
+    w.admit(title, "Make POST /queue on a runtime-locked task answer 409.")
+    _, prun = open_run(w, "plan", seen)
+    a.plan(prun)
+    a.finish(prun)
+    gate = w.wait(w.question, "the plan gate")
+    r = w.answer(gate["id"], {"action": "approve"})
+    assert r.status_code == 200, r.text
+    return open_run(w, "build", seen)
+
+
+def rejected_problems(w: World, step_id: str) -> list[list[str]]:
+    """The problems of every rejected output of a step, oldest first."""
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT problems_json FROM step_outputs WHERE step_id = ?"
+            " AND status = 'rejected' ORDER BY created_at, rowid",
+            (step_id,),
+        ).fetchall()
+    )
+    return [json.loads(r["problems_json"]) for r in rows]
+
+
+def wf_events(w: World, kind: str) -> list[dict]:
+    """The delivery's workflow events of `kind`, oldest first."""
+    wf = w._wf()
+    return [e for e in w.call(w.core.events_for, "workflow", wf) if e["kind"] == kind]
+
+
+# end M4 Task 21

@@ -1,0 +1,108 @@
+[
+  {
+    "candidates": [
+      [
+        1,
+        "validated",
+        "sha1"
+      ]
+    ],
+    "create_task": {
+      "no_claude_account": {
+        "error": "no account configured for runtime 'claude'",
+        "is_error": true,
+        "tasks_created": 0
+      },
+      "refused_after_creation": {
+        "error": "task t1 could not start",
+        "note": "created; do not create it again, use start_run",
+        "status": "draft",
+        "task_id": "t1"
+      }
+    },
+    "cycles": [
+      0,
+      5
+    ],
+    "indexes": [
+      "runs_step",
+      "runs_task",
+      "sqlite_autoindex_runs_1"
+    ],
+    "ops": [],
+    "prs": [],
+    "queue_locked": {
+      "detail": "task t2 ran on codex (run r1) and its worktree stays with codex: a claude run there could load files a codex agent wrote (.claude/settings.json, .codex/config.toml). Switch the task back to a codex persona, or create a new task for the claude run.",
+      "first_run": [
+        "r1",
+        "codex"
+      ],
+      "status": 409,
+      "task": "t2"
+    },
+    "safe_directory": {
+      "capability": "read_only",
+      "cwd": "<tmp>/worktrees/app/t3.c1.review",
+      "git_dir": "<tmp>/repos/app/.git",
+      "pinned": true,
+      "run": "r2",
+      "safe_directory": [
+        "<tmp>/worktrees/app/t3.c1.review",
+        "<tmp>/repos/app"
+      ]
+    },
+    "step": "carry-overs",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "running"
+      ]
+    ],
+    "telegram": [
+      [
+        "\ud83e\udded make POST /queue on a runtime-locked task answer 409 in app \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t3/plan"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig1"
+      ]
+    ],
+    "verdicts": []
+  }
+]
