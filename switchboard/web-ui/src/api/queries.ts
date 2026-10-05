@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
-import type { Account, AddRepoStatus, Capacity, GithubRepos, NewRepo } from "./types";
+import type { Account, AddRepoStatus, Capacity, GithubRepos, LinearStatus, NewRepo } from "./types";
 
 /** Query keys; LiveEvents invalidates them as events arrive. */
 export const keys = {
@@ -302,3 +302,98 @@ export const useOutput = (wfId: string, outputId: string | null | undefined) =>
     staleTime: Infinity,
   });
 // end M4 Task 19
+
+// M4L Task 12: Linear. Every Linear query starts with `linearKeys.all`, so a
+// live `linear.*` event refreshes them together (LiveEvents).
+export const linearKeys = {
+  all: ["linear"] as const,
+  status: ["linear", "status"] as const,
+  issuesAll: ["linear", "issues"] as const,
+  issues:(intake: readonly string[]) => ["linear", "issues", ...intake] as const,
+};
+
+/** The intake states that wait on the operator (the inbox's "Needs you").
+ * M4L final fixes (17): not `waiting_slot` (nothing for the operator to do;
+ * the Settings card counts those). */
+export const LINEAR_NEEDS_YOU = ["needs_confirmation", "unroutable", "refused"] as const;
+
+/** Never an error: Linear off is `on` false with the problem and fix. */
+export const useLinearStatus = () =>
+  useQuery({
+    queryKey: linearKeys.status,
+    queryFn: () => unwrap(api.GET("/api/linear")),
+    staleTime: 30_000,
+  });
+
+/** Linear is on when the daemon has an intake (M4L final fixes (9): the
+ * API's explicit `on`, no longer guessed from `max_open`). */
+export const linearOn = (status: LinearStatus | undefined): boolean =>
+  status !== undefined && status.on;
+
+/** A 409 here means Linear is off: not retried, shown as nothing. */
+export const useLinearIssues = (intake: readonly string[]) =>
+  useQuery({
+    queryKey: linearKeys.issues(intake),
+    queryFn: () =>
+      unwrap(api.GET("/api/linear/issues", { params: { query: { intake: [...intake] } } })),
+    retry: false,
+  });
+
+function useLinearRefresh() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: linearKeys.all });
+    void client.invalidateQueries({ queryKey: keys.tasks });
+    void client.invalidateQueries({ queryKey: keys.inbox });
+    void client.invalidateQueries({ queryKey: keys.overview });
+  };
+}
+
+/** Start a `needs_confirmation` issue. */
+export const useStartLinearIssue = () => {
+  const refresh = useLinearRefresh();
+  return useMutation({
+    mutationFn: (issueId: string) =>
+      unwrap(
+        api.POST("/api/linear/issues/{issue_id}/start", {
+          params: { path: { issue_id: issueId } },
+        }),
+      ),
+    onSettled: refresh,
+  });
+};
+
+/** The manual pick: an identifier, UUID or issue URL. */
+export const useDeliverLinear = () => {
+  const refresh = useLinearRefresh();
+  return useMutation({
+    mutationFn: (body: { issue: string; start: boolean }) =>
+      unwrap(api.POST("/api/linear/deliver", { body })),
+    onSettled: refresh,
+  });
+};
+
+/** Poll now; the answer is the new status (kept, not refetched). The poll
+ * may have changed the issue rows and the inbox. */
+export const usePollLinear = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/linear/poll")),
+    onSuccess: (status: LinearStatus) => client.setQueryData(linearKeys.status, status),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: linearKeys.issuesAll });
+      void client.invalidateQueries({ queryKey: keys.inbox });
+    },
+  });
+};
+
+/** A failed write-back op back to pending; the task page refreshes. */
+export const useRetryLinearOp = () => {
+  const refresh = useLinearRefresh();
+  return useMutation({
+    mutationFn: (opId: string) =>
+      unwrap(api.POST("/api/linear/ops/{op_id}/retry", { params: { path: { op_id: opId } } })),
+    onSettled: refresh,
+  });
+};
+// end M4L Task 12

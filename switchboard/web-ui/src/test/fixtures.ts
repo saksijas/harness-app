@@ -298,3 +298,97 @@ export function repo(overrides: Partial<Repo> = {}): Repo {
   };
 }
 // end M4 Task 19
+
+// M4L Task 12
+import type { LinearIssue, LinearLink, LinearOp, LinearStatus } from "../api/types";
+
+export function linearStatus(overrides: Partial<LinearStatus> = {}): LinearStatus {
+  return {
+    on: true, // M4L final fixes (9)
+    waiting: 0, // M4L final fixes (17)
+    next_poll_at: null, // M4L final fixes (18)
+    configured: true,
+    signed_in: true,
+    viewer: "Mustafa",
+    workspace: "Acme",
+    last_poll_at: AT,
+    last_error: null,
+    backoff_until: null,
+    open: 1,
+    max_open: 3,
+    truncated: false,
+    skipped: [],
+    problem: null,
+    fix: null,
+    ...overrides,
+  };
+}
+
+/** What GET /api/linear answers while the daemon has no Linear intake. */
+export function linearOff(): LinearStatus {
+  return linearStatus({
+    on: false,
+    configured: false,
+    signed_in: false,
+    viewer: null,
+    workspace: null,
+    last_poll_at: null,
+    open: 0,
+    max_open: 0,
+    problem: "Linear is off (linear_config_dir is not set)",
+    fix: "switchboard linear login, then restart the daemon",
+  });
+}
+
+export function linearIssue(overrides: Partial<LinearIssue> = {}): LinearIssue {
+  return {
+    issue_id: "uuid-1",
+    identifier: "ENG-1",
+    url: "https://linear.app/acme/issue/ENG-1",
+    title: "Fix the login redirect",
+    team_key: "ENG",
+    project_name: null,
+    state_name: "Todo",
+    repo: "app",
+    intake: "needs_confirmation",
+    reason: "labelled by Ana",
+    fix: null,
+    task_id: null,
+    workflow_status: null,
+    pr_url: null,
+    changed_at: null,
+    changes: [],
+    detached: null,
+    first_seen_at: AT,
+    ...overrides,
+  };
+}
+
+export function linearOp(overrides: Partial<LinearOp> = {}): LinearOp {
+  return {
+    id: "lop_1",
+    kind: "comment",
+    milestone: "plan_approved",
+    state: "succeeded",
+    attempts: 1,
+    next_attempt_at: null,
+    error: null,
+    adopted: false,
+    updated_at: AT,
+    ...overrides,
+  };
+}
+
+export function linearLink(overrides: Partial<LinearLink> = {}): LinearLink {
+  return {
+    identifier: "ENG-1",
+    intake: "admitted", // M4L final fixes (18)
+    url: "https://linear.app/acme/issue/ENG-1",
+    changed_at: null,
+    changes: [],
+    detached: null,
+    ops: [],
+    ...overrides,
+  };
+}
+// end M4L Task 12

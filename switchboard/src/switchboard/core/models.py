@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from typing import Any, Self
@@ -38,6 +39,31 @@ class Task:
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
         return cls(**dict(row))
+
+
+# M4L Task 6 (controller ruling D2): a Linear issue's title is written by
+# anyone in the workspace. Agents (workers and the orchestrator) and the
+# Telegram heads get Switchboard's own `Linear issue ENG-1` instead; the real
+# title appears only inside the fenced brief. `tasks.linear_id` is set for
+# Linear deliveries only (M4L Task 1), so it decides; an identifier that does
+# not look like one is never echoed.
+LINEAR_IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9}$")
+LINEAR_TITLE_RE = re.compile(r"^Linear issue( [A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9})?$")
+
+
+def agent_title(task: Task, source: str | None = None) -> str:
+    """The title an agent or a Telegram head shows for `task`: M4's
+    `task.title`, or for a Linear task (`linear_id` set, or its brief source
+    is "linear") the Switchboard-made `Linear issue <IDENTIFIER>`."""
+    if task.linear_id is None and source != "linear":
+        return task.title
+    ident = task.linear_id or ""
+    if LINEAR_IDENTIFIER_RE.fullmatch(ident):
+        return f"Linear issue {ident}"
+    return "Linear issue"
+
+
+# end M4L Task 6
 
 
 @dataclass(frozen=True)

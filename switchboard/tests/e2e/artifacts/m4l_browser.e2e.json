@@ -1,0 +1,463 @@
+[
+  {
+    "card": [
+      "Linear: signed in as Mustafa (Acme)",
+      "Next poll 2026-10-05 09:01 (UTC)"
+    ],
+    "deliveries": "0 of 3 Linear deliveries open",
+    "step": "1 Settings: Poll now signs in as the key's user"
+  },
+  {
+    "issue": {
+      "identifier": "ENG-1"
+    },
+    "item": [
+      "ENG-1 labelled by Ana",
+      "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
+      "ENG \u00b7 \u2192 app",
+      "Start"
+    ],
+    "poll": {
+      "last_error": null,
+      "rows": [
+        [
+          "ENG-1",
+          "needs_confirmation"
+        ]
+      ],
+      "signed_in": true
+    },
+    "step": "2 a poll puts Ana's issue under Needs you, waiting for Start",
+    "title_is_text": true
+  },
+  {
+    "after_finish": {
+      "open": [
+        "plan_gate",
+        "running"
+      ],
+      "workflow": "waiting_operator"
+    },
+    "needs_you": [
+      "Plan approval"
+    ],
+    "needs_you_detail": [
+      "approval \u00b7 Linear issue ENG-1"
+    ],
+    "step": "3 Start admits the issue; plan v1 waits at the gate under Needs you",
+    "task_page": {
+      "badge": "From Linear ENG-1",
+      "heading": "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
+      "url_is_task": true
+    }
+  },
+  {
+    "gate_card": [
+      "Plan approval",
+      "Linear issue ENG-1",
+      "Answer 409 when a locked task is queued.",
+      "Open the plan (v1)"
+    ],
+    "linear_rows": [
+      "comment: plan approved \u00b7 succeeded",
+      "state: plan approved \u00b7 succeeded"
+    ],
+    "plan_linear": "From Linear ENG-1",
+    "pump": {
+      "ops": [
+        [
+          "comment",
+          "plan_approved",
+          "succeeded"
+        ],
+        [
+          "state",
+          "plan_approved",
+          "succeeded"
+        ]
+      ]
+    },
+    "step": "4 the gate names the issue; approved; the plan write-backs succeed"
+  },
+  {
+    "after_build": {
+      "open": [
+        "review",
+        "running"
+      ],
+      "workflow": "active"
+    },
+    "after_review": {
+      "open": null,
+      "workflow": "delivered"
+    },
+    "build": {
+      "purpose": "initial"
+    },
+    "delivery": "Delivery delivered",
+    "headings": [
+      "Brief",
+      "Plan v1",
+      "Plan approval",
+      "Build #1",
+      "Candidate c1",
+      "Validation of c1",
+      "Review r1",
+      "Publish",
+      "PR #1"
+    ],
+    "linear_rows": [
+      "comment: plan approved \u00b7 succeeded",
+      "state: plan approved \u00b7 succeeded",
+      "attachment: pr opened \u00b7 succeeded",
+      "comment: pr opened \u00b7 succeeded",
+      "state: pr opened \u00b7 succeeded"
+    ],
+    "pr": {
+      "href": "https://github.com/octo/app/pull/1",
+      "text": "PR #1"
+    },
+    "pump": {
+      "ops": [
+        [
+          "comment",
+          "plan_approved",
+          "succeeded"
+        ],
+        [
+          "state",
+          "plan_approved",
+          "succeeded"
+        ],
+        [
+          "attachment",
+          "pr_opened",
+          "succeeded"
+        ],
+        [
+          "comment",
+          "pr_opened",
+          "succeeded"
+        ],
+        [
+          "state",
+          "pr_opened",
+          "succeeded"
+        ]
+      ]
+    },
+    "step": "5 build, validation, review approved -> PR #1; the PR write-backs succeed"
+  },
+  {
+    "delivered": [
+      "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
+      "PR #1"
+    ],
+    "step": "6 the inbox lists the PR under Delivered"
+  },
+  {
+    "dialogs": [],
+    "pages": {
+      "inbox delivered": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "inbox with the Linear item": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "inbox with the gate": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "plan gate question": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "plan v1": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "settings": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page after Start": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page after the plan write-backs": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page delivered": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      }
+    },
+    "step": "7 every page fits the phone and kept Linear HTML as text"
+  },
+  {
+    "brain_calls": [],
+    "brief": [
+      "linear",
+      "ENG-1"
+    ],
+    "candidates": [
+      [
+        1,
+        "published",
+        "sha1"
+      ]
+    ],
+    "cycles": [
+      0,
+      5
+    ],
+    "linear": {
+      "linear": {
+        "ENG-1": {
+          "attachments": [
+            [
+              "PR #1: Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
+              "Ready for review"
+            ]
+          ],
+          "comments": [
+            "**Switchboard** \u00b7 plan approved, building now",
+            "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+          ],
+          "state": "In Review"
+        }
+      },
+      "ops": [
+        [
+          "ENG-1",
+          "comment",
+          "plan_approved",
+          "succeeded",
+          1,
+          false
+        ],
+        [
+          "ENG-1",
+          "state",
+          "plan_approved",
+          "succeeded",
+          1,
+          false
+        ],
+        [
+          "ENG-1",
+          "attachment",
+          "pr_opened",
+          "succeeded",
+          1,
+          false
+        ],
+        [
+          "ENG-1",
+          "comment",
+          "pr_opened",
+          "succeeded",
+          1,
+          false
+        ],
+        [
+          "ENG-1",
+          "state",
+          "pr_opened",
+          "succeeded",
+          1,
+          false
+        ]
+      ],
+      "requests": [
+        "SbViewer",
+        "SbDiscover",
+        "SbViewer",
+        "SbDiscover",
+        "SbIssue",
+        "SbTracked",
+        "SbViewer",
+        "SbIssue",
+        "SbCommentCreate",
+        "SbIssueState",
+        "SbTeamStates",
+        "SbIssueUpdateState",
+        "SbAttachmentCreate",
+        "SbCommentCreate",
+        "SbIssueState",
+        "SbTeamStates",
+        "SbIssueUpdateState"
+      ],
+      "rows": [
+        [
+          "ENG-1",
+          "admitted",
+          null,
+          "app",
+          "t1",
+          [],
+          null
+        ]
+      ]
+    },
+    "linear_row": [
+      "ENG-1",
+      "admitted"
+    ],
+    "ops": [
+      [
+        "push",
+        "succeeded",
+        1
+      ],
+      [
+        "pr",
+        "succeeded",
+        1
+      ]
+    ],
+    "prs": [
+      [
+        1,
+        false,
+        "sha1",
+        "sb-bot"
+      ]
+    ],
+    "receipts": [
+      [
+        "unit",
+        "passed",
+        0,
+        "..                                                                       [100%]\n2 passed <duration>"
+      ]
+    ],
+    "remote_branch": "sha1",
+    "step": "server facts",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        7,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "task": [
+      "t1",
+      "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
+      "done"
+    ],
+    "telegram": [
+      [
+        "Linear ENG-1 (labelled by Ana) is waiting for you: https://box.ts.net/app/",
+        "https://box.ts.net/app/"
+      ],
+      [
+        "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ],
+      [
+        "PR opened for ENG-1: Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script> https://github.com/octo/app/pull/1",
+        "https://github.com/octo/app/pull/1"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig1"
+      ]
+    ],
+    "verdicts": [
+      [
+        "approved",
+        "accepted"
+      ]
+    ],
+    "workflow": "delivered"
+  }
+]

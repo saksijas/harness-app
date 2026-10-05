@@ -1427,3 +1427,42 @@ def test_check_worker_never_follows_a_committed_switchboard_link(tmp_path, wrapp
     assert list(outside.iterdir()) == []  # nothing made outside the sandbox
     argv = (tmp_path / "bwrap.argv").read_text()
     assert 'mkdir -p -- "$HOME" "$TMPDIR"' in argv
+
+
+# M4L Task 9: the check-worker masks the Linear key dir by default. Failure
+# modes: (1) the default SB_MASK_DIRS line lacks /srv/switchboard/linear, so a
+# validation command (candidate code, as sbworker in bubblewrap) sees the
+# daemon's Linear dir; (2) the tests above always set SB_MASK_DIRS, so the
+# default line is never run: this one runs the wrapper's own line with the
+# knob unset, on every platform; (3) the default drifts from the dir `linear
+# login` uses on a server (linear.auth.SERVER_DIR) or drops an M4 mask.
+def _default_masks(env: dict[str, str]) -> list[str]:
+    lines = [
+        ln
+        for ln in CHECK.read_text().splitlines()
+        if ln.startswith("read -r -a MASKS <<< ")
+    ]
+    assert len(lines) == 1, lines
+    script = lines[0] + '\nprintf "%s\\n" "${MASKS[@]}"\n'
+    proc = subprocess.run(
+        ["bash", "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+    return proc.stdout.splitlines()
+
+
+def test_check_worker_masks_the_linear_dir_by_default() -> None:
+    from switchboard.linear.auth import SERVER_DIR
+
+    env = {k: v for k, v in os.environ.items() if k != "SB_MASK_DIRS"}
+    assert _default_masks(env) == [
+        "/srv/switchboard/accounts",
+        "/srv/switchboard/gh",
+        str(SERVER_DIR),
+        "/var/lib/switchboard",
+    ]
+    assert str(SERVER_DIR) == "/srv/switchboard/linear"
+    # The test knob still replaces the whole list.
+    assert _default_masks({**env, "SB_MASK_DIRS": "/a /b"}) == ["/a", "/b"]
+
+
+# end M4L Task 9

@@ -1,0 +1,1760 @@
+{
+  "worlds": {
+    "A": [
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "step": "1 the plan gate: nothing written to Linear",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "waiting_operator"
+      },
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now"
+              ],
+              "state": "In Progress"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "step": "2 approved: the plan comment and In Progress",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "active"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "validated",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now"
+              ],
+              "state": "In Progress"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "3 a commit naming ENG-99 -> a linear_refs fix-up",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "failed"
+          ],
+          [
+            5,
+            "build",
+            "fixup",
+            "succeeded"
+          ],
+          [
+            6,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            8,
+            "review",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [],
+        "workflow": "active"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [
+                [
+                  "PR #1: Refuse queueing a locked task (fixes ENG-99)",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+              ],
+              "state": "In Review"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "uncertain",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "4 delivered; the PR comment's answer was lost",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "failed"
+          ],
+          [
+            5,
+            "build",
+            "fixup",
+            "succeeded"
+          ],
+          [
+            6,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            8,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            9,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened for ENG-1: Refuse queueing a locked task (fixes ENG-99) https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ],
+        "workflow": "delivered"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [
+                [
+                  "PR #1: Refuse queueing a locked task (fixes ENG-99)",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+              ],
+              "state": "In Review"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "succeeded",
+              1,
+              true
+            ],
+            [
+              "ENG-1",
+              "state",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbComment"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "pr_body": [
+          "Plan summary:",
+          "",
+          "```text",
+          "Make POST /queue answer 409. Fixes ENG\u200d-99 as well.",
+          "```",
+          "",
+          "## What changed",
+          "- queue: 409 for a locked task",
+          "",
+          "## Files",
+          "2 files, +7 \u22120",
+          "- `core/queue.py` (+2 \u22120)",
+          "- `tests/test_queue.py` (+5 \u22120)",
+          "",
+          "## Verification",
+          "| command | result | duration |",
+          "|---|---|---|",
+          "| unit (`<python> -m pytest -q -p no:cacheprovider tests`), required | passed | 1s |",
+          "",
+          "Evidence digest `dig1` (Switchboard receipts; candidate `59b3455`).",
+          "",
+          "## Review",
+          "",
+          "Reviewed by Reviewer (codex) at `59b3455`: approved after 0 correction cycles (1 review round).",
+          "",
+          "Reviewer's summary:",
+          "",
+          "```text",
+          "Reviewed against the plan.",
+          "```",
+          "",
+          "<details><summary>Switchboard identity</summary>",
+          "",
+          "- task t1",
+          "- workflow wf1",
+          "- candidate cd1 (c1)",
+          "- verdict vd1",
+          "- plan so1 (sha256 <plan>)",
+          "- brief source linear ENG-1 (https://linear.app/acme/issue/ENG-1)",
+          "- head `sha1` on base `sha2`",
+          "",
+          "</details>"
+        ],
+        "pr_title": "Refuse queueing a locked task (fixes ENG\u200d-99)",
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "5 restarted: reconciled, attachment, PR comment, In Review",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "failed"
+          ],
+          [
+            5,
+            "build",
+            "fixup",
+            "succeeded"
+          ],
+          [
+            6,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            8,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            9,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened for ENG-1: Refuse queueing a locked task (fixes ENG-99) https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ],
+        "workflow": "delivered"
+      }
+    ],
+    "B": [
+      {
+        "candidates": [
+          [
+            1,
+            "superseded",
+            "sha1"
+          ],
+          [
+            2,
+            "superseded",
+            "sha2"
+          ],
+          [
+            3,
+            "superseded",
+            "sha3"
+          ],
+          [
+            4,
+            "superseded",
+            "sha4"
+          ],
+          [
+            5,
+            "superseded",
+            "sha5"
+          ],
+          [
+            6,
+            "corrections_required",
+            "sha6"
+          ]
+        ],
+        "cycles": [
+          5,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now"
+              ],
+              "state": "In Progress"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "1 the cap question",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            8,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            9,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            10,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            11,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            12,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            13,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            14,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            15,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            16,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            17,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            18,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            19,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            20,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            21,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            22,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            23,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            24,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            25,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            26,
+            "review",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ],
+          [
+            1,
+            "passed",
+            "dig2"
+          ],
+          [
+            1,
+            "passed",
+            "dig3"
+          ],
+          [
+            1,
+            "passed",
+            "dig4"
+          ],
+          [
+            1,
+            "passed",
+            "dig5"
+          ],
+          [
+            1,
+            "passed",
+            "dig6"
+          ]
+        ],
+        "verdicts": [
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ]
+        ],
+        "workflow": "waiting_operator"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "superseded",
+            "sha1"
+          ],
+          [
+            2,
+            "superseded",
+            "sha2"
+          ],
+          [
+            3,
+            "superseded",
+            "sha3"
+          ],
+          [
+            4,
+            "superseded",
+            "sha4"
+          ],
+          [
+            5,
+            "superseded",
+            "sha5"
+          ],
+          [
+            6,
+            "published",
+            "sha6"
+          ]
+        ],
+        "cycles": [
+          5,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [
+                [
+                  "PR #1: Refuse queueing a locked task",
+                  "Draft \u2014 not approved by review"
+                ]
+              ],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+              ],
+              "state": "In Progress"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            true,
+            "sha6",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ],
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "2 publish_draft: a draft that says not approved",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            8,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            9,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            10,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            11,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            12,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            13,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            14,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            15,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            16,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            17,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            18,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            19,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            20,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            21,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            22,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            23,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            24,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            25,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            26,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            27,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ],
+          [
+            "PR opened for ENG-1 (draft, not approved): Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ],
+          [
+            1,
+            "passed",
+            "dig2"
+          ],
+          [
+            1,
+            "passed",
+            "dig3"
+          ],
+          [
+            1,
+            "passed",
+            "dig4"
+          ],
+          [
+            1,
+            "passed",
+            "dig5"
+          ],
+          [
+            1,
+            "passed",
+            "dig6"
+          ]
+        ],
+        "verdicts": [
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ],
+          [
+            "corrections_required",
+            "accepted"
+          ]
+        ],
+        "workflow": "delivered"
+      }
+    ],
+    "C": [
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "attempted",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "pending",
+              0,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "step": "1 building; the plan ops journaled, not sent",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "active"
+      },
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "skipped",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "skipped",
+              0,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbComment"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "step": "2 cancelled: nothing reached Linear, nothing written",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "cancelled"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "cancelled"
+      }
+    ],
+    "D": [
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbDiscover"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "step": "1 cancelled at the gate: Linear never written",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "cancelled"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "cancelled"
+      }
+    ]
+  }
+}

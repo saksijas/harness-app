@@ -62,6 +62,28 @@ _MENTION = re.compile(r"@(?=[A-Za-z0-9-])")
 _ISSUE = re.compile(r"#(?=[0-9])")
 _GH_LINK = re.compile(r"(?i)(github)(\.com/)")
 _TRUNCATED = "\n\n_(body truncated by Switchboard)_\n\n"
+# M4L wave-1 fixes (7a): Linear's GitHub integration links (and, after a
+# magic word, closes) every issue a PR names: an identifier (`ENG-123`) or a
+# linear.app URL. Broken like `GH-123` and `github.com/`.
+# M4L final fixes (7, 12): only in a Linear delivery's body (`linear_keys`
+# set), only for the configured team keys (case-sensitive, so "UTF-8" or
+# "python-3.12" stay as written) and `linear.app/`, and only in the title and
+# single-line agent fields: never inside a code span or a fence, never in
+# repo- or Switchboard-written text (validation commands, the identity
+# block). A body without `linear_keys` is byte-identical to M4's.
+# M4L fence refs: Linear's integration may scan code blocks too, so a Linear
+# delivery's agent-written fences (plan and verdict summaries) and code spans
+# (changed and packet paths) break configured keys and `linear.app/` as well.
+# Repo-configured validation commands and the identity block stay as written.
+_LINEAR_LINK = re.compile(r"(?i)(linear)(\.app/)")
+
+
+def _linear_ref(keys: tuple[str, ...]) -> re.Pattern[str]:
+    alts = "|".join(re.escape(k) for k in sorted(set(keys), key=len, reverse=True))
+    return re.compile(rf"\b({alts})(-[0-9])")
+
+
+# end M4L wave-1 fixes (7a)
 
 
 @dataclass(frozen=True)
@@ -128,21 +150,27 @@ class BodyInputs:
     notes: list[str]
     identity: dict[str, str]
     not_approved: NotApproved | None = None
+    # M4L final fixes (7, 12): a Linear delivery's team keys (configured
+    # ones plus its own); empty for every other delivery.
+    linear_keys: tuple[str, ...] = ()
 
 
-def neutralise(text: str, cap: int) -> str:
+def neutralise(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     text = _CONTROL.sub("", text)
     text = html.escape(text, quote=False)
     text = _MENTION.sub("@" + ZWJ, text)
     text = _ISSUE.sub("#" + ZWJ, text)
     text = _GH_LINK.sub(r"\1" + ZWJ + r"\2", text)
     text = _GH_REF.sub(r"\1" + ZWJ + r"\2", text)  # M4 security review
+    if linear_keys:  # M4L final fixes (7, 12): a Linear delivery only
+        text = _LINEAR_LINK.sub(r"\1" + ZWJ + r"\2", text)
+        text = _linear_ref(linear_keys).sub(r"\1" + ZWJ + r"\2", text)
     return text if len(text) <= cap else text[: cap - 1] + ELLIPSIS
 
 
-def _flat(text: str, cap: int) -> str:
+def _flat(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     """neutralise(), on one line: newlines and tabs become spaces first."""
-    return neutralise(re.sub(r"[\r\n\t]+", " ", text), cap)
+    return neutralise(re.sub(r"[\r\n\t]+", " ", text), cap, linear_keys=linear_keys)
 
 
 def _escape(text: str) -> str:
@@ -151,22 +179,27 @@ def _escape(text: str) -> str:
     return _INLINE.sub(r"\\\1", html.unescape(text))
 
 
-def _line(text: str, cap: int) -> str:
+def _line(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     """A single-line agent field (M4 security review): one line, neutralised,
     then CommonMark inline syntax backslash-escaped, so no link, image, code
-    span, emphasis, HTML or table cell break renders."""
-    return _escape(_flat(text, cap))
+    span, emphasis, HTML or table cell break renders. `linear_keys`: an
+    agent-written field of a Linear delivery (M4L final fixes (7, 12))."""
+    return _escape(_flat(text, cap, linear_keys=linear_keys))
 
 
-def _code(text: str, cap: int) -> str:
-    """Content of a `code span`: one line, no backtick to close it early."""
-    return _flat(text, cap).replace("`", "'")
+def _code(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
+    """Content of a `code span`: one line, no backtick to close it early.
+    `linear_keys`: an agent-written span of a Linear delivery (M4L fence
+    refs)."""
+    return _flat(text, cap, linear_keys=linear_keys).replace("`", "'")
 
 
-def _fenced(text: str, cap: int) -> str:
+def _fenced(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     """Multi-line agent text as a fenced code block (M4 security review): the
-    fence is longer than any backtick run inside, so nothing closes it."""
-    body = neutralise(text, cap)
+    fence is longer than any backtick run inside, so nothing closes it. The
+    fence is measured after neutralising, so a joiner (M4L fence refs) never
+    shortens it."""
+    body = neutralise(text, cap, linear_keys=linear_keys)
     longest = max((len(m) for m in _BACKTICKS.findall(body)), default=0)
     fence = "`" * max(3, longest + 1)
     return f"{fence}text\n{body}\n{fence}"
@@ -197,12 +230,14 @@ def _duration(ms: int | None) -> str:
     return f"{s // 60}m{s % 60:02d}s" if s >= 60 else f"{s}s"
 
 
-def title(task_title: str) -> str:
-    # A title is not rendered as Markdown: neutralised, not escaped.
-    return _flat(task_title, 200).strip() or "Switchboard delivery"
+def title(task_title: str, *, linear_keys: tuple[str, ...] = ()) -> str:
+    # A title is not rendered as Markdown: neutralised, not escaped. A
+    # Linear delivery's title is the issue's (Linear-supplied) title.
+    flat = _flat(task_title, 200, linear_keys=linear_keys)
+    return flat.strip() or "Switchboard delivery"
 
 
-def _not_approved(na: NotApproved, head_sha: str) -> str:
+def _not_approved(na: NotApproved, head_sha: str, keys: tuple[str, ...]) -> str:
     lines = [
         f"> **Not approved by review.** Switchboard stopped after "
         f"{_plural(na.cycles, 'correction cycle')} (the cap) and",
@@ -222,9 +257,11 @@ def _not_approved(na: NotApproved, head_sha: str) -> str:
     else:
         lines.append(head + ":")
         for p in na.packets[:MAX_PACKETS]:
+            summary = _line(p.summary_plain, FIELD_CAPS["packet"], linear_keys=keys)
             lines.append(
-                f"- **{_line(p.severity, 40)}** {_location(p)} {DASH} "
-                f"{_line(p.summary_plain, FIELD_CAPS['packet'])}"
+                f"- **{_line(p.severity, 40, linear_keys=keys)}** "
+                f"{_location(p, keys)} "
+                f"{DASH} {summary}"
             )
         lines[-1] += _more(len(na.packets) - MAX_PACKETS)
     lines.append("")
@@ -238,7 +275,8 @@ def _not_approved(na: NotApproved, head_sha: str) -> str:
     )
     if na.agent_config_paths:
         paths = ", ".join(
-            f"`{_code(p, PATH_CAP)}`" for p in na.agent_config_paths[:MAX_CONFIG_PATHS]
+            f"`{_code(p, PATH_CAP, linear_keys=keys)}`"
+            for p in na.agent_config_paths[:MAX_CONFIG_PATHS]
         )
         paths += _more(len(na.agent_config_paths) - MAX_CONFIG_PATHS, False).replace(
             "\n", ", "
@@ -250,10 +288,10 @@ def _not_approved(na: NotApproved, head_sha: str) -> str:
     return "\n".join(lines)
 
 
-def _location(p: OpenPacket) -> str:
+def _location(p: OpenPacket, keys: tuple[str, ...] = ()) -> str:
     if not p.file:
         return "(no file)"
-    loc = _code(p.file, PATH_CAP)
+    loc = _code(p.file, PATH_CAP, linear_keys=keys)
     if p.line_start is not None:
         loc += f":{p.line_start}"
         if p.line_end is not None and p.line_end != p.line_start:
@@ -307,10 +345,15 @@ def _review(i: BodyInputs) -> str:
     if i.verdict_summary:
         parts.append(
             "Reviewer's summary:\n\n"
-            + _fenced(i.verdict_summary, FIELD_CAPS["summary"])
+            + _fenced(
+                i.verdict_summary, FIELD_CAPS["summary"], linear_keys=i.linear_keys
+            )
         )
     if i.notes:
-        notes = [f"- {_line(n, FIELD_CAPS['note'])}" for n in i.notes[:MAX_NOTES]]
+        notes = [
+            f"- {_line(n, FIELD_CAPS['note'], linear_keys=i.linear_keys)}"
+            for n in i.notes[:MAX_NOTES]
+        ]
         parts.append("\n".join(notes) + _more(len(i.notes) - MAX_NOTES))
     return "\n\n".join(parts)
 
@@ -318,6 +361,8 @@ def _review(i: BodyInputs) -> str:
 def _identity(i: BodyInputs) -> str:
     lines = ["<details><summary>Switchboard identity</summary>", ""]
     for key, value in list(i.identity.items())[:MAX_IDENTITY]:
+        # M4L wave-1 fixes (7a): Switchboard's own values; the brief source
+        # line names (and links) the delivery's own Linear issue.
         lines.append(f"- {_line(key, 40)} {_line(value, 200)}")
     lines.append(f"- head `{_code(i.head_sha, 64)}` on base `{_code(i.base_sha, 64)}`")
     if i.not_approved is not None:
@@ -360,14 +405,16 @@ def _cut(text: str, room: int) -> str:
 def render(i: BodyInputs) -> str:
     parts: list[str] = []
     if i.not_approved is not None:
-        parts.append(_not_approved(i.not_approved, i.head_sha))
+        parts.append(_not_approved(i.not_approved, i.head_sha, i.linear_keys))
     parts.append(
-        "Plan summary:\n\n" + _fenced(i.plan_summary, FIELD_CAPS["summary"])
+        "Plan summary:\n\n"
+        + _fenced(i.plan_summary, FIELD_CAPS["summary"], linear_keys=i.linear_keys)
         if i.plan_summary
         else "_No plan summary was recorded._"
     )
     subjects = [
-        f"- {_line(s, FIELD_CAPS['subject'])}" for s in i.commit_subjects[:MAX_SUBJECTS]
+        f"- {_line(s, FIELD_CAPS['subject'], linear_keys=i.linear_keys)}"
+        for s in i.commit_subjects[:MAX_SUBJECTS]
     ]
     parts.append(
         "## What changed\n"
@@ -375,7 +422,8 @@ def render(i: BodyInputs) -> str:
         + _more(len(i.commit_subjects) - MAX_SUBJECTS)
     )
     files = [
-        f"- `{_code(p, PATH_CAP)}` (+{a if a is not None else '?'}"
+        f"- `{_code(p, PATH_CAP, linear_keys=i.linear_keys)}`"
+        f" (+{a if a is not None else '?'}"
         f" {MINUS}{d if d is not None else '?'})"
         for p, a, d in i.files[:MAX_FILES]
     ]

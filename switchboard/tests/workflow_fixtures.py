@@ -1229,3 +1229,411 @@ def user_wake_context() -> Any:
 
 
 # end M4 final security review (I2)
+
+
+# M4L Task 7: the Linear poller's world. `linear_world` is M4's `world` (the
+# repo `app` admittable, `linear_team: ENG`) plus a FakeLinear (users `me`
+# = Mustafa, the key's user, and `ana` = Ana; teams ENG and OPS with the
+# fake's default states; label `switchboard`) on the world's clock, a 0700
+# key dir holding LINEAR_KEY, `web_base_url = https://sb.test`, and a
+# LinearIntake on the world's engine. Notices go through M4's
+# `notify_operator` (which records message ids in `world.notices`);
+# `lw.notices` are their texts. Use it as
+# `linear_world = workflow_fixtures.linear_world`.
+LINEAR_KEY = "lin_api_" + "A" * 40
+
+
+class SimulatedCrash(Exception):
+    """Raised once by `LinearWorld.fail_once`: the process "died" there."""
+
+
+class StubOutbox:
+    """UNUSED since Task 8 merged (the seam below returns the real outbox):
+    Task 7's stand-in for LinearOutbox (`pump(client) -> int`)."""
+
+    def __init__(self) -> None:
+        self.pumps = 0
+
+    async def pump(self, client: Any) -> int:
+        self.pumps += 1
+        return 0
+
+
+def linear_outbox(w: World) -> Any:
+    # The one seam (was StubOutbox() until Task 8 merged).
+    from switchboard.linear.outbox import LinearOutbox
+
+    return LinearOutbox(w.core, w.config)
+
+
+class LinearWorld:
+    def __init__(self, w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+        import os
+
+        from switchboard.linear import auth
+        from switchboard.linear.intake import LinearIntake
+        from tests.fakes.fake_linear import ME, FakeLinear
+
+        self.w, self.core, self.clock = w, w.core, w.clock
+        self._monkeypatch = monkeypatch
+        self.me = ME
+        self.T0 = w.clock.now
+        w.admittable()  # type: ignore[attr-defined]
+        w.set_repo(linear_team="ENG")  # type: ignore[attr-defined]
+        self.key_dir = w.tmp / "linear"
+        self.key_dir.mkdir(mode=0o700)
+        os.chmod(self.key_dir, 0o700)
+        auth.write_key(self.key_dir, LINEAR_KEY, stamp="t0")
+        self._stamp = 0
+        self._set(linear_config_dir=self.key_dir, web_base_url="https://sb.test")
+        self.linear_fake = FakeLinear(clock=w.clock)
+        self.linear_fake.add_user("me", "Mustafa", me=True)
+        self.linear_fake.add_user("ana", "Ana")
+        self.linear_fake.add_team("ENG")
+        self.linear_fake.add_team("OPS")
+        self.linear_fake.label("switchboard")
+        self.outbox = linear_outbox(w)
+        self.intake = LinearIntake(
+            w.engine,
+            transport=self.linear_fake.transport(key=LINEAR_KEY),
+            outbox=self.outbox,
+        )
+
+    def _set(self, **update: Any) -> None:
+        cfg = self.w.config
+        cfg.settings = cfg.settings.model_copy(update=update)
+
+    # --- Linear side ------------------------------------------------------
+
+    def issue(
+        self,
+        title: str,
+        *,
+        team: str = "ENG",
+        labelled_by: str | None = "me",
+        assignee: str | None = "me",
+        project: str | None = None,
+        description: str = "",
+        history_complete: bool = True,
+        creator: str | None = "me",
+    ) -> Any:
+        """`labelled_by`: "me", "ana" (a history entry), "creation" (set when
+        `creator` created the issue: no history entry) or None (no label)."""
+
+        def who(h: str | None) -> Any:
+            return self.me if h == "me" else h
+
+        labels = () if labelled_by is None else ("switchboard",)
+        by = None if labelled_by in (None, "creation") else who(labelled_by)
+        return self.linear_fake.add_issue(
+            team, title, assignee=who(assignee), labels=labels, labelled_by=by,
+            project=project, description=description,
+            history_complete=history_complete, creator=who(creator),
+        )  # fmt: skip
+
+    def write_key(self, key: str) -> None:
+        from switchboard.linear import auth
+
+        self._stamp += 1
+        auth.write_key(self.key_dir, key, stamp=f"t{self._stamp}")
+        self.linear_fake.accept_key(key)
+
+    # --- Switchboard side -------------------------------------------------
+
+    async def poll(self, *, force: bool = False) -> Any:
+        st = await self.intake.poll_once(force=force)
+        await self.w.settle()
+        return st
+
+    def row(self, issue_id: str) -> Any:
+        from switchboard.linear import records as lrecords
+
+        row = lrecords.get_issue(self.core, issue_id)
+        assert row is not None, f"no linear_issues row for {issue_id}"
+        return row
+
+    def count(self, table: str) -> int:
+        sql = f"SELECT COUNT(*) FROM {table}"
+        return int(self.core.conn.execute(sql).fetchone()[0])
+
+    def events(self, kind: str) -> list[dict]:
+        rows = self.core.conn.execute(
+            "SELECT subject_id, data_json FROM events WHERE kind = ? ORDER BY id",
+            (kind,),
+        )
+        return [{"subject": r[0], **json.loads(r[1])} for r in rows]
+
+    def steps(self) -> list[tuple]:
+        rows = self.core.conn.execute(
+            "SELECT id, kind, state FROM workflow_steps ORDER BY rowid"
+        )
+        return [tuple(r) for r in rows]
+
+    def step(self, kind: str) -> Any:
+        return next((s for s in self.steps() if s[1] == kind), None)
+
+    def workflow(self, task_id: str | None = None) -> dict:
+        if task_id is None:
+            row = self.core.conn.execute(
+                "SELECT * FROM workflows ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+        else:
+            row = self.core.conn.execute(
+                "SELECT * FROM workflows WHERE task_id = ?", (task_id,)
+            ).fetchone()
+        assert row is not None
+        return dict(row)
+
+    async def cancel(self, task_id: str) -> None:
+        await self.w.manager.close_task(task_id, "cancelled")
+        await self.w.settle()
+
+    def map_team(self, alias: str, key: str) -> None:
+        assert alias == self.w.repo.alias
+        self.w.set_repo(linear_team=key)  # type: ignore[attr-defined]
+
+    def with_settings(self, **kw: Any) -> "LinearWorld":
+        s = self.w.config.settings
+        self._set(linear=s.linear.model_copy(update=kw))
+        return self
+
+    def without_telegram(self) -> "LinearWorld":
+        self.w.engine.notify_operator = None
+        return self
+
+    @property
+    def notices(self) -> list[str]:
+        return self.w.telegram_notices  # type: ignore[attr-defined]
+
+    def count_pumps(self) -> list[int]:
+        """Count the outbox's pumps from now on (`[n]`), still pumping."""
+        real, n = self.outbox.pump, [0]
+
+        async def pump(client: Any) -> int:
+            n[0] += 1
+            return await real(client)
+
+        self._monkeypatch.setattr(self.outbox, "pump", pump)
+        return n
+
+    async def approve_plan(self, task_id: str) -> None:
+        """The plan run writes its plan and ends; the operator approves."""
+        wf_id = self.workflow(task_id)["id"]
+        step = self.w.open_step(wf_id)
+        assert step is not None and step.kind == "plan"
+        self.w.agent.write_plan(step.id)
+        await self.w.agent.finish(step.id)
+        q = self.w.question(wf_id)
+        assert q is not None
+        body = {"action": "approve", "plan_output_id": q.body["plan_output_id"]}
+        await self.w.answer(q.id, body)
+
+    def fail_once(self, module: Any, name: str) -> None:
+        real = getattr(module, name)
+
+        def boom(*args: Any, **kwargs: Any) -> Any:
+            self._monkeypatch.setattr(module, name, real)
+            raise SimulatedCrash(name)
+
+        self._monkeypatch.setattr(module, name, boom)
+
+    def own_comment(self, issue_id: str, task_id: str, body: str) -> str:
+        """A comment Switchboard's outbox posted: its linear_ops row (as Task
+        8 journals it) and the comment in Linear under that id."""
+        from switchboard.linear import writeback
+
+        op_key = f"comment:{issue_id}:plan_approved"
+        # merge fix: ids are HMAC(install secret, op_key) since the wave-1 fixes
+        cid = writeback.comment_uuid(op_key, writeback._install_secret(self.core))
+        now = self.core.now()
+        request = {"issue_id": issue_id, "comment_id": cid, "body": body}
+        with self.core.tx():
+            self.core.conn.execute(
+                "INSERT INTO linear_ops (id, issue_id, task_id, kind, milestone,"
+                " op_key, state, attempts, request_json, created_at, updated_at)"
+                " VALUES (?, ?, ?, 'comment', 'plan_approved', ?, 'succeeded', 1,"
+                " ?, ?, ?)",
+                (new_id("lo"), issue_id, task_id, op_key, json.dumps(request),
+                 now, now),
+            )  # fmt: skip
+        self.linear_fake.comment(issue_id, body, comment_id=cid)
+        return cid
+
+    def epoch_ms(self, seconds: float) -> int:
+        return int((self.T0 + timedelta(seconds=seconds)).timestamp() * 1000)
+
+    def iso(self, seconds: float) -> str:
+        from switchboard.core.store import iso
+
+        return iso(self.T0 + timedelta(seconds=seconds))
+
+
+@pytest.fixture
+async def linear_world(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[LinearWorld]:
+    yield LinearWorld(world, monkeypatch)
+
+
+# end M4L Task 7
+
+
+# M4L Task 8
+# `outbox_world`: M4's `world` brought to chosen workflow states by M4's own
+# transitions, one `linear_issues` row per delivery and a `FakeLinear`
+# (sharing the world's clock) holding the matching issues. A test module
+# assigns BOTH fixtures (`outbox_world` requests `world`):
+#
+#     world = workflow_fixtures.world
+#     outbox_world = workflow_fixtures.outbox_world
+#
+# `await w.delivery(at="gate"|"approved"|"delivered", team=, states=,
+# write_state=, not_approved=)` -> `OutboxDelivery(task_id, wf_id, issue_id,
+# identifier)`; `await w.pump()` runs `LinearOutbox.pump` with a fresh client;
+# `w.op(t, kind, milestone)`, `w.ops(t)`, `w.op_events(t)`, `w.reopen()` (a
+# new LinearOutbox on the same DB), `w.set_op(op_id, **columns)` (raw SQL: a
+# crash or a corrupt row), `w.set_linear(**LinearSettings fields)`,
+# `await w.cancel(t)`, `w.minutes_until(iso)`.
+@dataclass(frozen=True)
+class OutboxDelivery:
+    task_id: str
+    wf_id: str
+    issue_id: str
+    identifier: str
+
+
+class OutboxWorld:
+    KEY = "lin_api_outbox_world_test_key"
+
+    def __init__(self, world: World) -> None:
+        from switchboard.linear.outbox import LinearOutbox
+        from tests.fakes.fake_linear import FakeLinear
+
+        self.world, self.core, self.config = world, world.core, world.config
+        self.clock = world.clock
+        self.linear_fake = FakeLinear(clock=world.clock)
+        self.linear_fake.add_user("me", "Mia Operator", me=True)
+        self.transport = self.linear_fake.transport(self.KEY)
+        self.outbox = LinearOutbox(self.core, self.config)
+
+    def reopen(self) -> None:
+        from switchboard.linear.outbox import LinearOutbox
+
+        self.outbox = LinearOutbox(self.core, self.config)
+
+    def set_linear(self, **update: Any) -> None:
+        s = self.config.settings
+        s.linear = s.linear.model_copy(update=update)
+
+    async def pump(self) -> int:
+        from switchboard.linear.client import LinearClient
+
+        client = LinearClient(self.KEY, transport=self.transport)
+        try:
+            return await self.outbox.pump(client)
+        finally:
+            await client.aclose()
+
+    async def delivery(
+        self,
+        *,
+        at: str,
+        team: str = "ENG",
+        states: tuple[str, ...] | None = None,
+        write_state: bool = True,
+        not_approved: bool = False,
+    ) -> OutboxDelivery:
+        if at not in ("gate", "approved", "delivered"):
+            raise ValueError(f"unknown delivery state {at!r}")
+        w = self.world
+        if not write_state:
+            self.set_linear(write_state=False)
+        if team not in self.linear_fake.teams:
+            self.linear_fake.add_team(team, states)
+        d = w.deliver(title="Add a health endpoint")
+        issue = self.linear_fake.add_issue(
+            team, "Add a health endpoint", labels=("switchboard",)
+        )
+        now = self.core.now()
+        with self.core.tx():
+            self.core.conn.execute(
+                "INSERT INTO linear_issues (issue_id, identifier, url, title,"
+                " team_key, state_type, state_name, assigned_to_me, labelled,"
+                " intake, task_id, repo, linear_updated_at, first_seen_at,"
+                " updated_at) VALUES (?, ?, ?, ?, ?, 'unstarted', 'Todo', 1, 1,"
+                " 'admitted', ?, 'app', ?, ?, ?)",
+                (
+                    issue.id,
+                    issue.identifier,
+                    issue.url,
+                    issue.title,
+                    team,
+                    d.task_id,
+                    now,
+                    now,
+                    now,
+                ),
+            )
+        await w.advance(d.wf_id)
+        w.agent.write_plan(d.first_step_id)
+        await w.agent.finish(d.first_step_id)
+        q = w.question(d.wf_id)
+        assert q is not None
+        if at != "gate":
+            await w.answer(
+                q.id, {"action": "approve", "plan_output_id": q.body["plan_output_id"]}
+            )
+        if at == "delivered":
+            # Task 5's note: the publishable candidate supersedes the running
+            # build step, whose run is stopped so it frees the workspace.
+            build = w.open_step(d.wf_id)
+            p = w.publishable(delivery=d, not_approved=not_approved)  # type: ignore[attr-defined]
+            run = w.run_of(build.id) if build is not None else None
+            if run is not None:
+                await w.manager.stop(run.id)
+            await w.settle()
+            await w.advance(p.wf_id)
+            assert records.get_workflow(self.core, d.wf_id).status == "delivered"
+        return OutboxDelivery(d.task_id, d.wf_id, issue.id, issue.identifier)
+
+    async def cancel(self, t: OutboxDelivery) -> None:
+        await self.world.manager.close_task(t.task_id, "cancelled")
+        await self.world.settle()
+
+    def ops(self, t: OutboxDelivery) -> list[Any]:
+        from switchboard.linear.outbox import ops_for_task
+
+        return ops_for_task(self.core, t.task_id)
+
+    def op(self, t: OutboxDelivery, kind: str, milestone: str) -> Any:
+        found = [o for o in self.ops(t) if (o.kind, o.milestone) == (kind, milestone)]
+        assert len(found) == 1, f"{kind}/{milestone}: {found}"
+        return found[0]
+
+    def op_events(self, t: OutboxDelivery) -> list[dict]:
+        return [
+            e
+            for e in self.core.events_for("linear", t.issue_id)
+            if e["kind"] == "linear.op"
+        ]
+
+    def set_op(self, op_id: str, **columns: Any) -> None:
+        if "request" in columns:
+            columns["request_json"] = json.dumps(columns.pop("request"), sort_keys=True)
+        sets = ", ".join(f"{name} = ?" for name in columns)
+        with self.core.tx():
+            self.core.conn.execute(
+                f"UPDATE linear_ops SET {sets} WHERE id = ?",
+                (*columns.values(), op_id),
+            )
+
+    def minutes_until(self, at: str) -> float:
+        return (datetime.fromisoformat(at) - self.clock.now).total_seconds() / 60
+
+
+@pytest.fixture
+async def outbox_world(world: World) -> OutboxWorld:
+    return OutboxWorld(world)
+
+
+# end M4L Task 8

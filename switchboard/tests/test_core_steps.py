@@ -957,3 +957,81 @@ async def test_correction_prompt_marks_packets_outside_the_change(world):
 )
 def test_cap_detail_sentence(source, n, cycles, want):
     assert core_steps.cap_detail(source, n, cycles) == want
+
+
+# M4L wave-1 fixes (7a): Linear's GitHub integration reads commit messages
+# too ("Fixes ENG-2" on a pushed commit links, then closes, ENG-2). For a
+# Linear delivery, freeze reads `git log --format=%B base..head` (pinned
+# git) and a message naming any Linear issue other than the delivery's own
+# is a fix-up back to the builder (no cycle). Non-Linear deliveries and the
+# own identifier (any case) are untouched.
+def _linear(world, task_id, ident="ENG-1"):
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE tasks SET linear_id = ? WHERE id = ?", (ident, task_id)
+        )
+
+
+async def test_commit_messages_naming_other_linear_issues_are_a_fixup(world):
+    setup(world, cmd("unit", OK))
+    world.engine.runners["validate"] = Recorder()
+    d, build = await approved(world)
+    _linear(world, d.task_id)
+    # M4L final fixes (10), deliberate: identifiers of configured (or the
+    # delivery's own) team keys only, case-sensitive ("eng-2", "utf-8" and
+    # "sha-256" are not flagged), plus every linear.app link.
+    msg = (
+        "feat: health for ENG-1, utf-8 and sha-256\n\n"
+        "Fixes ENG-2 (not eng-3), see https://linear.app/a/issue/OPS-4"
+    )
+    world.agent.commit(build.id, "src/health.py", "OK = 200\n", msg)
+    world.agent.write_build(build.id)
+    await world.agent.finish(build.id)
+    assert candidates(world, d.wf_id) == []
+    fix = world.open_step(d.wf_id)
+    assert (fix.kind, fix.purpose) == ("build", "fixup")
+    fx = fix.input["fixup"]
+    assert fx["kind"] == "linear_refs"
+    assert fx["reason"] == (
+        "commit messages must not reference other Linear issues: ENG-2, OPS-4"
+    )
+    prompt = world.agent.prompt(fix.id)
+    assert prompting.FIXUP_KINDS["linear_refs"] in prompt
+    assert wf(world, d.wf_id).cycles_used == 0
+    ws = Path(world.agent.workspace(build.id))
+    workflow_fixtures._git_in(
+        ws, *workflow_fixtures.GIT_ID, "commit", "--amend", "-q", "-m", "feat (eng-1)"
+    )
+    world.agent.write_build(fix.id)
+    await world.agent.finish(fix.id)
+    [cand] = candidates(world, d.wf_id)
+    assert cand.head_sha == git("rev-parse", "HEAD", cwd=ws)
+
+
+async def test_a_non_linear_delivery_keeps_its_commit_messages(world):
+    setup(world, cmd("unit", OK))
+    world.engine.runners["validate"] = Recorder()
+    d, build = await approved(world)
+    world.agent.commit(build.id, "src/health.py", "OK = 200\n", "Fixes ENG-2")
+    world.agent.write_build(build.id)
+    await world.agent.finish(build.id)
+    assert len(candidates(world, d.wf_id)) == 1
+
+
+def test_other_linear_refs():
+    # M4L final fixes (10), deliberate: configured team keys (and the own
+    # one), case-sensitive, plus linear.app links; "UTF-8" and "SHA-256" are
+    # never Linear issues.
+    text = (
+        "ENG-1 eng-1 ENG-12 Eng-13 OPS-4 ops-5 UTF-8 SHA-256 x-y 3-4 "
+        "linear.app/a/issue/ENG-1 https://linear.app/a/issue/web-7/slug"
+    )
+    refs = gitops.other_linear_refs(text, own="ENG-1", team_keys=("OPS",))
+    assert refs == ["ENG-12", "OPS-4", "WEB-7"]
+    assert gitops.other_linear_refs("nothing here", own="ENG-1", team_keys=()) == []
+    assert gitops.other_linear_refs(
+        "see linear.app/acme/settings", own="ENG-1", team_keys=()
+    ) == ["a linear.app link"]
+
+
+# end M4L wave-1 fixes (7a)

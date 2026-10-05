@@ -376,7 +376,9 @@ class FreezeRefusal(Exception):
     (M4 final security review: `verify_objects`) |
     status_timeout (M4 security review: `git status` in the build worktree did
     not finish within GIT_TIMEOUT_SECONDS, e.g. a worker left millions of
-    files; Task 14 reports it to the builder like `dirty`)."""
+    files; Task 14 reports it to the builder like `dirty`) |
+    linear_refs (M4L wave-1 fixes: a Linear delivery's commit message names
+    another Linear issue; raised by FreezeStep, not by measure)."""
 
     def __init__(self, kind: str, message: str, paths: list[str] | None = None) -> None:
         super().__init__(message)
@@ -620,6 +622,53 @@ def commit_subjects(
         f"{_sha(base)}..{_sha(head)}",
     )
     return [line for line in out.splitlines() if line][:limit]
+
+
+# M4L wave-1 fixes (7a): what freeze reads for a Linear delivery. Linear's
+# GitHub integration links (and after a magic word closes) an issue named in
+# a pushed commit message, by identifier in any case.
+# M4L final fixes (10): case-sensitive (Linear's team keys are uppercase),
+# matched against the configured keys only, so "utf-8" or "sha-256" never
+# count; every linear.app link counts (its issue, or the link itself).
+_LINEAR_IDENT = re.compile(r"\b([A-Z][A-Z0-9]{0,9})-([0-9]{1,7})\b")
+_LINEAR_URL = re.compile(r"(?i)linear\.app/[^\s)>\]]*")
+_URL_ISSUE = re.compile(r"(?i)/issue/([a-z][a-z0-9]{0,9}-[0-9]{1,7})(?![0-9])")
+LINEAR_LINK = "a linear.app link"
+MAX_MESSAGES = 1000
+
+
+def commit_messages(repo: RepoConfig, base: str, head: str) -> str:
+    """Every full commit message in base..head (pinned local read)."""
+    return _read(
+        repo,
+        "log",
+        "--format=%B",
+        "-n",
+        str(MAX_MESSAGES),
+        f"{_sha(base)}..{_sha(head)}",
+    )
+
+
+def other_linear_refs(
+    text: str, *, own: str, team_keys: tuple[str, ...] | list[str]
+) -> list[str]:
+    """The Linear issues `text` names other than `own`: identifiers whose
+    team key is configured (`team_keys`) or is `own`'s, case-sensitive; and
+    every linear.app link (its issue uppercased, or LINEAR_LINK when it
+    names none). Sorted, unique."""
+    keys = {*team_keys, own.split("-")[0]} - {""}
+    found = {
+        f"{m.group(1)}-{m.group(2)}"
+        for m in _LINEAR_IDENT.finditer(text)
+        if m.group(1) in keys
+    }
+    for url in _LINEAR_URL.findall(text):
+        m = _URL_ISSUE.search(url)
+        found.add(m.group(1).upper() if m else LINEAR_LINK)
+    return sorted(i for i in found if i != own.upper())
+
+
+# end M4L wave-1 fixes (7a)
 
 
 def delta_files(repo: RepoConfig, prev_sha: str, new_sha: str) -> list[str]:

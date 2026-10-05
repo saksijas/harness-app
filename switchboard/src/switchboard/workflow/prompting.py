@@ -16,6 +16,8 @@ from functools import cache
 from importlib import resources
 from string import Template as _T
 
+from switchboard.core.models import LINEAR_TITLE_RE  # M4L Task 6
+
 try:
     from switchboard.workflow.outputs import out_dir_rel
 except ImportError:  # UNUSED: M4 Task 3 is merged, so the import above succeeds.
@@ -101,6 +103,16 @@ FIXUP_KINDS["objects"] = (
     "outside .git, reset the task branch to the target commit named above, "
     "re-apply the changes and commit them with git."
 )
+# M4L wave-1 fixes (7a): a Linear delivery's commit message names another
+# Linear issue (gitops.other_linear_refs); the reason lists them.
+FIXUP_KINDS["linear_refs"] = (
+    "Commit messages must not reference other Linear issues: Linear's GitHub "
+    "integration would link (or close) them. Reword the task's commits so no "
+    "message names a Linear issue other than this delivery's own (the "
+    "identifiers are listed in the reason), keeping the changes the same, "
+    "and leave the task branch checked out with a clean tree."
+)
+# end M4L wave-1 fixes (7a)
 CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",
@@ -189,6 +201,33 @@ def _check(value: object, pattern: re.Pattern[str], what: str) -> str:
 def _title(title: str) -> str:
     flat = " ".join(_neutral(title).split())
     return flat[:TITLE_MAX] or "(untitled)"
+
+
+# M4L Task 6: the brief's fence label says where the text came from. Linear
+# text is written by anyone in the workspace (spec §7.1).
+BRIEF_LABELS = {
+    "conversation": "brief",
+    "form": "brief",
+    "linear": "brief_linear_issue_untrusted",
+}
+
+
+def brief_fence(brief_md: str, brief_source: str) -> tuple[str, str]:
+    """(label, text) for compose's data list; unknown sources are untrusted too."""
+    return (BRIEF_LABELS.get(brief_source, "brief_untrusted"), brief_md)
+
+
+def _source_title(title: str, brief_source: str) -> str:
+    """A Linear prompt's `$title` must be Switchboard's own
+    (`core.models.agent_title`, ruling D2); the issue's title travels only
+    inside the brief fence. Refused otherwise, so a caller cannot pass the
+    raw title by mistake."""
+    if brief_source == "linear" and not LINEAR_TITLE_RE.fullmatch(title):
+        raise ValueError("a Linear prompt's title must be Switchboard's own")
+    return _title(title)
+
+
+# end M4L Task 6
 
 
 def _routine(routine: bool) -> str:
@@ -311,19 +350,20 @@ def plan_prompt(
     brief_md: str,
     routine: bool,
     operator_note: str | None = None,
+    brief_source: str = "conversation",  # M4L Task 6
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     return compose(
         "plan-v1",
         {
-            "title": _title(title),
+            "title": _source_title(title, brief_source),  # M4L Task 6
             "repo": _check(repo, REF_RE, "repo"),
             "task_id": _check(task_id, ID_RE, "task_id"),
             "step_id": step_id,
             "out_dir": out_dir_rel(step_id),
             "routine": _routine(routine),
         },
-        _note([("brief", brief_md)], operator_note),
+        _note([brief_fence(brief_md, brief_source)], operator_note),  # M4L Task 6
     )
 
 
@@ -336,12 +376,13 @@ def revision_prompt(
     brief_md: str,
     routine: bool,
     operator_note: str | None = None,
+    brief_source: str = "conversation",  # M4L Task 6
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     return compose(
         "revision-v1",
         {
-            "title": _title(title),
+            "title": _source_title(title, brief_source),  # M4L Task 6
             "step_id": step_id,
             "out_dir": out_dir_rel(step_id),
             "routine": _routine(routine),
@@ -350,7 +391,7 @@ def revision_prompt(
             [
                 ("operator_feedback", feedback),
                 ("previous_plan", previous_plan_md),
-                ("brief", brief_md),
+                brief_fence(brief_md, brief_source),  # M4L Task 6
             ],
             operator_note,
         ),
@@ -368,6 +409,7 @@ def build_prompt(
     qa_skill: str | None,
     routine: bool,
     operator_note: str | None = None,
+    brief_source: str = "conversation",  # M4L Task 6
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     qa = (
@@ -380,7 +422,7 @@ def build_prompt(
     return compose(
         "build-v1",
         {
-            "title": _title(title),
+            "title": _source_title(title, brief_source),  # M4L Task 6
             "branch": _check(branch, REF_RE, "branch"),
             "step_id": step_id,
             "out_dir": out_dir_rel(step_id),
@@ -388,7 +430,11 @@ def build_prompt(
             "routine": _routine(routine),
         },
         _note(
-            [("plan", plan_md), ("criteria", _bullets(criteria)), ("brief", brief_md)],
+            [
+                ("plan", plan_md),
+                ("criteria", _bullets(criteria)),
+                brief_fence(brief_md, brief_source),  # M4L Task 6
+            ],
             operator_note,
         ),
     )
@@ -481,6 +527,7 @@ def _review_data(
     brief_md: str | None,
     receipts: Sequence[Mapping],
     checklist: str | None,
+    brief_source: str = "conversation",  # M4L Task 6
 ) -> list[tuple[str, str]]:
     data: list[tuple[str, str]] = []
     if plan_md is not None:
@@ -488,7 +535,7 @@ def _review_data(
     if criteria is not None:
         data.append(("criteria", _bullets(criteria)))
     if brief_md is not None:
-        data.append(("brief", brief_md))
+        data.append(brief_fence(brief_md, brief_source))  # M4L Task 6
     data.append(("receipts", render_receipts(receipts)))
     if checklist is not None:
         data.append(("checklist", checklist))
@@ -506,6 +553,7 @@ def review_prompt(
     checklist: str | None,
     routine: bool,
     operator_note: str | None = None,
+    brief_source: str = "conversation",  # M4L Task 6
 ) -> Composed:
     b = _binding(binding, _check(step_id, ID_RE, "step_id"))
     return compose(
@@ -516,7 +564,10 @@ def review_prompt(
             "routine": _routine(routine),
         },
         _note(
-            _review_data(plan_md, criteria, brief_md, receipts, checklist),
+            # M4L Task 6: brief_source
+            _review_data(
+                plan_md, criteria, brief_md, receipts, checklist, brief_source
+            ),
             operator_note,
         ),
     )

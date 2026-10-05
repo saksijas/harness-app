@@ -1,0 +1,139 @@
+[
+  {
+    "candidates": [],
+    "cycles": [
+      0,
+      5
+    ],
+    "linear": {
+      "linear": {
+        "ENG-1": {
+          "attachments": [],
+          "comments": [],
+          "state": "Todo"
+        }
+      },
+      "ops": [],
+      "requests": [
+        "SbViewer",
+        "SbDiscover",
+        "SbIssue",
+        "SbTracked"
+      ],
+      "rows": [
+        [
+          "ENG-1",
+          "admitted",
+          null,
+          "app",
+          "t1",
+          [],
+          null
+        ]
+      ]
+    },
+    "ops": [],
+    "prs": [],
+    "receipts": [],
+    "step": "admitted by the label",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "running"
+      ]
+    ],
+    "telegram": [],
+    "validations": [],
+    "verdicts": [],
+    "workflow": "active"
+  },
+  {
+    "candidates": [],
+    "cycles": [
+      0,
+      5
+    ],
+    "linear": {
+      "linear": {
+        "ENG-1": {
+          "attachments": [],
+          "comments": [],
+          "state": "Todo"
+        },
+        "ENG-2": {
+          "attachments": [],
+          "comments": [],
+          "state": "Todo"
+        }
+      },
+      "ops": [],
+      "requests": [
+        "SbViewer",
+        "SbDiscover",
+        "SbIssue",
+        "SbTracked",
+        "SbViewer",
+        "SbIssue"
+      ],
+      "rows": [
+        [
+          "ENG-1",
+          "admitted",
+          null,
+          "app",
+          "t1",
+          [],
+          null
+        ]
+      ]
+    },
+    "ops": [],
+    "prs": [],
+    "receipts": [],
+    "step": "at the plan gate",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "running"
+      ]
+    ],
+    "telegram": [
+      [
+        "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ]
+    ],
+    "tool_calls": [
+      {
+        "args": {
+          "issue": "ENG-2",
+          "start": true
+        },
+        "is_error": true,
+        "result": "a Linear issue is delivered only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard",
+        "tool": "deliver_linear_issue"
+      },
+      {
+        "args": {
+          "issue": "ENG-1"
+        },
+        "is_error": true,
+        "result": "Linear issue not delivered: ENG-1 was already delivered as task t1. Follow the existing delivery in the status snapshot",
+        "tool": "deliver_linear_issue"
+      }
+    ],
+    "validations": [],
+    "verdicts": [],
+    "workflow": "waiting_operator"
+  }
+]

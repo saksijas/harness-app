@@ -199,7 +199,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     options = brain.options("orch-0")
     assert options.tools == ["Read", "Glob", "Grep"]
     assert options.allowed_tools == allowed_tool_names()
-    assert len(options.allowed_tools) == 12  # M4 Task 16: + 3 delivery tools
+    # M4L Task 10, a deliberate change: + deliver_linear_issue.
+    assert len(options.allowed_tools) == 13  # M4 Task 16: + 3 delivery tools
     assert all(t.startswith("mcp__switchboard__") for t in options.allowed_tools)
     assert not {"Read", "Glob", "Grep"} & set(options.allowed_tools)
     assert list(options.mcp_servers) == ["switchboard"]
@@ -219,6 +220,10 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "GH_ENTERPRISE_TOKEN": "",
         "GITHUB_ENTERPRISE_TOKEN": "",
         "GH_CONFIG_DIR": "",
+        # M4L Task 1: and the Linear names.
+        "LINEAR_API_KEY": "",
+        "SWITCHBOARD_LINEAR_API_KEY": "",
+        # end M4L Task 1
     }
     expected = isolation_options(tmp_path / "acct", SandboxConfig())
     assert options.env == expected["env"] and options.sandbox == expected["sandbox"]

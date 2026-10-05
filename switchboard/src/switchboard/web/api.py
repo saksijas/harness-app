@@ -15,7 +15,7 @@ from switchboard.core.account_status import account_status  # M3c Task 10
 from switchboard.core.agent_setup import EffectiveSetup
 from switchboard.core.github import GitHubAuth, Runner, run_cmd  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 10
-from switchboard.core.models import ACTIVE_RUN_STATUSES, Event, Run
+from switchboard.core.models import ACTIVE_RUN_STATUSES, Event, Run, agent_title
 from switchboard.core.persona_resolve import (
     PersonaMismatch,
     choose_for_new_task,
@@ -35,6 +35,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     TaskClosedError,
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
+from switchboard.web import linear_api  # M4L Task 11
 from switchboard.web import workflow_api as wapi  # M4 Task 17
 from switchboard.web.auth import (
     check_same_origin,
@@ -191,6 +192,10 @@ def api_router(
     # M4 Task 17: the delivery engine (None: the manager's workflow guard,
     # when it is one).
     engine: Any | None = None,
+    # M4L Task 11: returns the Linear intake per request (the daemon's
+    # `app.state.linear`), None or returning None: Linear is off.
+    linear: Callable[[], Any] | None = None,
+    # end M4L Task 11
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
     when the orchestrator is off. The only locks are the Tailscale header and
@@ -253,7 +258,8 @@ def api_router(
         extra: dict[str, Any] = {}
         if q.run_id is None and q.workflow_id is not None:
             task = wq.task_of(core, q)
-            extra = {"task_id": task.id, "task_title": task.title}
+            # M4L final fixes (22): "Linear issue ENG-1" for a Linear task (D3).
+            extra = {"task_id": task.id, "task_title": agent_title(task)}
         return QuestionOut(**asdict(q), **extra)
 
     # end M4 Task 9
@@ -413,6 +419,7 @@ def api_router(
                 runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
                 events=wapi.task_events(core, t, wf),
                 delivery=wapi.delivery_out(core, engine, wf),
+                linear=linear_api.link_out(core, task_id),  # M4L Task 11
             )
         # end M4 Task 17
         return TaskDetailOut(
@@ -734,12 +741,16 @@ def api_router(
                 checklist=r.review.checklist,
                 publish_draft=r.publish.draft,
                 # end M4 Task 17
+                # M4L final fixes (8): the Linear mapping (plain text).
+                linear_team=r.linear_team,
+                linear_project=r.linear_project,
             )
             for r in manager.config.repos
         ]
 
     router.include_router(persona_router(manager))
     router.include_router(wapi.workflow_router(manager, engine))  # M4 Task 17
+    router.include_router(linear_api.linear_router(manager, linear))  # M4L Task 11
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

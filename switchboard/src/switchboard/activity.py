@@ -68,6 +68,10 @@ _SECRETS = (
         r"(?i)(--?(?:token|password|passwd|secret|api-key|apikey|auth)[= ]\s*)"
         r"(\"[^\"]*\"|'[^']*'|\S+)"
     ),
+    # M4L Task 1: Linear personal API keys and OAuth tokens, wherever they
+    # appear (group 1 is empty, so the whole token is hidden).
+    re.compile(r"()(lin_(?:api|oauth)_[A-Za-z0-9]{8,})"),
+    # end M4L Task 1
 )
 # Well-known token shapes, replaced whole.
 _TOKENS = re.compile(

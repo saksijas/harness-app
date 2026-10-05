@@ -316,3 +316,161 @@ def test_not_approved_heading_names_its_source(source, heading):
         "**Unresolved corrections**",
     } - {heading.split(" (")[0]}
     assert not any(o in text for o in others)
+
+
+# M4L wave-1 fixes (7a): Linear's GitHub integration links (and with a magic
+# word closes) any issue a PR names, by identifier or linear.app URL. Agent
+# text and the title (the issue's own title is attacker-writable) break both
+# with a zero-width joiner, like GH-123 and github.com/. The identity line
+# Switchboard writes still links the delivery's own issue.
+LINEAR_EVIL = (
+    "Fixes ENG-2, closes eng-3 and https://linear.app/acme/issue/OPS-4/x "
+    "LINEAR.APP/acme"
+)
+
+
+# M4L final fixes (7, 12), deliberate: only a Linear delivery's body breaks
+# Linear references, only for the configured team keys (case-sensitive) and
+# `linear.app/`, and only in single-line agent fields and the title: never
+# inside a code span or a fence, never in repo- or Switchboard-written text.
+KEYS = ("ENG", "OPS")
+
+
+def test_linear_references_are_broken_in_agent_text_and_the_title():
+    text = b.render(
+        inputs(
+            plan_summary=LINEAR_EVIL,
+            verdict_summary=LINEAR_EVIL,
+            notes=[LINEAR_EVIL],
+            commit_subjects=[LINEAR_EVIL],
+            files=[("docs/ENG-2.md", 1, 0)],
+            linear_keys=KEYS,
+        )
+    )
+    subject = next(x for x in text.splitlines() if x.startswith("- Fixes"))
+    for raw in ("ENG-2", "OPS-4", "linear.app/", "LINEAR.APP/"):
+        assert raw not in subject, raw
+    assert f"ENG{ZWJ}-2" in subject and f"linear{ZWJ}.app/" in subject
+    assert f"LINEAR{ZWJ}.APP/" in subject and "eng-3" in subject
+    # M4L fence refs, deliberate: agent-written code spans and fences break
+    # configured keys too (Linear may scan them); lowercase stays.
+    assert f"`docs/ENG{ZWJ}-2.md`" in text
+    fenced = LINEAR_EVIL.replace("ENG-2", f"ENG{ZWJ}-2").replace("OPS-4", f"OPS{ZWJ}-4")
+    fenced = fenced.replace("linear.app/", f"linear{ZWJ}.app/")
+    fenced = fenced.replace("LINEAR.APP/", f"LINEAR{ZWJ}.APP/")
+    assert "```text\n" + fenced + "\n```" in text
+    title = b.title("Closes ENG-2: see linear.app/acme/issue/ENG-2", linear_keys=KEYS)
+    assert title == f"Closes ENG{ZWJ}-2: see linear{ZWJ}.app/acme/issue/ENG{ZWJ}-2"
+    assert b.neutralise("ENG-2", 100, linear_keys=KEYS) == f"ENG{ZWJ}-2"
+    assert b.neutralise("ENG-2 utf-8", 100) == "ENG-2 utf-8"  # not a Linear body
+
+
+def test_final_a_non_linear_body_leaves_dashes_alone():
+    words = "UTF-8, SHA-256 and python-3.12 at /private/tmp/claude-501/x"
+    text = b.render(
+        inputs(
+            task_title=words,
+            plan_summary=words,
+            verdict_summary=words,
+            notes=[words],
+            commit_subjects=[words],
+            files=[("/private/tmp/claude-501/x.py", 1, 0)],
+            checks=[
+                b.Check(
+                    "unit-3",
+                    ["/private/tmp/claude-501/venv/bin/pytest", "-q"],
+                    "passed",
+                    True,
+                    1000,
+                    0,
+                    False,
+                )
+            ],
+        )
+    )
+    assert ZWJ not in text
+    assert "`/private/tmp/claude-501/venv/bin/pytest -q`" in text
+    assert ZWJ not in b.title(words)
+
+
+def test_final_a_linear_body_breaks_only_configured_keys_in_agent_fields():
+    words = "UTF-8, SHA-256, python-3.12, Eng-2 and /private/tmp/claude-501/x"
+    text = b.render(
+        inputs(
+            notes=[words],
+            commit_subjects=[words],
+            checks=[
+                b.Check(
+                    "ENG-9 smoke",
+                    ["/private/tmp/claude-501/venv/bin/pytest", "ENG-9"],
+                    "passed",
+                    True,
+                    1000,
+                    0,
+                    False,
+                )
+            ],
+            linear_keys=KEYS,
+        )
+    )
+    assert ZWJ not in text  # nothing here is a configured key or linear.app/
+    assert ZWJ not in b.title(words, linear_keys=KEYS)
+
+
+# M4L fence refs: Linear's GitHub integration scans the PR description for
+# magic words, and nobody can confirm it skips code blocks, so a Linear
+# delivery's agent-written fences and code spans break configured keys too.
+# Failure modes: a fenced "Fixes ENG-99" reaches the body unbroken; a ZWJ
+# lets a backtick run reach the fence length (the fence closes early); a
+# non-Linear body changes; a repo-configured validation command or the
+# identity block is rewritten; the own issue is broken in the identity line.
+FENCED = "Plan:\n\n```\nFixes ENG-99\n```\n\nsee linear.app/acme/issue/ENG-99"
+
+
+def test_fence_refs_a_linear_body_breaks_fenced_references():
+    own = "linear ENG-1 (https://linear.app/acme/issue/ENG-1)"
+    text = b.render(
+        inputs(
+            plan_summary=FENCED,
+            verdict_summary="``````` Fixes ENG-99 `ENG-99`",
+            not_approved=b.NotApproved(
+                1, 1, "c" * 40, [b.OpenPacket("high", "src/ENG-99.py", 1, 2, "x")], []
+            ),
+            identity={"task": "t_1", "brief source": own},
+            linear_keys=("ENG",),
+        )
+    )
+    assert "ENG-99" not in text
+    assert "linear.app/acme/issue/ENG-99" not in text
+    assert f"Fixes ENG{ZWJ}-99" in text and f"`src/ENG{ZWJ}-99.py:1-2`" in text
+    assert f"- brief source {own}\n" in text  # the identity line: intact
+    # The verdict's fence still outruns its longest backtick run (7).
+    assert "````````text\n``````` Fixes ENG" in text
+    assert text.count("ENG-1") == 2  # only the identity line
+
+
+def test_fence_refs_a_non_linear_body_is_unchanged():
+    text = b.render(inputs(plan_summary=FENCED))
+    assert "```text\n" + FENCED + "\n```" in text
+    assert ZWJ not in text
+
+
+def test_fence_refs_a_linear_validation_command_is_unchanged():
+    check = b.Check("py-3 utf-8", ["py-3", "-X", "utf-8", "ENG-9"], "passed",
+                    True, 1000, 0, False)  # fmt: skip
+    text = b.render(inputs(checks=[check], linear_keys=("ENG", "PY", "UTF")))
+    assert "| py-3 utf-8 (`py-3 -X utf-8 ENG-9`), required |" in text
+
+
+def test_the_identity_line_still_links_the_own_issue():
+    own = "linear ENG-1 (https://linear.app/acme/issue/ENG-1)"
+    text = b.render(inputs(identity={"task": "t_1", "brief source": own}))
+    assert f"- brief source {own}\n" in text
+
+
+def test_text_without_linear_references_is_unchanged():
+    plain = "Use a.b(c) - see docs: 1+1=2, sha256 abc, python 3-ish"
+    assert b.neutralise(plain, 1000) == plain
+
+
+# end M4L wave-1 fixes (7a)

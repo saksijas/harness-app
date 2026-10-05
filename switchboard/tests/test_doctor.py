@@ -224,6 +224,8 @@ def test_isolated_host_passes(host) -> None:
         "accounts dir", "claude homes",
         # M4 Task 10: always reported (no validation block: PASS, skipped)
         "git version", "delivery sandbox", "delivery app",
+        # M4L Task 9: always reported (no linear_config_dir: PASS "off")
+        "linear",
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail
@@ -2190,3 +2192,434 @@ def test_remote_steering_keys_in_the_repo_config_fail_doctor(
         )
     )["delivery app"]
     assert not check.ok and ".git/config" in check.detail and "fix:" in check.detail
+
+
+# M4L Task 9: the Linear checks (M4L spec §3.2, §10.4). Failure modes, written
+# before the code:
+# (1) Linear off reads as a problem, or reads the key / calls Linear anyway:
+#     one PASS `linear` line naming the login command, nothing else.
+# (2) LINEAR_API_KEY (or any LINEAR_* / SWITCHBOARD_LINEAR_* name) in the
+#     daemon environment passes: FAIL `linear env`, naming the variable, never
+#     its value.
+# (3) A key file doctor would accept although the daemon must not: a 0755 dir,
+#     a 0644 file, a dir or file owned by another uid, a symlinked file, a hard
+#     link, no key at all. FAIL `linear key` with the problem and a fix (the
+#     sudo form on a server) and without the key text; Linear is not called.
+# (4) Server mode with no such daemon user: a crash or a check against the
+#     wrong owner. FAIL `linear` naming the user.
+# (5) A rejected key reads as an outage or the reverse; a client exception's
+#     text (or an unexpected exception) reaches the report or crashes doctor.
+#     LinearAuthError: FAIL `linear auth` with the login fix; an outage: FAIL
+#     `linear auth` saying Linear was not reached (no re-login advice);
+#     anything else: the class name only.
+# (6) The mapping passes with a team missing from the workspace, a missing
+#     started/review state (only checked when write_back and write_state),
+#     no label with the configured name, or a linear_team that is no team key;
+#     no repo mapped at all is a WARN (nothing would ever route).
+# (7) Names from Linear (viewer, workspace) carry terminal control characters
+#     into the report.
+# (8) The default query asks for the default label instead of the configured
+#     one, or sends anything but read-only queries.
+# (9) Server mode: a worker user (sbworker, sbcodex) that can list the Linear
+#     dir passes; the control probe as root runs first, like the gh dir.
+# (10) Laptop mode with Codex: `codex read isolation` does not name the
+#      Linear dir.
+# (11) run_checks wiring: the Linear lines are missing in laptop mode (the
+#      early return) or on a server.
+# (12) Any doctor line contains the key (`lin_api_`); the fingerprint shown
+#      is the key's sha256 prefix, never the key.
+from switchboard.config import LINEAR_TEAM_RE, RepoConfig  # noqa: E402
+from switchboard.doctor import linear_checks  # noqa: E402
+from switchboard.linear import auth as linear_auth  # noqa: E402
+from switchboard.linear import queries as linear_queries  # noqa: E402
+from switchboard.linear.client import (  # noqa: E402
+    LinearAuthError,
+    LinearRateLimited,
+    LinearUnavailable,
+    Workspace,
+)
+from switchboard.linear.models import Viewer  # noqa: E402
+from tests.fakes.fake_linear import FakeLinear  # noqa: E402
+
+LINEAR_KEY = "lin_api_" + "Dc7" * 12
+LV = Viewer(
+    "6f1a0c4e-0000-4000-8000-000000000001", "Mustafa", "m@example.com", "acme", "Acme"
+)
+LINEAR_STATES = ("Todo", "In Progress", "In Review", "Done")
+GOOD_WS = Workspace(teams={"ENG": LINEAR_STATES}, labels=("switchboard",))
+
+
+def linear_cfg(config, tmp_path, *, key=True, repos=(("app", "ENG"),)):
+    """`config` with Linear on: a 0700 dir holding a 0600 key, repos mapped."""
+    d = tmp_path / "linear"
+    d.mkdir(mode=0o700, exist_ok=True)
+    d.chmod(0o700)
+    if key:
+        linear_auth.write_key(d, LINEAR_KEY, stamp="t")
+    config.settings.linear_config_dir = d
+    base = config.repos[0]
+    config.repos = [
+        RepoConfig(
+            alias=alias,
+            path=base.path if alias == base.alias else base.path.parent / alias,
+            linear_team=team,
+        )
+        for alias, team in repos
+    ]
+    return config
+
+
+def answers(ws=GOOD_WS, viewer=LV):
+    seen: list[str] = []
+
+    def query(key):
+        seen.append(key)
+        return viewer, ws
+
+    return query, seen
+
+
+def all_text(checks) -> str:
+    return format_report(list(checks.values()) if isinstance(checks, dict) else checks)
+
+
+def test_linear_off_is_one_pass_naming_the_login(config) -> None:
+    def never(key):
+        raise AssertionError("Linear must not be called when it is off")
+
+    checks = linear_checks(
+        config, {"LINEAR_API_KEY": "x"}, daemon_uid=os.getuid(), query=never
+    )
+    assert [c.name for c in checks] == ["linear"]
+    assert checks[0].ok and "switchboard linear login" in checks[0].detail
+
+
+def test_linear_all_good_names_the_user_and_the_fingerprint(config, tmp_path) -> None:
+    cfg = linear_cfg(config, tmp_path)
+    query, seen = answers()
+    checks = by_name(linear_checks(cfg, {}, daemon_uid=os.getuid(), query=query))
+    assert set(checks) == {"linear", "linear key", "linear auth", "linear mapping"}
+    assert all(c.ok and not c.warn for c in checks.values()), all_text(checks)
+    assert seen == [LINEAR_KEY]  # the key goes to the query, nowhere else
+    assert str(cfg.settings.linear_config_dir) in checks["linear"].detail
+    assert linear_auth.fingerprint(LINEAR_KEY) in checks["linear key"].detail
+    assert "Mustafa" in checks["linear auth"].detail
+    assert "Acme" in checks["linear auth"].detail
+    assert "1 repo" in checks["linear mapping"].detail
+    assert "lin_api_" not in all_text(checks) and "Dc7Dc7" not in all_text(checks)
+
+
+@pytest.mark.parametrize(
+    "name", ["LINEAR_API_KEY", "SWITCHBOARD_LINEAR_API_KEY", "LINEAR_TOKEN"]
+)
+def test_a_linear_name_in_the_daemon_env_fails(config, tmp_path, name) -> None:
+    cfg = linear_cfg(config, tmp_path)
+    env = {name: LINEAR_KEY, "LINEARITY": "fine"}
+    checks = by_name(
+        linear_checks(cfg, env, daemon_uid=os.getuid(), query=answers()[0])
+    )
+    bad = checks["linear env"]
+    assert not bad.ok and name in bad.detail and "LINEARITY" not in bad.detail
+    assert "lin_api_" not in all_text(checks)
+
+
+def _loose_dir(d: Path) -> None:
+    d.chmod(0o755)
+
+
+def _loose_file(d: Path) -> None:
+    (d / "api_key").chmod(0o644)
+
+
+def _symlinked_file(d: Path) -> None:
+    real = d.parent / "elsewhere"
+    (d / "api_key").rename(real)
+    (d / "api_key").symlink_to(real)
+
+
+def _hard_linked(d: Path) -> None:
+    os.link(d / "api_key", d.parent / "second-link")
+
+
+def _no_key(d: Path) -> None:
+    (d / "api_key").rename(d / "api_key.disabled-x")
+
+
+def _not_a_key(d: Path) -> None:
+    (d / "api_key").write_text("hunter2\n")
+
+
+@pytest.mark.parametrize(
+    ("spoil", "text"),
+    [
+        (_loose_dir, "0700"),
+        (_loose_file, "0600"),
+        (_symlinked_file, "symlink"),
+        (_hard_linked, "one link"),
+        (_no_key, "no API key"),
+        (_not_a_key, "does not hold a Linear"),
+    ],
+)
+def test_a_bad_key_file_fails_without_calling_linear(
+    config, tmp_path, spoil, text
+) -> None:
+    cfg = linear_cfg(config, tmp_path)
+    spoil(cfg.settings.linear_config_dir)
+
+    def never(key):
+        raise AssertionError("no Linear call without a readable key")
+
+    checks = by_name(linear_checks(cfg, {}, daemon_uid=os.getuid(), query=never))
+    bad = checks["linear key"]
+    assert not bad.ok and text in bad.detail and "fix:" in bad.detail, bad.detail
+    assert "linear auth" not in checks and "linear mapping" not in checks
+    assert "lin_api_" not in all_text(checks) and "hunter2" not in all_text(checks)
+
+
+def test_a_key_owned_by_another_uid_fails(config, tmp_path) -> None:
+    cfg = linear_cfg(config, tmp_path)
+    checks = by_name(
+        linear_checks(cfg, {}, daemon_uid=os.getuid() + 1, query=answers()[0])
+    )
+    bad = checks["linear key"]
+    assert not bad.ok and f"uid {os.getuid() + 1}" in bad.detail, bad.detail
+
+
+def test_a_missing_key_dir_fails_with_the_login_fix(config, tmp_path) -> None:
+    cfg = linear_cfg(config, tmp_path, key=False)
+    cfg.settings.linear_config_dir.rename(tmp_path / "linear.moved")
+    bad = by_name(linear_checks(cfg, {}, daemon_uid=os.getuid()))["linear key"]
+    assert not bad.ok and "does not exist" in bad.detail
+    assert "fix:" in bad.detail and "linear login" in bad.detail
+
+
+def test_server_key_fixes_run_as_the_daemon_user(config, tmp_path) -> None:
+    cfg = linear_cfg(config, tmp_path, key=False)
+    cfg.settings.worker_user = "sbworker"
+    bad = by_name(
+        linear_checks(cfg, {}, daemon_uid=os.getuid(), daemon_user="switchboard")
+    )["linear key"]
+    assert not bad.ok and "sudo -u switchboard " in bad.detail
+    assert "linear login" in bad.detail
+
+
+def test_a_rejected_key_fails_auth_with_the_login_fix(config, tmp_path) -> None:
+    cfg = linear_cfg(config, tmp_path)
+
+    def rejected(key):
+        raise LinearAuthError("Linear rejected the API key " + key)
+
+    checks = by_name(linear_checks(cfg, {}, daemon_uid=os.getuid(), query=rejected))
+    bad = checks["linear auth"]
+    assert not bad.ok and "linear login" in bad.detail
+    assert "LinearAuthError" in bad.detail
+    assert checks["linear key"].ok and "linear mapping" not in checks
+    assert "lin_api_" not in all_text(checks)  # the message is never shown
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [LinearUnavailable("down " + LINEAR_KEY), LinearRateLimited(None),
+     RuntimeError("boom " + LINEAR_KEY)],
+)  # fmt: skip
+def test_linear_unreachable_is_not_a_login_problem(config, tmp_path, exc) -> None:
+    cfg = linear_cfg(config, tmp_path)
+
+    def fails(key):
+        raise exc
+
+    checks = by_name(linear_checks(cfg, {}, daemon_uid=os.getuid(), query=fails))
+    bad = checks["linear auth"]
+    assert not bad.ok and type(exc).__name__ in bad.detail
+    assert "could not" in bad.detail and "linear login" not in bad.detail
+    assert "lin_api_" not in all_text(checks) and "boom" not in all_text(checks)
+
+
+def test_linear_mapping_names_missing_teams_states_and_label(config, tmp_path) -> None:
+    cfg = linear_cfg(
+        config, tmp_path, repos=(("app", "ENG"), ("web", "WEB"), ("odd", "e n g"))
+    )
+    ws = Workspace(teams={"ENG": ("Todo", "in progress", "Done")}, labels=())
+    checks = by_name(
+        linear_checks(cfg, {}, daemon_uid=os.getuid(), query=answers(ws)[0])
+    )
+    bad = checks["linear mapping"]
+    assert not bad.ok
+    assert "web: no team WEB in the workspace" in bad.detail
+    assert "app: team ENG has no state 'In Review'" in bad.detail
+    assert "'In Progress'" not in bad.detail  # case-insensitive match is fine
+    assert "no label named 'switchboard'" in bad.detail
+    assert "odd: linear_team 'e n g' is not a Linear team key" in bad.detail
+
+
+def test_states_are_checked_only_when_states_are_written(config, tmp_path) -> None:
+    cfg = linear_cfg(config, tmp_path)
+    ws = Workspace(teams={"ENG": ("todo", "in progress")}, labels=("Switchboard",))
+    for update in ({"write_state": False}, {"write_back": False}):
+        cfg.settings.linear = cfg.settings.linear.model_copy(update=update)
+        ok = by_name(
+            linear_checks(cfg, {}, daemon_uid=os.getuid(), query=answers(ws)[0])
+        )["linear mapping"]
+        assert ok.ok, ok.detail
+        cfg.settings.linear = type(cfg.settings.linear)()
+    cfg.settings.linear = cfg.settings.linear.model_copy(update={"review_state": "QA"})
+    bad = by_name(linear_checks(cfg, {}, daemon_uid=os.getuid(), query=answers(ws)[0]))[
+        "linear mapping"
+    ]
+    assert not bad.ok and "'QA'" in bad.detail and "'In Progress'" not in bad.detail
+
+
+def test_no_mapped_repo_is_a_warning(config, tmp_path) -> None:
+    cfg = linear_cfg(config, tmp_path, repos=(("app", None),))
+    c = by_name(linear_checks(cfg, {}, daemon_uid=os.getuid(), query=answers()[0]))[
+        "linear mapping"
+    ]
+    assert c.ok and c.warn and "linear_team" in c.detail
+
+
+def test_linear_names_are_printable_in_the_report(config, tmp_path) -> None:
+    cfg = linear_cfg(config, tmp_path)
+    evil = Viewer(LV.id, "Mu\x1b[2Jstafa", "m@example.com", "acme", "Ac\x07me")
+    ws = Workspace(teams={"E\x1bG": LINEAR_STATES}, labels=())
+    text = all_text(
+        linear_checks(
+            cfg, {}, daemon_uid=os.getuid(), query=answers(ws, viewer=evil)[0]
+        )
+    )
+    assert "\x1b" not in text and "\x07" not in text
+
+
+def test_the_default_query_is_read_only_and_uses_the_configured_label(
+    config, tmp_path
+) -> None:
+    cfg = linear_cfg(config, tmp_path)
+    cfg.settings.linear = cfg.settings.linear.model_copy(update={"label": "sb-auto"})
+    fake = FakeLinear()
+    fake.add_user("me", "Mustafa", me=True)
+    fake.add_team(
+        "ENG", states=["Todo:unstarted", "In Progress:started", "In Review:started"]
+    )
+    fake.label("SB-Auto")
+    fake.label("switchboard")  # the default label: must not satisfy the check
+    checks = by_name(
+        linear_checks(
+            cfg, {}, daemon_uid=os.getuid(), transport=fake.transport(key=LINEAR_KEY)
+        )
+    )
+    assert all(c.ok for c in checks.values()), all_text(checks)
+    assert fake.requests == ["SbViewer", "SbWorkspace"]
+    assert fake.mutations() == []
+    assert not set(fake.requests) & linear_queries.MUTATIONS
+    fake.labels.pop("SB-Auto")
+    bad = by_name(
+        linear_checks(
+            cfg, {}, daemon_uid=os.getuid(), transport=fake.transport(key=LINEAR_KEY)
+        )
+    )["linear mapping"]
+    assert not bad.ok and "no label named 'sb-auto'" in bad.detail
+    fake.revoke_key(LINEAR_KEY)
+    bad = by_name(
+        linear_checks(cfg, {}, daemon_uid=os.getuid(), transport=fake.transport())
+    )["linear auth"]
+    assert not bad.ok and "LinearAuthError" in bad.detail
+
+
+def test_the_team_key_shape_is_the_config_one() -> None:
+    assert LINEAR_TEAM_RE.fullmatch("ENG") and not LINEAR_TEAM_RE.fullmatch("e n g")
+
+
+def linear_server(host, tmp_path, monkeypatch, uids):
+    """`host` (a server) with Linear on; the daemon user owns the key (you)."""
+    linear_cfg(host, tmp_path)
+    monkeypatch.setattr(doctor, "lookup_uid", uids.__getitem__)
+    return host.settings.linear_config_dir
+
+
+def test_server_mode_probes_that_the_worker_cannot_list_the_linear_dir(
+    host, tmp_path, monkeypatch
+) -> None:
+    uids = {"sbworker": WORKER_UID, "switchboard": os.getuid()}
+    linear_dir = linear_server(host, tmp_path, monkeypatch, uids)
+    runner = FakeRunner()
+    checks = run_checks(host, TOKEN, runner, linear_query=answers()[0])
+    names = by_name(checks)
+    for name in ("linear", "linear key", "linear auth", "linear mapping",
+                 "linear config isolation"):  # fmt: skip
+        assert names[name].ok, format_report(checks)
+    assert str(linear_dir) in names["sandbox"].detail
+    probe = ["/usr/bin/python3", "-I", "-c", PROBE, "list", str(linear_dir)]
+    control = runner.calls.index(probe)  # as root, first
+    worker = runner.calls.index([SUDO, "-n", "-u", "sbworker", "--", *probe])
+    assert control < worker
+    leaky = FakeRunner(probes={"list": CommandResult(0, f"OPEN {WORKER_UID}\n", "")})
+    bad = by_name(run_checks(host, TOKEN, leaky, linear_query=answers()[0]))[
+        "linear config isolation"
+    ]
+    assert not bad.ok and "worker CAN" in bad.detail
+    assert "lin_api_" not in format_report(checks)
+
+
+def test_server_mode_without_the_daemon_user_fails_linear(host, tmp_path) -> None:
+    linear_cfg(host, tmp_path)
+    checks = by_name(run_checks(host, TOKEN, FakeRunner(), linear_query=answers()[0]))
+    bad = checks["linear"]
+    assert not bad.ok and "no such user: switchboard" in bad.detail
+    assert "linear key" not in checks
+
+
+def test_codex_user_cannot_list_the_linear_dir_either(
+    codex_host, tmp_path, monkeypatch
+) -> None:
+    uids = {"sbworker": WORKER_UID, "sbcodex": CODEX_UID, "switchboard": os.getuid()}
+    linear_dir = linear_server(codex_host, tmp_path, monkeypatch, uids)
+    runner = CrossRunner()
+    checks = by_name(run_checks(codex_host, TOKEN, runner, linear_query=answers()[0]))
+    assert checks["sbcodex linear config isolation"].ok
+    probe = ["/usr/bin/python3", "-I", "-c", PROBE, "list", str(linear_dir)]
+    assert [SUDO, "-n", "-u", "sbcodex", "--", *probe] in runner.calls
+    leaky = CrossRunner(leaks={("sbcodex", str(linear_dir))})
+    bad = by_name(run_checks(codex_host, TOKEN, leaky, linear_query=answers()[0]))[
+        "sbcodex linear config isolation"
+    ]
+    assert not bad.ok and "worker CAN" in bad.detail
+
+
+def test_laptop_mode_reports_linear_and_codex_names_the_linear_dir(
+    host, tmp_path
+) -> None:
+    host.settings.worker_user = None
+    host.settings.worker_cli = None
+    linear_dir = linear_cfg(host, tmp_path).settings.linear_config_dir
+    query, seen = answers()
+    checks = by_name(run_checks(host, TOKEN, CodexRunner(), linear_query=query))
+    assert checks["linear key"].ok and checks["linear auth"].ok
+    assert seen == [LINEAR_KEY]
+    assert "codex read isolation" not in checks  # no Codex account
+    host.accounts.append(
+        AccountConfig(alias="codex-a", provider="codex", config_dir=tmp_path / "cx")
+    )
+    risk = by_name(run_checks(host, TOKEN, CodexRunner(), linear_query=query))[
+        "codex read isolation"
+    ]
+    assert not risk.ok and str(linear_dir) in risk.detail
+    assert "Linear" in risk.detail
+
+
+def test_no_doctor_line_holds_the_linear_key(host, tmp_path, monkeypatch) -> None:
+    uids = {"sbworker": WORKER_UID, "switchboard": os.getuid()}
+    linear_server(host, tmp_path, monkeypatch, uids)
+    fake = FakeLinear()
+    fake.add_user("me", "Mustafa", me=True)
+    fake.add_team("ENG")
+    fake.label("switchboard")
+    env = {**TOKEN, "LINEAR_API_KEY": LINEAR_KEY}
+    report = format_report(
+        run_checks(
+            host, env, FakeRunner(), linear_transport=fake.transport(key=LINEAR_KEY)
+        )
+    )
+    assert "PASS linear auth" in report and "FAIL linear env" in report
+    assert "lin_api_" not in report and "Dc7Dc7" not in report
+
+
+# end M4L Task 9

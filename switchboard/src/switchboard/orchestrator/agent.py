@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
+from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.service import Core
 from switchboard.core.snapshot import status_snapshot
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
@@ -262,16 +263,18 @@ class Orchestrator:
                 return None
             # end M4 Task 16
             task = self.core.get_task(run.task_id)
+            title = agent_title(task)  # M4L Task 6 (ruling D2)
             return WakeEvent(
                 "run_idle",
-                f"Run {run.id} of task {task.id} ({task.title!r}) finished its turn "
+                f"Run {run.id} of task {task.id} ({title!r}) finished its turn "
                 f"and is idle. Its summary:\n{self._idle_summary(run.id)}",
             )
         if kind == "task_start_failed":
             task = self.core.get_task(data["task_id"])
+            title = agent_title(task)  # M4L Task 6 (ruling D2)
             return WakeEvent(
                 "task_start_failed",
-                f"Task {task.id} ({task.title!r}) could not start and is a draft "
+                f"Task {task.id} ({title!r}) could not start and is a draft "
                 f"again: {data.get('error', '')}",
             )
         if kind == "question":
@@ -296,9 +299,10 @@ class Orchestrator:
             if run.step_id is not None:
                 return None
             task = self.core.get_task(run.task_id)
+            title = agent_title(task)  # M4L Task 6 (ruling D2)
             return WakeEvent(
                 "question",
-                f"A {q.kind} question {q.id} from run {run.id} (task {task.title!r}) "
+                f"A {q.kind} question {q.id} from run {run.id} (task {title!r}) "
                 "was sent to the user directly. You cannot answer it; do not relay "
                 "it again.",
             )

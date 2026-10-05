@@ -3,6 +3,7 @@ import { useAccountChecks, useCheckAccount, useMe, useRepos } from "../api/queri
 import type { Account, Repo } from "../api/types";
 import { AddRepo } from "../components/AddRepo";
 import { GithubLogin } from "../components/GithubLogin"; // M3c github login
+import { LinearCard } from "../components/LinearCard"; // M4L Task 12
 
 /** M2b label, for an account payload from before M3c (no `status`).
  * Cooldowns are stored, not cleared: one that has passed means ready. */
@@ -155,6 +156,9 @@ export function Settings({ checkPollMs }: Props = {}) {
         {me.data && <p>Signed in through Tailscale as {me.data.email}</p>}
         {/* M3c github login */}
         <GithubLogin />
+        {/* M4L Task 12 */}
+        <LinearCard />
+        {/* end M4L Task 12 */}
         <h2 id="repos-heading">Repositories</h2>
         {repos.isError && <p role="alert">{repos.error.message}</p>}
         {repos.data &&

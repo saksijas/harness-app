@@ -175,6 +175,31 @@ class DeliverySettings(BaseModel):
 # end M4 Task 1
 
 
+# M4L Task 1: Linear intake settings (M4L spec §9). Linear is on only when
+# Settings.linear_config_dir is set (the daemon-only key file lives there).
+# The team-key shape doctor's `linear mapping` check (M4L Task 9) names odd
+# `linear_team` values with (RepoConfig keeps linear_team unvalidated).
+LINEAR_TEAM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,9}$")
+
+
+class LinearSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(default="switchboard", min_length=1, max_length=80)
+    poll_seconds: int = Field(default=60, ge=15, le=3600)
+    auto_start: bool = True  # L6
+    require_own_label: bool = True  # U11: only labels the key's user added
+    max_open: int = Field(default=3, ge=1, le=20)  # U12
+    max_comments: int = Field(default=30, ge=0, le=100)  # U9
+    write_back: bool = True  # U13
+    write_state: bool = True  # U14
+    started_state: str = Field(default="In Progress", min_length=1, max_length=80)
+    review_state: str = Field(default="In Review", min_length=1, max_length=80)
+
+
+# end M4L Task 1
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -192,6 +217,11 @@ class RepoConfig(BaseModel):
     validation: ValidationConfig | None = None
     review: ReviewConfig = Field(default_factory=ReviewConfig)
     publish: PublishConfig = Field(default_factory=PublishConfig)
+    # M4L Task 1: with linear_team, routes a Linear issue to this repo (an
+    # issue in that project; None: any project of the team). linear_team keeps
+    # no validator (accepted as-is since M1; an odd value never routes).
+    linear_project: str | None = Field(default=None, min_length=1, max_length=200)
+    # end M4L Task 1
 
     @field_validator("github")
     @classmethod
@@ -396,6 +426,22 @@ class Settings(BaseModel):
 
     # end M3c Task 8
 
+    # M4L Task 1: Linear intake. linear_config_dir is the daemon user's Linear
+    # dir (0700, daemon-owned, e.g. /srv/switchboard/linear) holding the key
+    # file; None: Linear is off. Like gh_config_dir it is in
+    # Config.sandbox_deny_read and never reaches a worker.
+    linear_config_dir: Path | None = None
+    linear: LinearSettings = Field(default_factory=LinearSettings)
+
+    @field_validator("linear_config_dir")
+    @classmethod
+    def _linear_config_dir_is_absolute(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("linear_config_dir must be an absolute path")
+        return value
+
+    # end M4L Task 1
+
     # M3c Task 3: how often the health monitor probes every account (it also
     # probes once at startup, in the background).
     health_interval_minutes: int = Field(default=30, ge=1)
@@ -555,6 +601,10 @@ class Config(BaseModel):
         paths = [a.config_dir for a in self.accounts]
         if self.settings.gh_config_dir is not None:
             paths.append(self.settings.gh_config_dir)
+        # M4L Task 1: the Linear key's dir, the gh dir's twin.
+        if self.settings.linear_config_dir is not None:
+            paths.append(self.settings.linear_config_dir)
+        # end M4L Task 1
         expanded: list[Path] = []
         for p in paths:
             real = p.resolve()

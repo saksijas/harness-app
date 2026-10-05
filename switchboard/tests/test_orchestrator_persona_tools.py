@@ -100,7 +100,8 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     assert "enum" not in schema["properties"]["persona"]
     assert schema["additionalProperties"] is False and "mode" not in schema["required"]
     assert "persona" not in schema["required"]
-    assert len(TOOL_SPECS) == 12  # M4 Task 16: + the three delivery tools
+    # M4L Task 10, a deliberate change: + deliver_linear_issue.
+    assert len(TOOL_SPECS) == 13  # M4 Task 16: + the three delivery tools
     assert not any("persona" in name for name, _, _ in TOOL_SPECS)
 
 

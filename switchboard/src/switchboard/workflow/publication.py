@@ -28,6 +28,7 @@ import contextlib
 import json
 import logging
 import os
+import re  # M4L Task 6
 import stat
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ from typing import Any
 from switchboard.config import RepoConfig
 from switchboard.core import persona_store, worktrees
 from switchboard.core.github import GitHubError
-from switchboard.core.models import Question
+from switchboard.core.models import LINEAR_IDENTIFIER_RE, Question  # M4L Task 6
 from switchboard.core.runs import WorkspaceBusy
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
@@ -307,8 +308,45 @@ def _packet(raw: Any) -> body.OpenPacket | None:
     )
 
 
-def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> dict:
-    """Every SQLite read the PR body needs (on the event loop)."""
+# M4L Task 6: the PR body's identity line for a Linear delivery,
+# `linear ENG-1 (https://linear.app/<workspace>/issue/ENG-1)`. The URL is
+# rebuilt from its workspace and identifier only: Linear's URL ends with a
+# slug of the issue title, which could carry a closing magic word ("fixes
+# ENG-2"). A URL that is not linear.app's, or names another issue, is left
+# out; no `linear_issues` row leaves just the identifier.
+_LINEAR_URL = re.compile(
+    r"^https://linear\.app/([A-Za-z0-9-]{1,64})/issue/"
+    r"([A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9})(?:/[^\s]*)?$"
+)
+
+
+def linear_identity(core: Core, task: Any) -> str:
+    ident = task.linear_id or ""
+    if not LINEAR_IDENTIFIER_RE.fullmatch(ident):
+        return "linear"
+    row = core.conn.execute(
+        "SELECT url FROM linear_issues WHERE task_id = ?", (task.id,)
+    ).fetchone()
+    m = _LINEAR_URL.fullmatch(str(row["url"])) if row else None
+    if m is None or m.group(2).upper() != ident.upper():
+        return f"linear {ident}"
+    return f"linear {ident} (https://linear.app/{m.group(1)}/issue/{ident})"
+
+
+# end M4L Task 6
+
+
+def body_rows(
+    core: Core,
+    view: WorkflowView,
+    step: Step,
+    cand: Candidate,
+    *,
+    team_keys: tuple[str, ...] = (),
+) -> dict:
+    """Every SQLite read the PR body needs (on the event loop). `team_keys`:
+    every repo's configured `linear_team` (M4L final fixes (7, 12): a Linear
+    delivery's body breaks references to those teams' issues)."""
     wf, task = view.workflow, view.task
     plan = None
     if wf.approved_plan_id:
@@ -348,6 +386,13 @@ def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> di
     if plan is not None:
         identity["plan"] = f"{plan.id} (sha256 {plan.sha256[:16]})"
     identity["brief source"] = source.source if source else "none"
+    # M4L Task 6: a Linear delivery names its issue (spec §6.4, U19).
+    linear_keys: tuple[str, ...] = ()
+    if source is not None and source.source == "linear":
+        identity["brief source"] = linear_identity(core, task)
+        own = (task.linear_id or "").split("-")[0]
+        linear_keys = tuple(sorted({*team_keys, own} - {""}))
+    # end M4L Task 6
     not_approved = None
     if step.input.get("not_approved"):
         allowed = agent_config_allowed(
@@ -401,6 +446,7 @@ def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> di
         ],
         "identity": identity,
         "not_approved": not_approved,
+        "linear_keys": linear_keys,
     }
 
 
@@ -486,6 +532,9 @@ class PublishStep:
         if not draft and receipt.get("draft") is True:
             draft = " (draft)"
         # end M4 final product
+        # M4L final fixes (22): a Linear delivery's notice names its issue.
+        ident = view.task.linear_id
+        issue = f" for {ident}" if ident else ""
         with core.tx():  # plan review I10: the notice row is part of delivering
             notice_id = transitions.deliver_tx(
                 core,
@@ -494,7 +543,8 @@ class PublishStep:
                 step_id=step.id,
                 receipt=receipt,
                 notice_channel="telegram" if e.notify_operator is not None else None,
-                notice=f"PR opened{draft}: {view.task.title[:120]} {receipt['url']}",
+                notice=f"PR opened{issue}{draft}: {view.task.title[:120]} "
+                f"{receipt['url']}",
             )
         # Close, post the recorded notice, run on_delivered: the helper the
         # engine's recover() also uses for a delivered workflow left open.
@@ -952,7 +1002,8 @@ class PublishStep:
                 continue
             if n == PR_ATTEMPTS:
                 break
-            rows = body_rows(core, view, step, cand)  # SQLite, on the loop
+            keys = tuple(r.linear_team for r in e.config.repos if r.linear_team)
+            rows = body_rows(core, view, step, cand, team_keys=keys)  # on the loop
             body_file = await asyncio.to_thread(
                 _make_body, e.state_dir, op_id, repo, rows
             )  # git and file IO, in a thread
@@ -964,7 +1015,7 @@ class PublishStep:
                     slug=wf.repo_slug,
                     base=wf.base_ref,
                     head=wf.branch,
-                    title=body.title(view.task.title),
+                    title=body.title(view.task.title, linear_keys=rows["linear_keys"]),
                     body_file=body_file,
                     draft=draft,
                     runner=e.gh_runner,

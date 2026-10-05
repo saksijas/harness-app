@@ -389,6 +389,27 @@ class FreezeStep:
                     wf.branch,
                     fetched.target_sha,
                 )
+                # M4L wave-1 fixes (7a): a Linear delivery's commit messages
+                # name no other Linear issue (a fix-up otherwise).
+                if view.task.linear_id:
+                    messages = await asyncio.to_thread(
+                        gitops.commit_messages,
+                        repo,
+                        measured.base_sha,
+                        measured.head_sha,
+                    )
+                    keys = tuple(
+                        r.linear_team for r in self.e.config.repos if r.linear_team
+                    )
+                    if others := gitops.other_linear_refs(
+                        messages, own=view.task.linear_id, team_keys=keys
+                    ):
+                        raise gitops.FreezeRefusal(
+                            "linear_refs",
+                            "commit messages must not reference other Linear "
+                            "issues: " + ", ".join(others[:20]),
+                        )
+                # end M4L wave-1 fixes (7a)
             except gitops.FreezeRefusal as refusal:
                 assert fetched is not None  # measure runs after the fetch
                 await self._refused(view, step, refusal, fetched)

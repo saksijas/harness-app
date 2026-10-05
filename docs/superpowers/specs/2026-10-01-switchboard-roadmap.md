@@ -315,11 +315,72 @@ the server sandbox yet (the deploy README's "M4 live checklist").
 
 ### M4L — Linear intake
 
-A small milestone right after M4 that reuses the delivery pipeline. A Linear source behind
-the M4 intake interface: pick an assigned issue (or paste an ID/URL), capture its title,
-description and comments as the brief, admit it through the same plan gate, and comment the
-PR link on the issue when the delivery opens it. One delivery per issue; Linear state is
-never changed, and nothing starts because an issue was assigned.
+A small milestone right after M4 that reuses the delivery pipeline unchanged. Design:
+[M4L spec](2026-10-04-switchboard-m4l-linear-intake-design.md); plan:
+[M4L plan](../plans/2026-10-04-switchboard-m4l-linear-intake.md) (16 tasks in six waves).
+Written unattended (2026-10-04); every product decision is listed in the spec's "Decisions
+made unattended — review" (U1-U23).
+
+- **Intake:** Switchboard polls Linear every 60 s (Tailscale only, so no webhooks) for
+  issues assigned to the operator with the label `switchboard`, routes each to one repo by
+  `linear_team` (+ optional `linear_project`) in `repos.yaml`, and admits it through M4's
+  `admit_delivery` with the issue's title, description and comments as the brief, fenced as
+  untrusted text. The operator can also paste an issue id/URL or say "deliver ENG-123".
+- **Admission:** planning starts by itself when the operator's own Linear user added the
+  label (planning is read-only; the plan gate always asks); a label added by someone else
+  waits for a Start tap. At most 3 Linear deliveries are open at a time. One delivery per
+  issue, enforced by the database.
+- **Write-back:** journaled and idempotent like M4 publication, and never blocking a
+  delivery: on plan approval a comment and "In Progress"; on PR opened the PR attached, a
+  comment and "In Review" (not for a not-approved draft); a comment when a delivery is
+  stopped after that. Forward-only state moves; nothing at pickup or per review round.
+- **Auth:** a personal API key in a daemon-only file (`switchboard linear
+  login|status|logout`), with the gh token's rules: scrubbed from workers, denied to
+  sandboxes and the check-worker, checked by doctor.
+
+This replaces the earlier sketch's "Linear state is never changed, and nothing starts because
+an issue was assigned" (operator intent 2026-10-04: state transitions and auto-started
+planning; spec §16).
+
+#### As built (M4L)
+
+Linear issues as delivery briefs
+([design](2026-10-04-switchboard-m4l-linear-intake-design.md),
+[plan](../plans/2026-10-04-switchboard-m4l-linear-intake.md),
+[execution record](../plans/2026-10-04-switchboard-m4l-linear-intake-execution.md)).
+Built unattended by parallel waves on `switchboard-m4l` (off M4's final head); the
+product decisions are the spec's U1-U23, unchanged except where the execution record's
+rulings D1-D5 and the wave-1 security fixes say otherwise. Five E2E scenarios and a
+browser flow are green with deterministic artifacts; nothing has run against real
+Linear yet (the deploy README's "M4L live checklist").
+
+- **Data and config.** Migration 5: `linear_issues` (one row per issue seen, intake
+  state, reason and fix, change flags) and `linear_ops` (the write-back journal); a
+  per-install secret in `kv`. `linear_config_dir` (off when unset, decided at startup)
+  and the `linear:` block; `RepoConfig.linear_project` beside the M1 `linear_team`.
+- **Key.** A personal API key in a daemon-only file (`switchboard linear
+  login|status|logout`, logout moves it aside), read per poll with the gh token's rules:
+  `LINEAR_*` scrubbed from workers, the dir in every sandbox deny list and masked in
+  `check-worker`, `lin_api_` redacted, doctor `linear*` lines.
+- **Intake.** One Linear loop in the daemon (poll then pump): issues assigned to the
+  key's user with the `switchboard` label, routed by `linear_team` / `linear_project`,
+  admitted through M4's `admit_delivery` (one delivery per issue by the `task_sources`
+  unique index). Planning starts by itself only when the key's own user added the label
+  (fail closed to a Start button when the history cannot tell); `max_open` 3. Manual
+  pick by id/URL on the dashboard and `deliver_linear_issue` for the orchestrator (M4's
+  tool model: starts only in a user-message wake).
+- **Untrusted text.** The brief is fenced as `brief_linear_issue_untrusted`; agents, the
+  orchestrator and Telegram see the Switchboard-made title "Linear issue ENG-1"
+  (ruling D2); PR titles and agent text break other Linear identifiers, and a commit
+  naming another issue is a fix-up, so Linear's GitHub integration cannot be steered.
+- **Write-back.** Derived from recorded rows at plan approved, PR opened and stopped;
+  journaled, reconciled first, forward-only states, comment ids keyed by the install
+  secret; never blocks a delivery.
+- **Surfaces.** `/api/linear*` routes, the Settings card, inbox *From Linear*, task and
+  plan banners, New task's From Linear; Telegram adds only per-issue "needs you" /
+  "not started" notices and one per rejected key.
+- **Open:** see the execution record ("Open items"; the final review fixes are recorded
+  there).
 
 ### M4b — Read-only existing PR-stack review
 
