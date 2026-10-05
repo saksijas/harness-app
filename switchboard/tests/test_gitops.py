@@ -372,6 +372,56 @@ def test_agent_config_paths():
     ]
 
 
+# M4 Wave 3 review A (I1, I2): a path that IS an agent-config directory (a
+# symlink committed in its place) and the per-user/override files.
+def test_agent_config_paths_review_fixes():
+    paths = [
+        ".claude",
+        "sub/.CODEX",
+        ".agents",
+        "CLAUDE.local.md",
+        "docs/claude.LOCAL.md",
+        "AGENTS.override.md",
+        "src/.claude_helpers.py",
+        "notclaude.local.md",
+    ]
+    assert gitops.agent_config_paths(paths) == [
+        ".claude",
+        "sub/.CODEX",
+        ".agents",
+        "CLAUDE.local.md",
+        "docs/claude.LOCAL.md",
+        "AGENTS.override.md",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("link", "target", "expected"),
+    [
+        (".claude", "evil", [".claude"]),  # the directory itself is a link
+        ("tools/cfg", "../.codex", ["tools/cfg"]),  # a link INTO the set
+        ("docs/guide", "../AGENTS.md", ["docs/guide"]),
+        ("docs/abs", "/home/u/.agents/skills", ["docs/abs"]),
+        ("docs/plain", "../src/app.py", []),  # an ordinary link is fine
+    ],
+)
+def test_measure_flags_symlinks_into_agent_config(
+    remote, tmp_path, link, target, expected
+):
+    repo, auth, *_ = remote
+    start = gitops.fetch_target(auth, repo, "octo/app", "main").target_sha
+    path, branch = worktrees.ensure_worktree_at(repo, tmp_path / "wt", "t_9", start)
+    commit(path, "evil/settings.json", "{}", "evil settings")
+    (path / link).parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(target, path / link)
+    git("add", "-A", cwd=path)
+    git(*ID, "commit", "-m", "link", cwd=path)
+    mode = git("ls-files", "-s", "--", link, cwd=path).split()[0]
+    assert mode == "120000"  # really committed as a symlink
+    m = gitops.measure(repo, path, branch, start)
+    assert m.agent_config_paths == expected
+
+
 def test_show_at_caps_and_refuses_binary(remote):
     repo, *_ = remote
     head = git("rev-parse", "HEAD", cwd=repo.path)

@@ -17,6 +17,7 @@ refs and grafts (worktrees._pinned_env)."""
 
 import contextlib
 import os
+import posixpath
 import re
 import stat
 import subprocess
@@ -380,8 +381,15 @@ def measure(repo: RepoConfig, worktree: Path, branch: str, target_sha: str) -> M
         total=len(diff),
         insertions=sum(c.added or 0 for c in diff),
         deletions=sum(c.deleted or 0 for c in diff),
-        agent_config_paths=agent_config_paths([c.path for c in diff]),
+        agent_config_paths=_config_union(
+            agent_config_paths([c.path for c in diff]),
+            symlinks_into_agent_config(repo, base, head),
+        ),
     )
+
+
+def _config_union(paths: list[str], links: list[str]) -> list[str]:
+    return paths + [p for p in links if p not in paths]
 
 
 def conflicts(repo: RepoConfig, a: str, b: str) -> list[str]:
@@ -412,18 +420,74 @@ def conflicts(repo: RepoConfig, a: str, b: str) -> list[str]:
 
 
 AGENT_CONFIG_DIRS = (".claude", ".codex", ".agents")
-AGENT_CONFIG_FILES = (".mcp.json", "claude.md", "agents.md")
+# M4 Wave 3 review A (I2): CLAUDE.local.md and AGENTS.override.md are read
+# like CLAUDE.md/AGENTS.md. Compared casefolded, like the rest.
+AGENT_CONFIG_FILES = (
+    ".mcp.json",
+    "claude.md",
+    "agents.md",
+    "claude.local.md",
+    "agents.override.md",
+)
+SYMLINK_MODE = "120000"
+MAX_LINK_TARGET = 4096
+
+
+def _is_agent_config(path: str) -> bool:
+    parts = [x.casefold() for x in PurePosixPath(path).parts]
+    # M4 Wave 3 review A (I1): a path that IS one of the directories (e.g. a
+    # symlink committed in its place) counts too, hence parts[-1].
+    return any(x in AGENT_CONFIG_DIRS for x in parts) or (
+        bool(parts) and parts[-1] in AGENT_CONFIG_FILES
+    )
 
 
 def agent_config_paths(paths: list[str]) -> list[str]:
-    hits = []
-    for p in paths:
-        parts = [x.casefold() for x in PurePosixPath(p).parts]
-        if any(x in AGENT_CONFIG_DIRS for x in parts[:-1]) or (
-            parts and parts[-1] in AGENT_CONFIG_FILES
-        ):
-            hits.append(p)
+    return [p for p in paths if _is_agent_config(p)]
+
+
+def symlinks_into_agent_config(repo: RepoConfig, base: str, head: str) -> list[str]:
+    """M4 Wave 3 review A (I1): paths the change makes symlinks (mode 120000
+    in `git diff --raw`) whose link target, read from the blob and resolved
+    against the link's directory (or taken as is when absolute), falls inside
+    the agent-config set. An unreadable or oversized target counts as agent
+    config (fail closed)."""
+    raw = _read(
+        repo, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, head, "--"
+    )
+    fields = raw.split("\0")
+    hits: list[str] = []
+    for meta, path in zip(fields[0::2], fields[1::2], strict=False):
+        meta = meta.lstrip("\n")
+        parts = meta.lstrip(":").split()
+        if len(parts) < 4 or parts[1] != SYMLINK_MODE:
+            continue
+        if _is_agent_config(path):
+            hits.append(path)
+            continue
+        target = _link_target(repo, parts[3])
+        if target is None:
+            hits.append(path)
+            continue
+        joined = posixpath.normpath(
+            target
+            if target.startswith("/")
+            else posixpath.join(posixpath.dirname(path), target)
+        )
+        if _is_agent_config(target) or _is_agent_config(joined):
+            hits.append(path)
     return hits
+
+
+def _link_target(repo: RepoConfig, blob: str) -> str | None:
+    try:
+        blob = _sha(blob)
+        if int(_read(repo, "cat-file", "-s", blob)) > MAX_LINK_TARGET:
+            return None
+        code, out, _err = _git_raw(repo, ["cat-file", "blob", blob])
+    except (WorktreeError, ValueError):
+        return None
+    return out if code == 0 and out and "\0" not in out else None
 
 
 # --- reading commits ---------------------------------------------------------

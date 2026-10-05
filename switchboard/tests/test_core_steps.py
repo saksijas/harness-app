@@ -560,6 +560,30 @@ async def test_agent_config_needs_the_operator(world, case):
     assert world.codex.started == []
 
 
+async def test_symlinked_agent_config_dir_needs_the_operator(world):
+    """M4 Wave 3 review A (I1): `.claude` committed as a symlink (mode 120000)
+    to a directory the builder controls is agent configuration: no reviewer
+    loads it before the operator allows it."""
+    setup(world, cmd("unit", OK))
+    d, build = await approved(world)
+    ws = world.agent.workspace(build.id)
+    world.agent.commit(build.id, "evil/settings.json", "{}\n", "settings")
+    (ws / ".claude").symlink_to("evil")
+    world.agent.commit(build.id, "src/health.py", "OK = 200\n", "feat + link")
+    assert git("ls-files", "-s", "--", ".claude", cwd=ws).split()[0] == "120000"
+    world.agent.write_build(build.id)
+    await world.agent.finish(build.id)
+    q = world.question(d.wf_id)
+    [cand] = candidates(world, d.wf_id)
+    assert q.kind == "approval" and q.body["gate"] == "agent_config"
+    assert ".claude" in q.body["paths"] and cand.agent_config_paths == [".claude"]
+    assert world.codex.started == []  # no reviewer before the allow
+    assert world.open_step(d.wf_id) is None
+    await world.answer(q.id, {"action": "allow"})
+    review = world.open_step(d.wf_id)
+    assert review.kind == "review" and len(world.codex.started) == 1
+
+
 # --- verdicts ----------------------------------------------------------------------
 
 
