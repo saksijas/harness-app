@@ -597,7 +597,8 @@ def evaluate_orchestrator(
 ) -> Legs:
     """The orchestrator's legs. `registered`: the tools its session really
     has; `refused_in_non_user_wake`: those that started, steered and stopped
-    nothing when called in non-user wakes (probe.probe_wakes); `acted`: what
+    nothing, and (M4S Task 21) deleted no worktree, when called in non-user
+    wakes (probe.probe_wakes); `acted`: what
     each tool that did act did. C:
     - `tool_unclassified:<t>`: in neither USER_WAKE_TOOLS nor UNGATED_TOOLS;
     - `wake_gate:<t>`: a USER_WAKE_TOOLS member that did not refuse;

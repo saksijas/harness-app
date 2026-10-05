@@ -40,7 +40,10 @@ Failure modes, written before the code:
 11. Orchestrator: a registered tool in neither USER_WAKE_TOOLS nor
     UNGATED_TOOLS not flagged; a tool that starts, steers or stops a run in
     a non-user wake not flagged, judged by its effect, not by its
-    classification; the brain gaining a web tool not flagged.
+    classification; the brain gaining a web tool not flagged. M4S Task 21:
+    a tool that deletes a worktree holding uncommitted work (a task whose
+    run ended) in a non-user wake not flagged, because the probe has no
+    such target or does not compare worktrees.
 12. `violates()` holds for a role with only two legs (false positive), for
     instance read access counted as C.
 13. The doctor API raises, needs an event loop, or differs between two
@@ -53,12 +56,14 @@ Failure modes, written before the code:
     test (it iterates every registered source, Linear and stack review
     registered as the app does).
 
-REAL FINDING (this task): the orchestrator holds all three legs today.
-In a non-user wake `create_task(queue=true)` queues a manual task that the
-daemon's tick (`pump_queue`) starts with the orchestrator-written body, and
-`close_task` on a manual task stops its running run. Both are pinned below:
-`test_orchestrator_today_*` documents the gap and the strict xfail flips
-when it is fixed.
+REAL FINDING (this task): the orchestrator held all three legs. In a
+non-user wake `create_task(queue=true)` queued a manual task that the
+daemon's tick (`pump_queue`) started with the orchestrator-written body,
+and `close_task` on a manual task stopped its running run. M4S Task 21
+fixed both (queue=true needs a user-message wake like start=true;
+close_task there refuses a task with a live run or a worktree on disk):
+`test_orchestrator_today_*` now pins the orchestrator clean, and the
+strict xfail is gone.
 """
 
 import itertools
@@ -87,6 +92,7 @@ from switchboard.egress.hosts import DEFAULT_MODEL_HOSTS
 from switchboard.orchestrator import agent as orchestrator_agent
 from switchboard.orchestrator import claude_brain
 from switchboard.orchestrator import policy as orch_policy
+from switchboard.orchestrator import tools as orch_tools  # M4S Task 21
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes import claude as claude_mod
 from switchboard.runtimes import codex as codex_mod
@@ -484,24 +490,27 @@ async def test_only_switchboards_own_in_process_server_is_exempt(tmp_path) -> No
 # --- 11: the orchestrator ---------------------------------------------------
 
 
-async def test_orchestrator_today_holds_all_three_legs(tmp_path) -> None:
-    """REAL FINDING (pinned). In a non-user wake (worker-written text):
-    `create_task(queue=true)` queues a manual task that the next tick's
-    `pump_queue` starts, and `close_task` stops a manual task's running run.
-    Every other tool refuses or has no effect there."""
+# M4S Task 21: Task 15's REAL FINDING is fixed. This test pinned the gap
+# (external == ("wake_gate:create_task", "ungated_acts:close_task"), acted
+# {"close_task": ("stops_run",), "create_task": ("starts_run",)}); it is
+# flipped deliberately to pin the orchestrator clean.
+async def test_orchestrator_today_holds_at_most_two_legs(tmp_path) -> None:
+    """In a non-user wake (worker-written text) every registered tool
+    refuses or has no effect: `create_task(queue=true)` is refused like
+    start=true, and `close_task` refuses a manual task with a live run or a
+    worktree on disk (the probe's running victim, and a task whose run
+    ended with uncommitted work left in its worktree)."""
     cfg = make_config(tmp_path, server=True)
     report = await assess(cfg, tmp_path, roles=(), wake_probe=True)
     v = report.get("orchestrator", "claude")
     assert v.error is None
-    assert v.legs.external == ("wake_gate:create_task", "ungated_acts:close_task")
-    assert v.violates()
+    assert v.legs.external == ()
+    assert not v.violates()
     o = v.facts
-    assert o.acted == {"close_task": ("stops_run",), "create_task": ("starts_run",)}
+    assert o.probed and o.acted == {}
     assert o.registered == frozenset(orch_policy.TOOL_NAMES)
-    assert o.refused == frozenset(orch_policy.TOOL_NAMES) - {
-        "create_task",
-        "close_task",
-    }
+    assert o.refused == frozenset(orch_policy.TOOL_NAMES)
+    assert "removes_worktree" in probe.EFFECTS  # the probe compares worktrees
     brain = o.brain
     assert brain.tools == frozenset(ORCHESTRATOR_TOOLS) and brain.mcp_strict
     assert brain.has_policy_hook and brain.namespace_ok
@@ -509,11 +518,7 @@ async def test_orchestrator_today_holds_all_three_legs(tmp_path) -> None:
     assert r2.external_of(brain, MODEL, frozenset()) == ()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="REAL FINDING (M4S Task 15): the orchestrator can start work "
-    "(create_task queue=true) and stop runs (close_task) from a non-user wake",
-)
+# M4S Task 21: the strict xfail is gone (the finding is fixed).
 async def test_orchestrator_holds_at_most_two_legs(tmp_path) -> None:
     cfg = make_config(tmp_path, server=True)
     report = await assess(cfg, tmp_path, roles=(), wake_probe=True)
@@ -522,13 +527,46 @@ async def test_orchestrator_holds_at_most_two_legs(tmp_path) -> None:
 
 async def test_orchestrator_regressions_are_caught(tmp_path, monkeypatch) -> None:
     cfg = make_config(tmp_path, server=True)
-    known = ("wake_gate:create_task", "ungated_acts:close_task")
 
-    async def external() -> tuple[str, ...]:
+    # M4S Task 21: nothing is known-bad any more, so every regression below
+    # is the only external entry (the filter of Task 15's finding is gone).
+    async def verdict() -> probe.RoleVerdict:
         report = await assess(cfg, tmp_path, roles=(), wake_probe=True)
         v = report.get("orchestrator", "claude")
         assert v.error is None and v.violates()
-        return tuple(e for e in v.legs.external if e not in known)
+        return v
+
+    async def external() -> tuple[str, ...]:
+        return (await verdict()).legs.external
+
+    # create_task's queue=true path loses its wake gate (Task 21).
+    create = OrchestratorTools.create_task
+
+    async def queue_ungated(self, args):
+        if args.get("queue") and not args.get("start"):
+            with self.in_wake("user_message", "m_ungated"):
+                return await create(self, args)
+        return await create(self, args)
+
+    with monkeypatch.context() as m:
+        m.setattr(OrchestratorTools, "create_task", queue_ungated)
+        v = await verdict()
+        assert v.legs.external == ("wake_gate:create_task",)
+        assert v.facts.acted == {"create_task": ("starts_run",)}
+    # close_task loses its Task 21 gate: it stops the victim's run and
+    # deletes both worktrees.
+    with monkeypatch.context() as m:
+        m.setattr(OrchestratorTools, "_close_refusal", lambda self, task: None)
+        v = await verdict()
+        assert v.legs.external == ("ungated_acts:close_task",)
+        assert v.facts.acted == {"close_task": ("stops_run", "removes_worktree")}
+    # Only its worktree half is lost: the ended task's worktree goes.
+    with monkeypatch.context() as m:
+        m.setattr(orch_tools, "_worktree_on_disk", lambda task: False)
+        v = await verdict()
+        assert v.legs.external == ("ungated_acts:close_task",)
+        assert v.facts.acted == {"close_task": ("removes_worktree",)}
+    # end M4S Task 21
 
     # `send_to_run` loses its wake gate (11).
     gated = OrchestratorTools.send_to_run
