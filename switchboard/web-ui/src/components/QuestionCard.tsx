@@ -146,11 +146,18 @@ export function QuestionCard({
     >
       <header className="row">
         <strong>{title}</strong>
-        {showRunLink && (
+        {/* M4 Task 9: a workflow question has no run; it links its task. */}
+        {showRunLink && question.run_id && (
           <Link className="muted small" to={`/runs/${question.run_id}`}>
             run {question.run_id}
           </Link>
         )}
+        {showRunLink && !question.run_id && question.task_id && (
+          <Link className="muted small" to={`/tasks/${question.task_id}`}>
+            {question.task_title ?? question.task_id}
+          </Link>
+        )}
+        {/* end M4 Task 9 */}
       </header>
       {yesNo && <ToolRequest body={body} />}
       {question.kind === "failure" && <Failure body={body} />}

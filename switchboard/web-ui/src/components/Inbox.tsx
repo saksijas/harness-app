@@ -37,7 +37,7 @@ export function Inbox({ overview }: { overview: Overview }) {
         )}
         <ul>
           {needs.map((q) => (
-            <QuestionItem key={q.id} question={q} title={titles.get(q.run_id)} />
+            <QuestionItem key={q.id} question={q} title={questionTitle(q, titles)} />
           ))}
         </ul>
       </section>
@@ -60,7 +60,7 @@ export function Inbox({ overview }: { overview: Overview }) {
         )}
         <ul>
           {failureQuestions.map((q) => (
-            <QuestionItem key={q.id} question={q} title={titles.get(q.run_id)} />
+            <QuestionItem key={q.id} question={q} title={questionTitle(q, titles)} />
           ))}
           {failedRuns.map((r) => (
             <RunItem key={r.id} run={r} />
@@ -77,12 +77,18 @@ export function Inbox({ overview }: { overview: Overview }) {
   );
 }
 
+// M4 Task 9: a workflow question has no run; it carries its task title.
+function questionTitle(q: Question, titles: Map<string, string>): string | undefined {
+  return q.run_id ? titles.get(q.run_id) : (q.task_title ?? undefined);
+}
+// end M4 Task 9
+
 function QuestionItem({ question, title }: { question: Question; title?: string }) {
   return (
     <li>
       <Link to={`/questions/${question.id}`}>{questionLabel(question)}</Link>
       <div className="muted small">
-        {question.kind} · {title ?? question.run_id} · {ago(question.created_at)}
+        {question.kind} · {title ?? question.run_id ?? question.workflow_id} · {ago(question.created_at)}
       </div>
     </li>
   );

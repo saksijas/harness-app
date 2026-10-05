@@ -10,12 +10,17 @@ from typing import Any
 import httpx
 
 from switchboard.channels.render import (
+    DashboardOnly,  # M4 Task 9
+    NeedsText,  # M4 Task 9
     Rendered,
     answered_text,
     callback_to_answer,
+    operator_facing,  # M4 Task 9
     parse_callback,
     question_link,
     render_question,
+    render_workflow_question,  # M4 Task 9
+    task_link,  # M4 Task 9
     text_reply_to_answer,
 )
 from switchboard.channels.telegram_api import Buttons, TelegramApi, TelegramError
@@ -25,6 +30,13 @@ from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import format_status, status_snapshot
 from switchboard.orchestrator.agent import mark_user_message_handled
 from switchboard.text import truncate
+from switchboard.workflow import questions as wq  # M4 Task 9
+
+# M4 Task 9
+STALE_PLAN = (
+    "This plan was replaced by a newer version: open the plan in the dashboard."
+)
+# end M4 Task 9
 
 log = logging.getLogger(__name__)
 
@@ -117,7 +129,7 @@ class TelegramChannel:
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises: it runs inside RunManager.question."""
-        if kind != "question":
+        if kind not in ("question", "workflow_question"):  # M4 Task 9
             return
         try:
             self.post_question(data["question_id"])
@@ -125,7 +137,29 @@ class TelegramChannel:
             log.exception("could not queue question %s for Telegram", data)
 
     def post_question(self, question_id: str) -> None:
-        self._queue_question(self.core.get_question(question_id), None)
+        q = self.core.get_question(question_id)
+        if not operator_facing(q):  # M4 Task 9: D15, only once escalated
+            return
+        self._queue_question(q, None)
+
+    # M4 Task 9
+    def notice(self, text: str) -> None:
+        """A Core notice to the operator (M4: only "PR opened", D15): recorded
+        first, so a restart re-sends it (resend_undelivered)."""
+        row = self.core.record_message("core_to_user", "telegram", text)
+        self.post(truncate(text, f"{self.base_url}/"), message_id=row.id)
+
+    def post_recorded(self, message_id: str) -> None:
+        """Queue a core_to_user row Core wrote in its own transaction (plan
+        review I10: the "PR opened" row deliver_tx writes). A row already
+        queued or already stamped is not queued again."""
+        if message_id in self._queued:
+            return
+        row = self.core.get_message(message_id)
+        if row.external_id is None:
+            self.post(truncate(row.text, f"{self.base_url}/"), message_id=row.id)
+
+    # end M4 Task 9
 
     def resend_undelivered(self) -> None:
         """Channel start step: the phone must get every pending question.
@@ -136,7 +170,12 @@ class TelegramChannel:
         re-queue the orchestrator's unsent replies (see
         Core.undelivered_messages for which ones).
         """
-        for q in self.core.pending_questions():
+        # M4 Task 9: run and workflow questions (plan review I10); a routine
+        # question nobody escalated is not the operator's (D15).
+        for q in self.core.all_pending_questions():
+            if not operator_facing(q):
+                continue
+            # end M4 Task 9
             row = self.core.question_message(q.id, "telegram")
             if row is None:
                 self._queue_question(q, None)
@@ -147,12 +186,26 @@ class TelegramChannel:
                 self.post(
                     truncate(message.text, f"{self.base_url}/"), message_id=message.id
                 )
+        # M4 Task 9: Core notices ("PR opened") never sent; question rows are
+        # the pending-question loop's.
+        for message in self.core.undelivered_messages("core_to_user", "telegram"):
+            if message.question_id is None and message.id not in self._queued:
+                self.post(
+                    truncate(message.text, f"{self.base_url}/"), message_id=message.id
+                )
+        # end M4 Task 9
 
     def _queue_question(self, q: Question, row: Message | None) -> None:
         try:
-            run = self.core.get_run(q.run_id)
-            task = self.core.get_task(run.task_id)
-            rendered = render_question(q, run, task, self.base_url)
+            # M4 Task 9: a workflow question has no run.
+            if q.run_id is None:
+                task = wq.task_of(self.core, q)
+                rendered = render_workflow_question(q, task, self.base_url)
+            else:
+                run = self.core.get_run(q.run_id)
+                task = self.core.get_task(run.task_id)
+                rendered = render_question(q, run, task, self.base_url)
+            # end M4 Task 9
         except Exception:
             log.exception("could not render question %s", q.id)
             link = question_link(self.base_url, q.id)
@@ -329,6 +382,13 @@ class TelegramChannel:
             return INVALID_BUTTON
         try:
             answer, choice = callback_to_answer(q, token)
+        # M4 Task 9: plan-gate buttons that answer nothing.
+        except NeedsText:
+            return "Reply to this message with what to change."
+        except DashboardOnly:
+            link = str(q.body.get("plan_url") or "")
+            return f"Editing is in the dashboard only. {link}".strip()
+        # end M4 Task 9
         except ValueError:
             try:
                 text_reply_to_answer(q, "x")
@@ -400,6 +460,8 @@ class TelegramChannel:
             await self.manager.answer(q.id, answer, via="telegram")
         except AlreadyAnswered as exc:
             return already_answered_text(exc.question)
+        except wq.StaleAnswer:  # M4 Task 9
+            return STALE_PLAN
         except ValueError as exc:
             return f"Invalid answer: {exc}"
         except (NotFound, RunClosed):
@@ -458,13 +520,19 @@ class TelegramChannel:
         return f"Stopped {run.id}."
 
     def _inbox_text(self) -> str:
-        pending = self.core.pending_questions()
+        # M4 Task 9: workflow questions too; routine ones only once escalated.
+        pending = [q for q in self.core.all_pending_questions() if operator_facing(q)]
         if not pending:
             return "No pending questions."
         lines = [f"{len(pending)} pending:"]
         for q in pending[:20]:
-            run = self.core.get_run(q.run_id)
-            task = self.core.get_task(run.task_id)
-            link = question_link(self.base_url, q.id)
+            if q.run_id is None:
+                task = wq.task_of(self.core, q)
+                link = task_link(self.base_url, task.id)
+            else:
+                run = self.core.get_run(q.run_id)
+                task = self.core.get_task(run.task_id)
+                link = question_link(self.base_url, q.id)
+            # end M4 Task 9
             lines.append(f"• {q.kind} — {task.title}: {link}")
         return "\n".join(lines)

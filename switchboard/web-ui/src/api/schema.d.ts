@@ -1037,9 +1037,17 @@ export interface components {
             /** Kind */
             kind: string;
             /** Run Id */
-            run_id: string;
+            run_id: string | null;
             /** Status */
             status: string;
+            /** Step Id */
+            step_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Task Title */
+            task_title?: string | null;
+            /** Workflow Id */
+            workflow_id?: string | null;
         };
         /** QueueOut */
         QueueOut: {

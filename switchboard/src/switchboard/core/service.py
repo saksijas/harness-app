@@ -695,6 +695,15 @@ class Core:
         self, question_id: str, answer: dict[str, Any], *, by: str, via: str
     ) -> Question:
         question = self.get_question(question_id)
+        # M4 Task 9: this compare-and-set knows only the run table; a pending
+        # workflow question would read as "already answered". Those answers go
+        # through the delivery workflow (workflow/questions.py) instead.
+        if question.run_id is None:
+            raise ValueError(
+                f"{question_id} is a workflow question: answer it through its"
+                " delivery workflow"
+            )
+        # end M4 Task 9
         with self.tx():
             cur = self.conn.execute(
                 "UPDATE questions SET status = 'answered', answer_json = ?,"
