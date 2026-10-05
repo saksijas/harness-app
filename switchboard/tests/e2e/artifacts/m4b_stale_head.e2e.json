@@ -1,0 +1,145 @@
+{
+  "worlds": {
+    "base_sticks": [
+      {
+        "changes": [
+          {
+            "field": "base",
+            "now": "main",
+            "pr": 13,
+            "was": "stack-b"
+          }
+        ],
+        "freshness": "stale",
+        "step": "retargeted"
+      },
+      {
+        "changes": [
+          {
+            "field": "base",
+            "now": "main",
+            "pr": 13,
+            "was": "stack-b"
+          }
+        ],
+        "freshness": "stale",
+        "step": "put back"
+      },
+      {
+        "forbidden_gh_calls": [],
+        "gh_calls": [
+          "api user",
+          "pr view"
+        ],
+        "remote_refs_unchanged": true,
+        "step": "end"
+      }
+    ],
+    "during": [
+      {
+        "changes": [
+          {
+            "field": "head",
+            "now": "sha1",
+            "pr": 13,
+            "was": "sha2"
+          }
+        ],
+        "freshness": "stale",
+        "step": "completed stale",
+        "telegram": [
+          "Stack review of octo/app #11, #12, #13 finished, but PR #13 changed during it: the results are stale. Rerun: https://box.ts.net/app/stack-reviews/sr1"
+        ]
+      },
+      {
+        "forbidden_gh_calls": [],
+        "gh_calls": [
+          "api user",
+          "pr view"
+        ],
+        "remote_refs_unchanged": true,
+        "step": "end"
+      }
+    ],
+    "head": [
+      {
+        "changes": [],
+        "freshness": "current",
+        "step": "completed",
+        "telegram": [
+          "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 1 important, 0 cross-stack. https://box.ts.net/app/stack-reviews/sr1"
+        ]
+      },
+      {
+        "changes": [
+          {
+            "field": "head",
+            "now": "sha1",
+            "pr": 12,
+            "was": "sha2"
+          }
+        ],
+        "freshness": "stale",
+        "step": "read after 61 s"
+      },
+      {
+        "stale_line": "> **Stale:** PR #12 head `184d251` \u2192 `ca7ddf9` after this review. Rerun before relying on these findings.",
+        "step": "export"
+      },
+      {
+        "changes": [
+          {
+            "field": "head",
+            "now": "sha1",
+            "pr": 12,
+            "was": "sha2"
+          }
+        ],
+        "freshness": "stale",
+        "step": "check now",
+        "telegram": [
+          "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 1 important, 0 cross-stack. https://box.ts.net/app/stack-reviews/sr1"
+        ]
+      },
+      {
+        "forbidden_gh_calls": [],
+        "gh_calls": [
+          "api user",
+          "pr view"
+        ],
+        "remote_refs_unchanged": true,
+        "step": "end"
+      }
+    ],
+    "unknown": [
+      {
+        "changes": [
+          {
+            "field": "error",
+            "now": "GhFailed"
+          }
+        ],
+        "export_line": "> Freshness could not be checked; the PRs may have changed.",
+        "freshness": "unknown",
+        "step": "completed unknown",
+        "telegram": [
+          "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 1 important, 0 cross-stack. (GitHub could not be checked: the PRs may have changed) https://box.ts.net/app/stack-reviews/sr1"
+        ]
+      },
+      {
+        "changes": [],
+        "freshness": "current",
+        "step": "github back"
+      },
+      {
+        "forbidden_gh_calls": [],
+        "gh_calls": [
+          "api user",
+          "pr view"
+        ],
+        "remote_refs_unchanged": true,
+        "step": "end"
+      }
+    ]
+  }
+}

@@ -903,3 +903,205 @@ def event_count(w: StackWorld) -> int:
 
 
 # end M4b Task 19
+
+# M4b Task 18
+# Helpers for scenarios 2-4 (wrong order, stale head, rerun): requests go
+# through Task 12's HTTP API (`/api/stack-reviews`), the world's current
+# review and workflow follow the response; `restack` rebases a PR's branch
+# onto its base branch's current tip (the test's own push); `stack_brain`
+# teaches the ScriptedBrain one stack request ("review this stack: <urls>")
+# and one confirmation ("yes", retrying with the suggested order) for this
+# test only (monkeypatched, so other scenarios keep their brain).
+_T18_URL = re.compile(r"https://github\.com/\S+")
+_T18_SUGGESTED = re.compile(r"suggested order: ((?:#\d+(?:, )?)+)")
+
+
+def adopt_review(w: StackWorld, body: dict[str, Any]) -> None:
+    """The response's review (and its newest workflow) becomes the world's
+    current one."""
+    w.current_review = body["id"]
+    snap = body.get("snapshot")
+    if snap is not None:
+        w.wf_id = snap["workflow_id"]
+    elif body.get("draft_task_id"):
+        wf = w.call(records.workflow_for_task, w.core, body["draft_task_id"])
+        w.wf_id = wf.id if wf is not None else None
+    w.settle()
+
+
+def post_stack(
+    w: StackWorld,
+    numbers: Any = (11, 12, 13),
+    *,
+    raw: list[str] | None = None,
+    start: bool = True,
+) -> Any:
+    """`POST /api/stack-reviews` (the dashboard's request); a 201 is adopted."""
+    prs = list(raw) if raw is not None else [w.remote.url(n) for n in numbers]
+    r = w.api("POST", "/api/stack-reviews", json={"prs": prs, "start": start})
+    if r.status_code == 201:
+        adopt_review(w, r.json())
+    return r
+
+
+def stack_call(w: StackWorld, verb: str, review_id: str | None = None) -> Any:
+    """`POST /api/stack-reviews/{id}/<verb>` (start, rerun, check); a 200
+    is adopted."""
+    r = w.api("POST", f"/api/stack-reviews/{review_id or w.review_id()}/{verb}")
+    if r.status_code == 200:
+        adopt_review(w, r.json())
+    return r
+
+
+def get_stack(w: StackWorld, snapshot: str | None = None) -> dict[str, Any]:
+    q = f"?snapshot={snapshot}" if snapshot else ""
+    r = w.api("GET", f"/api/stack-reviews/{w.review_id()}{q}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def export_md(w: StackWorld, query: str = "") -> str:
+    r = w.api("GET", f"/api/stack-reviews/{w.review_id()}/export.md{query}")
+    assert r.status_code == 200, r.text
+    return r.text
+
+
+def refusal(
+    w: StackWorld, case: str, numbers: Any = (11, 12, 13), **kw: Any
+) -> dict[str, Any]:
+    """A request that must be refused with no row written: the artifact's
+    `{case, status, kind, reason, fix, suggested_order}`."""
+    before = w.row_counts()
+    r = post_stack(w, numbers, **kw)
+    assert r.status_code in (404, 409, 422), (case, r.status_code, r.text)
+    assert w.row_counts() == before, f"{case}: a refused request wrote rows"
+    d = r.json()["detail"]
+    return {"case": case, "status": r.status_code, "kind": d["kind"],
+            "reason": d["reason"], "fix": d["fix"],
+            "suggested_order": d["suggested_order"]}  # fmt: skip
+
+
+def set_pr_state(w: StackWorld, number: int, state: str) -> None:
+    """`StackRemote.set_state`, keeping the head GitHub reports: the fake gh
+    reads an open PR's head live but returns a closed or merged row as it
+    is, and Task 15's rows carry no `headRefOid` (so `gh pr view` of a
+    merged PR would not parse)."""
+    head = w.remote.sha(number)
+    w.remote.set_state(number, state)
+    rows = [{**p, "headRefOid": head} if p["number"] == number else p for p in w.prs()]
+    w.set_gh(prs=rows)
+
+
+def pr_view_calls(w: StackWorld) -> int:
+    """How many `gh pr view` calls the fake gh has seen so far."""
+    return len([c for c in w.gh_state().get("calls", []) if c[:2] == ["pr", "view"]])
+
+
+def restack(w: StackWorld, number: int) -> str:
+    """Rebase PR `number`'s branch onto its base branch's current tip (the
+    PR author restacking), pushed; its pull ref follows. The new head."""
+    r = w.remote
+    spec = r.specs[number]
+    r._src("rebase", "-q", spec["base"], spec["branch"])
+    sha = r._src("rev-parse", "HEAD")
+    r._push(f"refs/heads/{spec['branch']}:refs/heads/{spec['branch']}")
+    r._set_pull(number, sha)
+    r._settled()
+    return sha
+
+
+def review_through(
+    w: StackWorld,
+    a: StackAgents,
+    numbers: Any = (11, 12, 13),
+    *,
+    packets: dict[int, list[dict]] | None = None,
+    after_pr: Any = None,
+    before_combined_finish: Any = None,
+) -> list[dict]:
+    """Drive the current workflow's reviewers to the end: each `review_pr`
+    (bottom first) writes its verdict (`packets[n]` on PR n) and finishes,
+    `after_pr(n)` runs after PR n's run finished; then the combined review
+    approves (`before_combined_finish()` runs just before its turn ends).
+    Waits for `completed`; returns the runs, bottom first, combined last."""
+    packets = {12: [lock_packet()]} if packets is None else packets
+    runs = []
+    for n in numbers:
+        _, run = w.open_stack_run("review_pr", pr=n)
+        a.stack_verdict(run, packets=packets.get(n, []))
+        a.finish(run)
+        runs.append(run)
+        if after_pr is not None:
+            after_pr(n)
+    if len(numbers) > 1:
+        _, run = w.open_stack_run("review_combined")
+        a.stack_verdict(run)
+        if before_combined_finish is not None:
+            before_combined_finish()
+        a.finish(run)
+        runs.append(run)
+    w.wait_status("completed")
+    return runs
+
+
+def daemon_stack_refs(w: StackWorld, snapshot_id: str) -> list[str]:
+    """The refs the daemon's repo holds under refs/switchboard/stack/<ss>/."""
+    out = git(
+        "for-each-ref", "--format=%(refname)",
+        f"refs/switchboard/stack/{snapshot_id}/", cwd=w.repo_path,
+    )  # fmt: skip
+    return [x.removeprefix(f"refs/switchboard/stack/{snapshot_id}/")
+            for x in out.splitlines() if x]  # fmt: skip
+
+
+def stack_brain(monkeypatch: Any) -> None:
+    """For this test: a `[user_message]` "review this stack: <urls>" calls
+    `create_stack_review` with the URLs in the order written and tells the
+    user the result (`reply_to_user`); a refusal with a suggested order is
+    relayed as a question, and the user's next message "yes" retries with
+    that order (a new user message, as Task 13's rule asks). Anything else
+    goes to the brain the harness already has."""
+    from switchboard.orchestrator.agent import RETRY_NOTE, BrainReply
+    from tests.e2e.m4_harness import ScriptedBrain
+
+    prev = ScriptedBrain.ask
+
+    async def create(brain: Any, urls: list[str]) -> None:
+        got = await brain.call("create_stack_review", {"pr_urls": urls})
+        text = got["content"][0]["text"]
+        if got.get("is_error"):
+            m = _T18_SUGGESTED.search(text)
+            if m is None:
+                reply = "I could not start that stack review: " + text
+            else:
+                order = [int(x) for x in re.findall(r"\d+", m[1])]
+                by_number = {int(u.rstrip("/").rsplit("/", 1)[1]): u for u in urls}
+                brain.w.__dict__["stack_retry"] = [by_number[n] for n in order]
+                reply = (
+                    "Those pull requests are not listed bottom first. "
+                    f"Suggested order: {m[1]}. Review them in that order?"
+                )
+        else:
+            brain.w.__dict__["stack_retry"] = None
+            reply = "Started the stack review: " + json.loads(text)["link"]
+        await brain.call("reply_to_user", {"text": reply})
+
+    async def ask(self: Any, prompt: str) -> Any:
+        head = prompt.removeprefix(RETRY_NOTE).split("\n\nStatus snapshot:\n", 1)[0]
+        said = head.split("The user wrote:\n", 1)[-1].strip()
+        if head.startswith("[user_message]"):
+            if said.startswith("review this stack:"):
+                self.w.brain_prompts.append(prompt)
+                await create(self, _T18_URL.findall(said))
+                return BrainReply("orch-session-1", False, "")
+            retry = self.w.__dict__.get("stack_retry")
+            if said.lower() == "yes" and retry:
+                self.w.brain_prompts.append(prompt)
+                await create(self, list(retry))
+                return BrainReply("orch-session-1", False, "")
+        return await prev(self, prompt)
+
+    monkeypatch.setattr(ScriptedBrain, "ask", ask)
+
+
+# end M4b Task 18

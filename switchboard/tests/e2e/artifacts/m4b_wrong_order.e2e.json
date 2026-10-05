@@ -1,0 +1,188 @@
+[
+  {
+    "closed": "cancelled",
+    "review": "sr1",
+    "snapshot": "ss1",
+    "status": 201,
+    "step": "resubmitted",
+    "workflow_status": "active"
+  },
+  {
+    "closed": "cancelled",
+    "first": [
+      {
+        "args": {
+          "pr_urls": [
+            12,
+            11,
+            13
+          ]
+        },
+        "is_error": true,
+        "result": "stack review not created (wrong_order): the pull requests are not listed bottom first; suggested order: #11, #12, #13 (tell the user and ask before retrying with it)",
+        "tool": "create_stack_review"
+      },
+      {
+        "args": {
+          "text": "Those pull requests are not listed bottom first. Suggested order: #11, #12, #13. Review them in that order?"
+        },
+        "is_error": false,
+        "result": "sent",
+        "tool": "reply_to_user"
+      }
+    ],
+    "second": [
+      {
+        "args": {
+          "pr_urls": [
+            11,
+            12,
+            13
+          ]
+        },
+        "is_error": false,
+        "result": "{\"freshness\": \"current\", \"link\": \"https://box.ts.net/app/stack-reviews/sr2\", \"prs\": [11, 12, 13], \"review_id\": \"sr2\", \"slug\": \"octo/app\", \"snapshot_id\": \"ss2\", \"started\": true, \"status\": \"active\", \"task_id\": \"t1\"}",
+        "tool": "create_stack_review"
+      },
+      {
+        "args": {
+          "text": "Started the stack review: https://box.ts.net/app/stack-reviews/sr2"
+        },
+        "is_error": false,
+        "result": "sent",
+        "tool": "reply_to_user"
+      }
+    ],
+    "step": "orchestrator"
+  },
+  {
+    "closed": "cancelled",
+    "prs": [
+      [
+        11,
+        false,
+        "sha1"
+      ],
+      [
+        12,
+        false,
+        "sha2"
+      ],
+      [
+        14,
+        true,
+        "sha3"
+      ]
+    ],
+    "snapshot": "ss3",
+    "status": 201,
+    "step": "fork on top"
+  },
+  {
+    "closed": "cancelled",
+    "draft_task": "t2",
+    "idle": "create_stack_review runs only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard",
+    "second_start": [
+      409,
+      "not_draft"
+    ],
+    "started_snapshot": "ss4",
+    "step": "run_idle wake then draft",
+    "workflow_status": "active"
+  },
+  {
+    "forbidden_gh_calls": [],
+    "gh_calls": [
+      "api user",
+      "pr view"
+    ],
+    "refusals": [
+      {
+        "case": "top first",
+        "fix": "list the PRs bottom first",
+        "kind": "wrong_order",
+        "reason": "PR #11's base is `main`, but the PR before it (#12) has head `stack-b`. Did you mean #11, #12, #13?",
+        "status": 422,
+        "suggested_order": [
+          11,
+          12,
+          13
+        ]
+      },
+      {
+        "case": "all on main",
+        "fix": "list only PRs that build on each other",
+        "kind": "not_a_stack",
+        "reason": "PR #12's base is `main`, but the PR before it (#11) has head `stack-a`; these PRs do not form one stack (#11 main \u2190 stack-a; #12 main \u2190 stack-b; #13 main \u2190 stack-c)",
+        "status": 422,
+        "suggested_order": null
+      },
+      {
+        "case": "merged bottom",
+        "fix": "the next PR's base is probably the default branch now; check it on GitHub",
+        "kind": "not_open",
+        "reason": "PR #11 is merged; remove it from the list",
+        "status": 422,
+        "suggested_order": null
+      },
+      {
+        "case": "two repos",
+        "fix": "a stack lives in one repository; list only its pull requests",
+        "kind": "mixed_repos",
+        "reason": "the pull requests are in different repositories: octo/app, octo/other",
+        "status": 422,
+        "suggested_order": null
+      },
+      {
+        "case": "unregistered repo",
+        "fix": "switchboard repo add octo/other, or the dashboard's Add repo",
+        "kind": "not_registered",
+        "reason": "octo/other is not a registered repository",
+        "status": 422,
+        "suggested_order": null
+      },
+      {
+        "case": "duplicate",
+        "fix": "list each PR once",
+        "kind": "duplicate",
+        "reason": "PR #11 is listed twice",
+        "status": 422,
+        "suggested_order": null
+      },
+      {
+        "case": "too many",
+        "fix": "review a shorter stack, or raise stack_review.max_prs",
+        "kind": "too_many",
+        "reason": "9 pull requests; at most 8",
+        "status": 422,
+        "suggested_order": null
+      },
+      {
+        "case": "an issue link",
+        "fix": "use links like https://github.com/owner/repo/pull/12, bottom of the stack first",
+        "kind": "bad_url",
+        "reason": "not a GitHub pull request URL: 'https://github.com/octo/app/issues/11'",
+        "status": 422,
+        "suggested_order": null
+      },
+      {
+        "case": "fork in the middle",
+        "fix": "a fork PR can only be the top of the stack",
+        "kind": "fork_below_top",
+        "reason": "PR #14 comes from a fork, so no PR can be stacked on it",
+        "status": 422,
+        "suggested_order": null
+      },
+      {
+        "case": "amended without restacking",
+        "fix": "restack the PRs above it (for example `git rebase --update-refs`), push, and try again",
+        "kind": "not_restacked",
+        "reason": "PR #12 is not based on the current head of PR #11 (`3a4961d`)",
+        "status": 422,
+        "suggested_order": null
+      }
+    ],
+    "remote_refs_unchanged": true,
+    "step": "refusals"
+  }
+]
