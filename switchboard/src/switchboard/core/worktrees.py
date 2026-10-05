@@ -1,4 +1,7 @@
+import asyncio  # M4S Task 13
 import contextlib
+import errno  # M4S Task 13
+import hashlib  # M4S Task 13
 import logging
 import os
 import re  # M4 Task 4
@@ -8,9 +11,15 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING  # M4S Task 13
 
-from switchboard.config import RepoConfig
+from switchboard.config import Config, RepoConfig  # M4S Task 13: Config
 from switchboard.runtimes.env import is_scrubbed
+
+# M4S Task 13
+if TYPE_CHECKING:
+    from switchboard.core.service import Core
+# end M4S Task 13
 
 log = logging.getLogger(__name__)
 
@@ -508,15 +517,23 @@ def changed_files(repo: RepoConfig, worktree: Path | None, branch: str) -> Chang
     return ChangedFiles(base=base[:12], files=kept, total=len(files))
 
 
-def ensure_worktree(repo: RepoConfig, root: Path, task_id: str) -> tuple[Path, str]:
+def ensure_worktree(
+    repo: RepoConfig,
+    root: Path,
+    task_id: str,
+    *,
+    git_config: str | None = None,  # M4S Task 13: see check_git_config
+) -> tuple[Path, str]:
     branch = f"sb/{task_id}"
     path = root / repo.alias / task_id
     if path.exists():
         exclude_artifacts(repo)
         return path, branch
+    check_git_config(repo, git_config)  # M4S Task 13: before any git runs
     path.parent.mkdir(parents=True, exist_ok=True)
     # Drop registrations whose directory was deleted out from under git.
     _git(repo.path, "worktree", "prune")
+    check_git_config(repo, git_config)  # M4S Task 13: right before the add
     if _git(repo.path, "branch", "--list", branch):
         _git(repo.path, "worktree", "add", str(path), branch)
     else:
@@ -597,7 +614,12 @@ def _quiet(repo: RepoConfig, *args: str) -> str:
 
 
 def ensure_worktree_at(
-    repo: RepoConfig, root: Path, task_id: str, start_sha: str
+    repo: RepoConfig,
+    root: Path,
+    task_id: str,
+    start_sha: str,
+    *,
+    git_config: str | None = None,  # M4S Task 13: see check_git_config
 ) -> tuple[Path, str]:
     """The task worktree on branch sb/<task_id>, which a delivery starts at the
     freshly fetched `start_sha` (spec §3.2), not the local default branch. An
@@ -611,6 +633,7 @@ def ensure_worktree_at(
     if path.exists():
         exclude_artifacts(repo)
         return path, branch
+    check_git_config(repo, git_config)  # M4S Task 13: before any git runs
     path.parent.mkdir(parents=True, exist_ok=True)
     _quiet(repo, "worktree", "prune")  # M4 final security review (M11)
     # A reused branch holds worker commits: check them out without the daemon
@@ -619,6 +642,7 @@ def ensure_worktree_at(
         args = ["worktree", "add", str(path), branch]
     else:
         args = ["worktree", "add", "--no-track", "-b", branch, str(path), start_sha]
+    check_git_config(repo, git_config)  # M4S Task 13: right before the add
     _run_git(
         repo.path, args, extra_env=NO_GLOBAL_GIT_CONFIG, timeout=GIT_TIMEOUT_SECONDS * 6
     )
@@ -626,7 +650,13 @@ def ensure_worktree_at(
     return path, branch
 
 
-def add_detached(repo: RepoConfig, path: Path, sha: str) -> Path:
+def add_detached(
+    repo: RepoConfig,
+    path: Path,
+    sha: str,
+    *,
+    git_config: str | None = None,  # M4S Task 13: see check_git_config
+) -> Path:
     """A checkout of `sha` with no branch (plan, check and review workspaces).
     A path that exists is refused: a workspace is never reused for another
     SHA. Blocking."""
@@ -634,8 +664,10 @@ def add_detached(repo: RepoConfig, path: Path, sha: str) -> Path:
         raise ValueError(f"sha must be 40 hex characters, got {sha!r}")
     if os.path.lexists(path):
         raise WorktreeError(f"{path} already exists")
+    check_git_config(repo, git_config)  # M4S Task 13: before any git runs
     path.parent.mkdir(parents=True, exist_ok=True)
     _quiet(repo, "worktree", "prune")  # M4 final security review (M11)
+    check_git_config(repo, git_config)  # M4S Task 13: right before the add
     _run_git(
         repo.path,
         ["worktree", "add", "--detach", str(path), sha],
@@ -647,6 +679,456 @@ def add_detached(repo: RepoConfig, path: Path, sha: str) -> Path:
 
 
 # end M4 Task 4
+
+
+# M4S Task 13
+# The laptop .git/config guard (M4S spec §8, S16). On a laptop (no
+# worker_user) a worker may be able to write the repo's .git/config (a Codex
+# run, an approved escape; the M4 final security review M7 accepted that
+# risk for laptops). A filter driver, core.sshCommand, core.fsmonitor or an
+# include planted there runs as the operator the next time the daemon's git,
+# or an agent CLI's own `git status` outside the sandbox, reads the file.
+# Core records the file's sha256 (repo_guards, migration 8) at `repo add`,
+# at the first start after the upgrade or at first use, and refuses on a
+# mismatch until the operator runs `switchboard repo trust-git-config`.
+# Servers keep .git/config `chattr +i` (doctor, RepoGuard) and skip all of it.
+#
+# SQLite is read and written on the event loop only (guard_git_config,
+# record_*). A thread's `git worktree add` gets the hash the loop confirmed
+# and re-hashes right before git runs (check_git_config), so a write in
+# between is refused too. What the hash cannot cover is refused outright:
+# an include (the included file is not hashed) and extensions.worktreeConfig
+# (git then also reads config.worktree files a build run can write).
+
+MAX_GIT_CONFIG_BYTES = 1 << 20
+GUARD_EVENT = "repo.git_config_trusted"
+# Not "repo": the add-status API reads a repo's newest "repo" event.
+GUARD_SUBJECT = "repo_guard"
+GUARD_BY = ("repo_add", "upgrade", "operator")
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+class GitConfigRefused(WorktreeError):
+    """The guard refused. `kind`: changed | unusable | missing | unrecorded
+    | includes | worktree_config. The message names paths and the alias,
+    never a config value (it reaches events, questions and the API)."""
+
+    def __init__(self, message: str, *, alias: str, kind: str) -> None:
+        super().__init__(message)
+        self.alias = alias
+        self.kind = kind
+
+
+def guard_applies(config: Config) -> bool:
+    """Laptop mode only: a server's .git/config is immutable (chattr +i)."""
+    return not config.settings.worker_user
+
+
+def _config_bytes(git_dir: Path) -> bytes | None:
+    """The bytes of `<git_dir>/config`, or None when there is no such file.
+    Opened with O_NOFOLLOW (a link could point at a file a worker controls)
+    and O_NONBLOCK (a FIFO must not hang the caller). A link, anything but a
+    regular file, more than MAX_GIT_CONFIG_BYTES or an unreadable file
+    raises WorktreeError with the reason, never the content. Blocking."""
+    path = git_dir / "config"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        if exc.errno == errno.ELOOP or os.path.islink(path):
+            raise WorktreeError(f"{path} is a symbolic link") from exc
+        raise WorktreeError(f"{path} cannot be read ({exc.strerror})") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise WorktreeError(f"{path} is not a regular file")
+        chunks: list[bytes] = []
+        total = 0
+        while chunk := os.read(fd, 65536):
+            total += len(chunk)
+            if total > MAX_GIT_CONFIG_BYTES:
+                raise WorktreeError(f"{path} is larger than 1 MiB")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as exc:
+        raise WorktreeError(f"{path} cannot be read ({exc.strerror})") from exc
+    finally:
+        os.close(fd)
+
+
+def git_config_sha256(git_dir: Path) -> str:
+    """sha256 of the bytes of `<git_dir>/config`. A missing file, a link or
+    anything but a small regular file raises WorktreeError. Blocking."""
+    data = _config_bytes(git_dir)
+    if data is None:
+        raise WorktreeError(f"{git_dir / 'config'} does not exist")
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass(frozen=True)
+class ConfigState:
+    """What the guard read: `data` None means no file (not a repository) or
+    an `unusable` one; `extra` is (kind, keys) for settings that come from a
+    file the hash does not cover."""
+
+    path: Path
+    data: bytes | None
+    unusable: str | None = None
+    extra: tuple[str, str] | None = None
+
+    @property
+    def sha256(self) -> str | None:
+        return None if self.data is None else hashlib.sha256(self.data).hexdigest()
+
+
+def read_config_state(repo: RepoConfig) -> ConfigState:
+    """Read `<repo>/.git/config` for the guard. Blocking (file IO and two
+    `git config --file` reads, includes never followed, nothing executed)."""
+    git_dir = repo.path.absolute() / ".git"
+    path = git_dir / "config"
+    try:
+        data = _config_bytes(git_dir)
+    except WorktreeError as exc:
+        return ConfigState(path, None, unusable=str(exc))
+    if data is None:
+        return ConfigState(path, None)
+    includes = config_includes(git_dir)
+    if includes is None:
+        return ConfigState(path, None, unusable=f"git cannot read {path}")
+    if includes:
+        keys = ", ".join(sorted(set(includes)))[:200]
+        return ConfigState(path, data, extra=("includes", keys))
+    if worktree_config_enabled(git_dir):
+        return ConfigState(
+            path, data, extra=("worktree_config", "extensions.worktreeConfig")
+        )
+    return ConfigState(path, data)
+
+
+def _trust(repo: RepoConfig) -> str:
+    return f"`switchboard repo trust-git-config {repo.alias}`"
+
+
+def _refusal(repo: RepoConfig, state: ConfigState, kind: str, when: str = "") -> str:
+    """The refusal text: one path each (it is cut at 500 to 2000 characters
+    where it is shown), the fix last, never a config value."""
+    if kind == "changed":  # M4S spec §8, verbatim
+        return (
+            "the repository's .git/config changed since Switchboard recorded it "
+            "(a build run may have written a filter or hook setting); review it "
+            f"with `git -C {repo.path} config --list --show-origin`, then run "
+            f"{_trust(repo)}"
+        )
+    if kind == "unusable":
+        return (
+            f"{state.unusable}: Switchboard runs no git and starts no agent on "
+            f"{repo.alias} (a link or special file can hide what git reads); "
+            f"fix: put back a plain .git/config file, then run {_trust(repo)}"
+        )
+    if kind == "missing":
+        return (
+            f"{state.path} is missing, but Switchboard recorded it{when} (a "
+            f"build run may have moved it); fix: put it back, then run "
+            f"{_trust(repo)}"
+        )
+    if kind == "unrecorded":
+        return (
+            f"no .git/config guard is recorded for {repo.alias} yet (the daemon "
+            "records one at its next start or first use); fix: restart the "
+            f"daemon, or review it and run {_trust(repo)}"
+        )
+    if kind == "includes":
+        keys = state.extra[1] if state.extra else "include.path"
+        return (
+            f"{state.path} includes other files ({keys}); Switchboard hashes "
+            ".git/config only, so it cannot vouch for the included settings (a "
+            "build run may be able to write that file); fix: move what you need "
+            "into .git/config itself, remove the include (`git config --unset "
+            "include.path`, or `--remove-section` for an includeIf), then run "
+            f"{_trust(repo)}"
+        )
+    return (
+        f"{state.path} enables extensions.worktreeConfig, so git also reads "
+        "config.worktree files a build run can write; fix: move what you need "
+        "into .git/config itself, run `git config --unset "
+        f"extensions.worktreeConfig`, then run {_trust(repo)}"
+    )
+
+
+def _refused(
+    repo: RepoConfig, state: ConfigState, kind: str, when: str = ""
+) -> GitConfigRefused:
+    return GitConfigRefused(
+        _refusal(repo, state, kind, when), alias=repo.alias, kind=kind
+    )
+
+
+@dataclass(frozen=True)
+class GuardRow:
+    repo: str
+    sha256: str
+    recorded_at: str
+    recorded_by: str
+
+
+def guard_row(core: "Core", alias: str) -> GuardRow | None:
+    """The recorded guard of `alias`. Event loop only (SQLite)."""
+    row = core.conn.execute(
+        "SELECT repo, git_config_sha256, recorded_at, recorded_by"
+        " FROM repo_guards WHERE repo = ?",
+        (alias,),
+    ).fetchone()
+    if row is None:
+        return None
+    return GuardRow(row[0], row[1], row[2], row[3])
+
+
+def record_git_config(
+    core: "Core", alias: str, sha256: str, by: str, *, only_if_missing: bool = False
+) -> bool:
+    """Record `sha256` as the trusted .git/config of `alias`, with
+    `repo.git_config_trusted` (repo, sha256, previous, by) in the same
+    transaction. `only_if_missing`: a row that exists stays (False). The row
+    is replaced, never deleted; the events keep every earlier hash. Event
+    loop only (Core is the only writer)."""
+    if by not in GUARD_BY:
+        raise ValueError(f"recorded_by must be one of {GUARD_BY}, got {by!r}")
+    if not _HEX64.fullmatch(sha256):
+        raise ValueError("sha256 must be 64 lowercase hex characters")
+    with core.tx() as conn:
+        old = conn.execute(
+            "SELECT git_config_sha256 FROM repo_guards WHERE repo = ?", (alias,)
+        ).fetchone()
+        if old is not None and only_if_missing:
+            return False
+        conn.execute(
+            "INSERT INTO repo_guards (repo, git_config_sha256, recorded_at,"
+            " recorded_by) VALUES (?, ?, ?, ?) ON CONFLICT(repo) DO UPDATE SET"
+            " git_config_sha256 = excluded.git_config_sha256,"
+            " recorded_at = excluded.recorded_at,"
+            " recorded_by = excluded.recorded_by",
+            (alias, sha256, core.now(), by),
+        )
+        core._event(
+            GUARD_SUBJECT,
+            alias,
+            GUARD_EVENT,
+            repo=alias,
+            sha256=sha256,
+            previous=old[0] if old is not None else None,
+            by=by,
+        )
+    return True
+
+
+def trusted_copy_dir(config: Config) -> Path:
+    """`<state dir>/git/trusted-config`: a copy of every .git/config Core
+    recorded, named by its sha256 (written once, never overwritten), so
+    `trust-git-config` can show the operator what changed."""
+    return config.settings.db_path.parent / "git" / "trusted-config"
+
+
+def save_trusted_copy(config: Config, data: bytes) -> Path | None:
+    """Keep `data` as `<trusted_copy_dir>/<sha256>.config` (0600, dirs 0700).
+    Best effort: the hash in repo_guards is what the guard compares; a copy
+    that cannot be written is logged and the diff falls back to the whole
+    file. Blocking."""
+    name = f"{hashlib.sha256(data).hexdigest()}.config"
+    d = trusted_copy_dir(config)
+    try:
+        for p in (d.parent, d):
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(p, 0o700)
+        dir_fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            try:
+                fd = os.open(
+                    name,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=dir_fd,
+                )
+            except FileExistsError:
+                return d / name  # the same bytes (trusted_copy verifies)
+            try:
+                view = memoryview(data)
+                while view:
+                    view = view[os.write(fd, view) :]
+            finally:
+                os.close(fd)
+        finally:
+            os.close(dir_fd)
+    except OSError as exc:
+        log.warning("could not keep a copy of a trusted .git/config: %s", exc)
+        return None
+    return d / name
+
+
+def trusted_copy(config: Config, sha256: str) -> bytes | None:
+    """The saved copy of the .git/config whose hash is `sha256`, or None when
+    there is none or it no longer matches its name. Blocking."""
+    if not _HEX64.fullmatch(sha256):
+        return None
+    try:
+        data = _config_bytes_at(trusted_copy_dir(config) / f"{sha256}.config")
+    except OSError:
+        return None
+    if data is None or hashlib.sha256(data).hexdigest() != sha256:
+        return None
+    return data
+
+
+def _config_bytes_at(path: Path) -> bytes | None:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_GIT_CONFIG_BYTES:
+            return None
+        return os.read(fd, MAX_GIT_CONFIG_BYTES + 1)
+    finally:
+        os.close(fd)
+
+
+def _judge(core: "Core", repo: RepoConfig, state: ConfigState) -> str | None:
+    """The hash every later git call must still see, or GitConfigRefused.
+    None: no .git/config and nothing recorded (not a repository: fakes, and
+    every git call fails anyway). Event loop only."""
+    row = guard_row(core, repo.alias)
+    if state.unusable is not None:
+        raise _refused(repo, state, "unusable")
+    if state.data is None:
+        if row is None:
+            return None
+        when = f" ({row.recorded_by}, {row.recorded_at})"
+        raise _refused(repo, state, "missing", when)
+    if row is None:
+        raise _refused(repo, state, "unrecorded")
+    if row.sha256 != state.sha256:
+        raise _refused(repo, state, "changed")
+    if state.extra is not None:
+        raise _refused(repo, state, state.extra[0])
+    return state.sha256
+
+
+async def guard_git_config(
+    core: "Core", repo: RepoConfig, config: Config
+) -> str | None:
+    """M4S spec §8, on the event loop, before Core's git touches the repo
+    after a run could have written it (a worktree add, the freeze step, the
+    files panel) and before an agent CLI starts or reopens in it. Laptop
+    only: a server returns None at once (chattr +i is its control).
+
+    Returns the confirmed sha256, which a thread's `git worktree add` gets as
+    `git_config=` (check_git_config). A repo without a row is recorded
+    (`upgrade`: registered before M4S, or added to repos.yaml by hand) and
+    passes. Raises GitConfigRefused (a WorktreeError) with the reason and
+    the fix `switchboard repo trust-git-config <alias>`."""
+    if not guard_applies(config):
+        return None
+    state = await asyncio.to_thread(read_config_state, repo)
+    if (
+        state.data is not None
+        and state.sha256 is not None
+        and guard_row(core, repo.alias) is None
+        and record_git_config(
+            core, repo.alias, state.sha256, "upgrade", only_if_missing=True
+        )
+    ):
+        await asyncio.to_thread(save_trusted_copy, config, state.data)
+    return _judge(core, repo, state)
+
+
+def git_config_refusal(
+    core: "Core", repo: RepoConfig, config: Config
+) -> GitConfigRefused | None:
+    """What the guard would refuse now, without recording anything (doctor:
+    `kind` unrecorded is a repo the daemon will record at its next start).
+    None on a server, or when the guard would pass. Blocking; reads
+    SQLite, so call it where the caller's Core lives."""
+    if not guard_applies(config):
+        return None
+    try:
+        _judge(core, repo, read_config_state(repo))
+    except GitConfigRefused as exc:
+        return exc
+    return None
+
+
+def git_config_problem(core: "Core", repo: RepoConfig, config: Config) -> str | None:
+    """`git_config_refusal` as text (with the fix), or None."""
+    refusal = git_config_refusal(core, repo, config)
+    return None if refusal is None else str(refusal)
+
+
+def check_git_config(repo: RepoConfig, expected: str | None) -> None:
+    """In the thread, right before a daemon `git worktree add` (and before
+    the prune before it): `<repo>/.git/config` must still hash to the
+    `expected` sha256 the event loop confirmed (`guard_git_config`). None:
+    nothing to check (a server, or a caller with no guard: the daemon's own
+    callers always pass it; a test pins that). Never touches SQLite."""
+    if expected is None:
+        return
+    git_dir = repo.path.absolute() / ".git"
+    state = ConfigState(git_dir / "config", None)
+    try:
+        data = _config_bytes(git_dir)
+    except WorktreeError as exc:
+        state = ConfigState(state.path, None, unusable=str(exc))
+        raise _refused(repo, state, "unusable") from exc
+    if data is None:
+        raise _refused(repo, state, "missing")
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise _refused(repo, state, "changed")
+
+
+def record_missing_guards(core: "Core", config: Config) -> list[str]:
+    """At daemon start (app.build), laptop mode: record a guard (`upgrade`)
+    for every configured repo that has none, and keep a copy for the diff.
+    Exactly once per repo: an existing row is never touched. A repo whose
+    .git/config cannot be used is logged and skipped (the guard refuses it
+    at use); one without a .git/config is not a repository. Returns the
+    aliases recorded. Blocking, before the event loop runs."""
+    if not guard_applies(config):
+        return []
+    done: list[str] = []
+    for repo in config.repos:
+        if guard_row(core, repo.alias) is not None:
+            continue
+        try:
+            data = _config_bytes(repo.path.absolute() / ".git")
+        except WorktreeError as exc:
+            log.warning("no .git/config guard recorded for %s: %s", repo.alias, exc)
+            continue
+        if data is None:
+            continue
+        sha = hashlib.sha256(data).hexdigest()
+        if record_git_config(core, repo.alias, sha, "upgrade", only_if_missing=True):
+            save_trusted_copy(config, data)
+            done.append(repo.alias)
+    return done
+
+
+async def record_added_repo(core: "Core", repo: RepoConfig, config: Config) -> None:
+    """`repo add` (CLI and API): the fresh clone's .git/config is the
+    guard's first record (`repo_add`), laptop mode. Never fails the add
+    (the repo is registered already): a problem is logged and the guard
+    records at first use instead."""
+    if not guard_applies(config):
+        return
+    try:
+        data = await asyncio.to_thread(_config_bytes, repo.path.absolute() / ".git")
+        if data is None:
+            return
+        record_git_config(
+            core, repo.alias, hashlib.sha256(data).hexdigest(), "repo_add"
+        )
+        await asyncio.to_thread(save_trusted_copy, config, data)
+    except Exception:
+        log.exception("could not record the .git/config guard of %s", repo.alias)
+
+
+# end M4S Task 13
 
 
 SWITCHBOARD_DIR = ".switchboard"  # per-worktree scratch (M3b artifacts, tmp)

@@ -179,7 +179,12 @@ class StackSteps(AgentSteps):
                 return ws.id, Path(ws.path)  # a retry or a recovery reuses it
         repo = self.repo(view)
         root = self.settings.worktree_root / repo.alias
-        path = await asyncio.to_thread(_fresh_detached, repo, root, name, sha)
+        # M4S Task 13: the laptop .git/config guard, then the checkout.
+        git_config = await self._guard(repo)
+        path = await asyncio.to_thread(
+            _fresh_detached, repo, root, name, sha, git_config=git_config
+        )
+        # end M4S Task 13
         return self._register(task.id, ws_kind, path, sha, None), path
 
     async def _git_facts(

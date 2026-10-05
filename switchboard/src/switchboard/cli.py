@@ -228,6 +228,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "repo" and args.repo_command in ("add", "list"):
         return repo_cli.run(args, config)
     # end M3c Task 9
+    # M4S Task 13
+    if args.command == "repo" and args.repo_command == "trust-git-config":
+        return repo_cli.run(args, config)
+    # end M4S Task 13
 
     if args.command == "repo":
         known = [r.alias for r in config.repos]
