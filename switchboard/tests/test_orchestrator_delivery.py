@@ -109,6 +109,36 @@ async def test_create_delivery_outside_a_user_wake_is_a_draft(world, tools, kind
     assert wf.status == "draft" and wf.admitted_at is None
 
 
+# M4S Task 21 (failure mode 15 of tests/test_m4s_wake.py): a non-user wake
+# makes only an unqueued draft, whatever start says, the daemon's tick
+# included: no queue position, no step, no run.
+@pytest.mark.parametrize("start", [True, False, None])
+@pytest.mark.parametrize(
+    ("kind", "message_id"),
+    [("run_idle", None), ("question", None), ("task_start_failed", None),
+     ("events", None), (None, None), ("user_message", "")],
+)  # fmt: skip
+async def test_a_non_user_wake_makes_only_an_unqueued_delivery_draft(
+    world, tools, start, kind, message_id
+):
+    t, wake = tools
+    wake.kind, wake.message_id = kind, message_id
+    args = {"title": f"Draft {kind}", "repo": "app", "request": "r"}
+    if start is not None:
+        args["start"] = start
+    r = payload(await t.create_delivery(args))
+    await world.manager.pump_queue()
+    task = world.core.get_task(r["task_id"])
+    assert (r["status"], r["started"]) == ("draft", False)
+    assert (task.status, task.queue_pos) == ("draft", None)
+    wf = records.workflow_for_task(world.core, task.id)
+    assert wf.status == "draft" and records.steps_of(world.core, wf.id) == []
+    assert world.core.list_runs(task_id=task.id) == []
+
+
+# end M4S Task 21
+
+
 async def test_create_delivery_starts_only_in_a_user_wake(world, tools):
     t, wake = tools
     m = world.core.record_message("user_to_orch", "telegram", "make queue 409 on locks")

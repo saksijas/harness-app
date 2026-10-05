@@ -39,11 +39,14 @@ TOOL_NAMES = (
 # _needs_user_message, or a draft-only path through _user_wake()).
 USER_WAKE_TOOLS: frozenset[str] = frozenset(
     {
-        "create_task",  # its start=true path
+        # M4S Task 21: its queue=true path too (pump_queue starts a queued
+        # task); otherwise only a plain, unqueued draft.
+        "create_task",  # its start=true and queue=true paths
         "start_run",
         "send_to_run",
         "interrupt_run",
         "stop_run",
+        # M4S Task 21: otherwise only an unqueued draft (never started).
         "create_delivery",  # starts only from a user message; otherwise a draft
         "deliver_linear_issue",
         "create_stack_review",
@@ -53,9 +56,14 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
-    "reorder_queue": "reorders queued tasks only; starts, steers or stops nothing",
-    "close_task": "closes a manual task only once no question is pending; a "
-    "delivery's close needs a user-message wake (checked in close_task)",
+    # M4S Task 21: reasons checked against the Task 15 evaluator's finding.
+    "reorder_queue": "reorders tasks the user already queued; it never queues "
+    "a draft, and starts, steers or stops nothing",
+    "close_task": "outside a user-message wake closes only a manual task with "
+    "no live run and no worktree on disk, so it stops nothing and deletes no "
+    "work (checked in close_task); never one with a pending question, and a "
+    "delivery or stack review only in a user-message wake",
+    # end M4S Task 21
     "reply_to_user": "talks to the user only, who is the human in the loop",
     "answer_question": "routine questions only, in their own wake or a user "
     "wake; Core refuses every other kind",

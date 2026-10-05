@@ -1,0 +1,39 @@
+# M4S Task 10 (spec §5.3): the CONNECT-only allowlisting proxy for
+# namespace %i (switchboard/egress/proxy.py), started by its socket. It runs
+# as sbproxy in the HOST namespace (it resolves and dials with the host's
+# network) and serves the socket systemd made inside %i. It holds no
+# credential and needs no config. Installed as
+# /etc/systemd/system/switchboard-egress@.service (root:root 0644); never
+# enabled itself (socket activation).
+[Unit]
+Description=Switchboard egress proxy for %i
+Requires=switchboard-egress@%i.socket
+After=switchboard-egress@%i.socket
+
+[Service]
+User=sbproxy
+Group=sbproxy
+# /etc/switchboard is root:switchboard 0750, so sbproxy cannot reach the
+# hosts file by its path: systemd reads it as root at every start and hands
+# the proxy a private copy (%d is $CREDENTIALS_DIRECTORY, systemd 248 or
+# later). egress-setup's try-restart re-reads it after a change.
+LoadCredential=hosts:/etc/switchboard/egress/%i.hosts
+ExecStart=/opt/switchboard/app/switchboard/.venv/bin/switchboard egress proxy --ns %i --hosts %d/hosts --systemd-socket
+# Exit 64: the namespace name, the hosts file or the socket was refused; a
+# restart would be refused again.
+Restart=on-failure
+RestartPreventExitStatus=64
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077

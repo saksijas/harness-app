@@ -101,14 +101,25 @@ def test_sudoers_allows_only_the_three_wrappers() -> None:
     # check-worker rule (validation commands as sbworker) is the third.
     lines = keys(DEPLOY / "sudoers")
     rules = [line for line in lines if not line.startswith("Defaults")]
+    # M4S Task 10, a deliberate change: the root launcher sb-netns-exec is
+    # the fourth rule (as root) and keeps the union of the two worker lists
+    # (pinned in tests/test_deploy_egress.py).
+    netns_exec = "/usr/local/libexec/switchboard/sb-netns-exec"
     assert rules == [
         f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}",
         f"switchboard ALL=(sbcodex) NOPASSWD: {CODEX_WORKER}",
         f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}",  # M4 Task 10
+        f"switchboard ALL=(root) NOPASSWD: {netns_exec}",  # M4S Task 10
     ]
     defaults = {line.split()[0]: line for line in lines if line.startswith("Defaults")}
     # M4 Task 10: exactly the two worker wrappers keep variables.
-    assert set(defaults) == {f"Defaults!{WORKER}", f"Defaults!{CODEX_WORKER}"}
+    # M4S Task 10: and the launcher.
+    assert set(defaults) == {
+        f"Defaults!{WORKER}",
+        f"Defaults!{CODEX_WORKER}",
+        f"Defaults!{netns_exec}",
+    }
+    # end M4S Task 10
     prefix = f'Defaults!{WORKER} env_keep += "'
     line = defaults[f"Defaults!{WORKER}"]
     assert line.startswith(prefix) and line.endswith('"')
@@ -1073,7 +1084,9 @@ def test_sudoers_m4_lines() -> None:
     text = (DEPLOY / "sudoers").read_text()
     # M4 security review: pair 5 (useReplaceRefs); final review: pair 6
     for n in (3, 4, 5, 6):
-        assert text.count(f"GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}") == 2
+        # M4S Task 10, a deliberate change: 3 (was 2), the launcher's line
+        # keeps the union of both wrappers' lists.
+        assert text.count(f"GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}") == 3
     assert f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}" in text
     assert f"Defaults!{CHECK_WORKER}" not in text
     assert "!env_reset" not in text and "setenv" not in text.lower()
