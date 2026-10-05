@@ -64,6 +64,16 @@ BLOCKED_NETS = tuple(
         "64:ff9b::/96",
     )
 )
+# M4S Task 7: what a rebinding answer could still reach: the unspecified
+# `::` (Linux dials it as the local host, like 0.0.0.0) with the rest of the
+# deprecated IPv4-compatible block ::/96, the IPv4-translated block
+# ::ffff:0:0:0/96, local-use NAT64 64:ff9b:1::/48 (it embeds IPv4 like
+# 64:ff9b::/96) and IPv6 multicast ff00::/8 (the 224/4 twin).
+BLOCKED_NETS += tuple(
+    ipaddress.ip_network(n)
+    for n in ("::/96", "::ffff:0:0:0/96", "64:ff9b:1::/48", "ff00::/8")
+)
+# end M4S Task 7
 MAX_HOSTS = 32
 
 
