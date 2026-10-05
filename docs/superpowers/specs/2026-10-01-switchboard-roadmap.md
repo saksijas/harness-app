@@ -315,11 +315,32 @@ the server sandbox yet (the deploy README's "M4 live checklist").
 
 ### M4L — Linear intake
 
-A small milestone right after M4 that reuses the delivery pipeline. A Linear source behind
-the M4 intake interface: pick an assigned issue (or paste an ID/URL), capture its title,
-description and comments as the brief, admit it through the same plan gate, and comment the
-PR link on the issue when the delivery opens it. One delivery per issue; Linear state is
-never changed, and nothing starts because an issue was assigned.
+A small milestone right after M4 that reuses the delivery pipeline unchanged. Design:
+[M4L spec](2026-10-04-switchboard-m4l-linear-intake-design.md); plan:
+[M4L plan](../plans/2026-10-04-switchboard-m4l-linear-intake.md) (16 tasks in six waves).
+Written unattended (2026-10-04); every product decision is listed in the spec's "Decisions
+made unattended — review" (U1-U23).
+
+- **Intake:** Switchboard polls Linear every 60 s (Tailscale only, so no webhooks) for
+  issues assigned to the operator with the label `switchboard`, routes each to one repo by
+  `linear_team` (+ optional `linear_project`) in `repos.yaml`, and admits it through M4's
+  `admit_delivery` with the issue's title, description and comments as the brief, fenced as
+  untrusted text. The operator can also paste an issue id/URL or say "deliver ENG-123".
+- **Admission:** planning starts by itself when the operator's own Linear user added the
+  label (planning is read-only; the plan gate always asks); a label added by someone else
+  waits for a Start tap. At most 3 Linear deliveries are open at a time. One delivery per
+  issue, enforced by the database.
+- **Write-back:** journaled and idempotent like M4 publication, and never blocking a
+  delivery: on plan approval a comment and "In Progress"; on PR opened the PR attached, a
+  comment and "In Review" (not for a not-approved draft); a comment when a delivery is
+  stopped after that. Forward-only state moves; nothing at pickup or per review round.
+- **Auth:** a personal API key in a daemon-only file (`switchboard linear
+  login|status|logout`), with the gh token's rules: scrubbed from workers, denied to
+  sandboxes and the check-worker, checked by doctor.
+
+This replaces the earlier sketch's "Linear state is never changed, and nothing starts because
+an issue was assigned" (operator intent 2026-10-04: state transitions and auto-started
+planning; spec §16).
 
 ### M4b — Read-only existing PR-stack review
 
