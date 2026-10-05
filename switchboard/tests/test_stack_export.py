@@ -392,7 +392,7 @@ def test_fenced_text_is_literal_not_html_escaped():
     """M4b final fix 15: GitHub shows a fence literally; `&lt;` would show."""
     v = hostile_view()
     md = ex.render_markdown(v)
-    prose, code = split_markdown(md)
+    _prose, code = split_markdown(md)
     fenced = "\n".join(code)
     assert "<img src=x onerror=alert(1)>" in fenced
     assert "&lt;" not in fenced and "&gt;" not in fenced
