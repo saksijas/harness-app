@@ -46,6 +46,14 @@ class RunSpec:
     # (runtimes/tool_profiles); () = the capability's profile.
     tools: tuple[str, ...] = ()
     # end M4S Task 5
+    # M4S Task 12: a core.mcp_pins.PinSet (the repo's live pins for this
+    # runtime and the roots no pinned file may live under), set by
+    # RunManager._spec while allow_mcp; None otherwise. This supersedes the
+    # allow_mcp comment above: Claude is always strict and gets only pinned
+    # servers; Codex turns off every server of every config layer but its
+    # session flags, unless allow_mcp and the server is pinned.
+    mcp_pins: Any = None
+    # end M4S Task 12
 
 
 class RuntimeCallbacks(Protocol):

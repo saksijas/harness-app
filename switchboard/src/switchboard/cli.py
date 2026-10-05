@@ -229,6 +229,11 @@ def main(argv: list[str] | None = None) -> int:
         return repo_cli.run(args, config)
     # end M3c Task 9
 
+    # M4S Task 12: repo subcommands that carry their own handler (repo_cli).
+    if args.command == "repo" and getattr(args, "repo_handler", None) is not None:
+        return args.repo_handler(args, config)
+    # end M4S Task 12
+
     if args.command == "repo":
         known = [r.alias for r in config.repos]
         if args.alias is not None and args.alias not in known:

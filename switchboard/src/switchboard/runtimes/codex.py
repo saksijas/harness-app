@@ -26,7 +26,10 @@ rejects an override for a server it cannot resolve to a transport, and a
 while it starts (codex-cli 0.159.3). If that view cannot be read, or has a
 layer type or shape this code does not know, the run is refused (fails
 closed). The run is told which servers were turned off, and skills may not
-install MCP servers of their own (`skill_mcp_dependency_install`).
+install MCP servers of their own (`skill_mcp_dependency_install`). M4S Task
+12: every layer's servers but the session flags', the account's own
+included, on every run, unless the repo allows MCP and the server is pinned
+(`mcp_overrides`, core/mcp_pins).
 
 Routine questions (M4 Task 13b, plan review I7): only when the run's spec
 carries `routine_tool` (a delivery step run while
@@ -45,14 +48,17 @@ import contextlib
 import json
 import logging
 import shlex
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from switchboard.config import Config
-from switchboard.core import worktrees
+from switchboard.core import (
+    mcp_pins,  # M4S Task 12
+    worktrees,
+)
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes import worker_tools  # M4 Task 13b
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
@@ -183,8 +189,85 @@ def web_search_problem(result: Any) -> str | None:
 # end M4S Task 5
 
 
+# M4S Task 12: every MCP server of every config layer is turned off unless
+# the repo allows MCP and the server is pinned (spec §6.1, S13; audit 4b: an
+# account's own CODEX_HOME/config.toml servers used to load for every role).
+# Switchboard's own session flags are the one layer left alone; a layer type
+# this code does not know still refuses the run.
+PIN_LAYERS = frozenset((OPERATOR_LAYERS - {"sessionFlags"}) | {"project"})
+REFUSED_PREFIX = "[switchboard] refused to start Codex: "
+# Run notes naming the servers turned off (the first is M3b's text).
+NOTE_REPO_OFF = (
+    "[switchboard] turned off this repository's Codex MCP servers "
+    "(allow_mcp is false): "
+)
+NOTE_UNPINNED = (
+    "[switchboard] turned off this repository's Codex MCP servers that are not "
+    "pinned (switchboard repo mcp-pin): "
+)
+NOTE_ACCOUNT_OFF = (
+    "[switchboard] turned off MCP servers from Codex's own configuration (the "
+    "account's config.toml or a managed layer; M4S): "
+)
+
+
+def _layer_servers(result: Any) -> Iterator[tuple[str, str, Any]]:
+    """(layer type, server name, definition) for every MCP server in every
+    layer of `config/read` but the session flags. ValueError on any shape
+    this code does not understand."""
+    layers = result.get("layers") if isinstance(result, dict) else None
+    if not isinstance(layers, list):
+        raise ValueError("config/read returned no layers")
+    for layer in layers:
+        if not isinstance(layer, dict) or not isinstance(layer.get("name"), dict):
+            raise ValueError("config/read returned a malformed layer")
+        kind = layer["name"].get("type")
+        if kind == "sessionFlags":
+            continue  # Switchboard's own overrides
+        known = isinstance(kind, str) and kind in OPERATOR_LAYERS
+        if kind != "project" and not known:
+            raise ValueError(f"config/read returned an unknown layer {kind!r}"[:200])
+        config = layer.get("config")
+        if config is None and kind != "project":
+            config = {}  # an operator layer that sets nothing
+        if not isinstance(config, dict):
+            raise ValueError(f"config/read returned a {kind} layer without config")
+        servers = config.get("mcp_servers", {})
+        if not isinstance(servers, dict):
+            raise ValueError("config/read returned malformed mcp_servers")
+        for name, definition in servers.items():
+            yield kind, str(name), definition
+
+
+def mcp_overrides(
+    result: Any, pinned: Collection[str] = ()
+) -> dict[str, dict[str, Any]]:
+    """`config/read` result -> a thread override turning off every MCP server
+    of every layer but the session flags, except the `pinned` names (checked
+    against their pins by the caller). Each override repeats the server's
+    transport key: without a valid one Codex rejects the whole thread, which
+    also fails closed. Raises ValueError on any shape it does not understand."""
+    overrides: dict[str, dict[str, Any]] = {}
+    for _kind, name, definition in _layer_servers(result):
+        if name in pinned:
+            continue
+        off = overrides.setdefault(name, {})
+        if isinstance(definition, dict):
+            for key in ("command", "url"):
+                if isinstance(definition.get(key), str):
+                    off.setdefault(key, definition[key])
+        off["enabled"] = False
+    return overrides
+
+
+# end M4S Task 12
+
+
 def project_mcp_overrides(result: Any) -> dict[str, dict[str, Any]]:
-    """`config/read` result -> a thread override turning off each project MCP
+    """UNUSED since M4S Task 12 (mcp_overrides turns off every layer's
+    servers, not only the project's); kept, never deleted.
+
+    `config/read` result -> a thread override turning off each project MCP
     server. Raises ValueError on any shape it does not understand."""
     layers = result.get("layers") if isinstance(result, dict) else None
     if not isinstance(layers, list):
@@ -372,13 +455,15 @@ class CodexRuntime:
 
     async def _thread_config(
         self, conn: Any, spec: RunSpec, git_env: Mapping[str, str]
-    ) -> tuple[dict[str, Any], list[str]]:
+    ) -> tuple[dict[str, Any], dict[str, str]]:
         """The thread/start and thread/resume `config` ({} = none) and the
-        names of the MCP servers it turns off. Unless the repo allows MCP
-        servers, its servers are turned off and skills may not install their
-        own; the git pin is kept in every command's env. Codex's own view
-        (`config/read`) is read once, when either needs it. Structured, never
-        dotted `-c` keys: server names are raw repo data (`a.b` is one name)."""
+        MCP servers it turns off (name -> "project" or "account"). M4S Task
+        12: every server of every layer but the session flags is turned off
+        unless the repo allows MCP and it is pinned (then checked against its
+        pin), and skills may not install their own; the git pin is kept in
+        every command's env. Codex's own view (`config/read`) is read once.
+        Structured, never dotted `-c` keys: server names are raw repo data
+        (`a.b` is one name)."""
         result: Any = None
         error: Exception | None = None
         # M4S Task 5: read for every run (was: only for MCP or the git pin);
@@ -393,37 +478,81 @@ class CodexRuntime:
             error = exc
         # end M4S Task 5
         config: dict[str, Any] = {}
+        # M4S Task 12: for every run (was: only while allow_mcp is false).
+        # Pins count only while the repo allows MCP. When Codex's view fails
+        # both checks, both reasons are given (MCP first, then web search).
+        pins = spec.mcp_pins if spec.allow_mcp else None
+        pinned = frozenset(pins.by_name()) if pins is not None else frozenset()
         servers: dict[str, dict[str, Any]] = {}
-        if not spec.allow_mcp:
-            if servers := self._mcp_config(result, error):
-                config["mcp_servers"] = servers
-            config["features"] = dict(NO_SKILL_MCP_INSTALL)
-        # M4S Task 5
-        self._verify_web_search(result, error)
-        config.update(CODEX_SETTINGS)
-        # end M4S Task 5
+        mcp_refused: CodexSetupRefused | None = None
+        try:
+            servers = self._mcp_config(result, error, pinned)
+        except CodexSetupRefused as exc:
+            mcp_refused = exc
+        try:
+            self._verify_web_search(result, error)  # M4S Task 5
+        except CodexSetupRefused as exc:
+            if mcp_refused is None:
+                raise
+            also = str(exc).removeprefix(REFUSED_PREFIX)
+            raise CodexSetupRefused(f"{mcp_refused} Also: {also}") from exc
+        if mcp_refused is not None:
+            raise mcp_refused
+        if pinned:
+            await asyncio.to_thread(self._verify_pins, result, spec, pins, pinned)
+        if servers:
+            config["mcp_servers"] = servers
+        config["features"] = dict(NO_SKILL_MCP_INSTALL)
+        config.update(CODEX_SETTINGS)  # M4S Task 5
+        project = {n for kind, n, _ in _layer_servers(result) if kind == "project"}
+        turned_off = {n: "project" if n in project else "account" for n in servers}
+        # end M4S Task 12
         if git_env:
             config["shell_environment_policy"] = pin_env_policy(result, git_env)
-        return ({"config": config} if config else {}), list(servers)
+        return ({"config": config} if config else {}), turned_off
 
     @staticmethod
-    def _mcp_config(result: Any, error: Exception | None) -> dict[str, dict[str, Any]]:
-        """The `mcp_servers` overrides turning off the repo's MCP servers
-        ({} = none), from `result` (config/read) or its `error`. Raises
-        CodexSetupRefused when Codex's view cannot be read or understood,
-        whether or not the worktree has a .codex/ (M3b Task 6 review, ruling
-        6: Codex also reads config the worktree check never sees)."""
+    def _mcp_config(
+        result: Any, error: Exception | None, pinned: Collection[str] = ()
+    ) -> dict[str, dict[str, Any]]:
+        """The `mcp_servers` overrides turning off every MCP server but the
+        `pinned` ones ({} = none), from `result` (config/read) or its
+        `error`. Raises CodexSetupRefused when Codex's view cannot be read or
+        understood, whether or not the worktree has a .codex/ (M3b Task 6
+        review, ruling 6: Codex also reads config the worktree check never
+        sees). M4S Task 12: every layer, and allow_mcp no longer skips it, so
+        the fix line no longer offers allow_mcp."""
         try:
             if error is not None:
                 raise error
-            return project_mcp_overrides(result)
+            return mcp_overrides(result, pinned)  # M4S Task 12
         except (CodexRpcError, ValueError, TimeoutError) as exc:
             raise CodexSetupRefused(
-                "[switchboard] refused to start Codex: its configuration could "
-                f"not be read ({str(exc)[:200] or type(exc).__name__}), so this "
-                "repository's MCP servers cannot be turned off. Fix the error, "
-                "or set allow_mcp: true for the repo in repos.yaml."
+                f"{REFUSED_PREFIX}its configuration could not be read "
+                f"({str(exc)[:200] or type(exc).__name__}), so its MCP servers "
+                "cannot be turned off. Fix the error, then start the run again."
             ) from exc
+
+    # M4S Task 12
+    @staticmethod
+    def _verify_pins(
+        result: Any, spec: RunSpec, pins: Any, pinned: Collection[str]
+    ) -> None:
+        """McpRefused unless every pinned server Codex would load (from any
+        layer but the session flags) matches its pin: definition, env hash,
+        command and file-argument sha256. Blocking (hashing): in a thread."""
+        try:
+            defs = mcp_pins.read_codex_defs(result, layers=PIN_LAYERS, names=pinned)
+        except ValueError as exc:
+            raise mcp_pins.refused(
+                pins.repo,
+                pins.runtime,
+                f"the Codex MCP servers pinned for repo {pins.repo} cannot be "
+                f"checked ({exc})",
+            ) from exc
+        mcp_pins.verify(pins, defs, base=spec.cwd)
+
+    # end M4S Task 12
 
     # M4S Task 5
     @staticmethod
@@ -449,19 +578,37 @@ class CodexRuntime:
     # end M4S Task 5
 
     @staticmethod
-    def _mcp_note(names: Sequence[str]) -> str:
+    def _mcp_note(names: Sequence[str], prefix: str = "") -> str:
         """The run note naming the servers turned off: each name JSON-quoted
         (raw repo data: no newline or control character reaches the run) and
-        cut, at most MAX_NOTE_NAMES of them."""
+        cut, at most MAX_NOTE_NAMES of them. M4S Task 12: `prefix` (default:
+        the repo's servers while allow_mcp is false, the M3b text)."""
         shown = ", ".join(
             json.dumps(n if len(n) <= MAX_NOTE_NAME else n[:MAX_NOTE_NAME] + "...")
             for n in names[:MAX_NOTE_NAMES]
         )
         more = len(names) - MAX_NOTE_NAMES
         return (
-            "[switchboard] turned off this repository's Codex MCP servers "
-            f"(allow_mcp is false): {shown}" + (f" and {more} more" if more > 0 else "")
+            (prefix or NOTE_REPO_OFF)
+            + shown
+            + (f" and {more} more" if more > 0 else "")
         )
+
+    # M4S Task 12
+    @classmethod
+    def _mcp_notes(cls, turned_off: Mapping[str, str], allow_mcp: bool) -> list[str]:
+        """One note for the repo's servers turned off, one for the account's
+        (and managed layers') own."""
+        repo = [n for n, kind in turned_off.items() if kind == "project"]
+        account = [n for n, kind in turned_off.items() if kind != "project"]
+        notes = []
+        if repo:
+            notes.append(cls._mcp_note(repo, NOTE_UNPINNED if allow_mcp else ""))
+        if account:
+            notes.append(cls._mcp_note(account, NOTE_ACCOUNT_OFF))
+        return notes
+
+    # end M4S Task 12
 
     async def _probe_project_trust(self, session: _Session) -> None:
         """Say so when Codex skipped the repo's AGENTS.md / .codex/config.toml.
@@ -608,8 +755,9 @@ class CodexRuntime:
         session.routine = routine  # M4 Task 13b
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
-        if turned_off:  # only now: the thread accepted the overrides
-            await self.callbacks.message(spec.run_id, self._mcp_note(turned_off))
+        # only now: the thread accepted the overrides (M4S Task 12: two notes)
+        for note in self._mcp_notes(turned_off, spec.allow_mcp):
+            await self.callbacks.message(spec.run_id, note)
         # M4 Task 13b: what the thread got, for the run's timeline and for
         # the next prompt of a step that resumes this thread (AgentSteps).
         if refused is not None:

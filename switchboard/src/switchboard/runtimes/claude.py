@@ -22,7 +22,11 @@ from claude_agent_sdk import (
 )
 
 from switchboard.config import Config, SandboxConfig
-from switchboard.core import agent_setup, worktrees
+from switchboard.core import (
+    agent_setup,
+    mcp_pins,  # M4S Task 12
+    worktrees,
+)
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes import worker_tools  # M4 Task 13a
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
@@ -240,6 +244,16 @@ class ClaudeRuntime:
                 )
             }
         # end M4 Task 13a
+        # M4S Task 12: with allow_mcp, the worktree's .mcp.json servers load
+        # only when each matches its pin (definition, env hash, command and
+        # file-argument sha256), passed here by Switchboard itself; the CLI
+        # never reads .mcp.json (strict below). McpRefused fails the run
+        # (error_kind "mcp") before any client exists, at every open.
+        if spec.allow_mcp:
+            pins = spec.mcp_pins or mcp_pins.PinSet(repo="", runtime="claude")
+            pinned = await asyncio.to_thread(mcp_pins.claude_servers, spec.cwd, pins)
+            extra["mcp_servers"] = {**pinned, **extra.get("mcp_servers", {})}
+        # end M4S Task 12
         # M4S Task 5: the role's closed list of built-in tools (`--tools`),
         # from the persona snapshot: WebFetch, WebSearch and Task do not exist
         # in the session, whatever the repo's settings allow. MCP tools are
@@ -260,10 +274,12 @@ class ClaudeRuntime:
             # own skills (they are named in the instructions instead).
             setting_sources=["project"],
             plugins=[{"type": "local", "path": p} for p in spec.plugins],
-            # Repo MCP servers are off unless the repo allows them: with
-            # mcp_servers left at {} the CLI ignores .mcp.json (whatever it
-            # contains), user and plugin MCP servers.
-            strict_mcp_config=not spec.allow_mcp,
+            # M4S Task 12: strict on every run (was `not spec.allow_mcp`): the
+            # CLI loads only `mcp_servers` (the worker server and, with
+            # allow_mcp, the pinned repo servers) and ignores .mcp.json,
+            # user (~/.claude.json) and plugin MCP servers.
+            strict_mcp_config=True,
+            # end M4S Task 12
             can_use_tool=partial(self._can_use_tool, spec, allow_git=allow_git),
             hooks=_capability_hooks(spec, allow_git),
             **extra,

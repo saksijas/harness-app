@@ -115,8 +115,13 @@ async def test_a_pre_m3b_run_that_lost_its_session_gets_the_preset(tmp_path) -> 
     assert o.resume is None and o.system_prompt == CLAUDE_CODE
 
 
-async def test_a_repo_that_allows_mcp_gets_its_mcp_servers(tmp_path) -> None:
-    assert (await options_for(tmp_path, allow_mcp=True)).strict_mcp_config is False
+# M4S Task 12 (deliberate change; was test_a_repo_that_allows_mcp_gets_its_mcp_servers,
+# strict_mcp_config False): every run is strict, and an allow_mcp repo's
+# servers are passed by Switchboard after the pin check (test_mcp_pins.py);
+# with no .mcp.json there are none.
+async def test_a_repo_that_allows_mcp_stays_strict(tmp_path) -> None:
+    o = await options_for(tmp_path, allow_mcp=True)
+    assert o.strict_mcp_config is True and o.mcp_servers == {}
 
 
 async def test_an_unparseable_mcp_json_cannot_add_servers(tmp_path) -> None:

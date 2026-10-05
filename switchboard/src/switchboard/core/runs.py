@@ -15,6 +15,7 @@ from switchboard.core import (
     agent_setup,
     capacity,
     cooldowns,
+    mcp_pins,  # M4S Task 12
     persona_resolve,
     session_move,
     worktrees,
@@ -245,6 +246,18 @@ def _declares_worker_server(path: Path) -> bool:
 # end M4 final security review (M6)
 
 
+# M4S Task 12
+def _refusal_kind(exc: Exception) -> str:
+    """The failure kind of a session that could not open: a policy refusal
+    carries its own (`error_kind`, e.g. mcp_pins.McpRefused's "mcp"), any
+    other error is a crash."""
+    kind = getattr(exc, "error_kind", None)
+    return kind if isinstance(kind, str) and kind else "crash"
+
+
+# end M4S Task 12
+
+
 class RunManager:
     def __init__(
         self, core: Core, config: Config, runtimes: dict[str, WorkerRuntime]
@@ -382,6 +395,12 @@ class RunManager:
             plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
             capability=snap.capability,
             tools=snap.tools,  # M4S Task 5
+            # M4S Task 12: the live pins, read at every open (a re-pin applies
+            # to the next start or resume); none while MCP is off.
+            mcp_pins=mcp_pins.pin_set(self.core, self.config, repo.alias, run.runtime)
+            if (eff.allow_mcp if eff else True)
+            else None,
+            # end M4S Task 12
             allow_mcp=eff.allow_mcp if eff else True,
             disable_mcp=eff.disable_mcp if eff else (),
             legacy_setup=eff is None,
@@ -528,7 +547,11 @@ class RunManager:
             await self.failed(run.id, "crash", f"{failure_prefix}workspace busy: {exc}")
         except Exception as exc:
             log.exception("delivering to run %s failed", run.id)
-            await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
+            # M4S Task 12: a refusal names its kind (McpRefused: "mcp").
+            await self.failed(
+                run.id, _refusal_kind(exc), failure_prefix + (str(exc) or repr(exc))
+            )
+            # end M4S Task 12
 
     async def _resume(
         self,
@@ -815,7 +838,9 @@ class RunManager:
             else:
                 await self.runtimes[runtime].start(self._spec(run), text)
         except Exception as exc:  # runtime could not open a session
-            await self.failed(run.id, "crash", str(exc))
+            # M4S Task 12: a refusal names its kind (McpRefused: "mcp").
+            await self.failed(run.id, _refusal_kind(exc), str(exc))
+            # end M4S Task 12
         # end M4 Task 8
         return self.core.get_run(run.id)
 
