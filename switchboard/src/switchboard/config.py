@@ -30,12 +30,16 @@ SECRET_ENVS = (TELEGRAM_TOKEN_ENV, GOOGLE_CLIENT_SECRET_ENV, VAPID_PRIVATE_KEY_E
 # The dashboard build (web-ui/dist next to src/) in a source checkout.
 DEFAULT_DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "web-ui" / "dist"
 
+# M4S Task 3: github.com is no longer a default. It accepts uploads, so any
+# auto-allowed command could push or exfiltrate to it (audit 1c/5b). An
+# operator may still list it in sandbox.network_allowed_domains. Task 4
+# empties this tuple and moves package hosts to per-repo egress.hosts.
 DEFAULT_SANDBOX_DOMAINS = (
     "pypi.org",
     "files.pythonhosted.org",
     "registry.npmjs.org",
-    "github.com",
 )
+# end M4S Task 3
 
 
 class AccountConfig(BaseModel):

@@ -117,7 +117,8 @@ sandbox:
     - pypi.org
     - files.pythonhosted.org
     - registry.npmjs.org
-    - github.com
+  # github.com is not listed (M4S): it accepts uploads. Add it only if a
+  # build truly needs it; doctor warns.
   excluded_commands: []
 #
 # --- Deliveries (M4) ----------------------------------------------------------
