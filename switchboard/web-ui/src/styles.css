@@ -905,3 +905,72 @@ button.warn {
   color: var(--warn);
 }
 /* end M4L Task 12 */
+
+/* M4b Task 16: the stack review page and request. PR titles, branch names,
+   SHAs, paths, commit subjects and findings have no break opportunity of
+   their own: they wrap instead of widening the page (phone first), and keep
+   their line breaks (plain text, never Markdown). */
+.stack-review,
+.stack-review code,
+.stack-request,
+.stack-request [role="alert"] {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.stack-head h2 {
+  margin: 0;
+}
+
+.stack-head p {
+  margin: 4px 0;
+}
+
+.stack-pr header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.stack-pr p {
+  margin: 4px 0;
+}
+
+.stack-list,
+.stack-findings {
+  padding-left: 1.2em;
+  margin: 4px 0;
+}
+
+.stack-findings > li {
+  margin: 8px 0;
+}
+
+.stack-finding .facts {
+  margin: 4px 0;
+}
+
+.freshness-current {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.freshness-stale {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.stack-export textarea.mono {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+
+.stack-history ul {
+  padding-left: 1.2em;
+}
+/* end M4b Task 16 */

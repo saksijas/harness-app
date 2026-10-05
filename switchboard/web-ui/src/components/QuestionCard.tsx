@@ -177,6 +177,8 @@ export function QuestionCard({
       {question.kind === "failure" && workflow && <CapDetails body={body} />}
       {gate === "plan" && <PlanGate question={question} />}
       {gate === "agent_config" && <AgentConfig body={body} />}
+      {/* M4b Task 16: a stack review's agent-config gate (same body shape). */}
+      {gate === "stack_config" && <AgentConfig body={body} />}
       {question.kind === "routine" && <Routine body={body} />}
       {/* end M4 Task 19 */}
       {question.kind === "decision" && !pending && <DecisionSummary body={body} />}
@@ -223,6 +225,10 @@ export function QuestionCard({
       {/* M4 Task 19: failure, cap and agent-config questions of a workflow. */}
       {pending && workflow && (question.kind === "failure" || gate === "agent_config") && (
         <WorkflowActions body={body} busy={busy} onSend={send} />
+      )}
+      {/* M4b Task 16: Allow / Cancel with Telegram's labels (shared table). */}
+      {pending && workflow && gate === "stack_config" && (
+        <WorkflowActions body={body} busy={busy} onSend={send} confirm={STACK_CONFIRM} />
       )}
       {/* end M4 Task 19 */}
       {pending && question.kind === "decision" && (
@@ -468,6 +474,7 @@ const WORKFLOW_TITLES: Record<string, string> = {
   plan: "Plan approval",
   agent_config: "Agent configuration",
   cycle_cap: "Correction cap reached",
+  stack_config: "Agent configuration in the stack", // M4b Task 16
 };
 
 function workflowTitle(question: Question): string | undefined {
@@ -492,6 +499,11 @@ const CONFIRM: Record<string, string> = {
   cancel: "Cancel this delivery? Nothing more is built or published.",
 };
 
+// M4b Task 16: cancelling a stack review stops a review, not a delivery.
+const STACK_CONFIRM: Record<string, string> = {
+  cancel: "Cancel this stack review? Nothing more is reviewed.",
+};
+
 const NOTE_ACTIONS = ["retry_step", "retry_validation"];
 
 function stringList(value: unknown): string[] {
@@ -502,15 +514,17 @@ function WorkflowActions({
   body,
   busy,
   onSend,
+  confirm = CONFIRM, // M4b Task 16
 }: {
   body: Body;
   busy: boolean;
   onSend: (answer: Answer) => void;
+  confirm?: Record<string, string>;
 }) {
   const [note, setNote] = useState("");
   const actions = failureActions(body);
   const send = (action: string) => {
-    const ask = CONFIRM[action];
+    const ask = confirm[action];
     if (ask && !window.confirm(ask)) return;
     const text = note.trim();
     onSend(NOTE_ACTIONS.includes(action) && text ? { action, note: text } : { action });

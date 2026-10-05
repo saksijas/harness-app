@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { keys, linearKeys } from "../api/queries";
+import { keys, linearKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 
 export type LiveStatus = "connecting" | "live" | "offline";
@@ -68,6 +68,10 @@ export function keysFor(event: ApiEvent): QueryKey[] {
     case "linear":
       return [linearKeys.all, keys.inbox, keys.overview, keys.tasks];
     // end M4L Task 12
+    // M4b Task 16: stack.created/draft_task/findings/freshness/superseded.
+    case "stack_review":
+      return [stackKeys.all, keys.inbox];
+    // end M4b Task 16
     default:
       return [];
   }

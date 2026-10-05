@@ -89,7 +89,15 @@ export function TaskDetail() {
             </button>
           )}
           {/* end M4 Task 19 */}
-          {t.status === "draft" && !delivery && (
+          {/* M4b Task 16: a stack review's task belongs to its review page
+              (started there, never queued; it has no delivery timeline). */}
+          {t.stack_review_id && (
+            <Link className="button" to={`/stack-reviews/${t.stack_review_id}`}>
+              Open stack review
+            </Link>
+          )}
+          {/* end M4b Task 16 */}
+          {t.status === "draft" && !delivery && !t.stack_review_id && (
             <button
               type="button"
               className="primary"
