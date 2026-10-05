@@ -1,17 +1,27 @@
 """The orchestrator's closed tool list: thin calls into RunManager and Core.
 
-There is deliberately no tool that answers a question: permission, approval,
-decision and failure questions go from core to the user only.
+Permission, approval, decision, failure and workflow questions go from core
+to the user only. The one answering tool, `answer_question` (M4 Task 16),
+answers routine questions a worker raised with `ask_orchestrator`; Core
+refuses every other kind (`routine.refuse_orchestrator`, checked again in
+`RunManager.answer`), whatever the model passes.
+
+Deliveries (M4 Task 16): `create_delivery` admits one through
+`workflow.intake` (Core captures the conversation as the brief) and starts
+planning only during a wake caused by a user message (`WakeContext`, set by
+the Orchestrator around each turn); otherwise it is a draft the operator
+starts. Building always waits for the operator's plan approval.
 
 Every tool returns a result and never raises (`_guarded`): a missing argument,
 a wrong type, an unknown id or a closed run comes back as an `is_error` result
 the model can read, instead of a protocol error it would retry blindly.
 """
 
+import contextlib  # M4 Task 16
 import functools
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
@@ -30,8 +40,14 @@ from switchboard.core.runs import (
 from switchboard.core.service import NotFound, TaskClosedError  # M4 Task 11b fixes
 from switchboard.core.snapshot import status_snapshot
 from switchboard.core.worktrees import WorktreeError
+from switchboard.orchestrator.agent import WakeContext  # M4 Task 16
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
+from switchboard.workflow import intake, records, routine  # M4 Task 16
+from switchboard.workflow.intake import (  # M4 Task 16
+    AdmissionRefused,
+    DeliveryPersonas,
+)
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +64,25 @@ PERSONA_LIST_MAX = 20  # names listed in an unknown-persona error
 TEXT_MAX = 32000  # task body, follow-ups, replies to the user
 # A run in these states is blocked on a question only the user may answer.
 USER_ONLY_RUN_STATUSES = ("failed", "waiting")
+# M4 Task 16
+REQUEST_MAX = 8000  # create_delivery's summary of the request
+ANSWER_MAX = 8000  # a routine answer (RunManager.validate_answer's bound)
+NOTE_MAX = routine.MAX_NOTE  # an escalation note
+ID_MAX = 64  # question, message and task ids are short
+REPO_MAX = 200
+DELIVERY_ROLES = ("plan", "build", "review")
+OPEN_DELIVERY = ("draft", "active", "waiting_operator")
+NO_ENGINE = "delivery workflows are not running in this daemon"
+USER_WAKE = "user_message"
+DRAFT_NOTE = (
+    "created as a draft: deliveries start only from a user message; the "
+    "operator can press Start delivery"
+)
+NOT_ROUTINE = (
+    "only routine questions raised with ask_orchestrator can be {verb} by you; "
+    "this one goes to the operator"
+)
+# end M4 Task 16
 
 
 class ToolInputError(ValueError):
@@ -148,7 +183,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "Create a task in a configured repo (alias). It stays a draft unless "
         "queue or start is true; start runs it now if capacity allows. mode "
         "(default code) picks the role; persona is a name from the status "
-        "snapshot (default: the mode's persona); runtime follows the persona.",
+        "snapshot (default: the mode's persona); runtime follows the persona. "
+        "Work to be delivered as a pull request is create_delivery instead.",
         _schema(
             {
                 "title": _TITLE,
@@ -210,16 +246,88 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "user sees anything you say.",
         _schema({"text": _TEXT}, ["text"]),
     ),
+    # M4 Task 16
+    (
+        "create_delivery",
+        "Deliver work as a reviewed pull request: Switchboard captures the "
+        "conversation from from_message_id (the [m_...] id of the user's "
+        "first message about it) as the brief, a Planner writes a plan, and "
+        "the user approves it before anything is built. request is your "
+        "one-paragraph summary. Planning starts now (start, default true) "
+        "only when this wake is a user message; otherwise it stays a draft. "
+        "personas optionally names the plan, build and review personas.",
+        _schema(
+            {
+                "title": _TITLE,
+                "repo": {"type": "string", "maxLength": REPO_MAX},
+                "request": {"type": "string", "maxLength": REQUEST_MAX},
+                "from_message_id": {"type": "string", "maxLength": ID_MAX},
+                "personas": {
+                    "type": "object",
+                    "properties": {
+                        role: {"type": "string", "maxLength": PERSONA_NAME_MAX}
+                        for role in DELIVERY_ROLES
+                    },
+                    "additionalProperties": False,
+                },
+                "start": {"type": "boolean"},
+            },
+            ["title", "repo", "request"],
+        ),
+    ),
+    (
+        "answer_question",
+        "Answer a pending routine question a worker asked you (wake "
+        "routine_question), only with what you verified in the repository, "
+        "the brief or the approved plan. Every other question is the user's.",
+        _schema(
+            {
+                "question_id": {"type": "string", "maxLength": ID_MAX},
+                "text": {"type": "string", "maxLength": ANSWER_MAX},
+            },
+            ["question_id", "text"],
+        ),
+    ),
+    (
+        "escalate_question",
+        "Hand a routine question to the user (scope, risk, permission or "
+        "approval, or anything you cannot verify), with a short note.",
+        _schema(
+            {
+                "question_id": {"type": "string", "maxLength": ID_MAX},
+                "note": {"type": "string", "maxLength": NOTE_MAX},
+            },
+            ["question_id", "note"],
+        ),
+    ),
+    # end M4 Task 16
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
 
 
 class OrchestratorTools:
-    def __init__(self, manager: RunManager, send_to_user: SendToUser) -> None:
+    def __init__(
+        self,
+        manager: RunManager,
+        send_to_user: SendToUser,
+        # M4 Task 16: the delivery engine (None: no deliveries in this
+        # daemon) and the wake context shared with the Orchestrator.
+        *,
+        engine: Any | None = None,
+        wake: WakeContext | None = None,
+    ) -> None:
         self.manager = manager
         self.core = manager.core
         self.send_to_user = send_to_user
+        # M4 Task 16
+        self.engine = engine
+        self.wake = wake if wake is not None else WakeContext()
+        # (message id, repo, title) -> task id: a repeated create_delivery
+        # for the same request in the same user message (a retried wake)
+        # returns the delivery already created instead of a second one.
+        self._delivered: dict[tuple[str, str, str], str] = {}
+        # end M4 Task 16
 
     def record_tool(
         self, tool_name: str, summary: str | dict[str, Any], ok: bool
@@ -269,6 +377,14 @@ class OrchestratorTools:
                 f"persona is longer than {PERSONA_NAME_MAX} characters"
             )
         queue, start = _bool_arg(args, "queue"), _bool_arg(args, "start")
+        # M4 Task 16: a delivery is planned and approved first; a manual
+        # `deliver` builder would skip both.
+        if mode == "deliver":
+            return _error(
+                "mode deliver is not a manual task: use create_delivery (it "
+                "plans first and the user approves the plan before building)"
+            )
+        # end M4 Task 16
         if runtime_arg is not None and runtime_arg not in RUNTIMES:
             return _error("runtime must be one of: " + ", ".join(RUNTIMES))
         try:
@@ -319,7 +435,20 @@ class OrchestratorTools:
         extra = {"mode": task.mode, "persona": persona.name if persona else None}
         if not start:
             return _ok({"task_id": task.id, "status": task.status, **extra})
-        return _merge_payload(await self._start(task.id), extra)
+        started = await self._start(task.id)
+        # M4 Task 16 (spec §11.5): a refused start leaves the task created.
+        if started.get("is_error"):
+            return _ok(
+                {
+                    "task_id": task.id,
+                    "status": self.core.get_task(task.id).status,
+                    "error": started["content"][0]["text"],
+                    "note": "created; do not create it again, use start_run",
+                    **extra,
+                }
+            )
+        # end M4 Task 16
+        return _merge_payload(started, extra)
 
     def _persona_named(self, name: str) -> str | ToolResult:
         """The id of the non-archived persona called `name` (trimmed, matched
@@ -410,6 +539,11 @@ class OrchestratorTools:
             return _error(f"no task {task_id}")
         if task.status in ("done", "cancelled"):
             return _error(f"task {task_id} is {task.status}")
+        # M4 Task 16: a delivery starts through intake, never as a manual run.
+        wf = records.workflow_for_task(self.core, task_id)
+        if wf is not None and wf.status in OPEN_DELIVERY:
+            return await self._start_delivery(task_id, wf)
+        # end M4 Task 16
         if task.default_runtime not in RUNTIMES:
             return _error("runtime must be one of: " + ", ".join(RUNTIMES))
         for run in self.core.list_runs(task_id=task_id):
@@ -530,6 +664,186 @@ class OrchestratorTools:
             raise ToolInputError("text is empty")
         await self.send_to_user(text)
         return _ok("sent")
+
+    # M4 Task 16 -------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def in_wake(self, kind: str, message_id: str | None = None) -> Iterator[None]:
+        """Run tools as if inside a wake of `kind` (the E2E harness and
+        tests; the Orchestrator sets the shared context itself in
+        `_attempt`). The previous context comes back on exit."""
+        before = (self.wake.kind, self.wake.message_id)
+        self.wake.kind = kind
+        self.wake.message_id = message_id if kind == USER_WAKE else None
+        try:
+            yield
+        finally:
+            self.wake.kind, self.wake.message_id = before
+
+    def _user_wake(self) -> str | None:
+        """None unless this turn is a user-message wake; then its message id
+        ("" when the id is unknown)."""
+        if self.wake.kind != USER_WAKE:
+            return None
+        return self.wake.message_id or ""
+
+    def _delivery_personas(self, raw: Any) -> DeliveryPersonas | ToolResult:
+        if raw is None:
+            return DeliveryPersonas()
+        if not isinstance(raw, dict):
+            raise ToolInputError(
+                "personas must be an object with plan, build and/or review "
+                "persona names"
+            )
+        if set(raw) - set(DELIVERY_ROLES):
+            raise ToolInputError("personas takes only plan, build and review")
+        ids: dict[str, str] = {}
+        for role in DELIVERY_ROLES:
+            name = raw.get(role)
+            if name is None:
+                continue
+            if not isinstance(name, str) or len(name) > PERSONA_NAME_MAX:
+                raise ToolInputError(
+                    f"personas.{role} must be a persona name of at most "
+                    f"{PERSONA_NAME_MAX} characters"
+                )
+            found = self._persona_named(name)
+            if isinstance(found, dict):
+                return found
+            ids[role] = found
+        return DeliveryPersonas(**ids)
+
+    def _delivery_state(self, task_id: str, note: str | None = None) -> ToolResult:
+        """A delivery's result; `status` is its workflow's (draft, active,
+        waiting_operator, ...), which says more than the task's."""
+        task = self.core.get_task(task_id)
+        wf = records.workflow_for_task(self.core, task_id)
+        out: dict[str, Any] = {
+            "task_id": task_id,
+            "workflow_id": wf.id if wf else None,
+            "status": wf.status if wf else task.status,
+            "started": wf is not None and wf.status != "draft",
+        }
+        if note is not None:
+            out["note"] = note
+        return _ok(out)
+
+    @_guarded
+    async def create_delivery(self, args: dict[str, Any]) -> ToolResult:
+        title = _str_arg(args, "title", max_length=TITLE_MAX).strip()
+        if not title:
+            raise ToolInputError("title is empty")
+        repo = _str_arg(args, "repo", max_length=REPO_MAX).strip()
+        request = _str_arg(args, "request", max_length=REQUEST_MAX).strip()
+        if not request:
+            raise ToolInputError("request is empty")
+        from_id = args.get("from_message_id")
+        if from_id is not None and (
+            not isinstance(from_id, str) or len(from_id) > ID_MAX
+        ):
+            raise ToolInputError("from_message_id must be a message id string")
+        start = args.get("start", True)  # planning starts now (operator, D14)
+        if not isinstance(start, bool):
+            raise ToolInputError("start must be true or false")
+        personas = self._delivery_personas(args.get("personas"))
+        if isinstance(personas, dict):
+            return personas
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        wake_msg = self._user_wake()
+        key = (wake_msg or "", repo, " ".join(title.split()).casefold())
+        if wake_msg and key in self._delivered:
+            return self._delivery_state(
+                self._delivered[key],
+                "already created for this message; do not create it again",
+            )
+        if from_id is not None:
+            try:
+                self.core.message_rowid(from_id)
+            except NotFound:
+                from_id = None  # the recent conversation instead (plan T16)
+        brief = intake.ConversationSource().capture(
+            self.core,
+            title=title,
+            repo=repo,
+            request=request,
+            from_message_id=from_id,
+            now=self.core.clock(),
+        )
+        try:
+            got = await intake.admit_delivery(
+                self.engine,
+                brief,
+                personas=personas,
+                admitted_by="orchestrator",
+                via="orchestrator",
+                start=start and wake_msg is not None,
+                message_id=wake_msg or None,
+            )
+        except AdmissionRefused as exc:
+            return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}")
+        if wake_msg:
+            self._delivered[key] = got.task.id
+        if (refused := got.refused_reply()) is not None:
+            return _ok({**refused, "workflow_id": got.workflow_id, "started": False})
+        draft_only = start and wake_msg is None
+        return self._delivery_state(got.task.id, DRAFT_NOTE if draft_only else None)
+
+    async def _start_delivery(self, task_id: str, wf: records.Workflow) -> ToolResult:
+        if wf.status != "draft":
+            return _error(
+                f"delivery {task_id} is already started ({wf.status}); "
+                "Switchboard drives it, follow it in the status snapshot"
+            )
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        wake_msg = self._user_wake()
+        if wake_msg is None:
+            return _error(
+                "a delivery starts only from a user message or the dashboard; "
+                "leave it a draft and tell the user they can start it"
+            )
+        try:
+            await intake.start_delivery(
+                self.engine,
+                task_id,
+                by="orchestrator",
+                via="orchestrator",
+                message_id=wake_msg or None,
+            )
+        except AdmissionRefused as exc:
+            return _error(
+                f"delivery {task_id} did not start: {exc.reason}. Fix: {exc.fix}"
+            )
+        return self._delivery_state(task_id, "planning started")
+
+    @_guarded
+    async def answer_question(self, args: dict[str, Any]) -> ToolResult:
+        question_id = _str_arg(args, "question_id", max_length=ID_MAX)
+        text = _str_arg(args, "text", max_length=ANSWER_MAX).strip()
+        if not text:
+            raise ToolInputError("text is empty")
+        try:
+            q = await routine.answer_routine(
+                self.manager, question_id, text, by="orchestrator"
+            )
+        except routine.NotRoutine as exc:
+            return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
+        return _ok({"question_id": q.id, "status": q.status})
+
+    @_guarded
+    async def escalate_question(self, args: dict[str, Any]) -> ToolResult:
+        question_id = _str_arg(args, "question_id", max_length=ID_MAX)
+        note = _str_arg(args, "note", max_length=NOTE_MAX).strip()
+        try:
+            q = await routine.escalate_routine(
+                self.manager, question_id, note, by="orchestrator"
+            )
+        except routine.NotRoutine as exc:
+            return _error(f"{NOT_ROUTINE.format(verb='escalated')} ({exc})")
+        return _ok({"question_id": q.id, "escalated": q.body.get("escalated") is True})
+
+    # end M4 Task 16
 
 
 def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:

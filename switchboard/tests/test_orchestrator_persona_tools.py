@@ -24,6 +24,8 @@ Failure modes pinned here:
     invent names), or lists archived ones.
 """
 
+import json  # M4 Task 16
+
 import pytest
 
 from switchboard.core import persona_resolve, persona_store
@@ -96,7 +98,7 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     assert "enum" not in schema["properties"]["persona"]
     assert schema["additionalProperties"] is False and "mode" not in schema["required"]
     assert "persona" not in schema["required"]
-    assert len(TOOL_SPECS) == 9
+    assert len(TOOL_SPECS) == 12  # M4 Task 16: + the three delivery tools
     assert not any("persona" in name for name, _, _ in TOOL_SPECS)
 
 
@@ -260,9 +262,13 @@ async def test_a_persona_mismatch_inside_start_is_a_readable_error(
 
     monkeypatch.setattr(persona_resolve, "snapshot_for", refuse)
     result = await seeded.tools.create_task(new_task(start=True))
-    text = error_text(result)
+    # M4 Task 16 (spec §11.5 carry-over): the task exists, so the refused
+    # start comes back with its id and the readable error, not a tool error.
+    body = json.loads(result["content"][0]["text"])
+    text = body["error"]
     assert "could not start" in text and "has role plan" in text
     assert "create_task failed" not in text
+    assert body["status"] == "draft" and "do not create it again" in body["note"]
     assert seeded.core.list_runs() == []
 
 

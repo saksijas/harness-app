@@ -805,3 +805,35 @@ World.spec_for_step_run = _spec_for_step_run  # type: ignore[attr-defined]
 World.raise_routine_question = _raise_routine_question  # type: ignore[attr-defined]
 World.resend_after_restart = _resend_after_restart  # type: ignore[attr-defined]
 # end M4 Task 13a
+
+
+# M4 Task 16: orchestrator helpers. `brief_of(task_id)` is the stored brief
+# (task_sources), `workflow_of(task_id)` the task's workflow row, and
+# `await raise_workflow_question()` a fresh delivery's plan gate question id
+# (a workflow question: no run).
+def _t16_brief_of(self: World, task_id: str) -> dict:
+    source = records.task_source(self.core, task_id)
+    assert source is not None, f"task {task_id} has no brief"
+    return source.brief
+
+
+def _t16_workflow_of(self: World, task_id: str) -> records.Workflow:
+    wf = records.workflow_for_task(self.core, task_id)
+    assert wf is not None, f"task {task_id} has no workflow"
+    return wf
+
+
+async def _t16_raise_workflow_question(self: World) -> str:
+    d = self.deliver(title=f"gate {new_id('t')}")
+    await self.advance(d.wf_id)
+    self.agent.write_plan(d.first_step_id)
+    await self.agent.finish(d.first_step_id)
+    q = self.question(d.wf_id)
+    assert q is not None and q.run_id is None
+    return q.id
+
+
+World.brief_of = _t16_brief_of  # type: ignore[attr-defined]
+World.workflow_of = _t16_workflow_of  # type: ignore[attr-defined]
+World.raise_workflow_question = _t16_raise_workflow_question  # type: ignore[attr-defined]
+# end M4 Task 16

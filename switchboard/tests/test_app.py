@@ -300,8 +300,8 @@ def test_chat_endpoint_wakes_the_orchestrator(config):
         [m] = manager.core.recent_messages()
         rowid = str(manager.core.message_rowid(m.id))
         wait_for(lambda: manager.core.get_kv(LAST_USER_MSG_KEY) == rowid)
-    assert brain.prompts[0].startswith(
-        "[user_message] The user wrote:\nwhat is running?"
+    assert brain.prompts[0].startswith(  # M4 Task 16: the `[m_…]` prefix
+        f"[user_message] [{m.id}] The user wrote:\nwhat is running?"
     )
     assert (m.direction, m.channel) == ("user_to_orch", "api")
 

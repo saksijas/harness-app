@@ -387,8 +387,9 @@ async def test_user_message_lost_mid_wake_is_replayed_once_after_restart(
     assert orch2.queue.qsize() == 1
     event = orch2.queue.get_nowait()
     await orch2.handle(event)
+    # M4 Task 16: a user wake names its message id (`[m_…]`).
     assert brain2.prompts[0].startswith(
-        RETRY_NOTE + "[user_message] The user wrote:\nsecond"
+        RETRY_NOTE + f"[user_message] [{lost.id}] The user wrote:\nsecond"
     )
 
     # Boot 3: nothing left to replay.
@@ -426,8 +427,8 @@ async def test_dropped_user_message_is_kept_and_replayed_after_restart(core) -> 
     await orch2.recover()
     assert orch2.queue.qsize() == 1
     await orch2.handle(orch2.queue.get_nowait())
-    assert brain2.prompts[0].startswith(
-        RETRY_NOTE + "[user_message] The user wrote:\nhello"
+    assert brain2.prompts[0].startswith(  # M4 Task 16: the `[m_…]` prefix
+        RETRY_NOTE + f"[user_message] [{m.id}] The user wrote:\nhello"
     )
     orch3, _ = make(core, FakeBrain())
     await orch3.recover()
@@ -458,8 +459,8 @@ async def test_user_message_dropped_while_degraded_is_resubmitted_on_recovery(
     assert orch.queue.get_nowait() is later
     assert replay.replayed and replay.message_rowid == core.message_rowid(m.id)
     await orch.handle(replay)
-    assert brain.prompts[-1].startswith(
-        RETRY_NOTE + "[user_message] The user wrote:\ndeploy it"
+    assert brain.prompts[-1].startswith(  # M4 Task 16: the `[m_…]` prefix
+        RETRY_NOTE + f"[user_message] [{m.id}] The user wrote:\ndeploy it"
     )
     assert core.get_kv(LAST_USER_MSG_KEY) == str(core.message_rowid(m.id))
     await orch.handle(WakeEvent("run_idle", "again"))

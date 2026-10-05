@@ -217,14 +217,24 @@ def build(
     chat: Callable[[str], Awaitable[None]] | None = None
     if settings.orchestrator_on:
         factory = brain_factory or claude_brain_factory(config)
-        brain = factory(OrchestratorTools(manager, send_to_user))
+        # M4 Task 16: one wake context, set by the Orchestrator around each
+        # turn and read by the tools (create_delivery starts only in a user
+        # message wake).
+        from switchboard.orchestrator.agent import WakeContext
+
+        wake = WakeContext()
+        brain = factory(
+            OrchestratorTools(manager, send_to_user, engine=engine, wake=wake)
+        )
         # Default close timeout: it must cover ClaudeBrain's close budget.
         orch = orchestrator = Orchestrator(
             core,
             brain,
             warn_user=send_to_user,
             repos=lambda: config.repos,  # M3c Task 10: repos added mid-session
+            wake=wake,
         )
+        # end M4 Task 16
         manager.listeners.append(orch.listener)
         # One ordered path for user messages: every producer records its row
         # and calls Orchestrator.user_message with its id in the same

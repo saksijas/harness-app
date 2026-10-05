@@ -78,7 +78,59 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
             for p in active[:LIST_CAP]
         ],
         "personas_total": len(active),
+        **_deliveries(core, pending),  # M4 Task 16
     }
+
+
+# M4 Task 16
+ROUTINE_TEXT_CAP = 300  # worker text: a hint; the wake carried it in full
+OPEN_WORKFLOWS = ("draft", "active", "waiting_operator")
+
+
+def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
+    """Open deliveries (the orchestrator gets no wakes for their steps, so
+    this is how it follows them) and pending routine questions that were not
+    escalated (a merged wake must not lose one)."""
+    from switchboard.core.models import ROUTINE_KIND
+    from switchboard.workflow import records
+
+    wfs = records.workflows_with_status(core, OPEN_WORKFLOWS)
+    rows = []
+    for wf in wfs[:LIST_CAP]:
+        task = core.get_task(wf.task_id)
+        step = records.open_step(core, wf.id)
+        rows.append(
+            {
+                "task_id": task.id,
+                "title": task.title,
+                "repo": task.repo,
+                "status": wf.status,
+                "step": step.kind if step else None,
+                "cycles_used": wf.cycles_used,
+                "cycle_cap": wf.cycle_cap,
+            }
+        )
+    routine = [
+        q
+        for q in pending
+        if q.kind == ROUTINE_KIND and q.body.get("escalated") is not True
+    ]
+    return {
+        "deliveries": rows,
+        "deliveries_total": len(wfs),
+        "routine_questions": [
+            {
+                "question_id": q.id,
+                "run_id": q.run_id,
+                "question": str(q.body.get("question", ""))[:ROUTINE_TEXT_CAP],
+            }
+            for q in routine[:LIST_CAP]
+        ],
+        "routine_questions_total": len(routine),
+    }
+
+
+# end M4 Task 16
 
 
 def _more(total: int, shown: int) -> str:
