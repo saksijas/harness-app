@@ -275,7 +275,18 @@ def readonly_git_env(
     worktree = worktree.absolute()
     env = _pinned_env(git_dir, _admin_for(git_dir, worktree), worktree)
     env["GIT_PAGER"] = "cat"
-    env.update(_config_env(READONLY_GIT_CONFIG))
+    # M4 Task 10: command-line safe.directory for exactly this run's checkout
+    # and its repo (never `*`): GIT_CONFIG_GLOBAL=/dev/null hides the worker
+    # user's own entries, and on a server the repo and worktrees belong to
+    # switchboard:sbwork while sbworker/sbcodex run git (spec §19).
+    # deploy/codex-worker admits no other safe.directory value.
+    pairs = (
+        *READONLY_GIT_CONFIG,
+        ("safe.directory", str(worktree)),
+        ("safe.directory", str(git_dir.parent)),
+    )
+    env.update(_config_env(pairs))
+    # end M4 Task 10
     return env, pin_problem(git_dir, worktree) is None
 
 

@@ -31,6 +31,7 @@ import pytest
 DEPLOY = Path(__file__).parent.parent / "deploy"
 WORKER = "/usr/local/libexec/switchboard/claude-worker"
 CODEX_WORKER = "/usr/local/libexec/switchboard/codex-worker"
+CHECK_WORKER = "/usr/local/libexec/switchboard/check-worker"  # M4 Task 10
 SCRIPTS = ("worker-cli", "claude-worker", "codex-worker-cli", "codex-worker")
 # Set by the SDK's SubprocessCLITransport.connect (claude-agent-sdk 0.2.162)
 # or by isolation_options (CLAUDE_CONFIG_DIR).
@@ -90,14 +91,19 @@ def test_systemd_unit_isolation_settings() -> None:
     assert not [line for line in lines if line.startswith(implies_no_new_privileges)]
 
 
-def test_sudoers_allows_only_the_two_worker_wrappers() -> None:
+def test_sudoers_allows_only_the_three_wrappers() -> None:
+    # M4 Task 10: was test_sudoers_allows_only_the_two_worker_wrappers; the
+    # check-worker rule (validation commands as sbworker) is the third.
     lines = keys(DEPLOY / "sudoers")
     rules = [line for line in lines if not line.startswith("Defaults")]
     assert rules == [
         f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}",
         f"switchboard ALL=(sbcodex) NOPASSWD: {CODEX_WORKER}",
+        f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}",  # M4 Task 10
     ]
     defaults = {line.split()[0]: line for line in lines if line.startswith("Defaults")}
+    # M4 Task 10: exactly the two worker wrappers keep variables.
+    assert set(defaults) == {f"Defaults!{WORKER}", f"Defaults!{CODEX_WORKER}"}
     prefix = f'Defaults!{WORKER} env_keep += "'
     line = defaults[f"Defaults!{WORKER}"]
     assert line.startswith(prefix) and line.endswith('"')
@@ -557,7 +563,7 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
 # a traceback on stdout); it reads a directory outside the accounts root (a
 # `..`, a symlink out, a sibling like accounts-evil/, a nested dir); a
 # daemon-chosen SB_ACCOUNTS_ROOT widens the root on the host (sudo's env_reset
-# strips it: test_sudoers_allows_only_the_two_worker_wrappers pins env_keep
+# strips it: test_sudoers_allows_only_the_three_wrappers pins env_keep
 # exactly); extra arguments reach the Claude binary; a missing or malformed
 # .claude.json prints anything on stdout.
 
@@ -1037,3 +1043,138 @@ def test_claude_worker_helpers_share_one_root_and_one_check():
         start = lines.index(f'if [[ "${{1:-}}" == {helper} ]]; then')
         assert check < start, helper
     assert check < lines.index('exec "$CLAUDE_BIN" "$@"')
+
+
+# M4 Task 10: the sudoers file and codex-worker for delivery. Failure modes:
+# (1) sudo's env_reset drops GIT_CONFIG_KEY_3/4 (the read-only pin's two
+# safe.directory pairs), so codex-worker sees GIT_CONFIG_COUNT=5 with unset
+# pairs and refuses every read-only Codex run; (2) the check-worker rule keeps
+# variables (SB_WORKTREES_ROOT, SB_MASK_DIRS, SB_WORK_GROUP are test knobs of
+# the wrapper; kept, the daemon could move its roots or masks), names another
+# path or another user, or env_reset is turned off; (3) codex-worker admits a
+# safe.directory naming anything but this run's own work tree or repository
+# (`*`, /etc, another task's checkout, another repo, a relative path, `..`),
+# which would widen what sbcodex's git trusts; (4) safe.directory without a
+# git pin; (5) the dotted workspace names of M4 (t_<id>.plan, .c1.review) are
+# refused as a TMPDIR, so read-only Codex steps cannot start.
+def test_sudoers_m4_lines() -> None:
+    text = (DEPLOY / "sudoers").read_text()
+    for n in (3, 4):
+        assert text.count(f"GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}") == 2
+    assert f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}" in text
+    assert f"Defaults!{CHECK_WORKER}" not in text
+    assert "!env_reset" not in text and "setenv" not in text.lower()
+    for name in ("SB_MASK_DIRS", "SB_WORK_GROUP", "SB_WORKTREES_ROOT"):
+        assert name not in text, name
+    assert "n = 0..4" in text  # the comment says what a read-only run sets
+
+
+def test_codex_worker_safe_directory_only_for_its_own_run(tmp_path: Path) -> None:
+    from switchboard.core.worktrees import build_git_env, readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    ro, _ = readonly_git_env(git_dir, wt)
+    assert run_git_copy(copy, home, ro).returncode != 64  # its own two entries pass
+    pair_keys = [k for k, v in ro.items() if v == "safe.directory"]
+    assert len(pair_keys) == 2
+    key = pair_keys[0].replace("KEY", "VALUE")
+    other_task = wt.parent / "t2"
+    other_task.mkdir()
+    other_repo = git_dir.parent.parent / "other"
+    (other_repo / ".git").mkdir(parents=True)
+    (tmp_path / "link").symlink_to("/etc")
+    bad = {
+        "elsewhere": "/etc",
+        "wildcard": "*",
+        "relative": "app/t1",
+        "another task": str(other_task),
+        "another repo": str(other_repo),
+        "traversal": f"{other_task}/../t1",
+        "symlink out": str(tmp_path / "link"),
+        "missing": str(wt.parent / "t9"),
+        "the .git dir": str(git_dir),
+        "empty": "",
+    }
+    for label, value in bad.items():
+        proc = run_git_copy(copy, home, {**ro, key: value})
+        assert proc.returncode == 64, (label, proc.stderr)
+        assert "safe.directory" in proc.stderr, label
+    # Never without the pin it belongs to.
+    unpinned = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "safe.directory",
+        "GIT_CONFIG_VALUE_0": str(wt),
+    }
+    proc = run_git_copy(copy, home, unpinned)
+    assert proc.returncode == 64 and "safe.directory" in proc.stderr
+    # The build pin may carry this run's entry too, never another path.
+    build = build_git_env(git_dir, wt)
+    widened = {
+        **build,
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_KEY_2": "safe.directory",
+        "GIT_CONFIG_VALUE_2": str(wt),
+    }
+    assert run_git_copy(copy, home, widened).returncode != 64
+    widened["GIT_CONFIG_VALUE_2"] = "/etc"
+    assert run_git_copy(copy, home, widened).returncode == 64
+    # A sixth pair is still refused by the count.
+    six = {**ro, "GIT_CONFIG_COUNT": "6", "GIT_CONFIG_KEY_5": "core.pager",
+           "GIT_CONFIG_VALUE_5": "cat"}  # fmt: skip
+    proc = run_git_copy(copy, home, six)
+    assert proc.returncode == 64 and "GIT_CONFIG_COUNT" in proc.stderr
+
+
+def test_codex_worker_hands_codex_the_resolved_safe_directory(tmp_path: Path) -> None:
+    """What reaches Codex: the pairs as validated, a symlinked spelling of
+    the work tree resolved to the real path git compares against."""
+    from switchboard.core.worktrees import readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    fake = tmp_path / "fake-codex"
+    fake.write_text("#!/bin/sh\nenv\n")
+    fake.chmod(0o755)
+    text = copy.read_text()
+    line = "CODEX_BIN=/opt/switchboard/codex/codex"
+    assert line in text
+    copy.write_text(text.replace(line, f"CODEX_BIN={fake}"))
+    (tmp_path / "wt-link").symlink_to(wt)
+    ro, _ = readonly_git_env(git_dir, wt)
+    ro["GIT_CONFIG_VALUE_3"] = str(tmp_path / "wt-link")
+    proc = run_git_copy(copy, home, ro)
+    assert proc.returncode == 0, proc.stderr
+    seen = dict(ln.split("=", 1) for ln in proc.stdout.splitlines() if "=" in ln)
+    assert seen["GIT_CONFIG_COUNT"] == "5"
+    assert seen["GIT_CONFIG_KEY_3"] == seen["GIT_CONFIG_KEY_4"] == "safe.directory"
+    assert seen["GIT_CONFIG_VALUE_3"] == str(wt)
+    assert seen["GIT_CONFIG_VALUE_4"] == str(git_dir.parent)
+
+
+def test_codex_worker_accepts_workspace_tmpdirs(tmp_path: Path) -> None:
+    copy, worktrees, home = wrapper_with_roots(tmp_path)
+    good = [
+        worktrees / "app" / "t_0123456789ab.plan" / ".switchboard" / "tmp",
+        worktrees / "app" / "t_0123456789ab.c1.review" / ".switchboard" / "tmp",
+    ]
+    nested = worktrees / "app" / "t_x" / "sub" / ".switchboard" / "tmp"
+    for path in (*good, nested):
+        path.mkdir(parents=True)
+
+    def run(tmpdir: Path) -> subprocess.CompletedProcess:
+        env = {"PATH": "/usr/bin:/bin", "CODEX_HOME": str(home), "TMPDIR": str(tmpdir)}
+        return subprocess.run(
+            ["bash", str(copy), "app-server", "--listen", "stdio://"],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    for path in good:
+        proc = run(path)
+        assert proc.returncode != 64, (path, proc.stderr)
+    proc = run(nested)
+    assert proc.returncode == 64 and "TMPDIR" in proc.stderr

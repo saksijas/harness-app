@@ -493,3 +493,42 @@ def test_a_timed_out_git_takes_its_helpers_with_it(tmp_path):
     if _alive(pid):  # never leave it behind, even when the test fails
         os.kill(pid, 9)
         pytest.fail("the forked helper survived the timeout")
+
+
+# M4 Task 10: read-only runs trust exactly this run's checkout and repo.
+# Failure modes: (1) no safe.directory at all, so with GIT_CONFIG_GLOBAL=
+# /dev/null (which hides the worker user's own entries) git refuses the
+# switchboard-owned repo as "dubious ownership" for sbworker/sbcodex; (2) a
+# wildcard `*` or another path that widens what the worker's git trusts; (3)
+# a relative path (git compares absolute paths; codex-worker refuses it);
+# (4) the fixed hooks/fsmonitor/pager pairs dropped or displaced; (5) the
+# pinned env no longer runs a plain `git status` in the checkout.
+def test_readonly_env_trusts_exactly_this_worktree_and_repo(tmp_path, monkeypatch):
+    from switchboard.core import worktrees
+
+    repo = make_repo(tmp_path / "repo")
+    wt = tmp_path / "wt" / "t_0123456789ab.c1.review"
+    git("worktree", "add", "--detach", str(wt), "HEAD", cwd=repo.path)
+    monkeypatch.chdir(tmp_path)  # relative arguments come out absolute
+    env, pinned = worktrees.readonly_git_env(
+        Path("repo") / ".git", Path("wt") / wt.name
+    )
+    assert pinned and env["GIT_CONFIG_COUNT"] == "5"
+    pairs = [
+        (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(5)
+    ]
+    assert pairs[:3] == list(worktrees.READONLY_GIT_CONFIG)
+    assert pairs[3:] == [
+        ("safe.directory", str(wt.absolute())),
+        ("safe.directory", str(repo.path.absolute())),
+    ]
+    assert ("safe.directory", "*") not in pairs
+    assert len(worktrees.READONLY_GIT_CONFIG) == 3  # the constant is unchanged
+    proc = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=wt,
+        env={**_ENV, **env},
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
