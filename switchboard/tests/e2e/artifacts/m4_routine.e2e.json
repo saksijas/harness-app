@@ -305,13 +305,6 @@
   {
     "codex_rejects_experimental": [
       {
-        "candidates": [
-          [
-            1,
-            "published",
-            "sha1"
-          ]
-        ],
         "codex": {
           "agent_told_tool_is_off": true,
           "composed_prompt_routine_on": true,
@@ -331,98 +324,8 @@
             false
           ]
         },
-        "cycles": [
-          0,
-          5
-        ],
-        "ops": [
-          [
-            "push",
-            "succeeded",
-            1
-          ],
-          [
-            "pr",
-            "succeeded",
-            1
-          ]
-        ],
-        "prs": [
-          [
-            1,
-            false,
-            "sha1",
-            "sb-bot"
-          ]
-        ],
-        "step": "codex, routine tool on, experimentalApi refused",
-        "steps": [
-          [
-            1,
-            "plan",
-            "initial",
-            "succeeded"
-          ],
-          [
-            2,
-            "plan_gate",
-            "initial",
-            "succeeded"
-          ],
-          [
-            3,
-            "build",
-            "initial",
-            "succeeded"
-          ],
-          [
-            4,
-            "freeze",
-            "initial",
-            "succeeded"
-          ],
-          [
-            5,
-            "validate",
-            "initial",
-            "succeeded"
-          ],
-          [
-            6,
-            "review",
-            "initial",
-            "succeeded"
-          ],
-          [
-            7,
-            "publish",
-            "initial",
-            "succeeded"
-          ]
-        ],
-        "telegram": [
-          [
-            "\ud83e\udded Queue 409 \u00b7 delivery",
-            "https://box.ts.net/app/tasks/t1/plan"
-          ],
-          [
-            "PR opened: Queue 409 https://github.com/octo/app/pull/1",
-            "https://github.com/octo/app/pull/1"
-          ]
-        ],
-        "validations": [
-          [
-            1,
-            "passed",
-            "dig1"
-          ]
-        ],
-        "verdicts": [
-          [
-            "approved",
-            "accepted"
-          ]
-        ]
+        "gate_kind": "approval",
+        "step": "codex planner, routine tool on, experimentalApi refused"
       }
     ],
     "codex_tool_off": [
@@ -583,13 +486,6 @@
     ],
     "codex_tool_on": [
       {
-        "candidates": [
-          [
-            1,
-            "published",
-            "sha1"
-          ]
-        ],
         "codex": {
           "initialize_capabilities": [
             {
@@ -617,30 +513,7 @@
             "success": true
           }
         },
-        "cycles": [
-          0,
-          5
-        ],
-        "ops": [
-          [
-            "push",
-            "succeeded",
-            1
-          ],
-          [
-            "pr",
-            "succeeded",
-            1
-          ]
-        ],
-        "prs": [
-          [
-            1,
-            false,
-            "sha1",
-            "sb-bot"
-          ]
-        ],
+        "gate_kind": "approval",
         "questions": [
           {
             "answer": {
@@ -656,74 +529,8 @@
             "status": "answered"
           }
         ],
-        "step": "codex, routine tool on",
-        "steps": [
-          [
-            1,
-            "plan",
-            "initial",
-            "succeeded"
-          ],
-          [
-            2,
-            "plan_gate",
-            "initial",
-            "succeeded"
-          ],
-          [
-            3,
-            "build",
-            "initial",
-            "succeeded"
-          ],
-          [
-            4,
-            "freeze",
-            "initial",
-            "succeeded"
-          ],
-          [
-            5,
-            "validate",
-            "initial",
-            "succeeded"
-          ],
-          [
-            6,
-            "review",
-            "initial",
-            "succeeded"
-          ],
-          [
-            7,
-            "publish",
-            "initial",
-            "succeeded"
-          ]
-        ],
-        "telegram": [
-          [
-            "\ud83e\udded Queue 409 \u00b7 delivery",
-            "https://box.ts.net/app/tasks/t1/plan"
-          ],
-          [
-            "PR opened: Queue 409 https://github.com/octo/app/pull/1",
-            "https://github.com/octo/app/pull/1"
-          ]
-        ],
-        "validations": [
-          [
-            1,
-            "passed",
-            "dig1"
-          ]
-        ],
-        "verdicts": [
-          [
-            "approved",
-            "accepted"
-          ]
-        ]
+        "step": "codex planner, routine tool on",
+        "telegram": 1
       }
     ],
     "orchestrator_off": [

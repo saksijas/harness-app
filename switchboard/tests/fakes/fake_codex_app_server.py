@@ -254,6 +254,13 @@ def t18_capture(params: dict) -> None:
             if key in T18_BINDING_KEYS:
                 binding[key] = value.strip()
         break
+    # M4 final security review (M2): a planner's prompt has no Binding block;
+    # it names its step as "Your step id is `<id>`".
+    if "step_id" not in binding:
+        marker = "Your step id is `"
+        at = text.find(marker)
+        if at >= 0:
+            binding["step_id"] = text[at + len(marker) :].split("`", 1)[0]
     state["binding"] = binding
     state["cwd"] = params.get("cwd") or os.getcwd()
 

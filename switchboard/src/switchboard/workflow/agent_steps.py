@@ -179,7 +179,10 @@ class AgentSteps:
     def routine(self, view: WorkflowView, step: Step, runtime: str) -> bool:
         """Whether the prompt mentions `ask_orchestrator`: Claude always; Codex
         only with `delivery.codex_routine_tool` on and the dynamic tool
-        registered (`codex_routine`, Task 13b; plan review I7)."""
+        registered (`codex_routine`, Task 13b; plan review I7). Never for a
+        review step (M4 final security review, M2)."""
+        if step.kind == "review":
+            return False
         if runtime == "claude":
             return True
         if runtime == "codex" and self.settings.delivery.codex_routine_tool:

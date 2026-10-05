@@ -63,6 +63,9 @@ class WakeEvent:
     # through the WakeContext; never set on other kinds).
     message_id: str | None = None
     # end M4 Task 16
+    # M4 final security review (I2): the routine questions this wake is
+    # about (a routine_question wake: one; a merged events wake: each one's).
+    question_ids: tuple[str, ...] = ()
 
 
 # M4 Task 16: routine questions are informational wakes (they may share a
@@ -84,6 +87,8 @@ class WakeContext:
 
     kind: str | None = None
     message_id: str | None = None
+    # M4 final security review (I2): see WakeEvent.question_ids.
+    question_ids: tuple[str, ...] = ()
 
 
 # end M4 Task 16
@@ -104,7 +109,13 @@ def _merge(events: list[WakeEvent]) -> WakeEvent:
     if len(events) == 1:
         return events[0]
     lines = "\n\n".join(f"[{e.kind}] {e.text}" for e in events)
-    return WakeEvent("events", f"{len(events)} events since your last wake:\n{lines}")
+    # M4 final security review (I2): the merged wake keeps every routine
+    # question id, so the tools stay restricted for all of them.
+    ids = tuple(dict.fromkeys(i for e in events for i in e.question_ids))
+    return WakeEvent(
+        "events", f"{len(events)} events since your last wake:\n{lines}",
+        question_ids=ids,
+    )  # fmt: skip
 
 
 class Orchestrator:
@@ -177,8 +188,9 @@ class Orchestrator:
             try:
                 rowid = self.core.message_rowid(message_id)
             except Exception:
-                log.exception("unknown user message %s; it will not be replayed",
-                              message_id)
+                log.exception(
+                    "unknown user message %s; it will not be replayed", message_id
+                )
         # M4 Task 16: the wake carries the message id (create_delivery).
         self.submit(
             WakeEvent(
@@ -274,7 +286,9 @@ class Orchestrator:
             if q.kind == "routine" and q.run_id is not None:
                 from switchboard.workflow.routine import wake_text
 
-                return WakeEvent("routine_question", wake_text(self.core, q))
+                return WakeEvent(
+                    "routine_question", wake_text(self.core, q), question_ids=(q.id,)
+                )
             # end M4 Task 13a
             run = self.core.get_run(q.run_id)
             # M4 Wave 3 review B (M1): any other question of a step run went
@@ -351,8 +365,9 @@ class Orchestrator:
             if await self._attempt(event, timeout=self.degraded_timeout):
                 await self._succeeded()
                 return True
-            log.warning("orchestrator still unavailable; could not handle %s",
-                        event.kind)
+            log.warning(
+                "orchestrator still unavailable; could not handle %s", event.kind
+            )
             return False
         # The error count is per event by design: two errors on one event
         # reset the session; errors on different events never add up.
@@ -422,10 +437,12 @@ class Orchestrator:
                 self.wake.message_id = (
                     event.message_id if event.kind == "user_message" else None
                 )
+                self.wake.question_ids = event.question_ids  # final review (I2)
                 try:
                     reply = await self.brain.ask(prompt)
                 finally:
                     self.wake.kind = self.wake.message_id = None
+                    self.wake.question_ids = ()
                 # end M4 Task 16
             if reply.session_id:
                 self.core.set_kv(SESSION_KEY, reply.session_id)
@@ -448,7 +465,9 @@ class Orchestrator:
             log.exception("could not clear the orchestrator session id")
         try:
             self.core.record_event(
-                "orchestrator", "orchestrator", "orchestrator.session_reset",
+                "orchestrator",
+                "orchestrator",
+                "orchestrator.session_reset",
                 reason=reason,
             )
         except Exception:

@@ -42,6 +42,7 @@ from tests.test_orchestrator_tools import (  # noqa: F401
     payload,
 )
 from tests.test_persona_resolution import duo, pid  # noqa: F401
+from tests.workflow_fixtures import user_wake_context
 
 
 @pytest.fixture
@@ -57,7 +58,8 @@ def both(duo):  # noqa: F811
     async def send(text: str) -> None:
         return None
 
-    duo.tools = OrchestratorTools(duo.manager, send)
+    # M4 final security review (I2), a deliberate change: a user-message wake.
+    duo.tools = OrchestratorTools(duo.manager, send, wake=user_wake_context())
     return duo
 
 

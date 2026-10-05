@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os  # M4 final security review (M6)
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
@@ -207,6 +208,27 @@ def build_prompt(task: Task, capability: str = "build") -> str:
     return "\n\n".join(parts)
 
 
+# M4 final security review (M6)
+def _declares_worker_server(path: Path) -> bool:
+    """True when `path` (a repo's .mcp.json) names an MCP server
+    `switchboard_worker`, or exists but cannot be read as JSON."""
+    from switchboard.runtimes.worker_tools import SERVER
+
+    if not os.path.lexists(path):
+        return False
+    try:
+        data = json.loads(path.read_text(errors="strict")[:1_000_000])
+    except (OSError, ValueError):
+        return True
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if servers is None:
+        return False
+    return not isinstance(servers, dict) or SERVER in servers
+
+
+# end M4 final security review (M6)
+
+
 class RunManager:
     def __init__(
         self, core: Core, config: Config, runtimes: dict[str, WorkerRuntime]
@@ -285,6 +307,34 @@ class RunManager:
 
     # end M4 Wave 3 review B (M2)
 
+    # M4 final security review (M2, M6)
+    def _routine_allowed(self, run: Run, eff: EffectiveSetup | None) -> bool:
+        """Whether a step run may get `ask_orchestrator` at all: never a
+        review step (M2: the orchestrator must not steer a reviewer), and
+        never a Claude run whose allowed repo MCP config declares its own
+        `switchboard_worker` server (M6: it would shadow ours, and its
+        `ask_orchestrator` would be auto-allowed as ours); an unreadable
+        .mcp.json counts as declaring it (fail closed). Then the run's
+        routine questions go to the operator, and a run note says why."""
+        row = self.core.conn.execute(
+            "SELECT kind FROM workflow_steps WHERE id = ?", (run.step_id,)
+        ).fetchone()
+        if row is not None and row["kind"] == "review":
+            return False
+        if run.runtime != "claude" or not (eff.allow_mcp if eff else True):
+            return True
+        if not _declares_worker_server(Path(run.worktree or "") / ".mcp.json"):
+            return True
+        self.core.record_run_message(
+            run.id,
+            "[switchboard] the repo's .mcp.json declares a server named "
+            "switchboard_worker (or cannot be read): ask_orchestrator is off "
+            "for this run, so its routine questions go to the operator",
+        )
+        return False
+
+    # end M4 final security review (M2, M6)
+
     def _spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
         snap = self._snapshot(run)
@@ -320,6 +370,7 @@ class RunManager:
             # only in M4"); Codex only while delivery.codex_routine_tool is on
             # (plan review I7), else its questions reach the operator.
             routine_tool=run.step_id is not None
+            and self._routine_allowed(run, eff)  # M4 final security review
             and (
                 run.runtime == "claude"
                 or (

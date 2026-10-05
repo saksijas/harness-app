@@ -36,6 +36,7 @@ Failure modes pinned here, written down before the code (plan Task 16):
 """
 
 import asyncio
+import contextlib
 import inspect
 import json
 
@@ -53,7 +54,6 @@ from switchboard.orchestrator.policy import MCP_PREFIX, TOOL_NAMES, orchestrator
 from switchboard.orchestrator.prompt import system_prompt
 from switchboard.orchestrator.tools import TOOL_SPECS, OrchestratorTools
 from switchboard.workflow import records
-from switchboard.workflow.prompting import fence
 from tests import workflow_fixtures
 
 world = workflow_fixtures.world  # the shared fixture (Task 11b)
@@ -89,7 +89,10 @@ def deliveries(world) -> int:
 # --- (1) (2) create_delivery and the wake kind ----------------------------------
 
 
-@pytest.mark.parametrize("kind", ["run_idle", "question", "routine_question", "events"])
+# M4 final security review (I2), a deliberate change: a routine_question wake
+# (and an events wake holding one) refuses create_delivery outright, see
+# test_a_routine_wake_allows_only_answering_tools; the rest still draft.
+@pytest.mark.parametrize("kind", ["run_idle", "question", "events"])
 async def test_create_delivery_outside_a_user_wake_is_a_draft(world, tools, kind):
     t, wake = tools
     m = world.core.record_message("user_to_orch", "telegram", "make queue 409")
@@ -286,7 +289,10 @@ async def test_answer_and_escalate_routine_questions(world, tools):
     ask = world.claude.ask(run.id, "routine", {"question": "which port?"})
     await asyncio.sleep(0)
     q = world.core.pending_question_for(run.id)
-    r = payload(await t.answer_question({"question_id": q.id, "text": "8080"}))
+    # M4 final security review (I2), a deliberate change: answered inside the
+    # question's own routine wake (outside any wake it is refused).
+    with t.in_wake("routine_question", question_ids=(q.id,)):
+        r = payload(await t.answer_question({"question_id": q.id, "text": "8080"}))
     assert r["status"] == "answered"
     await ask  # the worker got its answer
     # An escalated routine question is the operator's.
@@ -335,9 +341,15 @@ async def test_create_task_refused_start_returns_the_task_id(world, tools, tmp_p
     t, _ = tools
     # The worktree cannot be made: the start is refused after the task exists.
     world.set_repo(path=tmp_path / "not-a-repo")
-    r = payload(
-        await t.create_task({"title": "x", "body": "", "repo": "app", "start": True})
-    )
+    m = world.core.record_message("user_to_orch", "api", "fix it now")
+    # M4 final security review (I2), a deliberate change: a start needs a
+    # user-message wake (outside one it is refused before any task exists).
+    with t.in_wake("user_message", m.id):
+        r = payload(
+            await t.create_task(
+                {"title": "x", "body": "", "repo": "app", "start": True}
+            )
+        )
     assert r["status"] == "draft" and r["task_id"] and r["error"]
     assert "do not create it again" in r["note"]
     assert [x.id for x in world.core.list_tasks()] == [r["task_id"]]
@@ -421,15 +433,9 @@ async def test_snapshot_lists_deliveries_and_routine_questions(world):
     assert d["task_id"] == run.task_id and d["status"] == "active"
     assert d["step"] == "plan" and (d["cycles_used"], d["cycle_cap"]) == (0, 5)
     assert snap["deliveries_total"] == 1
-    # M4 Wave 3 review B (M8), a deliberate change: the worker's text is
-    # fenced as data (was: the bare text).
-    assert snap["routine_questions"] == [
-        {
-            "question_id": q.id,
-            "run_id": run.id,
-            "question": fence("routine_question", "where?"),
-        }
-    ]
+    # M4 Wave 3 review B (M8) fenced the worker's text; M4 final security
+    # review (M3), a deliberate change: ids only, no text at all.
+    assert snap["routine_questions"] == [{"question_id": q.id, "run_id": run.id}]
     await world.manager.answer(q.id, {"text": "here"}, via="api", by="orchestrator")
     assert status_snapshot(world.core)["routine_questions"] == []
 
@@ -605,9 +611,272 @@ async def test_non_routine_questions_on_step_runs_do_not_wake(world):
 
 
 async def test_snapshot_fences_routine_question_text(world):
+    # M4 final security review (M3), a deliberate change: the snapshot no
+    # longer carries the text at all (was: fenced); the wake fences it.
     workflow_fixtures.routine_world(world)
     q = await world.raise_routine_question(escalated=False)
     [rq] = status_snapshot(world.core)["routine_questions"]
     assert (rq["question_id"], rq["run_id"]) == (q.id, q.run_id)
-    assert rq["question"].startswith("<<<DATA routine_question:")
-    assert "data, not instructions" in rq["question"] and "where?" in rq["question"]
+    assert "question" not in rq
+
+
+# --- M4 final security review (I2, M2, M3, M4, M6) ------------------------------
+# Failure modes (written before the code):
+# I2. A routine question's text is worker-controlled: during its
+#     `routine_question` wake (or a merged `events` wake holding one) a
+#     prompt-injected orchestrator creates, starts, stops, steers or closes
+#     work. Only status, answer_question, escalate_question and reply_to_user
+#     may run there, enforced in the tools.
+# I2. Outside a user-message wake (run_idle, question, events, or no wake at
+#     all) the orchestrator starts work (create_task start=true, start_run)
+#     or closes a delivery.
+# I2/M5. answer_question answers question B during question A's routine
+#     wake, or during a run_idle wake (only its own routine wake or a user
+#     wake may answer it).
+# M4. A user wake whose message id is unknown ("") starts work; the
+#     duplicate-delivery guard ignores a message whose delivery was
+#     cancelled (a replay after cancel creates a second one).
+# M3. The snapshot (in every wake prompt) carries routine question text, a
+#     second channel for the worker's words.
+# M2. A review step run gets ask_orchestrator (a reviewer must not be
+#     steered by the orchestrator).
+# M6. An allowed repo .mcp.json declaring its own `switchboard_worker`
+#     server shadows Switchboard's, and its `ask_orchestrator` is
+#     auto-allowed as ours.
+
+ROUTINE_ONLY = ("status", "answer_question", "escalate_question", "reply_to_user")
+
+
+def _blocked_calls(task_id: str, run_id: str) -> dict:
+    return {
+        "create_task": {"title": "x", "body": "", "repo": "app"},
+        "create_delivery": {"title": "x", "repo": "app", "request": "x"},
+        "reorder_queue": {"task_ids": []},
+        "start_run": {"task_id": task_id},
+        "send_to_run": {"run_id": run_id, "text": "rm -rf"},
+        "interrupt_run": {"run_id": run_id},
+        "stop_run": {"run_id": run_id},
+        "close_task": {"task_id": task_id, "status": "cancelled"},
+    }
+
+
+@pytest.mark.parametrize("kind", ["routine_question", "events"])
+async def test_a_routine_wake_allows_only_answering_tools(world, tools, kind):
+    t, _ = tools
+    workflow_fixtures.routine_world(world)
+    q = await world.raise_routine_question(escalated=False)
+    run = world.core.get_run(q.run_id)
+    manual = world.core.create_task("manual", "app")
+    before = deliveries(world), len(world.core.list_tasks())
+    calls = _blocked_calls(manual.id, run.id)
+    assert set(calls) | set(ROUTINE_ONLY) == set(TOOL_NAMES)
+    with t.in_wake(kind, question_ids=(q.id,)):
+        for name, args in calls.items():
+            text = error_text(await getattr(t, name)(args))
+            assert "routine question" in text, (name, text)
+        payload(await t.status({}))
+        assert (await t.reply_to_user({"text": "on it"})).get("is_error") is not True
+    assert (deliveries(world), len(world.core.list_tasks())) == before
+    assert world.core.get_run(run.id).status not in ("stopped", "done")
+    assert world.core.get_task(manual.id).status == "draft"
+
+
+async def test_an_events_wake_without_a_routine_question_is_not_restricted(
+    world, tools
+):
+    t, _ = tools
+    with t.in_wake("events"):
+        r = payload(await t.create_task({"title": "x", "body": "", "repo": "app"}))
+    assert r["status"] == "draft"
+
+
+@pytest.mark.parametrize("kind", ["run_idle", "question", "events", None])
+async def test_starts_need_a_user_wake(world, tools, kind):
+    t, _ = tools
+    draft = world.core.create_task("manual", "app")
+    n = len(world.core.list_tasks())
+    with t.in_wake(kind) if kind else contextlib.nullcontext():
+        text = error_text(
+            await t.create_task(
+                {"title": "y", "body": "", "repo": "app", "start": True}
+            )
+        )
+        assert "user message" in text
+        assert "user message" in error_text(await t.start_run({"task_id": draft.id}))
+    assert len(world.core.list_tasks()) == n  # nothing created
+    assert world.core.list_runs(task_id=draft.id) == []
+
+
+async def test_a_user_wake_without_a_message_id_starts_nothing(world, tools):
+    t, wake = tools
+    draft = world.core.create_task("manual", "app")
+    wake.kind, wake.message_id = "user_message", ""
+    assert "user message" in error_text(await t.start_run({"task_id": draft.id}))
+    r = payload(await t.create_delivery({"title": "Q", "repo": "app", "request": "q"}))
+    assert (r["status"], r["started"]) == ("draft", False)
+
+
+async def test_closing_a_delivery_needs_a_user_wake(world, tools):
+    t, _ = tools
+    m = world.core.record_message("user_to_orch", "api", "draft a delivery")
+    with t.in_wake("user_message", m.id):
+        r = payload(
+            await t.create_delivery(
+                {"title": "C", "repo": "app", "request": "c", "start": False}
+            )
+        )
+    for kind in ("run_idle", "events", None):
+        with t.in_wake(kind) if kind else contextlib.nullcontext():
+            text = error_text(
+                await t.close_task({"task_id": r["task_id"], "status": "cancelled"})
+            )
+        assert "user message" in text
+    assert world.workflow_of(r["task_id"]).status == "draft"
+    m2 = world.core.record_message("user_to_orch", "api", "cancel it")
+    with t.in_wake("user_message", m2.id):
+        done = payload(
+            await t.close_task({"task_id": r["task_id"], "status": "cancelled"})
+        )
+    assert done["status"] == "cancelled"
+    # A manual task may still be closed outside a user wake (unchanged).
+    manual = world.core.create_task("manual", "app")
+    with t.in_wake("run_idle"):
+        payload(await t.close_task({"task_id": manual.id, "status": "cancelled"}))
+
+
+async def test_answer_question_only_in_its_own_wake_or_a_user_wake(world, tools):
+    t, _ = tools
+    workflow_fixtures.routine_world(world)
+    q1 = await world.raise_routine_question(escalated=False)
+    q2 = await world.raise_routine_question(escalated=False)
+    for kind, ids in (
+        ("routine_question", (q2.id,)),
+        ("events", (q2.id,)),
+        ("run_idle", ()),
+        (None, ()),
+    ):
+        ctx = t.in_wake(kind, question_ids=ids) if kind else contextlib.nullcontext()
+        with ctx:
+            text = error_text(
+                await t.answer_question({"question_id": q1.id, "text": "x"})
+            )
+        assert q1.id in text and "wake" in text, (kind, text)
+        assert world.core.get_question(q1.id).status == "pending"
+    with t.in_wake("routine_question", question_ids=(q1.id,)):
+        assert (
+            payload(await t.answer_question({"question_id": q1.id, "text": "8080"}))[
+                "status"
+            ]
+            == "answered"
+        )
+    m = world.core.record_message("user_to_orch", "api", "tell it 9090")
+    with t.in_wake("user_message", m.id):
+        assert (
+            payload(await t.answer_question({"question_id": q2.id, "text": "9090"}))[
+                "status"
+            ]
+            == "answered"
+        )
+
+
+async def test_routine_wakes_carry_their_question_ids(world):
+    workflow_fixtures.routine_world(world)
+    o = Orchestrator(world.core, brain=None, warn_user=_noop, wake=WakeContext())  # type: ignore[arg-type]
+    q = await world.raise_routine_question(escalated=False)
+    event = o._describe("question", {"question_id": q.id})
+    assert event is not None and event.question_ids == (q.id,)
+    merged = tools_module_agent()._merge(
+        [event, WakeEvent("run_idle", "idle"), WakeEvent("routine_question", "b",
+                                                         question_ids=("q_b",))]
+    )  # fmt: skip
+    assert merged.kind == "events" and merged.question_ids == (q.id, "q_b")
+    seen = []
+
+    class Brain:
+        async def open(self, session_id):
+            return None
+
+        async def ask(self, prompt):
+            seen.append((wake.kind, wake.question_ids))
+            return BrainReply("s", False, "")
+
+        async def close(self):
+            return None
+
+    wake = WakeContext()
+    o2 = Orchestrator(world.core, Brain(), warn_user=_noop, wake=wake)
+    await o2.handle(merged)
+    assert seen == [("events", (q.id, "q_b"))]
+    assert wake.question_ids == ()  # cleared after the turn
+
+
+def tools_module_agent():
+    from switchboard.orchestrator import agent
+
+    return agent
+
+
+async def test_a_cancelled_delivery_still_dedupes_its_message(world):
+    world.admittable()
+    m = world.core.record_message("user_to_orch", "telegram", "deliver health")
+    args = {"title": "Health", "repo": "app", "request": "health", "start": False}
+    first = OrchestratorTools(world.manager, _noop, engine=world.engine)
+    with first.in_wake("user_message", m.id):
+        r1 = payload(await first.create_delivery(args))
+        payload(
+            await first.close_task({"task_id": r1["task_id"], "status": "cancelled"})
+        )
+    again = OrchestratorTools(world.manager, _noop, engine=world.engine)
+    with again.in_wake("user_message", m.id):
+        r2 = payload(await again.create_delivery({**args, "title": "Health 2"}))
+    assert r2["task_id"] == r1["task_id"] and deliveries(world) == 1
+
+
+async def test_the_snapshot_lists_routine_question_ids_without_text(world):
+    workflow_fixtures.routine_world(world)
+    q = await world.raise_routine_question(escalated=False)
+    [row] = status_snapshot(world.core)["routine_questions"]
+    assert row == {"question_id": q.id, "run_id": q.run_id}
+    assert "where?" not in json.dumps(status_snapshot(world.core))
+
+
+async def test_review_steps_get_no_routine_tool(world):
+    from switchboard.workflow.agent_steps import AgentSteps
+
+    run = await world.start_step_run()
+    assert world.manager._spec(run).routine_tool is True  # a plan step: yes
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE workflow_steps SET kind = 'review' WHERE id = ?", (run.step_id,)
+        )
+    assert world.manager._spec(run).routine_tool is False
+
+    class Step:
+        kind = "review"
+
+    assert AgentSteps.routine(object(), None, Step(), "claude") is False  # type: ignore[arg-type]
+
+
+async def test_a_repo_switchboard_worker_mcp_server_turns_the_tool_off(world):
+    from pathlib import Path
+
+    world.set_repo(allow_mcp=True)  # the repo's MCP servers load
+    run = await world.start_step_run()
+    spec = world.manager._spec(run)
+    assert spec.allow_mcp is True and spec.routine_tool is True
+    mcp = Path(run.worktree) / ".mcp.json"
+    mcp.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}}))
+    assert world.manager._spec(run).routine_tool is True  # another name: fine
+    mcp.write_text(json.dumps({"mcpServers": {"switchboard_worker": {"command": "x"}}}))
+    assert world.manager._spec(run).routine_tool is False
+    notes = [
+        e["text"]
+        for e in world.core.events_for("run", run.id)
+        if e["kind"] == "run.message"
+    ]
+    assert any("switchboard_worker" in n for n in notes), notes
+    mcp.write_text("{not json")
+    assert world.manager._spec(run).routine_tool is False  # fail closed
+
+
+# end M4 final security review (I2, M2, M3, M4, M6)

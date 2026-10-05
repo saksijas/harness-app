@@ -63,6 +63,7 @@ from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes.fake import FakeRuntime
 from switchboard.web.api import api_router
 from tests.test_repo_registry import auth_for, world
+from tests.workflow_fixtures import user_wake_context
 
 H = {"Tailscale-User-Login": "me@example.com"}
 HINT = "/very/long/config/directory/that/the/operator/chose"
@@ -299,7 +300,8 @@ def test_api_and_orchestrator_waiting_notes_carry_the_config(harness, tmp_path):
     async def send(_text: str) -> None:
         return None
 
-    tools = OrchestratorTools(harness.manager, send)
+    # M4 final security review (I2), a deliberate change: a user-message wake.
+    tools = OrchestratorTools(harness.manager, send, wake=user_wake_context())
     result = asyncio.run(
         tools.create_task({"title": "U", "body": "", "repo": "app", "start": True})
     )

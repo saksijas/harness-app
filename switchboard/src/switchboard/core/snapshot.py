@@ -83,7 +83,9 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
 
 
 # M4 Task 16
-ROUTINE_TEXT_CAP = 300  # worker text: a hint; the wake carried it in full
+# UNUSED since the M4 final security review (M3): the snapshot carries no
+# routine question text (the question's own wake carries it, fenced).
+ROUTINE_TEXT_CAP = 300
 OPEN_WORKFLOWS = ("draft", "active", "waiting_operator")
 
 
@@ -93,7 +95,6 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
     escalated (a merged wake must not lose one)."""
     from switchboard.core.models import ROUTINE_KIND
     from switchboard.workflow import records
-    from switchboard.workflow.prompting import fence
 
     wfs = records.workflows_with_status(core, OPEN_WORKFLOWS)
     rows = []
@@ -123,11 +124,10 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
             {
                 "question_id": q.id,
                 "run_id": q.run_id,
-                # M4 Wave 3 review B (M8): worker text, fenced as data.
-                "question": fence(
-                    "routine_question",
-                    str(q.body.get("question", ""))[:ROUTINE_TEXT_CAP],
-                ),
+                # M4 final security review (M3): ids only. The worker's
+                # text reaches the orchestrator once, fenced, in the
+                # question's own routine_question wake; the snapshot rides
+                # along in every wake and must not be a second channel.
             }
             for q in routine[:LIST_CAP]
         ],

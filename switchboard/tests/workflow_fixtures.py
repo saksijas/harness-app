@@ -1218,3 +1218,14 @@ World.brief_of = _t16_brief_of  # type: ignore[attr-defined]
 World.workflow_of = _t16_workflow_of  # type: ignore[attr-defined]
 World.raise_workflow_question = _t16_raise_workflow_question  # type: ignore[attr-defined]
 # end M4 Task 16
+
+
+# M4 final security review (I2): tools called directly by a test that models
+# the user's own request run in a user-message wake (starts need one).
+def user_wake_context() -> Any:
+    from switchboard.orchestrator.agent import WakeContext
+
+    return WakeContext(kind="user_message", message_id="m_test_user_wake")
+
+
+# end M4 final security review (I2)

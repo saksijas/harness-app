@@ -551,21 +551,22 @@ class Admitted:
 
 
 def delivery_for_message(core: Core, message_id: str) -> str | None:
-    """M4 Wave 3 review B (I3): the task id of an open (non-terminal)
-    delivery created or started from user message `message_id` (its
-    `intake.brief` or `workflow.admitted` event names it), else None. The
-    orchestrator's duplicate guard reads it, so a restart that replays the
-    message, a retry with another title or a parallel call is not a second
-    delivery."""
-    marks = ",".join("?" * len(records.TERMINAL))
+    """M4 Wave 3 review B (I3): the task id of the delivery created or
+    started from user message `message_id` (its `intake.brief` or
+    `workflow.admitted` event names it), else None. The orchestrator's
+    duplicate guard reads it, so a restart that replays the message, a retry
+    with another title or a parallel call is not a second delivery.
+
+    M4 final security review (M4): in any workflow status. A message whose
+    delivery was cancelled (or delivered) must not make a new one on a
+    replay; the user asks again in a new message."""
     row = core.conn.execute(
         "SELECT w.task_id FROM workflows w JOIN events e"
         " ON e.subject_type = 'workflow' AND e.subject_id = w.id"
-        f" WHERE w.status NOT IN ({marks})"
-        " AND e.kind IN ('intake.brief', 'workflow.admitted')"
+        " WHERE e.kind IN ('intake.brief', 'workflow.admitted')"
         " AND json_extract(e.data_json, '$.message_id') = ?"
         " ORDER BY e.id LIMIT 1",
-        (*records.TERMINAL, message_id),
+        (message_id,),
     ).fetchone()
     return str(row["task_id"]) if row else None
 

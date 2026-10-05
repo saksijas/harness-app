@@ -75,6 +75,8 @@ DELIVERY_ROLES = ("plan", "build", "review")
 OPEN_DELIVERY = ("draft", "active", "waiting_operator")
 NO_ENGINE = "delivery workflows are not running in this daemon"
 USER_WAKE = "user_message"
+# M4 final security review (I2): what a routine question's wake may run.
+ROUTINE_WAKE_TOOLS = ("status", "answer_question", "escalate_question", "reply_to_user")
 DRAFT_NOTE = (
     "created as a draft: deliveries start only from a user message; the "
     "operator can press Start delivery"
@@ -136,7 +138,9 @@ def _guarded(method: Handler) -> Handler:
 
     @functools.wraps(method)
     async def wrapper(self: "OrchestratorTools", args: dict[str, Any]) -> ToolResult:
-        result = await _run(method, self, args)
+        # M4 final security review (I2): the wake decides first.
+        refused = self._routine_wake_refusal(method.__name__)
+        result = refused or await _run(method, self, args)
         self.record_tool(method.__name__, args, not result.get("is_error", False))
         return result
 
@@ -357,6 +361,40 @@ class OrchestratorTools:
         except Exception:
             log.exception("could not record orchestrator tool %s", tool_name)
 
+    # M4 final security review (I2) ------------------------------------------
+
+    def _routine_wake(self) -> bool:
+        """This turn is about worker-written text: a routine_question wake,
+        or a merged events wake holding at least one."""
+        return self.wake.kind == "routine_question" or (
+            self.wake.kind == "events" and bool(self.wake.question_ids)
+        )
+
+    def _routine_wake_refusal(self, tool_name: str) -> ToolResult | None:
+        """A routine question's text is the worker's: during its wake only
+        the answering tools run (enforced here, whatever the prompt says)."""
+        if tool_name in ROUTINE_WAKE_TOOLS or not self._routine_wake():
+            return None
+        return _error(
+            f"{tool_name} is not available in a wake about a routine question "
+            f"({', '.join(self.wake.question_ids) or 'routine_question'}): only "
+            + ", ".join(ROUTINE_WAKE_TOOLS)
+            + " run here. Anything else waits for the user's own message."
+        )
+
+    def _needs_user_message(self, what: str) -> ToolResult | None:
+        """Starting work needs a user-message wake with a known message id
+        (M4: an unknown id means "do not start")."""
+        if self._user_wake():
+            return None
+        return _error(
+            f"{what} only during a wake caused by a user message (this wake: "
+            f"{self.wake.kind or 'none'}); leave it as it is and tell the user, "
+            "who can start it from chat or the dashboard"
+        )
+
+    # end M4 final security review (I2)
+
     @_guarded
     async def status(self, args: dict[str, Any]) -> ToolResult:
         # M3c Task 10: the live repo list (repos added while the session is
@@ -394,6 +432,11 @@ class OrchestratorTools:
         # end M4 Task 16
         if runtime_arg is not None and runtime_arg not in RUNTIMES:
             return _error("runtime must be one of: " + ", ".join(RUNTIMES))
+        # M4 final security review (I2): refused before anything is created.
+        if start and (
+            refused := self._needs_user_message("create_task start=true runs")
+        ):
+            return refused
         try:
             self.manager.config.repo(repo)
         except KeyError:
@@ -546,6 +589,9 @@ class OrchestratorTools:
             return _error(f"no task {task_id}")
         if task.status in ("done", "cancelled"):
             return _error(f"task {task_id} is {task.status}")
+        # M4 final security review (I2): every start, delivery or manual.
+        if refused := self._needs_user_message(f"start_run of {task_id} runs"):
+            return refused
         # M4 Task 16: a delivery starts through intake, never as a manual run.
         wf = records.workflow_for_task(self.core, task_id)
         if wf is not None and wf.status in OPEN_DELIVERY:
@@ -688,6 +734,13 @@ class OrchestratorTools:
                 "among its actions); do not close the task"
             )
         # end M4 Wave 3 review B (I1)
+        # M4 final security review (I2): closing a delivery is the user's call.
+        if wf is not None and self.wake.kind != USER_WAKE:
+            return _error(
+                f"close_task on delivery {task_id} runs only during a wake caused "
+                f"by a user message (this wake: {self.wake.kind or 'none'}); tell "
+                "the user, who can cancel it"
+            )
         try:
             task = await self.manager.close_task(task_id, status)
         except NotFound:
@@ -707,17 +760,24 @@ class OrchestratorTools:
     # M4 Task 16 -------------------------------------------------------------
 
     @contextlib.contextmanager
-    def in_wake(self, kind: str, message_id: str | None = None) -> Iterator[None]:
+    def in_wake(
+        self,
+        kind: str,
+        message_id: str | None = None,
+        question_ids: tuple[str, ...] = (),
+    ) -> Iterator[None]:
         """Run tools as if inside a wake of `kind` (the E2E harness and
         tests; the Orchestrator sets the shared context itself in
         `_attempt`). The previous context comes back on exit."""
-        before = (self.wake.kind, self.wake.message_id)
-        self.wake.kind = kind
-        self.wake.message_id = message_id if kind == USER_WAKE else None
+        w = self.wake
+        before = (w.kind, w.message_id, w.question_ids)
+        w.kind = kind
+        w.message_id = message_id if kind == USER_WAKE else None
+        w.question_ids = tuple(question_ids)  # M4 final security review (I2)
         try:
             yield
         finally:
-            self.wake.kind, self.wake.message_id = before
+            w.kind, w.message_id, w.question_ids = before
 
     def _user_wake(self) -> str | None:
         """None unless this turn is a user-message wake; then its message id
@@ -842,7 +902,8 @@ class OrchestratorTools:
                 personas=personas,
                 admitted_by="orchestrator",
                 via="orchestrator",
-                start=start and wake_msg is not None,
+                # M4 final security review (M4): an unknown id ("") is no start.
+                start=start and bool(wake_msg),
                 message_id=wake_msg or None,
             )
         except AdmissionRefused as exc:
@@ -851,7 +912,7 @@ class OrchestratorTools:
             return _ok(
                 {**refused, "workflow_id": got.workflow_id, "started": False}
             ), got.task.id
-        draft_only = start and wake_msg is None
+        draft_only = start and not wake_msg
         state = self._delivery_state(got.task.id, DRAFT_NOTE if draft_only else None)
         return state, got.task.id
 
@@ -864,7 +925,7 @@ class OrchestratorTools:
         if self.engine is None:
             return _error(NO_ENGINE)
         wake_msg = self._user_wake()
-        if wake_msg is None:
+        if not wake_msg:  # M4 final security review (M4): "" too
             return _error(
                 "a delivery starts only from a user message or the dashboard; "
                 "leave it a draft and tell the user they can start it"
@@ -889,6 +950,19 @@ class OrchestratorTools:
         text = _str_arg(args, "text", max_length=ANSWER_MAX).strip()
         if not text:
             raise ToolInputError("text is empty")
+        # M4 final security review (I2, M5): only in this question's own
+        # routine wake (merged ones included) or a user-message wake; Core's
+        # own refusal (not a routine question) is checked first.
+        try:
+            routine.refuse_orchestrator(self.core.get_question(question_id))
+        except routine.NotRoutine as exc:
+            return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
+        if self.wake.kind != USER_WAKE and question_id not in self.wake.question_ids:
+            return _error(
+                f"question {question_id} can be answered only in its own "
+                "routine_question wake or a wake caused by a user message (this "
+                f"wake: {self.wake.kind or 'none'})"
+            )
         try:
             q = await routine.answer_routine(
                 self.manager, question_id, text, by="orchestrator"

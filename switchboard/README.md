@@ -45,7 +45,14 @@ read-only PR-stack review (M4b) and LangGraph execution (M5) come later.
   go idle, with a status snapshot each time. It cannot answer permission, approval,
   decision or failure questions, nor resume a run that has one pending: those come to
   you directly from core. The only questions it may answer are workers' routine
-  questions (see [Deliveries](#deliveries-m4)). Its session id is kept across restarts. After two consecutive
+  questions (see [Deliveries](#deliveries-m4)). What it may do depends on what woke it
+  (M4 final security review, enforced in the tools): starting work (`create_task` with
+  `start`, `start_run`) and closing a delivery need a wake caused by your message (with a
+  known message id); during a routine question's wake (or a merged wake holding one)
+  only `status`, `answer_question`, `escalate_question` and `reply_to_user` run, and it
+  may answer a routine question only in that question's own wake or while handling your
+  message. The status snapshot lists routine question ids only, never their text. Its
+  session id is kept across restarts. After two consecutive
   errors on one event the session is reset and re-seeded (you are told); while it keeps
   failing you get a single "orchestrator is unavailable" note, and a "recovered" note
   once it works again. Your messages that arrive during such an outage are kept, not

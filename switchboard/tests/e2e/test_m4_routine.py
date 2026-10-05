@@ -6,7 +6,8 @@ whose answer never reaches the run; the orchestrator answering a permission
 or workflow question; an escalated question not reaching Telegram (or an
 un-escalated one reaching it); an unanswered one never auto-escalated; a
 Codex reviewer getting the dynamic tool while `delivery.codex_routine_tool` is
-off, or the tool round trip failing when it is on; Codex without
+off (M4 final security review M2: a reviewer never gets it), or the tool
+round trip failing when it is on (a Codex planner); Codex without
 `experimentalApi` not falling back (plan review I7).
 
 Also: a routine question merged into an `[events]` wake (the orchestrator
@@ -21,6 +22,7 @@ then (one daemon at a time) the orchestrator-off world and the three Codex
 worlds, each recorded by its own transcript under its own key."""
 
 import asyncio
+import json
 import time
 from datetime import timedelta
 
@@ -515,12 +517,68 @@ def _codex_tool_off(tmp_path, monkeypatch) -> list[dict]:
         w.stop()
 
 
+# M4 final security review (M2), a deliberate change: a review step never
+# gets ask_orchestrator any more (the orchestrator must not steer a
+# reviewer), so the two "tool on" Codex worlds below run the routine tool on a
+# Codex PLANNER (was: the Codex reviewer) and stop at the plan gate. The
+# tool-off world keeps its Codex reviewer: its question is the operator's.
+def _plan_write(
+    summary: str = "Make POST /queue answer 409 for a locked task.",
+) -> list:
+    """A scripted Codex planner's turn steps: plan.json and plan.md."""
+    body = {
+        "schema": "switchboard.plan/1",
+        "step_id": "@STEP_ID@",
+        "plan_file": "plan.md",
+        "summary_plain": summary,
+        "acceptance_criteria": ["POST /queue answers 409 for a locked task"],
+        "risks": [],
+        "open_decisions": [],
+    }
+    out = ".switchboard/out/@STEP_ID@"
+    return [
+        {"write": {"path": f"{out}/plan.json", "text": json.dumps(body)}},
+        {"write": {"path": f"{out}/plan.md", "text": "# Plan\n\n1. Change it.\n"}},
+    ]
+
+
+def _codex_plan(w: World) -> dict:
+    """Admission with a Codex planner persona -> the plan run on the real
+    CodexRuntime -> the plan gate. Returns {task, plan_run, gate}."""
+    from switchboard.core import persona_store
+    from switchboard.core.personas import PersonaSpec
+
+    pid = w.call(
+        lambda: (
+            persona_store.create_persona(
+                w.core,
+                PersonaSpec(
+                    name="Codex planner",
+                    role="plan",
+                    runtime="codex",
+                    capability="read_only",
+                ),
+            ).id
+        )
+    )
+    tid = w.admit(
+        "Queue 409", "Make POST /queue answer 409 for a locked task.", plan=pid
+    )
+    plan = w.wait(lambda: w.step("plan", "running"), "the plan run", 60)
+    prun = w.wait(lambda: w.run_of(plan), "the plan run row")
+    assert prun["runtime"] == "codex" and prun["account"] == "codex-a"
+    gate = w.wait(w.question, "the plan gate", 60)
+    w.wait(lambda: w.telegram.sent, "the gate on Telegram")
+    w.settle()
+    return {"task": tid, "plan_run": prun, "gate": gate}
+
+
 def _codex_tool_on(tmp_path, monkeypatch) -> list[dict]:
     """`delivery.codex_routine_tool` on: initialize carries experimentalApi,
-    thread/start the dynamic tool; the reviewer's `ask_orchestrator` call is
+    thread/start the dynamic tool; the planner's `ask_orchestrator` call is
     a routine question the orchestrator answers, and the `item/tool/call`
     reply is `success: true` with that text. Nothing reaches Telegram but
-    the gate and "PR opened"."""
+    the gate."""
     tmp_path.mkdir()
     w = World(
         tmp_path,
@@ -529,15 +587,13 @@ def _codex_tool_on(tmp_path, monkeypatch) -> list[dict]:
         delivery={"codex_routine_tool": True},
     )
     log = codex_script(
-        w, {"turns": [[_tool_call(Q_E2E), verdict_write("approved"), {"complete": {}}]]}
+        w, {"turns": [[_tool_call(Q_E2E), *_plan_write(), {"complete": {}}]]}
     )
     w.start()
     try:
-        a = Agents(w)
         w.brain_script["routine"] = {Q_E2E: ("answer", A_E2E)}
-        f = _codex_review(w, a)
-        rid = f["review_run"]["id"]
-        facts = _delivered(w)
+        f = _codex_plan(w)
+        rid = f["plan_run"]["id"]
         [qid] = run_questions(w, rid)
         q = _q(w, qid)
         assert q["kind"] == "routine" and q["answered_by"] == "orchestrator"
@@ -555,10 +611,10 @@ def _codex_tool_on(tmp_path, monkeypatch) -> list[dict]:
             "success": True,
         }
         assert _routine_events(w, rid) == [{"registered": True}]
-        texts = [t[0] for t in facts["telegram"]]
-        assert len(texts) == 2 and texts[1].startswith("PR opened: ")
+        texts = [t[0] for t in telegram_lines(w)]
+        assert len(texts) == 1  # the plan gate only
         w.record(
-            "codex, routine tool on",
+            "codex planner, routine tool on",
             codex={
                 "initialize_capabilities": [
                     p.get("capabilities") for p in inits if p.get("capabilities")
@@ -571,7 +627,8 @@ def _codex_tool_on(tmp_path, monkeypatch) -> list[dict]:
                 "routine_tool_events": _routine_events(w, rid),
             },
             questions=[q],
-            **facts,
+            gate_kind=f["gate"]["kind"],
+            telegram=len(texts),
         )
         return w.transcript.steps
     finally:
@@ -582,7 +639,7 @@ def _codex_rejects_experimental(tmp_path, monkeypatch) -> list[dict]:
     """The setting on, but the app-server refuses `experimentalApi`: the run
     falls back to a plain connection without the tool, gets the "routine
     questions are off" note, the agent is told the tool is not there, and
-    the review still completes."""
+    the plan still completes (a Codex planner, see above)."""
     tmp_path.mkdir()
     w = World(
         tmp_path,
@@ -594,15 +651,13 @@ def _codex_rejects_experimental(tmp_path, monkeypatch) -> list[dict]:
         w,
         {
             "reject_experimental": True,
-            "turns": [[verdict_write("approved"), {"complete": {}}]],
+            "turns": [[*_plan_write(), {"complete": {}}]],
         },
     )
     w.start()
     try:
-        a = Agents(w)
-        f = _codex_review(w, a)
-        rid = f["review_run"]["id"]
-        facts = _delivered(w)
+        f = _codex_plan(w)
+        rid = f["plan_run"]["id"]
         starts = codex_received(log, "thread/start")
         assert len(starts) == 1 and "dynamicTools" not in starts[0]
         note = ROUTINE_OFF_NOTE.format(what="the experimental API")
@@ -613,7 +668,7 @@ def _codex_rejects_experimental(tmp_path, monkeypatch) -> list[dict]:
         assert told
         assert run_questions(w, rid) == []
         w.record(
-            "codex, routine tool on, experimentalApi refused",
+            "codex planner, routine tool on, experimentalApi refused",
             codex={
                 "initialize_capabilities": _distinct(
                     p.get("capabilities") for p in codex_received(log, "initialize")
@@ -624,7 +679,7 @@ def _codex_rejects_experimental(tmp_path, monkeypatch) -> list[dict]:
                 "composed_prompt_routine_on": ROUTINE_ON in text,
                 "routine_tool_events": _routine_events(w, rid),
             },
-            **facts,
+            gate_kind=f["gate"]["kind"],
         )
         return w.transcript.steps
     finally:

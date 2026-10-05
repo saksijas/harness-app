@@ -43,6 +43,7 @@ from switchboard.orchestrator.tools import (
     allowed_tool_names,
     build_server,
 )
+from tests.workflow_fixtures import user_wake_context
 
 TOOL_NAMES = [
     "status", "create_task", "reorder_queue", "start_run", "send_to_run",
@@ -59,7 +60,10 @@ def env(harness):
     async def send(text: str) -> None:
         harness.replies.append(text)
 
-    harness.tools = OrchestratorTools(harness.manager, send)
+    # M4 final security review (I2), a deliberate change: these calls model
+    # the user's own request, so they run in a user-message wake (starts and
+    # delivery closes are refused outside one).
+    harness.tools = OrchestratorTools(harness.manager, send, wake=user_wake_context())
     return harness
 
 

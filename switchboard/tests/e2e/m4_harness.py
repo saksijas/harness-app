@@ -337,7 +337,12 @@ class ScriptedBrain:
         in_wake = getattr(self.tools, "in_wake", None)
         if in_wake is None:
             raise NotImplementedError("call_in_wake needs Task 16's WakeContext")
-        with in_wake(kind):
+        # M4 final security review (M4): a user wake with no message id
+        # starts nothing, so a user_message wake here names a stand-in id
+        # (it is not in the messages table; only create_delivery's duplicate
+        # guard would read it, and no scenario calls that in a user wake).
+        msg = "m_harness_user_wake" if kind == "user_message" else None
+        with in_wake(kind, msg):
             return await self.call(tool, args)
 
 
