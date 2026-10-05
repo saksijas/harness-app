@@ -31,7 +31,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from switchboard.config import Config
-from switchboard.core import capacity, persona_store, worktrees
+from switchboard.core import (  # M4R Task 8: hook_guard
+    capacity,
+    hook_guard,
+    persona_store,
+    worktrees,
+)
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.persona_resolve import PersonaMismatch
@@ -261,6 +266,20 @@ class InvariantBroken(RuntimeError):
     deciding again cannot fix it, so `advance` fails the open step with an
     `internal` failure question (answerable `retry_step`) at once. Keep
     `transitions.Conflict` for lost compare-and-set races only."""
+
+
+# M4R Task 8
+class HookConfigRefused(Exception):
+    """The worktree hook guard refused a run start in a build worktree
+    (spec §10): `_start_agent_step` turns it into the `hook_config`
+    question. No run was created."""
+
+    def __init__(self, result: hook_guard.GuardResult) -> None:
+        super().__init__(hook_guard.summary(result))
+        self.result = result
+
+
+# end M4R Task 8
 
 
 def _resolve(path: str) -> Any | None:
@@ -780,6 +799,10 @@ class DeliveryEngine:
             return
         except TaskClosedError:
             return  # closed during the start: decide sees TaskClosed next
+        # M4R Task 8: the worktree hook guard refused (no run was created).
+        except HookConfigRefused as exc:
+            await self._refuse_hooks(view, step, exc.result)
+        # end M4R Task 8
         except RuntimeLocked as exc:
             await self.fail_step(
                 view,
@@ -834,6 +857,12 @@ class DeliveryEngine:
         FIFO per runtime holds) and None is returned. Start refusals
         (RuntimeUnavailable, RuntimeLocked, PersonaMismatch, RepoGuard,
         WorkspaceBusy) propagate to `_start_agent_step`."""
+        # M4R Task 8: in a build worktree, the hook guard first (spec §10):
+        # a pending restore, then the comparison; HookConfigRefused when the
+        # hook files differ from the base. M4R Task 11's `before_run` goes
+        # right after this block.
+        await self._guard_hooks(view, step, launch)
+        # end M4R Task 8
         out = await self.manager.start_step_or_wait(view.task.id, launch)
         cols: dict[str, Any] = {}
         if workspace_id is not None:
@@ -873,6 +902,157 @@ class DeliveryEngine:
             task_id, "draft" if wf.status == "manual" else "active"
         )
 
+    # M4R Task 8: the worktree hook guard (spec §10) and its question.
+    async def _guard_hooks(
+        self, view: WorkflowView, step: Step, launch: StepLaunch
+    ) -> None:
+        """Before a run starts in the task's build worktree (plan, review and
+        other checkouts are not guarded): the restore an answered
+        `restore_hooks` asked for (once per refusal), then the comparison
+        with the delivery's base. HookConfigRefused when it fails. Files and
+        git in threads; SQLite here, on the loop."""
+        target = hook_guard.target(self.core, view.task.id, launch.workspace)
+        if target is None:
+            return
+        repo = self.config.repo(view.task.repo)
+        wanted = step.input.get("hook_restore")
+        if (
+            isinstance(wanted, dict)
+            and target.start_sha is not None
+            and not self._hooks_restored(view.workflow.id, wanted.get("refused_step"))
+        ):
+            files = [f for f in wanted.get("files") or [] if f in hook_guard.HOOK_FILES]
+            done = await asyncio.to_thread(
+                hook_guard.restore, repo, target.worktree, target.start_sha, files
+            )
+            self.core.record_event(
+                "workflow",
+                view.workflow.id,
+                "hook_config.restored",
+                step_id=step.id,
+                refused_step=wanted.get("refused_step"),
+                files=files,
+                done=done,
+            )
+        result = await hook_guard.check(
+            self.core,
+            task_id=view.task.id,
+            repo=repo,
+            worktree=target.worktree,
+            start_sha=target.start_sha,
+        )
+        if not result.ok:
+            raise HookConfigRefused(result)
+
+    def _hooks_restored(self, wf_id: str, refused_step: Any) -> bool:
+        return any(
+            e["kind"] == "hook_config.restored"
+            and e.get("refused_step") == refused_step
+            for e in self.core.events_for("workflow", wf_id)
+        )
+
+    async def _refuse_hooks(
+        self, view: WorkflowView, step: Step, result: hook_guard.GuardResult
+    ) -> None:
+        """Step `failed` + the `hook_config` question + `hook_config.refused`,
+        in one transaction. restore_hooks and allow retry the step (purpose
+        retry, same input); allow only when every file could be read (an
+        allow binds the exact set). The detail (Telegram) has counts and file
+        names only; the hooks are in the body for the dashboard."""
+        retried = {
+            **{k: v for k, v in step.input.items() if k not in LAUNCH_KEYS},
+            "retry_of": step.id,
+            "purpose_of_retry": step.input.get("purpose_of_retry", step.purpose),
+        }
+        plan: dict[str, dict] | None = None
+        if result.problem is not None:
+            actions = list(DEFAULT_FAILURE_ACTIONS)
+            detail = (
+                f"the {step.kind} step was not started: {hook_guard.summary(result)};"
+                " retry once that is fixed"
+            )
+        else:
+            actions = [
+                a
+                for a in questions.HOOK_CONFIG_ACTIONS
+                if a != "allow" or result.allowable
+            ]
+            restore = {"refused_step": step.id, "files": list(result.changed_files)}
+            plan = {
+                "restore_hooks": {
+                    "next": step.kind,
+                    "purpose": "retry",
+                    "input": {**retried, "hook_restore": restore},
+                }
+            }
+            if result.allowable:
+                plan["allow"] = {
+                    "next": step.kind,
+                    "purpose": "retry",
+                    "input": retried,
+                    "hook_allow": hook_guard.allow_entry(result),
+                }
+            detail = (
+                "the agent hook files in the build worktree differ from the"
+                f" delivery's base ({hook_guard.summary(result)}), so no agent was"
+                " started there; the hooks are listed on the dashboard"
+            )
+        wf_id = view.workflow.id
+
+        def refused() -> None:
+            self.core._event(
+                "workflow",
+                wf_id,
+                "hook_config.refused",
+                step_id=step.id,
+                files=list(result.changed_files),
+                added=len(result.added),
+                removed=len(result.removed),
+                fingerprint=result.fingerprint,
+                problem=result.problem,
+            )
+
+        await self.fail_step(
+            view,
+            step,
+            error_kind="hook_config",
+            detail=detail,
+            actions=actions,
+            plan=plan,
+            extra={
+                "labels": "hook_config",
+                "base_sha": view.workflow.start_sha,
+                **hook_guard.body_facts(result),
+            },
+            also=refused,
+        )
+
+    async def hook_config_refused(
+        self, run: Run, result: hook_guard.GuardResult
+    ) -> None:
+        """WorkflowGuard: a step run's session could not reopen in its build
+        worktree (a daemon-restart recovery, a retry, a message): its step
+        fails with the same `hook_config` question as a start. A step that
+        is no longer open, or a workflow already asking, only stops the run."""
+        if run.step_id is None:
+            return
+        wf_id = records.get_step(self.core, run.step_id).workflow_id
+        try:
+            async with self._wf_lock(wf_id):
+                view = records.load_view(self.core, wf_id)
+                step = next((s for s in view.steps if s.id == run.step_id), None)
+                if step is not None and step.state in OPEN_STATES and not view.question:
+                    try:
+                        await self._refuse_hooks(view, step, result)
+                        return
+                    except Conflict:
+                        pass
+                await self.manager.stop(run.id, reason=STOP_REASON_STEP)
+        finally:
+            self._forget_lock(wf_id)
+
+    # end M4R Task 8
+
     async def _fail_unexpected(
         self, wf_id: str, action: Action, exc: Exception
     ) -> None:
@@ -909,12 +1089,14 @@ class DeliveryEngine:
         actions: list[str],
         plan: dict[str, dict] | None = None,
         extra: dict | None = None,
+        also: Callable[[], None] | None = None,  # M4R Task 8
     ) -> None:
         """Step `failed` and its failure question, in one transaction (the
         body from `failure_body`: an offered `retry_step` is answerable).
         A live run of the step is stopped first (its session closed, its
         reservation released), so a retry can claim the workspace. Conflict
-        when the step is no longer open."""
+        when the step is no longer open. M4R Task 8: `also` writes more rows
+        or events inside that transaction (after the question)."""
         run = records.run_for_step(self.core, step.id)
         if run is not None and run.status in _LIVE_RUN:
             await self.manager.stop(run.id, reason=STOP_REASON_STEP)
@@ -935,6 +1117,10 @@ class DeliveryEngine:
             questions.raise_tx(
                 self.core, wf_id=wf_id, step_id=step.id, kind="failure", body=body
             )
+            # M4R Task 8
+            if also is not None:
+                also()
+            # end M4R Task 8
             task = self.core.get_task(view.task.id)
             if task.status == "queued":  # it waited for capacity: off the queue
                 self.core._set_task_status_tx(task.id, "active")
@@ -1217,6 +1403,18 @@ class DeliveryEngine:
             )
         if entry.get("rebuild"):
             transitions.bump_rebuilds_tx(core, wf_id)
+        # M4R Task 8: `allow` on a hook_config question: the operator allows
+        # exactly this hook set for this task, in the answer's transaction.
+        if "hook_allow" in entry:
+            hook_guard.allow_tx(
+                core,
+                task_id=view.task.id,
+                workflow_id=wf_id,
+                allow=entry["hook_allow"],
+                question_id=q.id,
+                by=questions.get(core, q.id).answered_by or "operator",
+            )
+        # end M4R Task 8
         open_ = records.open_step(core, wf_id)
         if open_ is not None:
             if q.step_id is not None and open_.id != q.step_id:

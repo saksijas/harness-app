@@ -11,10 +11,11 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol  # M4 Task 8: Protocol
 from switchboard.activity import summarize_tool
 from switchboard.config import AccountConfig, Config, RepoConfig
 from switchboard.core import account_state as st
-from switchboard.core import (
+from switchboard.core import (  # M4R Task 8: hook_guard
     agent_setup,
     capacity,
     cooldowns,
+    hook_guard,
     persona_resolve,
     session_move,
     worktrees,
@@ -157,6 +158,17 @@ class WorkflowGuard(Protocol):
     def excluded_accounts(self, run: Run) -> frozenset[str]:
         """Accounts a step run may never move to (plan review I5)."""
         ...
+
+    # M4R Task 8
+    async def hook_config_refused(
+        self, run: Run, result: "hook_guard.GuardResult"
+    ) -> None:
+        """A step run's session may not reopen: its build worktree's agent
+        hook files differ from the base (spec §10). The engine fails the
+        step with its `hook_config` question (or stops the run)."""
+        ...
+
+    # end M4R Task 8
 
 
 # end M4 Task 8
@@ -516,6 +528,12 @@ class RunManager:
                     capability = self._snapshot(run).capability
                     text = f"{build_prompt(task, capability)}\n\n{text}"
                 # end M4 Task 8
+            # M4R Task 8: a session reopening in a build worktree meets the
+            # worktree hook guard first (spec §10): no CLI on a refusal.
+            if (refusal := await self._hook_refusal(run)) is not None:
+                await self._refuse_reopen(run, refusal)
+                return
+            # end M4R Task 8
             if not self.core.claim_workspace(
                 run.task_id, holder="resume", run_id=run.id
             ):
@@ -535,6 +553,45 @@ class RunManager:
         except Exception as exc:
             log.exception("delivering to run %s failed", run.id)
             await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
+
+    # M4R Task 8
+    async def _hook_refusal(self, run: Run) -> "hook_guard.GuardResult | None":
+        """The worktree hook guard before a session reopens: the refused
+        result when the run's cwd is its task's live build workspace and the
+        agent hook files there differ from the delivery's base (and are not
+        allowed); None: reopen. Files and git in a thread."""
+        if not run.worktree:
+            return None
+        target = hook_guard.target(self.core, run.task_id, run.worktree)
+        if target is None:
+            return None
+        task = self.core.get_task(run.task_id)
+        result = await hook_guard.check(
+            self.core,
+            task_id=run.task_id,
+            repo=self.config.repo(task.repo),
+            worktree=target.worktree,
+            start_sha=target.start_sha,
+        )
+        return None if result.ok else result
+
+    async def _refuse_reopen(self, run: Run, result: "hook_guard.GuardResult") -> None:
+        """A step run: its workflow asks (`hook_config`). A manual run (or no
+        engine): the run fails with a question offering `stop` only (see
+        `failed`), until the operator fixes the files."""
+        if run.step_id is not None and self.workflow_guard is not None:
+            await self.workflow_guard.hook_config_refused(run, result)
+            return
+        await self.failed(
+            run.id,
+            "hook_config",
+            "the agent hook files in the build worktree differ from the"
+            f" delivery's base ({hook_guard.summary(result)}), so the session"
+            " was not reopened. Restore them (git checkout <base> -- <file>,"
+            " or move a new file aside), then stop this run and start a new one",
+        )
+
+    # end M4R Task 8
 
     async def _resume(
         self,
@@ -1165,6 +1222,11 @@ class RunManager:
             body["actions"].append("retry_other_account")
             body["other_accounts"] = other
         # end M3c Task 7
+        # M4R Task 8: a retry would only meet the hook guard again.
+        if error_kind == "hook_config":
+            body["actions"] = ["stop"]
+            body.pop("other_accounts", None)
+        # end M4R Task 8
         q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
 
