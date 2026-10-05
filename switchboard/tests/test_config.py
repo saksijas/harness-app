@@ -76,7 +76,10 @@ def test_m2_defaults() -> None:
     assert s.telegram_chat_id is None and s.orchestrator_on is False
     assert s.bind_socket is None and s.worker_user is None and s.worker_cli is None
     assert s.sandbox.enabled is True
-    assert "pypi.org" in s.sandbox.network_allowed_domains
+    # M4S Task 4 (deliberate): no default Bash egress (S2); package hosts
+    # are per repo now (egress.hosts). Was: "pypi.org" in the list.
+    assert s.sandbox.network_allowed_domains == []
+    # end M4S Task 4
     assert s.sandbox.excluded_commands == []
     assert s.orchestrator_model == "claude-opus-5-5"
     assert s.orchestrator_dir == Path("/w/_orchestrator")
@@ -358,11 +361,10 @@ def test_m4s_default_sandbox_domains_exclude_github(tmp_path: Path) -> None:
     rendered = sandbox_settings(SandboxConfig())
     assert rendered is not None
     assert "github.com" not in rendered["network"]["allowedDomains"]
-    assert rendered["network"]["allowedDomains"] == [
-        "pypi.org",
-        "files.pythonhosted.org",
-        "registry.npmjs.org",
-    ]
+    # M4S Task 4 (deliberate): Task 4 empties the default (S2), as failure
+    # mode (4) anticipated; the package hosts moved to per-repo egress.hosts.
+    assert rendered["network"]["allowedDomains"] == []
+    # end M4S Task 4
     example = load_config(Path(__file__).parent.parent / "config.example")
     assert "github.com" not in example.settings.sandbox.network_allowed_domains
 

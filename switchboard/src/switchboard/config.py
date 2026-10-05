@@ -20,6 +20,7 @@ from pydantic import (
 )
 
 from switchboard.core.personas import ROLES, SKILL_RE
+from switchboard.egress.hosts import DEFAULT_MODEL_HOSTS, validate_hosts  # M4S Task 4
 
 TELEGRAM_TOKEN_ENV = "SWITCHBOARD_TELEGRAM_TOKEN"
 GOOGLE_CLIENT_SECRET_ENV = "SWITCHBOARD_GOOGLE_CLIENT_SECRET"
@@ -34,11 +35,11 @@ DEFAULT_DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "web-ui" / "dist"
 # auto-allowed command could push or exfiltrate to it (audit 1c/5b). An
 # operator may still list it in sandbox.network_allowed_domains. Task 4
 # empties this tuple and moves package hosts to per-repo egress.hosts.
-DEFAULT_SANDBOX_DOMAINS = (
-    "pypi.org",
-    "files.pythonhosted.org",
-    "registry.npmjs.org",
-)
+# M4S Task 4: empty (S2). Kept (never deleted): package hosts are per repo
+# now (`egress.hosts`), so nothing is reachable by default. npm's registry
+# accepts `npm publish` with any token: an upload channel nobody chose.
+DEFAULT_SANDBOX_DOMAINS: tuple[str, ...] = ()
+# end M4S Task 4
 # end M4S Task 3
 
 
@@ -222,6 +223,71 @@ class StackReviewSettings(BaseModel):
 # end M4b Task 1
 
 
+# M4S Task 4: egress allowlists (M4S spec §5.4, §12; E2, E3, S2, S10).
+# Exact hostnames only, validated by egress.hosts (the one validator): a
+# wildcard is a config error, never widened or ignored.
+class RepoEgress(BaseModel):
+    """`repos.yaml` `egress:`: the exact hosts this repo's builder may reach
+    (its namespace on a server, its Claude Bash sandbox everywhere). Empty:
+    model hosts only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    hosts: list[str] = Field(default_factory=list)
+
+    @field_validator("hosts")
+    @classmethod
+    def _exact_hosts(cls, v: list[str]) -> list[str]:
+        return validate_hosts(v, "egress.hosts")
+
+
+EgressRuntime = Literal["claude", "codex"]
+
+
+def _default_model_hosts() -> dict[EgressRuntime, list[str]]:
+    return {k: list(v) for k, v in DEFAULT_MODEL_HOSTS.items()}  # type: ignore[misc]
+
+
+class EgressSettings(BaseModel):
+    """`switchboard.yaml` `egress:`. mode auto: namespaces and the proxy in
+    server mode, best effort on a laptop; off: laptop only (a config error
+    in server mode). model_hosts: every namespace reaches their union; a
+    runtime left out keeps its S10 default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["auto", "off"] = "auto"
+    # Where `switchboard egress render` writes (server; Task 10's default).
+    staging_dir: Path | None = None
+    model_hosts: dict[EgressRuntime, list[str]] = Field(
+        default_factory=_default_model_hosts
+    )
+
+    @field_validator("staging_dir")
+    @classmethod
+    def _staging_dir_absolute(cls, v: Path | None) -> Path | None:
+        if v is not None and not v.is_absolute():
+            raise ValueError("egress.staging_dir must be an absolute path")
+        return v
+
+    @field_validator("model_hosts")
+    @classmethod
+    def _model_hosts(
+        cls, v: dict[EgressRuntime, list[str]]
+    ) -> dict[EgressRuntime, list[str]]:
+        merged = _default_model_hosts()
+        for runtime, hosts in v.items():
+            merged[runtime] = validate_hosts(hosts, f"egress.model_hosts.{runtime}")
+        return merged
+
+    def all_model_hosts(self) -> tuple[str, ...]:
+        """The union of every runtime's model hosts, sorted (sb-ro's list)."""
+        return tuple(sorted({h for hosts in self.model_hosts.values() for h in hosts}))
+
+
+# end M4S Task 4
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -244,6 +310,9 @@ class RepoConfig(BaseModel):
     # no validator (accepted as-is since M1; an odd value never routes).
     linear_project: str | None = Field(default=None, min_length=1, max_length=200)
     # end M4L Task 1
+    # M4S Task 4: the exact hosts this repo's builder may reach (S2).
+    egress: RepoEgress = Field(default_factory=RepoEgress)
+    # end M4S Task 4
 
     @field_validator("github")
     @classmethod
@@ -290,6 +359,15 @@ class SandboxConfig(BaseModel):
     )
     # Commands that run outside the sandbox (still behind can_use_tool).
     excluded_commands: list[str] = Field(default_factory=list)
+
+    # M4S Task 4: an extra list added to every builder run, so the same
+    # exact-host rule applies (E3: no wildcards anywhere in egress).
+    @field_validator("network_allowed_domains")
+    @classmethod
+    def _exact_domains(cls, v: list[str]) -> list[str]:
+        return validate_hosts(v, "sandbox.network_allowed_domains")
+
+    # end M4S Task 4
 
 
 class AuthConfig(BaseModel):
@@ -416,6 +494,9 @@ class Settings(BaseModel):
     # M4b Task 1: read-only reviews of existing PR stacks.
     stack_review: StackReviewSettings = Field(default_factory=StackReviewSettings)
     # end M4b Task 1
+    # M4S Task 4: egress mode, model hosts, the render staging dir.
+    egress: EgressSettings = Field(default_factory=EgressSettings)
+    # end M4S Task 4
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header
     # only, in every bind mode (bind_socket does not require `auth`), and
@@ -596,6 +677,25 @@ class Config(BaseModel):
         return self
 
     # end M4 Task 1
+
+    # M4S Task 4 (S17, spec §5.3, §12): the daemon never starts in server
+    # mode without the Claude Bash sandbox or the egress namespaces.
+    @model_validator(mode="after")
+    def _egress_in_server_mode(self) -> Self:
+        s = self.settings
+        if s.worker_user and not s.sandbox.enabled:
+            raise ValueError(
+                "the Claude Bash sandbox is required in server mode (M4S); "
+                "set sandbox.enabled: true"
+            )
+        if s.worker_user and s.egress.mode == "off":
+            raise ValueError(
+                "egress.mode auto is required in server mode (M4S); "
+                "remove egress.mode: off"
+            )
+        return self
+
+    # end M4S Task 4
 
     def codex_cli_prefix(self) -> list[str]:
         s = self.settings
@@ -863,6 +963,28 @@ def telegram_token(
 
 
 # end M4 final security review (I4)
+
+
+# M4S Task 4 (spec §7.4, S18): Core's own secrets, for the tracker-token
+# test (Task 17) and doctor. Intake sources declare theirs on the source
+# (workflow/intake.IntakeSource.secret_envs / secret_dirs).
+def core_secrets(config: "Config") -> tuple[tuple[str, ...], tuple[Path, ...]]:
+    """(env names, paths): every daemon secret env name (SECRET_ENVS, the
+    GitHub and Linear names) and every secret dir or file that is set (the
+    gh dir, the Linear dir, the Telegram token file, each account dir).
+    Never values."""
+    # Imported here: runtimes.env imports this module.
+    from switchboard.runtimes.env import GITHUB_ENVS, LINEAR_ENVS
+
+    envs = tuple(dict.fromkeys((*SECRET_ENVS, *GITHUB_ENVS, *LINEAR_ENVS)))
+    s = config.settings
+    paths = [s.gh_config_dir, s.linear_config_dir, s.telegram_token_file]
+    paths += [a.config_dir for a in config.accounts]
+    return envs, tuple(dict.fromkeys(p for p in paths if p is not None))
+
+
+CORE_SECRETS = core_secrets  # the plan's name (Tasks 14, 17)
+# end M4S Task 4
 
 
 def _read(path: Path) -> dict[str, Any]:
