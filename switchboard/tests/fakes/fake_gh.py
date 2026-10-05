@@ -33,6 +33,21 @@ token-looking line on stderr and exits 1. `timeout_after_create` records the
 PR, then sleeps 120 s; `timeout_before_create` sleeps without recording.
 State is written with os.replace under an flock, so a killed process leaves a
 whole file.
+
+M4b Task 4 (read-only stack reviews):
+- `pr view <n> --repo <slug>` honours --repo (a row of another repo is not
+  found) and also answers `headRefName` / `baseRefName` (from the row's
+  `head` / `base`) and `isCrossRepository` (the row's value, else whether
+  headRepositoryOwner differs from the repo's owner).
+- An open PR's headRefOid is the bare remote's `refs/pull/<n>/head` when it
+  exists (what GitHub serves for a PR, forks included), else the branch.
+- `fail.view`: "garbage" prints `{}`, "timeout" sleeps 120 s, "error" as M4.
+- Forbidden commands: `pr comment|review|merge|edit|close|reopen|ready|lock|
+  unlock|delete`, `api` with a non-GET method (-X/--method, or -f/-F/--field/
+  --raw-field/--input without -X GET), and `repo edit|delete|archive|rename`
+  append their argv to `state["forbidden"]` and exit 1. With
+  `"read_only": true` (every M4b world) `pr create` is forbidden too, and so
+  is anything but `api user`, `auth status|git-credential`, `pr view|list`.
 """
 
 import fcntl
@@ -97,6 +112,9 @@ def project(pr: dict, fields: str | None) -> dict:
     # from a branch of the repo itself, as `pr create` makes).
     owner = {"login": (pr.get("repo") or "/").split("/")[0]}
     full = {"headRepositoryOwner": owner, **pr}
+    # M4b Task 4
+    full = {**stack_fields(full), **full}
+    # end M4b Task 4
     return {n: full.get(n) for n in names}
 
 
@@ -146,6 +164,10 @@ def no_commits(state: dict, slug: str, head_oid: str, base: str) -> bool:
 
 def live(state: dict, pr: dict) -> dict:
     """An open PR follows its branch; a closed or merged one keeps its head."""
+    # M4b Task 4: GitHub's refs/pull/<n>/head first, when the remote has it.
+    if pr.get("state") == "OPEN" and (sha := pull_head(state, pr)):
+        return {**pr, "headRefOid": sha}
+    # end M4b Task 4
     if pr.get("state") == "OPEN" and state.get("FAKE_GH_REMOTES"):
         sha = branch_sha(state, pr.get("repo", ""), pr["head"])
         if sha:
@@ -254,13 +276,86 @@ def pr_list(state: dict, argv: list[str]) -> int:
 def pr_view(state: dict, argv: list[str]) -> int:
     if fail(state, "view") == "error":
         return error()
+    # M4b Task 4
+    if fail(state, "view") == "garbage":
+        print("{}")
+        return 0
+    if fail(state, "view") == "timeout":
+        unlock()
+        time.sleep(120)
+        return 1
+    repo = flag(argv, "--repo")
+    # end M4b Task 4
     target = argv[2] if len(argv) > 2 else ""
     for pr in state["prs"]:
+        if repo and not same(pr.get("repo", repo), repo):  # M4b Task 4
+            continue
         if same(pr["url"], target) or str(pr["number"]) == target:
             print(json.dumps(project(live(state, pr), flag(argv, "--json"))))
             return 0
     print("no pull requests found", file=sys.stderr)
     return 1
+
+
+# M4b Task 4
+PR_WRITES = frozenset(
+    {"comment", "review", "merge", "edit", "close", "reopen", "ready", "lock",
+     "unlock", "delete"}
+)  # fmt: skip
+REPO_WRITES = frozenset({"edit", "delete", "archive", "rename"})
+READ_ONLY_OK = (
+    ["api", "user"], ["auth", "status"], ["auth", "git-credential"],
+    ["pr", "view"], ["pr", "list"],
+)  # fmt: skip
+
+
+def stack_fields(pr: dict) -> dict:
+    """headRefName / baseRefName / isCrossRepository for a PR row."""
+    owner = (pr.get("headRepositoryOwner") or {}).get("login")
+    repo_owner = (pr.get("repo") or "/").split("/")[0]
+    return {
+        "headRefName": pr.get("head"),
+        "baseRefName": pr.get("base"),
+        "isCrossRepository": not same(owner, repo_owner) if owner else False,
+    }
+
+
+def pull_head(state: dict, pr: dict) -> str | None:
+    if not state.get("FAKE_GH_REMOTES") or not isinstance(pr.get("number"), int):
+        return None
+    res = _git(
+        state,
+        pr.get("repo", ""),
+        "rev-parse",
+        "--verify",
+        "-q",
+        f"refs/pull/{pr['number']}/head",
+    )
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def api_method(argv: list[str]) -> str:
+    method = flag(argv, "-X") or flag(argv, "--method")
+    if method:
+        return method.upper()
+    writes = ("-f", "-F", "--field", "--raw-field", "--input")
+    if any(a in writes or a.startswith(tuple(w + "=" for w in writes)) for a in argv):
+        return "POST"
+    return "GET"
+
+
+def forbidden(state: dict, argv: list[str]) -> bool:
+    cmd = argv[:2]
+    if cmd[:1] == ["pr"] and cmd[1:] and cmd[1] in PR_WRITES:
+        return True
+    if cmd[:1] == ["api"] and api_method(argv) != "GET":
+        return True
+    if cmd[:1] == ["repo"] and cmd[1:] and cmd[1] in REPO_WRITES:
+        return True
+    return bool(state.get("read_only")) and cmd not in READ_ONLY_OK
+
+
+# end M4b Task 4
 
 
 def main(argv: list[str]) -> int:
@@ -272,6 +367,13 @@ def main(argv: list[str]) -> int:
         state.setdefault("prs", [])
         save(state)
         cmd = argv[:2]
+        # M4b Task 4
+        if forbidden(state, argv):
+            state.setdefault("forbidden", []).append(argv)
+            save(state)
+            print(f"fake gh: forbidden in this world: {argv[:2]}", file=sys.stderr)
+            return 1
+        # end M4b Task 4
         if cmd == ["api", "user"]:
             if fail(state, "user") == "error":
                 return error()
