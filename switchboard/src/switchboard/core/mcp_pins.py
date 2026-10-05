@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from switchboard.core.store import new_id
+from switchboard.runtimes.base import RunRefused
 
 if TYPE_CHECKING:
     import sqlite3
@@ -95,16 +96,13 @@ class PinProblem(ValueError):
     """A server that cannot be pinned (or checked); the text names it."""
 
 
-class McpRefused(Exception):
+class McpRefused(RunRefused):
     """A run's start or resume is refused: an MCP server is not pinned or
-    differs from its pin. The run fails with `error_kind` (core/runs.py)."""
+    differs from its pin. RunManager fails the run with `error_kind` "mcp"
+    and the message (reason, then "Fix: ..." with the re-pin command), on
+    start and on resume (Task 11's RunRefused mapping)."""
 
     error_kind = "mcp"
-
-    def __init__(self, reason: str, fix: str) -> None:
-        super().__init__(f"[switchboard] refused to start the run: {reason}; {fix}")
-        self.reason = reason
-        self.fix = fix
 
 
 @dataclass(frozen=True)

@@ -36,7 +36,13 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     Core,
     TaskClosedError,
 )
-from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
+from switchboard.runtimes.base import (  # M4S Task 11: RunRefused
+    REQUEST_WITHDRAWN,
+    RunRefused,
+    RunSpec,
+    WorkerRuntime,
+)
+from switchboard.runtimes.egress import EGRESS_EVENT  # M4S Task 11
 from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
 
 if TYPE_CHECKING:
@@ -246,18 +252,6 @@ def _declares_worker_server(path: Path) -> bool:
 # end M4 final security review (M6)
 
 
-# M4S Task 12
-def _refusal_kind(exc: Exception) -> str:
-    """The failure kind of a session that could not open: a policy refusal
-    carries its own (`error_kind`, e.g. mcp_pins.McpRefused's "mcp"), any
-    other error is a crash."""
-    kind = getattr(exc, "error_kind", None)
-    return kind if isinstance(kind, str) and kind else "crash"
-
-
-# end M4S Task 12
-
-
 class RunManager:
     def __init__(
         self, core: Core, config: Config, runtimes: dict[str, WorkerRuntime]
@@ -317,6 +311,33 @@ class RunManager:
     def snapshot_of(self, run: Run) -> PersonaSnapshot:
         """The run's persona snapshot (the legacy one for a pre-M3b run)."""
         return self._snapshot(run)
+
+    # M4S Task 11
+    def egress_of(self, run_id: str) -> dict[str, Any] | None:
+        """The egress the run's runtime last opened it with ({mode, ns,
+        hosts_sha256}, its latest EGRESS_EVENT), or None: none recorded (a
+        run opened before M4S, a fake runtime) or a malformed one."""
+        row = self.core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = 'run'"
+            " AND subject_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
+            (run_id, EGRESS_EVENT),
+        ).fetchone()
+        try:
+            data = json.loads(row["data_json"]) if row is not None else None
+        except ValueError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        out = {k: data.get(k) for k in ("mode", "ns", "hosts_sha256")}
+        if not (
+            isinstance(out["mode"], str)
+            and isinstance(out["hosts_sha256"], str)
+            and (out["ns"] is None or isinstance(out["ns"], str))
+        ):
+            return None
+        return out
+
+    # end M4S Task 11
 
     # M4 Wave 3 review B (M2)
     def _thread_has_routine_tool(self, thread_id: str | None) -> bool:
@@ -395,6 +416,7 @@ class RunManager:
             plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
             capability=snap.capability,
             tools=snap.tools,  # M4S Task 5
+            repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
             # M4S Task 12: the live pins, read at every open (a re-pin applies
             # to the next start or resume); none while MCP is off.
             mcp_pins=mcp_pins.pin_set(self.core, self.config, repo.alias, run.runtime)
@@ -545,13 +567,15 @@ class RunManager:
         except WorkspaceBusy as exc:
             log.warning("delivering to run %s refused: %s", run.id, exc)
             await self.failed(run.id, "crash", f"{failure_prefix}workspace busy: {exc}")
+        # M4S Task 11: a runtime's refusal (egress; Task 12's mcp) fails the
+        # run with its own kind and fix, never as a crash.
+        except RunRefused as exc:
+            log.warning("delivering to run %s refused: %s", run.id, exc)
+            await self.failed(run.id, exc.error_kind, failure_prefix + str(exc))
+        # end M4S Task 11
         except Exception as exc:
             log.exception("delivering to run %s failed", run.id)
-            # M4S Task 12: a refusal names its kind (McpRefused: "mcp").
-            await self.failed(
-                run.id, _refusal_kind(exc), failure_prefix + (str(exc) or repr(exc))
-            )
-            # end M4S Task 12
+            await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
 
     async def _resume(
         self,
@@ -837,10 +861,12 @@ class RunManager:
                 )
             else:
                 await self.runtimes[runtime].start(self._spec(run), text)
+        # M4S Task 11: a refusal (egress; Task 12's mcp) keeps its own kind.
+        except RunRefused as exc:
+            await self.failed(run.id, exc.error_kind, str(exc))
+        # end M4S Task 11
         except Exception as exc:  # runtime could not open a session
-            # M4S Task 12: a refusal names its kind (McpRefused: "mcp").
-            await self.failed(run.id, _refusal_kind(exc), str(exc))
-            # end M4S Task 12
+            await self.failed(run.id, "crash", str(exc))
         # end M4 Task 8
         return self.core.get_run(run.id)
 

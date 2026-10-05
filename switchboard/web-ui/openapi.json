@@ -3679,6 +3679,37 @@
         "title": "RunDetailOut",
         "type": "object"
       },
+      "RunEgressOut": {
+        "description": "The egress a run's session last opened with (spec \u00a713).",
+        "properties": {
+          "hosts_sha256": {
+            "title": "Hosts Sha256",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "ns": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ns"
+          }
+        },
+        "required": [
+          "mode",
+          "ns",
+          "hosts_sha256"
+        ],
+        "title": "RunEgressOut",
+        "type": "object"
+      },
       "RunOut": {
         "properties": {
           "account": {
@@ -3823,6 +3854,16 @@
             "title": "Disable Mcp",
             "type": "array"
           },
+          "egress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunEgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "instructions": {
             "title": "Instructions",
             "type": "string"
@@ -3873,6 +3914,13 @@
           "runtime": {
             "title": "Runtime",
             "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
           },
           "warnings": {
             "items": {

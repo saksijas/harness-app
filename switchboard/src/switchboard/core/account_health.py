@@ -38,6 +38,7 @@ from switchboard.runtimes.codex_rpc import (
     CodexRpcError,
     CodexUnavailable,
 )
+from switchboard.runtimes.egress import EGRESS_NS_ENV, hop_env, plan_for  # M4S T11
 from switchboard.runtimes.env import CODEX_PASS_THROUGH, codex_env
 
 try:  # M3c Task 1 owns these types (core/account_state.py).
@@ -236,7 +237,17 @@ class AccountProber:
         """An allowlist (no SWITCHBOARD_* secret can reach the CLI)."""
         env = {k: os.environ[k] for k in CODEX_PASS_THROUGH if k in os.environ}
         env["CLAUDE_CONFIG_DIR"] = str(config_dir)
+        env.update(self.egress_env())  # M4S Task 11
         return env
+
+    # M4S Task 11
+    def egress_env(self) -> dict[str, str]:
+        """{SB_EGRESS_NS: "sb-ro"} on a server: probes and `account login`
+        reach the model and OAuth hosts through the read-only namespace
+        (spec §5.3, live checklist L9); {} on a laptop."""
+        return hop_env(plan_for("read_only", None, self.config))
+
+    # end M4S Task 11
 
     async def probe(self, account: AccountConfig) -> ProbeResult:
         """One account's login and limits within about `timeout` seconds."""
@@ -293,9 +304,12 @@ class AccountProber:
         if self._server():
             # The daemon cannot read sbworker's dir: the wrapper prints the one
             # field (deploy/claude-worker --sb-fingerprint).
+            # M4S Task 11: no network needed, so the direct sudo line
+            # (spec §5.3), never a namespace.
+            direct = {k: v for k, v in env.items() if k != EGRESS_NS_ENV}
             res = await self.runner(
                 [str(self.config.settings.worker_cli), "--sb-fingerprint"],
-                env,
+                direct,
                 self._left(deadline),
             )
             lines = res.out.strip().splitlines()
@@ -321,6 +335,7 @@ class AccountProber:
             for k, v in self.codex_env_for(account.config_dir).items()
             if k != "TMPDIR"
         }
+        env.update(self.egress_env())  # M4S Task 11: sb-ro on a server
         conn = CodexConnection(
             command,
             env,

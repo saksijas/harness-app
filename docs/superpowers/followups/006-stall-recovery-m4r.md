@@ -1,6 +1,6 @@
 # 006 — Stall recovery (M4R)
 
-**Status:** ready. It follows M4S and comes before M5. It takes over the stall half of 001.
+**Status:** planned (M4R): [design](../specs/2026-10-05-switchboard-m4r-stall-recovery-design.md), [plan](../plans/2026-10-05-switchboard-m4r-stall-recovery.md). It follows M4S and comes before M5. It takes over the stall half of 001.
 **Added:** 2026-10-05, by the operator.
 
 ## Asked for

@@ -68,6 +68,11 @@ from switchboard.runtimes.codex_rpc import (
     CodexRpcError,
     CodexUnavailable,
 )
+
+# M4S Task 11
+from switchboard.runtimes.egress import RunEgress, egress_for_run, hop_env
+
+# end M4S Task 11
 from switchboard.runtimes.env import codex_env
 from switchboard.runtimes.policy import is_auto_allowed, is_path_in_artifacts
 
@@ -373,21 +378,32 @@ def unwrap_shell(command: str) -> str:  # UNUSED (see SHELL_NAMES)
 
 class CodexRuntime:
     def __init__(
-        self, cli: Sequence[str], env_for: Callable[[Path], Mapping[str, str]]
+        self,
+        cli: Sequence[str],
+        env_for: Callable[[Path], Mapping[str, str]],
+        egress: RunEgress | None = None,  # M4S Task 11
     ) -> None:
         self.command = [*cli, *APP_SERVER_ARGS]
         self.env_for = env_for
+        # M4S Task 11: each run's egress (namespace and readiness, named to
+        # the codex-worker-cli hop); None (a runtime built in a test): none.
+        self.egress = egress
         self.callbacks: RuntimeCallbacks | None = None
         self._sessions: dict[str, _Session] = {}
 
     @classmethod
     def for_config(
-        cls, config: Config, environ: Mapping[str, str] | None = None
+        cls,
+        config: Config,
+        environ: Mapping[str, str] | None = None,
+        *,
+        egress: RunEgress | None = None,  # M4S Task 11: tests pass temp dirs
     ) -> "CodexRuntime":
         """The Codex runtime as the daemon builds it (app.build, doctor)."""
         return cls(
             config.codex_cli_prefix(),
             lambda config_dir: codex_env(config_dir, environ),
+            egress or RunEgress(config),  # M4S Task 11
         )
 
     def has_session(self, run_id: str) -> bool:
@@ -704,9 +720,21 @@ class CodexRuntime:
             )
         else:
             git_env = await asyncio.to_thread(self._readonly_git_env, spec)
+        # M4S Task 11: the run's egress namespace must be installed and
+        # current before anything is prepared or spawned (else the run fails
+        # `egress`); on a server SB_EGRESS_NS tells the codex-worker-cli hop
+        # which namespace to enter (the launcher's `env -i` drops it, so the
+        # app-server never sees it). Laptop: nothing added.
+        egress = await egress_for_run(self.egress, self.callbacks, spec)
         tmp = worktrees.private_tmp(spec.cwd, spec.git_dir)
         # TMPDIR only: TMP and TEMP are not in the env allowlist.
-        env = {**self.env_for(spec.config_dir), "TMPDIR": str(tmp), **git_env}
+        env = {
+            **self.env_for(spec.config_dir),
+            "TMPDIR": str(tmp),
+            **git_env,
+            **hop_env(egress),
+        }
+        # end M4S Task 11
         session = _Session(spec)
         # M4 Task 13b: the routine tool only when the spec says so (plan
         # review I7); a refusal of the experimental opt-in or of the tool

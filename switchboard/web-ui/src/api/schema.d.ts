@@ -1971,6 +1971,18 @@ export interface components {
             /** Worktree */
             worktree: string | null;
         };
+        /**
+         * RunEgressOut
+         * @description The egress a run's session last opened with (spec §13).
+         */
+        RunEgressOut: {
+            /** Hosts Sha256 */
+            hosts_sha256: string;
+            /** Mode */
+            mode: string;
+            /** Ns */
+            ns: string | null;
+        };
         /** RunOut */
         RunOut: {
             /** Account */
@@ -2021,6 +2033,7 @@ export interface components {
             allow_mcp: boolean;
             /** Disable Mcp */
             disable_mcp: string[];
+            egress?: components["schemas"]["RunEgressOut"] | null;
             /** Instructions */
             instructions: string;
             /** Listed Skills */
@@ -2038,6 +2051,8 @@ export interface components {
             role: string;
             /** Runtime */
             runtime: string;
+            /** Tools */
+            tools?: string[];
             /** Warnings */
             warnings: string[];
         };
