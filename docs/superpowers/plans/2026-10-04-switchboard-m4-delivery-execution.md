@@ -416,28 +416,19 @@ adjusting a fake.
 
 - Everything under "Live results".
 - `tests/live/test_m4_live.py` (the plan's opt-in live module) does not exist yet.
-- Choices for the operator (small, not done; each is one line to change):
-  - **"(draft)" in the "PR opened" notice for `publish.draft` repos.** Today the notice
-    says "PR opened (draft, not approved): …" only for a not-approved draft; an approved
-    delivery on a `publish.draft: true` repo opens a draft PR but the notice reads plain
-    "PR opened: …" (the dashboard's PR receipt shows the draft badge).
-  - **The waiting-capacity step flickers between pending and waiting**: a step waiting
-    for an account alternates between the two states while it waits (step state
-    `waiting` is derived, not stored; decision 2). Either derive it from the recorded
-    capacity wait as well, or accept it.
-  - **Cap question wording after an agent-config deny**: the detail reads "The operator,
-    who denied the change to agent configuration still requires 1 correction(s) after 1
-    correction cycles." (`m4_agent_config.e2e.json`). Reword (and fix the plural).
-- Cosmetic (Task 21): a not-approved draft from a validation failure lists its packet
-  under "Unresolved review findings" in the PR body.
-- Found while writing these docs: an admission refusal for a runtime without an account
-  says "add a … account (`switchboard account add`)", a command that does not exist
+- Choices that were open here (the "(draft)" notice, the capacity flicker, the cap
+  wording after an agent-config deny) were decided and fixed in the final fix wave
+  (`4882cf4`, `e19b94b`, `2144aa8`); see "Final review and fix wave".
+- Fixed (`2144aa8`): a not-approved draft from a validation failure listed its packet
+  under "Unresolved review findings"; it is now "Unresolved validation failures".
+- Fixed (`98e2de7`), found while writing these docs: an admission refusal for a runtime
+  without an account said "add a … account (`switchboard account add`)", a command that does not exist
   (accounts are added in `accounts.yaml`, then `switchboard account login`).
-- `switchboard task add --mode deliver` creates a plain task, not a delivery; there is no
-  CLI to start one (chat or dashboard only).
+- Fixed (`ad36c05`): `switchboard task add --mode deliver` created a plain task; it now
+  refuses (deliveries start from chat or the dashboard).
 - One early hang of scenario 9 (suspected `stop_while_blocked` race) was seen once and
   not reproduced.
-- The suite grew to about 12-13 minutes (no single test over 14 s: git-heavy volume plus
+- The suite grew to about 12-13 minutes (6.6 minutes at `539392f` on an idle machine) (no single test over 14 s: git-heavy volume plus
   concurrent agents); consider `pytest-xdist`.
 - Task 19: the timeline infers which step a validation belongs to; add `step_id` to
   `ValidationOut`.
