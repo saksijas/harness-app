@@ -129,6 +129,7 @@
             "SbDiscover",
             "SbIssue",
             "SbTracked",
+            "SbViewer",
             "SbViewer"
           ],
           "rows": [
@@ -199,6 +200,7 @@
             "SbDiscover",
             "SbIssue",
             "SbTracked",
+            "SbViewer",
             "SbViewer",
             "SbViewer",
             "SbDiscover",

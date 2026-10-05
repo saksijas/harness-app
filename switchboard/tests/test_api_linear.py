@@ -202,7 +202,7 @@ async def test_forced_poll_runs_through_the_backoff(api, linear_world):
 
 async def test_rejected_key_status_says_so_without_the_key(api, linear_world, rec):
     w = linear_world
-    w.fake.fail("SbViewer", "http401")
+    w.fake.fail("SbViewer", "http401", times=2)  # final fixes (1): confirmed
     st = (await api.post("/api/linear/poll")).json()
     assert st["signed_in"] is False
     assert (st["problem"], st["fix"]) == (
@@ -527,7 +527,7 @@ async def test_no_response_holds_the_key(api, linear_world, rec):
     await api.post("/api/linear/deliver", json={"issue": "lin_api_" + "B" * 40})
     await api.post(f"/api/linear/ops/{ops[0].id}/retry")  # 409
     await api.get(f"/api/tasks/{task_id}")
-    w.fake.fail("SbViewer", "http401")
+    w.fake.fail("SbViewer", "http401", times=2)  # final fixes (1): confirmed
     await api.post("/api/linear/poll")
     await api.get("/api/linear")
     await api.post("/api/linear/deliver", json={"issue": "ENG-1"})

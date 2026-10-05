@@ -171,8 +171,8 @@ def test_m4l_auth_key(tmp_path, monkeypatch, caplog):
         assert st["problem"] == "Linear rejected the API key"
         assert st["fix"] == "switchboard linear login"
         requests = len(w.fake.requests)
-        for _ in range(2):
-            w.poll()
+        for _ in range(2):  # M4L final fixes (1): "Poll now" would try again
+            w.poll(force=False)
             w.pump()
         assert len(w.fake.requests) == requests  # paused: nothing sent
         r = api("POST", "/api/linear/deliver", json={"issue": issue.identifier})

@@ -31,7 +31,8 @@ Failure modes, listed before the code (AGENTS.md):
 (10) Linear is down (5xx / timeouts). Expected: backoff 60, 120, 240 s; one
     success resets `failures`.
 (11) The key is rejected. Expected: paused with the key's fingerprint, one
-    notice, no request on later polls (forced or not); a new key resumes.
+    notice, no request on later unforced polls; a new key resumes (M4L final
+    fixes (1): "Poll now" tries again, without a second notice).
 (12) The issue changes after capture. Expected: `changes` names the part,
     one `linear.issue_changed` per new content, no M4 call; Switchboard's own
     comment is not a change; moved to Done -> `detached`, the workflow goes
@@ -354,9 +355,15 @@ async def test_auth_failure_pauses_and_notifies_once(linear_world):
         "Linear rejected the API key; Switchboard stopped reading Linear. Fix: "
         "switchboard linear login"
     ]
+    # M4L final fixes (1), deliberate: "Poll now" (force) tries the key
+    # again (the viewer and its confirmation) without a second notice;
+    # unforced polls send nothing while the key file is unchanged.
     n = len(w.fake.requests)
     await w.poll(force=True)
+    assert len(w.fake.requests) == n + 2 and len(w.notices) == 1
+    n = len(w.fake.requests)
     w.clock.tick(3600)
+    await w.poll()
     await w.poll()
     assert len(w.fake.requests) == n
     w.fake.clear_faults()
@@ -506,13 +513,48 @@ async def test_manual_pick_admission_refused_raises_m4s_refusal(linear_world):
 
 async def test_manual_pick_with_the_key_rejected(linear_world):
     w = linear_world
-    w.fake.fail("SbViewer", "http401")
+    # M4L final fixes (19), deliberate: the rejection is confirmed (two
+    # faults) and then recorded as the poll records it: paused, one notice.
+    w.fake.fail("SbViewer", "http401", times=2)
     with pytest.raises(li.LinearPickRefused) as exc:
         await w.intake.deliver("ENG-1", start=True, by="operator", via="api")
     assert (exc.value.reason, exc.value.fix) == (
         "Linear rejected the API key",
         "switchboard linear login",
     )
+    st = w.intake.status()
+    assert st.auth_failed_fingerprint and not st.signed_in
+    assert st.problem == "Linear rejected the API key"
+    assert len(w.notices) == 1
+    n = len(w.fake.requests)
+    with pytest.raises(li.LinearPickRefused):
+        await w.intake.deliver("ENG-1", start=True, by="operator", via="api")
+    await w.poll()
+    assert len(w.fake.requests) == n and len(w.notices) == 1
+
+
+async def test_final_manual_pick_with_one_stray_auth_error(linear_world):
+    w = linear_world
+    w.fake.fail("SbViewer", "http401")  # once: the confirmation succeeds
+    with pytest.raises(li.LinearPickRefused) as exc:
+        await w.intake.deliver("ENG-1", start=True, by="operator", via="api")
+    assert exc.value.fix == "try again"
+    assert w.intake.status().auth_failed_fingerprint is None
+    assert w.notices == []
+
+
+async def test_final_start_with_the_key_rejected_pauses(linear_world):
+    w = linear_world
+    issue = w.issue("x", labelled_by="ana")
+    await w.poll()
+    assert w.row(issue.id).intake == "needs_confirmation"
+    sent = len(w.notices)
+    w.fake.fail("SbViewer", "autherror", times=2)
+    with pytest.raises(li.LinearPickRefused):
+        await w.intake.start_issue(issue.id)
+    assert w.intake.status().auth_failed_fingerprint
+    assert len(w.notices) == sent + 1
+    assert w.row(issue.id).intake == "needs_confirmation"
 
 
 # (14)
@@ -715,3 +757,132 @@ async def test_poll_pumps_the_outbox_and_ignores_its_own_comment(linear_world):
     assert w.row(issue.id).changes == [] and w.row(issue.id).changed_at is None
     assert w.row(issue.id).detached is None
     assert len(w.fake.comment_heads(issue.id)) == 1
+
+
+# M4L final fixes (1): only a rejected key pauses Linear, and only once a
+# viewer query confirms it. A FORBIDDEN (or HTTP 403) answer is one refusal:
+# the op fails visibly (the operator can retry it), the issue is refused with
+# the reason. Any change of the key file (a new key, or the same key written
+# again by `linear login`) and "Poll now" (force) lift the pause.
+# Failure modes: one per-issue permission refusal stops every poll and pump
+# for good; a same-key re-login does nothing; "Poll now" does nothing; one
+# stray 401 on a mutation pauses Linear although the key works.
+async def _approved(w, title: str = "x"):
+    issue = w.issue(title, labelled_by="me")
+    await w.poll()
+    task_id = w.row(issue.id).task_id
+    assert task_id is not None
+    await w.approve_plan(task_id)
+    w.clock.tick(61)
+    return issue, task_id
+
+
+async def test_final_forbidden_write_fails_that_op_only(linear_world):
+    from switchboard.linear import outbox as ob
+
+    w = linear_world
+    issue, task_id = await _approved(w)
+    w.fake.fail("SbCommentCreate", "forbidden")
+    st = await w.poll()
+    assert st.signed_in and st.auth_failed_fingerprint is None and st.problem is None
+    ops = {(o.kind, o.milestone): o for o in ob.ops_for_task(w.core, task_id)}
+    comment = ops[("comment", "plan_approved")]
+    assert (comment.state, comment.error) == (
+        "failed",
+        "Linear refused it (FORBIDDEN)",
+    )
+    assert ops[("state", "plan_approved")].state == "succeeded"
+    assert w.notices == []  # no "key rejected" notice
+    other = w.issue("second", labelled_by="me")
+    w.clock.tick(61)
+    await w.poll()
+    assert w.row(other.id).task_id is not None  # Linear is still read
+    w.outbox.retry(comment.id, by="operator")
+    await w.intake.pump_now()
+    assert ob.get_op(w.core, comment.id).state == "succeeded"
+    assert len(w.fake.comment_heads(issue.id)) == 1
+
+
+async def test_final_http403_write_fails_that_op_only(linear_world):
+    from switchboard.linear import outbox as ob
+
+    w = linear_world
+    _, task_id = await _approved(w)
+    w.fake.fail("SbCommentCreate", "http403")
+    st = await w.poll()
+    assert st.signed_in and st.auth_failed_fingerprint is None
+    op = next(o for o in ob.ops_for_task(w.core, task_id) if o.kind == "comment")
+    assert (op.state, op.error) == ("failed", "Linear refused it (FORBIDDEN)")
+
+
+async def test_final_forbidden_issue_is_refused_with_a_reason(linear_world):
+    w = linear_world
+    issue = w.issue("x", labelled_by="me")
+    w.fake.fail("SbIssue", "forbidden")
+    st = await w.poll()
+    assert st.signed_in and st.auth_failed_fingerprint is None
+    row = w.row(issue.id)
+    assert row.intake == "refused" and row.task_id is None
+    assert row.reason == f"Linear refused to send {issue.identifier} (FORBIDDEN)"
+    w.clock.tick(61)
+    await w.poll()
+    assert w.row(issue.id).task_id is not None  # tried again next poll
+
+
+async def test_final_forbidden_query_backs_off_without_pausing(linear_world):
+    w = linear_world
+    w.fake.fail("SbDiscover", "http403")
+    st = await w.poll()
+    assert st.auth_failed_fingerprint is None and st.problem is None
+    assert st.last_error == "Linear refused a query (FORBIDDEN)"
+    assert st.backoff_until == w.iso(60) and st.failures == 0
+
+
+async def test_final_one_auth_error_is_confirmed_before_pausing(linear_world):
+    from switchboard.linear import outbox as ob
+
+    w = linear_world
+    issue, task_id = await _approved(w)
+    w.fake.fail("SbCommentCreate", "autherror")  # once: the key still works
+    st = await w.poll()
+    assert st.auth_failed_fingerprint is None and st.problem is None
+    assert w.notices == []
+    w.clock.tick(120)
+    st = await w.poll()
+    assert st.signed_in and st.last_error is None
+    op = next(o for o in ob.ops_for_task(w.core, task_id) if o.kind == "comment")
+    assert op.state == "succeeded"
+    assert len(w.fake.comment_heads(issue.id)) == 1
+
+
+async def test_final_same_key_rewritten_lifts_the_pause(linear_world):
+    from tests.workflow_fixtures import LINEAR_KEY
+
+    w = linear_world
+    w.fake.fail("SbViewer", "http401", times=2)  # the poll and its confirmation
+    st = await w.poll()
+    assert st.auth_failed_fingerprint and not st.signed_in
+    n = len(w.fake.requests)
+    w.clock.tick(3600)
+    await w.poll()
+    assert len(w.fake.requests) == n  # paused
+    w.write_key(LINEAR_KEY)  # `linear login` with the same key
+    st = await w.poll()
+    assert st.signed_in and st.auth_failed_fingerprint is None
+
+
+async def test_final_poll_now_lifts_the_pause(linear_world):
+    w = linear_world
+    w.fake.fail("SbViewer", "http401", times=2)
+    st = await w.poll()
+    assert st.auth_failed_fingerprint
+    await w.intake.pump_now()
+    n = len(w.fake.requests)
+    await w.poll()
+    assert len(w.fake.requests) == n
+    st = await w.poll(force=True)
+    assert st.signed_in and st.auth_failed_fingerprint is None
+    assert len(w.notices) == 1
+
+
+# end M4L final fixes (1)
