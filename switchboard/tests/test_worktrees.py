@@ -513,17 +513,20 @@ def test_readonly_env_trusts_exactly_this_worktree_and_repo(tmp_path, monkeypatc
     env, pinned = worktrees.readonly_git_env(
         Path("repo") / ".git", Path("wt") / wt.name
     )
-    assert pinned and env["GIT_CONFIG_COUNT"] == "5"
+    # M4 security review: READONLY_GIT_CONFIG gained core.useReplaceRefs=false.
+    assert pinned and env["GIT_CONFIG_COUNT"] == "6"
     pairs = [
-        (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(5)
+        (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(6)
     ]
-    assert pairs[:3] == list(worktrees.READONLY_GIT_CONFIG)
-    assert pairs[3:] == [
+    assert pairs[:4] == list(worktrees.READONLY_GIT_CONFIG)
+    assert pairs[4:] == [
         ("safe.directory", str(wt.absolute())),
         ("safe.directory", str(repo.path.absolute())),
     ]
     assert ("safe.directory", "*") not in pairs
-    assert len(worktrees.READONLY_GIT_CONFIG) == 3  # the constant is unchanged
+    # the constant changed only by the M4 security review's fourth pair
+    assert len(worktrees.READONLY_GIT_CONFIG) == 4
+    assert worktrees.READONLY_GIT_CONFIG[3] == ("core.useReplaceRefs", "false")
     proc = subprocess.run(
         ["git", "status", "--porcelain"],
         cwd=wt,

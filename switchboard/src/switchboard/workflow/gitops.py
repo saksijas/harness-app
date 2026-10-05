@@ -6,13 +6,21 @@ asyncio.to_thread.
 Remote calls (ls-remote, fetch, push) go through `github.run_git_authed`, so
 the GitHub credential helper comes from command-line `-c`; a remote, pushurl
 or credential helper in .git/config is never used because the URL is named.
-The daemon user's global config does apply to them (a global `url.insteadOf`
-is how the E2E bare "GitHub" remote is reached). Every local read of a
-worker-written commit runs with NO_GLOBAL_GIT_CONFIG (plan review I1)."""
+M4 security review (T4 I): the daemon user's global config never applies to
+them. Their global config is Switchboard's own `<state_dir>/git/
+remote.gitconfig` (`remote_auth`; created empty, 0600; a `url.insteadOf` there
+is how the E2E bare "GitHub" remote is reached), or /dev/null for a plain
+GitHubAuth, and command-line `-c` turns off followTags and every submodule
+recursion. Every local read of a worker-written commit runs with
+NO_GLOBAL_GIT_CONFIG (plan review I1); every daemon git call ignores replace
+refs and grafts (worktrees._pinned_env)."""
 
+import contextlib
 import os
 import re
+import stat
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -64,6 +72,76 @@ def remote_url(slug: str) -> str:
     return f"https://github.com/{slug}.git"
 
 
+# --- remote calls (M4 security review, T4 I) ---------------------------------
+
+# Beats any config file, ours included: a tag or a submodule never travels.
+REMOTE_SAFE_CONFIG = (
+    *("-c", "push.followTags=false"),
+    *("-c", "push.recurseSubmodules=no"),
+    *("-c", "submodule.recurse=false"),
+    *("-c", "fetch.recurseSubmodules=false"),
+)
+
+
+@dataclass(frozen=True)
+class RemoteAuth(GitHubAuth):
+    """GitHubAuth whose git calls read `remote_config` as their only global
+    config (never the daemon user's ~/.gitconfig) and carry REMOTE_SAFE_CONFIG.
+    gh itself ignores both."""
+
+    remote_config: Path = Path(os.devnull)
+
+    def env(self, base: Mapping[str, str] | None = None) -> dict[str, str]:
+        env = super().env(base)
+        env["GIT_CONFIG_GLOBAL"] = str(self.remote_config)
+        return env
+
+    def git_args(self) -> list[str]:
+        return [*super().git_args(), *REMOTE_SAFE_CONFIG]
+
+
+def remote_gitconfig(state_dir: Path) -> Path:
+    """`<state_dir>/git/remote.gitconfig`, created empty (0600) in a 0700 dir
+    if missing, never truncated. A symlink at either level is refused."""
+    git_dir = state_dir / "git"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(git_dir, 0o700)
+    dir_fd = os.open(git_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fd = os.open(
+            "remote.gitconfig",
+            os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
+            0o600,
+            dir_fd=dir_fd,
+        )
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError(f"{git_dir}/remote.gitconfig is not a regular file")
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dir_fd)
+    return git_dir / "remote.gitconfig"
+
+
+def remote_auth(auth: GitHubAuth, state_dir: Path) -> RemoteAuth:
+    """The auth every delivery remote call should get (Tasks 11-15, 18):
+    `auth` reading `<state_dir>/git/remote.gitconfig`. Blocking."""
+    return RemoteAuth(auth.gh, auth.config_dir, remote_gitconfig(state_dir))
+
+
+def _remote(auth: GitHubAuth, repo: RepoConfig, args: list[str]) -> str:
+    """A remote call: a plain GitHubAuth gets /dev/null as global config."""
+    if not isinstance(auth, RemoteAuth):
+        auth = RemoteAuth(auth.gh, auth.config_dir)
+    return run_git_authed(auth, repo.path, args, timeout=REMOTE_GIT_TIMEOUT_SECONDS)
+
+
+# end M4 security review (T4 I)
+
+
 def _read(repo: RepoConfig, *args: str) -> str:
     """A pinned local read (stripped output) with no global/system config."""
     return _run_git(repo.path, list(args), extra_env=NO_GLOBAL_GIT_CONFIG, timeout=T)
@@ -91,7 +169,25 @@ def _git_raw(
     try:
         return worktrees._run_bounded(argv, env, timeout)
     except subprocess.TimeoutExpired as exc:
-        raise WorktreeError(f"git {args[0]} timed out after {timeout}s") from exc
+        raise GitTimeout(f"git {args[0]} timed out after {timeout}s") from exc
+
+
+class GitTimeout(WorktreeError):
+    """A local git call (_git_raw) ran out of time (M4 security review)."""
+
+
+def refuse_shallow(repo: RepoConfig) -> None:
+    """M4 security review: a worker can plant .git/shallow (it can write .git)
+    and cut history at any commit, which changes merge-base and ancestry
+    answers. Switchboard never makes a shallow clone, so the file is refused
+    like a planted commondir: a WorktreeError, never a freeze verdict."""
+    shallow = repo.path.absolute() / ".git" / "shallow"
+    if os.path.lexists(shallow):
+        raise WorktreeError(
+            f"{shallow} exists: Switchboard never makes shallow clones, so it "
+            "was planted (or the repo is a shallow clone: run `git fetch "
+            "--unshallow`); review the repo and remove it before continuing"
+        )
 
 
 # --- the target --------------------------------------------------------------
@@ -104,7 +200,24 @@ class Fetched:
 
 
 class TargetMismatch(WorktreeError):
-    """refs/remotes/origin/<base> does not hold the SHA the remote reported."""
+    """refs/switchboard/target/<base> does not hold the SHA the remote
+    reported."""
+
+
+TARGET_REF_PREFIX = "refs/switchboard/target/"
+
+
+def _refuse_symref(repo: RepoConfig, ref: str) -> None:
+    """A worker can turn `ref` into a symbolic ref: Core's fetch would then
+    move the branch it names. Refused, never followed or removed."""
+    code, out, err = _git_raw(repo, ["symbolic-ref", "-q", ref])
+    if code == 0:
+        raise WorktreeError(
+            f"{ref} is a symbolic ref to {out.strip()[:200]} (planted?): remove "
+            "it (and review the repo) before continuing"
+        )
+    if code != 1:
+        raise WorktreeError(err.strip() or f"git symbolic-ref {ref} failed")
 
 
 def fetch_target(
@@ -112,16 +225,16 @@ def fetch_target(
 ) -> Fetched:
     """Plan review C1: the target SHA is what the remote says (ls-remote, read
     from git's stdout by the daemon), never a ref a worker can write. That exact
-    commit is fetched, and the ref is checked against it afterwards."""
+    commit is fetched, and the ref is checked against it afterwards.
+
+    M4 security review: the ref is Core's own refs/switchboard/target/<base>
+    (not refs/remotes/origin/<base>, which git and workers use), and it is
+    refused as a symbolic ref before and after the fetch."""
     base = _branch(base_ref)
     url = remote_url(slug)
-    ref = f"refs/remotes/origin/{base}"
-    listed = run_git_authed(
-        auth,
-        repo.path,
-        ["ls-remote", url, f"refs/heads/{base}"],
-        timeout=REMOTE_GIT_TIMEOUT_SECONDS,
-    )
+    ref = f"{TARGET_REF_PREFIX}{base}"
+    _refuse_symref(repo, ref)
+    listed = _remote(auth, repo, ["ls-remote", url, f"refs/heads/{base}"])
     shas = [
         sha
         for sha, _, name in (line.partition("\t") for line in listed.splitlines())
@@ -130,19 +243,20 @@ def fetch_target(
     if len(shas) != 1 or not HEX40.fullmatch(shas[0]):
         raise WorktreeError(f"the remote has no single refs/heads/{base}")
     target = shas[0]
-    run_git_authed(
+    _remote(
         auth,
-        repo.path,
+        repo,
         [
             "fetch",
             "--no-tags",
+            "--no-recurse-submodules",
             "--no-write-fetch-head",
             "--quiet",
             url,
             f"+{target}:{ref}",
         ],
-        timeout=REMOTE_GIT_TIMEOUT_SECONDS,
     )
+    _refuse_symref(repo, ref)
     got = _read(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
     if got != target:
         raise TargetMismatch(
@@ -155,12 +269,7 @@ def fetch_target(
 def ls_remote(auth: GitHubAuth, repo: RepoConfig, slug: str, branch: str) -> str | None:
     """The SHA of refs/heads/<branch> on the remote, or None if it has none."""
     ref = f"refs/heads/{_branch(branch)}"
-    out = run_git_authed(
-        auth,
-        repo.path,
-        ["ls-remote", "--heads", remote_url(slug), ref],
-        timeout=REMOTE_GIT_TIMEOUT_SECONDS,
-    )
+    out = _remote(auth, repo, ["ls-remote", "--heads", remote_url(slug), ref])
     for line in out.splitlines():
         sha, _, name = line.partition("\t")
         if name == ref and HEX40.fullmatch(sha):
@@ -207,7 +316,10 @@ def dirty_paths(repo: RepoConfig, worktree: Path) -> list[str]:
 
 
 class FreezeRefusal(Exception):
-    """kind: dirty | detached | wrong_branch | empty | conflicts."""
+    """kind: dirty | detached | wrong_branch | empty | conflicts |
+    status_timeout (M4 security review: `git status` in the build worktree did
+    not finish within GIT_TIMEOUT_SECONDS, e.g. a worker left millions of
+    files; Task 14 reports it to the builder like `dirty`)."""
 
     def __init__(self, kind: str, message: str, paths: list[str] | None = None) -> None:
         super().__init__(message)
@@ -237,7 +349,16 @@ def measure(repo: RepoConfig, worktree: Path, branch: str, target_sha: str) -> M
         raise FreezeRefusal("detached", f"HEAD is detached; check out {branch}")
     if head_ref != f"refs/heads/{branch}":
         raise FreezeRefusal("wrong_branch", f"HEAD is {head_ref}; check out {branch}")
-    dirty = dirty_paths(repo, worktree)
+    refuse_shallow(repo)
+    try:
+        dirty = dirty_paths(repo, worktree)
+    except GitTimeout as exc:
+        raise FreezeRefusal(
+            "status_timeout",
+            f"git status in the worktree did not finish within {T:g}s: too many "
+            "files? Delete generated files or add them to .gitignore, commit, "
+            "and finish again",
+        ) from exc
     if dirty:
         raise FreezeRefusal("dirty", "uncommitted or untracked files", dirty)
     head = _sha(_read(repo, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}"))
@@ -380,6 +501,7 @@ def classify_delta(paths: list[str]) -> Literal["semantic", "administrative", "n
 
 
 def is_ancestor(repo: RepoConfig, a: str, b: str) -> bool:
+    refuse_shallow(repo)
     code, _, err = _git_raw(repo, ["merge-base", "--is-ancestor", _sha(a), _sha(b)])
     if code in (0, 1):
         return code == 0
@@ -405,11 +527,17 @@ def push_sha(
     refspec = f"{_sha(sha)}:refs/heads/{_branch(branch)}"
     url = remote_url(slug)
     try:
-        out = run_git_authed(
+        out = _remote(
             auth,
-            repo.path,
-            ["push", "--porcelain", "--no-verify", url, refspec],
-            timeout=REMOTE_GIT_TIMEOUT_SECONDS,
+            repo,
+            [
+                "push",
+                "--porcelain",
+                "--no-verify",
+                "--no-recurse-submodules",
+                url,
+                refspec,
+            ],
         )
     except WorktreeError as exc:
         return Pushed(False, str(exc)[:500])

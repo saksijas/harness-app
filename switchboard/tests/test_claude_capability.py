@@ -212,6 +212,8 @@ async def test_read_only_runs_get_the_pinned_git_env(tmp_path) -> None:
     assert env["GIT_CONFIG_GLOBAL"] == os.devnull
     assert env["GIT_OPTIONAL_LOCKS"] == "0"
     assert env["GIT_PAGER"] == "cat"
+    assert env["GIT_NO_REPLACE_OBJECTS"] == "1"  # M4 security review
+    assert env["GIT_GRAFT_FILE"] == os.devnull
     # M4 Task 10: a list, not a dict (two safe.directory pairs), and the run's
     # own checkout and repo appended after the three fixed pairs.
     pairs = [
@@ -222,6 +224,7 @@ async def test_read_only_runs_get_the_pinned_git_env(tmp_path) -> None:
         ("core.fsmonitor", "false"),
         ("core.hooksPath", os.devnull),
         ("core.pager", "cat"),
+        ("core.useReplaceRefs", "false"),  # M4 security review
         ("safe.directory", str(s.cwd)),
         ("safe.directory", str(s.git_dir.parent)),
     ]
@@ -238,11 +241,13 @@ async def test_build_runs_get_the_build_git_pin(tmp_path) -> None:
         "GIT_DIR": str(s.git_dir / "worktrees" / s.cwd.name),
         "GIT_COMMON_DIR": str(s.git_dir),
         "GIT_WORK_TREE": str(s.cwd),
-        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_COUNT": "3",  # M4 security review: + useReplaceRefs
         "GIT_CONFIG_KEY_0": "core.fsmonitor",
         "GIT_CONFIG_VALUE_0": "false",
         "GIT_CONFIG_KEY_1": "core.hooksPath",
         "GIT_CONFIG_VALUE_1": os.devnull,
+        "GIT_CONFIG_KEY_2": "core.useReplaceRefs",
+        "GIT_CONFIG_VALUE_2": "false",
     }
     assert env["CLAUDE_CONFIG_DIR"] == str(s.config_dir)
 

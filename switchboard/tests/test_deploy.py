@@ -527,6 +527,10 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         "nosystem": {**ro, "GIT_CONFIG_NOSYSTEM": "0"},
         "pager": {**ro, "GIT_PAGER": "less"},
         "locks": {**ro, "GIT_OPTIONAL_LOCKS": "1"},
+        # M4 security review: replace refs / grafts back on.
+        "replace objects": {**ro, "GIT_NO_REPLACE_OBJECTS": "0"},
+        "graft file": {**ro, "GIT_GRAFT_FILE": str(tmp_path / "grafts")},
+        "use replace refs": {**build, "GIT_CONFIG_VALUE_2": "true"},
         # M3b final security review S3: a pin without both safety pairs
         # leaves fsmonitor or hooks on for git in the pinned dirs.
         "pin without config": {
@@ -1059,14 +1063,15 @@ def test_claude_worker_helpers_share_one_root_and_one_check():
 # refused as a TMPDIR, so read-only Codex steps cannot start.
 def test_sudoers_m4_lines() -> None:
     text = (DEPLOY / "sudoers").read_text()
-    for n in (3, 4):
+    for n in (3, 4, 5):  # M4 security review: pair 5 (useReplaceRefs)
         assert text.count(f"GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}") == 2
     assert f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}" in text
     assert f"Defaults!{CHECK_WORKER}" not in text
     assert "!env_reset" not in text and "setenv" not in text.lower()
     for name in ("SB_MASK_DIRS", "SB_WORK_GROUP", "SB_WORKTREES_ROOT"):
         assert name not in text, name
-    assert "n = 0..4" in text  # the comment says what a read-only run sets
+    # the comment says what a read-only run sets (M4 security review: 0..5)
+    assert "n = 0..5" in text
 
 
 def test_codex_worker_safe_directory_only_for_its_own_run(tmp_path: Path) -> None:
@@ -1120,10 +1125,11 @@ def test_codex_worker_safe_directory_only_for_its_own_run(tmp_path: Path) -> Non
     assert run_git_copy(copy, home, widened).returncode != 64
     widened["GIT_CONFIG_VALUE_2"] = "/etc"
     assert run_git_copy(copy, home, widened).returncode == 64
-    # A sixth pair is still refused by the count.
-    six = {**ro, "GIT_CONFIG_COUNT": "6", "GIT_CONFIG_KEY_5": "core.pager",
-           "GIT_CONFIG_VALUE_5": "cat"}  # fmt: skip
-    proc = run_git_copy(copy, home, six)
+    # A seventh pair is still refused by the count (M4 security review: the
+    # read-only pin has six since core.useReplaceRefs=false).
+    seven = {**ro, "GIT_CONFIG_COUNT": "7", "GIT_CONFIG_KEY_6": "core.pager",
+             "GIT_CONFIG_VALUE_6": "cat"}  # fmt: skip
+    proc = run_git_copy(copy, home, seven)
     assert proc.returncode == 64 and "GIT_CONFIG_COUNT" in proc.stderr
 
 
@@ -1144,14 +1150,20 @@ def test_codex_worker_hands_codex_the_resolved_safe_directory(tmp_path: Path) ->
     copy.write_text(text.replace(line, f"CODEX_BIN={fake}"))
     (tmp_path / "wt-link").symlink_to(wt)
     ro, _ = readonly_git_env(git_dir, wt)
-    ro["GIT_CONFIG_VALUE_3"] = str(tmp_path / "wt-link")
+    # M4 security review: core.useReplaceRefs=false is pair 3, so the two
+    # safe.directory pairs moved to 4 and 5 (count 6).
+    ro["GIT_CONFIG_VALUE_4"] = str(tmp_path / "wt-link")
     proc = run_git_copy(copy, home, ro)
     assert proc.returncode == 0, proc.stderr
     seen = dict(ln.split("=", 1) for ln in proc.stdout.splitlines() if "=" in ln)
-    assert seen["GIT_CONFIG_COUNT"] == "5"
-    assert seen["GIT_CONFIG_KEY_3"] == seen["GIT_CONFIG_KEY_4"] == "safe.directory"
-    assert seen["GIT_CONFIG_VALUE_3"] == str(wt)
-    assert seen["GIT_CONFIG_VALUE_4"] == str(git_dir.parent)
+    assert seen["GIT_CONFIG_COUNT"] == "6"
+    assert seen["GIT_CONFIG_KEY_3"] == "core.useReplaceRefs"
+    assert seen["GIT_CONFIG_VALUE_3"] == "false"
+    assert seen["GIT_CONFIG_KEY_4"] == seen["GIT_CONFIG_KEY_5"] == "safe.directory"
+    assert seen["GIT_CONFIG_VALUE_4"] == str(wt)
+    assert seen["GIT_CONFIG_VALUE_5"] == str(git_dir.parent)
+    assert seen["GIT_NO_REPLACE_OBJECTS"] == "1"
+    assert seen["GIT_GRAFT_FILE"] == "/dev/null"
 
 
 def test_codex_worker_accepts_workspace_tmpdirs(tmp_path: Path) -> None:

@@ -216,6 +216,10 @@ def pin_problem(git_dir: Path, worktree: Path) -> str | None:
     return None
 
 
+# M4 security: see _pinned_env.
+NO_REPLACE_GIT_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull}
+
+
 def _pinned_env(
     git_dir: Path, admin_dir: Path | None, work_tree: Path | None
 ) -> dict[str, str]:
@@ -226,6 +230,13 @@ def _pinned_env(
         # A system-wide filter (`git lfs install --system`) would run for any
         # path a committed .gitattributes assigns to it.
         "GIT_CONFIG_NOSYSTEM": "1",
+        # M4 security
+        # A worker can write .git/refs/replace/* and .git/info/grafts: with
+        # them, git shows a benign object (or parent) in place of the real
+        # one, so a review or measurement would see one commit while a push
+        # sends another. Every daemon git call reads the real objects.
+        **NO_REPLACE_GIT_ENV,
+        # end M4 security
     }
     if work_tree is not None:
         env["GIT_WORK_TREE"] = str(work_tree)
@@ -246,6 +257,9 @@ READONLY_GIT_CONFIG = (
     ("core.fsmonitor", "false"),
     ("core.hooksPath", os.devnull),
     ("core.pager", "cat"),
+    # M4 security: the reviewer's own git reads the real objects, never a
+    # worker-planted replace ref (grafts: GIT_GRAFT_FILE in _pinned_env).
+    ("core.useReplaceRefs", "false"),
 )
 
 
@@ -296,6 +310,7 @@ def readonly_git_env(
 BUILD_GIT_CONFIG = (
     ("core.fsmonitor", "false"),
     ("core.hooksPath", os.devnull),
+    ("core.useReplaceRefs", "false"),  # M4 security (see READONLY_GIT_CONFIG)
 )
 
 
@@ -534,7 +549,12 @@ def refuse_planted(git_dir: Path, admin_dir: Path | None) -> None:
 # commit's .gitattributes; with no global or system config, only the repo's
 # immutable .git/config can define the filter, merge driver or lfs hook that
 # such an attribute names.
-NO_GLOBAL_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+# M4 security: no replace refs or grafts either (also in _pinned_env).
+NO_GLOBAL_GIT_CONFIG = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    **NO_REPLACE_GIT_ENV,
+}
 _HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _TASK_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
 

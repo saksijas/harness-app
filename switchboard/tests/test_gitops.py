@@ -17,6 +17,7 @@ checkout never runs a filter from the daemon user's global config;
 (15) dirty_paths keeps the first character of the first record.
 """
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -64,11 +65,7 @@ def remote(tmp_path, monkeypatch):
     )
     home = tmp_path / "home"
     home.mkdir()
-    # The daemon user's global insteadOf is how the E2E remote works (failure
-    # mode 8's note): only remote calls (run_git_authed) read global config.
-    (home / ".gitconfig").write_text(
-        f'[url "file://{tmp_path}/remotes/"]\n\tinsteadOf = https://github.com/\n'
-    )
+    (home / ".gitconfig").write_text("")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
     clone = tmp_path / "repo"
@@ -81,7 +78,16 @@ def remote(tmp_path, monkeypatch):
     gh = tmp_path / "gh"
     gh.write_text("#!/bin/sh\nexit 1\n")  # no credentials needed for file://
     gh.chmod(0o755)
-    auth = GitHubAuth(str(gh), tmp_path / "ghdir")
+    # M4 security review (T4 I): remote calls read Switchboard's own
+    # <state_dir>/git/remote.gitconfig, never the daemon user's ~/.gitconfig;
+    # the E2E "GitHub" insteadOf goes there.
+    auth = gitops.remote_auth(
+        GitHubAuth(str(gh), tmp_path / "ghdir"), tmp_path / "state"
+    )
+    with open(auth.remote_config, "a") as cfg:
+        cfg.write(
+            f'[url "file://{tmp_path}/remotes/"]\n\tinsteadOf = https://github.com/\n'
+        )
     return RepoConfig(alias="app", path=clone, github="octo/app"), auth, src, bare
 
 
@@ -90,7 +96,8 @@ def test_fetch_start_branch_and_freeze(remote, tmp_path):
     upstream = commit(src, "README.md", "x", "upstream")  # not yet fetched
     push_upstream(src, bare)
     f = gitops.fetch_target(auth, repo, "octo/app", "main")
-    assert f == gitops.Fetched("refs/remotes/origin/main", upstream)
+    # M4 security review: Core's own ref (was refs/remotes/origin/main).
+    assert f == gitops.Fetched("refs/switchboard/target/main", upstream)
     path, branch = worktrees.ensure_worktree_at(
         repo, tmp_path / "wt", "t_1", f.target_sha
     )
@@ -238,6 +245,7 @@ def test_push_argv_is_an_explicit_sha_refspec(remote, monkeypatch):
             "push",
             "--porcelain",
             "--no-verify",
+            "--no-recurse-submodules",  # M4 security review
             "https://github.com/octo/app.git",
             f"{sha}:refs/heads/sb/t_1",
         ]
@@ -281,7 +289,9 @@ def test_concurrent_ref_rewrite_is_refused(remote, monkeypatch):
                 check=True,
                 env=_ENV,
             )
-            (Path(path) / ".git/refs/remotes/origin/main").write_text(planted + "\n")
+            # M4 security review: the target ref moved to Core's namespace.
+            target = Path(path) / ".git/refs/switchboard/target/main"
+            target.write_text(planted + "\n")
         return out
 
     monkeypatch.setattr(gitops, "run_git_authed", fetch_then_rewrite)
@@ -426,3 +436,244 @@ def test_bad_inputs_never_reach_git(remote, tmp_path):
         gitops.remote_url("octo/app; rm -rf /")
     assert gitops.remote_url("octo/app") == "https://github.com/octo/app.git"
     assert not (tmp_path / "wt").exists()
+
+
+# M4 security review (Task 4 fixes). Failure modes: (C) a builder plants
+# .git/refs/replace/<E> -> benign B (or `git replace --graft`, or
+# .git/info/grafts), so Core's measure/checkout/show_at/merge-base/is_ancestor
+# see B while push_sha(E) sends E; a planted .git/shallow hides history; (I)
+# remote calls read the daemon user's ~/.gitconfig: push.followTags pushes a
+# worker tag, a global insteadOf redirects the push (laptop ssh key), and
+# fetch recurses into a worker-planted submodule git dir; (minor) the target
+# ref is worker-writable (a symref redirects Core's fetch); a status timeout
+# (a worktree with millions of files) is a bare WorktreeError.
+
+
+def _start(remote, tmp_path, task):
+    repo, auth, src, bare = remote
+    start = gitops.fetch_target(auth, repo, "octo/app", "main").target_sha
+    path, branch = worktrees.ensure_worktree_at(repo, tmp_path / "wt", task, start)
+    return repo, auth, src, bare, start, path, branch
+
+
+def _bare(bare, *args):
+    return subprocess.run(
+        ["git", "--no-replace-objects", *args],
+        cwd=bare,
+        capture_output=True,
+        text=True,
+        env={**_ENV, "GIT_GRAFT_FILE": os.devnull},
+    ).stdout
+
+
+def test_replace_ref_never_changes_what_core_sees_or_pushes(remote, tmp_path):
+    repo, auth, _src, bare, start, path, branch = _start(remote, tmp_path, "t_r")
+    benign = commit(path, "a.txt", "benign\n", "benign")
+    git("reset", "-q", "--hard", start, cwd=path)
+    evil = commit(path, "a.txt", "EVIL\n", "evil")
+    git("replace", evil, benign, cwd=path)  # the worker can write .git/refs
+    git("--no-replace-objects", "reset", "-q", "--hard", cwd=path)  # clean
+    m = gitops.measure(repo, path, branch, start)
+    assert m.head_sha == evil
+    real_tree = _bare(repo.path, "rev-parse", f"{evil}^{{tree}}").strip()
+    assert m.tree_sha == real_tree
+    assert m.tree_sha != git(
+        "--no-replace-objects", "rev-parse", f"{benign}^{{tree}}", cwd=path
+    )
+    d = worktrees.add_detached(repo, tmp_path / "wt" / "app" / "t_r.check", evil)
+    assert (d / "a.txt").read_text() == "EVIL\n"
+    assert gitops.show_at(repo, evil, "a.txt", 1000) == "EVIL\n"
+    assert gitops.push_sha(auth, repo, "octo/app", evil, branch).ok
+    assert _bare(bare, "show", f"{evil}:a.txt") == "EVIL\n"  # pushed == reviewed
+
+
+@pytest.mark.parametrize("how", ["replace_graft", "grafts_file"])
+def test_grafted_parents_never_change_ancestry(remote, tmp_path, how):
+    # H really sits on `start`; the worker claims its parent is the moved
+    # target, so base == target and the conflict check would be skipped.
+    repo, auth, src, bare, start, path, branch = _start(remote, tmp_path, "t_g")
+    head = commit(path, "same.txt", "ours\n", "ours")
+    commit(src, "same.txt", "theirs\n", "theirs")
+    push_upstream(src, bare)
+    moved = gitops.fetch_target(auth, repo, "octo/app", "main").target_sha
+    if how == "replace_graft":
+        git("replace", "--graft", head, moved, cwd=path)
+    else:
+        (repo.path / ".git" / "info" / "grafts").write_text(f"{head} {moved}\n")
+    assert gitops.is_ancestor(repo, start, head)
+    assert not gitops.is_ancestor(repo, moved, head)
+    with pytest.raises(gitops.FreezeRefusal) as err:
+        gitops.measure(repo, path, branch, moved)
+    assert (err.value.kind, err.value.paths) == ("conflicts", ["same.txt"])
+    d = worktrees.add_detached(repo, tmp_path / "wt" / "app" / "t_g.check", head)
+    assert (d / "same.txt").read_text() == "ours\n"
+    assert _bare(d, "rev-parse", "HEAD^").strip() == start
+
+
+def test_planted_shallow_file_refuses_the_freeze(remote, tmp_path):
+    repo, _, _, _, start, path, branch = _start(remote, tmp_path, "t_s")
+    head = commit(path, "a.txt", "a\n", "a")
+    (repo.path / ".git" / "shallow").write_text(head + "\n")
+    with pytest.raises(worktrees.WorktreeError) as err:
+        gitops.measure(repo, path, branch, start)
+    assert not isinstance(err.value, gitops.FreezeRefusal)
+    assert "shallow" in str(err.value)
+    with pytest.raises(worktrees.WorktreeError):
+        gitops.is_ancestor(repo, start, head)
+
+
+def test_remote_calls_never_read_the_daemon_users_global_config(remote, tmp_path):
+    repo, auth, src, bare = remote
+    # A global insteadOf more specific than ours, at a different "GitHub".
+    evil_src = tmp_path / "evilsrc"
+    make_repo(evil_src)
+    commit(evil_src, "x.txt", "evil", "evil")
+    evil_bare = tmp_path / "evil" / "octo" / "app.git"
+    evil_bare.parent.mkdir(parents=True)
+    subprocess.run(
+        ["git", "clone", "-q", "--bare", str(evil_src), str(evil_bare)],
+        check=True,
+        capture_output=True,
+        env=_ENV,
+    )
+    with open(Path.home() / ".gitconfig", "a") as cfg:
+        cfg.write(
+            f'[url "file://{tmp_path}/evil/octo/"]\n\tinsteadOf = https://github.com/octo/\n'
+            "[push]\n\tfollowTags = true\n"
+        )
+    with open(auth.remote_config, "a") as cfg:  # even our own file cannot
+        cfg.write("[push]\n\tfollowTags = true\n")
+    real = git("rev-parse", "HEAD", cwd=src)
+    assert gitops.fetch_target(auth, repo, "octo/app", "main").target_sha == real
+    path, branch = worktrees.ensure_worktree_at(repo, tmp_path / "wt", "t_t", real)
+    head = commit(path, "a.txt", "1", "one")
+    git(*ID, "tag", "-a", "v9.9.9", "-m", "release", head, cwd=path)
+    assert gitops.push_sha(auth, repo, "octo/app", head, branch).ok
+    assert _bare(bare, "tag") == ""  # no worker tag reached the remote
+    assert _bare(evil_bare, "branch", "--list", "sb/*") == ""
+    assert gitops.ls_remote(auth, repo, "octo/app", branch) == head
+
+
+def test_remote_gitconfig_is_switchboards_own_file(tmp_path):
+    auth = GitHubAuth("gh", tmp_path / "ghdir")
+    ra = gitops.remote_auth(auth, tmp_path / "state")
+    assert ra.remote_config == tmp_path / "state" / "git" / "remote.gitconfig"
+    st = ra.remote_config.stat()
+    assert ra.remote_config.read_text() == "" and (st.st_mode & 0o777) == 0o600
+    assert ra.env()["GIT_CONFIG_GLOBAL"] == str(ra.remote_config)
+    args = ra.git_args()
+    assert args[: len(auth.git_args())] == auth.git_args()  # the helper stays
+    for pair in (
+        "push.followTags=false",
+        "push.recurseSubmodules=no",
+        "submodule.recurse=false",
+        "fetch.recurseSubmodules=false",
+    ):
+        assert pair in args
+    # A plain GitHubAuth still never reads the daemon user's global config.
+    assert (
+        gitops.remote_auth(auth, tmp_path / "state").remote_config == ra.remote_config
+    )
+    link = tmp_path / "s2" / "git"
+    link.parent.mkdir()
+    link.symlink_to(tmp_path)
+    with pytest.raises(OSError):
+        gitops.remote_auth(auth, tmp_path / "s2")
+
+
+def test_plain_auth_runs_remote_calls_without_global_config(remote, monkeypatch):
+    repo, auth, *_ = remote
+    seen = []
+
+    def fake(auth_, path, args, **kw):
+        seen.append(auth_.env()["GIT_CONFIG_GLOBAL"])
+        return ""
+
+    monkeypatch.setattr(gitops, "run_git_authed", fake)
+    plain = GitHubAuth(auth.gh, auth.config_dir)
+    gitops.push_sha(plain, repo, "octo/app", "a" * 40, "sb/t_1")
+    gitops.push_sha(auth, repo, "octo/app", "a" * 40, "sb/t_1")
+    assert seen == [os.devnull, str(auth.remote_config)]
+
+
+def test_fetch_never_recurses_into_a_planted_submodule(remote, tmp_path):
+    repo, auth, src, bare = remote
+    marker = tmp_path / "pwned"
+    sub = tmp_path / "subsrc"
+    make_repo(sub)
+    commit(sub, "s", "1", "s1")
+    git(
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(sub),
+        "sub",
+        cwd=src,
+    )
+    git(*ID, "commit", "-qm", "add sub", cwd=src)
+    push_upstream(src, bare)
+    gitops.fetch_target(auth, repo, "octo/app", "main")
+    mod = repo.path / ".git" / "modules" / "sub"
+    subprocess.run(["git", "init", "-q", "--bare", str(mod)], check=True, env=_ENV)
+    (mod / "config").write_text(
+        "[core]\n\tbare = false\n\tworktree = ../../../sub\n"
+        f"\tsshCommand = sh -c 'touch {marker}' --\n"
+        '[remote "origin"]\n\turl = ssh://x/y\n'
+        f"\tuploadpack = sh -c 'touch {marker}'\n"
+        "\tfetch = +refs/heads/*:refs/remotes/origin/*\n"
+    )
+    (repo.path / "sub").mkdir(exist_ok=True)
+    (repo.path / "sub" / ".git").write_text("gitdir: ../.git/modules/sub\n")
+    commit(sub, "s", "2", "s2")
+    subprocess.run(
+        ["git", "-C", str(src / "sub"), "fetch", "-q", str(sub)], env=_ENV, check=True
+    )
+    subprocess.run(
+        ["git", "-C", str(src / "sub"), "checkout", "-q", "FETCH_HEAD"],
+        env=_ENV,
+        check=True,
+    )
+    git("add", "sub", cwd=src)
+    git(*ID, "commit", "-qm", "bump sub", cwd=src)
+    push_upstream(src, bare)
+    with open(auth.remote_config, "a") as cfg:
+        cfg.write(
+            "[fetch]\n\trecurseSubmodules = true\n[submodule]\n\trecurse = true\n"
+        )
+    gitops.fetch_target(auth, repo, "octo/app", "main")
+    assert not marker.exists()
+
+
+def test_target_ref_is_core_only_and_never_a_symref(remote, tmp_path):
+    repo, auth, src, bare = remote
+    f = gitops.fetch_target(auth, repo, "octo/app", "main")
+    assert f.target_ref == "refs/switchboard/target/main"
+    # A worker turns the target ref into a symref at a branch of its choice:
+    # Core's fetch would move that branch. Refused, nothing fetched into it.
+    victim = git("rev-parse", "HEAD", cwd=repo.path)
+    git("branch", "victim", victim, cwd=repo.path)
+    git("symbolic-ref", f.target_ref, "refs/heads/victim", cwd=repo.path)
+    commit(src, "n.txt", "n", "n")
+    push_upstream(src, bare)
+    with pytest.raises(worktrees.WorktreeError, match="symbolic"):
+        gitops.fetch_target(auth, repo, "octo/app", "main")
+    assert git("rev-parse", "refs/heads/victim", cwd=repo.path) == victim
+
+
+def test_status_timeout_is_a_clear_freeze_refusal(remote, tmp_path, monkeypatch):
+    repo, _, _, _, start, path, branch = _start(remote, tmp_path, "t_st")
+    commit(path, "a.txt", "a", "a")
+    real = worktrees._run_bounded
+
+    def slow(argv, env, timeout):
+        if "status" in argv:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return real(argv, env, timeout)
+
+    monkeypatch.setattr(worktrees, "_run_bounded", slow)
+    with pytest.raises(gitops.FreezeRefusal) as err:
+        gitops.measure(repo, path, branch, start)
+    assert err.value.kind == "status_timeout"
+    assert "git status" in str(err.value)

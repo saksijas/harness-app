@@ -69,6 +69,14 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   `extensions.worktreeConfig` (workers can write each task's `config.worktree`), a
   planted `.git/commondir`, and `include.path` / `includeIf.*` entries in `.git/config`
   (the included file may be one workers can write: inline or remove them).
+- (M4) Every daemon git call also sets `GIT_NO_REPLACE_OBJECTS=1` and
+  `GIT_GRAFT_FILE=/dev/null`: a worker can write `.git/refs/replace/` and
+  `.git/info/grafts`, and with them git would show a benign commit (or parent) where
+  the real one is, so a review would see one thing while the push sends another.
+  Delivery also refuses to freeze while `.git/shallow` exists (Switchboard never makes
+  shallow clones), and its fetch, ls-remote and push read
+  `<state_dir>/git/remote.gitconfig` (created empty, 0600) instead of the daemon user's
+  `~/.gitconfig`, with `push.followTags`, submodule recursion and tags off.
 - Every daemon git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false`
   and runs with `GIT_DIR` and `GIT_COMMON_DIR` pinned to the repo's own `.git`. A worker
   could otherwise create `.git/commondir` pointing at a git dir it controls, whose config
@@ -81,7 +89,9 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   task's `.git/worktrees/<task>`, `GIT_COMMON_DIR` the real `.git`, plus `GIT_WORK_TREE`,
   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
   `GIT_PAGER=cat` and `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` forcing
-  `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `core.pager=cat`. A build run of
+  `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `core.pager=cat` and (M4)
+  `core.useReplaceRefs=false`, plus `GIT_NO_REPLACE_OBJECTS=1` and
+  `GIT_GRAFT_FILE=/dev/null`. A build run of
   the same task could otherwise plant a git dir (a `core.fsmonitor` command) and point
   the task's `commondir` at it. The sudoers rule keeps these variables (section 4). If
   the pin cannot hold (a planted `.git/commondir`, or the repo enables
@@ -371,11 +381,16 @@ sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
 `GIT_WORK_TREE`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, `GIT_OPTIONAL_LOCKS`,
 `GIT_PAGER`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`,
 `GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GIT_CONFIG_KEY_2`, `GIT_CONFIG_VALUE_2`,
-and (M4) `GIT_CONFIG_KEY_3`, `GIT_CONFIG_VALUE_3`, `GIT_CONFIG_KEY_4` and
-`GIT_CONFIG_VALUE_4`, 18 names (see "Accepted risk: workers can write the repo's `.git`"
-above). M4 read-only runs set `safe.directory` for their own checkout and repo in pairs 3
-and 4 (git's "dubious ownership" check, with `GIT_CONFIG_GLOBAL=/dev/null` hiding the
-worker's own entries); `codex-worker` admits a `safe.directory` pair only when it resolves
+and (M4) `GIT_CONFIG_KEY_3`, `GIT_CONFIG_VALUE_3`, `GIT_CONFIG_KEY_4`,
+`GIT_CONFIG_VALUE_4`, `GIT_CONFIG_KEY_5`, `GIT_CONFIG_VALUE_5`, `GIT_NO_REPLACE_OBJECTS`
+and `GIT_GRAFT_FILE`, 22 names (see "Accepted risk: workers can write the repo's `.git`"
+above). M4 runs force `core.useReplaceRefs=false` (pair 3 of a read-only run, pair 2 of
+a build run) and read-only runs also set `GIT_NO_REPLACE_OBJECTS=1` and
+`GIT_GRAFT_FILE=/dev/null`: a worker can write `.git/refs/replace/` and
+`.git/info/grafts`, which would make the reviewer's git show a benign commit in place
+of the one Switchboard pushes. M4 read-only runs set `safe.directory` for their own
+checkout and repo in pairs 4 and 5 (git's "dubious ownership" check, with
+`GIT_CONFIG_GLOBAL=/dev/null` hiding the worker's own entries); `codex-worker` admits a `safe.directory` pair only when it resolves
 to that run's own work tree or repository. Update the sudoers file before the M4 daemon:
 an M3 sudoers drops pairs 3 and 4 and `codex-worker` refuses every read-only Codex run.
 M4 adds a third rule, `check-worker` as `sbworker`, with no `env_keep` at all. The Codex rule keeps
@@ -383,8 +398,10 @@ the same git names; `codex-worker` validates them: the three paths must name one
 (`/srv/switchboard/repos/<alias>/.git`, its `worktrees/<task>`, and
 `/srv/switchboard/worktrees/<repo>/<task>`, after `realpath`), the switches may only be
 `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
-`GIT_PAGER=cat`, and each `GIT_CONFIG_KEY_n`/`VALUE_n` pair only `core.fsmonitor=false`,
-`core.hooksPath=/dev/null` or `core.pager=cat`, so the daemon cannot use them to run a
+`GIT_PAGER=cat`, `GIT_NO_REPLACE_OBJECTS=1`, `GIT_GRAFT_FILE=/dev/null`, and each
+`GIT_CONFIG_KEY_n`/`VALUE_n` pair only `core.fsmonitor=false`,
+`core.hooksPath=/dev/null`, `core.pager=cat`, `core.useReplaceRefs=false` or (M4) the
+run's own `safe.directory`, so the daemon cannot use them to run a
 program as `sbcodex`. Codex runs therefore need their repos under
 `/srv/switchboard/repos`. `claude-worker` refuses every call but `--version` without
 `CLAUDE_CONFIG_DIR`, so a missing `env_keep` fails loudly instead of using `sbworker`'s
