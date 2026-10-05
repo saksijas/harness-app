@@ -99,14 +99,16 @@ reviewers over the whole branch; see "Final review and fix round") covers them.
 | 13 | `fd6e487` (`76303e5`) | E2E scenarios 1 (`m4l_intake`) and 2 (`m4l_brief`) | **one production bug**, fixed in `fd6e487` | |
 | 14 | `e1714b1` (`afbbb71`) | E2E scenarios 3 (`m4l_writeback`), 4 (`m4l_resilience`), 5 (`m4l_auth`) | no production bug | |
 | 15 | `e4b61c9` (`b2f0bcb`) | browser flow `web-ui/e2e/m4l.spec.ts`, `tests/e2e/m4l_server.py`, `playwright.m4l.config.ts`, `npm run e2e:m4l`, `m4l_browser.e2e.json` | controller check: passed, no production bug | |
-| 16 | this branch (`m4l-t16`) | READMEs, deploy README (step 6c, item 17, the M4L live checklist, Upgrading to M4L), config examples, roadmap "As built (M4L)", plans index, this record, `tests/test_docs_m4l.py` and the Linear names in `tests/test_docs_m3c.py` | final review: PLACEHOLDER | |
+| 16 | this branch (`m4l-t16`) | READMEs, deploy README (step 6c, item 17, the M4L live checklist, Upgrading to M4L), config examples, roadmap "As built (M4L)", plans index, this record, `tests/test_docs_m4l.py` and the Linear names in `tests/test_docs_m3c.py` | final review: security and product both *ready with fixes* | `m4l-final-fixes` (`a533980`..`0bbeaaf`, merged `3e0343e`), `m4l-fence-refs` (`0325bff`, `e7f2f88`, merged `1e3ea0d`) |
 
 Test counts along the way (`uv run pytest -q` from `switchboard/`): 3044 passed at Task
 1; 3065-3108 at the single wave-1 merges (each task's own count); 3277 at Task 9, 3276 at
 Task 8, 3311 at Task 7; **3470 passed, 17 skipped at `630452e`** (waves 1 and 2 and the
 wave-1 fixes); wave 3's targeted tests 94 passed at `36a590a`; 3524 at Task 13 and 3529
-at Task 14 (each on its own branch); **E2E 51 passed at `b2f0bcb`**. Final counts:
-PLACEHOLDER (final review).
+at Task 14 (each on its own branch); **E2E 51 passed at `b2f0bcb`**. Final counts at `1e3ea0d`:
+full suite **3570 passed, 17 skipped, 9 deselected** (7m58s); `ruff check .` clean;
+E2E 51 passed, stable on two runs and from a `claude-501` checkout path; web-ui vitest
+**230 passed**, `npm run build` ok, `npm run e2e` 1, `npm run e2e:m4` 2, `npm run e2e:m4l` 1.
 
 ## Rulings during execution
 
@@ -446,9 +448,65 @@ output here, and a mismatch as an open item with a fix in `linear/queries.py` /
 
 ## Final review and fix round
 
-PLACEHOLDER: the controller fills this in (two read-only reviewers over the whole
-branch, security and runtime / product, API, UI and docs; their verdicts, findings,
-fixes with commits, artifacts changed and why, and the final counts).
+Two read-only reviewers ran over the whole branch at `b2f0bcb` (`2603c01..b2f0bcb`): one
+for security and runtime, one for product, API, UI and docs. Both verdicts: **ready with
+fixes**. Neither found a Critical issue. The operator was present for this stage, but
+every ruling below is the controller's.
+
+**Security and runtime.** These held up:
+- the key stays contained (read per poll, never on `app.state`, scrubbed, masked,
+  fingerprint only)
+- untrusted text is fenced or turned into Switchboard's own strings everywhere
+- authority sits in the tools
+- comment ids come from an HMAC, and `ID_TAKEN` fails visibly
+- the lifespan and source registration are balanced
+
+The reviewer found two Important robustness problems and confirmed both with probes:
+- **I1:** one 403 / `FORBIDDEN` paused all of Linear, and a new key didn't lift the pause.
+- **I2:** issues waiting for a slot could starve behind 20 rows that could never be
+  admitted.
+
+It also found five Minor items:
+- **M1:** a cancel racing the outbox
+- **M2:** the project name reaching the orchestrator unfenced
+- **M3:** non-user wakes could create drafts
+- **M4:** one op's error failed the whole poll
+- **M5:** the neutraliser mangled validation commands. This is also why 8 E2E artifacts
+  failed from any checkout path containing letter-dash-digit, e.g. `claude-501`.
+
+**Product, API, UI and docs.**
+- **Upgrade:** migration 5 upgraded 12 real M4 databases cleanly. Each went from
+  version 4 to 5, two new tables plus one `kv` row, and integrity and foreign-key checks
+  were clean.
+- **Flows:** every operator flow worked end to end.
+
+It found two Important problems:
+- **I1:** the Linear-reference breaking hit *every* PR ("UTF-8", "SHA-256", code spans).
+- **I2:** refused manual picks left rows in *Needs you* that never cleared.
+
+It also found minors:
+- Start with full slots lost the confirmation.
+- Rows went stale after edits in Linear.
+- A "stopped" comment could appear with no plan comment.
+- Labels differed across surfaces.
+- Status and link fields were missing.
+- A rejected key during Start was not recorded.
+- Two wall-clock waits.
+- The `fake` attribute shadowed M4's `World.fake`.
+- Docs notes were missing.
+
+The controller added four queued items:
+- the `RepoOut` Linear fields
+- `LinearStatusOut.on`
+- narrowing the `linear_refs` commit check
+- the flaky macOS sandbox control
+
+It also added the test-isolation fixture for the global `SOURCES` registry, which M4b had
+hit (item 24).
+
+One follow-up ruling came after the round. `d35c41d` left fences and code spans untouched,
+but Linear may scan code blocks for magic words. So on a Linear delivery only,
+agent-written fences and code spans also break configured keys (`0325bff`).
 
 ### Fixes applied (branch `m4l-final-fixes`, off `9790521`)
 
