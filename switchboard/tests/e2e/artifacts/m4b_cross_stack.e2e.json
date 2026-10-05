@@ -1,0 +1,263 @@
+[
+  {
+    "followups": [
+      [
+        "a: stack packet naming one PR",
+        "packet p2: a stack packet names at least two PRs of this stack in prs, each once (from [11, 12, 13])"
+      ],
+      [
+        "b: stack packet on a missing file",
+        "packet p2: `api/nope.py` does not exist at sha1"
+      ],
+      [
+        "c: #12 packet with #11's commit",
+        "packet p1: commit sha2 is not in sha2..sha3"
+      ],
+      [
+        "d: stack packet past the end",
+        "packet p2: `api/routes.py` has 11 lines at sha1; line 40 is past the end"
+      ]
+    ],
+    "step": "rejected"
+  },
+  {
+    "checkouts": [
+      [
+        "t1.pr11",
+        "review_pr",
+        "sha2",
+        true,
+        false
+      ],
+      [
+        "t1.pr12",
+        "review_pr",
+        "sha3",
+        true,
+        false
+      ],
+      [
+        "t1.pr13",
+        "review_pr",
+        "sha1",
+        true,
+        false
+      ],
+      [
+        "t1.stack",
+        "review_stack",
+        "sha1",
+        true,
+        false
+      ]
+    ],
+    "combined_finding": [
+      "stack",
+      [
+        11,
+        13
+      ],
+      13,
+      "sha1",
+      "sha1",
+      "https://github.com/octo/app/blob/sha1/api/routes.py#L4-L9",
+      "https://github.com/octo/app/commit/sha1"
+    ],
+    "export": [
+      "## Switchboard stack review: `octo/app` [#11](https://github.com/octo/app/pull/11) \u2192 [#12](https://github.com/octo/app/pull/12) \u2192 [#13](https://github.com/octo/app/pull/13)",
+      "",
+      "Snapshot `ss1` taken `2026-10-05T09:00:00+00:00` on `c456d04` (base `main`). Reviewed by Stack Reviewer (claude). Read-only: Switchboard posted nothing to GitHub.",
+      "",
+      "### PR [#11](https://github.com/octo/app/pull/11) \u2014 Add the queue (`61583f5`, range `e324c98`..`61583f5`, 1 commit)",
+      "",
+      "**No blocking findings.**",
+      "",
+      "```text",
+      "Reviewed.",
+      "```",
+      "",
+      "### PR [#12](https://github.com/octo/app/pull/12) \u2014 Add the queue lock (`184d251`, range `61583f5`..`184d251`, 1 commit)",
+      "",
+      "**No blocking findings.**",
+      "",
+      "```text",
+      "Reviewed.",
+      "```",
+      "",
+      "### PR [#13](https://github.com/octo/app/pull/13) \u2014 Expose the lock in the API (`c456d04`, range `184d251`..`c456d04`, 1 commit)",
+      "",
+      "**No blocking findings.**",
+      "",
+      "```text",
+      "Reviewed.",
+      "```",
+      "",
+      "### Cross-stack",
+      "",
+      "**Changes suggested**: 1 important.",
+      "",
+      "```text",
+      "Reviewed.",
+      "```",
+      "",
+      "- **Important** PRs #11, #13 `api/routes.py:4-9` in `c456d04` \u2014 Routes bypass the queue lock @\u200doctocat \\<img src=x onerror=alert(1)\\> see https\u200d://evil.example/x fixes \\#\u200d999",
+      "",
+      "<details><summary>Details</summary>",
+      "",
+      "Evidence:",
+      "",
+      "```text",
+      "api/routes.py:9 calls with_lock around nothing",
+      "```",
+      "",
+      "Acceptance:",
+      "",
+      "```text",
+      "the push happens inside the lock",
+      "```",
+      "",
+      "Correction:",
+      "",
+      "```text",
+      "push inside with_lock",
+      "```",
+      "",
+      "Tests:",
+      "",
+      "- E2E: concurrent POST /queue",
+      "",
+      "</details>"
+    ],
+    "export_inert": true,
+    "export_pr12": [
+      "## Switchboard stack review: `octo/app` [#11](https://github.com/octo/app/pull/11) \u2192 [#12](https://github.com/octo/app/pull/12) \u2192 [#13](https://github.com/octo/app/pull/13)",
+      "",
+      "Snapshot `ss1` taken `2026-10-05T09:00:00+00:00` on `c456d04` (base `main`). Reviewed by Stack Reviewer (claude). Read-only: Switchboard posted nothing to GitHub.",
+      "",
+      "### PR [#12](https://github.com/octo/app/pull/12) \u2014 Add the queue lock (`184d251`, range `61583f5`..`184d251`, 1 commit)",
+      "",
+      "**No blocking findings.**",
+      "",
+      "```text",
+      "Reviewed.",
+      "```"
+    ],
+    "forbidden_gh_calls": [],
+    "gh_calls": [
+      "api user",
+      "pr view"
+    ],
+    "remote_refs_unchanged": true,
+    "review": "sr1",
+    "snapshots": [
+      {
+        "agent_config_paths": [],
+        "changes": [],
+        "combined_base": "sha4",
+        "digest": "dig1",
+        "findings": [
+          [
+            "so1/p2",
+            "packet",
+            "stack",
+            13,
+            [
+              11,
+              13
+            ],
+            "sha1",
+            "sha1",
+            "api/routes.py:4-9",
+            "Important"
+          ]
+        ],
+        "freshness": "current",
+        "id": "ss1",
+        "prs": [
+          [
+            1,
+            11,
+            "main",
+            "sha4",
+            "sha2",
+            "sha4",
+            [
+              "sha2"
+            ]
+          ],
+          [
+            2,
+            12,
+            "stack-a",
+            "sha2",
+            "sha3",
+            "sha2",
+            [
+              "sha3"
+            ]
+          ],
+          [
+            3,
+            13,
+            "stack-b",
+            "sha3",
+            "sha1",
+            "sha3",
+            [
+              "sha1"
+            ]
+          ]
+        ],
+        "seq": 1,
+        "superseded_by": null,
+        "top_head": "sha1",
+        "verdicts": [
+          [
+            "pr",
+            11,
+            "approved"
+          ],
+          [
+            "pr",
+            12,
+            "approved"
+          ],
+          [
+            "pr",
+            13,
+            "approved"
+          ],
+          [
+            "stack",
+            null,
+            "corrections_required"
+          ]
+        ]
+      }
+    ],
+    "step": "completed",
+    "steps": [
+      [
+        "review_pr",
+        11,
+        "succeeded"
+      ],
+      [
+        "review_pr",
+        12,
+        "succeeded"
+      ],
+      [
+        "review_pr",
+        13,
+        "succeeded"
+      ],
+      [
+        "review_combined",
+        null,
+        "succeeded"
+      ]
+    ],
+    "workflow": "completed"
+  }
+]
