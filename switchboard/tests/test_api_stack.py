@@ -654,6 +654,32 @@ async def test_stack_routes_are_guarded_and_async(stack_world):
     assert all(inspect.iscoroutinefunction(r.endpoint) for r in stack_routes)
 
 
+async def test_reads_that_reach_github_are_same_origin_only(api, stack_world):
+    """M4b final fix M1/M2. Failure modes: a cross-site page makes the
+    operator's browser (Tailscale adds the login header) read a review or
+    its export, which refreshes freshness and so spends `gh pr view` calls;
+    the export is sniffed as HTML by a browser."""
+    sw = stack_world
+    a = sw.admit(prs=(11,))
+    await complete(sw, a)
+    sw.w.clock.tick(120)  # outside the cache: a read would reach GitHub
+    n = pr_views(sw)
+    for path in (
+        f"/api/stack-reviews/{a.review_id}",
+        f"/api/stack-reviews/{a.review_id}/export.md",
+    ):
+        for bad in ({"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://e.x"}):
+            r = await api.get(path, headers=bad)
+            assert r.status_code == 403, (path, bad, r.text)
+    assert pr_views(sw) == n
+    r = await api.get(
+        f"/api/stack-reviews/{a.review_id}/export.md",
+        headers={"Sec-Fetch-Site": "same-origin"},
+    )
+    assert r.status_code == 200
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
 async def test_no_engine_is_a_409(stack_world):
     w = stack_world.w
     guard = w.manager.workflow_guard

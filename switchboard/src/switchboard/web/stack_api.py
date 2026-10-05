@@ -26,12 +26,13 @@ import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import iso
 from switchboard.web import workflow_api as wapi
+from switchboard.web.auth import check_same_origin
 from switchboard.web.models import StackReviewItemOut, StackSnapshotSummaryOut
 from switchboard.web.stack_models import (
     NewStackReviewIn,
@@ -447,7 +448,14 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
         latest = _latest_of(core, [rv.id for rv in reviews])
         return items_out(core, [(rv, latest.get(rv.id)) for rv in reviews])
 
-    @router.get("/stack-reviews/{review_id}", responses=_NOT_FOUND)
+    # M4b final fix M1: these reads refresh freshness (`gh pr view`), so a
+    # cross-site page must not be able to trigger them through the
+    # operator's browser.
+    @router.get(
+        "/stack-reviews/{review_id}",
+        responses=_NOT_FOUND,
+        dependencies=[Depends(check_same_origin)],
+    )
     async def get_stack_review(
         review_id: str, snapshot: str | None = None
     ) -> StackReviewOut:
@@ -491,6 +499,7 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
     @router.get(
         "/stack-reviews/{review_id}/export.md",
         response_class=Response,
+        dependencies=[Depends(check_same_origin)],  # M4b final fix M1
         responses={
             200: {"content": {"text/markdown": {"schema": {"type": "string"}}}},
             **_NOT_FOUND,
@@ -511,7 +520,8 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
             headers={
                 "Content-Disposition": (
                     f'inline; filename="stack-review-{view.review.id}.md"'
-                )
+                ),
+                "X-Content-Type-Options": "nosniff",  # M4b final fix M2
             },
         )
 
