@@ -594,3 +594,86 @@ async def world(
         yield w
     finally:
         await w.engine.stop()
+
+
+# M4 Task 12
+# Intake and admission helpers. `world.admittable()` gives the repo an empty
+# `validation:` block (admission refuses a repo without one); `break_(what)`
+# / `fix(what)` make one admission precondition fail and pass again:
+#   no_validation     the repo has no `validation:` block
+#   foreign_origin    .git/config's origin points at github.com/evil/app
+#   no_github         no `github:` and an origin that is not a GitHub URL
+#   no_codex_account  no Codex account in the config (the default Reviewer)
+#   gh_logged_out     the fake gh fails `gh api user`
+#   remote_gone       the bare "GitHub" remote is moved away (fetch fails)
+
+
+def _t12_set_repo(self: World, **update: Any) -> RepoConfig:
+    new = self.repo.model_copy(update=update)
+    idx = next(n for n, r in enumerate(self.config.repos) if r.alias == new.alias)
+    self.config.repos[idx] = new
+    self.repo = new
+    return new
+
+
+def _t12_admittable(self: World) -> World:
+    from switchboard.config import ValidationConfig
+
+    _t12_set_repo(self, validation=ValidationConfig())
+    return self
+
+
+def _t12_origin(self: World, url: str) -> None:
+    _run("git", "remote", "set-url", "origin", url, cwd=self.repo.path)
+
+
+def _t12_break(self: World, what: str) -> None:
+    saved: dict[str, Any] = self.__dict__.setdefault("_t12_saved", {})
+    if what == "no_validation":
+        _t12_set_repo(self, validation=None)
+    elif what == "foreign_origin":
+        _t12_origin(self, "https://github.com/evil/app.git")
+    elif what == "no_github":
+        _t12_set_repo(self, github=None)
+    elif what == "no_codex_account":
+        saved[what] = list(self.config.accounts)
+        _t12_drop_account(self, "codex-a")
+    elif what == "gh_logged_out":
+        self.set_gh(fail={"user": "error"})
+    elif what == "remote_gone":
+        self.bare.rename(self.bare.with_name("app.gone"))
+    else:
+        raise ValueError(f"unknown breakage {what!r}")
+
+
+def _t12_fix(self: World, what: str) -> None:
+    saved: dict[str, Any] = self.__dict__.setdefault("_t12_saved", {})
+    if what == "no_validation":
+        _t12_admittable(self)
+    elif what == "foreign_origin":
+        _t12_origin(self, str(self.bare))
+    elif what == "no_github":
+        _t12_set_repo(self, github="octo/app")
+    elif what == "no_codex_account":
+        self.config.accounts[:] = saved.pop(what)
+    elif what == "gh_logged_out":
+        self.set_gh(fail={})
+    elif what == "remote_gone":
+        self.bare.with_name("app.gone").rename(self.bare)
+    else:
+        raise ValueError(f"unknown breakage {what!r}")
+
+
+def _t12_drop_account(self: World, alias: str) -> None:
+    """Remove a configured account in place (the manager and the engine hold
+    the same Config)."""
+    self.config.accounts[:] = [a for a in self.config.accounts if a.alias != alias]
+
+
+World.set_repo = _t12_set_repo  # type: ignore[attr-defined]
+World.admittable = _t12_admittable  # type: ignore[attr-defined]
+World.break_ = _t12_break  # type: ignore[attr-defined]
+World.fix = _t12_fix  # type: ignore[attr-defined]
+World.drop_account = _t12_drop_account  # type: ignore[attr-defined]
+World.remote_head = World.remote_main  # type: ignore[attr-defined]
+# end M4 Task 12

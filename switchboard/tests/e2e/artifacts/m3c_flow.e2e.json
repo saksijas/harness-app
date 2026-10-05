@@ -209,7 +209,7 @@
         false
       ]
     ],
-    "repos_file": "# Repos Switchboard may touch. Hand edits are fine; `repo add` appends.\n# (this comment must survive every add)\nrepos:  # none yet\n  - alias: \"app\"\n    path: \"<tmp>/home/Repos/app\"\n    default_branch: \"main\"\n  - alias: \"lib\"\n    path: \"<tmp>/home/Repos/lib\"\n    default_branch: \"main\"\n",
+    "repos_file": "# Repos Switchboard may touch. Hand edits are fine; `repo add` appends.\n# (this comment must survive every add)\nrepos:  # none yet\n  - alias: \"app\"\n    path: \"<tmp>/home/Repos/app\"\n    default_branch: \"main\"\n    github: \"octo/app\"\n  - alias: \"lib\"\n    path: \"<tmp>/home/Repos/lib\"\n    default_branch: \"main\"\n    github: \"octo/lib\"\n",
     "repos_file_backups": 2,
     "repos_root": [
       "app",
@@ -652,7 +652,7 @@
       "state": "needs_root"
     },
     "api_add": 202,
-    "repos_file": "repos:\n  - alias: \"app\"\n    path: \"<tmp>/srv/repos/app\"\n    default_branch: \"main\"\n",
+    "repos_file": "repos:\n  - alias: \"app\"\n    path: \"<tmp>/srv/repos/app\"\n    default_branch: \"main\"\n    github: \"octo/app\"\n",
     "step": "9 server mode: a new clone waits for root's chattr +i",
     "task_start": [
       409,
