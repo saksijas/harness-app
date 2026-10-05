@@ -177,8 +177,8 @@ class DeliverySettings(BaseModel):
 
 # M4L Task 1: Linear intake settings (M4L spec §9). Linear is on only when
 # Settings.linear_config_dir is set (the daemon-only key file lives there).
-# UNUSED in Task 1: the team-key shape doctor's `linear mapping` check names
-# odd `linear_team` values with (RepoConfig keeps linear_team unvalidated).
+# The team-key shape doctor's `linear mapping` check (M4L Task 9) names odd
+# `linear_team` values with (RepoConfig keeps linear_team unvalidated).
 LINEAR_TEAM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,9}$")
 
 

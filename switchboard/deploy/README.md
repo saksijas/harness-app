@@ -35,8 +35,9 @@ the verification checklist at the end. Paths in commands are relative to
   git-credential` and the pinned `GH_CONFIG_DIR`. Worker `git push` stays blocked.
 - (M4) Validation commands of a delivery candidate run as `sbworker` through
   `check-worker-cli` → `sudo` → `check-worker`, inside bubblewrap: `/` read-only, the
-  throwaway check checkout writable, a private `/tmp`, the accounts root, the gh dir and
-  the state dir masked by empty tmpfs mounts, no network unless the command says
+  throwaway check checkout writable, a private `/tmp`, the accounts root, the gh dir,
+  (M4L) the Linear key dir and the state dir masked by empty tmpfs mounts, no network
+  unless the command says
   `network: true`, and an environment the wrapper builds itself (sudo keeps nothing for
   it). See "Accepted risk: validation runs candidate code" below.
 - The web UI (the dashboard under `/app/`, the API and the M1 pages) is reachable only
@@ -161,8 +162,8 @@ builder's candidate: its tests, its build scripts, whatever the commit contains.
 never runs them as the daemon. On a server each command runs as `sbworker` in
 bubblewrap (`deploy/check-worker`): `/` read-only, the candidate's throwaway check
 checkout (`/srv/switchboard/worktrees/<repo>/<task>.c<N>.check`) writable, `/tmp`
-private, `/srv/switchboard/accounts`, `/srv/switchboard/gh` and `/var/lib/switchboard`
-replaced by empty tmpfs mounts, `--unshare-net` unless the command sets `network: true`,
+private, `/srv/switchboard/accounts`, `/srv/switchboard/gh`, `/srv/switchboard/linear`
+(M4L) and `/var/lib/switchboard` replaced by empty tmpfs mounts, `--unshare-net` unless the command sets `network: true`,
 `--clearenv` with `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG=C.UTF-8`, `CI=1` and `HOME`
 and `TMPDIR` inside the checkout's `.switchboard/` (created inside the sandbox since the
 M4 final security review, M9: a committed `.switchboard` symlink is never followed as
@@ -270,7 +271,8 @@ the turn), the question is cancelled in the inbox and the run carries on.
 In laptop mode (no worker users) Codex runs as you; sandboxed commands can read files
 outside the worktree, including Claude credentials and every account home. This is an
 accepted risk there; `switchboard doctor` reports it (`codex read isolation`, FAIL, like
-`worker user`, and names the gh config dir when `gh_config_dir` is set). M3c's home read
+`worker user`, and names the gh config dir when `gh_config_dir` is set, and (M4L) the
+Linear key dir when `linear_config_dir` is set). M3c's home read
 confinement covers Claude only, not Codex (see "Appendix: laptop mode").
 `tests/live/test_codex_live.py::test_unrelated_account_homes_are_readable_by_sandboxed_commands`
 characterizes it against a real Codex.
@@ -358,6 +360,7 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/var/lib/switchboard/validation/`, `publication/` | switchboard:switchboard | 0700 dir | (M4) validation logs (`<validation id>/<seq>.log`, first 5 MB) and PR body files, kept |
 | `/var/lib/switchboard/repos.yaml` | switchboard:switchboard | 0600 | the repo list (`repos_file`, M3c): `switchboard repo add` rewrites it atomically and keeps `repos.yaml.bak-*` beside it |
 | `/srv/switchboard/gh` | switchboard:switchboard | 0700 | the daemon's GitHub login (`gh_config_dir`, M3c); unreadable to the worker users |
+| `/srv/switchboard/linear` | switchboard:switchboard | 0700 | (M4L) the daemon's Linear key (`linear_config_dir`; `api_key`, 0600, written by `switchboard linear login`); unreadable to the worker users, masked in `check-worker` |
 | `/run/switchboard` | switchboard:switchboard | 0700 | API socket (`RuntimeDirectory`) |
 | `/srv/switchboard/repos` | switchboard:sbwork | 2750 | clones; `sbwork` may enter, not rename |
 | `/srv/switchboard/repos/<alias>` | switchboard:sbwork | 2750 | clone listed in the repo list (made by `repo add`, step 6); checkout files group-readable only. A failed add leaves `<alias>.failed-<time>` beside it (kept) |
@@ -418,6 +421,7 @@ install -d -o switchboard -g sbwork -m 2750 /srv/switchboard/repos
 install -d -o switchboard -g sbwork -m 2770 /srv/switchboard/worktrees
 install -d -o root -g root -m 0711 /srv/switchboard/accounts   # was: sbworker:sbworker 0700
 install -d -o switchboard -g switchboard -m 0700 /srv/switchboard/gh   # M3c: gh_config_dir
+install -d -o switchboard -g switchboard -m 0700 /srv/switchboard/linear   # M4L: linear_config_dir
 ```
 
 `sbcodex` shares only `sbwork` with the others. `/srv/switchboard/accounts` is
@@ -1289,6 +1293,17 @@ Run after the first deploy and after every update.
     head is the candidate SHA, and `git ls-remote https://github.com/<slug>.git
     sb/<task>` shows the same SHA. Then run the "M4 live checklist" below once and
     record each result in the M4 execution record ("Live results").
+17. Linear (M4L), with `linear_config_dir` set. `switchboard doctor` shows PASS for
+    `linear` (`on: /srv/switchboard/linear`), `linear key` (0600 in a 0700 dir,
+    daemon-owned, with the key's fingerprint: never the key), `linear auth` (the key's
+    user and workspace), `linear mapping` (every repo's `linear_team` is a team of the
+    workspace with the `started_state` and `review_state` states when states are
+    written, and the label exists) and `linear config isolation` (and `sbcodex linear
+    config isolation` with Codex), and no `linear env` line (no `LINEAR_*` or
+    `SWITCHBOARD_LINEAR_*` variable in `/etc/switchboard/env`). Doctor makes two
+    read-only Linear queries (`SbViewer`, `SbWorkspace`) and writes nothing. `sudo -u
+    sbworker ls /srv/switchboard/linear` → permission denied. Without
+    `linear_config_dir`, doctor prints one PASS `linear` line ("off") and reads nothing.
 
 ### M4 live checklist (unverified until run here)
 
@@ -1316,8 +1331,8 @@ adjusting a fake.
   `routine_answer_minutes` below it.
 - (e) **bubblewrap on the server.** `check-worker preflight` and `run` as `sbworker` on
   a real check checkout; with `network: 0`, `curl https://example.com` fails;
-  `/srv/switchboard/accounts`, `/srv/switchboard/gh` and `/var/lib/switchboard` show
-  empty inside. On Ubuntu 23.10+, AppArmor may block unprivileged user namespaces
+  `/srv/switchboard/accounts`, `/srv/switchboard/gh`, `/srv/switchboard/linear` (M4L)
+  and `/var/lib/switchboard` show empty inside. On Ubuntu 23.10+, AppArmor may block unprivileged user namespaces
   (step 1).
 - (f) **`sandbox-exec` on the operator's Mac** (laptop mode): network denied, a write
   outside the checkout denied, reads of an account dir, `~/.ssh` and `~/.config/gh`
@@ -1428,6 +1443,23 @@ An M3c host that skips step 2 still starts, but its Codex reviews fail at start
 (`codex-worker` refuses the environment), and deliveries with validation commands stop
 with an infrastructure error until `check-worker` is installed.
 
+### Upgrading to M4L
+
+The M4L `check-worker` also masks `/srv/switchboard/linear`; the sudoers file and the
+other wrappers are unchanged.
+
+1. Get the code: `cd /opt/switchboard/app && git pull`.
+2. Reinstall the wrapper (step 4): `install -m 0755 -o root -g root
+   deploy/check-worker /usr/local/libexec/switchboard/check-worker`.
+3. Create the Linear dir (step 2): `install -d -o switchboard -g switchboard -m 0700
+   /srv/switchboard/linear`.
+4. Upgrade the daemon (the commands under "Updating" above). Linear stays off until
+   `linear_config_dir` is set and the daemon restarts: to turn it on, run `sudo -u
+   switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard linear login
+   --config /etc/switchboard`, add the `linear_config_dir: /srv/switchboard/linear`
+   line it prints to `switchboard.yaml` as root, and restart.
+5. Checklist items 1 and 17.
+
 ## Appendix: laptop mode
 
 Without `worker_user` (a laptop) every agent runs as you. M3c adds home read confinement
@@ -1458,7 +1490,8 @@ in server mode, where the worker users are the read boundary):
   added here, or its commands cannot read it. `home_confinement: off` turns it all off.
 - Not confined: the Claude CLI itself and its non-Bash tools (Read, Glob, Grep, Edit run
   outside the sandbox, behind the permission policy), Codex (its sandbox has no read
-  restriction; doctor's `codex read isolation` FAILs, naming the gh config dir too), and
+  restriction; doctor's `codex read isolation` FAILs, naming the gh config dir and the
+  Linear key dir too), and
   the macOS Keychain: Claude Code keeps its OAuth token there and the sandbox allows the
   Keychain service, so a sandboxed `security find-generic-password -w` may still read it.
   Use server mode for real isolation.
