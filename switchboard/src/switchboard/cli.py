@@ -80,6 +80,11 @@ def main(argv: list[str] | None = None) -> int:
 
     repo_cli.add_parsers(repo)
     # end M3c Task 9
+    # M4b Task 14: stack-review add|list|export (stack_cli.py).
+    from switchboard import stack_cli
+
+    stack_cli.add_parsers(sub)
+    # end M4b Task 14
     trust = sub.add_parser(
         "codex-trust",
         help="print the Codex trust blocks for every repo",
@@ -270,6 +275,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "linear":
         return linear_cli.run(args, config, os.path.abspath(args.config))
     # end M4L Task 3
+
+    # M4b Task 14
+    if args.command == "stack-review":
+        return stack_cli.run(args, config)
+    # end M4b Task 14
 
     # M4 final product: a deliver-mode task made here was a plain task (a
     # manual builder), never a delivery; refused before anything is written.
