@@ -1040,6 +1040,209 @@ def _github(
 # end M3c Task 8
 
 
+# M4L Task 9: Linear (M4L spec §3.2, §10.4). The key is read the daemon's
+# way (linear.auth.read_key, O_NOFOLLOW, owner = the daemon user) and only
+# its fingerprint is printed; a client error is shown by class name only (its
+# text is constant, but doctor never relies on that). One read-only round
+# trip: SbViewer (who the key is) and SbWorkspace (teams, states, label).
+LINEAR_ENV_PREFIXES = ("LINEAR_", "SWITCHBOARD_LINEAR_")  # as runtimes/env scrubs
+LAPTOP_CODEX_LINEAR_RISK = (
+    "that includes the Linear key dir {linear_dir}: Codex has no read-deny list; in "
+    "server mode the Linear dir is 0700, owned by the daemon user"
+)
+LinearQuery = Callable[[str], tuple[Any, Any]]
+
+
+def _printable(text: str) -> str:
+    """A name from Linear or the config, without terminal control characters."""
+    return "".join(c if c.isprintable() else "?" for c in str(text))[:200]
+
+
+def _linear_default_query(label: str, transport: Any = None) -> LinearQuery:
+    """key -> (Viewer, Workspace), with asyncio.run: doctor is synchronous and
+    never runs inside the daemon's loop. `transport` is for tests (the fake)."""
+    from switchboard.linear.client import LinearClient
+
+    async def both(key: str) -> tuple[Any, Any]:
+        client = LinearClient(key, transport=transport)
+        try:
+            return await client.viewer(), await client.workspace(label=label)
+        finally:
+            await client.aclose()
+
+    return lambda key: asyncio.run(both(key))
+
+
+def linear_checks(
+    config: Config,
+    environ: Mapping[str, str],
+    *,
+    daemon_uid: int,
+    daemon_user: str = "switchboard",
+    query: LinearQuery | None = None,
+    transport: Any = None,
+) -> list[Check]:
+    """`linear`, `linear env`, `linear key`, `linear auth`, `linear mapping`.
+    The worker probes of the dir are in run_checks (`linear config
+    isolation`). Never prints the key; never writes anything."""
+    from switchboard.config import LINEAR_TEAM_RE
+    from switchboard.linear import auth
+    from switchboard.linear.client import LinearAuthError, LinearError
+    from switchboard.linear_cli import _login_fix
+
+    s = config.settings
+    hint = None if config.config_dir is None else str(config.config_dir.absolute())
+    login = _login_fix(config, daemon_user, hint or "")
+    if s.linear_config_dir is None:
+        return [
+            Check(
+                "linear",
+                True,
+                f"off (linear_config_dir unset; set up: {auth.LOGIN})",
+            )
+        ]
+    d = s.linear_config_dir
+    checks = [Check("linear", True, f"on: {d}")]
+    leaked = sorted(
+        n for n in environ if n.startswith(LINEAR_ENV_PREFIXES) and environ[n]
+    )
+    if leaked:
+        checks.append(
+            Check(
+                "linear env",
+                False,
+                f"{', '.join(leaked)} is set in the daemon environment; remove "
+                "it from the env file: the key file is the only credential",
+            )
+        )
+    key = auth.read_key(config, owner_uid=daemon_uid)
+    if key.key is None:
+        problems = auth.dir_problems(d, owner_uid=daemon_uid)
+        problem = "; ".join(problems) if problems else key.problem
+        fix = login if key.fix in (None, auth.LOGIN) else key.fix
+        detail = f"{problem} (key: {key.fingerprint}); fix: {fix}"
+        checks.append(Check("linear key", False, detail))
+        return checks
+    checks.append(
+        Check(
+            "linear key",
+            True,
+            f"{d / auth.KEY_FILE}: 0600 in a 0700 dir, daemon-owned "
+            f"(fingerprint {key.fingerprint})",
+        )
+    )
+    try:
+        viewer, ws = (query or _linear_default_query(s.linear.label, transport))(
+            key.key
+        )
+    except LinearAuthError:
+        checks.append(
+            Check(
+                "linear auth",
+                False,
+                f"Linear rejected the key (LinearAuthError); fix: {login}",
+            )
+        )
+        return checks
+    except Exception as exc:  # the class name only, never its text
+        what = "Linear" if isinstance(exc, LinearError) else "the Linear client"
+        checks.append(
+            Check(
+                "linear auth",
+                False,
+                f"could not check the key: {what} failed ({type(exc).__name__}); "
+                "retry later (the key itself was not rejected)",
+            )
+        )
+        return checks
+    checks.append(
+        Check(
+            "linear auth",
+            True,
+            f"{_printable(viewer.name)} in {_printable(viewer.org_name)}",
+        )
+    )
+    lin = s.linear
+    want_states = (
+        (lin.started_state, lin.review_state)
+        if lin.write_back and lin.write_state
+        else ()
+    )
+    problems: list[str] = []
+    mapped = 0
+    for repo in config.repos:
+        team = repo.linear_team
+        if team is None:
+            continue
+        mapped += 1
+        alias = _printable(repo.alias)
+        if not LINEAR_TEAM_RE.fullmatch(team):
+            problems.append(
+                f"{alias}: linear_team {_printable(team)!r} is not a Linear team key"
+            )
+            continue
+        states = ws.teams.get(team)
+        if states is None:
+            problems.append(f"{alias}: no team {team} in the workspace")
+            continue
+        have = {str(x).casefold() for x in states}
+        for want in want_states:
+            if want.casefold() not in have:
+                problems.append(
+                    f"{alias}: team {team} has no state {_printable(want)!r}"
+                )
+    if not any(str(x).casefold() == lin.label.casefold() for x in ws.labels):
+        problems.append(f"no label named {_printable(lin.label)!r} in the workspace")
+    if problems:
+        checks.append(Check("linear mapping", False, "; ".join(problems)))
+    elif mapped == 0:
+        checks.append(
+            Check(
+                "linear mapping",
+                True,
+                "no repo has linear_team set: no Linear issue can route to a "
+                "repo (set linear_team in the repo list)",
+                warn=True,
+            )
+        )
+    else:
+        checks.append(Check("linear mapping", True, f"{mapped} repo(s) mapped"))
+    return checks
+
+
+def _linear(
+    config: Config,
+    environ: Mapping[str, str],
+    daemon_user: str,
+    uid_of: Callable[[str], int] | None,
+    query: LinearQuery | None,
+    transport: Any,
+) -> list[Check]:
+    """linear_checks as run_checks wires it (the daemon uid as in _github)."""
+    s = config.settings
+    if s.linear_config_dir is None or not s.worker_user:
+        uid = os.getuid()
+    else:
+        try:
+            uid = (uid_of or lookup_uid)(daemon_user)
+        except KeyError:
+            detail = (
+                f"no such user: {daemon_user} (the daemon user owns linear_config_dir)"
+            )
+            return [Check("linear", False, detail)]
+    return linear_checks(
+        config,
+        environ,
+        daemon_uid=uid,
+        daemon_user=daemon_user,
+        query=query,
+        transport=transport,
+    )
+
+
+# end M4L Task 9
+
+
 # M4 Task 10: delivery checks. Nothing here runs a validation command or any
 # repo code: git version through the runner, repo reads through the pinned
 # worktrees._run_git (hooks and fsmonitor off), the sandbox through Task 5's
@@ -1285,6 +1488,10 @@ def run_checks(
     uid_of: Callable[[str], int] | None = None,
     platform: str = sys.platform,
     canary: Check | None = None,
+    # M4L Task 9: tests replace the Linear round trip (never the network).
+    linear_query: LinearQuery | None = None,
+    linear_transport: Any = None,
+    # end M4L Task 9
 ) -> list[Check]:
     """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid.
 
@@ -1304,6 +1511,11 @@ def run_checks(
         _sdk_process(),
     ]
     checks += _github(config, environ, runner, daemon_user, uid_of)  # M3c Task 8
+    # M4L Task 9: before the laptop return, so laptop mode reports them too.
+    checks += _linear(
+        config, environ, daemon_user, uid_of, linear_query, linear_transport
+    )
+    # end M4L Task 9
     # M4 Task 10: before any early return, so laptop mode reports them too.
     gh_auth = next((c for c in checks if c.name == "github auth"), None)
     checks += delivery_checks(
@@ -1327,6 +1539,12 @@ def run_checks(
         risk = LAPTOP_CODEX_RISK
         if s.gh_config_dir is not None:
             risk += "; " + LAPTOP_CODEX_GH_RISK.format(gh_dir=s.gh_config_dir)
+        # M4L Task 9
+        if s.linear_config_dir is not None:
+            risk += "; " + LAPTOP_CODEX_LINEAR_RISK.format(
+                linear_dir=s.linear_config_dir
+            )
+        # end M4L Task 9
         checks.append(Check("codex read isolation", False, risk))
     if laptop:
         # M3c Task 11: what laptop mode confines instead. Codex is already
@@ -1434,6 +1652,17 @@ def run_checks(
             codex_user = s.codex_worker_user or ""
             probe(f"{codex_user} gh config isolation", "list", gh_dir,
                   f"list {gh_dir}", as_user=codex_user, as_uid=codex_uid)  # fmt: skip
+    # M4L Task 9: the same for the daemon's Linear key dir.
+    if s.linear_config_dir is not None:
+        linear_dir = str(s.linear_config_dir)
+        probe("linear config isolation", "list", linear_dir, f"list {linear_dir}")
+        if codex_uid is not None:
+            codex_user = s.codex_worker_user or ""
+            probe(
+                f"{codex_user} linear config isolation", "list", linear_dir,
+                f"list {linear_dir}", as_user=codex_user, as_uid=codex_uid,
+            )  # fmt: skip
+    # end M4L Task 9
     return checks
 
 

@@ -3,7 +3,8 @@
 # Runs as sbworker (through sudo, see check-worker-cli). M4: runs ONE
 # validation command of a candidate in its throwaway check checkout inside
 # bubblewrap: read-only /, the checkout writable, /tmp private, the accounts
-# root, the gh dir and the state dir masked by empty tmpfs, no network unless
+# root, the gh dir, (M4L) the Linear dir and the state dir masked by empty
+# tmpfs, no network unless
 # asked, a fixed environment. `preflight` proves the sandbox works (bwrap
 # running /bin/true); only its failure is an infrastructure error. Constant
 # messages; exit 64 = refused by this wrapper.
@@ -14,7 +15,9 @@
 # sudo's env_reset drops them on the host (deploy/sudoers keeps nothing for
 # this wrapper), so the defaults below are what production uses.
 set -euo pipefail
-read -r -a MASKS <<< "${SB_MASK_DIRS:-/srv/switchboard/accounts /srv/switchboard/gh /var/lib/switchboard}"
+# M4L Task 9: the daemon's Linear key dir (linear_config_dir) is masked too.
+read -r -a MASKS <<< "${SB_MASK_DIRS:-/srv/switchboard/accounts /srv/switchboard/gh /srv/switchboard/linear /var/lib/switchboard}"
+# end M4L Task 9
 WORK_GROUP="${SB_WORK_GROUP:-sbwork}"
 refuse() { echo "check-worker: $1" >&2; exit 64; }
 # Portable "realpath -e" (plan review I2): GNU realpath has -e, macOS realpath
