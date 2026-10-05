@@ -32,11 +32,11 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M3b personas | 12 | 12 | shipped (PR #6) |
 | M3c accounts and GitHub | 14 | 14 | shipped (PR #7) |
 | M4 delivery | 27 | 27 | shipped (PR #8 plan, #9 build) |
-| M4L Linear intake | 16 | 9 | building |
-| M4b PR-stack review | 21 | 0 | planned |
+| M4L Linear intake | 16 | 16 | PR #12 |
+| M4b PR-stack review | 21 | 21 | final fix round |
 | M5 LangGraph | 18 | 0 | planned |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
-| **total** | **~166** | **115** | **≈ 69%** (2026-10-05 ~10:00 ET) |
+| **total** | **~166** | **143** | **≈ 86%** (2026-10-05 12:05 ET) |
 
 ## Milestones
 
@@ -82,12 +82,21 @@ commit.
 | | |
 | --- | --- |
 | **estimate** (2026-10-05 ~09:30 EDT, mid-build, after 2 of 6 waves) | remaining ~3–4h; total build ≈ 5–6h from 08:15 |
-| actual | (fill in when it ships) |
-| gap and cause | |
+| **actual** | build branch 08:15 → final merge 11:54, record 12:03 EDT: **≈ 3h50m wall-clock**, including two usage-limit pauses and two review/fix rounds. PR #12. |
+| **gap and cause** | **~35% under the estimate.** M4L's tasks were small (most took ~15–25 min). Waves started as soon as their own dependencies merged, not when the whole previous wave was done. M4b ran in parallel on the same machine, so the per-agent pace was slower but there was no idle time. The usage-limit pauses cost less than feared, because agents kept running through them. |
 
-Progress (merge timestamps): Task 1 08:15 → 08:36 (~20m); wave 1 (5 tasks) 08:36 → 09:00
-(~25m); wave 2 (3 tasks) 09:00 → 10:00; wave-1 security review: ready with fixes, 7
-Important.
+Breakdown (merge timestamps):
+
+| stretch | time |
+| --- | --- |
+| Task 1 | 08:15 → 08:36 (~20m) |
+| wave 1 (5 tasks) | 08:36 → 09:00 (~25m) |
+| wave 2 (3 tasks), wave-1 security fixes | 09:00 → 09:39 (~40m) |
+| waves 3–5 (Tasks 10–16) | 09:39 → 10:44 (~65m) |
+| final reviews (security + product) and 24-item fix round | 10:44 → 11:47 (~65m) |
+| follow-up fix, verification, record | 11:47 → 12:03 (~15m) |
+
+Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product), 3 production bugs found by E2E or reviews before release. Full suite grew from 3020 to 3570 tests.
 
 ### M4b PR-stack review
 
@@ -116,4 +125,6 @@ Important.
 1. **Write the estimate before starting.** M1–M4 can only be backfilled, so there is nothing to calibrate against yet. Started with M4L.
 2. **Stalls cost more than slow tasks.** Watch actively for agents that make no progress (follow-up 001).
 3. **Security reviews find real Critical issues in most milestones.** Budget a fix round every time.
-4. **Starting a wave as soon as its own dependencies are merged**, instead of waiting for the whole previous wave, saved ~30–60 min per wave in M4L.
+4. **Start each task as soon as its own dependencies are merged**, instead of waiting for the whole previous wave, saved ~30–60 min per wave in M4L.
+5. **Running two milestones in parallel works** when the later one's early waves don't touch the files the earlier one is still changing. Merge the earlier milestone into the later one as it lands. M4b's waves 0–2 overlapped M4L's waves 3–5 and saved about 3h.
+6. **Final reviews keep finding real issues even after wave reviews**: M4L 0 Critical but 4 Important, M4b 1 Critical. Keep budgeting a fix round.
