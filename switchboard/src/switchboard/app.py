@@ -24,6 +24,7 @@ from switchboard.core import capacity, persona_seed
 from switchboard.core.account_health import AccountProber  # M3c Task 3
 from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
+from switchboard.core.procprobe import ProcessProbe, probe_for_host  # M4R Task 5
 from switchboard.core.repo_registry import aliases_in_use  # M3c Task 9 fixes
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
@@ -105,6 +106,10 @@ def build(
     linear_transport: httpx.AsyncBaseTransport | None = None,
     linear_autopoll: bool = True,
     # end M4L Task 10
+    # M4R Task 5: the heartbeat's process probe (tests: scripted CPU per
+    # pid); None: the host's (/proc on Linux, ps on macOS, else none).
+    process_probe: ProcessProbe | None = None,
+    # end M4R Task 5
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -151,6 +156,12 @@ def build(
 
             runtimes["codex"] = CodexRuntime.for_config(config)
     manager = RunManager(core, config, runtimes)
+    # M4R Task 5: the heartbeat (check_stalls in the tick) measures process
+    # CPU with the host's probe unless one is injected.
+    manager.heartbeat.probe = (
+        process_probe if process_probe is not None else probe_for_host()
+    )
+    # end M4R Task 5
     live = streams or EventStreams(core)
     repo_adds = RepoAdds()  # M3c Task 10
     for runtime in runtimes.values():
@@ -373,6 +384,10 @@ def build(
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await manager.recover()
+        # M4R Task 5: running runs resume their heartbeat from its snapshot
+        # with every clock at now: a restart never fires a stall by itself.
+        manager.heartbeat.resume_from_snapshots(core.clock())
+        # end M4R Task 5
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
@@ -402,6 +417,12 @@ def build(
             live.stop()
             for task in background:
                 await _stop(task)
+            # M4R Task 5: heartbeat probes still in flight are dropped.
+            try:
+                await manager.heartbeat.stop()
+            except Exception:
+                log.exception("stopping the heartbeat probes failed")
+            # end M4R Task 5
             # M4L Task 10: no kick may reach this app's loop after it stops.
             if linear_source is not None:
                 workflow_intake.unregister_source(linear_source)

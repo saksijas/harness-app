@@ -4,7 +4,7 @@ import logging
 import os  # M4 final security review (M6)
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol  # M4 Task 8: Protocol
 
@@ -20,6 +20,7 @@ from switchboard.core import (
     worktrees,
 )
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
+from switchboard.core.heartbeat import JUDGED, HeartbeatMonitor, Verdict  # M4R T5
 from switchboard.core.models import (  # M4 T13a; M4L Task 6: agent_title
     ROUTINE_KIND,
     Question,
@@ -29,6 +30,7 @@ from switchboard.core.models import (  # M4 T13a; M4L Task 6: agent_title
 )
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.plugins import scan_plugins
+from switchboard.core.procprobe import NullProbe  # M4R Task 5
 from switchboard.core.repo_guard import RepoGuard  # M3c Task 9 fixes
 from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     AccountUnavailable,
@@ -291,6 +293,16 @@ class RunManager:
         # no workflows in this daemon, every task is manual.
         self.workflow_guard: WorkflowGuard | None = None
         # end M4 Task 8
+        # M4R Task 5: the Core-measured heartbeat (core/heartbeat.py), fed by
+        # the callbacks below; check_stalls runs its tick. app.build gives it
+        # the host's process probe. Tasks 9 and 10 set `stall_handler`, which
+        # then takes every verdict; without one a stalled run fails
+        # "stalled" with the verdict's detail, as before M4R.
+        self.heartbeat = HeartbeatMonitor(
+            core, config, NullProbe(), runtimes=runtimes, settling=self._settling
+        )
+        self.stall_handler: Callable[[Verdict], Awaitable[None]] | None = None
+        # end M4R Task 5
 
     # --- helpers ---------------------------------------------------------
 
@@ -1003,6 +1015,7 @@ class RunManager:
         if self._closed(run_id):
             return
         self.core.touch_run(run_id)
+        self.heartbeat.observe_output(run_id, self.core.clock())  # M4R Task 5
 
     async def session_started(self, run_id: str, session_id: str) -> None:
         if self._closed(run_id):
@@ -1014,20 +1027,33 @@ class RunManager:
         if self._closed(run_id):
             return
         self.core.record_run_message(run_id, text)
+        self.heartbeat.observe_message(run_id, self.core.clock())  # M4R Task 5
 
     async def tool_use(
         self, run_id: str, tool: str, tool_input: dict[str, Any]
     ) -> None:
         if self._closed(run_id):
             return
-        self.core.record_run_tool(run_id, tool[:100], summarize_tool(tool, tool_input))
+        # M4R Task 5: one summary for the timeline and the heartbeat's loop
+        # window (the same (tool, summary) pairs).
+        summary = summarize_tool(tool, tool_input)
+        self.core.record_run_tool(run_id, tool[:100], summary)
+        self.heartbeat.observe_tool_call(run_id, tool[:100], summary, self.core.clock())
+        # end M4R Task 5
 
-    # M4R Task 1: a no-op until Task 5 feeds the heartbeat monitor.
+    # M4R Task 1 (a no-op until Task 5); M4R Task 5: the heartbeat's open
+    # tools. Memory only: nothing is written here.
     async def tool_state(
         self, run_id: str, tool_id: str, state: ToolState, name: str
     ) -> None:
         """A tool opened or closed (RuntimeCallbacks); never raises."""
-        return None
+        try:
+            if not self._closed(run_id):
+                self.heartbeat.observe_tool_state(
+                    run_id, tool_id, state, name, self.core.clock()
+                )
+        except Exception:
+            log.exception("tool state of run %s not recorded", run_id)
 
     # end M4R Task 1
 
@@ -1719,15 +1745,36 @@ class RunManager:
         return closed
         # end M4 Task 8
 
+    # M4R Task 5: a thin call into the heartbeat monitor (spec §3, R23). The
+    # M4 check (no activity for stall_minutes) is the monitor's `silent`
+    # rule now, with stall_minutes as heartbeat.silent_minutes' default.
     async def check_stalls(self) -> list[str]:
-        limit = self.core.clock() - timedelta(
-            minutes=self.config.settings.stall_minutes
-        )
-        stalled = [
-            r.id
-            for r in self.core.list_runs(statuses=("running",))
-            if datetime.fromisoformat(r.last_activity_at) < limit
-        ]
-        for run_id in stalled:
-            await self.failed(run_id, "stalled", "no activity from the agent")
+        """Run the heartbeat's tick and act on its verdicts; the ids of the
+        runs acted on. With a `stall_handler` (Tasks 9, 10) the handler
+        decides; without one the run fails "stalled" (a failure question)
+        as before M4R. A run that is no longer starting or running when its
+        verdict comes up (it finished while the probes ran) is left alone.
+        A handler that raises is logged; its run is judged again next tick."""
+        verdicts = await self.heartbeat.tick(self.core.clock())
+        stalled: list[str] = []
+        for verdict in verdicts:
+            try:
+                if self.core.get_run(verdict.run_id).status not in JUDGED:
+                    continue
+                if self.stall_handler is not None:
+                    await self.stall_handler(verdict)
+                else:
+                    await self.failed(verdict.run_id, "stalled", verdict.detail)
+            except Exception:
+                log.exception("handling the stall of run %s failed", verdict.run_id)
+                continue
+            self.heartbeat.forget(verdict.run_id)
+            stalled.append(verdict.run_id)
         return stalled
+
+    def _settling(self, run_id: str) -> bool:
+        """The run's session is being reopened or moved (no session for a
+        while by design): the heartbeat never calls it gone meanwhile."""
+        return run_id in self._moving or run_id in self._opening
+
+    # end M4R Task 5
