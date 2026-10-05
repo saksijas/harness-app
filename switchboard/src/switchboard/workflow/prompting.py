@@ -103,6 +103,16 @@ FIXUP_KINDS["objects"] = (
     "outside .git, reset the task branch to the target commit named above, "
     "re-apply the changes and commit them with git."
 )
+# M4L wave-1 fixes (7a): a Linear delivery's commit message names another
+# Linear issue (gitops.other_linear_refs); the reason lists them.
+FIXUP_KINDS["linear_refs"] = (
+    "Commit messages must not reference other Linear issues: Linear's GitHub "
+    "integration would link (or close) them. Reword the task's commits so no "
+    "message names a Linear issue other than this delivery's own (the "
+    "identifiers are listed in the reason), keeping the changes the same, "
+    "and leave the task branch checked out with a clean tree."
+)
+# end M4L wave-1 fixes (7a)
 CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",
