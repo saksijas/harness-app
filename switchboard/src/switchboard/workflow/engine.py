@@ -235,6 +235,9 @@ AGENT_STEPS = "switchboard.workflow.agent_steps:AgentSteps"
 RETURN_TO_BUILDER = "switchboard.workflow.core_steps:return_to_builder_tx"
 # `recover(engine) -> None` (Task 14: interrupted validations).
 CORE_RECOVER = "switchboard.workflow.core_steps:recover"
+# M4 Task 15: `recover(engine) -> None` (ops left `attempted` -> `uncertain`).
+PUBLICATION_RECOVER = "switchboard.workflow.publication:recover"
+# end M4 Task 15
 # `SOURCES: dict[str, IntakeSource]` (Task 12), for `on_delivered`.
 INTAKE_SOURCES = "switchboard.workflow.intake:SOURCES"
 
@@ -1426,6 +1429,15 @@ class DeliveryEngine:
                     self._spawn(out)
             except Exception:
                 log.exception("core step recovery failed")
+        # M4 Task 15: publication ops a crash left `attempted` become
+        # `uncertain` before any workflow is kicked (reconciled, never blind).
+        publication_hook = _resolve(PUBLICATION_RECOVER)
+        if publication_hook is not None:
+            try:
+                publication_hook(self)
+            except Exception:
+                log.exception("publication recovery failed")
+        # end M4 Task 15
         for wf in records.workflows_with_status(
             self.core, ("draft", "active", "waiting_operator")
         ):

@@ -802,3 +802,183 @@ insert_candidate = _wrap(insert_candidate_tx)
 set_candidate_status = _wrap(set_candidate_status_tx)
 
 # end M4 Task 14
+
+
+
+
+# M4 Task 15
+# The publication journal (spec §8.3): every external effect is a
+# `publication_ops` row, inserted `pending` with its full request, set
+# `attempted` (attempts + 1) in its own committed transaction immediately
+# before the call, and `succeeded` / `failed` / `uncertain` after it.
+# `attempted` and `uncertain` are reconciled (ls-remote, gh pr list) before
+# any retry. `op_key` is unique: inserting a key twice returns the first row.
+# Event data says `op_kind` (an event's own `kind` is its event kind).
+OP_KINDS = ("push", "pr")
+OP_STATES = ("pending", "attempted", "succeeded", "failed", "uncertain")
+_OP_EVENT_RECEIPT = ("number", "url", "sha", "adopted")
+
+
+def insert_op_tx(
+    core: Core,
+    *,
+    wf_id: str,
+    candidate_id: str,
+    kind: str,
+    op_key: str,
+    request: dict[str, Any],
+) -> str:
+    """The op row for `op_key`: inserted `pending`, or the existing row's id
+    (never a second row; the key stays bound to the candidate that first
+    used it)."""
+    _in_tx(core)
+    if kind not in OP_KINDS:
+        raise ValueError(f"unknown publication op kind {kind!r}")
+    row = core.conn.execute(
+        "SELECT id FROM publication_ops WHERE op_key = ?", (op_key,)
+    ).fetchone()
+    if row is not None:
+        return str(row["id"])
+    _require_wf(core, wf_id)
+    op_id = new_id("op")
+    now = core.now()
+    core.conn.execute(
+        "INSERT INTO publication_ops (id, workflow_id, candidate_id, kind, op_key,"
+        " state, attempts, request_json, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)",
+        (
+            op_id,
+            wf_id,
+            candidate_id,
+            kind,
+            op_key,
+            json.dumps(request, sort_keys=True),
+            now,
+            now,
+        ),
+    )
+    _touch(core, wf_id)
+    core._event(
+        "workflow",
+        wf_id,
+        "publication.op",
+        op_id=op_id,
+        op_kind=kind,
+        state="pending",
+        attempts=0,
+        candidate_id=candidate_id,
+    )
+    return op_id
+
+
+def cas_op_tx(
+    core: Core,
+    op_id: str,
+    expect: tuple[str, ...],
+    to: str,
+    *,
+    receipt: dict[str, Any] | None = None,
+    error: str | None = None,
+    attempt: bool = False,
+) -> bool:
+    """Compare-and-set an op's state; False (and no event) when it was not in
+    `expect`. `attempt` counts one more external call. The receipt is stored
+    whole; the event carries only its number/url/sha/adopted."""
+    _in_tx(core)
+    if to not in OP_STATES or not expect or not set(expect) <= set(OP_STATES):
+        raise ValueError(f"bad op transition {expect!r} -> {to!r}")
+    row = core.conn.execute(
+        "SELECT workflow_id, kind FROM publication_ops WHERE id = ?", (op_id,)
+    ).fetchone()
+    if row is None:
+        return False
+    sets, args = ["state = ?", "updated_at = ?"], [to, core.now()]
+    if attempt:
+        sets.append("attempts = attempts + 1")
+    if receipt is not None:
+        sets.append("receipt_json = ?")
+        args.append(json.dumps(receipt, sort_keys=True))
+    if error is not None:
+        sets.append("error = ?")
+        args.append(error[:2000])
+    marks = ",".join("?" * len(expect))
+    cur = core.conn.execute(
+        f"UPDATE publication_ops SET {', '.join(sets)} WHERE id = ?"
+        f" AND state IN ({marks})",
+        (*args, op_id, *expect),
+    )
+    if cur.rowcount != 1:
+        return False
+    attempts = core.conn.execute(
+        "SELECT attempts FROM publication_ops WHERE id = ?", (op_id,)
+    ).fetchone()[0]
+    _touch(core, row["workflow_id"])
+    shown = {k: receipt[k] for k in _OP_EVENT_RECEIPT if receipt and k in receipt}
+    core._event(
+        "workflow",
+        row["workflow_id"],
+        "publication.op",
+        op_id=op_id,
+        op_kind=row["kind"],
+        state=to,
+        attempts=attempts,
+        **shown,
+        **({"error": error[:300]} if error else {}),
+    )
+    return True
+
+
+def deliver_tx(
+    core: Core,
+    wf_id: str,
+    *,
+    candidate_id: str,
+    step_id: str,
+    receipt: dict[str, Any],
+    notice_channel: str | None,
+    notice: str,
+) -> str | None:
+    """The PR receipt is in: candidate `published`, the publish step
+    `succeeded`, workflow `delivered`, event `workflow.delivered` (the PR
+    url, `not_approved`, `notice_message_id`) and - plan review I10 - the
+    "PR opened" notice row, all in the caller's transaction. Returns the
+    notice's message id (None without a channel). NotFound for a candidate
+    that is not this workflow's; Conflict when the step is no longer open or
+    the workflow no longer active (a lost race)."""
+    _in_tx(core)
+    cur = core.conn.execute(
+        "UPDATE candidates SET status = 'published', updated_at = ?"
+        " WHERE id = ? AND workflow_id = ?",
+        (core.now(), candidate_id, wf_id),
+    )
+    if cur.rowcount != 1:
+        raise NotFound(f"candidate {candidate_id} of workflow {wf_id} not found")
+    if not cas_step_tx(core, step_id, OPEN_STATES, "succeeded"):
+        raise Conflict(f"step {step_id} is not open")
+    if not set_status_tx(
+        core, wf_id, "delivered", expect=("active",), reason="pull request opened"
+    ):
+        raise Conflict(f"workflow {wf_id} is not active")
+    message_id = None
+    if notice_channel is not None:
+        message_id = core._record_message_tx("core_to_user", notice_channel, notice)
+    core._event(
+        "workflow",
+        wf_id,
+        "workflow.delivered",
+        candidate_id=candidate_id,
+        step_id=step_id,
+        url=receipt.get("url"),
+        number=receipt.get("number"),
+        head_sha=receipt.get("head_sha"),
+        base_ref=receipt.get("base_ref"),
+        draft=bool(receipt.get("draft")),
+        author=receipt.get("author"),
+        adopted=bool(receipt.get("adopted")),
+        not_approved=bool(receipt.get("not_approved")),
+        notice_message_id=message_id,
+    )
+    return message_id
+
+
+# end M4 Task 15
