@@ -116,3 +116,39 @@ sandbox:
     - registry.npmjs.org
     - github.com
   excluded_commands: []
+#
+# --- Deliveries (M4) ----------------------------------------------------------
+# chat -> plan -> plan gate -> build -> validate -> review -> PR. Every key
+# below has a working default: uncomment `delivery:` and the keys you change.
+# A repo also needs `github:` and a `validation:` block in the repo list (see
+# repos.yaml) and the daemon's gh login (`switchboard github login`).
+# delivery:
+#   # Correction cycles (review or failed validation sends the builder back)
+#   # before the cap question: One more cycle / Publish draft (not approved) /
+#   # Take over (manual) / Cancel delivery. Copied onto a delivery when it is
+#   # admitted, so a change applies to new deliveries. 1..20.
+#   max_correction_cycles: 5
+#   # Follow-ups asking an agent to rewrite a missing or invalid output file
+#   # (plan, build report, verdict) before the step stops with a question. 0..5.
+#   output_retries: 2
+#   # Fix-up builds in a row that consume no cycle (uncommitted changes, a
+#   # merge conflict with the target, a git status timeout), per candidate. 0..5.
+#   fixup_cap: 2
+#   # "Rebuild on new base" builds at publication, per delivery. 0..5.
+#   rebuild_cap: 2
+#   # A routine question the orchestrator has not answered after this many
+#   # minutes is escalated to you (Telegram and dashboard). 1..1440.
+#   routine_answer_minutes: 10
+#   # Codex workers' ask_orchestrator tool (Codex experimentalApi plus a
+#   # dynamic tool). Keep false until deploy/README.md's M4 live check (c)
+#   # passed; off, a Codex worker's questions come to you as decision
+#   # questions. Claude workers always have the tool.
+#   codex_routine_tool: false
+#   # Server mode: the sudo hop that runs validation commands as sbworker in
+#   # bubblewrap (deploy/check-worker-cli). Required (absolute) when
+#   # worker_user is set and a repo has a validation block. Unset on a laptop:
+#   # the daemon runs bwrap (Linux) or sandbox-exec (macOS, best effort) itself.
+#   check_worker_cli: /usr/local/libexec/switchboard/check-worker-cli
+#   # Validation logs (first 5 MB of each command's output, kept). Absolute;
+#   # unset: <directory of db_path>/validation.
+#   validation_log_dir: /var/lib/switchboard/validation

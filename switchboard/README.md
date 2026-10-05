@@ -5,18 +5,19 @@ Telegram; it creates tasks and starts Claude agents, each in its own git worktre
 question or permission request an agent raises reaches your phone as a Telegram message
 with buttons (and the dashboard); the run blocks until that exact question is answered.
 
-Status: **milestone M3c** (account login, health checks, provider-time cooldowns,
-usage-aware selection and "retry on another account"; GitHub repo registration from the
-CLI or the dashboard; laptop home read confinement), on top of M3b's personas, task
-modes and repo-native agent setup, M3a's runtime foundation (Codex workers, one writer
-per task workspace, versioned schema migrations) and M2b's dashboard, Telegram,
-orchestrator, worker isolation and deployment. Routine questions answered by the
-orchestrator, Linear and PR creation come later (M4).
+Status: **milestone M4** (automatic delivery: a chat request becomes a planned, approved,
+built, validated, independently reviewed pull request; see
+[Deliveries](#deliveries-m4)), on top of M3c's account login, health checks, cooldowns,
+"retry on another account", GitHub repo registration and laptop home read confinement,
+M3b's personas, task modes and repo-native agent setup, M3a's runtime foundation (Codex
+workers, one writer per task workspace, versioned schema migrations) and M2b's
+dashboard, Telegram, orchestrator, worker isolation and deployment. Linear intake (M4L),
+read-only PR-stack review (M4b) and LangGraph execution (M5) come later.
 
-- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md)
-- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md)
+- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md)
+- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md)
 - Roadmap: [docs/superpowers/specs/2026-10-01-switchboard-roadmap.md](../docs/superpowers/specs/2026-10-01-switchboard-roadmap.md)
-- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md) and [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md) and [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works
@@ -38,11 +39,13 @@ orchestrator, Linear and PR creation come later (M4).
   message per second is sent, and long text is cut with a link to the web page.
 - **Orchestrator** (`src/switchboard/orchestrator/`) is one long-lived Claude session
   with a closed tool list (`status`, `create_task`, `reorder_queue`, `start_run`,
-  `send_to_run`, `interrupt_run`, `stop_run`, `close_task`, `reply_to_user`) plus
+  `send_to_run`, `interrupt_run`, `stop_run`, `close_task`, `reply_to_user`, and since
+  M4 `create_delivery`, `answer_question`, `escalate_question`) plus
   read-only Read/Glob/Grep inside your repos. It wakes for your messages and when runs
   go idle, with a status snapshot each time. It cannot answer permission, approval,
   decision or failure questions, nor resume a run that has one pending: those come to
-  you directly from core. Its session id is kept across restarts. After two consecutive
+  you directly from core. The only questions it may answer are workers' routine
+  questions (see [Deliveries](#deliveries-m4)). Its session id is kept across restarts. After two consecutive
   errors on one event the session is reset and re-seeded (you are told); while it keeps
   failing you get a single "orchestrator is unavailable" note, and a "recovered" note
   once it works again. Your messages that arrive during such an outage are kept, not
@@ -257,8 +260,8 @@ handoff prompt. Messages you send during the move are delivered after it; a rest
 mid-move asks you again instead of resuming on the old account.
 
 **GitHub and repos.** GitHub is the daemon's alone: `gh` with its own `gh_config_dir`
-(0700, the daemon user's), used only by Core's git (clone; push comes in M4) through
-`gh auth git-credential`; every `GH_*` / `GITHUB_*` variable is scrubbed from workers and
+(0700, the daemon user's), used only by Core's git (clone; since M4 a delivery's fetch
+and push) and Core's `gh pr` calls, through `gh auth git-credential`; every `GH_*` / `GITHUB_*` variable is scrubbed from workers and
 the gh dir is denied to their sandbox. `switchboard repo add owner/name` (or Settings >
 Add repo on the dashboard) clones into `repos_root`, hardens the clone and appends it to
 the repo list, which the daemon re-reads within about 10 seconds. On a server the list
@@ -288,6 +291,137 @@ them. Best effort: the CLI's own tools, Codex and the macOS Keychain are not con
 `switchboard doctor --canary` proves the deny with one real sandboxed `cat` (one model
 turn); deploy/README.md, "Appendix: laptop mode", has the details.
 
+## Deliveries (M4)
+
+A delivery takes a request from chat to one open, reviewed pull request. Core (plain
+Python in the daemon, `src/switchboard/workflow/`) drives it as a step machine stored in
+SQLite (migration 4); agents only write files Core then checks.
+
+```text
+chat ─► plan ─► plan gate (you) ─► build ─► freeze ─► validate ─► review ─► publish ─► PR open
+          ▲  request changes │       ▲                    │ failed     │ corrections
+          └──────────────────┘       └────────────────────┴────────────┘ (cycle +1, cap 5)
+```
+
+**Asking for one.** On Telegram or the dashboard's Chat, ask for work "delivered as a PR"
+(for example "deliver: make queueing a locked task a 409 in app"). The orchestrator
+calls `create_delivery`; Core captures the conversation as the brief (the orchestrator
+only names the request), runs the admission checks and starts planning at once
+(planning starts only while the orchestrator handles your message; otherwise the
+delivery stays a draft). The dashboard's New task has a **Deliver** mode with Planner,
+Builder and Reviewer pickers (`POST /api/tasks` with `mode: "deliver"`); a draft
+delivery starts with `POST /api/tasks/<id>/start-delivery`. A refusal says what to fix:
+an unregistered repo, a repo without `validation:` (deploy/README.md, step 6, "Delivery
+repos") or without a GitHub slug, the root `chattr +i` steps, no working sandbox, no gh
+login, a persona that does not fit, or a Reviewer on the Builder's runtime with no
+second account of it (the review must run on another account). `switchboard task add
+--mode deliver` still creates a plain task, not a delivery.
+
+**Plan and the plan gate (always asked).** A Planner (Claude by default, read-only, in a
+detached checkout of the target at the start SHA) writes `plan.md` and a structured
+plan. Building never starts before you answer the gate: on Telegram **Approve**,
+**Request changes** (or just reply to the message with what to change), **Edit**
+(dashboard only), **Open plan** and **Cancel delivery**; on the dashboard the plan page
+`/app/tasks/<id>/plan` renders the plan as text, approves exactly the version on screen
+(an approve of a replaced version is 409), requests changes, or saves your edit as a new
+version (`PUT /api/workflows/<id>/plan`, author `operator`), which you then approve.
+Request changes sends the Planner back with your text; each revision is a new version.
+After approval everything below runs on its own.
+
+**Build, freeze, validate.** The Builder (Claude by default) works on the task branch
+`sb/<task>` and writes a build report. Core then **freezes** a candidate: it reads the
+target SHA from GitHub with `ls-remote`, fetches exactly that, requires a clean,
+committed tree (otherwise a fix-up build that consumes no cycle, at most
+`delivery.fixup_cap` in a row) and records base and head SHAs, the changed files and any
+agent-configuration change. **Validation** runs the repo's `validation:` commands in a
+throwaway checkout of the candidate, sandboxed (bubblewrap as `sbworker` on a server;
+bubblewrap or `sandbox-exec` on a laptop; never unsandboxed), every command even after a
+required one failed. Receipts (exit code, duration, output hash, a redacted tail) are
+measured by Core, never reported by an agent, and summed into an evidence digest. An
+infrastructure error (the sandbox does not start) stops with a question and never costs
+a cycle.
+
+**Agent configuration.** A candidate that changes `.claude/`, `.codex/`, `.agents/`,
+`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md` or `.mcp.json`
+(committed symlinks into them included) is not reviewed until you answer **Allow**,
+**Deny** (back to the Builder, a cycle), take over or cancel: the reviewer would load
+that configuration.
+
+**Codex review.** The Reviewer (Codex by default; a persona override may pick another,
+but never the Builder's session or account, and an unavailable runtime is never swapped
+for another) reviews the candidate read-only in its own checkout at the candidate SHA.
+The prompt follows Harness's review contract (`workflow/prompts/review-v1.md`): the
+repo's `review.checklist` read at the base commit, one consolidated correction set of
+Critical/Important packets with file and line, `summary_plain`. The verdict
+(`switchboard.verdict/1`, `approved` or `corrections_required`) must be bound to the
+reviewed commit: Core accepts it only if it names the candidate's head SHA, base SHA,
+evidence digest and step; a stale verdict is never used. A re-review checks only the
+previous correction set.
+
+**Corrections and the cap.** Failed required validation or `corrections_required` sends
+the correction set to the Builder; every correction is a new candidate, validated and
+reviewed again. After `delivery.max_correction_cycles` (5) cycles the cap question
+offers **One more cycle** (`one_more_cycle`), **Publish draft (not approved)**
+(`publish_draft`: the latest candidate as a draft PR whose body opens with a "Not
+approved by review" block listing the unresolved packets; agent-config changes need your
+Allow first), **Take over (manual)** (the task becomes an ordinary draft with its branch
+and history) and **Cancel delivery**. Other stops (an invalid output after
+`output_retries` follow-ups, a refused publication) ask with **Retry step** /
+**Retry validation**, which may carry a note to the agent, plus manual and cancel.
+
+**Publication.** Core alone publishes, and every external effect is journaled before it
+runs and reconciled before any retry. It fetches the target again and refuses unless the
+candidate's base is still an ancestor; if the target moved and conflicts, it asks
+(**Rebuild on new base**, at most `delivery.rebuild_cap`; **Publish anyway**; manual;
+cancel). The push is `<head sha>:refs/heads/sb/<task>` to `https://github.com/<slug>.git`
+with an explicit refspec, **never force**; any non-zero exit is "uncertain" and is
+settled by `ls-remote`, never by reading git's text. The PR is create-or-adopt: `gh pr
+list` first, so a lost response can never make a second one: **exactly one PR** per
+branch and base, ever; a PR by someone else, or with a head other than the candidate,
+stops with a question. Approved deliveries open **ready for review**; set
+`publish.draft: true` on a repo to open them as drafts (a not-approved PR is always a
+draft). Then the delivery is `delivered`, the task closes `done` (branches kept), and
+you get one "PR opened: <title> <url>" notice, also after a crash in between.
+
+**Routine questions.** A worker of a delivery step may ask the orchestrator a routine
+question (`ask_orchestrator`): Claude step runs always have it (an in-process
+`switchboard_worker` MCP server; `--strict-mcp-config` stays), Codex workers only with
+`delivery.codex_routine_tool: true` (default off until the live check passes; off, a
+Codex worker's questions come to you as decision questions). Core lets the orchestrator
+answer only a pending, non-escalated routine question; it answers from the repo, the
+brief or the approved plan, or escalates. A routine question nobody answered within
+`delivery.routine_answer_minutes` (10), or asked while the orchestrator is off or
+failing, is escalated to you. Manual runs do not get the tool.
+
+**What reaches Telegram.** Only what needs you: the plan gate, delivery failures and the
+cap question, agent-config questions, run questions (permission, decision, failure) and
+escalated routine questions, plus "PR opened". Validation results, review rounds,
+corrections and capacity waits are on the dashboard only. The orchestrator is not woken
+for delivery steps either; its status snapshot lists deliveries.
+
+**Dashboard.** A delivery's task page (`/app/tasks/<id>`) shows its timeline live:
+phases, cycle *n* of *cap*, plan versions, each candidate with its validation receipts
+and verdicts (packets with `summary_plain` and `file:line`), publication operations,
+the PR receipt with draft and not-approved badges, the waiting reason (for example an
+account cooling until a time), and its questions. The plan page is above. The inbox has a
+**Delivered** section with PR links; Questions renders the workflow questions (the
+publish-draft action asks for confirmation); Settings shows each repo's delivery
+settings read-only. The API behind it:
+
+- `GET /api/tasks/<id>`: the task, with a `delivery` field for a delivery
+- `GET /api/workflows/<id>`: the delivery (steps, plan versions, candidates, PR, questions)
+- `GET /api/workflows/<id>/candidates` and `GET /api/workflows/<id>/publication`
+- `GET /api/workflows/<id>/outputs/<id>`: one step output (a plan version, a verdict)
+- `PUT /api/workflows/<id>/plan`: your plan edit (409 when no gate is pending)
+- `POST /api/tasks/<id>/start-delivery`: start a draft delivery (422 with reason and fix)
+- `GET /api/inbox`: also lists delivered workflows with their PR
+
+**Accounts and restarts.** Each step needs an account of its persona's runtime; when none
+is free the step waits (FIFO per runtime, the reason names each account and its reset
+time) and never moves to another runtime. A restart resumes where it was: open runs
+resume, an interrupted freeze or validation runs again, uncertain pushes and PRs are
+reconciled, and pending questions are re-sent once.
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -302,6 +436,10 @@ removed from the process environment at startup so no agent inherits it. Without
 `orchestrator_enabled: true`. Then you talk to it on the dashboard's Chat page
 (`POST /api/chat`), where its replies and its "reset"/"unavailable" notes appear too.
 With Telegram on, the Chat page shows the messages of both channels.
+
+Since M4, Telegram carries only what needs you plus "PR opened" (see
+[Deliveries](#deliveries-m4), "What reaches Telegram"); a routine question reaches it
+only once escalated, and a restart re-sends pending delivery questions once.
 
 ## Dashboard
 
@@ -342,6 +480,10 @@ What it shows (`/app/`, `/` redirects there once it is built):
   needs them. Enable, disable and login stay on the CLI.
 - **Failure questions** offer "Retry on another account" after a rate limit or a login
   failure: the button opens one button per account that can take the run.
+- **Deliveries** (M4): the delivery timeline on the task page, the plan page
+  (`/app/tasks/<id>/plan`: approve, request changes, edit), the inbox's Delivered
+  section with PR links, workflow question cards, New task's Deliver mode and each
+  repo's delivery settings under Settings (see [Deliveries](#deliveries-m4)).
 - **Installable** (PWA): add it to the home screen or install it from the browser. The
   service worker caches the app shell only and never answers `/api` requests. There is
   no Web Push: Telegram is the notification channel.
@@ -406,9 +548,9 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow` |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs |
-| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`. `switchboard repo add` appends to it (at `repos_file` when set) |
+| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`, `network`; `macos_network`), `review.checklist`, `publish.draft`. `switchboard repo add` appends to it (at `repos_file` when set) |
 
 ## Command line
 
@@ -440,7 +582,9 @@ to accept) or when the database cannot be opened; each command's `--help` lists 
 `repos.yaml` is an empty repo list. `doctor --canary` is for laptop mode; in server mode
 it prints a note and runs no canary. `account enable` never revives a login
 that needs a fix (needs login, duplicate, changed login) and keeps a cooldown unless
-`--clear-cooldown` (it warns: the limit hits again). `repo add` needs `gh_config_dir`,
+`--clear-cooldown` (it warns: the limit hits again). `task add --mode deliver` creates
+a plain task with that mode, not a delivery: deliveries start from the chat or the
+dashboard (no CLI command in M4). `repo add` needs `gh_config_dir`,
 `repos_root` (and `worker_group` on a server); it prints the root `chattr +i` steps and,
 with Codex accounts, the `codex-trust` hint.
 
@@ -480,7 +624,13 @@ does not read the systemd unit) and the worker probes `gh config isolation`; `re
 file` (only its owner can write it, and the owner is the daemon user or root); in laptop
 mode `home read confinement`, `home
 canary` (WARN "not run" unless `--canary`) and, with `--canary` on macOS, `claude
-keychain`. A WARN line is a PASS to read. It exits 1 if any line is `FAIL`.
+keychain`. Since M4: `git version` (FAIL below git 2.38 once a repo has a `validation:`
+block), `delivery sandbox` (laptop: bubblewrap or `sandbox-exec` works; server: the
+check-worker hop is set, both wrappers are root-owned and `sudo -l` lets the daemon run
+`check-worker` as the worker user) and one `delivery <alias>` per repo (the GitHub slug
+and its match with the origin, the review checklist on the default branch, the macOS
+network opt-in, the gh login; "manual tasks only" without `validation:`). A WARN line
+is a PASS to read. It exits 1 if any line is `FAIL`.
 
 ## Security
 
@@ -517,6 +667,16 @@ roles, repo setup) drive the whole app and compare against
 `tests/e2e/artifacts/m1_flow.e2e.json`, `m2_flow.e2e.json`, `m3a_flow.e2e.json` and
 `m3b_flow.e2e.json`; set
 `SWITCHBOARD_UPDATE_ARTIFACTS=1` to regenerate them after an intended change.
+
+M4's fourteen delivery scenarios (`tests/e2e/test_m4_*.py`, one artifact each,
+`tests/e2e/artifacts/m4_*.e2e.json`) run on `tests/e2e/m4_harness.py`: the real app
+on a throwaway state dir, a bare git repo standing in for GitHub (reached only through
+Switchboard's own `remote.gitconfig`), a fake `gh` on `PATH`, scripted agents and a
+scripted orchestrator brain, an injected clock. They cover the plan gate, the happy
+path, corrections, failed validation, stale verdicts, the cap, the agent-config gate,
+exactly one PR, restarts mid-publication and mid-steps, routine questions, capacity
+waits, admission and the M3 carry-overs. The M4 live checklist (deploy/README.md, step
+11) has no automated live test yet.
 
 Dashboard tests (from `web-ui/`):
 

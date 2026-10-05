@@ -254,6 +254,65 @@ Conversation → Plan → Plan gate (operator) → Build → Validate → Indepe
 Add routine-question support in both runtimes. Only questions explicitly classified as
 routine may be answered by the orchestrator.
 
+#### As built (M4)
+
+Delivery from chat to one reviewed PR
+([design](2026-10-04-switchboard-m4-delivery-design.md),
+[plan](../plans/2026-10-04-switchboard-m4-delivery.md),
+[execution record](../plans/2026-10-04-switchboard-m4-delivery-execution.md)). Built
+unattended by parallel waves on `switchboard-m4`; all fourteen E2E scenarios green with
+deterministic artifacts. Nothing was run against real GitHub, Codex experimental APIs or
+the server sandbox yet (the deploy README's "M4 live checklist").
+
+- **Workflow model.** Migration 4: `workflows`, `workflow_steps`, `workspaces`,
+  `step_outputs`, `candidates`, `validations` and `validation_receipts`, `verdicts`,
+  `publication_ops`, `workflow_questions`, `task_sources`; `tasks.workflow` (existing
+  tasks stay `manual`) and `runs.step_id`, with the `runs_task` and `runs_step`
+  indexes. A Core-owned step machine in plain Python (`workflow/engine.py`: a pure
+  `decide(view)` table, a locked `advance` loop, compare-and-set transitions); step
+  state `waiting` is derived from the run, never stored; every M4 event has subject
+  type `workflow`.
+- **Intake and the plan gate.** The orchestrator's `create_delivery` (the conversation
+  captured by Core as the brief; planning starts at once only in a user-message wake,
+  D14) and the dashboard's Deliver mode feed one `intake.admit_delivery` behind an
+  `IntakeSource` interface (M4L adds Linear there). Admission refuses with reason and
+  fix (repo, slug, validation block, sandbox, gh login cached 60 s, personas, reviewer
+  independence). The plan gate is always asked (D2): Telegram Approve / Request changes
+  / Open plan / Cancel delivery, the dashboard plan page with operator edits as new
+  versions that never answer the gate.
+- **Build, freeze, validation.** The Builder works on `sb/<task>`; Core freezes a
+  candidate from a clean committed tree against the target SHA read with `ls-remote`
+  (C1), with fix-ups that cost no cycle (`fixup_cap`). Validation is two-phase
+  (preflight decides infrastructure errors), sandboxed with no unsandboxed mode
+  (bubblewrap as `sbworker` through `check-worker` on a server, bubblewrap or
+  `sandbox-exec` on a laptop, best effort on macOS), every command runs, and receipts
+  are measured by Core into an evidence digest.
+- **Review and corrections.** Codex reviews by default in a read-only checkout at the
+  candidate SHA, never on the Builder's session or account (D3, D7); the prompt is the
+  Harness review contract adapted (`review-v1.md`), the verdict is bound to head SHA,
+  base SHA, evidence digest and step. Agent-configuration changes are gated before any
+  review. Corrections are one consolidated set; every correction is a new candidate; 5
+  cycles (D4), then the cap question: one more cycle, publish draft (not approved, D12),
+  take over (manual: the task becomes a draft), cancel.
+- **Publication.** Core pushes `<sha>:refs/heads/sb/<task>` with an explicit refspec,
+  never forced, journaled before dispatch and reconciled by `ls-remote`; the PR is
+  create-or-adopt through `gh` with the daemon's own config dir, exactly one per branch
+  and base; approved PRs open ready for review unless the repo sets `publish.draft`
+  (D13). The "PR opened" notice row is written in the delivering transaction and sent
+  once, also after a crash. Remote git reads only `<state>/git/remote.gitconfig`; every
+  daemon git call ignores replace refs and grafts.
+- **Routine questions and Telegram.** Claude step runs get `ask_orchestrator` (an
+  in-process MCP server); Codex gets it only with `delivery.codex_routine_tool` (off by
+  default until live check (c)). Core lets the orchestrator answer only pending,
+  non-escalated routine questions; unanswered ones escalate after 10 minutes. Telegram
+  carries only what needs the operator plus "PR opened" (D15).
+- **Dashboard and API.** The delivery timeline, the plan page, the Delivered inbox
+  section, workflow question cards, Deliver mode, repo delivery settings;
+  `TaskDetailOut.delivery`, `/api/workflows/{id}` read models, `PUT .../plan`, `POST
+  /api/tasks/{id}/start-delivery`.
+- **Open for M4L / M4b / M5**: see the execution record ("Open items for M4L, M4b and
+  M5"). M4L (Linear intake) is next, before M4b.
+
 ### M4L — Linear intake
 
 A small milestone right after M4 that reuses the delivery pipeline. A Linear source behind

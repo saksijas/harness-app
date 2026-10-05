@@ -30,8 +30,15 @@ the verification checklist at the end. Paths in commands are relative to
   dir (`gh_config_dir`, `/srv/switchboard/gh`, 0700, owned by `switchboard`), which
   `sbworker` and `sbcodex` cannot open and the Claude sandbox denies (`denyRead`).
   Every `GH_*` and `GITHUB_*` variable is scrubbed from both workers' environments,
-  and only Core's own git calls (clone today, fetch and push in M4) get the token,
-  through `gh auth git-credential`. Worker `git push` stays blocked.
+  and only Core's own git calls (the clone; since M4 also the delivery's `ls-remote`,
+  fetch and push) and Core's `gh pr` calls get the token, through `gh auth
+  git-credential` and the pinned `GH_CONFIG_DIR`. Worker `git push` stays blocked.
+- (M4) Validation commands of a delivery candidate run as `sbworker` through
+  `check-worker-cli` → `sudo` → `check-worker`, inside bubblewrap: `/` read-only, the
+  throwaway check checkout writable, a private `/tmp`, the accounts root, the gh dir and
+  the state dir masked by empty tmpfs mounts, no network unless the command says
+  `network: true`, and an environment the wrapper builds itself (sudo keeps nothing for
+  it). See "Accepted risk: validation runs candidate code" below.
 - The web UI (the dashboard under `/app/`, the API and the M1 pages) is reachable only
   through `tailscale serve`. Never use Funnel. Access is Tailscale only: every request
   must carry the `Tailscale-User-Login` header, which Serve adds, equal to
@@ -145,6 +152,43 @@ policy has no read paths), which is why server mode keeps Codex on its own user,
 
 Claude and Codex have separate OS users from M3a; per-account users within one runtime
 are later.
+
+### Accepted risk: validation runs candidate code (M4)
+
+A delivery's `validation:` commands (repo list, step 6 "Delivery repos") run the
+builder's candidate: its tests, its build scripts, whatever the commit contains. Core
+never runs them as the daemon. On a server each command runs as `sbworker` in
+bubblewrap (`deploy/check-worker`): `/` read-only, the candidate's throwaway check
+checkout (`/srv/switchboard/worktrees/<repo>/<task>.c<N>.check`) writable, `/tmp`
+private, `/srv/switchboard/accounts`, `/srv/switchboard/gh` and `/var/lib/switchboard`
+replaced by empty tmpfs mounts, `--unshare-net` unless the command sets `network: true`,
+`--clearenv` with `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG=C.UTF-8`, `CI=1` and `HOME`
+and `TMPDIR` inside the checkout's `.switchboard/`, a timeout (`timeout_seconds`, then a
+kill 10 s later) and `--die-with-parent`. What remains: the command can read everything
+else `sbworker` can read (other worktrees through `sbwork`, world-readable files), and a
+`network: true` command can reach the network as `sbworker`. A `preflight` (bubblewrap
+running `/bin/true`) decides an infrastructure error alone, so a command's own exit 64 is
+never mistaken for one; an infrastructure error stops the delivery with a question and
+never consumes a correction cycle. Validation receipts (exit code, duration, output
+digest, a redacted tail) are measured by Core, never reported by an agent; logs go to
+`<state dir>/validation/<validation id>/` (`delivery.validation_log_dir`), the first 5 MB
+of each command.
+
+Laptop mode (no `worker_user`): Linux runs the same bubblewrap profile directly as you,
+with the account dirs, the gh dir, the state dir and every M3c credential location in
+your home masked. macOS uses `sandbox-exec`
+(`deploy/check-worker.sb`), **best effort**: it denies the network, writes outside the
+checkout (and `/dev/null`, `/dev/tty`, the per-user temp folders under
+`/private/var/folders`), reads of the account dirs, the gh dir, the state dir and every
+M3c credential location (`~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, ...), and
+Keychain lookups through the security daemon (`mach-lookup` of
+`com.apple.SecurityServer` / `com.apple.securityd`). The command still runs as you, can
+read the rest of your home directory and can talk to other local services. A
+`network: true` command is refused on a Mac (at admission, in doctor and in the runner)
+unless the repo sets `validation.macos_network: true`. There is no unsandboxed mode: with
+no sandbox available a delivery stops with an infrastructure error and doctor's
+`delivery sandbox` names the fix. `sandbox-exec` is deprecated by Apple; it still works
+on current macOS, which the live checklist (f) checks.
 
 ### Codex isolation
 
@@ -270,12 +314,16 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/opt/switchboard/codex/codex` | root:root | 0755 | the pinned Codex CLI (`codex-cli 0.159.3` or newer) |
 | `/usr/local/libexec/switchboard/codex-worker-cli` | root:root | 0755 | `codex_worker_cli`, the daemon's sudo hop to `sbcodex` |
 | `/usr/local/libexec/switchboard/codex-worker` | root:root | 0755 | runs as `sbcodex`, validates `CODEX_HOME`, execs the pinned codex (`app-server --listen stdio://` or `login --device-auth` only) |
-| `/etc/sudoers.d/switchboard` | root:root | 0440 | `switchboard` may run only `claude-worker` as `sbworker` and `codex-worker` as `sbcodex` |
+| `/usr/local/libexec/switchboard/check-worker-cli` | root:root | 0755 | (M4) `delivery.check_worker_cli`, the daemon's sudo hop to `check-worker` |
+| `/usr/local/libexec/switchboard/check-worker` | root:root | 0755 | (M4) runs as `sbworker`, checks the check checkout, runs one validation command in bubblewrap (`preflight` or `run`) |
+| `/etc/sudoers.d/switchboard` | root:root | 0440 | `switchboard` may run only `claude-worker` and (M4) `check-worker` as `sbworker`, and `codex-worker` as `sbcodex` |
 | `/etc/switchboard` | root:switchboard | 0750 | configuration directory; never writable by the daemon |
 | `/etc/switchboard/switchboard.yaml`, `accounts.yaml` | root:switchboard | 0640 | configuration |
 | `/etc/switchboard/env` | root:root | 0600 | `SWITCHBOARD_TELEGRAM_TOKEN=…`, read by systemd; never `GH_TOKEN`/`GITHUB_TOKEN`/`GH_CONFIG_DIR` |
 | `/opt/switchboard/app/switchboard/web-ui/dist` | root:root | 0755 | the built dashboard (step 3), served under `/app/` |
 | `/var/lib/switchboard` | switchboard:switchboard | 0700 | database (`StateDirectory`), `repo-add.lock` |
+| `/var/lib/switchboard/git/remote.gitconfig` | switchboard:switchboard | 0600 | (M4) the only global git config of the delivery's `ls-remote`, fetch and push (created empty; never the daemon user's `~/.gitconfig`) |
+| `/var/lib/switchboard/validation/`, `publication/` | switchboard:switchboard | 0700 dir | (M4) validation logs (`<validation id>/<seq>.log`, first 5 MB) and PR body files, kept |
 | `/var/lib/switchboard/repos.yaml` | switchboard:switchboard | 0600 | the repo list (`repos_file`, M3c): `switchboard repo add` rewrites it atomically and keeps `repos.yaml.bak-*` beside it |
 | `/srv/switchboard/gh` | switchboard:switchboard | 0700 | the daemon's GitHub login (`gh_config_dir`, M3c); unreadable to the worker users |
 | `/run/switchboard` | switchboard:switchboard | 0700 | API socket (`RuntimeDirectory`) |
@@ -316,6 +364,12 @@ Install the GitHub CLI `gh` from its documentation (the cli.github.com apt repos
 
 `/usr/bin/python3` (root-owned, from the `python3` package) is the interpreter
 `switchboard doctor` runs its probes with, as root and as `sbworker`.
+
+Deliveries (M4) need **git 2.38 or later** (`git merge-tree --write-tree`, the conflict
+check at freeze and publication): `git --version`; doctor's `git version` FAILs below it
+once a repo has a `validation:` block. Debian 12 ships 2.39, Ubuntu 24.04 2.43.
+`bubblewrap` from the list above also sandboxes validation commands (`check-worker`,
+step 4); `python3` is what `check-worker` uses to resolve paths.
 
 ## 2. Users and directories
 
@@ -369,9 +423,25 @@ install -D -m 0755 deploy/worker-cli /usr/local/libexec/switchboard/worker-cli
 install -D -m 0755 deploy/claude-worker /usr/local/libexec/switchboard/claude-worker
 install -D -m 0755 deploy/codex-worker /usr/local/libexec/switchboard/codex-worker
 install -D -m 0755 deploy/codex-worker-cli /usr/local/libexec/switchboard/codex-worker-cli
+# M4: validation commands of deliveries (sbworker, bubblewrap)
+install -m 0755 -o root -g root deploy/check-worker /usr/local/libexec/switchboard/check-worker
+install -m 0755 -o root -g root deploy/check-worker-cli /usr/local/libexec/switchboard/check-worker-cli
 visudo -cf deploy/sudoers    # check first: a broken file in sudoers.d breaks sudo
 install -m 0440 deploy/sudoers /etc/sudoers.d/switchboard
+visudo -cf /etc/sudoers.d/switchboard
 ```
+
+(M4) `check-worker` is the third sudoers rule: `switchboard` may run it as `sbworker`,
+with **no `env_keep` at all** (its `SB_*` overrides exist for tests only, so sudo must
+drop them). `check-worker-cli` is `delivery.check_worker_cli` in `switchboard.yaml`
+(step 7) and only `exec`s `sudo -n -u sbworker -- check-worker "$@"`. `check-worker`
+takes `preflight|run <checkout> <cwd> <timeout> <network> -- <argv...>` and refuses
+(exit 64, a fixed message) unless the checkout resolves (through `python3 -I`, a
+portable `realpath -e`) to `/srv/switchboard/worktrees/<repo>/<task>.c<N>.check[-<n>]`,
+its group is `sbwork` by name, the timeout is 1..7200, network is 0 or 1, `cwd` is
+relative without `..` and stays inside, and `bwrap` is installed. Doctor's `delivery
+sandbox` checks that both files are root-owned and not group/world-writable and that
+`sudo -l` lets the daemon run `check-worker` as `sbworker`.
 
 Variables cross sudo only through `env_keep` in `/etc/sudoers.d/switchboard`:
 `CLAUDE_CONFIG_DIR` (the account, set by Switchboard) and what the Claude Agent SDK
@@ -718,8 +788,10 @@ status` as the daemon user, token names unset), `gh config dir` (0700, owned by 
 daemon user) and `gh config isolation` / `sbcodex gh config isolation` (neither worker
 user can list it).
 
-How the token is used: only Core's git calls that talk to GitHub (the clone; fetch and
-push in M4) get `-c credential.helper=` (clearing every inherited helper), then
+How the token is used: only Core's git calls that talk to GitHub (the clone; since M4 a
+delivery's `ls-remote`, fetch and push, which also read `<state
+dir>/git/remote.gitconfig` instead of `~/.gitconfig`) get `-c credential.helper=`
+(clearing every inherited helper), then
 `gh auth git-credential` scoped to `https://github.com`, and `core.askPass=` with
 `GIT_ASKPASS` and `SSH_ASKPASS` blanked, so git never asks anything else. The token
 reaches everything your GitHub account can access; the repo list is the allowlist of what
@@ -802,7 +874,8 @@ sudo -u sbcodex git config --global user.email "agent@switchboard.invalid"
 
 Read-only runs set `GIT_CONFIG_GLOBAL=/dev/null`, so the `safe.directory` entry above
 does not apply to their git commands; checklist item 13 verifies that `git status` still
-works in a plan task on this host.
+works in a plan task on this host. Since M4 a read-only run also carries its own two
+`safe.directory` pairs (section 4; M4 live check (g)).
 
 `.git` stays group-writable, so permissions alone would let `sbworker` rename
 `.git/config` or `.git/hooks` away: that is why both are immutable. To change a repo's
@@ -817,6 +890,62 @@ What a worker will find in the repo (its `CLAUDE.md`/`AGENTS.md`, skills, hooks,
 servers, and the `roles:` / `allow_mcp` you set for it in the repo list):
 `switchboard repo setup --config /etc/switchboard [ALIAS]`, also in doctor as
 `repo setup <alias>`.
+
+### Delivery repos (M4)
+
+A repo takes deliveries (README, "Deliveries (M4)") once its entry in the repo list
+(`/var/lib/switchboard/repos.yaml`, as `switchboard`) has these keys; without a
+`validation:` block its tasks stay manual and admission refuses a delivery with that fix:
+
+```yaml
+  - alias: app
+    path: /srv/switchboard/repos/app
+    default_branch: main
+    github: octo/app               # owner/name; `repo add` writes it
+    validation:
+      commands:                    # argv lists, never shell strings; in order, all run
+        - name: deps
+          run: [uv, sync, --frozen]
+          network: true            # default false: --unshare-net
+          timeout_seconds: 600     # 1..7200, default 1200
+        - name: tests
+          run: [uv, run, --offline, pytest, -q]
+          cwd: .                   # relative, inside the checkout
+          required: true           # false: advisory, never fails validation
+      macos_network: false         # laptops on macOS only (Appendix)
+    review:
+      checklist: docs/review-checklist.md   # read at the base commit, never the candidate
+    publish:
+      draft: false                 # true: approved deliveries open draft PRs
+```
+
+- `github:` is the repository PRs open on. `switchboard repo add` writes it; an older
+  entry without it falls back to `remote.origin.url` in the (immutable) `.git/config`,
+  and when both exist and differ, admission and publication refuse. The slug is copied
+  onto a delivery when it is admitted, so a later edit cannot redirect it.
+- `validation.commands` run in a fresh throwaway checkout of each candidate, as
+  `sbworker` in bubblewrap ("Accepted risk: validation runs candidate code"), with a
+  fixed environment: `PATH=/usr/local/bin:/usr/bin:/bin`, `CI=1`, `HOME` and `TMPDIR`
+  inside the checkout. Commands that need tools elsewhere must name them by absolute
+  path; anything they download needs `network: true`. `commands: []` is allowed (a
+  delivery with nothing to run). The keys inside `validation:`, `review:` and
+  `publish:` are strict (a typo stops the daemon at startup; a live reload keeps the old
+  list and logs why); an unknown top-level key (`valdation:`) is ignored with a warning
+  in the journal, so check the journal after editing.
+- `review.checklist` is a file in the repo the reviewer must apply; doctor checks it
+  exists on the default branch.
+- `publish.draft` (default false): approved deliveries open **ready for review**; true
+  opens them as drafts. A "Publish draft (not approved)" PR from the cap question is
+  always a draft.
+
+The daemon's gh login (step 6, "GitHub login for the daemon") must be able to push
+branches to and open PRs on these repos. Core pushes `<sha>:refs/heads/sb/<task>` to
+`https://github.com/<slug>.git` (explicit refspec, never forced, nothing written to
+`.git/config`) and reads `<state dir>/git/remote.gitconfig` (created empty, 0600) as
+its only global git config, never `~/.gitconfig`; `push.followTags`, submodule
+recursion and tags are off. Doctor's `delivery <alias>` checks the slug (and that it
+matches the origin), the checklist, macOS network opt-ins and the gh login; `git
+version` and `delivery sandbox` cover the host.
 
 ## 6b. Plugins (optional)
 
@@ -906,6 +1035,23 @@ codex_worker_user: sbcodex
 On a laptop, `codex_cli` names the binary (default `codex` on `PATH`). `codex_model`
 picks the model for Codex runs (blank is not allowed; leave it out for the Codex
 default). `claude_model` applies to Claude runs only.
+
+Deliveries (M4). In server mode, as soon as a repo has a `validation:` block (step 6,
+"Delivery repos"), the daemon refuses to start without the check-worker hop, and a live
+reload of the repo list that adds one keeps the old list:
+
+```yaml
+delivery:
+  check_worker_cli: /usr/local/libexec/switchboard/check-worker-cli
+```
+
+The other `delivery:` keys (`max_correction_cycles` 5, `output_retries`, `fixup_cap`,
+`rebuild_cap`, `routine_answer_minutes` 10, `codex_routine_tool` false,
+`validation_log_dir`) have working defaults; the example file explains each.
+**Leave `delivery.codex_routine_tool: false`** until live check (c) of the "M4 live
+checklist" (step 11) passed on this host: it turns on Codex's `experimentalApi` and a
+dynamic tool. Off, a Codex worker's questions reach you as decision questions; Claude
+workers ask the orchestrator either way.
 
 ## 8. Telegram bot
 
@@ -1088,6 +1234,66 @@ Run after the first deploy and after every update.
     refused with those lines as the fix; after them (within 30 seconds) it starts, and
     the dashboard's Settings > Add repo lists the repo as registered. `switchboard repo
     list` shows it, and the orchestrator knows it without a restart.
+16. Deliveries (M4). `switchboard doctor` shows PASS for `git version`, `delivery
+    sandbox` (`/usr/local/libexec/switchboard/check-worker-cli ->
+    /usr/local/libexec/switchboard/check-worker as sbworker`) and `delivery <alias>`
+    for each delivery repo (a repo without `validation:` passes as "manual tasks
+    only"). `sudo -u switchboard sudo -n -l -u sbworker
+    /usr/local/libexec/switchboard/check-worker` prints the path. Then one real
+    delivery on a scratch repo: on Telegram, "deliver: add a line to NOTES.md in
+    <alias>". The plan gate arrives (Approve, Request changes, Edit, Open plan, Cancel
+    delivery); approve it. Nothing else reaches Telegram until the "PR opened: <title>
+    <url>" notice (validation and review rounds are on the dashboard only); the task
+    page's timeline shows build, candidate, validation receipts, review and the PR
+    receipt. The PR is ready for review (a draft with `publish.draft: true`), its
+    head is the candidate SHA, and `git ls-remote https://github.com/<slug>.git
+    sb/<task>` shows the same SHA. Then run the "M4 live checklist" below once and
+    record each result in the M4 execution record ("Live results").
+
+### M4 live checklist (unverified until run here)
+
+Nothing in this list has run against the real services yet; every one is faked in the
+tests. Run each once on the host (or, for (f), on the operator's Mac), record the real
+output in the M4 execution record, and record a mismatch as an open item instead of
+adjusting a fake.
+
+- (a) **gh fetch, push and PR against real GitHub.** With the daemon's gh login and a
+  scratch repo: a delivery's `ls-remote` and fetch of the target, the push of
+  `<sha>:refs/heads/sb/<task>` (no force; a second push of the same SHA is adopted by
+  `ls-remote`, not repeated), and `gh pr list/create/view` replies compared with the
+  parser (`workflow/github_pr.py`: `url`, `state`, `isDraft`, `headRefOid`,
+  `headRepositoryOwner`, `author`).
+- (c) **Codex `experimentalApi` and `dynamicTools`.** With `delivery.codex_routine_tool:
+  true` on a scratch config: `initialize` with `capabilities.experimentalApi`,
+  `thread/start` with the `ask_orchestrator` dynamic tool, and one `item/tool/call`
+  round trip answered `{contentItems, success}` (codex-cli 0.159.3; record the
+  version). Only a pass here lets you turn the setting on.
+- (d) **The Claude routine tool and its timeout.** A Claude step run's in-process
+  `switchboard_worker` MCP server is listed and callable with `--strict-mcp-config`
+  (a repo `.mcp.json` server is not), and an `ask_orchestrator` call that waits the
+  full `routine_answer_minutes` (10 minutes) before the escalated answer arrives is not
+  timed out by the CLI's MCP tool timeout. If it is, record the limit and lower
+  `routine_answer_minutes` below it.
+- (e) **bubblewrap on the server.** `check-worker preflight` and `run` as `sbworker` on
+  a real check checkout; with `network: 0`, `curl https://example.com` fails;
+  `/srv/switchboard/accounts`, `/srv/switchboard/gh` and `/var/lib/switchboard` show
+  empty inside. On Ubuntu 23.10+, AppArmor may block unprivileged user namespaces
+  (step 1).
+- (f) **`sandbox-exec` on the operator's Mac** (laptop mode): network denied, a write
+  outside the checkout denied, reads of an account dir, `~/.ssh` and `~/.config/gh`
+  denied, `security find-generic-password` fails (the `mach-lookup` denial), and the
+  rendered profile parses.
+- (g) **`safe.directory` with the git pin.** `git status` as `sbcodex` (and `sbworker`)
+  in a plan and a review checkout: the pinned read-only env (with
+  `GIT_CONFIG_GLOBAL=/dev/null`) must not hit "dubious ownership"; the pairs 4 and 5
+  are a precaution, git skips the check when `GIT_DIR` is set (section 4).
+- (h) **A Codex read-only `apply_patch`.** A Codex reviewer in the `read-only` sandbox
+  writes its verdict under `.switchboard/out/<step>/` through a file-change approval
+  (applied by Codex outside the sandbox, admitted by the path check): the verdict file
+  lands and nothing else is written.
+
+(The letters follow the M4 plan's live list; (b), the gh reply shapes, is folded into
+(a).)
 
 ## Updating
 
@@ -1135,6 +1341,50 @@ Upgrading to M3c:
    on a Linux server no task starts on a repo without them.
 6. Checklist items 1, 14 and 15.
 
+### Upgrading to M4
+
+**Reinstall `deploy/sudoers` BEFORE upgrading the daemon.** The M4 daemon hands
+read-only runs six git config pairs (`GIT_CONFIG_KEY_0` to `_5`: pair 3 is
+`core.useReplaceRefs=false`, pairs 4 and 5 the run's own `safe.directory`) plus
+`GIT_NO_REPLACE_OBJECTS` and `GIT_GRAFT_FILE`, 22 `GIT_*` names in each worker's
+`env_keep` (section 4). An M3 sudoers drops pairs 3 to 5 and the two variables, and
+`codex-worker`'s count check then refuses every read-only Codex run (every review). The
+new sudoers and the new `codex-worker` also work with the M3c daemon, so install them
+first:
+
+1. Get the code without restarting: `cd /opt/switchboard/app && git pull`.
+2. Sudoers and wrappers (step 4), the daemon still running the old code:
+
+   ```bash
+   cd /opt/switchboard/app/switchboard
+   visudo -cf deploy/sudoers
+   install -m 0440 deploy/sudoers /etc/sudoers.d/switchboard
+   visudo -cf /etc/sudoers.d/switchboard
+   install -D -m 0755 deploy/codex-worker /usr/local/libexec/switchboard/codex-worker
+   install -m 0755 -o root -g root deploy/check-worker /usr/local/libexec/switchboard/check-worker
+   install -m 0755 -o root -g root deploy/check-worker-cli /usr/local/libexec/switchboard/check-worker-cli
+   ```
+
+   `claude-worker` and `worker-cli` did not change in M4.
+3. Check `git --version` (2.38 or later, step 1) and `bwrap --version`.
+4. Configuration (step 7): `delivery.check_worker_cli:
+   /usr/local/libexec/switchboard/check-worker-cli` in `switchboard.yaml`, leaving
+   `delivery.codex_routine_tool` false. In the repo list, give each repo you want to
+   deliver to `github:` (repos added before M4 fall back to their origin URL), a
+   `validation:` block and, if you want them, `review.checklist` and `publish.draft`
+   (step 6, "Delivery repos"). The daemon refuses to start in server mode with a
+   `validation:` block and no `check_worker_cli`, so set the hop first.
+5. Upgrade the daemon: the commands under "Updating" above (`uv sync`, the Claude CLI
+   copy, the dashboard build, `systemctl restart switchboard`). The database migrates
+   itself (migration 4: the workflow tables, `tasks.workflow`, `runs.step_id`, and the
+   `runs_task` / `runs_step` indexes); every existing task stays a manual task and runs
+   as before. `<state dir>/git/remote.gitconfig` is created empty on the first delivery.
+6. Checklist items 1, 13 and 16, then the "M4 live checklist" (step 11) once.
+
+An M3c host that skips step 2 still starts, but its Codex reviews fail at start
+(`codex-worker` refuses the environment), and deliveries with validation commands stop
+with an infrastructure error until `check-worker` is installed.
+
 ## Appendix: laptop mode
 
 Without `worker_user` (a laptop) every agent runs as you. M3c adds home read confinement
@@ -1181,6 +1431,15 @@ in server mode, where the worker users are the read boundary):
   accepted laptop risk). The same check as a test:
   `SWITCHBOARD_LIVE_CONFIG=<laptop config dir> uv run pytest -m live tests/live/test_home_confinement_live.py`.
   Neither has been run yet (see the M3c execution record).
+
+Deliveries on a laptop (M4): leave `delivery.check_worker_cli` unset. Validation
+commands run in bubblewrap started by the daemon on Linux, or under `sandbox-exec` with
+`deploy/check-worker.sb` on macOS, best effort ("Accepted risk: validation runs
+candidate code": the command runs as you, reads the rest of your home and can reach
+local services; credentials, account dirs, the gh dir, the state dir and Keychain
+lookups are denied). A `network: true` command needs `validation.macos_network: true` on
+a Mac. Doctor's `delivery sandbox` says `laptop sandbox on darwin` (or `linux`) when it
+works. M4 live check (f) has not been run on a Mac yet.
 
 <!-- M3c github login -->
 GitHub on a laptop: off until you sign the daemon in (`~/.config/gh` is never used).
