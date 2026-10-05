@@ -194,8 +194,12 @@ def wake_text(core: Core, q: Question) -> str:
 
     run = core.get_run(q.run_id or "")
     task = core.get_task(run.task_id)
+    # M4L Task 6 (ruling D2): a Linear task's title is untrusted.
+    from switchboard.core.models import agent_title
+
     lines = [
-        f"Run {run.id} of task {task.id} ({task.title!r}) asks routine question {q.id}."
+        f"Run {run.id} of task {task.id} ({agent_title(task)!r}) asks routine "
+        f"question {q.id}."
     ]
     if run.step_id is not None:
         step = records.get_step(core, run.step_id)

@@ -6,7 +6,7 @@ from typing import Any
 
 from switchboard.channels import action_labels
 from switchboard.channels.telegram_api import Buttons
-from switchboard.core.models import Question, Run, Task
+from switchboard.core.models import Question, Run, Task, agent_title  # M4L Task 6
 from switchboard.text import MAX_UNITS as MAX_UNITS  # re-exported
 from switchboard.text import truncate as truncate
 from switchboard.text import utf16_len as utf16_len
@@ -140,7 +140,8 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
     """Plain text (never a parse_mode) within Telegram's limit; the `plan`
     entries of a failure body are never shown."""
     link = task_link(base_url, task.id)
-    head = f"🧭 {task.title} · delivery"
+    # M4L Task 6 (ruling D3): M4's head; a Linear task shows `Linear issue ENG-1`.
+    head = f"🧭 {agent_title(task)} · delivery"
     buttons: Buttons | None
     hint = ""
     if q.kind == "approval" and q.body.get("gate") == "plan":

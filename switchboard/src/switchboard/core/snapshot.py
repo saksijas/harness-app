@@ -3,6 +3,7 @@
 from typing import Any
 
 from switchboard.core import persona_store
+from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.service import Core
 from switchboard.text import truncate
@@ -12,7 +13,8 @@ LIST_CAP = 20
 
 
 def _task_row(task: Any) -> dict[str, str]:
-    return {"task_id": task.id, "title": task.title, "repo": task.repo}
+    # M4L Task 6 (ruling D2): a Linear task shows `Linear issue ENG-1`.
+    return {"task_id": task.id, "title": agent_title(task), "repo": task.repo}
 
 
 def _run_persona(run: Any) -> str | None:
@@ -53,7 +55,7 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
             {
                 "run_id": r.id,
                 "task_id": r.task_id,
-                "title": t.title if (t := tasks.get(r.task_id)) else "",
+                "title": agent_title(t) if (t := tasks.get(r.task_id)) else "",
                 "status": r.status,
                 "runtime": r.runtime,
                 "mode": t.mode if t else None,
@@ -104,7 +106,7 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
         rows.append(
             {
                 "task_id": task.id,
-                "title": task.title,
+                "title": agent_title(task),  # M4L Task 6
                 "repo": task.repo,
                 "status": wf.status,
                 "step": step.kind if step else None,

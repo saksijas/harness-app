@@ -20,7 +20,13 @@ from switchboard.core import (
     worktrees,
 )
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
-from switchboard.core.models import ROUTINE_KIND, Question, Run, Task  # M4 T13a
+from switchboard.core.models import (  # M4 T13a; M4L Task 6: agent_title
+    ROUTINE_KIND,
+    Question,
+    Run,
+    Task,
+    agent_title,
+)
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.plugins import scan_plugins
 from switchboard.core.repo_guard import RepoGuard  # M3c Task 9 fixes
@@ -186,7 +192,7 @@ def _reason_rows(refusals: tuple[capacity.Refusal, ...]) -> list[dict[str, str]]
 
 
 def build_prompt(task: Task, capability: str = "build") -> str:
-    parts = [f"# Task: {task.title}"]
+    parts = [f"# Task: {agent_title(task)}"]  # M4L Task 6 (ruling D2)
     if task.linear_id:
         parts.append(f"Linear issue: {task.linear_id}")
     if task.body:
@@ -1549,7 +1555,12 @@ class RunManager:
         else:
             task = self.core.get_task(run.task_id)
             prompt = session_move.handoff_prompt(
-                task.title, self._last_summary(run.id), old.alias, new.alias, reason
+                # M4L Task 6 (ruling D2): a Linear task's title is untrusted.
+                agent_title(task),
+                self._last_summary(run.id),
+                old.alias,
+                new.alias,
+                reason,
             )
         await self._resume(moved, prompt, by_move=True)
         return None
