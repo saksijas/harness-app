@@ -247,7 +247,7 @@ def _scenario(w: LinearWorld, monkeypatch) -> None:
     # the poll does not call it "removed"; losing what it had still counts.
     w.poll()
     assert w.row(started.id)["detached"] is None
-    w.fake.assign(started.id, "ana", by="ana")
+    w.linear_fake.assign(started.id, "ana", by="ana")
     w.poll()
     assert w.row(started.id)["detached"] == "unassigned in Linear"
     w.record("orchestrator", **_state(w), tool_calls=w.brain_calls)

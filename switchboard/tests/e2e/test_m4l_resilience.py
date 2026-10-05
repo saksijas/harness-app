@@ -85,20 +85,20 @@ def _deliver(w: LinearWorld, seen: set[str]) -> None:
 
 def test_m4l_resilience(tmp_path, monkeypatch):
     w = LinearWorld(tmp_path, monkeypatch)
-    w.fake.rename_state("ENG", "In Review", "Code Review")  # (e)
+    w.linear_fake.rename_state("ENG", "In Review", "Code Review")  # (e)
     w.start()
     try:
         # (a) A rate limit on discovery, reset in 300 s.
         one = w.issue("Refuse queueing a locked task")
-        w.fake.fail("SbDiscover", "ratelimited", reset_ms=_ms(w, 300))
+        w.linear_fake.fail("SbDiscover", "ratelimited", reset_ms=_ms(w, 300))
         w.poll()
         assert w.linear_rows() == [] and _cursor(w) is None
         assert _backoff_s(w) == 300
-        seen_requests = len(w.fake.requests)
+        seen_requests = len(w.linear_fake.requests)
         for _ in range(2):
             w.clock.advance(timedelta(seconds=100))
             w.poll(force=False)
-        assert len(w.fake.requests) == seen_requests  # nothing sent meanwhile
+        assert len(w.linear_fake.requests) == seen_requests  # nothing sent meanwhile
         assert _cursor(w) is None
         w.checkpoint("a1 rate limited: no request until the reset")
         w.clock.advance(timedelta(seconds=101))  # T+301 s
@@ -108,7 +108,7 @@ def test_m4l_resilience(tmp_path, monkeypatch):
         w.checkpoint("a2 after the reset: admitted, the cursor moved")
 
         # (b) Three outages in a row: 60, 120, 240 s; one success resets.
-        w.fake.fail("SbViewer", "http500", times=3)
+        w.linear_fake.fail("SbViewer", "http500", times=3)
         cursor = _cursor(w)
         backoffs = []
         for _ in range(3):
@@ -123,7 +123,7 @@ def test_m4l_resilience(tmp_path, monkeypatch):
 
         # (c) Every mutation fails (HTTP 500) while the delivery runs.
         for op in MUTATIONS:
-            w.fake.fail(op, "http500", times=100)
+            w.linear_fake.fail(op, "http500", times=100)
         seen: set[str] = set()
         answer_gate(w, plan_to_gate(w, seen))
         w.pump()
@@ -140,35 +140,41 @@ def test_m4l_resilience(tmp_path, monkeypatch):
             ["state", "pr_opened", "skipped"],  # (e)
         ]
         assert _ops(w)[4][4] == no_review
-        assert w.fake.comments_on(one.id) == [] and w.fake.state_of(one.id) == "Todo"
+        assert (
+            w.linear_fake.comments_on(one.id) == []
+            and w.linear_fake.state_of(one.id) == "Todo"
+        )
         w.checkpoint("c1 delivered while Linear refused every write")
 
-        w.fake.clear_faults()
+        w.linear_fake.clear_faults()
         w.clock.advance(timedelta(minutes=2))
         w.pump()
         pr1 = w.prs()[0]
         assert [o[2] for o in _ops(w)] == ["succeeded"] * 4 + ["skipped"]
-        assert w.fake.comment_heads(one.id) == [
+        assert w.linear_fake.comment_heads(one.id) == [
             "**Switchboard** · plan approved, building now",
             f"**Switchboard** · pull request opened: {pr1['url']}",
         ]
-        assert w.fake.state_of(one.id) == "In Progress"
-        assert len(w.fake.attachments_on(one.id)) == 1
+        assert w.linear_fake.state_of(one.id) == "In Progress"
+        assert len(w.linear_fake.attachments_on(one.id)) == 1
         w.pump()  # nothing more
-        assert len(w.fake.comments_on(one.id)) == 2
+        assert len(w.linear_fake.comments_on(one.id)) == 2
         w.checkpoint("c2 faults cleared: every op once, no duplicate")
 
         # (e) doctor names the missing state, through the same fake.
         checks = {
             c.name: c
             for c in linear_checks(
-                w.config, {}, daemon_uid=os.getuid(), transport=w.fake.transport()
+                w.config,
+                {},
+                daemon_uid=os.getuid(),
+                transport=w.linear_fake.transport(),
             )
         }
         mapping = checks["linear mapping"]
         assert not mapping.ok
         assert mapping.detail == "app: team ENG has no state 'In Review'"
-        w.fake.rename_state("ENG", "Code Review", "In Review")
+        w.linear_fake.rename_state("ENG", "Code Review", "In Review")
         # (the key line's fingerprint is left out of the artifact)
         w.checkpoint(
             "e doctor names the missing state",
@@ -187,7 +193,7 @@ def test_m4l_resilience(tmp_path, monkeypatch):
         w.call(w.linear.outbox.derive)
         plan_op = op_rows(w)[5]
         assert [plan_op["kind"], plan_op["milestone"]] == ["comment", "plan_approved"]
-        w.fake.comment(
+        w.linear_fake.comment(
             two.id, "squatting", by="ana", comment_id=plan_op["request"]["comment_id"]
         )
         w.pump()
@@ -208,16 +214,16 @@ def test_m4l_resilience(tmp_path, monkeypatch):
             taken,
             False,
         ]
-        assert w.fake.comment_heads(two.id) == ["squatting"]
-        assert w.fake.state_of(two.id) == "In Progress"
+        assert w.linear_fake.comment_heads(two.id) == ["squatting"]
+        assert w.linear_fake.state_of(two.id) == "In Progress"
         w.checkpoint("g a teammate's comment under our id: failed, ID_TAKEN")
 
         # (f) Done before the PR; (d) the PR comment fails six times.
-        w.fake.move(two.id, "Done", by="ana")
+        w.linear_fake.move(two.id, "Done", by="ana")
         w.poll()
         row = next(r for r in w.linear_rows() if r[0] == two.identifier)
         assert row[6] == "moved to Done in Linear"
-        w.fake.fail("SbCommentCreate", "http500", times=6)
+        w.linear_fake.fail("SbCommentCreate", "http500", times=6)
         _deliver(w, seen)
         w.pump()
         for minutes in (1, 2, 4, 8, 16):
@@ -236,18 +242,18 @@ def test_m4l_resilience(tmp_path, monkeypatch):
         failed = op_rows(w)[8]
         assert failed["state"] == "failed"
         assert failed["error"].startswith("gave up after 6 attempts")
-        assert w.fake.comment_heads(two.id) == ["squatting"]
+        assert w.linear_fake.comment_heads(two.id) == ["squatting"]
         w.checkpoint("d1 six failures: the PR comment failed")
         r = w.api("POST", f"/api/linear/ops/{failed['id']}/retry")
         assert r.status_code == 200, r.text
         w.pump()
         pr2 = w.prs()[1]
         assert op_rows(w)[8]["state"] == "succeeded"
-        assert w.fake.comment_heads(two.id) == [
+        assert w.linear_fake.comment_heads(two.id) == [
             "squatting",
             f"**Switchboard** · pull request opened: {pr2['url']}",
         ]
-        assert w.fake.state_of(two.id) == "Done"
+        assert w.linear_fake.state_of(two.id) == "Done"
         r = w.api("POST", f"/api/linear/ops/{failed['id']}/retry")
         assert r.status_code == 409, r.text  # only a failed op is retried
         w.checkpoint("d2 retried by the operator: sent once")

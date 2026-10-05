@@ -173,11 +173,11 @@ async def test_status_before_and_after_a_poll(api, linear_world):
 
 async def test_poll_while_a_poll_runs_is_409(api, linear_world):
     w = linear_world
-    before = list(w.fake.requests)
+    before = list(w.linear_fake.requests)
     async with w.intake.poll_lock:
         r = await api.post("/api/linear/poll")
     assert r.status_code == 409 and "poll" in r.json()["detail"]
-    assert w.fake.requests == before  # no second poll reached Linear
+    assert w.linear_fake.requests == before  # no second poll reached Linear
 
 
 async def test_two_concurrent_poll_requests_never_poll_twice(api, linear_world):
@@ -186,14 +186,14 @@ async def test_two_concurrent_poll_requests_never_poll_twice(api, linear_world):
         api.post("/api/linear/poll"), api.post("/api/linear/poll")
     )
     assert sorted([a.status_code, b.status_code]) in ([200, 200], [200, 409])
-    assert w.fake.requests.count("SbViewer") == 2 - (
+    assert w.linear_fake.requests.count("SbViewer") == 2 - (
         409 in (a.status_code, b.status_code)
     )
 
 
 async def test_forced_poll_runs_through_the_backoff(api, linear_world):
     w = linear_world
-    w.fake.fail("SbViewer", "http500")
+    w.linear_fake.fail("SbViewer", "http500")
     st = (await api.post("/api/linear/poll")).json()
     assert st["backoff_until"] and st["last_error"]
     st = (await api.post("/api/linear/poll")).json()
@@ -202,7 +202,7 @@ async def test_forced_poll_runs_through_the_backoff(api, linear_world):
 
 async def test_rejected_key_status_says_so_without_the_key(api, linear_world, rec):
     w = linear_world
-    w.fake.fail("SbViewer", "http401", times=2)  # final fixes (1): confirmed
+    w.linear_fake.fail("SbViewer", "http401", times=2)  # final fixes (1): confirmed
     st = (await api.post("/api/linear/poll")).json()
     assert st["signed_in"] is False
     assert (st["problem"], st["fix"]) == (
@@ -426,8 +426,8 @@ async def test_task_detail_shows_link_and_ops(api, linear_world, rec):
         (o.id, o.kind, o.milestone, o.state) for o in ops
     ]
     assert detail["delivery"]["source"] == "linear"
-    w.fake.edit(issue.id, description="new words")
-    w.fake.move(issue.id, "Done")
+    w.linear_fake.edit(issue.id, description="new words")
+    w.linear_fake.move(issue.id, "Done")
     w.clock.tick(61)
     await api.post("/api/linear/poll")
     link = (await api.get(f"/api/tasks/{task_id}")).json()["linear"]
@@ -527,7 +527,7 @@ async def test_no_response_holds_the_key(api, linear_world, rec):
     await api.post("/api/linear/deliver", json={"issue": "lin_api_" + "B" * 40})
     await api.post(f"/api/linear/ops/{ops[0].id}/retry")  # 409
     await api.get(f"/api/tasks/{task_id}")
-    w.fake.fail("SbViewer", "http401", times=2)  # final fixes (1): confirmed
+    w.linear_fake.fail("SbViewer", "http401", times=2)  # final fixes (1): confirmed
     await api.post("/api/linear/poll")
     await api.get("/api/linear")
     await api.post("/api/linear/deliver", json={"issue": "ENG-1"})
@@ -554,7 +554,7 @@ async def test_linear_routes_keep_the_tailscale_and_origin_guards(api, linear_wo
                 method, path, headers={"Origin": "https://evil.example"}
             )
             assert r.status_code == 403, (method, path)
-    assert linear_world.fake.requests == []
+    assert linear_world.linear_fake.requests == []
 
 
 def test_every_linear_route_is_async(world):

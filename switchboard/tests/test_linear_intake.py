@@ -141,7 +141,7 @@ async def test_unroutable_until_mapped(linear_world):
     ]
     await w.poll(force=True)
     assert len(w.notices) == 1
-    assert w.fake.detail_requests == []  # unroutable: never fetched
+    assert w.linear_fake.detail_requests == []  # unroutable: never fetched
     w.map_team("app", "OPS")
     await w.poll(force=True)
     assert w.row(issue.id).intake == "admitted" and w.count("tasks") == 1
@@ -181,7 +181,7 @@ async def test_incomplete_history_fails_closed(linear_world):
     assert row.label_added_by_me is None
     w.with_settings(require_own_label=False)
     w.clock.tick(61)
-    w.fake.comment(issue.id, "bump", by="ana")  # a new updatedAt
+    w.linear_fake.comment(issue.id, "bump", by="ana")  # a new updatedAt
     await w.poll()
     assert w.row(issue.id).intake == "admitted"
 
@@ -217,7 +217,7 @@ async def test_slot_limit(linear_world):
     row = w.row(b.id)
     assert row.intake == "waiting_slot" and w.count("tasks") == 1
     assert row.reason == "1 Linear deliveries are open"
-    assert ("SbIssue", b.id) not in w.fake.detail_requests
+    assert ("SbIssue", b.id) not in w.linear_fake.detail_requests
     assert li.open_count(w.core) == 1
     await w.poll(force=True)
     assert w.row(b.id).intake == "waiting_slot" and w.count("tasks") == 1
@@ -233,7 +233,7 @@ async def test_issue_closed_while_waiting_is_closed(linear_world):
     a = w.issue("a", labelled_by="me")
     b = w.issue("b", labelled_by="me")
     await w.poll()
-    w.fake.move(b.id, "Done")
+    w.linear_fake.move(b.id, "Done")
     await w.cancel(w.row(a.id).task_id)
     w.clock.tick(61)
     await w.poll()
@@ -292,15 +292,15 @@ async def test_rate_limit_backoff_and_cursor(linear_world):
     cursor = w.core.get_kv("linear.cursor")
     assert cursor is not None
     w.clock.tick(61)  # now = T0 + 61 s
-    w.fake.fail("SbDiscover", "ratelimited", reset_ms=w.epoch_ms(61 + 300))
+    w.linear_fake.fail("SbDiscover", "ratelimited", reset_ms=w.epoch_ms(61 + 300))
     st = await w.poll()
     # max(reset, now + poll_seconds) = max(T0 + 361 s, T0 + 121 s)
     assert st.backoff_until == w.iso(361)
     assert st.last_error == "rate limited by Linear" and st.failures == 0
-    n = len(w.fake.requests)
+    n = len(w.linear_fake.requests)
     w.clock.tick(120)
     await w.poll()
-    assert len(w.fake.requests) == n  # nothing sent during backoff
+    assert len(w.linear_fake.requests) == n  # nothing sent during backoff
     assert w.core.get_kv("linear.cursor") == cursor
     assert 0 < w.intake.next_delay() <= 180
     w.clock.tick(181)
@@ -310,7 +310,7 @@ async def test_rate_limit_backoff_and_cursor(linear_world):
 
 async def test_low_budget_waits_for_the_reset(linear_world):
     w = linear_world
-    w.fake.remaining = 5
+    w.linear_fake.remaining = 5
     st = await w.poll()
     assert st.rate_remaining == 5
     assert st.backoff_until == st.rate_reset_at is not None
@@ -321,13 +321,13 @@ async def test_unavailable_backoff_doubles_and_resets(linear_world):
     w = linear_world
     delays = []
     for _ in range(3):
-        w.fake.fail("SbViewer", "http500")
+        w.linear_fake.fail("SbViewer", "http500")
         st = await w.poll(force=True)
         delays.append(st.backoff_until)
     assert delays == [w.iso(60), w.iso(120), w.iso(240)]
     assert st.failures == 3 and st.last_error == "SbViewer: Linear answered 500"
-    assert w.fake.CANARY not in json.dumps(w.core.get_kv("linear.poll"))
-    w.fake.fail("SbDiscover", "timeout")
+    assert w.linear_fake.CANARY not in json.dumps(w.core.get_kv("linear.poll"))
+    w.linear_fake.fail("SbDiscover", "timeout")
     st = await w.poll(force=True)
     assert st.failures == 4 and st.backoff_until == w.iso(480)
     st = await w.poll(force=True)
@@ -337,7 +337,7 @@ async def test_unavailable_backoff_doubles_and_resets(linear_world):
 async def test_backoff_is_capped_at_thirty_minutes(linear_world):
     w = linear_world
     for _ in range(8):
-        w.fake.fail("SbViewer", "connect")
+        w.linear_fake.fail("SbViewer", "connect")
         st = await w.poll(force=True)
     assert st.failures == 8 and st.backoff_until == w.iso(1800)
 
@@ -345,7 +345,7 @@ async def test_backoff_is_capped_at_thirty_minutes(linear_world):
 # (11)
 async def test_auth_failure_pauses_and_notifies_once(linear_world):
     w = linear_world
-    w.fake.fail("SbViewer", "http401", times=99)
+    w.linear_fake.fail("SbViewer", "http401", times=99)
     st = await w.poll()
     assert not st.signed_in and st.auth_failed_fingerprint
     assert st.problem == "Linear rejected the API key"
@@ -358,15 +358,15 @@ async def test_auth_failure_pauses_and_notifies_once(linear_world):
     # M4L final fixes (1), deliberate: "Poll now" (force) tries the key
     # again (the viewer and its confirmation) without a second notice;
     # unforced polls send nothing while the key file is unchanged.
-    n = len(w.fake.requests)
+    n = len(w.linear_fake.requests)
     await w.poll(force=True)
-    assert len(w.fake.requests) == n + 2 and len(w.notices) == 1
-    n = len(w.fake.requests)
+    assert len(w.linear_fake.requests) == n + 2 and len(w.notices) == 1
+    n = len(w.linear_fake.requests)
     w.clock.tick(3600)
     await w.poll()
     await w.poll()
-    assert len(w.fake.requests) == n
-    w.fake.clear_faults()
+    assert len(w.linear_fake.requests) == n
+    w.linear_fake.clear_faults()
     w.write_key("lin_api_" + "Z" * 40)
     st = await w.poll(force=True)
     assert st.signed_in and st.auth_failed_fingerprint is None
@@ -382,7 +382,7 @@ async def test_missing_key_is_reported_not_polled(linear_world):
     assert st.configured and not st.signed_in
     assert st.problem == f"no API key in {w.key_dir}"
     assert st.fix == "switchboard linear login"
-    assert w.fake.requests == []
+    assert w.linear_fake.requests == []
 
 
 # (12)
@@ -396,7 +396,7 @@ async def test_changes_after_capture_are_flagged_not_acted_on(linear_world):
     w.clock.tick(61)
     await w.poll()
     assert w.row(issue.id).changes == [] and w.row(issue.id).changed_at is None
-    w.fake.edit(issue.id, description="new text")
+    w.linear_fake.edit(issue.id, description="new text")
     w.clock.tick(61)
     await w.poll()
     row = w.row(issue.id)
@@ -404,13 +404,13 @@ async def test_changes_after_capture_are_flagged_not_acted_on(linear_world):
     assert len(w.events("linear.issue_changed")) == 1
     await w.poll(force=True)
     assert len(w.events("linear.issue_changed")) == 1
-    w.fake.comment(issue.id, "also this", by="ana")
+    w.linear_fake.comment(issue.id, "also this", by="ana")
     w.clock.tick(61)
     await w.poll()
     assert w.row(issue.id).changes == ["description", "comments: +1"]
     assert len(w.events("linear.issue_changed")) == 2
     assert w.steps() == steps
-    w.fake.move(issue.id, "Done")
+    w.linear_fake.move(issue.id, "Done")
     w.clock.tick(61)
     await w.poll()
     assert w.row(issue.id).detached == "moved to Done in Linear"
@@ -425,15 +425,15 @@ async def test_detached_reasons(linear_world):
     a = w.issue("a", labelled_by="me")
     b = w.issue("b", labelled_by="me")
     await w.poll()
-    w.fake.assign(a.id, "ana")
-    w.fake.remove_label(b.id, "switchboard")
+    w.linear_fake.assign(a.id, "ana")
+    w.linear_fake.remove_label(b.id, "switchboard")
     w.clock.tick(61)
     await w.poll()
     assert w.row(a.id).detached == "unassigned in Linear"
     assert w.row(b.id).detached == "the `switchboard` label was removed"
-    w.fake.issues.pop(a.id)  # deleted, or no longer visible to the key
-    w.fake.assign(b.id, w.me)
-    w.fake.add_label(b.id, "switchboard")
+    w.linear_fake.issues.pop(a.id)  # deleted, or no longer visible to the key
+    w.linear_fake.assign(b.id, w.me)
+    w.linear_fake.add_label(b.id, "switchboard")
     w.clock.tick(61)
     await w.poll()
     assert w.row(a.id).detached == "no longer visible to the API key"
@@ -519,7 +519,7 @@ async def test_manual_pick_with_the_key_rejected(linear_world):
     w = linear_world
     # M4L final fixes (19), deliberate: the rejection is confirmed (two
     # faults) and then recorded as the poll records it: paused, one notice.
-    w.fake.fail("SbViewer", "http401", times=2)
+    w.linear_fake.fail("SbViewer", "http401", times=2)
     with pytest.raises(li.LinearPickRefused) as exc:
         await w.intake.deliver("ENG-1", start=True, by="operator", via="api")
     assert (exc.value.reason, exc.value.fix) == (
@@ -530,16 +530,16 @@ async def test_manual_pick_with_the_key_rejected(linear_world):
     assert st.auth_failed_fingerprint and not st.signed_in
     assert st.problem == "Linear rejected the API key"
     assert len(w.notices) == 1
-    n = len(w.fake.requests)
+    n = len(w.linear_fake.requests)
     with pytest.raises(li.LinearPickRefused):
         await w.intake.deliver("ENG-1", start=True, by="operator", via="api")
     await w.poll()
-    assert len(w.fake.requests) == n and len(w.notices) == 1
+    assert len(w.linear_fake.requests) == n and len(w.notices) == 1
 
 
 async def test_final_manual_pick_with_one_stray_auth_error(linear_world):
     w = linear_world
-    w.fake.fail("SbViewer", "http401")  # once: the confirmation succeeds
+    w.linear_fake.fail("SbViewer", "http401")  # once: the confirmation succeeds
     with pytest.raises(li.LinearPickRefused) as exc:
         await w.intake.deliver("ENG-1", start=True, by="operator", via="api")
     assert exc.value.fix == "try again"
@@ -553,7 +553,7 @@ async def test_final_start_with_the_key_rejected_pauses(linear_world):
     await w.poll()
     assert w.row(issue.id).intake == "needs_confirmation"
     sent = len(w.notices)
-    w.fake.fail("SbViewer", "autherror", times=2)
+    w.linear_fake.fail("SbViewer", "autherror", times=2)
     with pytest.raises(li.LinearPickRefused):
         await w.intake.start_issue(issue.id)
     assert w.intake.status().auth_failed_fingerprint
@@ -568,7 +568,7 @@ async def test_malformed_page_keeps_cursor(linear_world):
     await w.poll()
     cursor = w.core.get_kv("linear.cursor")
     bad = w.issue("bad", labelled_by="me")
-    w.fake.tamper(bad.id, identifier="not an identifier")
+    w.linear_fake.tamper(bad.id, identifier="not an identifier")
     w.clock.tick(61)
     st = await w.poll()
     assert st.last_error == "Linear refused a query (MALFORMED)"
@@ -581,7 +581,7 @@ async def test_oversized_issue_is_refused_per_issue(linear_world):
     w = linear_world
     big = w.issue("big", labelled_by="me")
     ok = w.issue("ok", labelled_by="me")
-    w.fake.fail("SbIssue", "huge")  # the first detail fetch: big's
+    w.linear_fake.fail("SbIssue", "huge")  # the first detail fetch: big's
     st = await w.poll()
     assert st.failures == 0 and st.backoff_until is None and st.last_error is None
     row = w.row(big.id)
@@ -604,9 +604,9 @@ async def test_oversized_tracked_answer_is_split(linear_world):
     a = w.issue("a", labelled_by="me")
     b = w.issue("b", labelled_by="me")
     await w.poll()
-    w.fake.edit(b.id, description="changed")
-    w.fake.fail("SbTracked", "huge", times=2)  # the batch, then a's half
-    w.fake.fail("SbIssue", "huge")  # a's own answer is too large as well
+    w.linear_fake.edit(b.id, description="changed")
+    w.linear_fake.fail("SbTracked", "huge", times=2)  # the batch, then a's half
+    w.linear_fake.fail("SbIssue", "huge")  # a's own answer is too large as well
     w.clock.tick(61)
     st = await w.poll()
     assert st.failures == 0 and st.backoff_until is None
@@ -624,7 +624,7 @@ async def test_more_than_200_updated_issues_keep_the_cursor(linear_world):
     assert w.count("linear_issues") == 200 and w.count("tasks") == 1
     paging = w.core.get_kv("linear.discover_pass")
     # A failure while the pass resumes moves neither the pass nor the cursor.
-    w.fake.fail("SbDiscover", "http500")
+    w.linear_fake.fail("SbDiscover", "http500")
     await w.poll(force=True)
     assert w.core.get_kv("linear.discover_pass") == paging
     assert w.core.get_kv("linear.cursor") is None
@@ -650,7 +650,7 @@ async def test_linear_calls_stay_on_the_loop_thread(linear_world):
     await w.poll()
     w.clock.tick(61)
     await w.poll()
-    assert w.fake.threads == {threading.get_ident()}
+    assert w.linear_fake.threads == {threading.get_ident()}
 
 
 # (18)
@@ -684,7 +684,7 @@ async def test_poll_record_for_the_snapshot(linear_world):
     assert rec["last_poll_at"] == w.iso(0) and rec["backoff_until"] is None
     assert rec["signed_in"] is True and rec["viewer_name"] == "Mustafa"
     w.clock.tick(5)
-    w.fake.fail("SbViewer", "http500")
+    w.linear_fake.fail("SbViewer", "http500")
     await w.poll(force=True)
     rec = json.loads(w.core.get_kv("linear.poll"))
     assert rec["backoff_until"] == w.iso(65) and rec["last_poll_at"] == w.iso(5)
@@ -744,8 +744,8 @@ async def test_pump_now_runs_only_the_outbox(linear_world):
     w = linear_world
     pumps = w.count_pumps()
     await w.intake.pump_now()
-    assert pumps == [1] and "SbDiscover" not in w.fake.requests
-    w.fake.fail("SbViewer", "http401")
+    assert pumps == [1] and "SbDiscover" not in w.linear_fake.requests
+    w.linear_fake.fail("SbViewer", "http401")
     await w.poll()
     assert pumps == [1]  # the poll stopped at the viewer
     await w.intake.pump_now()  # paused: no request, no pump
@@ -763,14 +763,14 @@ async def test_poll_pumps_the_outbox_and_ignores_its_own_comment(linear_world):
     await w.approve_plan(task_id)
     w.clock.tick(61)
     await w.poll()
-    heads = w.fake.comment_heads(issue.id)
-    assert len(heads) == 1 and w.fake.state_of(issue.id) == "In Progress"
+    heads = w.linear_fake.comment_heads(issue.id)
+    assert len(heads) == 1 and w.linear_fake.state_of(issue.id) == "In Progress"
     assert len(lrecords.own_comment_ids(w.core, issue.id)) == 1
     w.clock.tick(61)
     await w.poll()
     assert w.row(issue.id).changes == [] and w.row(issue.id).changed_at is None
     assert w.row(issue.id).detached is None
-    assert len(w.fake.comment_heads(issue.id)) == 1
+    assert len(w.linear_fake.comment_heads(issue.id)) == 1
 
 
 # M4L final fixes (1): only a rejected key pauses Linear, and only once a
@@ -796,7 +796,7 @@ async def test_final_forbidden_write_fails_that_op_only(linear_world):
 
     w = linear_world
     issue, task_id = await _approved(w)
-    w.fake.fail("SbCommentCreate", "forbidden")
+    w.linear_fake.fail("SbCommentCreate", "forbidden")
     st = await w.poll()
     assert st.signed_in and st.auth_failed_fingerprint is None and st.problem is None
     ops = {(o.kind, o.milestone): o for o in ob.ops_for_task(w.core, task_id)}
@@ -814,7 +814,7 @@ async def test_final_forbidden_write_fails_that_op_only(linear_world):
     w.outbox.retry(comment.id, by="operator")
     await w.intake.pump_now()
     assert ob.get_op(w.core, comment.id).state == "succeeded"
-    assert len(w.fake.comment_heads(issue.id)) == 1
+    assert len(w.linear_fake.comment_heads(issue.id)) == 1
 
 
 async def test_final_http403_write_fails_that_op_only(linear_world):
@@ -822,7 +822,7 @@ async def test_final_http403_write_fails_that_op_only(linear_world):
 
     w = linear_world
     _, task_id = await _approved(w)
-    w.fake.fail("SbCommentCreate", "http403")
+    w.linear_fake.fail("SbCommentCreate", "http403")
     st = await w.poll()
     assert st.signed_in and st.auth_failed_fingerprint is None
     op = next(o for o in ob.ops_for_task(w.core, task_id) if o.kind == "comment")
@@ -832,7 +832,7 @@ async def test_final_http403_write_fails_that_op_only(linear_world):
 async def test_final_forbidden_issue_is_refused_with_a_reason(linear_world):
     w = linear_world
     issue = w.issue("x", labelled_by="me")
-    w.fake.fail("SbIssue", "forbidden")
+    w.linear_fake.fail("SbIssue", "forbidden")
     st = await w.poll()
     assert st.signed_in and st.auth_failed_fingerprint is None
     row = w.row(issue.id)
@@ -845,7 +845,7 @@ async def test_final_forbidden_issue_is_refused_with_a_reason(linear_world):
 
 async def test_final_forbidden_query_backs_off_without_pausing(linear_world):
     w = linear_world
-    w.fake.fail("SbDiscover", "http403")
+    w.linear_fake.fail("SbDiscover", "http403")
     st = await w.poll()
     assert st.auth_failed_fingerprint is None and st.problem is None
     assert st.last_error == "Linear refused a query (FORBIDDEN)"
@@ -857,7 +857,7 @@ async def test_final_one_auth_error_is_confirmed_before_pausing(linear_world):
 
     w = linear_world
     issue, task_id = await _approved(w)
-    w.fake.fail("SbCommentCreate", "autherror")  # once: the key still works
+    w.linear_fake.fail("SbCommentCreate", "autherror")  # once: the key still works
     st = await w.poll()
     assert st.auth_failed_fingerprint is None and st.problem is None
     assert w.notices == []
@@ -866,20 +866,20 @@ async def test_final_one_auth_error_is_confirmed_before_pausing(linear_world):
     assert st.signed_in and st.last_error is None
     op = next(o for o in ob.ops_for_task(w.core, task_id) if o.kind == "comment")
     assert op.state == "succeeded"
-    assert len(w.fake.comment_heads(issue.id)) == 1
+    assert len(w.linear_fake.comment_heads(issue.id)) == 1
 
 
 async def test_final_same_key_rewritten_lifts_the_pause(linear_world):
     from tests.workflow_fixtures import LINEAR_KEY
 
     w = linear_world
-    w.fake.fail("SbViewer", "http401", times=2)  # the poll and its confirmation
+    w.linear_fake.fail("SbViewer", "http401", times=2)  # the poll and its confirmation
     st = await w.poll()
     assert st.auth_failed_fingerprint and not st.signed_in
-    n = len(w.fake.requests)
+    n = len(w.linear_fake.requests)
     w.clock.tick(3600)
     await w.poll()
-    assert len(w.fake.requests) == n  # paused
+    assert len(w.linear_fake.requests) == n  # paused
     w.write_key(LINEAR_KEY)  # `linear login` with the same key
     st = await w.poll()
     assert st.signed_in and st.auth_failed_fingerprint is None
@@ -887,13 +887,13 @@ async def test_final_same_key_rewritten_lifts_the_pause(linear_world):
 
 async def test_final_poll_now_lifts_the_pause(linear_world):
     w = linear_world
-    w.fake.fail("SbViewer", "http401", times=2)
+    w.linear_fake.fail("SbViewer", "http401", times=2)
     st = await w.poll()
     assert st.auth_failed_fingerprint
     await w.intake.pump_now()
-    n = len(w.fake.requests)
+    n = len(w.linear_fake.requests)
     await w.poll()
-    assert len(w.fake.requests) == n
+    assert len(w.linear_fake.requests) == n
     st = await w.poll(force=True)
     assert st.signed_in and st.auth_failed_fingerprint is None
     assert len(w.notices) == 1
@@ -964,9 +964,9 @@ async def test_final_stale_waiting_rows_are_refreshed(linear_world):
     await w.poll()
     assert w.row(done.id).intake == "needs_confirmation"
     assert w.row(unassigned.id).intake == "unroutable"
-    w.fake.move(done.id, "Done")
-    w.fake.remove_label(unlabelled.id, "switchboard")
-    w.fake.assign(unassigned.id, None)
+    w.linear_fake.move(done.id, "Done")
+    w.linear_fake.remove_label(unlabelled.id, "switchboard")
+    w.linear_fake.assign(unassigned.id, None)
     w.clock.tick(61)
     await w.poll()
     rows = {r.issue_id: r for r in lrecords.list_issues(w.core)}
@@ -1003,4 +1003,4 @@ async def test_final_an_op_error_does_not_fail_the_poll(linear_world, monkeypatc
     assert st.signed_in and st.last_error is None and st.backoff_until is None
     assert w.core.get_kv("linear.cursor") != cursor
     assert w.row(later.id).task_id is not None
-    assert len(w.fake.comment_heads(issue.id)) == 1
+    assert len(w.linear_fake.comment_heads(issue.id)) == 1

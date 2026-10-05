@@ -21,7 +21,7 @@ def test_m4l_harness_smoke(tmp_path, monkeypatch):
     w = LinearWorld(tmp_path, monkeypatch)
     w.start()
     try:
-        assert w.linear is not None and w.fake.requests == []  # (1) no loop
+        assert w.linear is not None and w.linear_fake.requests == []  # (1) no loop
         assert intake.SOURCES["linear"].name == "linear"
         issue = w.issue(TITLE, labelled_by="me")
         w.poll()

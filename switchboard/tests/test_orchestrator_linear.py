@@ -111,7 +111,7 @@ def _admitted(lw, task_id: str) -> dict:
 async def test_outside_a_user_wake_it_is_refused(tools, kind, start):
     lw, t = tools
     issue = lw.issue(SECRET_TITLE, labelled_by=None)
-    before = list(lw.fake.requests)
+    before = list(lw.linear_fake.requests)
     args = {"issue": issue.identifier, "start": start}
     if kind is None:
         text = error_text(await t.deliver_linear_issue(args))
@@ -119,7 +119,8 @@ async def test_outside_a_user_wake_it_is_refused(tools, kind, start):
         with t.in_wake(kind):
             text = error_text(await t.deliver_linear_issue(args))
     assert "only during a wake caused by a user message" in text
-    assert _deliveries(lw) == 0 and lw.fake.requests == before  # Linear untouched
+    # Linear untouched
+    assert _deliveries(lw) == 0 and lw.linear_fake.requests == before
     assert lrecords.get_issue(lw.core, issue.id) is None
     assert SECRET_TITLE not in text  # (8)
 
@@ -165,13 +166,14 @@ async def test_start_false_in_a_user_wake_is_a_draft_without_a_note(tools):
 async def test_a_routine_wake_refuses_the_tool(tools, kind):
     lw, t = tools
     issue = lw.issue(SECRET_TITLE, labelled_by=None)
-    before = list(lw.fake.requests)
+    before = list(lw.linear_fake.requests)
     with t.in_wake(kind, question_ids=("q_000000000001",)):
         text = error_text(
             await t.deliver_linear_issue({"issue": issue.identifier, "start": True})
         )
     assert "routine question" in text
-    assert _deliveries(lw) == 0 and lw.fake.requests == before  # Linear untouched
+    # Linear untouched
+    assert _deliveries(lw) == 0 and lw.linear_fake.requests == before
 
 
 # --- (6) one delivery per user message -----------------------------------------

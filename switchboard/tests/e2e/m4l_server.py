@@ -111,7 +111,7 @@ class LinearBrowserWorld(LinearWorld):
             telegram_min_interval=0.0,
             check_runner=self.check_runner,
             monotonic=self.tick,
-            linear_transport=self.fake.transport(key=KEY),
+            linear_transport=self.linear_fake.transport(key=KEY),
             linear_autopoll=False,
         )
         self.app, self.manager = app, manager
