@@ -22,5 +22,28 @@ drops ideas here, and each one waits until it is picked into a milestone.
 | [002](002-deferred-from-m4.md) | Items deferred from M4 (PR reviewer bot, reviewer-fix, auto-merge, per-account OS users, agent-config `@path` imports) | idea | M4 execution record |
 | [003](003-self-improvement.md) | Self-improvement: Switchboard proposes and delivers its own improvements from run evidence, operator friction and the research radar | idea | operator, 2026-10-05 |
 | [004](004-self-maintenance.md) | Self-review, cleanup and maintenance: scheduled security self-review, dependency, flaky-test, dead-code and docs-drift jobs | idea | operator, 2026-10-05 |
+| [005](005-security-hardening-m4s.md) | Security hardening (M4S): network egress allowlist, MCP pinned by hash, per-role tool allowlists, Rule-of-Two check | ready (next) | operator, 2026-10-05 |
+| [006](006-stall-recovery-m4r.md) | Stall recovery (M4R): heartbeat, one automatic restart, second stall asks, wall-time and cost caps, fatal vs non-fatal hooks | ready | operator, 2026-10-05 |
+| [007](007-quota-scheduler.md) | Quota scheduler across Claude and Codex accounts (gaps on top of M3c capacity) | idea | operator, 2026-10-05 |
+| [008](008-private-evals.md) | Private evals: 20–50 real Switchboard tasks re-run after harness changes | idea | operator, 2026-10-05 |
+| [009](009-improvement-lane.md) | Improvement lane: agent PRs that only edit skills, CLAUDE.md and AGENTS.md | idea | operator, 2026-10-05 |
+| [010](010-github-issues-intake.md) | GitHub Issues intake, the same path as Linear | idea | operator, 2026-10-05 |
+| [011](011-symphony-lifecycle.md) | Match the Symphony-style lifecycle (folded into 005, 006, 010) | idea | operator, 2026-10-05 |
+
+## Order (operator, 2026-10-05)
+
+1. Finish M4b (PR #13).
+2. **005 Security hardening (M4S)**: "ship before more features".
+3. **006 Stall recovery (M4R)**.
+4. **M5 LangGraph**, as planned (the operator chose to keep it).
+5. Then 007 quota, 008 evals, 009 improvement lane, 010 GitHub Issues. 001, 003 and 004 follow as they fit.
+
+**Already built (no follow-up needed): the plan artifact.** The approved plan is stored (M4), and the reviewer checks the PR against the plan and its acceptance criteria (`workflow/prompts/review-v1.md`).
+
+**Skipped for now (operator):**
+- full Temporal or LangGraph beyond M5's opt-in
+- hosted sandboxes (bubblewrap is enough)
+- more review bots
+- ACP, until a client the operator needs speaks it
 
 Outside signals for these live in [../research/](../research/README.md) (the research radar).
