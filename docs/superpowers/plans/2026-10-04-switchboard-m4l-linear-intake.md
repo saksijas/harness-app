@@ -2624,6 +2624,8 @@ The live checklist (`tests/live/test_m4l_live.py`, opt-in; needs `SWITCHBOARD_LI
 
 Added by the wave-1 security fixes (Task 16 runs them with (a)-(g)):
 - (b1) The wire order of `comments(last: 100, orderBy: createdAt)` and `history(last: 50, orderBy: createdAt)`, and whether `last: N` returns the newest N. The client sorts by `(createdAt, id)` and the fake serves either order (`FakeLinear(newest_first=...)`). If `last:` returns the oldest N, switch both to `first:` and record it.
+- (b2) A label's `updatedAt` moves on a rename and not when the label is added to or removed from an issue. The issue's `createdAt` is also checked. Label provenance (I2) relies on both.
+- (c1) `comment(id:) { user { id } } viewer { id }` returns the author for the key's own comment and `user: null` for a bot's. `commentCreate` with a non-v4 UUID is refused (the fake refuses it; I4).
 
 Execution record (same shape as the M3c and M4 records): branch and commits per wave; method (parallel subagents per wave, merge order); what was built per task; the M4 names this plan used and what they were in the merged M4 code ("code wins" mapping); deviations and why; review findings and the fix wave; the live checklist results; open items; the post-implementation cleanup proposal (the operator's standing rule: propose what to delete, delete only after approval).
 

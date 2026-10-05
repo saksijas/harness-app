@@ -159,6 +159,11 @@ def _ts(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
 
 
+def _is_v4(value: str) -> bool:
+    u = uuid.UUID(value)
+    return u.version == 4 and u.variant == uuid.RFC_4122
+
+
 def _slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "issue"
 
@@ -669,14 +674,24 @@ class FakeLinear:
     def _op_SbComment(self, v: dict) -> dict:
         if v["id"] not in self.comments:
             raise _GqlError("INVALID_INPUT", "Entity not found: Comment")
-        return {"comment": {"id": v["id"]}}
+        issue = self.issues[self.comments[v["id"]]]
+        node = next(c for c in issue["comments"] if c["id"] == v["id"])
+        user = node["user"]
+        return {
+            "comment": {
+                "id": v["id"],
+                "user": None if user is None else {"id": user["id"]},
+            },
+            "viewer": {"id": self._user(ME)["id"]},
+        }
 
     def _op_SbCommentCreate(self, v: dict) -> dict:
         inp = v["input"]
         if not isinstance(inp, dict) or set(inp) != {"id", "issueId", "body"}:
             raise _GqlError("GRAPHQL_VALIDATION_FAILED", "CommentCreateInput")
-        if not _UUID_RE.match(str(inp["id"])):
-            raise _GqlError("INVALID_INPUT", "id must be a UUID")
+        if not _UUID_RE.match(str(inp["id"])) or not _is_v4(str(inp["id"])):
+            # M4L wave-1 fixes (I4): Linear documents the id as a UUID v4.
+            raise _GqlError("INVALID_INPUT", "id must be a UUID v4")
         if inp["id"] in self.comments:
             raise _GqlError("INVALID_INPUT", "a comment with this id exists")
         issue = self._find_issue(inp["issueId"])

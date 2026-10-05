@@ -299,6 +299,46 @@ async def test_comments_use_the_chosen_id_and_a_duplicate_is_refused(client, fak
     assert fake.comments_on(issue.id) == ["**Switchboard** · hi"]
 
 
+# M4L wave-1 fixes (I4): a comment id is only "ours" when the key's user
+# wrote it. Someone else's comment (or a bot's) under the id Switchboard
+# chose is a conflict the outbox must fail visibly, never adopt. Linear
+# documents commentCreate's id as a UUID v4; the fake refuses anything else.
+async def test_a_comment_id_taken_by_someone_else_is_a_conflict(client, fake):
+    issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])
+    theirs = "33333333-3333-4333-8333-333333333333"
+    fake.comment(issue.id, "squatting", by="ana", comment_id=theirs)
+    with pytest.raises(lc.LinearRejected) as info:
+        await client.comment_exists(theirs)
+    assert info.value.code == "ID_TAKEN"
+    bots = "33333333-3333-4333-8333-333333333334"
+    fake.comment(issue.id, "a bot", bot="GitHub", comment_id=bots)
+    with pytest.raises(lc.LinearRejected) as info:
+        await client.comment_exists(bots)
+    assert info.value.code == "ID_TAKEN"
+    mine = "33333333-3333-4333-8333-333333333335"
+    await client.create_comment(comment_id=mine, issue_id=issue.id, body="ours")
+    assert await client.comment_exists(mine) is True
+    assert "user { id }" in queries.COMMENT_EXISTS
+
+
+@pytest.mark.parametrize(
+    "cid",
+    [
+        "33333333-3333-5333-8333-333333333333",  # v5
+        "33333333-3333-1333-8333-333333333333",  # v1
+        "33333333-3333-4333-c333-333333333333",  # v4 bits, wrong variant
+    ],
+)
+async def test_the_fake_accepts_only_v4_comment_ids(client, fake, cid):
+    issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])
+    with pytest.raises(lc.LinearRejected):
+        await client.create_comment(comment_id=cid, issue_id=issue.id, body="x")
+    assert fake.comments_on(issue.id) == []
+
+
+# end M4L wave-1 fixes (I4)
+
+
 async def test_states_read_and_move(client, fake):
     issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])
     sid, stype, team_id = await client.issue_state(issue.id)

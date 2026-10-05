@@ -65,7 +65,10 @@ query SbWorkspace($label: String!) {
 }
 """.strip()
 
-COMMENT_EXISTS = "query SbComment($id: String!) { comment(id: $id) { id } }"
+# M4L wave-1 fixes (I4): the author and the key's user, in one request.
+COMMENT_EXISTS = """
+query SbComment($id: String!) { comment(id: $id) { id user { id } } viewer { id } }
+""".strip()
 
 COMMENT_CREATE = """
 mutation SbCommentCreate($input: CommentCreateInput!) {

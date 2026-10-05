@@ -273,14 +273,29 @@ class LinearClient:
     async def comment_exists(self, comment_id: str) -> bool:
         """Reconciliation read. Linear answers an unknown id with a GraphQL
         error (Harness prior art), so a refusal means "not there"; rate
-        limits, auth errors and outages propagate."""
+        limits, auth errors and outages propagate.
+
+        M4L wave-1 fixes (I4): True only for a comment the key's user wrote.
+        A comment under that id by anyone else (or a bot, or Linear) is
+        LinearRejected("ID_TAKEN"): the outbox fails the op visibly instead
+        of adopting someone else's comment as Switchboard's."""
         _uuid_arg(comment_id)
         try:
             data = await self.execute("SbComment", {"id": comment_id})
         except LinearRejected:
             return False
         node = data.get("comment")
-        return isinstance(node, dict) and node.get("id") == comment_id
+        if not isinstance(node, dict) or node.get("id") != comment_id:
+            return False
+
+        def author_is_viewer(d: dict) -> bool:
+            user = d["comment"]["user"]
+            me = _uuid(d["viewer"]["id"])
+            return user is not None and _uuid(user["id"]) == me
+
+        if not _parse(author_is_viewer, data):
+            raise LinearRejected("ID_TAKEN")
+        return True
 
     async def create_comment(self, *, comment_id: str, issue_id: str, body: str) -> str:
         _uuid_arg(comment_id)
