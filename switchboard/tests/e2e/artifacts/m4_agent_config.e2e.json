@@ -419,7 +419,7 @@
           "agent_config_paths": [
             ".codex/config.toml"
           ],
-          "detail": "The operator, who denied the change to agent configuration still requires 1 correction(s) after 1 correction cycles.",
+          "detail": "You denied the agent-configuration change; 1 correction is still required after 1 correction cycle.",
           "error_kind": "cycle_cap"
         },
         "cap_packets": [

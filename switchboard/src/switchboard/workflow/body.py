@@ -94,6 +94,17 @@ class NotApproved:
     # The agent-configuration paths the operator explicitly allowed for this
     # draft (plan review I6).
     agent_config_paths: list[str] = field(default_factory=list)
+    # M4 final product: where the unresolved items came from (the
+    # correction source: review, validation, agent_config).
+    source: str = "review"
+
+
+# M4 final product: the unresolved block's heading per correction source.
+UNRESOLVED_HEADINGS = {
+    "review": "**Unresolved review findings**",
+    "validation": "**Unresolved validation failures**",
+    "agent_config": "**Unresolved corrections** (agent configuration denied)",
+}
 
 
 @dataclass(frozen=True)
@@ -204,7 +215,8 @@ def _not_approved(na: NotApproved, head_sha: str) -> str:
         where.append(f"review r{na.review_round}")
     if na.reviewed_sha:
         where.append(f"at `{_short(na.reviewed_sha)}`")
-    head = "**Unresolved review findings**" + (f" ({' '.join(where)})" if where else "")
+    heading = UNRESOLVED_HEADINGS.get(na.source, UNRESOLVED_HEADINGS["review"])
+    head = heading + (f" ({' '.join(where)})" if where else "")
     if not na.packets:
         lines.append(head + ": none recorded.")
     else:
