@@ -281,3 +281,28 @@ def test_a_failed_write_leaves_no_api_key(keydir, monkeypatch):
     temps = list(keydir.iterdir())
     assert [p.name for p in temps] == ["api_key.tmp-20261004T000000Z"]
     assert mode(temps[0]) == 0o600
+
+
+# M4L wave-1 fixes (minor): logout checks the directory like login does: a
+# loose or foreign key dir is refused (KeyFileError), nothing is moved.
+def test_disable_refuses_a_loose_key_directory(keydir):
+    auth.write_key(keydir, KEY, stamp="20261004T000000Z")
+    os.chmod(keydir, 0o755)
+    with pytest.raises(auth.KeyFileError) as info:
+        auth.disable_key(keydir, stamp="20261004T000001Z")
+    assert "0700" in str(info.value) and KEY not in str(info.value)
+    assert (keydir / "api_key").read_text() == KEY + "\n"
+    os.chmod(keydir, 0o700)
+    assert auth.disable_key(keydir, stamp="20261004T000002Z") is not None
+
+
+def test_disable_refuses_a_symlinked_key_directory(tmp_path, keydir):
+    auth.write_key(keydir, KEY, stamp="20261004T000000Z")
+    link = tmp_path / "link"
+    link.symlink_to(keydir)
+    with pytest.raises(auth.KeyFileError):
+        auth.disable_key(link, stamp="20261004T000001Z")
+    assert (keydir / "api_key").exists()
+
+
+# end M4L wave-1 fixes (minor)

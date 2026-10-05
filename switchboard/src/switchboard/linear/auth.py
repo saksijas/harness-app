@@ -275,6 +275,14 @@ def disable_key(path: Path, *, stamp: str) -> Path | None:
     except OSError as exc:
         raise KeyFileError(f"cannot open {path}: {exc.strerror or exc}") from None
     try:
+        # M4L wave-1 fixes (minor): the directory is checked on the
+        # descriptor, as write_key does (0700, owned by this user).
+        st = os.fstat(dfd)
+        if st.st_mode & 0o077 or st.st_uid != os.geteuid():
+            raise KeyFileError(
+                f"{path} must be mode 0700 and owned by uid {os.geteuid()}"
+                f" (it is {st.st_mode & 0o777:o}, uid {st.st_uid})"
+            )
         moved = _move_aside(path, dfd, f"disabled-{stamp}")
         _fsync_dir(dfd)
         return moved
