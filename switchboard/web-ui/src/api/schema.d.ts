@@ -613,8 +613,11 @@ export interface paths {
         put?: never;
         /**
          * Check Stack Review
-         * @description "Check now": the latest snapshot's freshness from GitHub (at most
-         *     once per `check_min_seconds`; a running review is not checked).
+         * @description "Check now": the freshness of the snapshot shown (`?snapshot=`,
+         *     else the latest) from GitHub. M4b final fix 10: a running review is
+         *     a 409 `running` (its finish checks it) and a check within
+         *     `check_min_seconds` of the last one a 429 `too_soon` (Retry-After),
+         *     so the page says why nothing was checked.
          */
         post: operations["check_stack_review_api_stack_reviews__review_id__check_post"];
         delete?: never;
@@ -2202,7 +2205,11 @@ export interface components {
         };
         /**
          * StackRefusedOut
-         * @description The 404/409/422 body of a refused create, start or rerun.
+         * @description The body of every stack API error (M4b final fix 9): a refused
+         *     create, start or rerun, an unknown review or snapshot (`not_found`),
+         *     stack reviews off (`not_running`), a running review's or a too early
+         *     "Check now" (`running`, `too_soon`), a malformed request
+         *     (`bad_request`).
          */
         StackRefusedOut: {
             detail: components["schemas"]["StackRefusalOut"];
@@ -2268,6 +2275,8 @@ export interface components {
             prs: components["schemas"]["StackPrOut"][];
             /** Question Id */
             question_id: string | null;
+            /** Run Id */
+            run_id?: string | null;
             /** Seq */
             seq: number;
             /** Superseded By */
@@ -3833,7 +3842,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -3848,7 +3859,9 @@ export interface operations {
     };
     check_stack_review_api_stack_reviews__review_id__check_post: {
         parameters: {
-            query?: never;
+            query?: {
+                snapshot?: string | null;
+            };
             header?: {
                 "tailscale-user-login"?: string | null;
             };
@@ -3873,14 +3886,18 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
             };
-            /** @description stack reviews are not running */
+            /** @description running, or off */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -3889,6 +3906,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description checked moments ago */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
                 };
             };
         };
@@ -3923,7 +3949,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
             };
             /** @description Validation Error */
             422: {

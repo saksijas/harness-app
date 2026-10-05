@@ -626,7 +626,7 @@ async def test_queued_runtime_is_the_stack_personas(stack_world):
     assert s.kind == "review_combined" and s.state == "waiting_capacity"
     task = w.core.get_task(a.task_id)
     assert w.engine.queued_runtime(task) == "codex"
-    assert "Stack review waiting for a codex account" in w.engine.waiting_reason(
+    assert "Whole-stack review waiting for a codex account" in w.engine.waiting_reason(
         a.wf_id
     )
 

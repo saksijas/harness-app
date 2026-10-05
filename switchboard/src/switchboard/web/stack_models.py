@@ -127,6 +127,9 @@ class StackSnapshotOut(BaseModel):
     superseded_by: str | None
     waiting_reason: str | None
     question_id: str | None  # the pending gate or failure question
+    # M4b final fix 8: the run of the step that is running now (its live
+    # activity), else None.
+    run_id: str | None = None
     prs: list[StackPrOut]
     combined: StackCombinedOut | None  # None for a single-PR review
 
@@ -169,6 +172,10 @@ class StackRefusalOut(BaseModel):
 
 
 class StackRefusedOut(BaseModel):
-    """The 404/409/422 body of a refused create, start or rerun."""
+    """The body of every stack API error (M4b final fix 9): a refused
+    create, start or rerun, an unknown review or snapshot (`not_found`),
+    stack reviews off (`not_running`), a running review's or a too early
+    "Check now" (`running`, `too_soon`), a malformed request
+    (`bad_request`)."""
 
     detail: StackRefusalOut

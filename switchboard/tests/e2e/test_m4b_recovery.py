@@ -193,8 +193,9 @@ def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
         _ticks(w)
         page = review_page(w)
         reason = page["snapshot"]["waiting_reason"]
-        # As built: kinds.STEP_LABELS names every stack step "Stack review".
-        assert reason.startswith("Stack review waiting for a claude account: "), reason
+        # M4b final fix 14: the combined step reads "Whole-stack review".
+        want = "Whole-stack review waiting for a claude account: "
+        assert reason.startswith(want), reason
         assert "claude-a: weekly cooldown until" in reason, reason
         assert until.strftime("%Y-%m-%d") in reason
         assert "codex" not in reason

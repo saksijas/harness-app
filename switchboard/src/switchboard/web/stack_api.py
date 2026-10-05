@@ -23,11 +23,14 @@ GitHub is reached only by the intake (Task 11, read-only) and by
 """
 
 import asyncio
+from collections.abc import Callable, Coroutine
 from datetime import timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
 
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import iso
@@ -82,7 +85,9 @@ _REFUSED: dict[int | str, dict[str, Any]] = {
         "body: the request-validation list)",
     },
 }
-_NOT_FOUND = {404: {"description": "no such stack review or snapshot"}}
+_NOT_FOUND = {
+    404: {"model": StackRefusedOut, "description": "no such stack review or snapshot"}
+}
 
 
 def refused(exc: StackRefused) -> HTTPException:
@@ -93,6 +98,53 @@ def refused(exc: StackRefused) -> HTTPException:
     else:
         status = 422
     return HTTPException(status, exc.to_detail())
+
+
+# M4b final fix 9: every stack API error is `{detail: {kind, reason, fix,
+# suggested_order}}`, so the dashboard shows the reason and the way out.
+def error(
+    status: int, kind: str, reason: str, fix: str, headers: dict | None = None
+) -> HTTPException:
+    detail = {"kind": kind, "reason": reason, "fix": fix, "suggested_order": None}
+    return HTTPException(status, detail, headers=headers)
+
+
+def not_found(what: str) -> HTTPException:
+    return error(
+        404,
+        "not_found",
+        f"not found: {what}",
+        "open the stack review list and pick one",
+    )
+
+
+MAX_REASON = 1000
+
+
+class StackRoute(APIRoute):
+    """A malformed stack request (body or query) is the refusal shape too
+    (`bad_request`), trimmed like the app's own 422 (no input echoed)."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Any]]:
+        handler = super().get_route_handler()
+
+        async def route(request: Request) -> Any:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                parts = []
+                for e in exc.errors()[:5]:
+                    where = ".".join(str(x) for x in e.get("loc", ())[1:]) or "request"
+                    parts.append(f"{where}: {str(e.get('msg', ''))[:200]}")
+                detail = {
+                    "kind": "bad_request",
+                    "reason": "; ".join(parts)[:MAX_REASON] or "a malformed request",
+                    "fix": "send at most 40 GitHub pull request links, bottom first",
+                    "suggested_order": None,
+                }
+                return JSONResponse({"detail": detail}, status_code=422)
+
+        return route
 
 
 # --- shaping ------------------------------------------------------------------
@@ -231,7 +283,17 @@ def _snapshot_out(
     if engine is not None and status in _WAITING:
         waiting = engine.waiting_reason(snap.workflow_id)
     question = records.pending_question(core, snap.workflow_id)
+    run_id = None  # M4b final fix 8: the running step's run
+    if status in _WAITING:
+        row = core.conn.execute(
+            "SELECT run_id FROM workflow_steps WHERE workflow_id = ?"
+            " AND state = 'running' AND run_id IS NOT NULL"
+            " ORDER BY seq DESC LIMIT 1",
+            (snap.workflow_id,),
+        ).fetchone()
+        run_id = row[0] if row else None
     return StackSnapshotOut(
+        run_id=run_id,
         id=snap.id,
         seq=snap.seq,
         task_id=snap.task_id,
@@ -373,14 +435,19 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
     from switchboard.workflow.stack import intake as si
 
     core = manager.core
-    router = APIRouter()
+    router = APIRouter(route_class=StackRoute)  # M4b final fix 9
     # One refresh per snapshot at a time (a second reader waits, then reads
     # the row the first one wrote: the cache answers it).
     locks: dict[str, asyncio.Lock] = {}
 
     def running() -> "DeliveryEngine":
         if engine is None:
-            raise HTTPException(409, OFF)
+            raise error(
+                409,
+                "not_running",
+                OFF,
+                "check `switchboard doctor`; deliveries must be on",
+            )
         return engine
 
     def target(review_id: str, snapshot: str | None) -> SnapshotRow | None:
@@ -389,15 +456,15 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
         try:
             srec.get_review(core, review_id)
         except NotFound as exc:
-            raise HTTPException(404, f"not found: {review_id}") from exc
+            raise not_found(review_id) from exc
         if snapshot is None:
             return srec.latest_snapshot(core, review_id)
         try:
             ss = srec.get_snapshot(core, snapshot)
         except NotFound as exc:
-            raise HTTPException(404, f"not found: {snapshot}") from exc
+            raise not_found(snapshot) from exc
         if ss.review_id != review_id:  # never leaked
-            raise HTTPException(404, f"not found: {snapshot}")
+            raise not_found(snapshot)
         return ss
 
     async def refresh(ss: SnapshotRow | None, *, force: bool = False) -> None:
@@ -411,7 +478,7 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
         try:
             return srec.load_stack_view(core, review_id, snapshot)
         except NotFound as exc:
-            raise HTTPException(404, f"not found: {review_id}") from exc
+            raise not_found(review_id) from exc
 
     def out(review_id: str, snapshot: str | None = None) -> StackReviewOut:
         return review_out(core, engine, view_of(review_id, snapshot))
@@ -486,15 +553,42 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
 
     @router.post(
         "/stack-reviews/{review_id}/check",
-        responses={**_NOT_FOUND, 409: {"description": OFF}},
+        responses={
+            **_NOT_FOUND,
+            409: {"model": StackRefusedOut, "description": "running, or off"},
+            429: {"model": StackRefusedOut, "description": "checked moments ago"},
+        },
     )
-    async def check_stack_review(review_id: str) -> StackReviewOut:
-        """ "Check now": the latest snapshot's freshness from GitHub (at most
-        once per `check_min_seconds`; a running review is not checked)."""
-        ss = target(review_id, None)
-        running()
+    async def check_stack_review(
+        review_id: str, snapshot: str | None = None
+    ) -> StackReviewOut:
+        """ "Check now": the freshness of the snapshot shown (`?snapshot=`,
+        else the latest) from GitHub. M4b final fix 10: a running review is
+        a 409 `running` (its finish checks it) and a check within
+        `check_min_seconds` of the last one a 429 `too_soon` (Retry-After),
+        so the page says why nothing was checked."""
+        ss = target(review_id, snapshot)
+        eng = running()
+        if ss is not None:
+            wf = records.get_workflow(core, ss.workflow_id)
+            if wf.status not in records.TERMINAL:
+                raise error(
+                    409,
+                    "running",
+                    "this review is running; it is checked when it finishes",
+                    "wait for the review to finish",
+                )
+            wait = freshness.check_wait(eng, ss)
+            if wait > 0:
+                raise error(
+                    429,
+                    "too_soon",
+                    "GitHub was checked moments ago",
+                    f"try again in {wait} s",
+                    headers={"Retry-After": str(wait)},
+                )
         await refresh(ss, force=True)
-        return out(review_id)
+        return out(review_id, snapshot)
 
     @router.get(
         "/stack-reviews/{review_id}/export.md",
@@ -513,7 +607,12 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
         await refresh(target(review_id, snapshot))
         view = view_of(review_id, snapshot)
         if pr is not None and pr not in {p.number for p in view.prs}:
-            raise HTTPException(404, f"PR #{pr} is not in this snapshot")
+            raise error(
+                404,
+                "not_found",
+                f"PR #{pr} is not in this snapshot",
+                "export the whole stack, or pick a PR it lists",
+            )
         return Response(
             export.render_markdown(view, pr=pr),
             media_type="text/markdown; charset=utf-8",

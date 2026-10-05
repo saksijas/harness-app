@@ -242,7 +242,8 @@ def _stack_head(q: Question, task: Task) -> str:
 
 
 _STACK_TITLE = re.compile(
-    r"Stack review: ([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}) (#[0-9]+(?:, #[0-9]+)*)"
+    r"Stack review: ([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100})"
+    r" (#[0-9]+(?:, #[0-9]+)*)"
 )
 
 

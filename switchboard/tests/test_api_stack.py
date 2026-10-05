@@ -283,7 +283,8 @@ async def test_malformed_bodies_are_the_trimmed_422(api, stack_world, body):
     before = counts(stack_world.core)
     r = await api.post("/api/stack-reviews", json=body)
     assert r.status_code == 422, r.text
-    assert isinstance(r.json()["detail"], list)
+    # M4b final fix 9 (deliberate): the refusal shape, not FastAPI's list.
+    assert r.json()["detail"]["kind"] == "bad_request"
     assert len(r.text) < 5000
     assert counts(stack_world.core) == before
 
@@ -379,7 +380,8 @@ async def test_freshness_is_cached_spaced_and_never_checks_a_running_review(
     assert pr_views(sw) == n + 2
     w.clock.tick(5)
     r = await api.post(f"/api/stack-reviews/{a.review_id}/check")
-    assert r.status_code == 200 and pr_views(sw) == n + 2  # within 10 s
+    # M4b final fix 10 (deliberate): inside the spacing is a visible 429.
+    assert r.status_code == 429 and pr_views(sw) == n + 2  # within 10 s
     w.clock.tick(6)
     was = sw.head(12)
     now = sw.move(12)
@@ -559,6 +561,116 @@ async def test_a_running_review_names_its_open_step(api, stack_world):
     by = {p["number"]: p for p in snap["prs"]}
     assert by[11]["step_state"] == "running" and by[12]["step_state"] is None
     assert by[11]["verdict"] is None and snap["combined"]["step_state"] is None
+    # M4b final fix 8: the running step's run, for the live activity link.
+    run = sw.w.run_of(a.first_step_id)
+    assert snap["run_id"] == run.id
+    await complete(sw, a)
+    done = (await api.get(f"/api/stack-reviews/{a.review_id}")).json()["snapshot"]
+    assert done["run_id"] is None
+
+
+# --- M4b final fixes 9 and 10: error shapes and "Check now" ---------------------
+# Failure modes, written first: a stack route answers an error whose detail
+# is a string or a list (the page then shows "[object Object]" or nothing it
+# can act on); "Check now" on a running review or inside the spacing does
+# nothing visible; "Check now" checks the latest snapshot while the page
+# shows an older one (or another review's).
+
+
+def assert_shape(r, status: int, kind: str) -> dict:
+    assert r.status_code == status, r.text
+    d = r.json()["detail"]
+    assert isinstance(d, dict) and d["kind"] == kind, d
+    assert isinstance(d["reason"], str) and d["reason"]
+    assert isinstance(d["fix"], str) and d["fix"]
+    return d
+
+
+async def test_every_stack_error_is_the_refusal_shape(api, stack_world):
+    sw = stack_world
+    a = sw.admit(prs=(11,))
+    await complete(sw, a)
+    rid = a.review_id
+    for method, path in (
+        ("GET", "/api/stack-reviews/sr_000000000000"),
+        ("GET", "/api/stack-reviews/sr_000000000000/export.md"),
+        ("POST", "/api/stack-reviews/sr_000000000000/start"),
+        ("POST", "/api/stack-reviews/sr_000000000000/rerun"),
+        ("POST", "/api/stack-reviews/sr_000000000000/check"),
+        ("GET", f"/api/stack-reviews/{rid}?snapshot=ss_000000000000"),
+        ("GET", f"/api/stack-reviews/{rid}/export.md?pr=99"),
+    ):
+        assert_shape(await api.request(method, path), 404, "not_found")
+    for body in ({"prs": []}, {"prs": URLS, "extra": 1}, {"prs": ["x" * 2001]}):
+        d = assert_shape(await api.post("/api/stack-reviews", json=body), 422,
+                         "bad_request")  # fmt: skip
+        assert len(d["reason"]) <= 1000
+    r = await api.get("/api/stack-reviews?limit=0")
+    assert_shape(r, 422, "bad_request")
+
+
+async def test_no_engine_errors_are_the_refusal_shape(stack_world):
+    w = stack_world.w
+    guard = w.manager.workflow_guard
+    w.manager.workflow_guard = None
+    try:
+        app = FastAPI()
+        install_error_handlers(app)
+        app.include_router(api_router(w.manager, engine=None), prefix="/api")
+    finally:
+        w.manager.workflow_guard = guard
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://sb", headers=H
+    ) as client:
+        r = await client.post("/api/stack-reviews", json={"prs": URLS})
+        d = assert_shape(r, 409, "not_running")
+        assert d["reason"] == "stack reviews are not running"
+
+
+async def test_check_now_says_why_it_did_not_check(api, stack_world):
+    sw = stack_world
+    w = sw.w
+    a = sw.admit(prs=(11,), first_step="review_pr")
+    await w.advance(a.wf_id)
+    n = pr_views(sw)
+    d = assert_shape(
+        await api.post(f"/api/stack-reviews/{a.review_id}/check"), 409, "running"
+    )
+    assert "running" in d["reason"]
+    await complete(sw, a)  # the finish checked
+    w.clock.tick(3)
+    r = await api.post(f"/api/stack-reviews/{a.review_id}/check")
+    d = assert_shape(r, 429, "too_soon")
+    assert d["fix"] == "try again in 7 s" and r.headers["retry-after"] == "7"
+    assert pr_views(sw) == n + 1  # only the finish's check
+    w.clock.tick(8)
+    r = await api.post(f"/api/stack-reviews/{a.review_id}/check")
+    assert r.status_code == 200 and pr_views(sw) == n + 2
+
+
+async def test_check_now_checks_the_snapshot_shown(api, stack_world):
+    sw = stack_world
+    w = sw.w
+    a = sw.admit(prs=(11,))
+    await complete(sw, a)
+    w.clock.tick(61)
+    r = await api.post(f"/api/stack-reviews/{a.review_id}/rerun")
+    assert r.status_code == 200, r.text
+    new = r.json()["snapshot"]["id"]
+    w.clock.tick(61)
+    before = srec.get_snapshot(w.core, a.snapshot_id).checked_at
+    r = await api.post(
+        f"/api/stack-reviews/{a.review_id}/check?snapshot={a.snapshot_id}"
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["snapshot"]["id"] == a.snapshot_id  # the one shown
+    assert srec.get_snapshot(w.core, a.snapshot_id).checked_at != before
+    other = sw.admit(prs=(11,))
+    r = await api.post(
+        f"/api/stack-reviews/{a.review_id}/check?snapshot={other.snapshot_id}"
+    )
+    assert_shape(r, 404, "not_found")
+    assert new != a.snapshot_id
 
 
 # --- (8) rerun and history ---------------------------------------------------------
