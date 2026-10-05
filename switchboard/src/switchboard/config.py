@@ -200,6 +200,24 @@ class LinearSettings(BaseModel):
 # end M4L Task 1
 
 
+# M4b Task 1
+class StackReviewSettings(BaseModel):
+    """M4b stack reviews (M4b spec §11)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_prs: int = Field(default=8, ge=1, le=20)
+    freshness_cache_seconds: int = Field(default=60, ge=10, le=3600)
+    check_min_seconds: int = Field(default=10, ge=1, le=600)  # "Check now" spacing
+    snapshot_timeout_seconds: int = Field(default=120, ge=10, le=600)
+    max_commits_per_pr: int = Field(default=250, ge=10, le=1000)
+    max_files_per_pr: int = Field(default=200, ge=10, le=1000)
+    max_body_excerpt: int = Field(default=8000, ge=0, le=32000)
+
+
+# end M4b Task 1
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -391,6 +409,9 @@ class Settings(BaseModel):
     # M4 Task 1: delivery workflows (caps, routine questions, check-worker).
     delivery: DeliverySettings = Field(default_factory=DeliverySettings)
     # end M4 Task 1
+    # M4b Task 1: read-only reviews of existing PR stacks.
+    stack_review: StackReviewSettings = Field(default_factory=StackReviewSettings)
+    # end M4b Task 1
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header
     # only, in every bind mode (bind_socket does not require `auth`), and

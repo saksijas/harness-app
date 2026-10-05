@@ -12,6 +12,9 @@ ROUTINE_KIND = "routine"
 QUESTION_KINDS = (*USER_ONLY_KINDS, ROUTINE_KIND)
 WORKFLOW_KINDS = ("manual", "deliver")
 # end M4 Task 1
+# M4b Task 1: a read-only review of an existing PR stack (M4b spec §1).
+WORKFLOW_KINDS = (*WORKFLOW_KINDS, "review_stack")
+# end M4b Task 1
 
 
 @dataclass(frozen=True)

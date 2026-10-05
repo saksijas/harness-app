@@ -58,14 +58,21 @@ def test_version_4_database_with_m4_rows_migrates_to_5_intact(tmp_path):
     old = _v4_db(path)
     before = {t: _dump(old, t) for t in ("tasks", "workflows", "task_sources")}
     old.close()
-    conn = connect(path)  # this build migrates to 5
-    assert max(v for v, _ in MIGRATIONS) == 5
+    # M4b Task 1 (deliberate): migration 6 exists now; this pins M4L's build
+    # (versions up to 5) on a raw connection, since `connect` migrates to the
+    # latest (as M4L did for test_migration_4). `again` below is the latest.
+    m5 = [m for m in MIGRATIONS if m[0] <= 5]
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    assert migrate(conn, m5) == m5[-1][0] == 5  # this build migrates to 5
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
     assert {t: _dump(conn, t) for t in before} == before
     for table in ("linear_issues", "linear_ops"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
-    assert migrate(conn) == 5  # a second call (another process): no-op
+    assert migrate(conn, m5) == 5  # a second call (another process): no-op
     conn.close()
+    # end M4b Task 1
     again = connect(path)
     assert {t: _dump(again, t) for t in before} == before
 
