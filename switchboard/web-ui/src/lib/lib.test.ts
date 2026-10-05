@@ -87,6 +87,23 @@ test("API errors read like the server's detail", () => {
   expect(new ApiError(500, null).message).toBe("Request failed (HTTP 500)");
 });
 
+// M4 Task 19: the admission refusal ({reason, fix, message}) and the stale
+// plan answer ({stale, message, latest_plan_output_id}) are objects; they
+// must never read as "Request failed".
+test("refusal objects read as their message, else reason and fix", () => {
+  expect(
+    new ApiError(422, { reason: "no github slug", fix: "add github: to repos.yaml", message: "no github slug (fix: add github: to repos.yaml)" }).message,
+  ).toBe("no github slug (fix: add github: to repos.yaml)");
+  expect(new ApiError(422, { reason: "no github slug", fix: "add github: to repos.yaml" }).message).toBe(
+    "no github slug. Fix: add github: to repos.yaml",
+  );
+  expect(new ApiError(422, { reason: "no github slug" }).message).toBe("no github slug");
+  expect(
+    new ApiError(409, { stale: true, message: "this plan was replaced", latest_plan_output_id: "so_3" }).message,
+  ).toBe("this plan was replaced");
+  expect(new ApiError(422, { message: 7 }).message).toBe("Request failed (HTTP 422)");
+});
+
 // No sign-in (Tailscale is the only lock): a 401/403 is an error the page
 // shows, never a redirect to a login route that does not exist.
 test("a 401 surfaces as an ApiError and stays on the page", async () => {

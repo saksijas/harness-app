@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import time  # M4 Task 11b
 from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
 from datetime import timedelta
 from typing import Any
@@ -16,7 +17,7 @@ from switchboard.config import (
     VAPID_PRIVATE_KEY_ENV,
     Config,
     pop_secret,
-    pop_telegram_token,
+    telegram_token,
 )
 from switchboard.core import capacity, persona_seed
 from switchboard.core.account_health import AccountProber  # M3c Task 3
@@ -92,12 +93,22 @@ def build(
     telegram_min_interval: float = 1.0,
     streams: EventStreams | None = None,
     prober: AccountProber | None = None,  # M3c Task 3
+    # M4 Task 11b: the delivery engine's injectable boundaries (tests: a
+    # direct check runner, the fake gh's runner, a fixed monotonic clock).
+    check_runner: Any | None = None,
+    gh_runner: Any | None = None,
+    monotonic: Callable[[], float] | None = None,
+    # end M4 Task 11b
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
     # Taken out of the environment before any runtime or orchestrator brain
     # exists, so no agent CLI subprocess can inherit them.
-    token = pop_telegram_token(env)
+    # M4 final security review (I4): or from telegram_token_file.
+    try:
+        token = telegram_token(settings, env)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
     google_secret = pop_secret(env, GOOGLE_CLIENT_SECRET_ENV)
     vapid_key = pop_secret(env, VAPID_PRIVATE_KEY_ENV)
     if settings.push is not None and vapid_key is None:
@@ -109,7 +120,8 @@ def build(
     if settings.telegram_chat_id is not None and telegram_api is None:
         if token is None:
             raise RuntimeError(
-                f"telegram_chat_id is set but {TELEGRAM_TOKEN_ENV} is empty"
+                f"telegram_chat_id is set but {TELEGRAM_TOKEN_ENV} is empty "
+                "and telegram_token_file is not set"
             )
         telegram_api = TelegramApi(token)
 
@@ -148,6 +160,26 @@ def build(
             min_interval=telegram_min_interval,
         )
         manager.listeners.append(telegram.listener)
+
+    # M4 Task 11b: the delivery engine drives deliver tasks (RunManager's
+    # workflow guard). Validation never runs unsandboxed: runner_for gives a
+    # sandbox or a runner that refuses with the reason.
+    from switchboard.core.github import run_cmd
+    from switchboard.workflow.engine import DeliveryEngine
+    from switchboard.workflow.validation import runner_for
+
+    engine = DeliveryEngine(
+        core,
+        manager,
+        config,
+        github=github_auth(config),
+        check_runner=check_runner if check_runner is not None else runner_for(config),
+        gh_runner=gh_runner or run_cmd,
+        monotonic=monotonic or time.monotonic,
+        notify_operator=telegram.post_recorded if telegram is not None else None,
+    )
+    manager.workflow_guard = engine
+    # end M4 Task 11b
 
     async def send_to_user(text: str) -> None:
         if telegram is not None:
@@ -190,14 +222,24 @@ def build(
     chat: Callable[[str], Awaitable[None]] | None = None
     if settings.orchestrator_on:
         factory = brain_factory or claude_brain_factory(config)
-        brain = factory(OrchestratorTools(manager, send_to_user))
+        # M4 Task 16: one wake context, set by the Orchestrator around each
+        # turn and read by the tools (create_delivery starts only in a user
+        # message wake).
+        from switchboard.orchestrator.agent import WakeContext
+
+        wake = WakeContext()
+        brain = factory(
+            OrchestratorTools(manager, send_to_user, engine=engine, wake=wake)
+        )
         # Default close timeout: it must cover ClaudeBrain's close budget.
         orch = orchestrator = Orchestrator(
             core,
             brain,
             warn_user=send_to_user,
             repos=lambda: config.repos,  # M3c Task 10: repos added mid-session
+            wake=wake,
         )
+        # end M4 Task 16
         manager.listeners.append(orch.listener)
         # One ordered path for user messages: every producer records its row
         # and calls Orchestrator.user_message with its id in the same
@@ -210,6 +252,30 @@ def build(
             await orch.user_message(text, row.id)
 
         chat = chat_to_orchestrator
+
+    # M4 Task 11b: after the orchestrator's listener (never awaits advance).
+    manager.listeners.append(engine.listener)
+    # end M4 Task 11b
+
+    # M4 Task 13a: routine questions go to the operator at once while the
+    # orchestrator is off or degraded, else after routine_answer_minutes
+    # (the tick below). The router only schedules; it never awaits.
+    from switchboard.workflow import routine
+
+    def orchestrator_up() -> bool:
+        return orchestrator is not None and orchestrator.available
+
+    routine_router = routine.RoutineRouter(manager, orchestrator_up)
+    manager.listeners.append(routine_router.listener)
+
+    async def escalate_routine_questions() -> None:
+        await routine.escalate_overdue(
+            manager,
+            minutes=settings.delivery.routine_answer_minutes,
+            orchestrator_up=orchestrator_up(),
+        )
+
+    # end M4 Task 13a
 
     async def tick_forever() -> None:
         while True:
@@ -224,6 +290,13 @@ def build(
                 await manager.check_stalls()
             except Exception:
                 log.exception("switchboard tick failed; will retry")
+            # M4 Task 13a: its own try, so a failed tick above never keeps a
+            # routine question from the operator (and vice versa).
+            try:
+                await escalate_routine_questions()
+            except Exception:
+                log.exception("routine question escalation failed; will retry")
+            # end M4 Task 13a
 
     async def close_live_sessions() -> None:
         # Leave DB statuses alone so recover() resumes these runs on next boot.
@@ -238,6 +311,9 @@ def build(
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await manager.recover()
+        # M4 Task 11b: only kicks (plan review I11); never awaits advance.
+        engine.recover()
+        # end M4 Task 11b
         await manager.pump_queue()
         # Before anything polls: replayed user messages go ahead of new ones,
         # and questions lost from the in-memory outbox are queued again.
@@ -265,6 +341,9 @@ def build(
             await repo_adds.stop()
             if orchestrator is not None:
                 await orchestrator.close()
+            # M4 Task 11b: kicked workflow work stops before sessions close.
+            await engine.stop()
+            # end M4 Task 11b
             await close_live_sessions()
             if telegram_api is not None:
                 try:
@@ -293,6 +372,7 @@ def build(
             github=github_auth(config),
             repo_adds=repo_adds,
             config_hint=config_hint,  # M3c Task 10 fixes
+            engine=engine,  # M4 Task 17
         ),
         prefix="/api",
     )
@@ -308,4 +388,6 @@ def build(
     app.state.orchestrator = orchestrator
     app.state.streams = live
     app.state.health = monitor  # M3c Task 3
+    app.state.engine = engine  # M4 Task 11b
+    app.state.routine_router = routine_router  # M4 Task 13a
     return app, manager

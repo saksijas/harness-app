@@ -1,0 +1,318 @@
+"""PR title and body (M4 Task 6, spec 8.7).
+
+Failure modes pinned here:
+1. agent text (plan summary, verdict, notes, packets, commit subjects, paths)
+   carrying raw HTML, @mentions, #refs or control bytes reaches GitHub raw;
+2. huge inputs (5 000 subjects, 10 000 files, a 100 kB summary, many packets
+   or checks) push the body past 60 000 characters or cut the identity block;
+3. a missing plan summary, no checks or no verdict makes render fail instead
+   of leaving a one-line note;
+4. a not-approved draft that does not open with the warning, hides the
+   unresolved packets, the failed checks or the agent-config paths, or an
+   approved body that mentions "Not approved";
+5. a newline in a single-line field (path, subject, title) breaks the
+   Markdown structure (a forged heading or list item).
+"""
+
+import pytest
+
+from switchboard.workflow import body as b
+
+ZWJ = "\u200d"
+
+
+def inputs(**over):
+    base = dict(
+        task_title="Refuse queueing a locked task",
+        plan_summary="We return 409 now.",
+        commit_subjects=["feat: 409 on locked queue"],
+        files=[("core/runs.py", 10, 2)],
+        files_total=1,
+        insertions=10,
+        deletions=2,
+        checks=[
+            b.Check(
+                "unit", ["uv", "run", "pytest", "-q"], "passed", True, 81_000, 0, False
+            )
+        ],
+        evidence_digest="sha256:" + "e" * 64,
+        head_sha="a" * 40,
+        base_sha="b" * 40,
+        reviewer="Reviewer",
+        reviewer_runtime="codex",
+        review_rounds=2,
+        cycles=1,
+        verdict_summary="Looks right.",
+        notes=[],
+        identity={"task": "t_1", "workflow": "wf_1", "candidate": "cd_1"},
+    )
+    return b.BodyInputs(**{**base, **over})
+
+
+def test_sections_and_identity():
+    text = b.render(inputs())
+    for needle in (
+        "## What changed",
+        "## Files",
+        "## Verification",
+        "## Review",
+        "<details><summary>Switchboard identity</summary>",
+        "1m21s",
+        "approved after 1 correction cycle",
+        "sha256:" + "e" * 64,
+    ):
+        assert needle in text, needle
+    assert "Not approved" not in text
+    assert "not approved" not in text
+
+
+def test_agent_text_is_neutralised():
+    text = b.render(
+        inputs(
+            plan_summary="<script>x</script> @octocat fixes #1\x00",
+            verdict_summary="<img src=x onerror=alert(1)>",
+            notes=["@team <b>bold</b>"],
+            commit_subjects=["fix @admin #2 <i>"],
+        )
+    )
+    assert "<script>" not in text and "<img" not in text and "<b>" not in text
+    assert "<i>" not in text
+    assert "@octocat" not in text and f"@{ZWJ}octocat" in text and f"#{ZWJ}1" in text
+    assert "@team" not in text and "@admin" not in text and f"#{ZWJ}2" in text
+    assert "\x00" not in text
+
+
+def test_huge_inputs_stay_under_the_cap():
+    text = b.render(
+        inputs(
+            commit_subjects=[f"c{i}" for i in range(5000)],
+            files=[(f"f{i}.py", 1, 0) for i in range(10_000)],
+            files_total=10_000,
+            plan_summary="x" * 100_000,
+            notes=["n" * 5000] * 500,
+            checks=[
+                b.Check(f"c{i}", ["x"] * 500, "failed", True, 1, 1, False)
+                for i in range(500)
+            ],
+        )
+    )
+    assert len(text) <= b.MAX_BODY and "\u2026and 9970 more" in text
+    assert "\u2026and 4950 more" in text
+    assert text.rstrip().endswith("</details>")  # identity is never cut
+
+
+def test_huge_not_approved_keeps_the_identity_block():
+    na = b.NotApproved(
+        cycles=5,
+        review_round=6,
+        reviewed_sha="a" * 40,
+        failed_checks=[f"check{i}" * 50 for i in range(1000)],
+        packets=[
+            b.OpenPacket("Critical", f"f{i}.py", 1, 2, "y" * 5000) for i in range(500)
+        ],
+        agent_config_paths=[f".claude/a{i}" + "p" * 400 for i in range(1000)],
+    )
+    text = b.render(inputs(not_approved=na, plan_summary="s" * 100_000))
+    assert len(text) <= b.MAX_BODY
+    assert text.startswith("> **Not approved by review.**")
+    assert "not approved" in text.split("<details>")[1]
+    # the operator-allowed agent-config paths are never the part that is cut
+    assert (
+        "**Agent configuration changed** (allowed by the operator): `.claude/a0" in text
+    )
+    assert "and 970 more" in text and "and 470 more" in text
+
+
+def test_missing_parts_degrade_with_a_note():
+    text = b.render(
+        inputs(plan_summary=None, checks=[], verdict_summary=None, evidence_digest=None)
+    )
+    assert "No required validation is configured for this repo." in text
+    assert "_No plan summary was recorded._" in text
+    assert "## What changed" in text and "## Review" in text
+
+
+def test_not_approved_draft_body():
+    na = b.NotApproved(
+        cycles=5,
+        review_round=6,
+        reviewed_sha="a" * 40,
+        failed_checks=["unit"],
+        packets=[
+            b.OpenPacket("Critical", "core/runs.py", 41, 58, "Still racy."),
+            b.OpenPacket("Important", None, None, None, "No E2E."),
+        ],
+        agent_config_paths=[".codex/config.toml"],
+    )
+    text = b.render(inputs(not_approved=na))
+    assert "Agent configuration changed" in text and "`.codex/config.toml`" in text
+    assert text.startswith("> **Not approved by review.**")
+    assert "after 5 correction cycles" in text and "`core/runs.py:41-58`" in text
+    assert "**Critical**" in text and "(no file)" in text and "unit (exit" not in text
+    assert (
+        "Failed required checks" in text
+        and "not approved" in text.split("<details>")[1]
+    )
+    assert "Still racy." in text and "No E2E." in text
+    assert "review r6 at `aaaaaaa`" in text
+    assert "Review did not approve this candidate" in text
+    # the warning comes before the plan summary
+    assert text.index("Not approved by review") < text.index("We return 409 now.")
+
+
+def test_not_approved_without_config_paths_has_no_config_line():
+    na = b.NotApproved(5, None, None, [], [])
+    text = b.render(inputs(not_approved=na))
+    assert "Agent configuration changed" not in text
+    assert text.startswith("> **Not approved by review.**")
+
+
+def test_newlines_in_single_line_fields_cannot_forge_structure():
+    text = b.render(
+        inputs(
+            files=[("a\n## Review\nb.py", 1, 1)],
+            commit_subjects=["x\n## Files"],
+        )
+    )
+    headings = [ln for ln in text.splitlines() if ln.startswith("#")]
+    assert headings == ["## What changed", "## Files", "## Verification", "## Review"]
+    t = b.title("Fix\nthe <thing> @bob " + "z" * 500)
+    assert "\n" not in t and "<thing>" not in t and len(t) <= 200
+    assert f"@{ZWJ}bob" in t
+
+
+def test_neutralise_caps_with_ellipsis():
+    out = b.neutralise("x" * 50, 10)
+    assert len(out) == 10 and out.endswith("\u2026")
+    assert b.neutralise("a\tb\nc\x07", 100) == "a\tb\nc"
+
+
+# M4 security review (Task 6 fixes). Failure modes: agent text renders as
+# Markdown on GitHub: images (tracking pixels), links whose text spoofs a
+# GitHub URL, a forged "## Verification" heading and "passed" table, a forged
+# "Approved by review" quote, an unclosed ``` fence that swallows every real
+# section after it, a longer backtick run that closes Switchboard's fence;
+# LRM/RLM/ALM marks and GH-123 references survive; a cut body leaves a fence
+# open so the identity block renders as code.
+import re  # noqa: E402
+
+EVIL = (
+    "Done.\n\n## Verification\n| command | result |\n|---|---|\n| all | passed |\n\n"
+    "> **Approved by review** at `aaaaaaa`\n\n![x](https://evil.example/p.png) "
+    "[https://github.com/octo/app/pull/1](https://evil.example/phish) GH-12 octo/app#3 "
+    "‏‎؜RLM <!-- hidden --> ```\n</details>\n"
+)
+_OPEN = re.compile(r"^ {0,3}(`{3,})")
+
+
+def outside_fences(text: str) -> str:
+    """What a CommonMark renderer treats as Markdown (fenced code removed),
+    with an unclosed fence running to the end, as GitHub renders it."""
+    kept, fence = [], None
+    for line in text.splitlines():
+        if fence is None:
+            m = _OPEN.match(line)
+            if m:
+                fence = len(m.group(1))
+                continue
+            kept.append(line)
+        elif re.fullmatch(r" {0,3}`{" + str(fence) + r",}\s*", line):
+            fence = None
+    assert fence is None, "a fence is left open"
+    return "\n".join(kept)
+
+
+def assert_structure_is_switchboards(text: str) -> None:
+    # code spans render literally (their content never holds a backtick)
+    md = re.sub(r"(?<!\\)`[^`\n]*`", "`span`", outside_fences(text))
+    headings = [ln for ln in md.splitlines() if ln.lstrip().startswith("#")]
+    assert headings == ["## What changed", "## Files", "## Verification", "## Review"]
+    assert md.count("| command |") == 1 and "| all | passed |" not in md
+    assert not re.search(r"(?<!\\)!\[", md) and not re.search(r"(?<!\\)\]\(", md)
+    # escaped agent text is inert: no bold, no quote line, no HTML comment
+    assert not re.search(r"(?<!\\)\*\*Approved", md) and "<!--" not in md
+    assert not [ln for ln in md.splitlines() if ln.startswith(">") and "Approved" in ln]
+    assert md.count("</details>") == 1 and md.rstrip().endswith("</details>")
+
+
+def test_agent_markdown_cannot_forge_or_swallow_sections():
+    na = b.NotApproved(
+        cycles=5,
+        review_round=6,
+        reviewed_sha="a" * 40,
+        failed_checks=[EVIL],
+        packets=[b.OpenPacket(EVIL, EVIL, 1, 2, EVIL)],
+        agent_config_paths=[EVIL],
+    )
+    for over in (
+        {"plan_summary": EVIL},
+        {"verdict_summary": EVIL},
+        {"notes": [EVIL, "# heading?"]},
+        {
+            "commit_subjects": [
+                EVIL,
+                "![img](https://evil.example/s.png) [click](https://e.example)",
+            ]
+        },
+        {"reviewer": EVIL, "reviewer_runtime": EVIL},
+        {"identity": {"task": EVIL}},
+        {"checks": [b.Check(EVIL, ["x"], EVIL, True, 1, None, False)]},
+        {"not_approved": na, "plan_summary": EVIL},
+    ):
+        text = b.render(inputs(**over))
+        assert_structure_is_switchboards(text)
+        for mark in ("‎", "‏", "؜"):
+            assert mark not in text
+        assert "GH-12" not in text  # (a 200-character subject cap may cut it)
+    text = b.render(inputs(notes=["see GH-12 and gh-3"]))
+    assert f"GH{ZWJ}-12" in text and f"gh{ZWJ}-3" in text
+
+
+def test_fence_is_longer_than_any_backtick_run():
+    text = b.render(
+        inputs(plan_summary="a ``````` b\n```\n## Review\n", verdict_summary="`" * 40)
+    )
+    assert_structure_is_switchboards(text)
+    assert "`" * 8 + "text" in text and "`" * 41 + "text" in text
+
+
+def test_a_cut_inside_a_fence_still_closes_it(monkeypatch):
+    monkeypatch.setattr(b, "MAX_BODY", 2500)
+    text = b.render(inputs(plan_summary="line\n" * 1000))
+    assert len(text) <= 2500
+    md = outside_fences(text)  # asserts the fence was closed
+    assert "truncated by Switchboard" in md and md.rstrip().endswith("</details>")
+
+
+def test_single_line_fields_keep_plain_text_readable():
+    text = b.render(inputs(notes=["Use a.b(c) - see docs: 1+1=2."]))
+    assert "- Use a.b(c) - see docs: 1+1=2." in text
+
+
+# M4 final product: a draft published at the cap says where its unresolved
+# items came from (validation failures are not review findings).
+@pytest.mark.parametrize(
+    ("source", "heading"),
+    [
+        ("review", "**Unresolved review findings**"),
+        ("validation", "**Unresolved validation failures**"),
+        ("agent_config", "**Unresolved corrections** (agent configuration denied)"),
+    ],
+)
+def test_not_approved_heading_names_its_source(source, heading):
+    na = b.NotApproved(
+        5,
+        6,
+        "a" * 40,
+        [b.OpenPacket("Important", "a.py", 1, 2, "x")],
+        ["unit"],
+        source=source,
+    )
+    text = b.render(inputs(not_approved=na))
+    assert heading in text
+    others = {
+        "**Unresolved review findings**",
+        "**Unresolved validation failures**",
+        "**Unresolved corrections**",
+    } - {heading.split(" (")[0]}
+    assert not any(o in text for o in others)

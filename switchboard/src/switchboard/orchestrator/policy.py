@@ -19,6 +19,12 @@ TOOL_NAMES = (
     "stop_run",
     "close_task",
     "reply_to_user",
+    # M4 Task 16: deliveries from chat; routine questions only (Core refuses
+    # every other kind, routine.refuse_orchestrator).
+    "create_delivery",
+    "answer_question",
+    "escalate_question",
+    # end M4 Task 16
 )
 _MCP_TOOLS = frozenset(f"{MCP_PREFIX}{name}" for name in TOOL_NAMES)
 _PATH_KEY = {"Read": "file_path", "Glob": "path", "Grep": "path"}

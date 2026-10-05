@@ -51,6 +51,10 @@ class CodexConnection:
         on_request: Serve,
         on_exit: Exited,
         handshake_timeout: float = 20.0,
+        # M4 Task 13b: `initialize` capabilities (None = none sent, as
+        # before); `{"experimentalApi": True}` only for the routine tool.
+        capabilities: dict[str, Any] | None = None,
+        # end M4 Task 13b
     ) -> None:
         self._command, self._env, self._cwd = list(command), dict(env), cwd
         self._on_notification, self._on_request = on_notification, on_request
@@ -68,6 +72,7 @@ class CodexConnection:
         self._closing: asyncio.Future[None] | None = None
         self._pgid: int | None = None
         self._stderr = bytearray()
+        self._capabilities = dict(capabilities) if capabilities else None  # M4 Task 13b
 
     @property
     def alive(self) -> bool:
@@ -94,9 +99,10 @@ class CodexConnection:
             asyncio.create_task(self._notifier()),
         ]
         try:
-            await self.request(
-                "initialize", {"clientInfo": CLIENT_INFO}, self._handshake_timeout
-            )
+            init: dict[str, Any] = {"clientInfo": CLIENT_INFO}
+            if self._capabilities:  # M4 Task 13b
+                init["capabilities"] = self._capabilities
+            await self.request("initialize", init, self._handshake_timeout)
             self._write({"method": "initialized", "params": {}})
         except BaseException:
             await self.close(grace=0.2)

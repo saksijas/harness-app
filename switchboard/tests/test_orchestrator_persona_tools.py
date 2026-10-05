@@ -24,6 +24,8 @@ Failure modes pinned here:
     invent names), or lists archived ones.
 """
 
+import json  # M4 Task 16
+
 import pytest
 
 from switchboard.core import persona_resolve, persona_store
@@ -40,6 +42,7 @@ from tests.test_orchestrator_tools import (  # noqa: F401
     payload,
 )
 from tests.test_persona_resolution import duo, pid  # noqa: F401
+from tests.workflow_fixtures import user_wake_context
 
 
 @pytest.fixture
@@ -55,7 +58,8 @@ def both(duo):  # noqa: F811
     async def send(text: str) -> None:
         return None
 
-    duo.tools = OrchestratorTools(duo.manager, send)
+    # M4 final security review (I2), a deliberate change: a user-message wake.
+    duo.tools = OrchestratorTools(duo.manager, send, wake=user_wake_context())
     return duo
 
 
@@ -96,7 +100,7 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     assert "enum" not in schema["properties"]["persona"]
     assert schema["additionalProperties"] is False and "mode" not in schema["required"]
     assert "persona" not in schema["required"]
-    assert len(TOOL_SPECS) == 9
+    assert len(TOOL_SPECS) == 12  # M4 Task 16: + the three delivery tools
     assert not any("persona" in name for name, _, _ in TOOL_SPECS)
 
 
@@ -260,9 +264,16 @@ async def test_a_persona_mismatch_inside_start_is_a_readable_error(
 
     monkeypatch.setattr(persona_resolve, "snapshot_for", refuse)
     result = await seeded.tools.create_task(new_task(start=True))
-    text = error_text(result)
+    # M4 Task 16 (spec §11.5 carry-over): the task exists, so the refused
+    # start comes back with its id and the readable error, not a tool error.
+    # M4 final product: pinned explicitly (the pre-M4 `error_text` asserted
+    # the opposite).
+    assert is_error(result) is False
+    body = json.loads(result["content"][0]["text"])
+    text = body["error"]
     assert "could not start" in text and "has role plan" in text
     assert "create_task failed" not in text
+    assert body["status"] == "draft" and "do not create it again" in body["note"]
     assert seeded.core.list_runs() == []
 
 

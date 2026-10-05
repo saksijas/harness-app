@@ -28,7 +28,12 @@ import pytest
 
 from switchboard.core import account_state as st
 from switchboard.core import capacity
-from switchboard.core.migrations import MIGRATIONS, migrate, schema_version
+from switchboard.core.migrations import (
+    LATEST_VERSION,
+    MIGRATIONS,
+    migrate,
+    schema_version,
+)
 from switchboard.core.store import SCHEMA
 
 
@@ -44,7 +49,9 @@ def test_migration_3_keeps_a_pre_m3c_database(tmp_path):
         " ('codex-a', 'codex', '/y', 2, NULL, 0)"
     )
     migrate(conn)  # this build
-    assert schema_version(conn) == 3
+    # M4 Task 1: "this build" is no longer version 3 (migration 4 exists);
+    # it still migrates to the newest version, which includes 3.
+    assert schema_version(conn) == LATEST_VERSION >= 3
     rows = conn.execute("SELECT * FROM accounts ORDER BY alias").fetchall()
     a, c = rows
     assert (a["provider"], a["config_dir"], a["max_runs"], a["usable"]) == (

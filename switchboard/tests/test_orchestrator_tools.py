@@ -43,10 +43,13 @@ from switchboard.orchestrator.tools import (
     allowed_tool_names,
     build_server,
 )
+from tests.workflow_fixtures import user_wake_context
 
 TOOL_NAMES = [
     "status", "create_task", "reorder_queue", "start_run", "send_to_run",
     "interrupt_run", "stop_run", "close_task", "reply_to_user",
+    # M4 Task 16: the delivery tools (spec §10.4, §11.4).
+    "create_delivery", "answer_question", "escalate_question",
 ]  # fmt: skip
 
 
@@ -57,7 +60,10 @@ def env(harness):
     async def send(text: str) -> None:
         harness.replies.append(text)
 
-    harness.tools = OrchestratorTools(harness.manager, send)
+    # M4 final security review (I2), a deliberate change: these calls model
+    # the user's own request, so they run in a user-message wake (starts and
+    # delivery closes are refused outside one).
+    harness.tools = OrchestratorTools(harness.manager, send, wake=user_wake_context())
     return harness
 
 
@@ -81,7 +87,12 @@ def test_the_tool_list_is_closed() -> None:
     assert [name for name, _, _ in TOOL_SPECS] == TOOL_NAMES
     names = allowed_tool_names()
     assert names == [f"{MCP_PREFIX}{n}" for n in TOOL_NAMES]
-    assert not any("answer" in n or "question" in n for n in names)
+    # M4 Task 16: the only answering tools are the routine ones; Core refuses
+    # every other question kind (tests/test_orchestrator_delivery.py).
+    assert [n for n in names if "answer" in n or "question" in n] == [
+        f"{MCP_PREFIX}answer_question",
+        f"{MCP_PREFIX}escalate_question",
+    ]
     for _, _, schema in TOOL_SPECS:
         assert schema["type"] == "object" and schema["additionalProperties"] is False
         assert set(schema["required"]) <= set(schema["properties"])

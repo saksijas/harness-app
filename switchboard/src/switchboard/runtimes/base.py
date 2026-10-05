@@ -37,6 +37,11 @@ class RunSpec:
     # The run has no stored setup (started before M3b Task 5). A resumed
     # Claude session of such a run keeps its old system-prompt options.
     legacy_setup: bool = False
+    # M4 Task 13a: the `ask_orchestrator` worker tool (runtimes/worker_tools).
+    # Only step runs of a delivery get it in M4: Claude always, Codex only
+    # with `delivery.codex_routine_tool` on (plan review I7; RunManager._spec).
+    routine_tool: bool = False
+    # end M4 Task 13a
 
 
 class RuntimeCallbacks(Protocol):
@@ -57,6 +62,15 @@ class RuntimeCallbacks(Protocol):
     ) -> dict[str, Any]: ...
     async def turn_finished(self, run_id: str, summary: str) -> None: ...
     async def failed(self, run_id: str, error_kind: str, detail: str) -> None: ...
+
+    # M4 Task 13a: a note on the run's timeline from the runtime itself (Task
+    # 13b: "the dynamic tool was refused, questions go to the operator").
+    # `event_kind` must start with "run.runtime."; never raises.
+    async def record_runtime_event(
+        self, run_id: str, event_kind: str, data: dict[str, Any]
+    ) -> None: ...
+
+    # end M4 Task 13a
 
 
 class WorkerRuntime(Protocol):

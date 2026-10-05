@@ -1,13 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { api, unwrap } from "../api/client";
+import { api, refusalOf, unwrap } from "../api/client";
 import { keys, useActivity, useTask } from "../api/queries";
 import type { Run } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
+import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
 
 /** A task: its runs with the worker behind each, the newest run's activity,
- * and its phase/status history. Outputs, validation, reviews and the PR
- * arrive with M4; nothing stands in for them here. */
+ * and its phase/status history. A delivery (M4 Task 19) adds its timeline:
+ * plan versions, builds, candidates with validation and review, the PR. A
+ * manual task's page is unchanged. */
 export function TaskDetail() {
   const { taskId = "" } = useParams();
   const client = useQueryClient();
@@ -31,14 +33,28 @@ export function TaskDetail() {
       ),
     onSettled: refresh,
   });
+  // M4 Task 19: a draft delivery is started (admission checks again), never
+  // queued (the workflow owns it).
+  const startDelivery = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST("/api/tasks/{task_id}/start-delivery", {
+          params: { path: { task_id: taskId } },
+        }),
+      ),
+    onSettled: refresh,
+  });
+  // end M4 Task 19
 
   if (task.isPending) return <p className="muted">Loading…</p>;
   if (task.isError) return <p role="alert">{task.error.message}</p>;
   const t = task.data;
   const open = t.status !== "done" && t.status !== "cancelled";
-  const busy = queue.isPending || close.isPending;
+  const busy = queue.isPending || close.isPending || startDelivery.isPending;
   const error = queue.error ?? close.error;
   const newest = t.runs[0]; // the server lists runs newest first
+  const delivery = t.delivery ?? null; // M4 Task 19
+  const refusal = refusalOf(startDelivery.error);
 
   return (
     <div className="panes two">
@@ -57,7 +73,19 @@ export function TaskDetail() {
         </p>
         {t.body && <pre className="input">{t.body}</pre>}
         <div className="actions">
-          {t.status === "draft" && (
+          {/* M4 Task 19 */}
+          {delivery?.status === "draft" && (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => startDelivery.mutate()}
+            >
+              Start delivery
+            </button>
+          )}
+          {/* end M4 Task 19 */}
+          {t.status === "draft" && !delivery && (
             <button
               type="button"
               className="primary"
@@ -92,6 +120,20 @@ export function TaskDetail() {
           )}
         </div>
         {error && <p role="alert">{error.message}</p>}
+        {/* M4 Task 19: an admission refusal shows its reason and its fix. */}
+        {startDelivery.error && (
+          <p role="alert">
+            {refusal ? refusal.reason : startDelivery.error.message}
+            {refusal?.fix && (
+              <>
+                <br />
+                Fix: {refusal.fix}
+              </>
+            )}
+          </p>
+        )}
+        {delivery && <WorkflowTimeline task={t} delivery={delivery} />}
+        {/* end M4 Task 19 */}
         <h3 id="runs-heading">Runs</h3>
         {t.runs.length === 0 && <p className="muted">No runs yet.</p>}
         <ul className="runs" aria-labelledby="runs-heading">
@@ -110,6 +152,10 @@ export function TaskDetail() {
       <section aria-labelledby="timeline-heading">
         <h2 id="timeline-heading">Timeline</h2>
         {t.events.length === 0 && <p className="muted">No events yet.</p>}
+        {/* M4 final product: a long delivery's timeline keeps its newest events. */}
+        {delivery?.events_truncated && (
+          <p className="muted small">Showing the newest {t.events.length} events; older ones are not shown.</p>
+        )}
         <ol className="feed">
           {t.events.map((event, i) => (
             // Task events have no id in this payload; the list only grows.

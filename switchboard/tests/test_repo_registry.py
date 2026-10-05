@@ -231,8 +231,10 @@ async def test_add_clones_registers_and_the_daemon_config_sees_it(
             "alias": "app",
             "path": str(tmp_path / "repos" / "app"),
             "default_branch": "main",
+            "github": "octo/app",  # M4 Task 12: the slug that was cloned
         }
     ]
+    assert config.repo("app").github == "octo/app"  # M4 Task 12
     assert [k for k, _ in events(core)] == ["repo.clone_started", "repo.added"]
     # Nothing but the clone in repos_root: no staging dir left behind.
     assert sorted(p.name for p in (tmp_path / "repos").iterdir()) == ["app"]

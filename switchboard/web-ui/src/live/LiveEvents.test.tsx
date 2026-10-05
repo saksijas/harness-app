@@ -35,6 +35,20 @@ describe("keysFor", () => {
       keys.conversation,
     ]);
     expect(keysFor(event({ subject_type: "auth", subject_id: "me@example.com" }))).toEqual([]);
+    // M4 Task 19: a workflow event refreshes task views (the timeline), the
+    // inbox and that workflow's own queries; a workflow question also
+    // refreshes task views.
+    expect(keysFor(event({ subject_type: "workflow", subject_id: "wf_1", kind: "step.state" }))).toEqual([
+      keys.overview,
+      keys.inbox,
+      keys.tasks,
+      keys.workflow("wf_1"),
+    ]);
+    expect(
+      keysFor(
+        event({ subject_type: "question", subject_id: "q_2", kind: "question.raised", data: { workflow_id: "wf_1" } }),
+      ),
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1")]);
     // M3c: a repo add refreshes the repo list, the picker and its status.
     expect(keysFor(event({ subject_type: "repo", subject_id: "app", kind: "repo.added" }))).toEqual([
       keys.repos,

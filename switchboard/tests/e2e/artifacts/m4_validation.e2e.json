@@ -1,0 +1,335 @@
+[
+  {
+    "candidate": [
+      1,
+      "validation_failed"
+    ],
+    "cycles": [
+      1,
+      5
+    ],
+    "packet": {
+      "evidence": [
+        "`<python> -m pytest -q -p no:cacheprovider tests` (required check unit) exited 1; the last lines:",
+        "..F                                                                      [100%]",
+        "=================================== FAILURES ===================================",
+        "_____________________________ test_unlocked_is_202 _____________________________",
+        "",
+        "    def test_unlocked_is_202():",
+        ">       assert 1 == 2",
+        "E       assert 1 == 2",
+        "",
+        "tests/test_unlocked.py:2: AssertionError",
+        "=========================== short test summary info ============================",
+        "FAILED tests/test_unlocked.py::test_unlocked_is_202 - assert 1 == 2",
+        "1 failed, 2 passed <duration>"
+      ],
+      "ref": "va1/c1",
+      "severity": "Critical",
+      "summary_plain": "The required check unit failed."
+    },
+    "receipts": [
+      [
+        "unit",
+        true,
+        "failed",
+        1
+      ],
+      [
+        "lint",
+        false,
+        "failed",
+        1
+      ]
+    ],
+    "step": "1 a required command fails -> packet with its tail -> cycle 1",
+    "validation": [
+      1,
+      "failed"
+    ]
+  },
+  {
+    "advisory": [
+      "| lint (`false`), advisory | failed (exit 1) | 1s |"
+    ],
+    "body": [
+      "Plan summary:",
+      "",
+      "```text",
+      "Make POST /queue answer 409 for a locked task.",
+      "```",
+      "",
+      "## What changed",
+      "- queue: 409 for a locked task",
+      "- tests: the unlocked status",
+      "",
+      "## Files",
+      "3 files, +11 \u22120",
+      "- `core/queue.py` (+3 \u22120)",
+      "- `tests/test_queue.py` (+6 \u22120)",
+      "- `tests/test_unlocked.py` (+2 \u22120)",
+      "",
+      "## Verification",
+      "| command | result | duration |",
+      "|---|---|---|",
+      "| unit (`<python> -m pytest -q -p no:cacheprovider tests`), required | passed | 1s |",
+      "| lint (`false`), advisory | failed (exit 1) | 1s |",
+      "",
+      "Evidence digest `dig1` (Switchboard receipts; candidate `8224bce`).",
+      "",
+      "## Review",
+      "",
+      "Reviewed by Reviewer (codex) at `8224bce`: approved after 1 correction cycle (1 review round).",
+      "",
+      "Reviewer's summary:",
+      "",
+      "```text",
+      "Reviewed against the plan.",
+      "```",
+      "",
+      "<details><summary>Switchboard identity</summary>",
+      "",
+      "- task t1",
+      "- workflow wf1",
+      "- candidate cd1 (c2)",
+      "- verdict vd1",
+      "- plan so1 (sha256 <plan>)",
+      "- brief source form",
+      "- head `sha1` on base `sha2`",
+      "",
+      "</details>"
+    ],
+    "candidates": [
+      [
+        1,
+        "superseded",
+        "sha3"
+      ],
+      [
+        2,
+        "published",
+        "sha1"
+      ]
+    ],
+    "cycles": [
+      1,
+      5
+    ],
+    "ops": [
+      [
+        "push",
+        "succeeded",
+        1
+      ],
+      [
+        "pr",
+        "succeeded",
+        1
+      ]
+    ],
+    "prs": [
+      [
+        1,
+        false,
+        "sha1",
+        "sb-bot"
+      ]
+    ],
+    "receipts": [
+      [
+        "unit",
+        "failed",
+        1,
+        "..F                                                                      [100%]\n=================================== FAILURES ===================================\n_____________________________ test_unlocked_is_202 _____________________________\n\n    def test_unlocked_is_202():\n>       assert 1 == 2\nE       assert 1 == 2\n\ntests/test_unlocked.py:2: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_unlocked.py::test_unlocked_is_202 - assert 1 == 2\n1 failed, 2 passed <duration>"
+      ],
+      [
+        "lint",
+        "failed",
+        1,
+        ""
+      ],
+      [
+        "unit",
+        "passed",
+        0,
+        "...                                                                      [100%]\n3 passed <duration>"
+      ],
+      [
+        "lint",
+        "failed",
+        1,
+        ""
+      ]
+    ],
+    "step": "2 fixed -> passes (advisory lint fails, never blocks) -> PR",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        7,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        8,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        9,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        10,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "telegram": [
+      [
+        "\ud83e\udded Queue answers 409 \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ],
+      [
+        "PR opened: Queue answers 409 https://github.com/octo/app/pull/1",
+        "https://github.com/octo/app/pull/1"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "failed",
+        "dig2"
+      ],
+      [
+        1,
+        "passed",
+        "dig1"
+      ]
+    ],
+    "verdicts": [
+      [
+        "approved",
+        "accepted"
+      ]
+    ]
+  },
+  {
+    "infra": {
+      "checkouts": [
+        "t1.c1.check",
+        "t1.c1.check-2"
+      ],
+      "cycles": [
+        0,
+        5
+      ],
+      "question": {
+        "actions": [
+          "retry_validation",
+          "manual",
+          "cancel"
+        ],
+        "detail": "validation could not run: bwrap missing",
+        "error_kind": "infra_error"
+      },
+      "step": "infra",
+      "steps": [
+        [
+          1,
+          "plan",
+          "initial",
+          "succeeded"
+        ],
+        [
+          2,
+          "plan_gate",
+          "initial",
+          "succeeded"
+        ],
+        [
+          3,
+          "build",
+          "initial",
+          "succeeded"
+        ],
+        [
+          4,
+          "freeze",
+          "initial",
+          "succeeded"
+        ],
+        [
+          5,
+          "validate",
+          "initial",
+          "failed"
+        ],
+        [
+          6,
+          "validate",
+          "retry",
+          "succeeded"
+        ],
+        [
+          7,
+          "review",
+          "initial",
+          "running"
+        ]
+      ],
+      "validations": [
+        [
+          1,
+          "infra_error",
+          null
+        ],
+        [
+          2,
+          "passed",
+          "dig1"
+        ]
+      ]
+    },
+    "step": "3 a wrapper refusal is infra_error, no cycle"
+  }
+]

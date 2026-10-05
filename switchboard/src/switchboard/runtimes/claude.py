@@ -24,6 +24,7 @@ from claude_agent_sdk import (
 from switchboard.config import Config, SandboxConfig
 from switchboard.core import agent_setup, worktrees
 from switchboard.core.runs import RunClosed
+from switchboard.runtimes import worker_tools  # M4 Task 13a
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import decide
@@ -71,6 +72,7 @@ def _capability_hooks(
             spec.auto_allow_commands,
             spec.capability,
             allow_git=allow_git,
+            worker_tool=spec.routine_tool,  # M4 Task 13a
         )
         if d.kind == "allow":
             return {}
@@ -222,6 +224,17 @@ class ClaudeRuntime:
             extra["system_prompt"] = prompt
         if spec.effort:
             extra["effort"] = spec.effort
+        # M4 Task 13a: a step run gets exactly one Switchboard server, the
+        # in-process `switchboard_worker` (spec §10.2). strict_mcp_config below
+        # is unchanged, so with it on only this server loads (repo .mcp.json,
+        # user and plugin MCP config stay ignored).
+        if spec.routine_tool:
+            extra["mcp_servers"] = {
+                worker_tools.SERVER: worker_tools.build_worker_server(
+                    partial(self._routine, spec)
+                )
+            }
+        # end M4 Task 13a
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
             cli_path=self.cli_path,
@@ -312,6 +325,17 @@ class ClaudeRuntime:
                 raise
             return None
 
+    # M4 Task 13a
+    async def _routine(self, spec: RunSpec, body: dict[str, Any]) -> str:
+        """The `ask_orchestrator` handler: a routine question through Core
+        (`RunManager.question`); the answer's text, or STOPPED."""
+        answer = await self._ask(spec, "routine", body)
+        if answer is None:
+            return worker_tools.STOPPED
+        return str(answer.get("text", ""))
+
+    # end M4 Task 13a
+
     async def _can_use_tool(
         self,
         spec: RunSpec,
@@ -337,6 +361,7 @@ class ClaudeRuntime:
             spec.auto_allow_commands,
             spec.capability,
             allow_git=allow_git,
+            worker_tool=spec.routine_tool,  # M4 Task 13a
         )
         if decision.kind == "allow":
             return PermissionResultAllow()

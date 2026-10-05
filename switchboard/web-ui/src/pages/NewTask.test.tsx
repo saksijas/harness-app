@@ -307,3 +307,90 @@ test("Mode and Persona have exact accessible names, matched by one label each", 
   expect(screen.getAllByLabelText(/mode/i)).toHaveLength(1);
   expect(screen.getAllByLabelText(/persona/i)).toHaveLength(1);
 });
+
+// M4 Task 19. Failure modes: (7) Deliver mode sends one persona_id or a
+// runtime instead of the three role personas; (8) an unavailable persona is
+// preselected; (9) an admission refusal (422 {reason, fix}) shows as
+// "Request failed" without its fix; (10) a created-but-not-started delivery
+// is reported as a failure, inviting a duplicate create.
+const DELIVER_PERSONAS = [
+  ...PERSONAS,
+  persona({ id: "p_rev2", name: "Claude Reviewer", role: "review", runtime: "claude" }),
+];
+
+test("deliver mode: three persona pickers, defaults preselected, runtimes from the persona", async () => {
+  const calls = setup({ "GET /api/personas": () => json(DELIVER_PERSONAS) });
+  open();
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "deliver");
+  expect(screen.getByText(/A planner writes a plan you approve/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Persona")).toBeNull();
+  await waitFor(() => expect(screen.getByLabelText("Plan persona")).toHaveValue("p_plan"));
+  expect(screen.getByLabelText("Build persona")).toHaveValue("p_build");
+  // The first review persona is unavailable: the next available one is preselected.
+  expect(screen.getByLabelText("Review persona")).toHaveValue("p_rev2");
+  expect(screen.getByRole("option", { name: /Reviewer \(codex\) - unavailable/ })).toBeDisabled();
+  await userEvent.selectOptions(screen.getByLabelText("Build persona"), "p_codex");
+  expect(screen.queryByRole("button", { name: "Add to queue" })).toBeNull();
+  await userEvent.type(screen.getByLabelText("Title"), "Add health");
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+  const body = posted(calls);
+  expect(body).toMatchObject({
+    mode: "deliver",
+    start: true,
+    queue: false,
+    personas: { plan: "p_plan", build: "p_codex", review: "p_rev2" },
+  });
+  expect("runtime" in body).toBe(false);
+  expect("persona_id" in body).toBe(false);
+});
+
+test("deliver mode: an admission refusal shows its reason and fix", async () => {
+  setup({
+    "GET /api/personas": () => json(DELIVER_PERSONAS),
+    "POST /api/tasks": () =>
+      json(
+        {
+          detail: {
+            reason: "repo app has no github slug",
+            fix: "add github: owner/name to repos.yaml",
+            message: "repo app has no github slug (fix: add github: owner/name to repos.yaml)",
+          },
+        },
+        422,
+      ),
+  });
+  open();
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "deliver");
+  await userEvent.type(screen.getByLabelText("Title"), "Add health");
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("repo app has no github slug");
+  expect(alert).toHaveTextContent("Fix: add github: owner/name to repos.yaml");
+  expect(screen.getByTestId("location")).toHaveTextContent("/tasks/new");
+});
+
+test("deliver mode: created but not started says so and links the task", async () => {
+  setup({
+    "GET /api/personas": () => json(DELIVER_PERSONAS),
+    "POST /api/tasks": () =>
+      json(
+        {
+          ...task({ id: "t_new", status: "draft", mode: "deliver" }),
+          note: "no capacity",
+          refused: { task_id: "t_new", status: "draft", error: "GitHub login check failed", note: "created; do not create it again, use start_run" },
+        },
+        201,
+      ),
+  });
+  open();
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.selectOptions(screen.getByLabelText("Mode"), "deliver");
+  await userEvent.type(screen.getByLabelText("Title"), "Add health");
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  const status = await screen.findByRole("alert");
+  expect(status).toHaveTextContent("Created, but not started: GitHub login check failed");
+  expect(screen.getByRole("link", { name: "Open the task" })).toHaveAttribute("href", "/tasks/t_new");
+});

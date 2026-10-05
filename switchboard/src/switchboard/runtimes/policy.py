@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+# M4 Task 13a: spelled out here (runtimes/worker_tools.TOOL_ID, checked by
+# tests/test_routine.py) so the policy never imports the Claude SDK.
+WORKER_TOOL_ID = "mcp__switchboard_worker__ask_orchestrator"
+# end M4 Task 13a
 READ_TOOLS = {"Read", "Glob", "Grep", "LS", "TodoWrite"}
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -375,16 +379,25 @@ def decide(
     capability: str = "build",
     *,
     allow_git: bool = True,
+    worker_tool: bool = False,  # M4 Task 13a
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
     Any capability other than `build` is treated as `read_only` (fail closed).
     `allow_git=False` (read-only only): the runtime could not pin git to the
     repo's real config (see core.worktrees.readonly_git_env), so no `git`
-    command is auto-allowed.
+    command is auto-allowed. `worker_tool=True`: the run was given
+    Switchboard's own `ask_orchestrator` server (RunSpec.routine_tool).
     """
     if tool_name == "AskUserQuestion":
         return Decision("allow")  # routed to the operator by the runtime itself
+    # M4 Task 13a: the worker tool only raises a routine question (spec
+    # §10.2); both capabilities, so asking never needs a permission. Only
+    # when Switchboard passed the server itself: a repo MCP server (allow_mcp)
+    # could use the same name, and its tool is never auto-allowed.
+    if tool_name == WORKER_TOOL_ID and worker_tool:
+        return Decision("allow")
+    # end M4 Task 13a
     if tool_name == "Skill":
         skill = tool_input.get("skill") if isinstance(tool_input, dict) else None
         ok = isinstance(skill, str) and SKILL_NAME.fullmatch(skill) is not None

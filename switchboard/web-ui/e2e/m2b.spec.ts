@@ -305,22 +305,78 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const settingsOverflow = await overflow();
   expect(settingsOverflow, "Settings is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m3c-phone-settings.png", fullPage: true });
+  // Read before leaving Settings (M4 Task 19 visits the delivery pages next).
+  const settingsFacts = {
+    // By DOM: at phone width the rows are cards (display: block).
+    account_row: await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts(),
+    account_roles: accountRoles,
+    check_now: await checkAlert.innerText(),
+    picker: await pickerAlert.innerText(),
+    github_command: githubCommand, // M3c github login
+  };
+  // M4 Task 19: a delivered workflow's timeline (long SHAs, paths, slug,
+  // argv and an output tail with no break opportunity) and a plan waiting
+  // at its gate (raw HTML, a javascript: link, long unbroken lines) fit the
+  // phone; the plan's bottom bar is on screen. Nothing is answered.
+  const seeded = await control(page.request, "/_test/deliveries", {});
+  await page.goto(`/app/tasks/${seeded.delivered}`);
+  const rail = page.getByRole("list", { name: "Delivery phases" });
+  await expect(rail.getByRole("link", { name: "PR #1" })).toBeVisible();
+  await expect(rail.getByRole("heading", { name: "Review r2" })).toBeVisible();
+  await expect(rail.getByText(/^AssertionError:/)).toBeVisible();
+  for (const summary of await rail.locator("details > summary").all()) await summary.click();
+  const timelineHeadings = await rail.getByRole("heading").allInnerTexts();
+  const timelineOverflow = await overflow();
+  expect(timelineOverflow, "the delivery timeline is wider than the phone").toBeLessThanOrEqual(0);
+  await page.screenshot({ path: "test-results/m4-phone-timeline.png", fullPage: true });
+  await page.goto(`/app/tasks/${seeded.gate}/plan`);
+  await expect(page.getByRole("heading", { name: "Plan v1" })).toBeVisible();
+  const bar = page.getByRole("toolbar", { name: "Plan decision" });
+  await expect(bar.getByRole("button", { name: "Approve" })).toBeEnabled();
+  const barBox = await bar.boundingBox();
+  const viewport = page.viewportSize() ?? { width: 0, height: 0 };
+  const barOnScreen =
+    barBox !== null && barBox.y >= 0 && barBox.y + barBox.height <= viewport.height;
+  expect(barOnScreen, "the plan's bottom bar is off screen").toBe(true);
+  const planHtml = {
+    img: await page.locator(".markdown img").count(),
+    script: await page.locator(".markdown script").count(),
+    links: await page.locator(".markdown a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))),
+  };
+  expect(planHtml).toEqual({ img: 0, script: 0, links: ["https://example.com/docs"] });
+  const planOverflow = await overflow();
+  expect(planOverflow, "the plan page is wider than the phone").toBeLessThanOrEqual(0);
+  await page.screenshot({ path: "test-results/m4-phone-plan.png", fullPage: true });
+  await bar.getByRole("button", { name: "Edit" }).click();
+  await expect(page.getByRole("textbox", { name: "Plan Markdown" })).toBeVisible();
+  const editorOverflow = await overflow();
+  expect(editorOverflow, "the plan editor is wider than the phone").toBeLessThanOrEqual(0);
+  await page.getByRole("region", { name: "Edit the plan" }).getByRole("button", { name: "Close" }).click();
+  await bar.getByRole("button", { name: "Request changes" }).click();
+  await expect(page.getByRole("textbox", { name: "What should change?" })).toBeVisible();
+  const changesOverflow = await overflow();
+  expect(changesOverflow, "the change request sheet is wider than the phone").toBeLessThanOrEqual(0);
+  // end M4 Task 19
   steps.push({
     step: "9 on a phone no page is wider than the screen and Inbox stays in reach",
     hook: hookText,
-    settings: {
-      // By DOM: at phone width the rows are cards (display: block).
-      account_row: await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts(),
-      account_roles: accountRoles,
-      check_now: await checkAlert.innerText(),
-      picker: await pickerAlert.innerText(),
-      github_command: githubCommand, // M3c github login
-    },
+    settings: settingsFacts,
     overflow_px: {
       run: runOverflow,
       personas: personasOverflow,
       new_task: newTaskOverflow,
       settings: settingsOverflow,
+      // M4 Task 19
+      delivery_timeline: timelineOverflow,
+      plan_page: planOverflow,
+      plan_editor: editorOverflow,
+      plan_request_changes: changesOverflow,
+    },
+    // M4 Task 19
+    delivery: {
+      timeline_headings: timelineHeadings,
+      plan_bar_on_screen: barOnScreen,
+      plan_html: planHtml,
     },
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(

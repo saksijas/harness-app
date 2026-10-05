@@ -1,0 +1,1231 @@
+"""The shared `world` fixture for M4 delivery tests (Task 11b; Tasks 12,
+13a, 13b, 14, 15, 16 and the E2E harness of Task 18 build on it).
+
+Use it in a test module with
+
+    from tests import workflow_fixtures
+
+    world = workflow_fixtures.world
+
+(a plain assignment: an imported fixture name trips ruff's F811 at every
+test that takes `world` as an argument).
+
+A `World` is a real Core + RunManager + DeliveryEngine (with the real
+`AgentSteps` of Task 11b) over a real git repository, with fakes only at
+the external boundaries:
+
+- `FakeRuntime` for `claude` and `codex` (`world.claude`, `world.codex`);
+  accounts `claude-a`, `claude-b` (Claude) and `codex-a` (Codex);
+- the seeded personas (Planner/claude, Builder/claude, Reviewer/codex):
+  `world.personas == {"plan": id, "build": id, "review": id}`;
+  `world.persona(name, role=, runtime=, capability=, preferred_accounts=)`
+  creates another one and returns its id;
+- the repo `app` (`world.repo`, a RepoConfig with `github="octo/app"`) is a
+  clone of the bare "GitHub" remote `world.bare`, reached through `insteadOf`
+  in Switchboard's own `<state>/git/remote.gitconfig`; `world.src` is an
+  upstream working copy (`world.push_upstream(path, text, msg)` lands a
+  commit on the remote's `main`); HOME is a temp dir;
+- the fake `gh` of Task 6 (`world.github`, a GitHubAuth; state in
+  `world.gh_dir/fake_state.json` with `login: sb-bot`; `world.gh_state()`,
+  `world.set_gh(**over)`);
+- an injected clock (`world.clock.now`, `world.clock.tick(seconds)`) used by
+  Core, and an injected monotonic (`world.monotonic`) used by the engine;
+- a Telegram stand-in: a RunManager listener recording `(kind, data)` in
+  `world.notified` (`world.kinds()` lists the kinds), registered BEFORE the
+  engine's listener, as `app.py` does (Task 11b review M9); `world.notices`
+  records the message ids the engine posted through `notify_operator`;
+- busy-workspace re-kicks never fire on their own: `engine.busy_retry_seconds`
+  is a day (Task 11b review M9). `await world.fire_busy_timers()` fires
+  every pending one now and settles (a test that meets WorkspaceBusy frees
+  the holder, then calls it).
+
+Driving a delivery:
+
+- `world.deliver(title=, body=, personas=)` -> `Delivery(task_id, wf_id,
+  first_step_id)`: a `deliver` task, its workflow, admitted at the remote's
+  `main` (fetched into Core's target ref first);
+- `await world.advance(wf_id)`: `engine.advance` + `settle()` (every kicked
+  background task finished);
+- `world.view(wf_id)`, `world.open_step(wf_id)`, `world.question(wf_id)`,
+  `world.step(step_id)`, `world.run_of(step_id)`;
+- `await world.answer(question_id, {...})`: through `manager.answer`, then
+  `settle()`;
+- `world.agent`: the scripted agent. It only acts when the test says so:
+  `workspace(step_id)`, `write(step_id, name, content)`,
+  `write_plan(step_id, ...)`, `write_build(step_id, ...)`,
+  `write_verdict(step_id, body)`, `commit(step_id, path, text, msg)`,
+  `await finish(step_id, summary)` (the run's turn ends: `turn_finished`,
+  which notifies `run_idle`; the engine listener kicks `advance`; then
+  `settle()`), `prompt(step_id)` (the text the run was started, resumed or
+  sent with last);
+- `world.fake_core_steps()` installs stand-ins for the Core steps that are
+  not built yet (freeze: a candidate row measured with plain git; validate:
+  a passed validation row and the review step's input), written with raw
+  SQL; Tasks 14 and 15 replace them with the real runners.
+
+Later tasks append helpers at the END of this file only, each in its own
+fenced block (`# M4 Task <n>` ... `# end M4 Task <n>`), as module functions
+or by assigning methods to `World` (an end-of-file merge conflict is
+resolved by keeping both blocks).
+"""
+
+import asyncio
+import hashlib
+import json
+import shutil
+import subprocess
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from switchboard.config import AccountConfig, Config, RepoConfig, Settings
+from switchboard.core import capacity, persona_seed, persona_store
+from switchboard.core.github import GitHubAuth
+from switchboard.core.models import Run
+from switchboard.core.personas import PersonaSpec
+from switchboard.core.runs import RunManager
+from switchboard.core.service import Core
+from switchboard.core.store import connect, new_id
+from switchboard.runtimes.fake import FakeRuntime
+from switchboard.workflow import gitops, outputs, records, transitions
+from switchboard.workflow.engine import DeliveryEngine
+from switchboard.workflow.records import Step, WorkflowView
+from tests.test_worktrees import _ENV, git, make_repo
+
+FAKE_GH = Path(__file__).parent / "fakes" / "fake_gh.py"
+GIT_ID = ["-c", "user.email=t@t", "-c", "user.name=t"]
+DIGEST = "sha256:" + "e" * 64
+
+
+class Clock:
+    """The injected wall clock (Core) and monotonic clock (the engine)."""
+
+    def __init__(self) -> None:
+        self.now = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
+        self.mono = 1000.0
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def monotonic(self) -> float:
+        return self.mono
+
+    def tick(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+        self.mono += seconds
+
+
+@dataclass(frozen=True)
+class Delivery:
+    task_id: str
+    wf_id: str
+    first_step_id: str
+
+
+def _git_in(cwd: Path, *args: str) -> str:
+    return git(*args, cwd=cwd)
+
+
+def commit_file(cwd: Path, name: str, text: str, msg: str) -> str:
+    (cwd / name).parent.mkdir(parents=True, exist_ok=True)
+    (cwd / name).write_text(text)
+    _git_in(cwd, "add", "-A")
+    _git_in(cwd, *GIT_ID, "commit", "-q", "-m", msg)
+    return _git_in(cwd, "rev-parse", "HEAD")
+
+
+class Agent:
+    """The scripted agent: writes outputs and ends turns when told to."""
+
+    def __init__(self, world: "World") -> None:
+        self.w = world
+
+    def workspace(self, step_id: str) -> Path:
+        step = records.get_step(self.w.core, step_id)
+        assert step.workspace_id, f"step {step_id} has no workspace yet"
+        return Path(records.get_workspace(self.w.core, step.workspace_id).path)
+
+    def out_dir(self, step_id: str) -> Path:
+        return self.workspace(step_id) / outputs.out_dir_rel(step_id)
+
+    def write(self, step_id: str, name: str, content: str | bytes | dict) -> Path:
+        path = self.out_dir(step_id) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, dict):
+            content = json.dumps(content)
+        if isinstance(content, str):
+            content = content.encode()
+        path.write_bytes(content)
+        return path
+
+    def write_plan(
+        self,
+        step_id: str,
+        *,
+        summary: str = "Add a health endpoint.",
+        criteria: tuple[str, ...] = ("GET /health answers 200",),
+        risks: tuple[str, ...] = (),
+        md: str = "# Plan\n\n1. Add the route.\n2. Test it.\n",
+    ) -> None:
+        self.write(
+            step_id,
+            "plan.json",
+            {
+                "schema": "switchboard.plan/1",
+                "step_id": step_id,
+                "plan_file": "plan.md",
+                "summary_plain": summary,
+                "acceptance_criteria": list(criteria),
+                "risks": list(risks),
+                "open_decisions": [],
+            },
+        )
+        self.write(step_id, "plan.md", md)
+
+    def write_build(
+        self,
+        step_id: str,
+        *,
+        summary: str = "Added the endpoint and its test.",
+        addressed: list[dict] | None = None,
+        blockers: list[str] | None = None,
+        head: str | None = None,
+    ) -> None:
+        self.write(
+            step_id,
+            "build.json",
+            {
+                "schema": "switchboard.build/1",
+                "step_id": step_id,
+                "summary_plain": summary,
+                "claimed_head_sha": head,
+                "tests_run": [],
+                "addressed": addressed or [],
+                "blockers": blockers or [],
+            },
+        )
+
+    def write_verdict(self, step_id: str, body: dict) -> None:
+        self.write(step_id, "verdict.json", body)
+
+    def commit(self, step_id: str, name: str, text: str, msg: str) -> str:
+        return commit_file(self.workspace(step_id), name, text, msg)
+
+    async def finish(self, step_id: str, summary: str = "done") -> Run:
+        """The step's run ends its turn (`turn_finished` -> `run_idle`)."""
+        run = self.w.run_of(step_id)
+        assert run is not None, f"step {step_id} has no run"
+        await self.w.manager.turn_finished(run.id, summary)
+        await self.w.settle()
+        return self.w.core.get_run(run.id)
+
+    def runtime(self, run: Run) -> FakeRuntime:
+        return self.w.runtimes[run.runtime]
+
+    def prompt(self, step_id: str) -> str:
+        """The last text the step's run got (start, resume or send)."""
+        run = self.w.run_of(step_id)
+        assert run is not None
+        rt = self.runtime(run)
+        texts = [(p, "start") for s, p in rt.started if s.run_id == run.id]
+        texts += [(p, "resume") for s, p in rt.resumed if s.run_id == run.id]
+        texts += [(t, "send") for rid, t, _ in rt.sent if rid == run.id]
+        assert texts, f"run {run.id} got no prompt"
+        return texts[-1][0]
+
+
+class FakeFreeze:
+    """Stand-in freeze (until Task 14): a candidate row for the build
+    worktree's HEAD, measured with plain git, then the validate step."""
+
+    def __init__(self, world: "World") -> None:
+        self.w = world
+        self.calls: list[str] = []
+
+    async def run(self, view: WorkflowView, step: Step) -> None:
+        self.calls.append(step.id)
+        core = self.w.core
+        build = next(
+            w
+            for w in reversed(records.live_workspaces(core, view.task.id))
+            if w.kind == "build"
+        )
+        head = await asyncio.to_thread(_git_in, Path(build.path), "rev-parse", "HEAD")
+        tree = await asyncio.to_thread(
+            _git_in, Path(build.path), "rev-parse", "HEAD^{tree}"
+        )
+        cand = self.w.insert_candidate(view, step, head_sha=head, tree_sha=tree)
+        transitions.close_and_next(
+            core, step.id, "succeeded", "validate", input={"candidate_id": cand}
+        )
+
+
+class FakeValidate:
+    """Stand-in validate (until Task 14): a passed validation, then the
+    review step with the binding (and `rereview_of` when the candidate
+    answers an earlier verdict, if a test sets `self.rereview_of`)."""
+
+    def __init__(self, world: "World") -> None:
+        self.w = world
+        self.calls: list[str] = []
+        self.rereview_of: str | None = None
+
+    async def run(self, view: WorkflowView, step: Step) -> None:
+        self.calls.append(step.id)
+        core = self.w.core
+        cand = records.get_candidate(core, step.input["candidate_id"])
+        vid = self.w.insert_validation(cand.id)
+        inp: dict[str, Any] = {
+            "candidate_id": cand.id,
+            "validation_id": vid,
+            "binding": {
+                "repository": view.task.repo,
+                "branch": cand.branch,
+                "reviewed_sha": cand.head_sha,
+                "base_sha": cand.base_sha,
+                "evidence_digest": DIGEST,
+            },
+        }
+        if self.rereview_of:
+            inp["rereview_of"] = self.rereview_of
+        transitions.close_and_next(core, step.id, "succeeded", "review", input=inp)
+
+
+class World:
+    def __init__(
+        self,
+        tmp: Path,
+        config: Config,
+        clock: Clock,
+        *,
+        github: GitHubAuth,
+        gh_dir: Path,
+        src: Path,
+        bare: Path,
+    ) -> None:
+        self.tmp, self.config, self.clock = tmp, config, clock
+        self.github, self.gh_dir, self.src, self.bare = github, gh_dir, src, bare
+        self.repo = config.repos[0]
+        self.core = Core(connect(config.settings.db_path), clock=clock)
+        capacity.sync_accounts(self.core, config.accounts)
+        persona_seed.seed_personas(self.core)
+        self.claude, self.codex = FakeRuntime(), FakeRuntime()
+        self.runtimes = {"claude": self.claude, "codex": self.codex}
+        self.manager = RunManager(self.core, config, self.runtimes)
+        self.claude.callbacks = self.codex.callbacks = self.manager
+        self.notices: list[str] = []
+        self.monotonic = clock.monotonic
+        self.engine = DeliveryEngine(
+            self.core,
+            self.manager,
+            config,
+            github=self.github,
+            check_runner=None,
+            monotonic=clock.monotonic,
+            notify_operator=self.notices.append,
+        )
+        # Task 11b review M9: no busy re-kick fires on a real timer in a
+        # test; `fire_busy_timers()` fires them on demand.
+        self.engine.busy_retry_seconds = 86_400.0
+        self.manager.workflow_guard = self.engine
+        self.notified: list[tuple[str, dict]] = []
+
+        async def telegram(kind: str, data: dict) -> None:
+            self.notified.append((kind, data))
+
+        # Task 11b review M9: Telegram first, then the engine (as app.py).
+        self.manager.listeners.append(telegram)
+        self.manager.listeners.append(self.engine.listener)
+        by_name = {p.name: p.id for p in persona_store.list_personas(self.core)}
+        self.personas = {
+            "plan": by_name["Planner"],
+            "build": by_name["Builder"],
+            "review": by_name["Reviewer"],
+        }
+        self.agent = Agent(self)
+
+    # --- reading --------------------------------------------------------
+
+    def kinds(self) -> list[str]:
+        return [k for k, _ in self.notified]
+
+    def view(self, wf_id: str) -> WorkflowView:
+        return records.load_view(self.core, wf_id)
+
+    def open_step(self, wf_id: str) -> Step | None:
+        return records.open_step(self.core, wf_id)
+
+    def step(self, step_id: str) -> Step:
+        return records.get_step(self.core, step_id)
+
+    def steps(self, wf_id: str) -> list[Step]:
+        return records.steps_of(self.core, wf_id)
+
+    def question(self, wf_id: str):
+        return records.pending_question(self.core, wf_id)
+
+    def run_of(self, step_id: str) -> Run | None:
+        return records.run_for_step(self.core, step_id)
+
+    def gh_state(self) -> dict:
+        return json.loads((self.gh_dir / "fake_state.json").read_text())
+
+    def set_gh(self, **over: Any) -> None:
+        state = self.gh_state()
+        state.update(over)
+        (self.gh_dir / "fake_state.json").write_text(json.dumps(state))
+
+    # --- acting ---------------------------------------------------------
+
+    def persona(
+        self,
+        name: str,
+        *,
+        role: str,
+        runtime: str,
+        capability: str,
+        preferred_accounts: tuple[str, ...] = (),
+    ) -> str:
+        spec = PersonaSpec(
+            name=name,
+            role=role,  # type: ignore[arg-type]
+            runtime=runtime,  # type: ignore[arg-type]
+            capability=capability,  # type: ignore[arg-type]
+            preferred_accounts=list(preferred_accounts),
+        )
+        return persona_store.create_persona(self.core, spec).id
+
+    def remote_main(self) -> str:
+        return subprocess.run(
+            ["git", "rev-parse", "main"],
+            cwd=self.bare,
+            capture_output=True,
+            text=True,
+            check=True,
+            env=_ENV,
+        ).stdout.strip()
+
+    def push_upstream(self, name: str, text: str, msg: str) -> str:
+        sha = commit_file(self.src, name, text, msg)
+        subprocess.run(
+            ["git", "push", "-q", str(self.bare), "HEAD:main"],
+            cwd=self.src,
+            check=True,
+            capture_output=True,
+            env=_ENV,
+        )
+        return sha
+
+    def deliver(
+        self,
+        *,
+        title: str = "Add a health endpoint",
+        body: str = "**You** (telegram): please add GET /health",
+        personas: dict[str, str] | None = None,
+        cycle_cap: int = 5,
+    ) -> Delivery:
+        """A `deliver` task and its workflow, admitted at the remote's main
+        (fetched into Core's target ref, as Task 12's start does)."""
+        auth = gitops.remote_auth(self.github, self.config.settings.db_path.parent)
+        start = gitops.fetch_target(auth, self.repo, "octo/app", "main").target_sha
+        task = self.core.create_task(
+            title, "app", body=body, mode="code", workflow="deliver"
+        )
+        wf = transitions.create_workflow(
+            self.core,
+            task_id=task.id,
+            personas=personas or dict(self.personas),
+            cycle_cap=cycle_cap,
+            branch=f"sb/{task.id}",
+            base_ref="main",
+            repo_slug="octo/app",
+        )
+        first = transitions.admit(
+            self.core, wf, by="operator", via="api", start_sha=start, message_id=None
+        )
+        return Delivery(task.id, wf, first)
+
+    async def settle(self) -> None:
+        await self.engine.settle()
+
+    async def advance(self, wf_id: str) -> None:
+        await self.engine.advance(wf_id)
+        await self.settle()
+
+    async def fire_busy_timers(self) -> None:
+        """Fire every pending busy-workspace re-kick now, then settle."""
+        timers = self.engine._busy_timers
+        for wf_id, timer in list(timers.items()):
+            timer.cancel()
+            timers.pop(wf_id, None)
+            self.engine.kick(wf_id)
+        await self.settle()
+
+    async def answer(self, question_id: str, body: dict, *, by: str = "user") -> Any:
+        q = await self.manager.answer(question_id, body, via="api", by=by)
+        await self.settle()
+        return q
+
+    def fake_core_steps(self) -> SimpleNamespace:
+        freeze, validate = FakeFreeze(self), FakeValidate(self)
+        self.engine.runners["freeze"] = freeze
+        self.engine.runners["validate"] = validate
+        return SimpleNamespace(freeze=freeze, validate=validate)
+
+    # --- raw rows (until Task 14's writers exist) ---------------------------
+
+    def insert_candidate(
+        self, view: WorkflowView, step: Step, *, head_sha: str, tree_sha: str
+    ) -> str:
+        core, wf = self.core, view.workflow
+        seq = len(records.candidates_of(core, wf.id)) + 1
+        cid = new_id("cd")
+        now = core.now()
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO candidates (id, workflow_id, step_id, seq, branch,"
+                " head_sha, tree_sha, base_sha, target_ref, target_sha,"
+                " changed_json, files_changed, insertions, deletions, status,"
+                " created_at, updated_at) VALUES"
+                " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 1, 1, 0, 'frozen', ?, ?)",
+                (
+                    cid,
+                    wf.id,
+                    step.id,
+                    seq,
+                    wf.branch,
+                    head_sha,
+                    tree_sha,
+                    wf.start_sha,
+                    "refs/switchboard/target/main",
+                    wf.start_sha,
+                    now,
+                    now,
+                ),
+            )
+        return cid
+
+    def insert_validation(self, candidate_id: str) -> str:
+        core = self.core
+        vid = "va_" + hashlib.sha256(candidate_id.encode()).hexdigest()[:12]
+        attempt = len(records.validations_of(core, candidate_id)) + 1
+        if attempt > 1:
+            vid = new_id("va")
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO validations (id, candidate_id, attempt, status,"
+                " config_digest, evidence_digest, started_at, finished_at)"
+                " VALUES (?, ?, ?, 'passed', ?, ?, ?, ?)",
+                (
+                    vid,
+                    candidate_id,
+                    attempt,
+                    "sha256:" + "c" * 64,
+                    DIGEST,
+                    core.now(),
+                    core.now(),
+                ),
+            )
+        return vid
+
+
+def _run(*args: str, cwd: Path | None = None) -> None:
+    subprocess.run(list(args), cwd=cwd, check=True, capture_output=True, env=_ENV)
+
+
+@pytest.fixture
+async def world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[World]:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text("")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    # The "GitHub" remote: a bare repo under remotes/octo/app.git.
+    src = tmp_path / "src"
+    make_repo(src)
+    commit_file(src, "README.md", "app\n", "readme")
+    remotes = tmp_path / "remotes"
+    bare = remotes / "octo" / "app.git"
+    bare.parent.mkdir(parents=True)
+    _run("git", "clone", "-q", "--bare", str(src), str(bare))
+    clone = tmp_path / "repo"
+    _run("git", "clone", "-q", str(bare), str(clone))
+    # The fake gh (Task 6).
+    gh_dir = tmp_path / "ghdir"
+    gh_dir.mkdir()
+    exe = tmp_path / "gh"
+    shutil.copy(FAKE_GH, exe)
+    exe.chmod(0o755)
+    state = {
+        "login": "sb-bot",
+        "prs": [],
+        "next": 1,
+        "fail": {},
+        "calls": [],
+        "branch_heads": {},
+        "FAKE_GH_REMOTES": str(remotes),
+    }
+    (gh_dir / "fake_state.json").write_text(json.dumps(state))
+    state_dir = tmp_path / "state"
+    config = Config(
+        settings=Settings(
+            db_path=state_dir / "sb.db",
+            worktree_root=tmp_path / "worktrees",
+            tailscale_login="me@example.com",
+            max_concurrent_runs=4,
+            dashboard_dir=tmp_path / "no-dashboard",
+        ),
+        accounts=[
+            AccountConfig(
+                alias="claude-a", provider="claude", config_dir=tmp_path / "ca"
+            ),
+            AccountConfig(
+                alias="claude-b", provider="claude", config_dir=tmp_path / "cb"
+            ),
+            AccountConfig(
+                alias="codex-a", provider="codex", config_dir=tmp_path / "xa"
+            ),
+        ],
+        repos=[RepoConfig(alias="app", path=clone, github="octo/app")],
+    )
+    # Switchboard's own remote gitconfig carries the E2E "GitHub" insteadOf.
+    remote_cfg = gitops.remote_gitconfig(state_dir)
+    with open(remote_cfg, "a") as cfg:
+        cfg.write(f'[url "file://{remotes}/"]\n\tinsteadOf = https://github.com/\n')
+    w = World(
+        tmp_path,
+        config,
+        Clock(),
+        github=GitHubAuth(str(exe), gh_dir),
+        gh_dir=gh_dir,
+        src=src,
+        bare=bare,
+    )
+    try:
+        yield w
+    finally:
+        await w.engine.stop()
+
+
+# M4 Task 12
+# Intake and admission helpers. `world.admittable()` gives the repo an empty
+# `validation:` block (admission refuses a repo without one); `break_(what)`
+# / `fix(what)` make one admission precondition fail and pass again:
+#   no_validation     the repo has no `validation:` block
+#   foreign_origin    .git/config's origin points at github.com/evil/app
+#   no_github         no `github:` and an origin that is not a GitHub URL
+#   no_codex_account  no Codex account in the config (the default Reviewer)
+#   gh_logged_out     the fake gh fails `gh api user`
+#   remote_gone       the bare "GitHub" remote is moved away (fetch fails)
+
+
+def _t12_set_repo(self: World, **update: Any) -> RepoConfig:
+    new = self.repo.model_copy(update=update)
+    idx = next(n for n, r in enumerate(self.config.repos) if r.alias == new.alias)
+    self.config.repos[idx] = new
+    self.repo = new
+    return new
+
+
+def _t12_admittable(self: World) -> World:
+    from switchboard.config import ValidationConfig
+
+    _t12_set_repo(self, validation=ValidationConfig())
+    return self
+
+
+def _t12_origin(self: World, url: str) -> None:
+    _run("git", "remote", "set-url", "origin", url, cwd=self.repo.path)
+
+
+def _t12_break(self: World, what: str) -> None:
+    saved: dict[str, Any] = self.__dict__.setdefault("_t12_saved", {})
+    if what == "no_validation":
+        _t12_set_repo(self, validation=None)
+    elif what == "foreign_origin":
+        _t12_origin(self, "https://github.com/evil/app.git")
+    elif what == "no_github":
+        _t12_set_repo(self, github=None)
+    elif what == "no_codex_account":
+        saved[what] = list(self.config.accounts)
+        _t12_drop_account(self, "codex-a")
+    elif what == "gh_logged_out":
+        self.set_gh(fail={"user": "error"})
+    elif what == "remote_gone":
+        self.bare.rename(self.bare.with_name("app.gone"))
+    else:
+        raise ValueError(f"unknown breakage {what!r}")
+
+
+def _t12_fix(self: World, what: str) -> None:
+    saved: dict[str, Any] = self.__dict__.setdefault("_t12_saved", {})
+    if what == "no_validation":
+        _t12_admittable(self)
+    elif what == "foreign_origin":
+        _t12_origin(self, str(self.bare))
+    elif what == "no_github":
+        _t12_set_repo(self, github="octo/app")
+    elif what == "no_codex_account":
+        self.config.accounts[:] = saved.pop(what)
+    elif what == "gh_logged_out":
+        self.set_gh(fail={})
+    elif what == "remote_gone":
+        self.bare.with_name("app.gone").rename(self.bare)
+    else:
+        raise ValueError(f"unknown breakage {what!r}")
+
+
+def _t12_drop_account(self: World, alias: str) -> None:
+    """Remove a configured account in place (the manager and the engine hold
+    the same Config)."""
+    self.config.accounts[:] = [a for a in self.config.accounts if a.alias != alias]
+
+
+World.set_repo = _t12_set_repo  # type: ignore[attr-defined]
+World.admittable = _t12_admittable  # type: ignore[attr-defined]
+World.break_ = _t12_break  # type: ignore[attr-defined]
+World.fix = _t12_fix  # type: ignore[attr-defined]
+World.drop_account = _t12_drop_account  # type: ignore[attr-defined]
+World.remote_head = World.remote_main  # type: ignore[attr-defined]
+# end M4 Task 12
+
+
+# M4 Task 13a: routine questions. `routine_world(world)` installs the
+# RoutineRouter (with `world.orchestrator_up`, default True) the daemon
+# wires in app.build; the World methods below start step runs and drive
+# the Telegram channel's restart path.
+def routine_world(w: World) -> Any:
+    from switchboard.workflow.routine import RoutineRouter
+
+    w.orchestrator_up = True  # type: ignore[attr-defined]
+    router = RoutineRouter(w.manager, lambda: w.orchestrator_up)  # type: ignore[attr-defined]
+    w.manager.listeners.append(router.listener)
+    w.routine_router = router  # type: ignore[attr-defined]
+    return router
+
+
+async def _routine_settle(self: World) -> None:
+    """Every escalation the RoutineRouter scheduled has finished."""
+    await asyncio.sleep(0)
+    await self.routine_router.settle()  # type: ignore[attr-defined]
+
+
+async def _start_step_run(
+    self: World, runtime: str = "claude", *, step: str = "plan"
+) -> Run:
+    """A fresh delivery's step run: the plan step (Planner on `runtime`) or,
+    with step="build", the build step after the plan was approved."""
+    personas = dict(self.personas)
+    if runtime == "codex":
+        personas["plan"] = self.persona(
+            f"Codex planner {new_id('p')}",
+            role="plan",
+            runtime="codex",
+            capability="read_only",
+        )
+    d = self.deliver(personas=personas, title=f"routine {new_id('t')}")
+    await self.advance(d.wf_id)
+    step_id = d.first_step_id
+    if step == "build":
+        self.agent.write_plan(step_id)
+        await self.agent.finish(step_id)
+        q = self.question(d.wf_id)
+        assert q is not None
+        await self.answer(q.id, {"action": "approve"})
+        build = self.open_step(d.wf_id)
+        assert build is not None and build.kind == "build"
+        step_id = build.id
+    run = self.run_of(step_id)
+    assert run is not None, f"step {step_id} has no run"
+    return run
+
+
+async def _spec_for_step_run(self: World, runtime: str) -> Any:
+    run = await self.start_step_run(runtime)  # type: ignore[attr-defined]
+    started = self.runtimes[runtime].started
+    return next(s for s, _ in started if s.run_id == run.id)
+
+
+async def _raise_routine_question(self: World, *, escalated: bool) -> Any:
+    from switchboard.workflow import routine
+
+    run = await self.start_step_run()  # type: ignore[attr-defined]
+    asks = self.__dict__.setdefault("routine_asks", [])
+    asks.append(self.claude.ask(run.id, "routine", {"question": "where?"}))
+    await asyncio.sleep(0)
+    q = self.core.pending_question_for(run.id)
+    assert q is not None and q.kind == "routine"
+    if escalated:
+        q = await routine.escalate_routine(self.manager, q.id, "", by="orchestrator")
+    return q
+
+
+def telegram_channel(w: World) -> tuple[Any, Any]:
+    """A real TelegramChannel over the fake Bot API (tests/telegram_fakes)."""
+    from switchboard.channels.telegram import TelegramChannel
+    from tests.telegram_fakes import BASE, CHAT, FakeApi
+
+    api = FakeApi()
+
+    async def no_sleep(_: float) -> None:
+        return None
+
+    channel = TelegramChannel(
+        w.manager, api, chat_id=CHAT, base_url=BASE, sleep=no_sleep,
+        monotonic=lambda: 0.0,
+    )  # fmt: skip
+    return channel, api
+
+
+def _resend_after_restart(self: World) -> list[str]:
+    """A fresh channel (empty outbox, as after a restart) runs
+    `resend_undelivered`; the question ids it queued, in order."""
+    channel, _ = telegram_channel(self)
+    channel.resend_undelivered()
+    queued: list[str] = []
+    while not channel._outbox.empty():
+        item = channel._outbox.get_nowait()
+        if item.message_id is not None:
+            qid = self.core.get_message(item.message_id).question_id
+            if qid is not None:
+                queued.append(qid)
+    return queued
+
+
+World.routine_settle = _routine_settle  # type: ignore[attr-defined]
+World.start_step_run = _start_step_run  # type: ignore[attr-defined]
+World.spec_for_step_run = _spec_for_step_run  # type: ignore[attr-defined]
+World.raise_routine_question = _raise_routine_question  # type: ignore[attr-defined]
+World.resend_after_restart = _resend_after_restart  # type: ignore[attr-defined]
+# end M4 Task 13a
+
+
+# M4 Task 13b: Codex step runs on the REAL CodexRuntime over the scripted
+# app-server (tests/fakes/fake_codex_app_server.py). Server requests in a
+# script's turn carry a `name` (the fake logs the client's reply under it):
+# `world.wait_reply(fake, name)` waits for that reply,
+# `world.method_not_found(fake, name)` says whether it was METHOD_NOT_FOUND.
+# Call `await world.close_codex()` before the test ends.
+async def _t13b_wait_until(cond: Any, what: str, timeout: float = 10.0) -> Any:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline:
+        if value := cond():
+            return value
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+async def _start_codex_step_run(self: World, fake: Any, *, step: str = "plan") -> Run:
+    """A fresh delivery's step run on a real CodexRuntime over `fake`
+    (`step="plan"`: a Codex Planner; `step="build"`: a Codex Builder after
+    the plan step on the default Claude Planner was approved)."""
+    from switchboard.runtimes.codex import CodexRuntime
+
+    runtime = CodexRuntime(fake.command, lambda _config_dir: dict(fake.env))
+    runtime.callbacks = self.manager
+    self.__dict__.setdefault("_t13b_runtimes", []).append(runtime)
+    self.runtimes["codex"] = runtime  # type: ignore[assignment]  # the manager's dict
+    personas = dict(self.personas)
+    if step == "plan":
+        personas["plan"] = self.persona(
+            f"Codex planner {new_id('p')}",
+            role="plan",
+            runtime="codex",
+            capability="read_only",
+        )
+    else:
+        personas["build"] = self.persona(
+            f"Codex builder {new_id('p')}",
+            role="build",
+            runtime="codex",
+            capability="build",
+        )
+    d = self.deliver(personas=personas, title=f"codex routine {new_id('t')}")
+    await self.advance(d.wf_id)
+    step_id = d.first_step_id
+    if step == "build":
+        self.agent.write_plan(step_id)
+        await self.agent.finish(step_id)
+        q = self.question(d.wf_id)
+        assert q is not None
+        await self.answer(q.id, {"action": "approve"})
+        build = self.open_step(d.wf_id)
+        assert build is not None and build.kind == "build"
+        step_id = build.id
+    run = self.run_of(step_id)
+    assert run is not None, f"step {step_id} has no run"
+    await _t13b_wait_until(lambda: fake.received("turn/start"), "the first turn")
+    return run
+
+
+async def _close_codex(self: World) -> None:
+    for runtime in self.__dict__.get("_t13b_runtimes", []):
+        for run_id in list(runtime._sessions):
+            await runtime.close(run_id)
+
+
+def _t13b_reply(fake: Any, name: str) -> dict | None:
+    for record in fake.records():
+        if record.get("reply") == name:
+            return record["message"]
+    return None
+
+
+async def _wait_reply(fake: Any, name: str) -> dict:
+    """The client's reply to the scripted server request `name`."""
+    return await _t13b_wait_until(lambda: _t13b_reply(fake, name), f"a reply to {name}")
+
+
+async def _method_not_found(fake: Any, name: str) -> bool:
+    reply = await _wait_reply(fake, name)
+    return (reply.get("error") or {}).get("code") == -32601
+
+
+async def _wait_question(self: World, run_id: str, kind: str) -> Any:
+    def pending() -> Any:
+        q = self.core.pending_question_for(run_id)
+        return q if q is not None and q.kind == kind else None
+
+    return await _t13b_wait_until(pending, f"a {kind} question on {run_id}")
+
+
+def _run_messages(self: World, run_id: str) -> str:
+    """Every run note and agent message of the run, one per line."""
+    return "\n".join(
+        str(e.get("text", ""))
+        for e in self.core.events_for("run", run_id)
+        if e["kind"] == "run.message"
+    )
+
+
+def _routine_tool_events(self: World, run_id: str) -> list[dict]:
+    return [
+        e
+        for e in self.core.events_for("run", run_id)
+        if e["kind"] == "run.runtime.routine_tool"
+    ]
+
+
+World.start_codex_step_run = _start_codex_step_run  # type: ignore[attr-defined]
+World.close_codex = _close_codex  # type: ignore[attr-defined]
+World.wait_question = _wait_question  # type: ignore[attr-defined]
+World.run_messages = _run_messages  # type: ignore[attr-defined]
+World.routine_tool_events = _routine_tool_events  # type: ignore[attr-defined]
+World.wait_reply = staticmethod(_wait_reply)  # type: ignore[attr-defined]
+World.method_not_found = staticmethod(_method_not_found)  # type: ignore[attr-defined]
+World.wait_until = staticmethod(_t13b_wait_until)  # type: ignore[attr-defined]
+# end M4 Task 13b
+
+
+# M4 Task 15
+# Publication rows by raw SQL (plan review I14: not Task 14's writers).
+# `world.publishable(...)` brings a delivery to an open publish step: a real
+# build worktree on sb/<task> with the given files committed, a candidate at
+# that commit, a passed validation with one required receipt and its digest,
+# an accepted verdict bound to them, and (not_approved=True) the answered cap
+# question the publish_draft input names. Pass `delivery=` to add another
+# candidate to the same delivery (the earlier ones are superseded) and
+# `from_sha=` to commit on top of another commit (a sibling candidate).
+
+
+@dataclass(frozen=True)
+class Publishable:
+    delivery: Delivery
+    wf_id: str
+    task_id: str
+    candidate_id: str
+    seq: int
+    head_sha: str
+    base_sha: str
+    step_id: str
+    worktree: Path
+    branch: str
+
+
+def _t15_build_worktree(self: World, d: Delivery) -> Path:
+    from switchboard.core import worktrees
+
+    wf = records.get_workflow(self.core, d.wf_id)
+    assert wf.start_sha is not None
+    path, branch = worktrees.ensure_worktree_at(
+        self.repo, self.config.settings.worktree_root, d.task_id, wf.start_sha
+    )
+    self.core.set_task_worktree(d.task_id, str(path), branch)
+    live = records.live_workspaces(self.core, d.task_id)
+    if not any(w.kind == "build" and Path(w.path) == path for w in live):
+        transitions.add_workspace(
+            self.core,
+            task_id=d.task_id,
+            kind="build",
+            path=str(path),
+            sha=wf.start_sha,
+        )
+    return path
+
+
+def _t15_closed_step_tx(self: World, wf_id: str, kind: str) -> str:
+    sid = transitions.insert_step_tx(self.core, wf_id, kind)
+    transitions.cas_step_tx(self.core, sid, ("pending",), "succeeded")
+    return sid
+
+
+def _t15_publishable(
+    self: World,
+    *,
+    delivery: Delivery | None = None,
+    files: dict[str, str] | None = None,
+    from_sha: str | None = None,
+    status: str = "approved",
+    verdict: str = "approved",
+    validation_digest: str = DIGEST,
+    not_approved: bool = False,
+    unresolved: list[dict] | None = None,
+    allowed_by: str | None = None,
+) -> Publishable:
+    core = self.core
+    d = delivery or self.deliver()
+    wf = records.get_workflow(core, d.wf_id)
+    assert wf.start_sha is not None
+    path = _t15_build_worktree(self, d)
+    if from_sha is not None:
+        _git_in(path, "reset", "-q", "--hard", from_sha)
+    files = files or {"health.py": "def health():\n    return 200\n"}
+    for name, text in files.items():
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_text(text)
+    _git_in(path, "add", "-A")
+    _git_in(path, *GIT_ID, "commit", "-q", "-m", f"add {', '.join(files)}")
+    head = _git_in(path, "rev-parse", "HEAD")
+    tree = _git_in(path, "rev-parse", "HEAD^{tree}")
+    base = _git_in(path, "merge-base", head, wf.start_sha)
+    changed = [
+        {"path": p, "added": t.count("\n"), "deleted": 0, "untracked": False}
+        for p, t in files.items()
+    ]
+    now = core.now()
+    cid, vid, oid, vdid = new_id("cd"), new_id("va"), new_id("so"), new_id("vd")
+    with core.tx():
+        if (open_ := records.open_step(core, d.wf_id)) is not None:
+            transitions.cas_step_tx(core, open_.id, (open_.state,), "superseded")
+        freeze = _t15_closed_step_tx(self, d.wf_id, "freeze")
+        seq = len(records.candidates_of(core, d.wf_id)) + 1
+        core.conn.execute(
+            "UPDATE candidates SET status = 'superseded' WHERE workflow_id = ?",
+            (d.wf_id,),
+        )
+        core.conn.execute(
+            "INSERT INTO candidates (id, workflow_id, step_id, seq, branch, head_sha,"
+            " tree_sha, base_sha, target_ref, target_sha, changed_json,"
+            " files_changed, insertions, deletions, agent_config_paths_json,"
+            " status, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+            (
+                cid,
+                d.wf_id,
+                freeze,
+                seq,
+                wf.branch,
+                head,
+                tree,
+                base,
+                "refs/switchboard/target/main",
+                wf.start_sha,
+                json.dumps(changed),
+                len(files),
+                sum(c["added"] for c in changed),
+                json.dumps(gitops.agent_config_paths(list(files))),
+                status,
+                now,
+                now,
+            ),
+        )
+        _t15_closed_step_tx(self, d.wf_id, "validate")
+        attempt = len(records.validations_of(core, cid)) + 1
+        core.conn.execute(
+            "INSERT INTO validations (id, candidate_id, attempt, status,"
+            " config_digest, evidence_digest, started_at, finished_at)"
+            " VALUES (?, ?, ?, 'passed', ?, ?, ?, ?)",
+            (vid, cid, attempt, "sha256:" + "c" * 64, validation_digest, now, now),
+        )
+        core.conn.execute(
+            "INSERT INTO validation_receipts (id, validation_id, seq, name,"
+            " argv_json, cwd, required, network, status, exit_code, timed_out,"
+            " duration_ms, runner_json, started_at, finished_at)"
+            " VALUES (?, ?, 1, 'unit', ?, '.', 1, 0, 'passed', 0, 0, 81000, '{}',"
+            " ?, ?)",
+            (new_id("rc"), vid, json.dumps(["uv", "run", "pytest", "-q"]), now, now),
+        )
+        review = _t15_closed_step_tx(self, d.wf_id, "review")
+        core.conn.execute(
+            "INSERT INTO step_outputs (id, step_id, kind, schema, author, status,"
+            " body_json, sha256, created_at) VALUES (?, ?, 'verdict',"
+            " 'switchboard.verdict/1', 'review', 'accepted', '{}', ?, ?)",
+            (oid, review, "f" * 64, now),
+        )
+        core.conn.execute(
+            "INSERT INTO verdicts (id, candidate_id, step_id, output_id, runtime,"
+            " account, persona_id, verdict, reviewed_sha, base_sha,"
+            " evidence_digest, status, packets_json, notes_json, summary_plain,"
+            " created_at) VALUES (?, ?, ?, ?, 'codex', 'codex-a', ?, ?, ?, ?, ?,"
+            " 'accepted', '[]', ?, 'Looks right; tests cover it.', ?)",
+            (
+                vdid,
+                cid,
+                review,
+                oid,
+                self.personas["review"],
+                verdict,
+                head,
+                base,
+                DIGEST,
+                json.dumps([{"file": None, "line": None, "text": "nit: naming"}]),
+                now,
+            ),
+        )
+        inp: dict[str, Any] = {
+            "candidate_id": cid,
+            "verdict_id": vdid,
+            "not_approved": False,
+        }
+        if not_approved:
+            qid = new_id("q")
+            core.conn.execute(
+                "INSERT INTO workflow_questions (id, workflow_id, step_id, kind,"
+                " body_json, status, answer_json, answered_by, answered_via,"
+                " answered_at, created_at) VALUES (?, ?, ?, 'failure', ?,"
+                " 'answered', ?, 'user', 'api', ?, ?)",
+                (
+                    qid,
+                    d.wf_id,
+                    review,
+                    json.dumps(
+                        {
+                            "error_kind": "cap",
+                            "actions": ["publish_draft", "manual", "cancel"],
+                            "plan": {"publish_draft": {"next": "publish"}},
+                        }
+                    ),
+                    json.dumps({"action": "publish_draft"}),
+                    now,
+                    now,
+                ),
+            )
+            inp = {
+                "candidate_id": cid,
+                "not_approved": True,
+                "unresolved": unresolved
+                if unresolved is not None
+                else [
+                    {
+                        "ref": "vd_000000000001/p1",
+                        "severity": "Critical",
+                        "file": "health.py",
+                        "line_start": 1,
+                        "line_end": 2,
+                        "summary_plain": "health() ignores the database",
+                    }
+                ],
+                "cap_question": qid,
+                "agent_config_paths": gitops.agent_config_paths(list(files)),
+                "agent_config_allowed_by": allowed_by,
+            }
+        step = transitions.insert_step_tx(core, d.wf_id, "publish", input=inp)
+    return Publishable(
+        delivery=d,
+        wf_id=d.wf_id,
+        task_id=d.task_id,
+        candidate_id=cid,
+        seq=seq,
+        head_sha=head,
+        base_sha=base,
+        step_id=step,
+        worktree=path,
+        branch=wf.branch,
+    )
+
+
+def _t15_bare_sha(self: World, branch: str) -> str | None:
+    res = subprocess.run(
+        ["git", "--git-dir", str(self.bare), "rev-parse", "--verify", "-q",
+         f"refs/heads/{branch}"],
+        capture_output=True, text=True, env=_ENV,
+    )  # fmt: skip
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def _t15_push_to_bare(self: World, cwd: Path, sha: str, branch: str) -> None:
+    """A push straight into the bare "GitHub" remote (not through Core)."""
+    _run(
+        "git", "push", "-q", "-f", str(self.bare), f"{sha}:refs/heads/{branch}", cwd=cwd
+    )
+
+
+def _t15_telegram_notices(self: World) -> list[str]:
+    """The texts of the Core notices the engine posted (`notify_operator`)."""
+    return [self.core.get_message(mid).text for mid in self.notices]
+
+
+def _t15_prs(self: World) -> list[dict]:
+    return list(self.gh_state()["prs"])
+
+
+World.publishable = _t15_publishable  # type: ignore[attr-defined]
+World.build_worktree = _t15_build_worktree  # type: ignore[attr-defined]
+World.bare_sha = _t15_bare_sha  # type: ignore[attr-defined]
+World.push_to_bare = _t15_push_to_bare  # type: ignore[attr-defined]
+World.telegram_notices = property(_t15_telegram_notices)  # type: ignore[attr-defined]
+World.prs = _t15_prs  # type: ignore[attr-defined]
+# end M4 Task 15
+
+
+
+
+# M4 Task 16: orchestrator helpers. `brief_of(task_id)` is the stored brief
+# (task_sources), `workflow_of(task_id)` the task's workflow row, and
+# `await raise_workflow_question()` a fresh delivery's plan gate question id
+# (a workflow question: no run).
+def _t16_brief_of(self: World, task_id: str) -> dict:
+    source = records.task_source(self.core, task_id)
+    assert source is not None, f"task {task_id} has no brief"
+    return source.brief
+
+
+def _t16_workflow_of(self: World, task_id: str) -> records.Workflow:
+    wf = records.workflow_for_task(self.core, task_id)
+    assert wf is not None, f"task {task_id} has no workflow"
+    return wf
+
+
+async def _t16_raise_workflow_question(self: World) -> str:
+    d = self.deliver(title=f"gate {new_id('t')}")
+    await self.advance(d.wf_id)
+    self.agent.write_plan(d.first_step_id)
+    await self.agent.finish(d.first_step_id)
+    q = self.question(d.wf_id)
+    assert q is not None and q.run_id is None
+    return q.id
+
+
+World.brief_of = _t16_brief_of  # type: ignore[attr-defined]
+World.workflow_of = _t16_workflow_of  # type: ignore[attr-defined]
+World.raise_workflow_question = _t16_raise_workflow_question  # type: ignore[attr-defined]
+# end M4 Task 16
+
+
+# M4 final security review (I2): tools called directly by a test that models
+# the user's own request run in a user-message wake (starts need one).
+def user_wake_context() -> Any:
+    from switchboard.orchestrator.agent import WakeContext
+
+    return WakeContext(kind="user_message", message_id="m_test_user_wake")
+
+
+# end M4 final security review (I2)

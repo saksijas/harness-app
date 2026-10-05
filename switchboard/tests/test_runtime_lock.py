@@ -30,6 +30,7 @@ from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.web.api import api_router, install_error_handlers, start_or_409
 from tests.test_orchestrator_tools import error_text
 from tests.test_persona_resolution import duo  # noqa: F401
+from tests.workflow_fixtures import user_wake_context
 
 
 def solo(core, runtime: str) -> str:
@@ -92,7 +93,8 @@ async def test_the_orchestrator_gets_a_readable_tool_error(duo) -> None:  # noqa
     async def send(text: str) -> None:
         return None
 
-    tools = OrchestratorTools(duo.manager, send)
+    # M4 final security review (I2), a deliberate change: a user-message wake.
+    tools = OrchestratorTools(duo.manager, send, wake=user_wake_context())
     text = error_text(await tools.start_run({"task_id": task.id}))
     assert "codex" in text and "failed:" not in text and "Traceback" not in text
     assert [r.id for r in duo.core.list_runs(task_id=task.id)] == [run.id]

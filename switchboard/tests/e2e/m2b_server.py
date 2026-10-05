@@ -17,7 +17,9 @@ Test controls (test server only, never in the product): `GET /_test/health`,
 `POST /_test/agent/write {path, text}` (the agent edits its worktree),
 `POST /_test/agent/ask {kind, body}` -> `{question_id}`,
 `GET /_test/agent/answer` (what the agent received),
-`POST /_test/agent/idle {summary}` (the agent finishes its turn) and
+`POST /_test/agent/idle {summary}` (the agent finishes its turn),
+`POST /_test/deliveries` -> `{delivered, gate}` (M4 Task 19: two delivery
+workflows' rows, for the timeline and plan page at phone width) and
 `POST /_test/finish {steps}` -> `{match, rendered}`.
 
 /_test/finish turns the browser's transcript into the deterministic artifact
@@ -43,7 +45,11 @@ Failure modes the flow exposes (web-ui/e2e/m2b.spec.ts, in order):
    hook command and the instructions sent), Personas, New task or Settings
    (M3c: the account list after Check now, and the Add repo form with the
    picker's "GitHub is not set up" message and a long slug) widening the
-   page, or the Inbox link scrolling out of the nav after opening Personas.
+   page, or the Inbox link scrolling out of the nav after opening Personas;
+   M4 Task 19: a delivery's timeline (long SHAs, paths, slug, argv and an
+   unbroken output tail) or the plan page (its editor and change sheet)
+   widening the page, the plan's bottom bar off screen, or plan HTML
+   rendered as elements.
 """
 
 import argparse
@@ -62,6 +68,7 @@ from switchboard.config import AccountConfig, Config, RepoConfig, Settings
 from switchboard.orchestrator.agent import BrainReply
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes.fake import FakeRuntime
+from tests.e2e import m2b_deliveries  # M4 Task 19
 from tests.e2e.test_m1_flow import Transcript
 from tests.test_worktrees import _ENV, git, make_repo
 
@@ -186,6 +193,14 @@ def make_app(port: int, state: Path) -> FastAPI:
     async def idle(body: dict[str, Any]) -> dict[str, str]:
         await fake.callbacks.turn_finished(first_run().id, body["summary"])
         return {"status": "ok"}
+
+    # M4 Task 19: two delivery workflows for the phone-width checks of the
+    # timeline and the plan page (tests/e2e/m2b_deliveries.py).
+    @control.post("/deliveries")
+    async def deliveries() -> dict[str, str]:
+        return m2b_deliveries.seed(core)
+
+    # end M4 Task 19
 
     @control.post("/finish")
     async def finish(body: dict[str, Any]) -> dict[str, Any]:

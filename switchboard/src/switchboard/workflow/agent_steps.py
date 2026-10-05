@@ -1,0 +1,910 @@
+"""Agent steps of a delivery (M4 Task 11b): the plan, build and review
+workspaces, their `StepLaunch`es with Core-composed prompts, reading and
+accepting their output files, and the plan gate.
+
+Rules this module keeps:
+- A step advances only in the transaction that records its accepted output
+  (`complete_tx`: run `done` + reservation released + step closed + next
+  step, together). An idle run, a summary or a second `run_idle` never does.
+- Git and file IO run in `asyncio.to_thread`; every SQLite read and write
+  stays on the event loop. `launch_for` is a pure composition over SQLite
+  reads: what it needs from git (the review checklist, a re-review's delta)
+  is read beforehand, in a thread.
+- Runs start only through `engine.start_step_run`, so a capacity wait
+  reaches the queue with its cause; start refusals propagate to the engine,
+  which raises the failure question (an answerable `retry_step`).
+- No substitution: the step's persona runs it or the step waits; a reviewer
+  never runs on an account any build run of the workflow used.
+"""
+
+import asyncio
+import dataclasses
+import logging
+import os
+from pathlib import Path
+from typing import Any
+
+from switchboard.config import RepoConfig
+from switchboard.core import persona_store, session_move, worktrees
+from switchboard.core.models import Run
+from switchboard.core.runs import StepLaunch
+from switchboard.workflow import (
+    gitops,
+    outputs,
+    prompting,
+    questions,
+    records,
+    schemas,
+    transitions,
+)
+from switchboard.workflow.engine import (
+    DEFAULT_FAILURE_ACTIONS,
+    PERSONA_SLOT,
+    STEP_MODE,
+    DeliveryEngine,
+    InvariantBroken,
+    failure_body,
+)
+from switchboard.workflow.prompting import Composed
+from switchboard.workflow.records import OPEN_STATES, Step, Verdict, WorkflowView
+from switchboard.workflow.transitions import Conflict
+
+log = logging.getLogger(__name__)
+
+OUTPUT_KIND = {"plan": "plan", "build": "build_report", "review": "verdict"}
+CHECKLIST_CAP = 20_000
+
+
+def addressed_problems(correction_set: dict | None, body: dict) -> list[str]:
+    """A correction build's `addressed` must name every packet ref of its
+    correction set exactly once; a disputed packet needs a note. Each
+    problem names the refs (it goes into the follow-up prompt)."""
+    if not correction_set:
+        return []
+    refs = [str(p.get("ref")) for p in correction_set.get("packets", [])]
+    addressed = body.get("addressed") or []
+    named = [str(a.get("packet_id")) for a in addressed]
+    problems: list[str] = []
+    missing = [r for r in refs if r not in named]
+    if missing:
+        problems.append(
+            f"addressed does not name {', '.join(missing)}: name every packet of"
+            " the correction set exactly once"
+        )
+    duplicate = sorted({r for r in named if named.count(r) > 1})
+    if duplicate:
+        problems.append(
+            f"addressed names {', '.join(duplicate)} more than once (duplicate):"
+            " name each packet exactly once"
+        )
+    unknown = sorted({r for r in named if r not in refs})
+    if unknown:
+        problems.append(
+            f"addressed names {', '.join(unknown)}, which is not in the"
+            f" correction set; the packets are {', '.join(refs)}"
+        )
+    for a in addressed:
+        if a.get("status") == "disputed" and not str(a.get("note", "")).strip():
+            problems.append(
+                f"packet {a.get('packet_id')} is disputed without a note: say why"
+            )
+    return problems
+
+
+def _fresh_detached(repo: RepoConfig, root: Path, name: str, sha: str) -> Path:
+    """A new detached checkout at `<root>/<name>` (or `-2`, `-3`, ...): a
+    path that exists on disk is never reused (a worker could have planted
+    it). Blocking."""
+    k = 1
+    while True:
+        path = root / (name if k == 1 else f"{name}-{k}")
+        if not os.path.lexists(path):
+            break
+        k += 1
+    worktrees.add_detached(repo, path, sha)
+    return path
+
+
+class AgentSteps:
+    """`AgentSteps(engine)`, resolved by the engine through `AGENT_STEPS`."""
+
+    def __init__(self, engine: DeliveryEngine) -> None:
+        self.engine = engine
+        self.core = engine.core
+
+    # --- helpers ---------------------------------------------------------
+
+    @property
+    def settings(self) -> Any:
+        return self.engine.config.settings
+
+    def repo(self, view: WorkflowView) -> RepoConfig:
+        return self.engine.config.repo(view.task.repo)
+
+    def _brief(self, view: WorkflowView) -> str:
+        return view.task.body or view.task.title
+
+    def _plan_output(self, view: WorkflowView, step: Step) -> Any:
+        plan_id = step.input.get("plan_output_id") or view.workflow.approved_plan_id
+        if plan_id is None:
+            raise InvariantBroken(f"step {step.id} has no approved plan to work from")
+        return records.get_output(self.core, plan_id)
+
+    def _last_run(self, wf_id: str, kind: str) -> Run | None:
+        """The newest run of a `kind` step of this workflow that has a session."""
+        row = self.core.conn.execute(
+            "SELECT r.* FROM runs r JOIN workflow_steps s ON s.id = r.step_id"
+            " WHERE s.workflow_id = ? AND s.kind = ? AND r.session_id IS NOT NULL"
+            " ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1",
+            (wf_id, kind),
+        ).fetchone()
+        return Run.from_row(row) if row else None
+
+    def _last_summary(self, run: Run) -> str | None:
+        for event in reversed(self.core.events_for("run", run.id)):
+            if event["kind"] == "run.status" and event.get("summary"):
+                return str(event["summary"])
+        return None
+
+    def _pushed(self, wf_id: str, fixup: dict[str, Any]) -> bool:
+        """Core's decision for a conflicts fix-up: the task branch is on
+        GitHub already. Task 11b review M6: the raiser's `pushed` flag in the
+        fix-up input wins (Task 15 sets it, reconciling an uncertain push
+        with ls-remote); without it, any push op that may have landed
+        (succeeded, attempted or uncertain) counts: the safe direction is
+        merge, never rebase."""
+        if isinstance(fixup.get("pushed"), bool):
+            return bool(fixup["pushed"])
+        return any(
+            op.kind == "push" and op.state in ("succeeded", "attempted", "uncertain")
+            for op in records.ops_of(self.core, wf_id)
+        )
+
+    def _changed_paths(self, wf_id: str) -> set[str] | None:
+        """The latest candidate's changed paths, or None when unknown (no
+        candidate, or a list cut at MAX_CHANGED_FILES): M6's scope marks."""
+        cand = records.latest_candidate(self.core, wf_id)
+        if cand is None or len(cand.changed) < (cand.files_changed or 0):
+            return None
+        return {str(c.get("path")) for c in cand.changed if isinstance(c, dict)}
+
+    def _verdict(self, verdict_id: str) -> Verdict:
+        row = self.core.conn.execute(
+            "SELECT * FROM verdicts WHERE id = ?", (verdict_id,)
+        ).fetchone()
+        if row is None:
+            raise InvariantBroken(f"verdict {verdict_id} does not exist")
+        return Verdict.from_row(row)
+
+    def routine(self, view: WorkflowView, step: Step, runtime: str) -> bool:
+        """Whether the prompt mentions `ask_orchestrator`: Claude always; Codex
+        only with `delivery.codex_routine_tool` on and the dynamic tool
+        registered (`codex_routine`, Task 13b; plan review I7). Never for a
+        review step (M4 final security review, M2)."""
+        if step.kind == "review":
+            return False
+        if runtime == "claude":
+            return True
+        if runtime == "codex" and self.settings.delivery.codex_routine_tool:
+            return self.codex_routine(view, step)
+        return False
+
+    # M4 Task 13b
+    def codex_routine(self, view: WorkflowView, step: Step) -> bool:
+        """Whether a Codex step's thread will have `ask_orchestrator`, read
+        from the `run.runtime.routine_tool` events CodexRuntime records when
+        it starts a thread. The prompt is composed before the run starts, so
+        this errs towards "off" (the runtime also tells the agent when a
+        start was refused):
+
+        - a step that resumes an earlier thread (the same `prev` as
+          `launch_for`): only if that thread's start registered the tool
+          (thread/resume cannot add it, codex-cli 0.159.3);
+        - a fresh thread: unless a Codex app-server already refused the tool
+          in this workflow."""
+        from switchboard.runtimes.codex import ROUTINE_EVENT
+
+        wf_id = view.workflow.id
+        purpose = step.purpose
+        if purpose == "retry":
+            purpose = step.input.get("purpose_of_retry") or "initial"
+        prev: Run | None = None
+        if step.kind == "plan" and purpose == "revision":
+            prev = self._last_run(wf_id, "plan")
+        elif step.kind == "build" and step.purpose != "initial":
+            prev = self._last_run(wf_id, "build")
+        if prev is not None and prev.session_id:
+            row = self.core.conn.execute(
+                "SELECT json_extract(data_json, '$.registered') FROM events"
+                " WHERE subject_type = 'run' AND kind = ?"
+                " AND json_extract(data_json, '$.thread') = ?"
+                " ORDER BY id DESC LIMIT 1",
+                (ROUTINE_EVENT, prev.session_id),
+            ).fetchone()
+            return row is not None and row[0] == 1
+        refused = self.core.conn.execute(
+            "SELECT 1 FROM events e JOIN runs r ON r.id = e.subject_id"
+            " JOIN workflow_steps s ON s.id = r.step_id"
+            " WHERE e.subject_type = 'run' AND e.kind = ? AND s.workflow_id = ?"
+            " AND json_extract(e.data_json, '$.registered') = 0 LIMIT 1",
+            (ROUTINE_EVENT, wf_id),
+        ).fetchone()
+        return refused is None
+
+    # end M4 Task 13b
+
+    # --- workspaces --------------------------------------------------------
+
+    async def workspace_for(self, view: WorkflowView, step: Step) -> tuple[str, Path]:
+        """The step's checkout (workspace id, path), created if needed."""
+        core, task = self.core, view.task
+        if step.workspace_id is not None:
+            ws = records.get_workspace(core, step.workspace_id)
+            if ws.released_at is None:
+                return ws.id, Path(ws.path)
+        repo = self.repo(view)
+        root = self.settings.worktree_root / repo.alias
+        live = records.live_workspaces(core, task.id)
+        if step.kind == "plan":
+            # The Planner's checkout lives for every plan step: a revision
+            # resumes in it with its earlier files.
+            found = next((w for w in reversed(live) if w.kind == "plan"), None)
+            if found is not None:
+                return found.id, Path(found.path)
+            sha = self._start_sha(view)
+            path = await asyncio.to_thread(
+                _fresh_detached, repo, root, f"{task.id}.plan", sha
+            )
+            return self._register(task.id, "plan", path, sha, None), path
+        if step.kind == "build":
+            sha = self._start_sha(view)
+            path, branch = await asyncio.to_thread(
+                worktrees.ensure_worktree_at,
+                repo,
+                self.settings.worktree_root,
+                task.id,
+                sha,
+            )
+            # Task 11b review M7: the build commits on the workflow's branch
+            # only (an existing checkout is reused as is: read its HEAD).
+            head = await asyncio.to_thread(gitops.head_branch, repo, path)
+            want = f"refs/heads/{view.workflow.branch}"
+            if branch != view.workflow.branch or head != want:
+                got = head.removeprefix("refs/heads/") if head else "a detached HEAD"
+                raise worktrees.WorktreeError(
+                    f"the build worktree {path} is on {got}, not the delivery's"
+                    f" branch {view.workflow.branch}: check it out there (or"
+                    " remove the checkout), then retry"
+                )
+            if task.worktree != str(path) or task.branch != branch:
+                core.set_task_worktree(task.id, str(path), branch)
+            found = next(
+                (w for w in live if w.kind == "build" and Path(w.path) == path), None
+            )
+            if found is not None:
+                return found.id, path
+            return self._register(task.id, "build", path, sha, None), path
+        if step.kind == "review":
+            cand = records.get_candidate(core, step.input["candidate_id"])
+            used = {s.workspace_id for s in view.steps if s.id != step.id}
+            found = next(
+                (
+                    w
+                    for w in live
+                    if w.kind == "review"
+                    and w.sha == cand.head_sha
+                    and w.id not in used
+                ),
+                None,
+            )
+            if found is not None:  # a crash before the step recorded it
+                return found.id, Path(found.path)
+            path = await asyncio.to_thread(
+                _fresh_detached,
+                repo,
+                root,
+                f"{task.id}.c{cand.seq}.review",
+                cand.head_sha,
+            )
+            return self._register(task.id, "review", path, cand.head_sha, cand.id), path
+        raise ValueError(f"{step.kind} is not an agent step")
+
+    @staticmethod
+    def _start_sha(view: WorkflowView) -> str:
+        if view.workflow.start_sha is None:
+            raise InvariantBroken(f"workflow {view.workflow.id} has no start SHA")
+        return view.workflow.start_sha
+
+    def _register(
+        self, task_id: str, kind: str, path: Path, sha: str, cand: str | None
+    ) -> str:
+        return transitions.add_workspace(
+            self.core,
+            task_id=task_id,
+            kind=kind,
+            path=str(path),
+            sha=sha,
+            candidate_id=cand,
+        )
+
+    # --- launches ----------------------------------------------------------
+
+    def launch_for(
+        self,
+        view: WorkflowView,
+        step: Step,
+        ws_path: Path,
+        *,
+        checklist: str | None = None,
+        delta: list[str] | None = None,
+    ) -> tuple[StepLaunch, Composed]:
+        """The step's StepLaunch and composed prompt (SQLite reads only)."""
+        wf, task = view.workflow, view.task
+        persona_id = wf.personas[PERSONA_SLOT[step.kind]]
+        persona = persona_store.get_persona(self.core, persona_id)
+        routine = self.routine(view, step, str(persona.runtime))
+        purpose = step.purpose
+        if purpose == "retry":
+            purpose = step.input.get("purpose_of_retry") or "initial"
+        note = step.input.get("operator_note")
+        prev: Run | None = None
+        exclude: frozenset[str] = frozenset()
+        branch: str | None = None
+        if step.kind == "plan":
+            if purpose == "revision":
+                composed = self._revision_prompt(view, step, routine, note)
+                prev = self._last_run(wf.id, "plan")
+            else:
+                composed = prompting.plan_prompt(
+                    title=task.title,
+                    repo=task.repo,
+                    task_id=task.id,
+                    step_id=step.id,
+                    brief_md=self._brief(view),
+                    routine=routine,
+                    operator_note=note,
+                )
+        elif step.kind == "build":
+            branch = wf.branch
+            composed = self._build_prompt(view, step, purpose, routine, note)
+            if step.purpose != "initial":  # correction, fixup, rebuild, retry
+                prev = self._last_run(wf.id, "build")
+        elif step.kind == "review":
+            exclude = self.engine.builder_accounts(wf.id)  # never resumed
+            composed = self._review_prompt(view, step, routine, note, checklist, delta)
+        else:
+            raise ValueError(f"{step.kind} is not an agent step")
+        handoff = None
+        if prev is not None:
+            handoff = (
+                session_move.handoff_prompt(
+                    task.title,
+                    self._last_summary(prev),
+                    str(prev.account),
+                    "the account this run landed on",
+                    f"no capacity for the {step.kind} step there",
+                )
+                + "\n\n"
+                + composed.text
+            )
+        launch = StepLaunch(
+            step_id=step.id,
+            persona_id=persona_id,
+            mode=STEP_MODE[step.kind],
+            workspace=ws_path,
+            branch=branch,
+            prompt=composed.text,
+            resume_session=prev.session_id if prev else None,
+            resume_account=prev.account if prev else None,
+            handoff_prompt=handoff,
+            preferred_accounts=(prev.account,) if prev and prev.account else (),
+            exclude_accounts=exclude,
+        )
+        return launch, composed
+
+    def _revision_prompt(
+        self, view: WorkflowView, step: Step, routine: bool, note: str | None
+    ) -> Composed:
+        prev_id = step.input.get("previous_plan_id")
+        prev = records.get_output(self.core, prev_id) if prev_id else None
+        return prompting.revision_prompt(
+            title=view.task.title,
+            step_id=step.id,
+            feedback=str(step.input.get("feedback") or ""),
+            previous_plan_md=(prev.text or "") if prev else "",
+            brief_md=self._brief(view),
+            routine=routine,
+            operator_note=note,
+        )
+
+    def _build_prompt(
+        self,
+        view: WorkflowView,
+        step: Step,
+        purpose: str,
+        routine: bool,
+        note: str | None,
+    ) -> Composed:
+        wf, task = view.workflow, view.task
+        if purpose == "correction":
+            cs = step.input["correction_set"]
+            return prompting.correction_prompt(
+                title=task.title,
+                branch=wf.branch,
+                step_id=step.id,
+                packets=list(cs["packets"]),
+                source=cs["source"],
+                cycle=wf.cycles_used,
+                cap=wf.cycle_cap,
+                routine=routine,
+                operator_note=note,
+                changed=self._changed_paths(wf.id),
+            )
+        if purpose in ("fixup", "rebuild"):
+            fx = step.input["fixup"]
+            return prompting.fixup_prompt(
+                step_id=step.id,
+                branch=wf.branch,
+                kind=fx["kind"],
+                reason=str(fx.get("reason", "")),
+                paths=list(fx.get("paths") or []),
+                target_ref=fx["target_ref"],
+                target_sha=fx["target_sha"],
+                routine=routine,
+                operator_note=note,
+                pushed=self._pushed(wf.id, fx) if fx["kind"] == "conflicts" else None,
+            )
+        plan = self._plan_output(view, step)
+        return prompting.build_prompt(
+            title=task.title,
+            branch=wf.branch,
+            step_id=step.id,
+            plan_md=plan.text or "",
+            criteria=list((plan.body or {}).get("acceptance_criteria", [])),
+            brief_md=self._brief(view),
+            qa_skill=self.repo(view).roles.get("qa"),
+            routine=routine,
+            operator_note=note,
+        )
+
+    def _review_prompt(
+        self,
+        view: WorkflowView,
+        step: Step,
+        routine: bool,
+        note: str | None,
+        checklist: str | None,
+        delta: list[str] | None,
+    ) -> Composed:
+        binding = {**step.input["binding"], "step_id": step.id}
+        vid = step.input.get("validation_id")
+        receipts = (
+            [dataclasses.asdict(r) for r in records.receipts_of(self.core, vid)]
+            if vid
+            else []
+        )
+        if step.input.get("rereview_of"):
+            prior = self._verdict(step.input["rereview_of"])
+            packets, dispositions = self._answered_set(view, prior)
+            cand = records.get_candidate(self.core, step.input["candidate_id"])
+            files = list(delta or [])
+            kind = gitops.classify_delta(files)
+            return prompting.rereview_prompt(
+                binding=binding,
+                step_id=step.id,
+                prior_packets=packets,
+                dispositions=dispositions,
+                delta_range=f"{prior.reviewed_sha}..{cand.head_sha}",
+                delta_files=files,
+                delta_kind="administrative" if kind == "none" else kind,
+                receipts=receipts,
+                checklist=checklist,
+                routine=routine,
+                operator_note=note,
+            )
+        plan = self._plan_output(view, step)
+        return prompting.review_prompt(
+            binding=binding,
+            step_id=step.id,
+            plan_md=plan.text or "",
+            criteria=list((plan.body or {}).get("acceptance_criteria", [])),
+            brief_md=self._brief(view),
+            receipts=receipts,
+            checklist=checklist,
+            routine=routine,
+            operator_note=note,
+        )
+
+    def _answered_set(
+        self, view: WorkflowView, prior: Verdict
+    ) -> tuple[list[dict], list[dict]]:
+        """The correction set the builder answered for `prior` (packets with
+        stable refs) and its dispositions (the build report's `addressed`)."""
+        for s in reversed(view.steps):
+            cs = s.input.get("correction_set") if s.kind == "build" else None
+            if cs and cs.get("source_id") == prior.id:
+                body = (
+                    records.get_output(self.core, s.output_id).body
+                    if s.output_id
+                    else None
+                )
+                return list(cs.get("packets", [])), list(
+                    (body or {}).get("addressed", [])
+                )
+        packets = [{**p, "ref": f"{prior.id}/{p['id']}"} for p in prior.packets]
+        return packets, []
+
+    # --- start ---------------------------------------------------------------
+
+    async def start(self, view: WorkflowView, step: Step) -> None:
+        core = self.core
+        if step.kind == "review" and await self._config_not_allowed(view, step):
+            return
+        run = records.run_for_step(core, step.id)
+        if run is not None and run.status not in ("done", "stopped"):
+            # A run carrying the step id exists (a crash between its creation
+            # and the step's CAS): adopt it, never start a second one.
+            # Task 11b review C1: with the workspace it runs in and the
+            # template keys, in the same CAS, so its output can be read.
+            ws = self._workspace_of(view, run)
+            checklist, delta = await self._git_facts(view, step)
+            _, composed = self.launch_for(
+                view, step, Path(ws.path), checklist=checklist, delta=delta
+            )
+            transitions.cas_step(
+                core,
+                step.id,
+                ("pending", "waiting_capacity", "running"),
+                "running",
+                run_id=run.id,
+                workspace_id=ws.id,
+                input={
+                    **step.input,
+                    "template": composed.template,
+                    "template_sha256": composed.template_sha256,
+                },
+            )
+            core.record_event(
+                "workflow",
+                view.workflow.id,
+                "step.run_adopted",
+                step_id=step.id,
+                run_id=run.id,
+            )
+            return
+        ws_id, path = await self.workspace_for(view, step)
+        await asyncio.to_thread(outputs.ensure_out_dir, path, step.id)
+        checklist, delta = await self._git_facts(view, step)
+        launch, composed = self.launch_for(
+            view, step, path, checklist=checklist, delta=delta
+        )
+        inp = {
+            **step.input,
+            "template": composed.template,
+            "template_sha256": composed.template_sha256,
+        }
+        # WorkspaceBusy and every start refusal propagate to the engine.
+        run = await self.engine.start_step_run(
+            view, step, launch, workspace_id=ws_id, input=inp
+        )
+        if run is not None and launch.resume_session:
+            mode = "resumed" if run.account == launch.resume_account else "handoff"
+            core.record_event(
+                "workflow",
+                view.workflow.id,
+                "step.builder_session",
+                step_id=step.id,
+                mode=mode,
+                account=run.account,
+            )
+
+    async def _config_not_allowed(self, view: WorkflowView, step: Step) -> bool:
+        """M4 Wave 3 review A (M1), defence in depth: whatever opened this
+        review step, a candidate changing agent configuration reaches no
+        reviewer before the operator's allow. The step fails; its
+        `retry_validation` goes back through validate and the gate."""
+        from switchboard.workflow import core_steps  # core_steps imports us
+
+        cid = step.input.get("candidate_id") or step.candidate_id
+        if not isinstance(cid, str):
+            return False
+        cand = records.get_candidate(self.core, cid)
+        if not core_steps.needs_agent_config_allow(self.core, cand):
+            return False
+        await self.engine.fail_step(
+            view,
+            step,
+            error_kind="agent_config_not_allowed",
+            detail=(
+                f"candidate c{cand.seq} changes agent configuration "
+                f"({', '.join(cand.agent_config_paths[:10])}) that the operator "
+                "has not allowed; no reviewer was started"
+            ),
+            actions=["retry_validation", "manual", "cancel"],
+            plan={
+                "retry_validation": {
+                    "next": "validate",
+                    "purpose": "retry",
+                    "input": {"candidate_id": cand.id},
+                }
+            },
+        )
+        return True
+
+    def _workspace_of(self, view: WorkflowView, run: Run) -> Any:
+        """The live workspace of the task an adopted run runs in (resolved
+        paths compared). None: InvariantBroken (asked; the run is stopped)."""
+        if run.worktree:
+            want = Path(run.worktree).resolve()
+            for ws in records.live_workspaces(self.core, view.task.id):
+                if Path(ws.path).resolve() == want:
+                    return ws
+        raise InvariantBroken(
+            f"run {run.id} of step {run.step_id} runs in {run.worktree}, which is"
+            " not a live workspace of the task: its output cannot be read"
+        )
+
+    async def _git_facts(
+        self, view: WorkflowView, step: Step
+    ) -> tuple[str | None, list[str] | None]:
+        """What a review launch needs from git, read in a thread: the
+        checklist at base_sha (spec §6.3) and a re-review's delta files."""
+        if step.kind != "review":
+            return None, None
+        repo = self.repo(view)
+        checklist = None
+        if rel := repo.review.checklist:
+            checklist = await asyncio.to_thread(
+                gitops.show_at,
+                repo,
+                step.input["binding"]["base_sha"],
+                rel,
+                CHECKLIST_CAP,
+            )
+        delta = None
+        if step.input.get("rereview_of"):
+            prior = self._verdict(step.input["rereview_of"])
+            cand = records.get_candidate(self.core, step.input["candidate_id"])
+            delta = await asyncio.to_thread(
+                gitops.delta_files, repo, prior.reviewed_sha, cand.head_sha
+            )
+        return checklist, delta
+
+    # --- read ------------------------------------------------------------------
+
+    async def read(self, view: WorkflowView, step: Step) -> None:
+        run = view.run
+        if run is None or step.workspace_id is None:
+            raise InvariantBroken(f"step {step.id} has no run or workspace to read")
+        ws = records.get_workspace(self.core, step.workspace_id)
+        kind = OUTPUT_KIND[step.kind]
+        got = await asyncio.to_thread(
+            outputs.read_step_output, kind, Path(ws.path), step.id
+        )
+        problems = list(got.problems)
+        if not problems and step.kind == "build":
+            problems += addressed_problems(
+                step.input.get("correction_set"), got.body or {}
+            )
+        if not problems and step.kind == "review":
+            problems = await self.engine.verdict_acceptor(self.engine, view, step, got)
+            if not problems:
+                return  # Task 14 accepted it and moved the workflow on
+        if problems:
+            await self.reject(view, step, run, got, problems)
+            return
+        await self.engine.manager.close_session(run.id)
+        core, wf = self.core, view.workflow
+        assert got.body is not None
+        with core.tx():
+            if step.kind == "plan":
+                # Task 11b review M5: after the highest version, read in
+                # this transaction (a count repeats a version after a gap).
+                version = self._next_plan_version(wf.id)
+                out = transitions.record_output_tx(
+                    core,
+                    wf_id=wf.id,
+                    step_id=step.id,
+                    run_id=run.id,
+                    kind="plan",
+                    schema=got.schema,
+                    author="agent",
+                    status="accepted",
+                    body=got.body,
+                    text=got.text,
+                    sha256=got.sha256,
+                    problems=[],
+                    version=version,
+                )
+                self.complete_tx(
+                    view,
+                    step,
+                    run,
+                    outcome="succeeded",
+                    next_kind="plan_gate",
+                    output_id=out,
+                )
+            else:
+                out = transitions.record_output_tx(
+                    core,
+                    wf_id=wf.id,
+                    step_id=step.id,
+                    run_id=run.id,
+                    kind="build_report",
+                    schema=got.schema,
+                    author="agent",
+                    status="accepted",
+                    body=got.body,
+                    text=None,
+                    sha256=got.sha256,
+                    problems=[],
+                )
+                if got.body["blockers"]:
+                    core._set_run_status_tx(
+                        run.id, "done", reason="blockers", step_id=step.id
+                    )
+                    detail = "; ".join(got.body["blockers"])
+                    if not transitions.cas_step_tx(
+                        core,
+                        step.id,
+                        OPEN_STATES,
+                        "failed",
+                        output_id=out,
+                        error=f"the builder reported blockers: {detail}"[:2000],
+                    ):
+                        raise Conflict(f"step {step.id} is not open")
+                    questions.raise_tx(
+                        core,
+                        wf_id=wf.id,
+                        step_id=step.id,
+                        kind="failure",
+                        body=self._failure(step, "blockers", detail),
+                    )
+                else:
+                    self.complete_tx(
+                        view,
+                        step,
+                        run,
+                        outcome="succeeded",
+                        next_kind="freeze",
+                        output_id=out,
+                        input={"build_output_id": out},
+                    )
+        await self._after_release(wf.id)
+
+    def _next_plan_version(self, wf_id: str) -> int:
+        row = self.core.conn.execute(
+            "SELECT MAX(o.version) FROM step_outputs o JOIN workflow_steps s"
+            " ON s.id = o.step_id WHERE s.workflow_id = ? AND o.kind = 'plan'",
+            (wf_id,),
+        ).fetchone()
+        return int(row[0] or 0) + 1
+
+    def complete_tx(
+        self,
+        view: WorkflowView,
+        step: Step,
+        run: Run,
+        *,
+        outcome: str,
+        next_kind: str | None,
+        purpose: str = "initial",
+        input: dict[str, Any] | None = None,
+        output_id: str | None = None,
+    ) -> str | None:
+        """In the caller's transaction: the run `done` (its reservation is
+        released, so the next step can claim it), the step closed with
+        `outcome`, the next step opened. Returns the next step's id."""
+        self.core._set_run_status_tx(
+            run.id, "done", reason="output accepted", step_id=step.id
+        )
+        return transitions.close_and_next_tx(
+            self.core,
+            step.id,
+            outcome,
+            next_kind,
+            purpose=purpose,
+            input=input,
+            output_id=output_id,
+        )
+
+    def _failure(self, step: Step, error_kind: str, detail: str) -> dict:
+        return failure_body(
+            step,
+            error_kind=error_kind,
+            detail=detail,
+            actions=list(DEFAULT_FAILURE_ACTIONS),
+        )
+
+    async def reject(
+        self,
+        view: WorkflowView,
+        step: Step,
+        run: Run,
+        got: outputs.Read,
+        problems: list[str],
+    ) -> None:
+        """Store the rejected output; a follow-up with the exact problems and
+        expected paths while retries are left, else stop the run and ask."""
+        core, wf = self.core, view.workflow
+        with core.tx():
+            transitions.record_output_tx(
+                core,
+                wf_id=wf.id,
+                step_id=step.id,
+                run_id=run.id,
+                kind=got.kind,
+                schema=got.schema,
+                author="agent",
+                status="rejected",
+                body=got.body,
+                text=got.text,
+                sha256=got.sha256,
+                problems=problems,
+            )
+            count = transitions.bump_output_retries_tx(core, step.id)
+        if count <= self.settings.delivery.output_retries:
+            expected = [
+                f"{outputs.out_dir_rel(step.id)}/{name}"
+                for name in schemas.FILES[got.kind]
+            ]
+            text = prompting.followup_prompt(
+                step_id=step.id, expected=expected, problems=problems
+            ).text
+            await self.engine.manager.send(run.id, text, source="switchboard")
+            return
+        await self.engine.manager.close_session(run.id)
+        detail = "; ".join(problems)
+        with core.tx():
+            core._set_run_status_tx(run.id, "stopped", reason="output rejected")
+            if not transitions.cas_step_tx(
+                core, step.id, OPEN_STATES, "failed", error=detail[:2000]
+            ):
+                raise Conflict(f"step {step.id} is not open")
+            questions.raise_tx(
+                core,
+                wf_id=wf.id,
+                step_id=step.id,
+                kind="failure",
+                body=self._failure(step, "invalid_output", detail),
+            )
+        await self._after_release(wf.id)
+
+    async def _after_release(self, wf_id: str) -> None:
+        """A step run ended inside our transaction: post a question it may
+        have raised, and pump the queue in the background (its run slot is
+        free; `turn_finished` pumped while the run still held it)."""
+        await self.engine.notify_workflow_question(wf_id)
+        if not self.engine._stopped:
+            self.engine._spawn(self.engine.manager.pump_queue())
+
+    # --- the plan gate -----------------------------------------------------------
+
+    async def raise_gate(self, view: WorkflowView, step: Step) -> None:
+        """Ask the operator to approve the latest plan version (always; D2).
+        Once per gate step: a pending question makes `decide` wait."""
+        core, wf, task = self.core, view.workflow, view.task
+        plan = records.latest_plan(core, wf.id)
+        if plan is None:
+            raise InvariantBroken("the plan gate has no accepted plan to show")
+        body = plan.body or {}
+        gate = {
+            "gate": "plan",
+            "plan_output_id": plan.id,
+            "plan_sha256": plan.sha256,
+            "version": plan.version,
+            "summary_plain": body.get("summary_plain", ""),
+            "acceptance_criteria": list(body.get("acceptance_criteria", [])),
+            "risks": list(body.get("risks", [])),
+            "plan_url": f"{self.settings.base_url}/app/tasks/{task.id}/plan",
+            "actions": list(questions.GATE_ACTIONS),
+        }
+        with core.tx():
+            if not transitions.cas_step_tx(
+                core, step.id, ("pending", "running"), "running"
+            ):
+                raise Conflict(f"gate step {step.id} is not open")
+            questions.raise_tx(
+                core, wf_id=wf.id, step_id=step.id, kind="approval", body=gate
+            )
+        await self.engine.notify_workflow_question(wf.id)

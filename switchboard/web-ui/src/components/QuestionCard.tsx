@@ -2,8 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
-import { keys } from "../api/queries";
+import { keys, useTask } from "../api/queries";
 import type { Question } from "../api/types";
+import actionLabels from "../../../src/switchboard/channels/action_labels.json";
 import { useHotkeys } from "../lib/hotkeys";
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
@@ -47,7 +48,13 @@ export function answerErrorMessage(error: Error): string {
 /** A short name for the question: its title, else its tool, else its kind. */
 export function questionLabel(question: Question): string {
   const body = question.body;
-  return str(body.title) || str(body.tool) || TITLES[question.kind] || question.kind;
+  return (
+    str(body.title) ||
+    str(body.tool) ||
+    workflowTitle(question) || // M4 Task 19
+    TITLES[question.kind] ||
+    question.kind
+  );
 }
 
 function isOption(value: unknown): value is DecisionOption {
@@ -125,8 +132,13 @@ export function QuestionCard({
   const [reason, setReason] = useState("");
   const body = question.body;
   const pending = question.status === "pending";
-  const yesNo = question.kind === "permission" || question.kind === "approval";
-  const title = TITLES[question.kind] ?? question.kind;
+  // M4 Task 19: a workflow question (no run) is answered with an action,
+  // never {allow}, and never by the a/d shortcuts.
+  const workflow = !question.run_id && Boolean(question.workflow_id);
+  const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
+  const yesNo = !workflow && (question.kind === "permission" || question.kind === "approval");
+  const title = workflowTitle(question) ?? TITLES[question.kind] ?? question.kind;
+  // end M4 Task 19
   // After a success, nothing more is sent until the refetch shows the answer.
   const busy = answer.isPending || answer.isSuccess;
   const send = (value: Answer) => {
@@ -146,15 +158,27 @@ export function QuestionCard({
     >
       <header className="row">
         <strong>{title}</strong>
-        {showRunLink && (
+        {/* M4 Task 9: a workflow question has no run; it links its task. */}
+        {showRunLink && question.run_id && (
           <Link className="muted small" to={`/runs/${question.run_id}`}>
             run {question.run_id}
           </Link>
         )}
+        {showRunLink && !question.run_id && question.task_id && (
+          <Link className="muted small" to={`/tasks/${question.task_id}`}>
+            {question.task_title ?? question.task_id}
+          </Link>
+        )}
+        {/* end M4 Task 9 */}
       </header>
       {yesNo && <ToolRequest body={body} />}
       {question.kind === "failure" && <Failure body={body} />}
-      {question.kind === "routine" && <p>{str(body.question) || str(body.text)}</p>}
+      {/* M4 Task 19 */}
+      {question.kind === "failure" && workflow && <CapDetails body={body} />}
+      {gate === "plan" && <PlanGate question={question} />}
+      {gate === "agent_config" && <AgentConfig body={body} />}
+      {question.kind === "routine" && <Routine body={body} />}
+      {/* end M4 Task 19 */}
       {question.kind === "decision" && !pending && <DecisionSummary body={body} />}
 
       {!pending && (
@@ -193,15 +217,25 @@ export function QuestionCard({
           </div>
         </>
       )}
-      {pending && question.kind === "failure" && (
+      {pending && question.kind === "failure" && !workflow && (
         <FailureActions body={body} busy={busy} onSend={send} />
       )}
+      {/* M4 Task 19: failure, cap and agent-config questions of a workflow. */}
+      {pending && workflow && (question.kind === "failure" || gate === "agent_config") && (
+        <WorkflowActions body={body} busy={busy} onSend={send} />
+      )}
+      {/* end M4 Task 19 */}
       {pending && question.kind === "decision" && (
         <DecisionForm body={body} disabled={busy} onSubmit={send} />
       )}
-      {pending && question.kind === "routine" && (
+      {/* M4 Task 19: an escalated routine question is the operator's. */}
+      {pending && question.kind === "routine" && body.escalated === true && (
+        <RoutineAnswer busy={busy} onSend={send} />
+      )}
+      {pending && question.kind === "routine" && body.escalated !== true && (
         <p className="muted">The orchestrator answers routine questions.</p>
       )}
+      {/* end M4 Task 19 */}
       {answer.error && (
         <p role="alert" className="error">
           {answerErrorMessage(answer.error)}
@@ -424,3 +458,220 @@ function DecisionForm({
     </form>
   );
 }
+
+// M4 Task 19: workflow questions (plan gate, agent-config gate, failures and
+// the cycle cap) and escalated routine questions. Answers follow
+// workflow/questions.py: {action} (plus an optional `note` for a retry);
+// a routine answer is {text}.
+
+const WORKFLOW_TITLES: Record<string, string> = {
+  plan: "Plan approval",
+  agent_config: "Agent configuration",
+  cycle_cap: "Correction cap reached",
+};
+
+function workflowTitle(question: Question): string | undefined {
+  if (question.run_id || !question.workflow_id) return undefined;
+  const body = question.body;
+  if (question.kind === "approval") return WORKFLOW_TITLES[str(body.gate)];
+  if (question.kind === "failure") return WORKFLOW_TITLES[str(body.error_kind)] ?? "Delivery failed";
+  return undefined;
+}
+
+/** Clear labels for the workflow actions; unknown ones keep their name. */
+// M4 final product: the one action-label table, shared with Telegram
+// (switchboard/channels/render.py reads the same file).
+const ACTION_LABELS: Record<string, string> = actionLabels;
+
+const CONFIRM: Record<string, string> = {
+  publish_draft:
+    "This opens a draft PR marked not approved: the reviewer has not approved this code. Publish it?",
+  // M4 final product: publishing over a moved target is confirmed too.
+  publish_anyway:
+    "The target branch moved since this candidate was validated. Publish the PR anyway, without rebuilding on the new base?",
+  cancel: "Cancel this delivery? Nothing more is built or published.",
+};
+
+const NOTE_ACTIONS = ["retry_step", "retry_validation"];
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}
+
+function WorkflowActions({
+  body,
+  busy,
+  onSend,
+}: {
+  body: Body;
+  busy: boolean;
+  onSend: (answer: Answer) => void;
+}) {
+  const [note, setNote] = useState("");
+  const actions = failureActions(body);
+  const send = (action: string) => {
+    const ask = CONFIRM[action];
+    if (ask && !window.confirm(ask)) return;
+    const text = note.trim();
+    onSend(NOTE_ACTIONS.includes(action) && text ? { action, note: text } : { action });
+  };
+  return (
+    <>
+      {actions.some((a) => NOTE_ACTIONS.includes(a)) && (
+        <input
+          type="text"
+          aria-label="Note for the retry (optional)"
+          placeholder="Note for the retry (optional)"
+          maxLength={2000}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      )}
+      <div className="actions">
+        {actions.map((action) => (
+          <button
+            key={action}
+            type="button"
+            className={action === "cancel" ? "danger" : action === "publish_draft" || action === "publish_anyway" ? "warn" : undefined}
+            disabled={busy}
+            onClick={() => send(action)}
+          >
+            {ACTION_LABELS[action] ?? action}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** The cap question's plain summary, unresolved findings and the agent
+ * configuration a draft would publish (plan review I6). */
+function CapDetails({ body }: { body: Body }) {
+  const packets = Array.isArray(body.packets) ? (body.packets as Body[]) : [];
+  const paths = stringList(body.agent_config_paths);
+  return (
+    <>
+      {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
+      {packets.length > 0 && (
+        <ul className="small unresolved" aria-label="Unresolved findings">
+          {packets.map((p, i) => (
+            <li key={i}>
+              {str(p.summary_plain)}
+              {str(p.file) && (
+                <>
+                  {" "}
+                  <code>
+                    {str(p.file)}
+                    {typeof p.line_start === "number" ? `:${p.line_start}` : ""}
+                  </code>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {paths.length > 0 && (
+        <>
+          <p className="small warn">
+            A draft would also publish agent configuration (you are asked to allow it first):
+          </p>
+          <ul className="small paths" aria-label="Agent configuration a draft would publish">
+            {paths.map((p) => (
+              <li key={p}>
+                <code>{p}</code>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+function PlanGate({ question }: { question: Question }) {
+  const body = question.body;
+  // M4 final product: the plan page shows the latest version (an operator
+  // edit after the gate was asked adds one), so the link names that version;
+  // the gate's own version until the task is read.
+  const task = useTask(question.task_id ?? "");
+  const d = task.data?.delivery;
+  const latest = d?.plans.find((p) => p.id === d.latest_plan_id)?.version;
+  const shown = typeof latest === "number" ? latest : body.version;
+  const version = typeof shown === "number" ? ` (v${shown})` : "";
+  return (
+    <>
+      {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
+      {question.task_id && (
+        <p>
+          <Link to={`/tasks/${question.task_id}/plan`}>Open the plan{version}</Link>
+        </p>
+      )}
+    </>
+  );
+}
+
+function AgentConfig({ body }: { body: Body }) {
+  const stats = new Map(
+    (Array.isArray(body.diff_stat) ? (body.diff_stat as Body[]) : []).map((s) => [str(s.path), s]),
+  );
+  return (
+    <>
+      {str(body.detail) && <p>{str(body.detail)}</p>}
+      <ul className="small paths" aria-label="Agent configuration paths">
+        {stringList(body.paths).map((path) => {
+          const s = stats.get(path);
+          const added = typeof s?.added === "number" ? ` +${s.added}` : "";
+          const deleted = typeof s?.deleted === "number" ? ` −${s.deleted}` : "";
+          return (
+            <li key={path}>
+              <code>{path}</code>
+              {added}
+              {deleted}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+function Routine({ body }: { body: Body }) {
+  const options = stringList(body.options);
+  return (
+    <>
+      <p>{str(body.question) || str(body.text)}</p>
+      {str(body.context) && <p className="muted small">{str(body.context)}</p>}
+      {options.length > 0 && <p className="small">Options: {options.join(" | ")}</p>}
+      {body.escalated === true && (
+        <p className="small warn">
+          Escalated to you{str(body.note) && `: ${str(body.note)}`}
+        </p>
+      )}
+    </>
+  );
+}
+
+function RoutineAnswer({ busy, onSend }: { busy: boolean; onSend: (answer: Answer) => void }) {
+  const [text, setText] = useState("");
+  const ready = text.trim() !== "";
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready) onSend({ text: text.trim() });
+      }}
+    >
+      <textarea
+        aria-label="Your answer"
+        rows={3}
+        maxLength={8000}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button type="submit" className="primary" disabled={busy || !ready}>
+        Send answer
+      </button>
+    </form>
+  );
+}
+// end M4 Task 19

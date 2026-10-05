@@ -11,6 +11,7 @@ from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.web.answers import form_to_answer
 from switchboard.web.api import start_or_409
 from switchboard.web.auth import require_login, require_same_origin
+from switchboard.workflow import questions as wq  # M4 Task 9
 
 # Jinja2Templates autoescapes .html templates; agent text is untrusted, so
 # templates must never use |safe.
@@ -79,13 +80,28 @@ def pages_router(manager: RunManager, *, dashboard: bool = False) -> APIRouter:
             error=error,
         )
 
-    @router.get("/q/{question_id}", response_class=HTMLResponse)
-    async def question(request: Request, question_id: str) -> HTMLResponse:
-        return question_page(request, found(core.get_question, question_id))
+    # M4 Task 9: a workflow question has no run; the dashboard answers it
+    # (its plan page, its task timeline). This fallback page never does.
+    def to_dashboard(q: Any) -> RedirectResponse | None:
+        if q.run_id is not None:
+            return None
+        task = found(wq.task_of, core, q)
+        return RedirectResponse(f"/app/tasks/{task.id}", status_code=303)
+
+    # end M4 Task 9
+
+    @router.get("/q/{question_id}", response_model=None)
+    async def question(
+        request: Request, question_id: str
+    ) -> HTMLResponse | RedirectResponse:
+        q = found(core.get_question, question_id)
+        return to_dashboard(q) or question_page(request, q)  # M4 Task 9
 
     @router.post("/q/{question_id}")
     async def answer(request: Request, question_id: str) -> Any:
         q = found(core.get_question, question_id)
+        if (moved := to_dashboard(q)) is not None:  # M4 Task 9
+            return moved
         form = {k: str(v) for k, v in (await request.form()).items()}
         try:
             await manager.answer(question_id, form_to_answer(q, form), via="web")

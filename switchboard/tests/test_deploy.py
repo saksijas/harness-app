@@ -21,9 +21,11 @@ Failure modes pinned here:
    server its `git status` would follow a planted commondir again.
 """
 
+import grp  # M4 Task 5
 import os
 import shutil
 import subprocess
+import sys  # M4 Task 5
 from pathlib import Path
 
 import pytest
@@ -31,7 +33,11 @@ import pytest
 DEPLOY = Path(__file__).parent.parent / "deploy"
 WORKER = "/usr/local/libexec/switchboard/claude-worker"
 CODEX_WORKER = "/usr/local/libexec/switchboard/codex-worker"
+CHECK_WORKER = "/usr/local/libexec/switchboard/check-worker"  # M4 Task 10
 SCRIPTS = ("worker-cli", "claude-worker", "codex-worker-cli", "codex-worker")
+# M4 Task 5
+SCRIPTS += ("check-worker", "check-worker-cli")
+# end M4 Task 5
 # Set by the SDK's SubprocessCLITransport.connect (claude-agent-sdk 0.2.162)
 # or by isolation_options (CLAUDE_CONFIG_DIR).
 SDK_ENV = (
@@ -90,14 +96,19 @@ def test_systemd_unit_isolation_settings() -> None:
     assert not [line for line in lines if line.startswith(implies_no_new_privileges)]
 
 
-def test_sudoers_allows_only_the_two_worker_wrappers() -> None:
+def test_sudoers_allows_only_the_three_wrappers() -> None:
+    # M4 Task 10: was test_sudoers_allows_only_the_two_worker_wrappers; the
+    # check-worker rule (validation commands as sbworker) is the third.
     lines = keys(DEPLOY / "sudoers")
     rules = [line for line in lines if not line.startswith("Defaults")]
     assert rules == [
         f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}",
         f"switchboard ALL=(sbcodex) NOPASSWD: {CODEX_WORKER}",
+        f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}",  # M4 Task 10
     ]
     defaults = {line.split()[0]: line for line in lines if line.startswith("Defaults")}
+    # M4 Task 10: exactly the two worker wrappers keep variables.
+    assert set(defaults) == {f"Defaults!{WORKER}", f"Defaults!{CODEX_WORKER}"}
     prefix = f'Defaults!{WORKER} env_keep += "'
     line = defaults[f"Defaults!{WORKER}"]
     assert line.startswith(prefix) and line.endswith('"')
@@ -506,7 +517,8 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         "fsmonitor command": {**build, "GIT_CONFIG_VALUE_0": "touch /tmp/x"},
         "other key": {**build, "GIT_CONFIG_KEY_1": "core.sshCommand"},
         "pager command": {**ro, "GIT_CONFIG_VALUE_2": "sh -c x"},
-        "count too high": {**build, "GIT_CONFIG_COUNT": "4"},
+        # one pair beyond the build pin (4 pairs since core.commitGraph)
+        "count too high": {**build, "GIT_CONFIG_COUNT": "5"},
         "count not a number": {**build, "GIT_CONFIG_COUNT": "x"},
         "common dir elsewhere": {**build, "GIT_COMMON_DIR": str(other)},
         "git dir elsewhere": {**build, "GIT_DIR": str(other / "worktrees" / "t1")},
@@ -521,6 +533,10 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         "nosystem": {**ro, "GIT_CONFIG_NOSYSTEM": "0"},
         "pager": {**ro, "GIT_PAGER": "less"},
         "locks": {**ro, "GIT_OPTIONAL_LOCKS": "1"},
+        # M4 security review: replace refs / grafts back on.
+        "replace objects": {**ro, "GIT_NO_REPLACE_OBJECTS": "0"},
+        "graft file": {**ro, "GIT_GRAFT_FILE": str(tmp_path / "grafts")},
+        "use replace refs": {**build, "GIT_CONFIG_VALUE_2": "true"},
         # M3b final security review S3: a pin without both safety pairs
         # leaves fsmonitor or hooks on for git in the pinned dirs.
         "pin without config": {
@@ -557,7 +573,7 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
 # a traceback on stdout); it reads a directory outside the accounts root (a
 # `..`, a symlink out, a sibling like accounts-evil/, a nested dir); a
 # daemon-chosen SB_ACCOUNTS_ROOT widens the root on the host (sudo's env_reset
-# strips it: test_sudoers_allows_only_the_two_worker_wrappers pins env_keep
+# strips it: test_sudoers_allows_only_the_three_wrappers pins env_keep
 # exactly); extra arguments reach the Claude binary; a missing or malformed
 # .claude.json prints anything on stdout.
 
@@ -1037,3 +1053,377 @@ def test_claude_worker_helpers_share_one_root_and_one_check():
         start = lines.index(f'if [[ "${{1:-}}" == {helper} ]]; then')
         assert check < start, helper
     assert check < lines.index('exec "$CLAUDE_BIN" "$@"')
+
+
+# M4 Task 10: the sudoers file and codex-worker for delivery. Failure modes:
+# (1) sudo's env_reset drops GIT_CONFIG_KEY_3/4 (the read-only pin's two
+# safe.directory pairs), so codex-worker sees GIT_CONFIG_COUNT=5 with unset
+# pairs and refuses every read-only Codex run; (2) the check-worker rule keeps
+# variables (SB_WORKTREES_ROOT, SB_MASK_DIRS, SB_WORK_GROUP are test knobs of
+# the wrapper; kept, the daemon could move its roots or masks), names another
+# path or another user, or env_reset is turned off; (3) codex-worker admits a
+# safe.directory naming anything but this run's own work tree or repository
+# (`*`, /etc, another task's checkout, another repo, a relative path, `..`),
+# which would widen what sbcodex's git trusts; (4) safe.directory without a
+# git pin; (5) the dotted workspace names of M4 (t_<id>.plan, .c1.review) are
+# refused as a TMPDIR, so read-only Codex steps cannot start.
+def test_sudoers_m4_lines() -> None:
+    text = (DEPLOY / "sudoers").read_text()
+    # M4 security review: pair 5 (useReplaceRefs); final review: pair 6
+    for n in (3, 4, 5, 6):
+        assert text.count(f"GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}") == 2
+    assert f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}" in text
+    assert f"Defaults!{CHECK_WORKER}" not in text
+    assert "!env_reset" not in text and "setenv" not in text.lower()
+    for name in ("SB_MASK_DIRS", "SB_WORK_GROUP", "SB_WORKTREES_ROOT"):
+        assert name not in text, name
+    # the comment says what a read-only run sets (M4 final security review:
+    # 0..6, core.commitGraph=false)
+    assert "n = 0..6" in text
+
+
+def test_codex_worker_safe_directory_only_for_its_own_run(tmp_path: Path) -> None:
+    from switchboard.core.worktrees import build_git_env, readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    ro, _ = readonly_git_env(git_dir, wt)
+    assert run_git_copy(copy, home, ro).returncode != 64  # its own two entries pass
+    pair_keys = [k for k, v in ro.items() if v == "safe.directory"]
+    assert len(pair_keys) == 2
+    key = pair_keys[0].replace("KEY", "VALUE")
+    other_task = wt.parent / "t2"
+    other_task.mkdir()
+    other_repo = git_dir.parent.parent / "other"
+    (other_repo / ".git").mkdir(parents=True)
+    (tmp_path / "link").symlink_to("/etc")
+    bad = {
+        "elsewhere": "/etc",
+        "wildcard": "*",
+        "relative": "app/t1",
+        "another task": str(other_task),
+        "another repo": str(other_repo),
+        "traversal": f"{other_task}/../t1",
+        "symlink out": str(tmp_path / "link"),
+        "missing": str(wt.parent / "t9"),
+        "the .git dir": str(git_dir),
+        "empty": "",
+    }
+    for label, value in bad.items():
+        proc = run_git_copy(copy, home, {**ro, key: value})
+        assert proc.returncode == 64, (label, proc.stderr)
+        assert "safe.directory" in proc.stderr, label
+    # Never without the pin it belongs to.
+    unpinned = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "safe.directory",
+        "GIT_CONFIG_VALUE_0": str(wt),
+    }
+    proc = run_git_copy(copy, home, unpinned)
+    assert proc.returncode == 64 and "safe.directory" in proc.stderr
+    # The build pin may carry this run's entry too, never another path.
+    build = build_git_env(git_dir, wt)
+    widened = {
+        **build,
+        "GIT_CONFIG_COUNT": "3",
+        "GIT_CONFIG_KEY_2": "safe.directory",
+        "GIT_CONFIG_VALUE_2": str(wt),
+    }
+    assert run_git_copy(copy, home, widened).returncode != 64
+    widened["GIT_CONFIG_VALUE_2"] = "/etc"
+    assert run_git_copy(copy, home, widened).returncode == 64
+    # An eighth pair is still refused by the count (M4 final security review:
+    # the read-only pin has seven since core.commitGraph=false).
+    eight = {**ro, "GIT_CONFIG_COUNT": "8", "GIT_CONFIG_KEY_7": "core.pager",
+             "GIT_CONFIG_VALUE_7": "cat"}  # fmt: skip
+    proc = run_git_copy(copy, home, eight)
+    assert proc.returncode == 64 and "GIT_CONFIG_COUNT" in proc.stderr
+
+
+def test_codex_worker_hands_codex_the_resolved_safe_directory(tmp_path: Path) -> None:
+    """What reaches Codex: the pairs as validated, a symlinked spelling of
+    the work tree resolved to the real path git compares against."""
+    from switchboard.core.worktrees import readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    fake = tmp_path / "fake-codex"
+    fake.write_text("#!/bin/sh\nenv\n")
+    fake.chmod(0o755)
+    text = copy.read_text()
+    line = "CODEX_BIN=/opt/switchboard/codex/codex"
+    assert line in text
+    copy.write_text(text.replace(line, f"CODEX_BIN={fake}"))
+    (tmp_path / "wt-link").symlink_to(wt)
+    ro, _ = readonly_git_env(git_dir, wt)
+    # M4 security review: core.useReplaceRefs=false is pair 3; final security
+    # review: core.commitGraph=false is pair 4, so the two safe.directory
+    # pairs moved to 5 and 6 (count 7).
+    ro["GIT_CONFIG_VALUE_5"] = str(tmp_path / "wt-link")
+    proc = run_git_copy(copy, home, ro)
+    assert proc.returncode == 0, proc.stderr
+    seen = dict(ln.split("=", 1) for ln in proc.stdout.splitlines() if "=" in ln)
+    assert seen["GIT_CONFIG_COUNT"] == "7"
+    assert seen["GIT_CONFIG_KEY_3"] == "core.useReplaceRefs"
+    assert seen["GIT_CONFIG_VALUE_3"] == "false"
+    assert seen["GIT_CONFIG_KEY_4"] == "core.commitGraph"
+    assert seen["GIT_CONFIG_VALUE_4"] == "false"
+    assert seen["GIT_CONFIG_KEY_5"] == seen["GIT_CONFIG_KEY_6"] == "safe.directory"
+    assert seen["GIT_CONFIG_VALUE_5"] == str(wt)
+    assert seen["GIT_CONFIG_VALUE_6"] == str(git_dir.parent)
+    assert seen["GIT_NO_REPLACE_OBJECTS"] == "1"
+    assert seen["GIT_GRAFT_FILE"] == "/dev/null"
+
+
+def test_codex_worker_accepts_workspace_tmpdirs(tmp_path: Path) -> None:
+    copy, worktrees, home = wrapper_with_roots(tmp_path)
+    good = [
+        worktrees / "app" / "t_0123456789ab.plan" / ".switchboard" / "tmp",
+        worktrees / "app" / "t_0123456789ab.c1.review" / ".switchboard" / "tmp",
+    ]
+    nested = worktrees / "app" / "t_x" / "sub" / ".switchboard" / "tmp"
+    for path in (*good, nested):
+        path.mkdir(parents=True)
+
+    def run(tmpdir: Path) -> subprocess.CompletedProcess:
+        env = {"PATH": "/usr/bin:/bin", "CODEX_HOME": str(home), "TMPDIR": str(tmpdir)}
+        return subprocess.run(
+            ["bash", str(copy), "app-server", "--listen", "stdio://"],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    for path in good:
+        proc = run(path)
+        assert proc.returncode != 64, (path, proc.stderr)
+    proc = run(nested)
+    assert proc.returncode == 64 and "TMPDIR" in proc.stderr
+
+
+# M4 Task 5: the check-worker wrapper. Failure modes: (1) a checkout outside
+# <worktrees>/<repo>/<task>.c<N>.check(-k), or a symlink that resolves
+# elsewhere, is sandboxed with the worker's rights; (2) a checkout whose group
+# is not the worker group BY NAME passes (the old -O/-G test passed for any
+# group sbworker is in; plan review I2); (3) an absolute or `..` cwd, a
+# timeout of 0 or 7201, a network flag other than 0/1 or a missing `--` gets
+# through; (4) a refusal for an earlier reason passes a test meant for a
+# later one (every refusal test asserts its own message); (5) a worktrees
+# root given through a symlink (macOS /var -> /private/var) never matches;
+# (6) the sandbox keeps the network, the environment, or the accounts / gh /
+# state dirs visible; (7) the hop runs anything but the fixed wrapper path.
+CHECK = DEPLOY / "check-worker"
+# Plan review I2: the wrapper is a Linux host script (GNU `stat -c`, `timeout`,
+# bubblewrap). Refusals decided before the group check run everywhere; the
+# ones after it, and the run path, are Linux-only.
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="GNU stat/timeout")
+
+
+def _check(tmp_path, *args, root=None):
+    wt = root or tmp_path / "worktrees"
+    masks = " ".join(str(tmp_path / m) for m in ("accounts", "gh", "state"))
+    group = grp.getgrgid(os.stat(tmp_path).st_gid).gr_name
+    env = {
+        **os.environ,
+        "SB_WORKTREES_ROOT": str(wt),
+        "SB_MASK_DIRS": masks,
+        "SB_WORK_GROUP": group,
+        "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+    }
+    return subprocess.run(
+        ["bash", str(CHECK), *args], env=env, capture_output=True, text=True
+    )
+
+
+@pytest.fixture
+def wrapper_env(tmp_path):
+    (tmp_path / "bin").mkdir()
+    for m in ("accounts", "gh", "state"):
+        (tmp_path / m).mkdir()
+    fake = tmp_path / "bin" / "bwrap"
+    fake.write_text(f'#!/bin/sh\necho "$@" > {tmp_path}/bwrap.argv\nexit 0\n')
+    fake.chmod(0o755)
+    good = tmp_path / "worktrees" / "app" / "t_0123456789ab.c1.check"
+    good.mkdir(parents=True)
+    return good
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        (["run", "/etc", ".", "10", "0", "--", "true"], "checkout must be"),
+        (["run", "{good}/../../x", ".", "10", "0", "--", "true"], "checkout"),
+        (
+            [
+                "run",
+                "{tmp}/worktrees/app/t_0123456789ab.c1.review",
+                ".",
+                "10",
+                "0",
+                "--",
+                "true",
+            ],
+            "checkout must be",
+        ),
+        (
+            ["run", "{tmp}/worktrees/escape", ".", "10", "0", "--", "true"],
+            "checkout must be",
+        ),
+        (["run", "{good}", ".", "10", "0", "true", "x"], "missing --"),
+        (["exec", "{good}", ".", "10", "0", "--", "true"], "mode must be"),
+        (["run", "{good}", ".", "10", "0", "--"], "usage"),
+        pytest.param(
+            ["run", "{good}", "../x", "10", "0", "--", "true"],
+            "cwd must be",
+            marks=linux_only,
+        ),
+        pytest.param(
+            ["run", "{good}", "/etc", "10", "0", "--", "true"],
+            "cwd must be",
+            marks=linux_only,
+        ),
+        pytest.param(
+            ["run", "{good}", ".", "0", "0", "--", "true"],
+            "timeout must be",
+            marks=linux_only,
+        ),
+        pytest.param(
+            ["run", "{good}", ".", "7201", "0", "--", "true"],
+            "timeout must be",
+            marks=linux_only,
+        ),
+        pytest.param(
+            ["run", "{good}", ".", "10", "2", "--", "true"],
+            "network must be",
+            marks=linux_only,
+        ),
+    ],
+)
+def test_check_worker_refuses(tmp_path, wrapper_env, bad, message):
+    (tmp_path / "worktrees" / "app" / "t_0123456789ab.c1.review").mkdir()
+    # A symlink inside the root whose target is outside it.
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "worktrees" / "escape").symlink_to(tmp_path / "outside")
+    args = [
+        a.replace("{good}", str(wrapper_env)).replace("{tmp}", str(tmp_path))
+        for a in bad
+    ]
+    res = _check(tmp_path, *args)
+    assert res.returncode == 64 and not (tmp_path / "bwrap.argv").exists()
+    assert message in res.stderr, res.stderr  # this reason, not an earlier one
+
+
+def test_check_worker_refuses_a_checkout_symlinked_out_of_the_root(
+    tmp_path, wrapper_env
+):
+    # The link sits where a checkout would, but resolves outside the root.
+    elsewhere = tmp_path / "elsewhere" / "app" / "t_0123456789ab.c2.check"
+    elsewhere.mkdir(parents=True)
+    link = tmp_path / "worktrees" / "app" / "t_0123456789ab.c2.check"
+    link.symlink_to(elsewhere)
+    res = _check(tmp_path, "run", str(link), ".", "10", "0", "--", "true")
+    assert res.returncode == 64 and "checkout must be" in res.stderr
+
+
+@linux_only
+def test_check_worker_refuses_another_group(tmp_path, wrapper_env):
+    res = subprocess.run(
+        ["bash", str(CHECK), "run", str(wrapper_env), ".", "10", "0", "--", "true"],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "SB_WORKTREES_ROOT": str(tmp_path / "worktrees"),
+            "SB_WORK_GROUP": "definitely-not-this-group",
+        },
+    )
+    assert res.returncode == 64 and "group" in res.stderr
+
+
+@linux_only
+def test_check_worker_masks_secrets_and_net(tmp_path, wrapper_env):
+    res = _check(
+        tmp_path, "run", str(wrapper_env), ".", "10", "0", "--", "uv", "run", "pytest"
+    )
+    assert res.returncode == 0, res.stderr
+    argv = (tmp_path / "bwrap.argv").read_text()
+    for needle in (
+        "--unshare-net",
+        "--clearenv",
+        "--die-with-parent",
+        f"--tmpfs {tmp_path}/accounts",
+        f"--tmpfs {tmp_path}/gh",
+        f"--tmpfs {tmp_path}/state",
+        # M4 final security review (M9), a deliberate change: the command
+        # runs behind the in-sandbox mkdir of HOME and TMPDIR.
+        "-- /bin/sh -c ",
+        " sh uv run pytest",
+    ):
+        assert needle in argv, needle
+    assert argv.index(f"--tmpfs {tmp_path}/state") < argv.index("--bind ")
+    _check(tmp_path, "preflight", str(wrapper_env), ".", "10", "1", "--", "x")
+    argv = (tmp_path / "bwrap.argv").read_text()
+    assert "--unshare-net" not in argv and argv.rstrip().endswith("-- /bin/true")
+
+
+@linux_only
+def test_check_worker_resolves_a_symlinked_root(tmp_path, wrapper_env):
+    (tmp_path / "root-link").symlink_to(tmp_path / "worktrees")
+    via_link = tmp_path / "root-link" / "app" / "t_0123456789ab.c1.check"
+    res = _check(
+        tmp_path,
+        "run",
+        str(via_link),
+        ".",
+        "10",
+        "0",
+        "--",
+        "true",
+        root=tmp_path / "root-link",
+    )
+    assert res.returncode == 0, res.stderr
+
+
+def test_check_worker_cli_execs_the_fixed_wrapper() -> None:
+    lines = keys(DEPLOY / "check-worker-cli")
+    assert f'exec /usr/bin/sudo -n -u sbworker -- {CHECK_WORKER} "$@"' in lines
+
+
+def test_packaged_macos_profile_matches_deploy_copy() -> None:
+    from switchboard.workflow.validation import MACOS_PROFILE
+
+    assert (DEPLOY / "check-worker.sb").read_text() == MACOS_PROFILE
+
+
+# end M4 Task 5
+
+
+# M4 final security review (M9). Failure mode (written before the code):
+# check-worker ran `mkdir -p <checkout>/.switchboard/home ...` as sbworker
+# OUTSIDE bubblewrap, so a committed `.switchboard` symlink made it create
+# directories wherever sbworker can write. The mkdir now runs inside the
+# sandbox (read-only /, only the checkout writable), like the laptop runners.
+def test_check_worker_makes_its_scratch_dirs_inside_the_sandbox() -> None:
+    from switchboard.workflow.validation import SCRATCH_SH
+
+    text = (DEPLOY / "check-worker").read_text()
+    code = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+    mkdirs = [ln for ln in code if "mkdir" in ln]
+    assert mkdirs == [f"SCRATCH='{SCRATCH_SH}'"], mkdirs
+    assert any(
+        'bwrap "${args[@]}" -- /bin/sh -c "$SCRATCH" sh "$@"' in ln for ln in code
+    )
+
+
+@linux_only
+def test_check_worker_never_follows_a_committed_switchboard_link(tmp_path, wrapper_env):
+    outside = tmp_path / "sbworker-writable"
+    outside.mkdir()
+    (wrapper_env / ".switchboard").symlink_to(outside)
+    res = _check(tmp_path, "run", str(wrapper_env), ".", "10", "0", "--", "true")
+    assert res.returncode == 0, res.stderr
+    assert list(outside.iterdir()) == []  # nothing made outside the sandbox
+    argv = (tmp_path / "bwrap.argv").read_text()
+    assert 'mkdir -p -- "$HOME" "$TMPDIR"' in argv
