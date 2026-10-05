@@ -284,10 +284,11 @@ def _draft_repo(tmp_path: Path, monkeypatch) -> dict:
         assert prs[0]["headRefOid"] == f["head"]
         texts = w.telegram_texts()
         assert len(texts) == 2 and texts[0] == w.first_line(f["gate"])
-        # Spec §14 / D15: "PR opened: <title> <url>"; only a not-approved
-        # draft (the cap's publish_draft) says "draft, not approved" (§7.4).
-        # An approved PR on a `publish.draft: true` repo is a plain notice.
-        assert texts[1].startswith("PR opened: "), texts[1]
+        # Spec §14 / D15: "PR opened: <title> <url>"; a not-approved draft
+        # (the cap's publish_draft) says "draft, not approved" (§7.4).
+        # M4 final product ruling: an approved PR on a `publish.draft: true`
+        # repo says "(draft)" (it was a plain notice).
+        assert texts[1].startswith("PR opened (draft): "), texts[1]
         assert texts[1].endswith("https://github.com/octo/app/pull/1")
         snap = w.snapshot()
         w.record(

@@ -381,7 +381,8 @@ branch and base, ever; a PR by someone else, or with a head other than the candi
 stops with a question. Approved deliveries open **ready for review**; set
 `publish.draft: true` on a repo to open them as drafts (a not-approved PR is always a
 draft). Then the delivery is `delivered`, the task closes `done` (branches kept), and
-you get one "PR opened: <title> <url>" notice, also after a crash in between.
+you get one "PR opened: <title> <url>" notice ("PR opened (draft): ..." for a draft,
+"(draft, not approved)" for a not-approved one), also after a crash in between.
 
 **Routine questions.** A worker of a delivery step may ask the orchestrator a routine
 question (`ask_orchestrator`): Claude step runs always have it (an in-process
