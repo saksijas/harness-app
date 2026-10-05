@@ -1,0 +1,178 @@
+{
+  "steps": [
+    {
+      "step": "1 status before login: off, names the login",
+      "exit_code": 1,
+      "out": [
+        "linear: off (linear_config_dir is not set)",
+        "linear: not signed in (<tmp>/state/linear does not exist)",
+        "directory: <tmp>/state/linear (default; not in switchboard.yaml yet)",
+        "problem: not signed in",
+        "  fix: switchboard linear login --config <tmp>/cfg"
+      ]
+    },
+    {
+      "step": "2 no terminal, Ctrl-C, a malformed key, a rejected key: nothing written",
+      "exit_codes": {
+        "no terminal": 2,
+        "ctrl-c": 130,
+        "malformed": 2,
+        "rejected": 1
+      },
+      "no_terminal": [
+        "linear login needs a terminal to ask for the key without echo; no terminal here. Use --key-stdin to read it from stdin (never pass the key as an argument)."
+      ],
+      "ctrl_c": [
+        "interrupted; nothing was verified or written"
+      ],
+      "malformed": [
+        "that is not a Linear personal API key (create one at linear.app → Settings → Security & access → Personal API keys); nothing was written"
+      ],
+      "rejected": [
+        "Linear did not accept the key (LinearAuthError); nothing was written"
+      ],
+      "key_option": "refused (exit 2)",
+      "prompts": [
+        "Linear personal API key (input hidden): ",
+        "Linear personal API key (input hidden): ",
+        "Linear personal API key (input hidden): "
+      ],
+      "key_files": [],
+      "config_unchanged": true
+    },
+    {
+      "step": "3 login: hidden prompt, verified, 0600 key in a 0700 dir, config appended",
+      "exit_code": 0,
+      "out": [
+        "signed in to Linear as Mustafa (Acme)",
+        "key stored in <tmp>/state/linear/api_key (0600)",
+        "added `linear_config_dir: \"<tmp>/state/linear\"` to <tmp>/cfg/switchboard.yaml (backup: switchboard.yaml.bak-<stamp>); restart the daemon (if it runs) so Linear is on"
+      ],
+      "err": [],
+      "dir_mode": "0o700",
+      "key_mode": "0o600",
+      "key_files": [
+        "api_key"
+      ],
+      "appended": "linear_config_dir: \"<tmp>/state/linear\"\n",
+      "backups": 1,
+      "reloaded_linear_config_dir": "<tmp>/state/linear"
+    },
+    {
+      "step": "4 status: signed in, the mapping per repo",
+      "exit_code": 0,
+      "out": [
+        "linear: on",
+        "linear: signed in to Linear as Mustafa (Acme)",
+        "directory: <tmp>/state/linear (linear_config_dir)",
+        "mapping: label \"switchboard\" found",
+        "mapping: app: team ENG found",
+        "mapping: ops: team OPS not found in the workspace"
+      ],
+      "mapping_failure": [
+        "mapping: not checked (RuntimeError)"
+      ]
+    },
+    {
+      "step": "5 second login (--key-stdin): loose dir tightened, old key moved aside",
+      "exit_code": 0,
+      "out": [
+        "set <tmp>/state/linear to mode 0700",
+        "signed in to Linear as Mustafa (Acme)",
+        "key stored in <tmp>/state/linear/api_key (0600)",
+        "the previous key was moved to <tmp>/state/linear/api_key.replaced-<stamp> (kept; revoke the key at linear.app → Settings → Security & access → Personal API keys)"
+      ],
+      "dir_mode": "0o700",
+      "key_files": [
+        "api_key",
+        "api_key.replaced-<stamp>"
+      ],
+      "config_unchanged": true,
+      "backups": 1
+    },
+    {
+      "step": "6 a 0644 key is refused; logout needs --yes and moves the key aside",
+      "exit_codes": {
+        "status with a 0644 key": 1,
+        "logout without --yes": 2,
+        "logout": 0,
+        "logout again": 0,
+        "status after": 1
+      },
+      "bad_key": [
+        "linear: on",
+        "linear: not signed in (the API key file must be mode 0600, daemon-owned)",
+        "directory: <tmp>/state/linear (linear_config_dir)",
+        "problem: the API key file must be mode 0600, daemon-owned",
+        "  fix: chmod 600 <tmp>/state/linear/api_key",
+        "problem: not signed in",
+        "  fix: switchboard linear login --config <tmp>/cfg"
+      ],
+      "without_yes": [
+        "this moves the daemon's Linear key aside (<tmp>/state/linear/api_key): Linear intake and write-back stop until the next linear login. Run it again with --yes."
+      ],
+      "logout": [
+        "moved the Linear key to <tmp>/state/linear/api_key.disabled-<stamp> (kept, never deleted)",
+        "revoke the key at linear.app → Settings → Security & access → Personal API keys"
+      ],
+      "logout_again": [
+        "no Linear key in <tmp>/state/linear; nothing to do"
+      ],
+      "key_files": [
+        "api_key.disabled-<stamp>",
+        "api_key.replaced-<stamp>"
+      ],
+      "status_after": [
+        "linear: on",
+        "linear: not signed in (no API key in <tmp>/state/linear)",
+        "directory: <tmp>/state/linear (linear_config_dir)",
+        "problem: not signed in",
+        "  fix: switchboard linear login --config <tmp>/cfg"
+      ]
+    },
+    {
+      "step": "7 server: refused as root or another user before any prompt; a read-only config gets the line",
+      "exit_codes": {
+        "as root": 2,
+        "as sbworker": 2,
+        "dir missing": 2,
+        "as the daemon user": 0,
+        "logout as root": 2
+      },
+      "as_root": [
+        "linear login must run as the daemon user switchboard, not root: the Linear key file is the daemon's own.",
+        "fix (as root): install -d -o switchboard -g switchboard -m 0700 <tmp>/srv/linear",
+        "then: sudo -u switchboard switchboard linear login --config <tmp>/etc-switchboard"
+      ],
+      "as_sbworker": [
+        "linear login must run as the daemon user switchboard, not sbworker: the Linear key file is the daemon's own.",
+        "fix (as root): install -d -o switchboard -g switchboard -m 0700 <tmp>/srv/linear",
+        "then: sudo -u switchboard switchboard linear login --config <tmp>/etc-switchboard"
+      ],
+      "dir_missing": [
+        "cannot create <tmp>/srv/linear: Permission denied",
+        "fix (as root): install -d -o switchboard -g switchboard -m 0700 <tmp>/srv/linear",
+        "then: sudo -u switchboard switchboard linear login --config <tmp>/etc-switchboard"
+      ],
+      "prompted_while_refused": 0,
+      "as_daemon_user": [
+        "created <tmp>/srv/linear (0700)",
+        "signed in to Linear as Mustafa (Acme)",
+        "key stored in <tmp>/srv/linear/api_key (0600)",
+        "<tmp>/etc-switchboard/switchboard.yaml is not writable by switchboard (on a server root owns /etc/switchboard). Add this line to it as root, then restart the daemon (if it runs) so Linear is on:",
+        "  linear_config_dir: \"<tmp>/srv/linear\""
+      ],
+      "config_unchanged": true,
+      "logout_as_root": [
+        "linear logout must run as the daemon user switchboard, not root: the Linear key file is the daemon's own.",
+        "fix: sudo -u switchboard switchboard linear logout --config <tmp>/etc-switchboard"
+      ]
+    },
+    {
+      "step": "8 no output carries a key",
+      "outputs": 38,
+      "with_key": [],
+      "shell_key_used": false
+    }
+  ]
+}
