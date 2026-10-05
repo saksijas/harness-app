@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field  # M4R Task 1: field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -7,6 +7,32 @@ from typing import Any, Literal, Protocol
 # other (daemon shutdown, a dying session) leaves it pending, to be restated on
 # answer after a restart.
 REQUEST_WITHDRAWN = "switchboard: request withdrawn by the agent"
+
+
+# M4R Task 1: the runtime signal protocol (M4R spec §2.3, §7.1).
+ToolState = Literal["open", "closed"]
+
+
+@dataclass(frozen=True)
+class UsageSample:
+    """One usage report from a runtime's structured messages, never agent
+    text. `segment` is one connection (Claude) or thread (Codex) lifetime;
+    `seq` counts within it. A `running_total` is turned into a delta
+    against the previous sample of its segment by Core (Task 4)."""
+
+    segment: str
+    seq: int
+    kind: Literal["running_total", "delta"]
+    input_tokens: int = 0  # uncached
+    output_tokens: int = 0  # reasoning included
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    reasoning_tokens: int = 0
+    cost_usd: float | None = None  # Claude only; None for Codex
+    raw: dict[str, Any] = field(default_factory=dict)  # the runtime's numbers
+
+
+# end M4R Task 1
 
 
 @dataclass(frozen=True)
@@ -75,6 +101,16 @@ class RuntimeCallbacks(Protocol):
     ) -> None: ...
 
     # end M4 Task 13a
+    # M4R Task 1: tool open/close and usage (spec §2.3). Both never raise.
+    # `tool_use` stays as it is (M4's timeline); `tool_state` carries the
+    # runtime's own tool id (Claude ToolUseBlock.id, Codex item id), and a
+    # close whose id the runtime never saw open is named "unknown".
+    async def tool_state(
+        self, run_id: str, tool_id: str, state: ToolState, name: str
+    ) -> None: ...
+    async def usage(self, run_id: str, sample: UsageSample) -> None: ...
+
+    # end M4R Task 1
 
 
 class WorkerRuntime(Protocol):
@@ -86,3 +122,8 @@ class WorkerRuntime(Protocol):
     async def interrupt(self, run_id: str) -> None: ...
     async def close(self, run_id: str) -> None: ...
     def has_session(self, run_id: str) -> bool: ...
+    # M4R Task 1: the pid of the session's CLI process (its tools are it or
+    # its descendants); None when unknown or the session is closed.
+    def session_pid(self, run_id: str) -> int | None: ...
+
+    # end M4R Task 1
