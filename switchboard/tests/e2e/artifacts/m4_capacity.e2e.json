@@ -1,0 +1,250 @@
+[
+  {
+    "candidates": [
+      [
+        1,
+        "validated",
+        "sha1"
+      ]
+    ],
+    "cycles": [
+      0,
+      5
+    ],
+    "ops": [],
+    "prs": [],
+    "questions": [
+      [
+        "workflow",
+        "approval",
+        "answered"
+      ]
+    ],
+    "step": "1 the only Codex account cools: the review waits",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "waiting_capacity"
+      ]
+    ],
+    "task": "t1",
+    "task_status": "queued",
+    "telegram": [
+      [
+        "\ud83e\udded Queue 409 \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig1"
+      ]
+    ],
+    "verdicts": [],
+    "waiting": {
+      "codex_started": 0,
+      "reason": "Review waiting for a codex account: codex-a: weekly cooldown until 2026-10-05 12:00Z",
+      "review_run": null,
+      "step": [
+        6,
+        "review",
+        "waiting_capacity"
+      ],
+      "task_runs": [
+        {
+          "account": "claude-a",
+          "id": "r1",
+          "runtime": "claude",
+          "status": "done"
+        },
+        {
+          "account": "claude-a",
+          "id": "r2",
+          "runtime": "claude",
+          "status": "done"
+        }
+      ]
+    }
+  },
+  {
+    "queue": {
+      "claude_task": [
+        "t3",
+        "active",
+        [
+          [
+            "claude",
+            "running"
+          ]
+        ]
+      ],
+      "codex_task": [
+        "t2",
+        "queued",
+        []
+      ]
+    },
+    "step": "2 the queue while the review waits",
+    "telegram_count": 1
+  },
+  {
+    "codex_task_status": "queued",
+    "review_run": {
+      "account": "codex-a",
+      "id": "r3",
+      "runtime": "codex",
+      "status": "running"
+    },
+    "step": "3 the cooldown ends: the review starts on codex-a first",
+    "telegram_count": 1,
+    "waiting_reason": "agent working"
+  },
+  {
+    "candidates": [
+      [
+        1,
+        "published",
+        "sha1"
+      ]
+    ],
+    "codex_task_runs": [
+      [
+        "codex",
+        "codex-a"
+      ]
+    ],
+    "cycles": [
+      0,
+      5
+    ],
+    "ops": [
+      [
+        "push",
+        "succeeded",
+        1
+      ],
+      [
+        "pr",
+        "succeeded",
+        1
+      ]
+    ],
+    "prs": [
+      [
+        1,
+        false,
+        "sha1",
+        "sb-bot"
+      ]
+    ],
+    "questions": [
+      [
+        "workflow",
+        "approval",
+        "answered"
+      ]
+    ],
+    "step": "4 approved -> delivered; the manual Codex task runs next",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        7,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "telegram": [
+      [
+        "\ud83e\udded Queue 409 \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ],
+      [
+        "PR opened: Queue 409 https://github.com/octo/app/pull/1",
+        "https://github.com/octo/app/pull/1"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig1"
+      ]
+    ],
+    "verdicts": [
+      [
+        "approved",
+        "accepted"
+      ]
+    ]
+  }
+]
