@@ -686,10 +686,12 @@ class PublishStep:
             "context": "publish_draft",
             "candidate_id": cand.id,
             "paths": paths,
+            # M4S Task 1: the gate covers CI and automation config too.
             "detail": (
-                "This draft PR would publish changes to agent configuration: "
+                "This draft PR would publish changes to agent or CI configuration: "
                 f"{', '.join(paths)}. Allow?"
             ),
+            # end M4S Task 1
             "actions": ["allow", "manual", "cancel"],
             "plan": {
                 "allow": {
