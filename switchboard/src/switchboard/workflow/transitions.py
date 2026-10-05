@@ -1,0 +1,525 @@
+"""Every workflow write (M4 Task 2). `*_tx` functions need an open core.tx();
+the plain names open one. Each state change writes its event in the same
+transaction, and every state move is a compare-and-set: a lost race changes
+nothing and writes no event."""
+
+import json
+import sqlite3
+from collections.abc import Callable
+from typing import Any
+
+from switchboard.core.service import Core
+from switchboard.core.store import new_id
+from switchboard.workflow.records import (
+    CLOSED_STATES,
+    OPEN_STATES,
+    STEP_KINDS,
+    WORKFLOW_STATUSES,
+)
+
+RECIPE = "deliver"
+RECIPE_VERSION = 1
+OUTPUT_STATUSES = ("accepted", "rejected")
+_STEP_COLS = {
+    "run_id",
+    "workspace_id",
+    "candidate_id",
+    "output_id",
+    "output_retries",
+    "error",
+    "input",
+}
+
+
+class Conflict(Exception):
+    """A compare-and-set matched no row, or the one-open-step index fired."""
+
+
+def _in_tx(core: Core) -> None:
+    assert core.conn.in_transaction, "needs core.tx()"
+
+
+def _touch(core: Core, wf_id: str) -> None:
+    core.conn.execute(
+        "UPDATE workflows SET updated_at = ? WHERE id = ?", (core.now(), wf_id)
+    )
+
+
+def _wf_of_step(core: Core, step_id: str) -> str:
+    return core.conn.execute(
+        "SELECT workflow_id FROM workflow_steps WHERE id = ?", (step_id,)
+    ).fetchone()[0]
+
+
+def create_workflow_tx(
+    core: Core,
+    *,
+    task_id: str,
+    personas: dict[str, str],
+    cycle_cap: int,
+    branch: str,
+    base_ref: str,
+    repo_slug: str,
+) -> str:
+    """A `draft` workflow for a task. Personas are ids only."""
+    _in_tx(core)
+    if not isinstance(personas, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in personas.items()
+    ):
+        raise TypeError("personas must be dict[str, str] (persona ids)")
+    if not isinstance(cycle_cap, int) or cycle_cap < 0:
+        raise ValueError("cycle_cap must be a non-negative int")
+    wf_id = new_id("wf")
+    now = core.now()
+    core.conn.execute(
+        "INSERT INTO workflows (id, task_id, kind, version, status, personas_json,"
+        " cycle_cap, branch, base_ref, repo_slug, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)",
+        (
+            wf_id,
+            task_id,
+            RECIPE,
+            RECIPE_VERSION,
+            json.dumps(personas, sort_keys=True),
+            cycle_cap,
+            branch,
+            base_ref,
+            repo_slug,
+            now,
+            now,
+        ),
+    )
+    core._event(
+        "workflow",
+        wf_id,
+        "workflow.created",
+        task_id=task_id,
+        personas=personas,
+        cycle_cap=cycle_cap,
+        branch=branch,
+        base_ref=base_ref,
+        repo_slug=repo_slug,
+    )
+    return wf_id
+
+
+def admit_tx(
+    core: Core,
+    wf_id: str,
+    *,
+    by: str,
+    via: str,
+    start_sha: str,
+    message_id: str | None,
+) -> str:
+    """`draft -> active` and step 1 `plan`; returns the plan step's id."""
+    _in_tx(core)
+    now = core.now()
+    cur = core.conn.execute(
+        "UPDATE workflows SET status = 'active', admitted_at = ?, admitted_by = ?,"
+        " admitted_via = ?, start_sha = ?, updated_at = ?"
+        " WHERE id = ? AND status = 'draft'",
+        (now, by, via, start_sha, now, wf_id),
+    )
+    if cur.rowcount != 1:
+        raise Conflict(f"workflow {wf_id} is not a draft")
+    core._event(
+        "workflow",
+        wf_id,
+        "workflow.admitted",
+        by=by,
+        via=via,
+        message_id=message_id,
+        start_sha=start_sha,
+    )
+    return insert_step_tx(core, wf_id, "plan")
+
+
+def insert_step_tx(
+    core: Core,
+    wf_id: str,
+    kind: str,
+    *,
+    purpose: str = "initial",
+    input: dict[str, Any] | None = None,
+    workspace_id: str | None = None,
+    candidate_id: str | None = None,
+) -> str:
+    _in_tx(core)
+    if kind not in STEP_KINDS:
+        raise ValueError(f"unknown step kind {kind!r}")
+    step_id = new_id("st")
+    seq = core.conn.execute(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM workflow_steps WHERE workflow_id = ?",
+        (wf_id,),
+    ).fetchone()[0]
+    try:
+        core.conn.execute(
+            "INSERT INTO workflow_steps (id, workflow_id, seq, kind, purpose, state,"
+            " workspace_id, candidate_id, input_json, created_at)"
+            " VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
+            (
+                step_id,
+                wf_id,
+                seq,
+                kind,
+                purpose,
+                workspace_id,
+                candidate_id,
+                json.dumps(input or {}, sort_keys=True),
+                core.now(),
+            ),
+        )
+    except sqlite3.IntegrityError as exc:
+        # SQLite names the columns, not the index: ask whether a step is open.
+        marks = ",".join("?" * len(OPEN_STATES))
+        if core.conn.execute(
+            "SELECT 1 FROM workflow_steps WHERE workflow_id = ?"
+            f" AND state IN ({marks})",
+            (wf_id, *OPEN_STATES),
+        ).fetchone():
+            raise Conflict(f"workflow {wf_id} already has an open step") from exc
+        raise
+    _touch(core, wf_id)
+    core._event(
+        "workflow",
+        wf_id,
+        "step.created",
+        step_id=step_id,
+        kind=kind,
+        seq=seq,
+        purpose=purpose,
+    )
+    return step_id
+
+
+def cas_step_tx(
+    core: Core, step_id: str, expect: tuple[str, ...], to: str, **cols: Any
+) -> bool:
+    """Move a step from one of `expect` to `to`, setting allow-listed columns.
+    False (and no event) when the step was not in `expect`."""
+    _in_tx(core)
+    unknown = set(cols) - _STEP_COLS
+    if unknown:
+        raise ValueError(f"cannot set {sorted(unknown)} on a step")
+    if to not in OPEN_STATES + CLOSED_STATES:
+        raise ValueError(f"unknown step state {to!r}")
+    sets, args = ["state = ?"], [to]
+    for key, value in cols.items():
+        column = "input_json" if key == "input" else key
+        sets.append(f"{column} = ?")
+        args.append(json.dumps(value, sort_keys=True) if key == "input" else value)
+    if to == "running":
+        sets.append("started_at = COALESCE(started_at, ?)")
+        args.append(core.now())
+    if to in CLOSED_STATES:
+        sets.append("finished_at = ?")
+        args.append(core.now())
+    row = core.conn.execute(
+        "SELECT workflow_id, state FROM workflow_steps WHERE id = ?", (step_id,)
+    ).fetchone()
+    if row is None:
+        return False
+    marks = ",".join("?" * len(expect))
+    cur = core.conn.execute(
+        f"UPDATE workflow_steps SET {', '.join(sets)} WHERE id = ?"
+        f" AND state IN ({marks})",
+        (*args, step_id, *expect),
+    )
+    if cur.rowcount != 1:
+        return False
+    _touch(core, row["workflow_id"])
+    core._event(
+        "workflow",
+        row["workflow_id"],
+        "step.state",
+        step_id=step_id,
+        **{"from": row["state"]},
+        to=to,
+    )
+    return True
+
+
+def close_and_next_tx(
+    core: Core,
+    step_id: str,
+    outcome: str,
+    next_kind: str | None,
+    *,
+    purpose: str = "initial",
+    input: dict[str, Any] | None = None,
+    error: str | None = None,
+    output_id: str | None = None,
+) -> str | None:
+    """Close the open step with `outcome`, then insert the next step (if any)
+    and return its id."""
+    if outcome not in CLOSED_STATES:
+        raise ValueError(f"{outcome} is not a closed state")
+    cols: dict[str, Any] = {}
+    if error is not None:
+        cols["error"] = error[:2000]
+    if output_id is not None:
+        cols["output_id"] = output_id
+    if not cas_step_tx(core, step_id, OPEN_STATES, outcome, **cols):
+        raise Conflict(f"step {step_id} is not open")
+    if next_kind is None:
+        return None
+    return insert_step_tx(
+        core, _wf_of_step(core, step_id), next_kind, purpose=purpose, input=input
+    )
+
+
+def set_status_tx(
+    core: Core,
+    wf_id: str,
+    status: str,
+    *,
+    expect: tuple[str, ...] | None = None,
+    **data: Any,
+) -> bool:
+    """Set the workflow status (compare-and-set when `expect` is given)."""
+    _in_tx(core)
+    if status not in WORKFLOW_STATUSES:
+        raise ValueError(f"unknown workflow status {status!r}")
+    row = core.conn.execute(
+        "SELECT status FROM workflows WHERE id = ?", (wf_id,)
+    ).fetchone()
+    if row is None:
+        return False
+    sql = "UPDATE workflows SET status = ?, updated_at = ? WHERE id = ?"
+    args: list[Any] = [status, core.now(), wf_id]
+    if expect is not None:
+        sql += f" AND status IN ({','.join('?' * len(expect))})"
+        args.extend(expect)
+    if core.conn.execute(sql, args).rowcount != 1:
+        return False
+    core._event(
+        "workflow",
+        wf_id,
+        "workflow.status",
+        **data,
+        **{"from": row["status"]},
+        to=status,
+    )
+    return True
+
+
+def _counter(core: Core, wf_id: str, column: str) -> int:
+    return core.conn.execute(
+        f"SELECT {column} FROM workflows WHERE id = ?", (wf_id,)
+    ).fetchone()[0]
+
+
+def bump_cycle_tx(core: Core, wf_id: str, *, reason: str, source: str) -> int:
+    _in_tx(core)
+    core.conn.execute(
+        "UPDATE workflows SET cycles_used = cycles_used + 1, updated_at = ?"
+        " WHERE id = ?",
+        (core.now(), wf_id),
+    )
+    used = _counter(core, wf_id, "cycles_used")
+    core._event(
+        "workflow",
+        wf_id,
+        "workflow.cycle",
+        reason=reason,
+        source=source,
+        cycles_used=used,
+    )
+    return used
+
+
+def extend_cap_tx(core: Core, wf_id: str, *, by_whom: str) -> int:
+    _in_tx(core)
+    core.conn.execute(
+        "UPDATE workflows SET cycle_cap = cycle_cap + 1, updated_at = ? WHERE id = ?",
+        (core.now(), wf_id),
+    )
+    cap = _counter(core, wf_id, "cycle_cap")
+    core._event("workflow", wf_id, "workflow.cap_extended", by=by_whom, cycle_cap=cap)
+    return cap
+
+
+def bump_rebuilds_tx(core: Core, wf_id: str) -> int:
+    """A counter, no event: the rebuild's own step.created records it."""
+    _in_tx(core)
+    core.conn.execute(
+        "UPDATE workflows SET rebuilds_used = rebuilds_used + 1, updated_at = ?"
+        " WHERE id = ?",
+        (core.now(), wf_id),
+    )
+    return _counter(core, wf_id, "rebuilds_used")
+
+
+def set_approved_plan_tx(core: Core, wf_id: str, output_id: str) -> None:
+    _in_tx(core)
+    core.conn.execute(
+        "UPDATE workflows SET approved_plan_id = ?, updated_at = ? WHERE id = ?",
+        (output_id, core.now(), wf_id),
+    )
+    core._event("workflow", wf_id, "workflow.plan_approved", output_id=output_id)
+
+
+def record_output_tx(
+    core: Core,
+    *,
+    wf_id: str,
+    step_id: str,
+    run_id: str | None,
+    kind: str,
+    schema: str,
+    author: str,
+    status: str,
+    body: dict[str, Any] | None,
+    text: str | None,
+    sha256: str,
+    problems: list[str],
+    version: int | None = None,
+) -> str:
+    """Store an output (accepted or rejected). Its event never carries the
+    body or the text."""
+    _in_tx(core)
+    if status not in OUTPUT_STATUSES:
+        raise ValueError(f"unknown output status {status!r}")
+    out_id = new_id("so")
+    core.conn.execute(
+        "INSERT INTO step_outputs (id, step_id, run_id, kind, schema, author, status,"
+        " version, body_json, text, sha256, problems_json, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            out_id,
+            step_id,
+            run_id,
+            kind,
+            schema,
+            author,
+            status,
+            version,
+            None if body is None else json.dumps(body, sort_keys=True),
+            text,
+            sha256,
+            json.dumps(list(problems)),
+            core.now(),
+        ),
+    )
+    _touch(core, wf_id)
+    core._event(
+        "workflow",
+        wf_id,
+        "step.output",
+        step_id=step_id,
+        output_id=out_id,
+        status=status,
+        kind=kind,
+        problems=list(problems)[:10],
+    )
+    return out_id
+
+
+def bump_output_retries_tx(core: Core, step_id: str) -> int:
+    """A counter, no event: the rejected output's step.output records it."""
+    _in_tx(core)
+    core.conn.execute(
+        "UPDATE workflow_steps SET output_retries = output_retries + 1 WHERE id = ?",
+        (step_id,),
+    )
+    return core.conn.execute(
+        "SELECT output_retries FROM workflow_steps WHERE id = ?", (step_id,)
+    ).fetchone()[0]
+
+
+def add_workspace_tx(
+    core: Core,
+    *,
+    task_id: str,
+    kind: str,
+    path: str,
+    sha: str | None = None,
+    candidate_id: str | None = None,
+) -> str:
+    """Register a live workspace. A live path registered twice raises the
+    index's IntegrityError; the caller decides."""
+    _in_tx(core)
+    ws_id = new_id("ws")
+    core.conn.execute(
+        "INSERT INTO workspaces (id, task_id, kind, path, sha, candidate_id,"
+        " created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (ws_id, task_id, kind, path, sha, candidate_id, core.now()),
+    )
+    core._event(
+        "task",
+        task_id,
+        "workspace.created",
+        workspace_id=ws_id,
+        kind=kind,
+        path=path,
+        sha=sha,
+        candidate_id=candidate_id,
+    )
+    return ws_id
+
+
+def release_workspace_tx(core: Core, ws_id: str, reason: str) -> bool:
+    """Mark a workspace released (the row stays). False if already released."""
+    _in_tx(core)
+    cur = core.conn.execute(
+        "UPDATE workspaces SET released_at = ?, release_reason = ?"
+        " WHERE id = ? AND released_at IS NULL",
+        (core.now(), reason, ws_id),
+    )
+    if cur.rowcount != 1:
+        return False
+    task_id = core.conn.execute(
+        "SELECT task_id FROM workspaces WHERE id = ?", (ws_id,)
+    ).fetchone()[0]
+    core._event(
+        "task", task_id, "workspace.released", workspace_id=ws_id, reason=reason
+    )
+    return True
+
+
+def link_run_tx(core: Core, step_id: str, run_id: str) -> None:
+    """Record the run serving an open step (RunManager created it)."""
+    _in_tx(core)
+    marks = ",".join("?" * len(OPEN_STATES))
+    cur = core.conn.execute(
+        f"UPDATE workflow_steps SET run_id = ? WHERE id = ? AND state IN ({marks})",
+        (run_id, step_id, *OPEN_STATES),
+    )
+    if cur.rowcount != 1:
+        raise Conflict(f"step {step_id} is not open")
+    wf_id = _wf_of_step(core, step_id)
+    _touch(core, wf_id)
+    core._event("workflow", wf_id, "step.run_linked", step_id=step_id, run_id=run_id)
+
+
+def _wrap[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """The same function in a transaction of its own."""
+
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        core = args[0]
+        assert isinstance(core, Core)
+        with core.tx():
+            return fn(*args, **kwargs)
+
+    run.__name__ = fn.__name__.removesuffix("_tx")
+    run.__qualname__ = run.__name__
+    run.__doc__ = fn.__doc__
+    return run
+
+
+create_workflow = _wrap(create_workflow_tx)
+admit = _wrap(admit_tx)
+insert_step = _wrap(insert_step_tx)
+cas_step = _wrap(cas_step_tx)
+close_and_next = _wrap(close_and_next_tx)
+set_status = _wrap(set_status_tx)
+bump_cycle = _wrap(bump_cycle_tx)
+extend_cap = _wrap(extend_cap_tx)
+bump_rebuilds = _wrap(bump_rebuilds_tx)
+set_approved_plan = _wrap(set_approved_plan_tx)
+record_output = _wrap(record_output_tx)
+bump_output_retries = _wrap(bump_output_retries_tx)
+add_workspace = _wrap(add_workspace_tx)
+release_workspace = _wrap(release_workspace_tx)
+link_run = _wrap(link_run_tx)
