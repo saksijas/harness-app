@@ -8,6 +8,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
+from switchboard.core.models import WORKFLOW_KINDS  # M4b Task 1
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
 from switchboard.workflow.records import (
@@ -19,6 +20,11 @@ from switchboard.workflow.records import (
 
 RECIPE = "deliver"
 RECIPE_VERSION = 1
+# M4b Task 1: the kinds a workflow row may carry (a `manual` task has no
+# workflow row) and the steps an admission may open with.
+WORKFLOW_ROW_KINDS = tuple(k for k in WORKFLOW_KINDS if k != "manual")
+FIRST_STEPS = ("plan", "stack_gate", "review_pr")
+# end M4b Task 1
 OUTPUT_STATUSES = ("accepted", "rejected")
 _STEP_COLS = {
     "run_id",
@@ -76,9 +82,16 @@ def create_workflow_tx(
     branch: str,
     base_ref: str,
     repo_slug: str,
+    kind: str = RECIPE,  # M4b Task 1
 ) -> str:
     """A `draft` workflow for a task. Personas are ids only."""
     _in_tx(core)
+    # M4b Task 1
+    if kind not in WORKFLOW_ROW_KINDS:
+        raise ValueError(
+            f"unknown workflow kind {kind!r}; one of {list(WORKFLOW_ROW_KINDS)}"
+        )
+    # end M4b Task 1
     if not isinstance(personas, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in personas.items()
     ):
@@ -94,7 +107,7 @@ def create_workflow_tx(
         (
             wf_id,
             task_id,
-            RECIPE,
+            kind,  # M4b Task 1 (was RECIPE)
             RECIPE_VERSION,
             json.dumps(personas, sort_keys=True),
             cycle_cap,
@@ -127,9 +140,21 @@ def admit_tx(
     via: str,
     start_sha: str,
     message_id: str | None,
+    first_step: str = "plan",  # M4b Task 1
+    first_input: dict[str, Any] | None = None,  # M4b Task 1
 ) -> str:
-    """`draft -> active` and step 1 `plan`; returns the plan step's id."""
+    """`draft -> active` and step 1 (`plan` for a delivery; a stack review
+    opens with `stack_gate` or `review_pr` and its input); returns the first
+    step's id."""
     _in_tx(core)
+    # M4b Task 1: refused before anything is written.
+    if first_step not in FIRST_STEPS:
+        raise ValueError(
+            f"unknown first step {first_step!r}; one of {list(FIRST_STEPS)}"
+        )
+    if first_input is not None and not isinstance(first_input, dict):
+        raise TypeError("first_input must be a dict")
+    # end M4b Task 1
     now = core.now()
     cur = core.conn.execute(
         "UPDATE workflows SET status = 'active', admitted_at = ?, admitted_by = ?,"
@@ -148,7 +173,7 @@ def admit_tx(
         message_id=message_id,
         start_sha=start_sha,
     )
-    return insert_step_tx(core, wf_id, "plan")
+    return insert_step_tx(core, wf_id, first_step, input=first_input)  # M4b Task 1
 
 
 def insert_step_tx(

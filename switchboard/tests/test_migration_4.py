@@ -93,7 +93,11 @@ def test_migrating_twice_is_a_no_op(tmp_path):
 def test_kind_constants():
     assert QUESTION_KINDS[-1] == "routine"
     assert set(QUESTION_KINDS) >= {"permission", "approval", "decision", "failure"}
-    assert WORKFLOW_KINDS == ("manual", "deliver")
+    # M4b Task 1 (deliberate): M4b appends `review_stack`; M4's two kinds
+    # stay first and unchanged.
+    assert WORKFLOW_KINDS[:2] == ("manual", "deliver")
+    assert WORKFLOW_KINDS == ("manual", "deliver", "review_stack")
+    # end M4b Task 1
 
 
 def _workflow(core: Core, task_id: str) -> str:

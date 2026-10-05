@@ -1387,6 +1387,25 @@ Run after the first deploy and after every update.
     issue labelled by a teammate waits under *Needs you* with a Start button and one
     Telegram notice. Then run the "M4L live checklist" below once and record each
     result in the M4L execution record ("Live checklist").
+18. Stack review (M4b). No new doctor line: it uses the daemon's gh login (item 15) and
+    a registered repo. On a scratch repo with a real stack of three open PRs (#a on the
+    default branch, #b on #a's branch, #c on #b's), first list the remote refs:
+    `git -C /srv/switchboard/repos/<alias> for-each-ref > /tmp/refs-before`. Then, on
+    Telegram, "review this stack: <url a> <url c> <url b>": the orchestrator answers
+    with the suggested order and asks; say yes. (Or New task → Review stack on the
+    dashboard.) The review page shows #a, #b, #c, then each PR reviewed in turn and the
+    whole stack last; Telegram gets one "Stack review ready: <slug> #a, #b, #c — …"
+    message and nothing else (unless the stack changes agent configuration: then the
+    gate first, with "Allow these changes" / "Cancel delivery"). `git -C /srv/switchboard/repos/<alias>
+    for-each-ref` now differs from `/tmp/refs-before` only by new
+    `refs/switchboard/stack/<snapshot>/…` refs; on GitHub the PRs have no new comment,
+    review, label or push. Push a commit to #b's branch, open the review again after a
+    minute (or press Check now): the badge says "stale: #b changed". Rerun is refused as
+    `not_restacked` until #c is rebased onto #b (`git rebase --update-refs`) and pushed;
+    then it runs a new snapshot and History keeps the old one, stale. Export → Copy, and
+    paste it into a GitHub comment draft: only the PR links are links. Then run the "M4b
+    live checklist" below once and record each result in the M4b execution record
+    ("Live checklist").
 
 ### M4 live checklist (unverified until run here)
 
@@ -1470,6 +1489,40 @@ adjusted on its own.
   rate-limit header names (`X-RateLimit-Requests-Remaining`,
   `X-RateLimit-Requests-Reset`, epoch ms).
 - (g) **Doctor on the host** as root: the item 17 lines with the real key.
+
+### M4b live checklist (unverified until run here)
+
+Stack reviews read GitHub through `gh pr view` and one `git fetch`; both are faked in
+the tests (`tests/fakes/fake_gh.py`, a bare repo with `refs/pull/<n>/head` written by
+`update-ref`), and the strict parser (`workflow/stack/github_read.py`) fails closed
+with a reason when an answer differs. Run each once on the host against a scratch repo
+with a real three-PR stack, as the daemon user, and record the real output in the M4b
+execution record. A mismatch is a fix in `github_read.py` with the fake changed to
+match, never a fake adjusted on its own.
+
+- (a) **`gh pr view` field shapes.** `gh pr view <n> --repo=<slug>
+  --json=number,url,title,author,state,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,body`
+  for each PR (record the gh version): every field present with the expected type,
+  `headRefOid` 40 hex, `state` `OPEN`/`CLOSED`/`MERGED`, `isCrossRepository` false for
+  same-repo PRs and true for a fork PR.
+- (b) **The snapshot fetch writes only snapshot refs.** `for-each-ref` before and after
+  one stack review: the only new refs are under `refs/switchboard/stack/<snapshot>/`
+  (`pull/<n>` and `base/<k>`), no branch, tag or remote-tracking ref moved, and nothing
+  was pushed (`git ls-remote` of the GitHub repo unchanged).
+- (c) **`refs/pull/<n>/head` fetch.** A same-repo PR's and a fork PR's (at the top of a
+  stack) `refs/pull/<n>/head` fetch through the base repo with the daemon's credential
+  helper, and the fetched SHA equals `headRefOid`. Record how long GitHub's pull ref
+  lags a push (`ref_lag` retries once).
+- (d) **Review checkouts on the host.** A `<task>.pr<n>` checkout: `git status` as
+  `sbworker` (Claude) and `sbcodex` (Codex, with a Codex persona picked) succeeds with
+  the pinned read-only env (`safe.directory`, no "dubious ownership"), and the reviewer
+  cannot write outside `.switchboard/`.
+- (e) **One real Stack Reviewer run** on a tiny stack produces an accepted
+  `stack_verdict` (record the model and how many follow-ups it needed).
+- (f) **The stack gate on real Telegram.** A stack whose middle PR adds a
+  `.claude/settings.json`: the gate arrives before any run, headed "🧭 Stack review of 3
+  PRs on <slug>", with "Allow these changes" and "Cancel delivery"; Allow starts the per-PR runs, and on a
+  second review **Cancel** ends it with no run.
 
 ## Updating
 
@@ -1585,6 +1638,23 @@ other wrappers are unchanged.
    delivery repo that should take Linear issues (step 6c). Until then every labelled
    issue is listed as unroutable, with that fix.
 6. Checklist items 1 and 17, then the "M4L live checklist" (step 11) once, before you
+   rely on it.
+
+### Upgrading to M4b
+
+Nothing to install or configure: the sudoers file, the wrappers, `/etc/switchboard/env`
+and the directories are unchanged (review runs use M4's read-only git env and the
+existing `env_keep` names), and there is no new doctor line.
+
+1. Upgrade the daemon (the commands under "Updating" above, including the dashboard
+   build). The database migrates itself (migration 6: `stack_reviews`,
+   `stack_snapshots`, `stack_snapshot_prs`, `stack_findings`, additive; every task,
+   delivery and Linear issue runs as before).
+2. Optional: a `stack_review:` block in `switchboard.yaml` (step 7; every key has a
+   default). Stack reviews need the daemon's gh login (step 6) and the repo
+   registered; the Stack Reviewer persona is the default reviewer (it was seeded in
+   M3b: restore it on the Personas page if you archived it).
+3. Checklist items 1 and 18, then the "M4b live checklist" (step 11) once, before you
    rely on it.
 
 ## Appendix: laptop mode

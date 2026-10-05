@@ -556,6 +556,137 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stack-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Stack Reviews
+         * @description Newest first, each with its latest snapshot's summary.
+         */
+        get: operations["list_stack_reviews_api_stack_reviews_get"];
+        put?: never;
+        /**
+         * Create Stack Review
+         * @description Admit a stack (bottom first); with `start` (the default) take its
+         *     snapshot and start the review, else create a draft.
+         */
+        post: operations["create_stack_review_api_stack_reviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stack-reviews/{review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stack Review
+         * @description The latest snapshot (or `?snapshot=`), its freshness refreshed
+         *     first (cached; a running review is not checked).
+         */
+        get: operations["get_stack_review_api_stack_reviews__review_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stack-reviews/{review_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Stack Review
+         * @description "Check now": the freshness of the snapshot shown (`?snapshot=`,
+         *     else the latest) from GitHub. M4b final fix 10: a running review is
+         *     a 409 `running` (its finish checks it) and a check within
+         *     `check_min_seconds` of the last one a 429 `too_soon` (Retry-After),
+         *     so the page says why nothing was checked.
+         */
+        post: operations["check_stack_review_api_stack_reviews__review_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stack-reviews/{review_id}/export.md": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Stack Review
+         * @description The review as Markdown to paste into GitHub by hand (`pr`: that
+         *     PR's section only).
+         */
+        get: operations["export_stack_review_api_stack_reviews__review_id__export_md_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stack-reviews/{review_id}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rerun Stack Review
+         * @description A new snapshot and review; the previous one is superseded.
+         */
+        post: operations["rerun_stack_review_api_stack_reviews__review_id__rerun_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stack-reviews/{review_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Stack Review
+         * @description Snapshot and start a draft.
+         */
+        post: operations["start_stack_review_api_stack_reviews__review_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -1132,6 +1263,11 @@ export interface components {
             questions: components["schemas"]["QuestionOut"][];
             /** Runs */
             runs: components["schemas"]["RunOut"][];
+            /**
+             * Stack Reviews
+             * @default []
+             */
+            stack_reviews: components["schemas"]["StackReviewItemOut"][];
         };
         /** LinearDeliverIn */
         LinearDeliverIn: {
@@ -1291,6 +1427,19 @@ export interface components {
             default_branch?: string | null;
             /** Slug */
             slug: string;
+        };
+        /** NewStackReviewIn */
+        NewStackReviewIn: {
+            personas?: components["schemas"]["StackPersonasIn"] | null;
+            /** Prs */
+            prs: string[];
+            /** Repo */
+            repo?: string | null;
+            /**
+             * Start
+             * @default true
+             */
+            start: boolean;
         };
         /** NewTask */
         NewTask: {
@@ -1627,6 +1776,8 @@ export interface components {
             task_title?: string | null;
             /** Workflow Id */
             workflow_id?: string | null;
+            /** Workflow Kind */
+            workflow_kind?: string | null;
         };
         /** QueueOut */
         QueueOut: {
@@ -1890,6 +2041,276 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** StackCombinedOut */
+        StackCombinedOut: {
+            /** Findings */
+            findings: components["schemas"]["StackFindingOut"][];
+            /** Notes */
+            notes: components["schemas"]["StackFindingOut"][];
+            /** Step State */
+            step_state: string | null;
+            /** Summary Plain */
+            summary_plain: string | null;
+            /** Verdict */
+            verdict: string | null;
+        };
+        /** StackCommitOut */
+        StackCommitOut: {
+            /** Sha */
+            sha: string;
+            /** Subject */
+            subject: string;
+            /** Url */
+            url: string | null;
+        };
+        /** StackFileOut */
+        StackFileOut: {
+            /** Added */
+            added: number | null;
+            /** Deleted */
+            deleted: number | null;
+            /** Path */
+            path: string;
+        };
+        /**
+         * StackFindingDetailsOut
+         * @description A packet's technical part (null / empty for a note).
+         */
+        StackFindingDetailsOut: {
+            /** Acceptance Criterion */
+            acceptance_criterion: string | null;
+            /** Evidence */
+            evidence: string | null;
+            /** Required Correction */
+            required_correction: string | null;
+            /** Required Tests */
+            required_tests: string[];
+        };
+        /** StackFindingOut */
+        StackFindingOut: {
+            /** Commit Sha */
+            commit_sha: string | null;
+            /** Commit Url */
+            commit_url: string | null;
+            details: components["schemas"]["StackFindingDetailsOut"];
+            /** File */
+            file: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Line End */
+            line_end: number | null;
+            /** Line Start */
+            line_start: number | null;
+            /** Permalink */
+            permalink: string | null;
+            /** Pr Number */
+            pr_number: number | null;
+            /** Prs */
+            prs: number[];
+            /** Ref */
+            ref: string;
+            /** Reviewed Sha */
+            reviewed_sha: string;
+            /** Scope */
+            scope: string;
+            /** Severity */
+            severity: string | null;
+            /** Summary Plain */
+            summary_plain: string;
+        };
+        /** StackPersonasIn */
+        StackPersonasIn: {
+            /** Pr */
+            pr?: string | null;
+            /** Stack */
+            stack?: string | null;
+        };
+        /** StackPrOut */
+        StackPrOut: {
+            /** Agent Config Paths */
+            agent_config_paths: string[];
+            /** Author */
+            author: string;
+            /** Base Ref */
+            base_ref: string;
+            /** Base Sha */
+            base_sha: string;
+            /** Commits */
+            commits: components["schemas"]["StackCommitOut"][];
+            /** Commits Total */
+            commits_total: number;
+            /** Compare Url */
+            compare_url: string | null;
+            /** Deletions */
+            deletions: number;
+            /** Diff Base Sha */
+            diff_base_sha: string;
+            /** Files */
+            files: components["schemas"]["StackFileOut"][];
+            /** Files Total */
+            files_total: number;
+            /** Findings */
+            findings: components["schemas"]["StackFindingOut"][];
+            /** Head Ref */
+            head_ref: string;
+            /** Head Sha */
+            head_sha: string;
+            /** Insertions */
+            insertions: number;
+            /** Is Cross Repo */
+            is_cross_repo: boolean;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Notes */
+            notes: components["schemas"]["StackFindingOut"][];
+            /** Number */
+            number: number;
+            /** Position */
+            position: number;
+            /** State */
+            state: string;
+            /** Step State */
+            step_state: string | null;
+            /** Summary Plain */
+            summary_plain: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+            /** Verdict */
+            verdict: string | null;
+        };
+        /** StackPrRefOut */
+        StackPrRefOut: {
+            /** Number */
+            number: number;
+            /** Url */
+            url: string | null;
+        };
+        /**
+         * StackRefusalOut
+         * @description The `detail` of a refused stack request (`StackRefused.to_detail()`).
+         */
+        StackRefusalOut: {
+            /** Fix */
+            fix: string;
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string;
+            /** Suggested Order */
+            suggested_order: number[] | null;
+        };
+        /**
+         * StackRefusedOut
+         * @description The body of every stack API error (M4b final fix 9): a refused
+         *     create, start or rerun, an unknown review or snapshot (`not_found`),
+         *     stack reviews off (`not_running`), a running review's or a too early
+         *     "Check now" (`running`, `too_soon`), a malformed request
+         *     (`bad_request`).
+         */
+        StackRefusedOut: {
+            detail: components["schemas"]["StackRefusalOut"];
+        };
+        /** StackReviewItemOut */
+        StackReviewItemOut: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            latest: components["schemas"]["StackSnapshotSummaryOut"] | null;
+            /** Numbers */
+            numbers: number[];
+            /** Repo Slug */
+            repo_slug: string;
+        };
+        /** StackReviewOut */
+        StackReviewOut: {
+            /** Created At */
+            created_at: string;
+            /** Draft Task Id */
+            draft_task_id: string | null;
+            /** History */
+            history: components["schemas"]["StackSnapshotSummaryOut"][];
+            /** Id */
+            id: string;
+            /** Personas */
+            personas: {
+                [key: string]: components["schemas"]["PersonaRefOut"];
+            };
+            /** Prs */
+            prs: components["schemas"]["StackPrRefOut"][];
+            /** Repo */
+            repo: string;
+            /** Repo Slug */
+            repo_slug: string;
+            snapshot: components["schemas"]["StackSnapshotOut"] | null;
+        };
+        /** StackSnapshotOut */
+        StackSnapshotOut: {
+            /** Agent Config Paths */
+            agent_config_paths: string[];
+            /** Base Ref */
+            base_ref: string;
+            /** Base Sha */
+            base_sha: string;
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            }[];
+            /** Checked At */
+            checked_at: string | null;
+            combined: components["schemas"]["StackCombinedOut"] | null;
+            /** Combined Base Sha */
+            combined_base_sha: string;
+            /** Digest */
+            digest: string;
+            /** Freshness */
+            freshness: string;
+            /** Id */
+            id: string;
+            /** Prs */
+            prs: components["schemas"]["StackPrOut"][];
+            /** Question Id */
+            question_id: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Seq */
+            seq: number;
+            /** Superseded By */
+            superseded_by: string | null;
+            /** Taken At */
+            taken_at: string;
+            /** Task Id */
+            task_id: string;
+            /** Top Head Sha */
+            top_head_sha: string;
+            /** Waiting Reason */
+            waiting_reason: string | null;
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Status */
+            workflow_status: string;
+        };
+        /** StackSnapshotSummaryOut */
+        StackSnapshotSummaryOut: {
+            /** Critical */
+            critical: number;
+            /** Findings */
+            findings: number;
+            /** Freshness */
+            freshness: string;
+            /** Id */
+            id: string;
+            /** Seq */
+            seq: number;
+            /** Taken At */
+            taken_at: string;
+            /** Workflow Status */
+            workflow_status: string;
+        };
         /** StepOut */
         StepOut: {
             /** Candidate Id */
@@ -1951,6 +2372,8 @@ export interface components {
             repo: string;
             /** Runs */
             runs: components["schemas"]["RunOut"][];
+            /** Stack Review Id */
+            stack_review_id?: string | null;
             /** Status */
             status: string;
             /** Title */
@@ -3300,6 +3723,345 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_stack_reviews_api_stack_reviews_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackReviewItemOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_stack_review_api_stack_reviews_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewStackReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackReviewOut"];
+                };
+            };
+            /** @description no such stack review */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description not a draft or a review is running (detail: the refusal); stack reviews off (detail: a string) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description refused: kind, reason, fix, suggested_order (a malformed body: the request-validation list) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+        };
+    };
+    get_stack_review_api_stack_reviews__review_id__get: {
+        parameters: {
+            query?: {
+                snapshot?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackReviewOut"];
+                };
+            };
+            /** @description no such stack review or snapshot */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_stack_review_api_stack_reviews__review_id__check_post: {
+        parameters: {
+            query?: {
+                snapshot?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackReviewOut"];
+                };
+            };
+            /** @description no such stack review or snapshot */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description running, or off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description checked moments ago */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+        };
+    };
+    export_stack_review_api_stack_reviews__review_id__export_md_get: {
+        parameters: {
+            query?: {
+                snapshot?: string | null;
+                pr?: number | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                };
+            };
+            /** @description no such stack review or snapshot */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rerun_stack_review_api_stack_reviews__review_id__rerun_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackReviewOut"];
+                };
+            };
+            /** @description no such stack review */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description not a draft or a review is running (detail: the refusal); stack reviews off (detail: a string) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description refused: kind, reason, fix, suggested_order (a malformed body: the request-validation list) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+        };
+    };
+    start_stack_review_api_stack_reviews__review_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackReviewOut"];
+                };
+            };
+            /** @description no such stack review */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description not a draft or a review is running (detail: the refusal); stack reviews off (detail: a string) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
+                };
+            };
+            /** @description refused: kind, reason, fix, suggested_order (a malformed body: the request-validation list) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackRefusedOut"];
                 };
             };
         };

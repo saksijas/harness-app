@@ -24,6 +24,17 @@ AGENT_KINDS = ("plan", "build", "review")
 OPEN_STATES = ("pending", "waiting_capacity", "running", "waiting")
 CLOSED_STATES = ("succeeded", "failed", "cancelled", "superseded")
 PURPOSES = ("initial", "revision", "correction", "fixup", "rebuild", "retry")
+# M4b Task 1: stack reviews (M4b spec §1): a review ends `completed`; one
+# optional gate (agent config in a PR head) and two read-only agent steps.
+WORKFLOW_STATUSES = (*WORKFLOW_STATUSES, "completed")
+TERMINAL = (*TERMINAL, "completed")
+STEP_KINDS = (*STEP_KINDS, "stack_gate", "review_pr", "review_combined")
+AGENT_KINDS = (*AGENT_KINDS, "review_pr", "review_combined")
+GATE_KINDS = ("plan_gate", "stack_gate")
+# Review-type agent steps: read-only, never `ask_orchestrator` (M4 final M2,
+# M4b ruling S4).
+REVIEW_KINDS = ("review", "review_pr", "review_combined")
+# end M4b Task 1
 
 
 def _decode(

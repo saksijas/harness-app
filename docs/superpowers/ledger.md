@@ -37,7 +37,7 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M4S security hardening | 18 | 0 | planned (spec and plan written) |
 | M5 LangGraph | 18 | 0 | planned |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
-| **total** | **~184** | **143** | **≈ 78%** (2026-10-05, M4S added; M4R, stall recovery, is not sized yet) |
+| **total** | **~184** | **143** | **≈ 78%** (2026-10-05, M4b done; M4S added; M4R not sized yet) |
 
 ## Milestones
 

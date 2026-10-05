@@ -155,9 +155,18 @@ class BodyInputs:
     linear_keys: tuple[str, ...] = ()
 
 
-def neutralise(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
+def neutralise(
+    text: str,
+    cap: int,
+    *,
+    linear_keys: tuple[str, ...] = (),
+    escape_html: bool = True,
+) -> str:
+    """`escape_html=False`: text for a fenced code block (M4b final fix 15),
+    which GitHub shows literally, so an entity would show as `&lt;`."""
     text = _CONTROL.sub("", text)
-    text = html.escape(text, quote=False)
+    if escape_html:
+        text = html.escape(text, quote=False)
     text = _MENTION.sub("@" + ZWJ, text)
     text = _ISSUE.sub("#" + ZWJ, text)
     text = _GH_LINK.sub(r"\1" + ZWJ + r"\2", text)
@@ -198,8 +207,9 @@ def _fenced(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     """Multi-line agent text as a fenced code block (M4 security review): the
     fence is longer than any backtick run inside, so nothing closes it. The
     fence is measured after neutralising, so a joiner (M4L fence refs) never
-    shortens it."""
-    body = neutralise(text, cap, linear_keys=linear_keys)
+    shortens it. M4b final fix 15: not HTML-escaped (a fence's content is
+    shown literally; nothing in it renders), so `<` reads as `<`."""
+    body = neutralise(text, cap, linear_keys=linear_keys, escape_html=False)
     longest = max((len(m) for m in _BACKTICKS.findall(body)), default=0)
     fence = "`" * max(3, longest + 1)
     return f"{fence}text\n{body}\n{fence}"

@@ -36,6 +36,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     TaskClosedError,
 )
 from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
+from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
 
 if TYPE_CHECKING:
     from switchboard.core.health_monitor import HealthMonitor
@@ -334,8 +335,10 @@ class RunManager:
         row = self.core.conn.execute(
             "SELECT kind FROM workflow_steps WHERE id = ?", (run.step_id,)
         ).fetchone()
-        if row is not None and row["kind"] == "review":
+        # M4b Task 2 (ruling S4): every review-type step, stack ones too.
+        if row is not None and row["kind"] in REVIEW_KINDS:
             return False
+        # end M4b Task 2
         if run.runtime != "claude" or not (eff.allow_mcp if eff else True):
             return True
         if not _declares_worker_server(Path(run.worktree or "") / ".mcp.json"):

@@ -219,6 +219,76 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end M4L Task 1
+    # M4b Task 1
+    (
+        # M4b Task 1: stack reviews (M4b spec §11). Additive only. The version is
+        # one more than the last entry on the base branch (6: M4L took 5);
+        # never renumber an applied migration. stack_snapshots.notified_at is
+        # UNUSED (drift ruling, Task 10): the "review ready" notice is a
+        # recorded core_to_user message row, stamped by Telegram.
+        6,
+        (
+            "CREATE TABLE stack_reviews ("
+            " id TEXT PRIMARY KEY, repo TEXT NOT NULL, repo_slug TEXT NOT NULL,"
+            " prs_json TEXT NOT NULL, personas_json TEXT NOT NULL,"
+            " draft_task_id TEXT REFERENCES tasks(id),"
+            " created_by TEXT NOT NULL, created_via TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX stack_reviews_created ON stack_reviews(created_at)",
+            "CREATE TABLE stack_snapshots ("
+            " id TEXT PRIMARY KEY,"
+            " review_id TEXT NOT NULL REFERENCES stack_reviews(id),"
+            " seq INTEGER NOT NULL, task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " workflow_id TEXT NOT NULL REFERENCES workflows(id),"
+            " digest TEXT NOT NULL, base_ref TEXT NOT NULL, base_sha TEXT NOT NULL,"
+            " combined_base_sha TEXT NOT NULL, top_head_sha TEXT NOT NULL,"
+            " agent_config_paths_json TEXT NOT NULL DEFAULT '[]',"
+            " freshness TEXT NOT NULL DEFAULT 'current',"
+            " freshness_json TEXT NOT NULL DEFAULT '[]', checked_at TEXT,"
+            " notified_at TEXT, superseded_by TEXT, taken_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX stack_snapshot_seq ON stack_snapshots(review_id, seq)",
+            "CREATE UNIQUE INDEX stack_snapshot_task ON stack_snapshots(task_id)",
+            "CREATE UNIQUE INDEX stack_snapshot_workflow"
+            " ON stack_snapshots(workflow_id)",
+            "CREATE TABLE stack_snapshot_prs ("
+            " snapshot_id TEXT NOT NULL REFERENCES stack_snapshots(id),"
+            " position INTEGER NOT NULL, number INTEGER NOT NULL, url TEXT NOT NULL,"
+            " title TEXT NOT NULL, author TEXT NOT NULL, state TEXT NOT NULL,"
+            " is_draft INTEGER NOT NULL, is_cross_repo INTEGER NOT NULL,"
+            " base_ref TEXT NOT NULL, base_sha TEXT NOT NULL,"
+            " head_ref TEXT NOT NULL, head_sha TEXT NOT NULL,"
+            " diff_base_sha TEXT NOT NULL, commits_json TEXT NOT NULL,"
+            " commits_total INTEGER NOT NULL, files_json TEXT NOT NULL,"
+            " files_total INTEGER NOT NULL, insertions INTEGER NOT NULL,"
+            " deletions INTEGER NOT NULL,"
+            " agent_config_paths_json TEXT NOT NULL DEFAULT '[]',"
+            " body_excerpt TEXT NOT NULL DEFAULT '',"
+            " PRIMARY KEY (snapshot_id, position))",
+            "CREATE UNIQUE INDEX stack_snapshot_pr_number"
+            " ON stack_snapshot_prs(snapshot_id, number)",
+            "CREATE TABLE stack_findings ("
+            " id TEXT PRIMARY KEY,"
+            " snapshot_id TEXT NOT NULL REFERENCES stack_snapshots(id),"
+            " step_id TEXT NOT NULL REFERENCES workflow_steps(id),"
+            " output_id TEXT NOT NULL REFERENCES step_outputs(id),"
+            " ref TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, scope TEXT NOT NULL,"
+            " pr_number INTEGER, prs_json TEXT NOT NULL DEFAULT '[]',"
+            " commit_sha TEXT, reviewed_sha TEXT NOT NULL, severity TEXT,"
+            " file TEXT, line_start INTEGER, line_end INTEGER,"
+            " summary_plain TEXT NOT NULL, body_json TEXT NOT NULL,"
+            " created_at TEXT NOT NULL)",
+            "CREATE INDEX stack_findings_snapshot ON stack_findings(snapshot_id)",
+        ),
+    ),
+    # end M4b Task 1
+    # M4b final fix C1: where a snapshot's review checklist is read,
+    # merge-base(the fetched default branch, the combined base). NULL on
+    # snapshots taken before it: their checklist is not read (fail closed).
+    (
+        7,
+        ("ALTER TABLE stack_snapshots ADD COLUMN trusted_base_sha TEXT",),
+    ),
+    # end M4b final fix C1
 ]
 
 

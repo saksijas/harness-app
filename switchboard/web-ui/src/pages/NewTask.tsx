@@ -1,10 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, refusalOf, unwrap } from "../api/client";
 import { usePersonas, useRepoSetup, useRepos } from "../api/queries";
 import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; // M4L Task 12
 import type { CreatedTask, Persona } from "../api/types";
+import { StackRequestForm } from "../components/StackRequestForm"; // M4b Task 16
 import {
   DELIVERY_ROLES,
   type DeliveryRole,
@@ -49,7 +50,11 @@ export function NewTask() {
   const [title, setTitle] = useState("");
   const [repo, setRepo] = useState("");
   const [body, setBody] = useState("");
-  const [mode, setMode] = useState<Mode>("code");
+  // M4b final fix 7: `?mode=review_stack&prs=...` opens a prefilled stack request.
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<Mode>(() =>
+    MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code",
+  );
   const [personaId, setPersonaId] = useState("");
   const choices = personasForMode(personas.data ?? [], mode);
   // A persona that left the list (archived, or another mode) is never sent;
@@ -71,6 +76,7 @@ export function NewTask() {
     READ_ONLY_MODES.includes(mode) && personas.data !== undefined && choices.length === 0;
   // M4 Task 19: Deliver takes one persona per role (runtime from each).
   const deliver = mode === "deliver";
+  const stack = mode === "review_stack"; // M4b Task 16
   const [rolePicks, setRolePicks] = useState<Record<DeliveryRole, string | null>>({
     plan: null,
     build: null,
@@ -138,6 +144,10 @@ export function NewTask() {
           if (ready) create.mutate("start");
         }}
       >
+        {/* M4b Task 16: Review stack takes PR links instead (below). */}
+        {!stack && (
+          <>
+        {/* end M4b Task 16 */}
         <label>
           Title
           <input
@@ -159,6 +169,10 @@ export function NewTask() {
         </label>
         {repos.isError && <p role="alert">{repos.error.message}</p>}
         {repos.data?.length === 0 && <p className="muted">No repositories configured.</p>}
+        {/* M4b Task 16 */}
+          </>
+        )}
+        {/* end M4b Task 16 */}
         <label htmlFor="new-mode">Mode</label>
         <select
           id="new-mode"
@@ -175,6 +189,10 @@ export function NewTask() {
           ))}
         </select>
         <p className="muted small">{MODES.find((m) => m.value === mode)?.help}</p>
+        {/* M4b Task 16 */}
+        {!stack && (
+          <>
+        {/* end M4b Task 16 */}
         {/* M4 Task 19: one picker per role; each runtime comes from its persona. */}
         {deliver &&
           DELIVERY_ROLES.map(({ role, label }) => {
@@ -280,6 +298,10 @@ export function NewTask() {
             Save as draft
           </button>
         </div>
+        {/* M4b Task 16 */}
+          </>
+        )}
+        {/* end M4b Task 16 */}
         {/* M4 Task 19: an admission refusal says why and what fixes it. */}
         {create.error && (
           <p role="alert">
@@ -300,6 +322,7 @@ export function NewTask() {
         )}
         {/* end M4 Task 19 */}
       </form>
+      {stack && <StackRequestForm initialText={params.get("prs") ?? ""} />} {/* M4b Task 16 */}
       {/* M4L Task 12 */}
       <FromLinear />
       {/* end M4L Task 12 */}

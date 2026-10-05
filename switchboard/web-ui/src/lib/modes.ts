@@ -4,7 +4,12 @@ export const MODES = [
   { value: "code", label: "Code", help: "A builder implements it in its own worktree and commits." },
   { value: "plan", label: "Plan", help: "A planner writes a plan. It cannot change source; notes go under .switchboard/." },
   { value: "review", label: "Review", help: "A reviewer reads the branch and writes findings. It cannot change source." },
-  { value: "review_stack", label: "Review stack", help: "Reviews dependent branches as one change. It cannot change source." },
+  // M4b Task 16: the mode now opens the stack-review request.
+  {
+    value: "review_stack",
+    label: "Review stack",
+    help: "Reviews an existing stack of pull requests, bottom first, one PR at a time and then as a whole. Read-only: nothing is posted to GitHub.",
+  },
   // M4 Task 19: the real recipe.
   {
     value: "deliver",

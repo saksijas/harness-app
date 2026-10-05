@@ -17,6 +17,13 @@ Linear issue (`LinearIntake.deliver`: routing, the slot and M4's admission),
 under the same wake rules and per-message duplicate guard; its result names
 the issue by identifier only, never its title.
 
+Stack reviews (M4b Task 13): `create_stack_review` and `rerun_stack_review`
+run only in a user-message wake with a known message id (stricter than
+deliveries: no draft from any other wake), under the same per-message lock
+and Core-event guard (`stack.intake.review_for_message`). Results and
+refusals carry only what Switchboard made: ids, the slug, PR numbers,
+status, freshness, and the refusal's kind with Switchboard's own text.
+
 Every tool returns a result and never raises (`_guarded`): a missing argument,
 a wrong type, an unknown id or a closed run comes back as an `is_error` result
 the model can read, instead of a protocol error it would retry blindly.
@@ -57,6 +64,14 @@ from switchboard.workflow.intake import (  # M4 Task 16
     AdmissionRefused,
     DeliveryPersonas,
 )
+
+# M4b Task 13
+from switchboard.workflow.stack import intake as stack_intake
+from switchboard.workflow.stack import records as stack_records
+from switchboard.workflow.stack.types import StackRefused
+from switchboard.workflow.stack.urls import parse_pr_list
+
+# end M4b Task 13
 
 log = logging.getLogger(__name__)
 
@@ -102,6 +117,53 @@ LINEAR_OFF = (
     "switchboard linear login, then restart Switchboard"
 )
 # end M4L Task 10
+# M4b Task 13: stack reviews. Results carry only what Switchboard made (ids,
+# the slug, PR numbers, counts, status, freshness), never GitHub's text
+# (titles, bodies, branch names, authors) or the model's input echoed back.
+STACK_URL_MAX = 2000
+STACK_URLS_MAX = 20
+STACK_PERSONA_KEYS = ("pr", "stack")
+STACK_PERSONA_ROLE = "review_stack"
+ONE_STACK_PER_MESSAGE = (
+    "one stack review per user message: this message already {did} stack review "
+    "{review_id} ({numbers}). Ask the user to send the other request in a new "
+    "message"
+)
+# Refusals whose reason and fix Switchboard writes from numbers, SHAs, counts
+# and its own records only; every other kind is named with STACK_REFUSAL_TEXT
+# (its reason can hold branch names, git or gh output, or the input itself).
+STACK_SAFE_REFUSALS = (
+    "too_many", "duplicate", "persona", "not_open", "fork_below_top", "ref_lag",
+    "not_restacked", "empty_pr", "moved_while_reading", "not_draft", "running",
+)  # fmt: skip
+STACK_REFUSAL_TEXT = {
+    "bad_url": "an item of pr_urls is not a GitHub pull request link "
+    "(https://github.com/OWNER/REPO/pull/NUMBER)",
+    "mixed_repos": "the pull requests are in different repositories; a stack "
+    "lives in one repository",
+    "not_registered": "the pull requests' repository is not a registered repo "
+    "(or repo names another one); ask the user whether to add it, never add it "
+    "yourself",
+    "ambiguous_repo": "the repository is registered under several aliases; pass "
+    "repo with the alias the user means",
+    "repo_guard": "the repository fails Switchboard's safety checks; the user "
+    "fixes it (switchboard doctor shows what)",
+    "github_off": "Switchboard cannot use GitHub right now; the user checks "
+    "switchboard doctor",
+    "wrong_order": "the pull requests are not listed bottom first",
+    "not_a_stack": "these pull requests do not build on each other as one stack",
+    "github_error": "Switchboard could not read the pull requests from GitHub; "
+    "try again later, or the user checks switchboard doctor",
+    "git_error": "git could not read the stack in the local repository; the user "
+    "checks switchboard doctor",
+    "bad_objects": "the local repository's copy of a PR's commits does not "
+    "verify; the user checks the repository (git fsck)",
+    "shallow_repo": "the local repository is shallow; the user runs git fetch "
+    "--unshallow in it",
+    "not_found": "no stack review has that id; take it from the status "
+    "snapshot's stack_reviews",
+}
+# end M4b Task 13
 
 
 class ToolInputError(ValueError):
@@ -340,6 +402,46 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end M4L Task 10
+    # M4b Task 13
+    (
+        "create_stack_review",
+        "Review an existing stack of GitHub pull requests, read-only: "
+        "pr_urls are their links in the order the user gave them, bottom "
+        "first (never reorder them). repo is the registered repo alias, "
+        "only when the links are ambiguous; personas optionally names the "
+        "per-PR (pr) and whole-stack (stack) reviewer personas. Runs only "
+        "while you handle a user message; start (default true) takes the "
+        "snapshot now, start=false leaves a draft.",
+        _schema(
+            {
+                "pr_urls": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": STACK_URL_MAX},
+                    "minItems": 1,
+                    "maxItems": STACK_URLS_MAX,
+                },
+                "repo": {"type": "string", "maxLength": REPO_MAX},
+                "personas": {
+                    "type": "object",
+                    "properties": {
+                        key: {"type": "string", "maxLength": PERSONA_NAME_MAX}
+                        for key in STACK_PERSONA_KEYS
+                    },
+                    "additionalProperties": False,
+                },
+                "start": {"type": "boolean"},
+            },
+            ["pr_urls"],
+        ),
+    ),
+    (
+        "rerun_stack_review",
+        "Review a finished stack review again on a new snapshot of its pull "
+        "requests (review_id from the status snapshot's stack_reviews). Runs "
+        "only while you handle a user message.",
+        _schema({"review_id": {"type": "string", "maxLength": ID_MAX}}, ["review_id"]),
+    ),
+    # end M4b Task 13
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -630,6 +732,13 @@ class OrchestratorTools:
             return refused
         # M4 Task 16: a delivery starts through intake, never as a manual run.
         wf = records.workflow_for_task(self.core, task_id)
+        # M4b Task 2: a stack review is neither a delivery nor a manual run.
+        if wf is not None and wf.kind != "deliver":
+            return _error(
+                f"task {task_id} is a stack review ({wf.status}); Switchboard "
+                "starts and drives it, never as a delivery or a manual run"
+            )
+        # end M4b Task 2
         if wf is not None and wf.status in OPEN_DELIVERY:
             return await self._start_delivery(task_id, wf)
         # end M4 Task 16
@@ -1112,6 +1221,218 @@ class OrchestratorTools:
         return self._linear_state(got.task.id, DRAFT_NOTE if draft_only else None)
 
     # end M4L Task 10
+
+    # M4b Task 13 -------------------------------------------------------------
+
+    def _stack_state(self, review_id: str, note: str | None = None) -> ToolResult:
+        """A stack review's result: Switchboard's ids, the slug, the PR
+        numbers, its latest workflow's status and freshness. Nothing GitHub
+        wrote (titles, bodies, branches, authors)."""
+        rv = stack_records.get_review(self.core, review_id)
+        latest = stack_records.latest_snapshot(self.core, review_id)
+        if latest is not None:
+            task_id = latest.task_id
+            wf = records.get_workflow(self.core, latest.workflow_id)
+        else:
+            task_id = rv.draft_task_id or ""
+            wf = records.workflow_for_task(self.core, task_id)
+        base = self.manager.config.settings.base_url
+        out: dict[str, Any] = {
+            "review_id": rv.id,
+            "slug": rv.repo_slug,
+            "prs": [int(p["number"]) for p in rv.prs],
+            "task_id": task_id,
+            "snapshot_id": latest.id if latest is not None else None,
+            "status": wf.status if wf is not None else None,
+            "started": latest is not None,
+            "freshness": latest.freshness if latest is not None else None,
+            "link": f"{base}/app/stack-reviews/{rv.id}",
+        }
+        if note is not None:
+            out["note"] = note
+        return _ok(out)
+
+    @staticmethod
+    def _stack_refusal(exc: StackRefused, verb: str) -> ToolResult:
+        """The refusal by kind. Its reason and fix only when Switchboard wrote
+        them from numbers and its own records (STACK_SAFE_REFUSALS); a
+        suggested order as PR numbers."""
+        text = f"stack review not {verb} ({exc.kind}): "
+        if exc.kind in STACK_SAFE_REFUSALS:
+            text += exc.reason + (f"; fix: {exc.fix}" if exc.fix else "")
+        else:
+            text += STACK_REFUSAL_TEXT.get(exc.kind, "Switchboard refused it")
+        if exc.suggestion:
+            order = ", ".join(f"#{int(n)}" for n in exc.suggestion)
+            text += (
+                f"; suggested order: {order} (tell the user and ask before "
+                "retrying with it)"
+            )
+        return _error(text)
+
+    def _one_per_message(self, review_id: str) -> ToolResult:
+        numbers = ", ".join(f"#{n}" for n in self._stack_numbers(review_id))
+        return _error(
+            ONE_STACK_PER_MESSAGE.format(
+                did="created, started or reran", review_id=review_id, numbers=numbers
+            )
+        )
+
+    def _stack_numbers(self, review_id: str) -> list[int]:
+        rv = stack_records.get_review(self.core, review_id)
+        return [int(p["number"]) for p in rv.prs]
+
+    def _same_stack(self, review_id: str, items: list[str]) -> bool:
+        """`items` name exactly the PRs of `review_id`, in its order."""
+        try:
+            refs = parse_pr_list(
+                items, max_prs=self.manager.config.settings.stack_review.max_prs
+            )
+        except StackRefused:
+            return False
+        rv = stack_records.get_review(self.core, review_id)
+        same_repo = refs[0].slug.casefold() == rv.repo_slug.casefold()
+        return same_repo and [r.number for r in refs] == self._stack_numbers(review_id)
+
+    def _stack_personas(self, raw: Any) -> "stack_intake.StackPersonas | ToolResult":
+        if raw is None:
+            return stack_intake.StackPersonas()
+        if not isinstance(raw, dict):
+            raise ToolInputError(
+                "personas must be an object with pr and/or stack persona names"
+            )
+        if set(raw) - set(STACK_PERSONA_KEYS):
+            raise ToolInputError("personas takes only pr and stack")
+        ids: dict[str, str] = {}
+        for key in STACK_PERSONA_KEYS:
+            name = raw.get(key)
+            if name is None:
+                continue
+            if not isinstance(name, str) or len(name) > PERSONA_NAME_MAX:
+                raise ToolInputError(
+                    f"personas.{key} must be a persona name of at most "
+                    f"{PERSONA_NAME_MAX} characters"
+                )
+            found = self._stack_reviewer_named(key, name)
+            if isinstance(found, dict):
+                return found
+            ids[key] = found
+        return stack_intake.StackPersonas(**ids)
+
+    def _stack_reviewer_named(self, key: str, name: str) -> str | ToolResult:
+        """`_persona_named` for a stack reviewer: the error lists the
+        review_stack personas and never echoes the name the model passed."""
+        wanted = persona_store.name_key(name.strip())
+        everyone = persona_store.list_personas(self.core, include_archived=True)
+        usable = [
+            p.name for p in everyone if not p.archived and p.role == STACK_PERSONA_ROLE
+        ]
+        listing = ", ".join(usable[:PERSONA_LIST_MAX]) or "(none)"
+        if len(usable) > PERSONA_LIST_MAX:
+            listing += f" …and {len(usable) - PERSONA_LIST_MAX} more"
+        tail = f"; stack reviewer personas: {listing}"
+        named = [p for p in everyone if persona_store.name_key(p.name) == wanted]
+        match = next((p for p in named if not p.archived), named[0] if named else None)
+        if match is None:
+            return _error(f"unknown persona for personas.{key}{tail}")
+        if match.archived:
+            return _error(f"persona {match.name} (personas.{key}) is archived{tail}")
+        if match.role != STACK_PERSONA_ROLE:
+            return _error(
+                f"persona {match.name} (personas.{key}) has role {match.role}; a "
+                f"stack review needs role {STACK_PERSONA_ROLE}{tail}"
+            )
+        return match.id
+
+    @staticmethod
+    def _pr_urls(args: dict[str, Any]) -> list[str]:
+        items = args.get("pr_urls")
+        if not isinstance(items, list) or not 1 <= len(items) <= STACK_URLS_MAX:
+            raise ToolInputError(
+                f"pr_urls must be a list of 1 to {STACK_URLS_MAX} pull request links"
+            )
+        if not all(isinstance(i, str) and len(i) <= STACK_URL_MAX for i in items):
+            raise ToolInputError(
+                f"pr_urls items must be links of at most {STACK_URL_MAX} characters"
+            )
+        return list(items)
+
+    @_guarded
+    async def create_stack_review(self, args: dict[str, Any]) -> ToolResult:
+        # The wake decides first: only a user message (with a known id).
+        if refused := self._needs_user_message("create_stack_review runs"):
+            return refused
+        items = self._pr_urls(args)
+        repo = args.get("repo")
+        if repo is not None and (not isinstance(repo, str) or len(repo) > REPO_MAX):
+            raise ToolInputError(
+                f"repo must be a repo alias of at most {REPO_MAX} characters"
+            )
+        repo = (repo or "").strip() or None
+        start = args.get("start", True)
+        if not isinstance(start, bool):
+            raise ToolInputError("start must be true or false")
+        personas = self._stack_personas(args.get("personas"))
+        if isinstance(personas, dict):
+            return personas
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        wake_msg = self._user_wake() or ""
+        # M4's guard (Wave 3 review B, I3): Core's events decide, under the
+        # message's lock, so a retried wake or a parallel call is one review.
+        lock = self._admit_locks.setdefault(wake_msg, asyncio.Lock())
+        async with lock:
+            done = stack_intake.review_for_message(self.core, wake_msg)
+            if done is None:
+                try:
+                    got = await stack_intake.create_stack_review(
+                        self.engine,
+                        items,
+                        repo=repo,
+                        personas=personas,
+                        by="orchestrator",
+                        via="orchestrator",
+                        start=start,
+                        message_id=wake_msg,
+                    )
+                except StackRefused as exc:
+                    return self._stack_refusal(exc, "created")
+                note = ALREADY_CREATED if got.duplicate else None
+                return self._stack_state(got.review_id, note)
+        if self._same_stack(done, items):
+            return self._stack_state(done, ALREADY_CREATED)
+        return self._one_per_message(done)
+
+    @_guarded
+    async def rerun_stack_review(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("rerun_stack_review runs"):
+            return refused
+        review_id = _str_arg(args, "review_id", max_length=ID_MAX).strip()
+        if not review_id:
+            raise ToolInputError("review_id is empty")
+        if self.engine is None:
+            return _error(NO_ENGINE)
+        wake_msg = self._user_wake() or ""
+        lock = self._admit_locks.setdefault(wake_msg, asyncio.Lock())
+        async with lock:
+            done = stack_intake.review_for_message(self.core, wake_msg)
+            if done is not None and done != review_id:
+                return self._one_per_message(done)
+            try:
+                got = await stack_intake.rerun_stack_review(
+                    self.engine,
+                    review_id,
+                    by="orchestrator",
+                    via="orchestrator",
+                    message_id=wake_msg,
+                )
+            except StackRefused as exc:
+                return self._stack_refusal(exc, "rerun")
+        return self._stack_state(
+            got.review_id, ALREADY_CREATED if got.duplicate else None
+        )
+
+    # end M4b Task 13
 
 
 def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:

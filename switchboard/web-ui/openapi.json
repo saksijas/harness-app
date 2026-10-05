@@ -1335,6 +1335,14 @@
             },
             "title": "Runs",
             "type": "array"
+          },
+          "stack_reviews": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StackReviewItemOut"
+            },
+            "title": "Stack Reviews",
+            "type": "array"
           }
         },
         "required": [
@@ -1923,6 +1931,53 @@
           "slug"
         ],
         "title": "NewRepo",
+        "type": "object"
+      },
+      "NewStackReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "personas": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StackPersonasIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prs": {
+            "items": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Prs",
+            "type": "array"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "start": {
+            "default": true,
+            "title": "Start",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prs"
+        ],
+        "title": "NewStackReviewIn",
         "type": "object"
       },
       "NewTask": {
@@ -2995,6 +3050,17 @@
               }
             ],
             "title": "Workflow Id"
+          },
+          "workflow_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Kind"
           }
         },
         "required": [
@@ -3833,6 +3899,949 @@
         "title": "SetupOut",
         "type": "object"
       },
+      "StackCombinedOut": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/StackFindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/StackFindingOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "step_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step State"
+          },
+          "summary_plain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Plain"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "step_state",
+          "verdict",
+          "summary_plain",
+          "findings",
+          "notes"
+        ],
+        "title": "StackCombinedOut",
+        "type": "object"
+      },
+      "StackCommitOut": {
+        "properties": {
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "sha",
+          "subject",
+          "url"
+        ],
+        "title": "StackCommitOut",
+        "type": "object"
+      },
+      "StackFileOut": {
+        "properties": {
+          "added": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added"
+          },
+          "deleted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "added",
+          "deleted"
+        ],
+        "title": "StackFileOut",
+        "type": "object"
+      },
+      "StackFindingDetailsOut": {
+        "description": "A packet's technical part (null / empty for a note).",
+        "properties": {
+          "acceptance_criterion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance Criterion"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "required_correction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Correction"
+          },
+          "required_tests": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Tests",
+            "type": "array"
+          }
+        },
+        "required": [
+          "evidence",
+          "acceptance_criterion",
+          "required_correction",
+          "required_tests"
+        ],
+        "title": "StackFindingDetailsOut",
+        "type": "object"
+      },
+      "StackFindingOut": {
+        "properties": {
+          "commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Sha"
+          },
+          "commit_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Url"
+          },
+          "details": {
+            "$ref": "#/components/schemas/StackFindingDetailsOut"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "line_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line End"
+          },
+          "line_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Start"
+          },
+          "permalink": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permalink"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
+          "prs": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Prs",
+            "type": "array"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "reviewed_sha": {
+            "title": "Reviewed Sha",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "summary_plain": {
+            "title": "Summary Plain",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "kind",
+          "scope",
+          "pr_number",
+          "prs",
+          "commit_sha",
+          "reviewed_sha",
+          "severity",
+          "file",
+          "line_start",
+          "line_end",
+          "summary_plain",
+          "details",
+          "permalink",
+          "commit_url"
+        ],
+        "title": "StackFindingOut",
+        "type": "object"
+      },
+      "StackPersonasIn": {
+        "additionalProperties": false,
+        "properties": {
+          "pr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr"
+          },
+          "stack": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stack"
+          }
+        },
+        "title": "StackPersonasIn",
+        "type": "object"
+      },
+      "StackPrOut": {
+        "properties": {
+          "agent_config_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agent Config Paths",
+            "type": "array"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "base_ref": {
+            "title": "Base Ref",
+            "type": "string"
+          },
+          "base_sha": {
+            "title": "Base Sha",
+            "type": "string"
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/StackCommitOut"
+            },
+            "title": "Commits",
+            "type": "array"
+          },
+          "commits_total": {
+            "title": "Commits Total",
+            "type": "integer"
+          },
+          "compare_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare Url"
+          },
+          "deletions": {
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "diff_base_sha": {
+            "title": "Diff Base Sha",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/StackFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "files_total": {
+            "title": "Files Total",
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/StackFindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "head_ref": {
+            "title": "Head Ref",
+            "type": "string"
+          },
+          "head_sha": {
+            "title": "Head Sha",
+            "type": "string"
+          },
+          "insertions": {
+            "title": "Insertions",
+            "type": "integer"
+          },
+          "is_cross_repo": {
+            "title": "Is Cross Repo",
+            "type": "boolean"
+          },
+          "is_draft": {
+            "title": "Is Draft",
+            "type": "boolean"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/StackFindingOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "step_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step State"
+          },
+          "summary_plain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Plain"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "position",
+          "number",
+          "url",
+          "title",
+          "author",
+          "state",
+          "is_draft",
+          "is_cross_repo",
+          "base_ref",
+          "base_sha",
+          "head_ref",
+          "head_sha",
+          "diff_base_sha",
+          "compare_url",
+          "commits",
+          "commits_total",
+          "files",
+          "files_total",
+          "insertions",
+          "deletions",
+          "agent_config_paths",
+          "step_state",
+          "verdict",
+          "summary_plain",
+          "findings",
+          "notes"
+        ],
+        "title": "StackPrOut",
+        "type": "object"
+      },
+      "StackPrRefOut": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "number",
+          "url"
+        ],
+        "title": "StackPrRefOut",
+        "type": "object"
+      },
+      "StackRefusalOut": {
+        "description": "The `detail` of a refused stack request (`StackRefused.to_detail()`).",
+        "properties": {
+          "fix": {
+            "title": "Fix",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "suggested_order": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Order"
+          }
+        },
+        "required": [
+          "kind",
+          "reason",
+          "fix",
+          "suggested_order"
+        ],
+        "title": "StackRefusalOut",
+        "type": "object"
+      },
+      "StackRefusedOut": {
+        "description": "The body of every stack API error (M4b final fix 9): a refused\ncreate, start or rerun, an unknown review or snapshot (`not_found`),\nstack reviews off (`not_running`), a running review's or a too early\n\"Check now\" (`running`, `too_soon`), a malformed request\n(`bad_request`).",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/StackRefusalOut"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "StackRefusedOut",
+        "type": "object"
+      },
+      "StackReviewItemOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StackSnapshotSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Numbers",
+            "type": "array"
+          },
+          "repo_slug": {
+            "title": "Repo Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repo_slug",
+          "numbers",
+          "created_at",
+          "latest"
+        ],
+        "title": "StackReviewItemOut",
+        "type": "object"
+      },
+      "StackReviewOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "draft_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Task Id"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/StackSnapshotSummaryOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "personas": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PersonaRefOut"
+            },
+            "title": "Personas",
+            "type": "object"
+          },
+          "prs": {
+            "items": {
+              "$ref": "#/components/schemas/StackPrRefOut"
+            },
+            "title": "Prs",
+            "type": "array"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "repo_slug": {
+            "title": "Repo Slug",
+            "type": "string"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StackSnapshotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "repo",
+          "repo_slug",
+          "prs",
+          "personas",
+          "draft_task_id",
+          "created_at",
+          "snapshot",
+          "history"
+        ],
+        "title": "StackReviewOut",
+        "type": "object"
+      },
+      "StackSnapshotOut": {
+        "properties": {
+          "agent_config_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agent Config Paths",
+            "type": "array"
+          },
+          "base_ref": {
+            "title": "Base Ref",
+            "type": "string"
+          },
+          "base_sha": {
+            "title": "Base Sha",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "combined": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StackCombinedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "combined_base_sha": {
+            "title": "Combined Base Sha",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "freshness": {
+            "title": "Freshness",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "prs": {
+            "items": {
+              "$ref": "#/components/schemas/StackPrOut"
+            },
+            "title": "Prs",
+            "type": "array"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "taken_at": {
+            "title": "Taken At",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "top_head_sha": {
+            "title": "Top Head Sha",
+            "type": "string"
+          },
+          "waiting_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Reason"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_status": {
+            "title": "Workflow Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "task_id",
+          "workflow_id",
+          "workflow_status",
+          "digest",
+          "taken_at",
+          "base_ref",
+          "base_sha",
+          "combined_base_sha",
+          "top_head_sha",
+          "agent_config_paths",
+          "freshness",
+          "changes",
+          "checked_at",
+          "superseded_by",
+          "waiting_reason",
+          "question_id",
+          "prs",
+          "combined"
+        ],
+        "title": "StackSnapshotOut",
+        "type": "object"
+      },
+      "StackSnapshotSummaryOut": {
+        "properties": {
+          "critical": {
+            "title": "Critical",
+            "type": "integer"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "freshness": {
+            "title": "Freshness",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "taken_at": {
+            "title": "Taken At",
+            "type": "string"
+          },
+          "workflow_status": {
+            "title": "Workflow Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "taken_at",
+          "freshness",
+          "workflow_status",
+          "findings",
+          "critical"
+        ],
+        "title": "StackSnapshotSummaryOut",
+        "type": "object"
+      },
       "StepOut": {
         "properties": {
           "candidate_id": {
@@ -4062,6 +5071,17 @@
             },
             "title": "Runs",
             "type": "array"
+          },
+          "stack_review_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stack Review Id"
           },
           "status": {
             "title": "Status",
@@ -6494,6 +7514,578 @@
           }
         },
         "summary": "Stop"
+      }
+    },
+    "/api/stack-reviews": {
+      "get": {
+        "description": "Newest first, each with its latest snapshot's summary.",
+        "operationId": "list_stack_reviews_api_stack_reviews_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StackReviewItemOut"
+                  },
+                  "title": "Response List Stack Reviews Api Stack Reviews Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Stack Reviews"
+      },
+      "post": {
+        "description": "Admit a stack (bottom first); with `start` (the default) take its\nsnapshot and start the review, else create a draft.",
+        "operationId": "create_stack_review_api_stack_reviews_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewStackReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "no such stack review"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "not a draft or a review is running (detail: the refusal); stack reviews off (detail: a string)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "refused: kind, reason, fix, suggested_order (a malformed body: the request-validation list)"
+          }
+        },
+        "summary": "Create Stack Review"
+      }
+    },
+    "/api/stack-reviews/{review_id}": {
+      "get": {
+        "description": "The latest snapshot (or `?snapshot=`), its freshness refreshed\nfirst (cached; a running review is not checked).",
+        "operationId": "get_stack_review_api_stack_reviews__review_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "snapshot",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "no such stack review or snapshot"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Stack Review"
+      }
+    },
+    "/api/stack-reviews/{review_id}/check": {
+      "post": {
+        "description": "\"Check now\": the freshness of the snapshot shown (`?snapshot=`,\nelse the latest) from GitHub. M4b final fix 10: a running review is\na 409 `running` (its finish checks it) and a check within\n`check_min_seconds` of the last one a 429 `too_soon` (Retry-After),\nso the page says why nothing was checked.",
+        "operationId": "check_stack_review_api_stack_reviews__review_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "snapshot",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "no such stack review or snapshot"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "running, or off"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "checked moments ago"
+          }
+        },
+        "summary": "Check Stack Review"
+      }
+    },
+    "/api/stack-reviews/{review_id}/export.md": {
+      "get": {
+        "description": "The review as Markdown to paste into GitHub by hand (`pr`: that\nPR's section only).",
+        "operationId": "export_stack_review_api_stack_reviews__review_id__export_md_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "snapshot",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pr",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pr"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "no such stack review or snapshot"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Stack Review"
+      }
+    },
+    "/api/stack-reviews/{review_id}/rerun": {
+      "post": {
+        "description": "A new snapshot and review; the previous one is superseded.",
+        "operationId": "rerun_stack_review_api_stack_reviews__review_id__rerun_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "no such stack review"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "not a draft or a review is running (detail: the refusal); stack reviews off (detail: a string)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "refused: kind, reason, fix, suggested_order (a malformed body: the request-validation list)"
+          }
+        },
+        "summary": "Rerun Stack Review"
+      }
+    },
+    "/api/stack-reviews/{review_id}/start": {
+      "post": {
+        "description": "Snapshot and start a draft.",
+        "operationId": "start_stack_review_api_stack_reviews__review_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "no such stack review"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "not a draft or a review is running (detail: the refusal); stack reviews off (detail: a string)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "refused: kind, reason, fix, suggested_order (a malformed body: the request-validation list)"
+          }
+        },
+        "summary": "Start Stack Review"
       }
     },
     "/api/tasks": {

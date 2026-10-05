@@ -251,7 +251,8 @@ def read_step_output(kind: str, workspace: Path, step_id: str) -> Read:
         value = parse_json(raw)
         if not isinstance(value, dict):
             raise OutputRejected(f"{names[0]} must be a JSON object")
-        if kind == "verdict":
+        # M4b Task 6: a stack verdict takes the same Harness label mapping.
+        if kind in ("verdict", "stack_verdict"):  # end M4b Task 6
             value, label_problems = schemas.normalise_verdict_label(value)
             problems += label_problems
         model = schemas.SCHEMAS[kind].model_validate(value)

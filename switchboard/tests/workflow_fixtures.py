@@ -1637,3 +1637,205 @@ async def outbox_world(world: World) -> OutboxWorld:
 
 
 # end M4L Task 8
+
+
+# M4b Task 1: row-level helpers for stack tests. `make_task(core)` is a draft
+# task on repo `app` (pass workflow="review_stack" for a stack review task);
+# `core_db` (assign it: `core_db = workflow_fixtures.core_db`) is a migrated
+# Core and its connection, without the world's git or runtimes.
+def make_task(
+    core: Core, *, workflow: str = "deliver", mode: str = "deliver", title: str = "t"
+) -> str:
+    return core.create_task(title, "app", mode=mode, workflow=workflow).id
+
+
+@pytest.fixture
+def core_db(tmp_path: Path) -> tuple[Core, Any]:
+    core = Core(connect(tmp_path / "db.sqlite"))
+    return core, core.conn
+
+
+# end M4b Task 1
+
+
+# M4b Task 10: `stack_world` - M4's `world` whose bare "GitHub" remote holds
+# the fixture stack of `tests/stack_fixtures.py` (#11 stack-a <- #12 stack-b
+# <- #13 stack-c, with `refs/pull/<n>/head`), the fake gh answering
+# `pr view` for those PRs (`read_only` on: anything else is recorded in
+# `forbidden`), and `sw.admit(...)`, which writes a review, a task, a
+# workflow and a measured snapshot through Task 9's transitions and admits
+# it with `transitions.admit_tx` (Task 11's intake is not needed). Use it as
+#
+#     world = workflow_fixtures.world
+#     stack_world = workflow_fixtures.stack_world
+#
+# `sw.verdict(step_id, ...)` builds a verdict bound to the step's input;
+# `await sw.review(step_id, ...)` writes it and ends the run's turn;
+# `sw.move(n)` pushes a new commit on PR n (its refs/pull head moves too).
+@dataclass(frozen=True)
+class StackAdmitted:
+    review_id: str
+    task_id: str
+    wf_id: str
+    snapshot_id: str
+    first_step_id: str
+
+
+class StackWorld:
+    SLUG = "octo/app"
+
+    def __init__(self, w: World, *, agent_config: bool = True) -> None:
+        from tests import stack_fixtures
+
+        self.w, self.core = w, w.core
+        st = stack_fixtures.Stack(src=w.src, bare=w.bare, repo=w.repo)
+        st.branch("stack-a", "main")
+        st.commit("stack-a", {"api.py": "def api():\n    return 1\n"}, "a: add api")
+        st.branch("stack-b", "stack-a")
+        st.commit("stack-b", {"lock.py": "LOCK = 1\nUNLOCK = 0\n"}, "b: add lock")
+        st.branch("stack-c", "stack-b")
+        files = {"c.py": "c = 3\n"}
+        if agent_config:
+            files[".claude/settings.json"] = "{}\n"
+        st.commit("stack-c", files, "c: add c")
+        st.push()
+        stack_fixtures.git("checkout", "-q", "main", cwd=w.src)
+        self.stack = st
+        prs = [
+            {
+                "number": n,
+                "url": f"https://github.com/{self.SLUG}/pull/{n}",
+                "repo": self.SLUG,
+                "state": "OPEN",
+                "isDraft": False,
+                "author": {"login": "octocat"},
+                "head": st.branches[n],
+                "base": st.bases[n],
+                "title": f"PR {n}",
+                "body": f"Body of PR {n}.",
+            }
+            for n in st.branches
+        ]
+        w.set_gh(prs=prs, read_only=True)
+        by_name = {p.name: p.id for p in persona_store.list_personas(self.core)}
+        self.reviewer = by_name["Stack Reviewer"]
+
+    @property
+    def kind(self) -> Any:
+        from switchboard.workflow import kinds
+
+        return kinds.kind_for(self.w.engine, "review_stack")
+
+    def head(self, number: int) -> str:
+        return self.stack.sha(self.stack.branches[number])
+
+    def move(self, number: int, files: dict[str, str] | None = None) -> str:
+        """A new commit on PR `number`'s branch, pushed (refs/pull too)."""
+        from tests import stack_fixtures
+
+        branch = self.stack.branches[number]
+        self.stack.commit(branch, files or {f"moved{number}.py": "x = 1\n"}, "moved")
+        self.stack.push()
+        stack_fixtures.git("checkout", "-q", "main", cwd=self.w.src)
+        return self.head(number)
+
+    def admit(
+        self,
+        *,
+        prs: tuple[int, ...] = (11, 12, 13),
+        personas: dict[str, str] | None = None,
+        first_step: str | None = None,
+    ) -> StackAdmitted:
+        """Review, task, workflow and snapshot rows, admitted. `first_step`
+        defaults to Task 11's choice: `stack_gate` when the snapshot has
+        agent-config paths, else `review_pr` 1."""
+        from switchboard.workflow.stack import snapshot
+        from switchboard.workflow.stack import transitions as stx
+        from switchboard.workflow.stack.types import PrRef
+        from switchboard.workflow.stack.verdicts import SnapshotFacts, pr_step_input
+
+        core, w = self.core, self.w
+        ss = new_id("ss")
+        metas = [m for m in self.stack.metas() if m.number in prs]
+        heads, tips = self.stack.fetch(metas, ss)
+        taken = snapshot.measure_stack(
+            w.repo, self.SLUG, ss, metas, heads, tips, trusted=self.stack.trusted(ss)
+        )
+        personas = personas or {"pr": self.reviewer, "stack": self.reviewer}
+        refs = [PrRef("octo", "app", m.number, m.url) for m in metas]
+        title = f"Stack review: {self.SLUG} " + ", ".join(f"#{n}" for n in prs)
+        task = core.create_task(
+            title, "app", mode="review_stack", workflow="review_stack"
+        )
+        facts = SnapshotFacts.from_taken(taken)
+        if first_step is None:
+            first_step = "stack_gate" if taken.agent_config_paths else "review_pr"
+        if first_step == "stack_gate":
+            first_input: dict[str, Any] = {
+                "snapshot_id": ss,
+                "count": len(taken.prs),
+                "paths": [
+                    {"pr": p.number, "paths": list(p.agent_config_paths)}
+                    for p in taken.prs
+                    if p.agent_config_paths
+                ],
+            }
+        else:
+            first_input = pr_step_input(facts, 1)
+        with core.tx():
+            review_id = stx.create_review_tx(
+                core, repo="app", slug=self.SLUG, refs=refs, personas=personas,
+                by="operator", via="api",
+            )  # fmt: skip
+            wf_id = transitions.create_workflow_tx(
+                core, task_id=task.id, personas=personas, cycle_cap=0, branch="",
+                base_ref="", repo_slug=self.SLUG, kind="review_stack",
+            )  # fmt: skip
+            stx.insert_snapshot_tx(
+                core, review_id=review_id, seq=1, task_id=task.id, wf_id=wf_id,
+                taken=taken, max_body=8000,
+            )  # fmt: skip
+            first = transitions.admit_tx(
+                core, wf_id, by="operator", via="api",
+                start_sha=taken.combined_base_sha, message_id=None,
+                first_step=first_step, first_input=first_input,
+            )  # fmt: skip
+        return StackAdmitted(review_id, task.id, wf_id, ss, first)
+
+    def verdict(
+        self,
+        step_id: str,
+        *,
+        packets: list[dict] | None = None,
+        notes: list[dict] | None = None,
+        **over: Any,
+    ) -> dict:
+        binding = records.get_step(self.core, step_id).input["binding"]
+        packets = packets or []
+        return {
+            "schema": "switchboard.stack_verdict/1",
+            "step_id": step_id,
+            **binding,
+            "verdict": "corrections_required" if packets else "approved",
+            "summary_plain": "Reviewed.",
+            "contract_checks": [],
+            "packets": packets,
+            "notes": notes or [],
+            **over,
+        }
+
+    async def review(self, step_id: str, body: dict | None = None, **kw: Any) -> None:
+        self.w.agent.write_verdict(step_id, body or self.verdict(step_id, **kw))
+        await self.w.agent.finish(step_id)
+
+    def gh_calls(self, *prefix: str) -> list[list[str]]:
+        calls = self.w.gh_state().get("calls", [])
+        return [c for c in calls if c[: len(prefix)] == list(prefix)]
+
+
+@pytest.fixture
+async def stack_world(world: World) -> StackWorld:
+    return StackWorld(world)
+
+
+# end M4b Task 10

@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useInbox } from "../api/queries";
 import type { ActiveRun, Overview, Question } from "../api/types";
+import type { StackReviewItem } from "../api/types"; // M4b Task 16
 import { ago } from "../lib/format";
 import { LinearIssues, useLinearNeedsYou } from "./LinearIssues"; // M4L Task 12
 import { PrLink } from "./PrLink";
@@ -30,6 +31,7 @@ export function Inbox({ overview }: { overview: Overview }) {
   const ready = overview.runs.filter((r) => r.status === "idle" && !r.pending_question_id);
   const loading = inbox.isPending && <p className="muted">Loading…</p>;
   const delivered = inbox.data?.delivered ?? []; // M4 Task 19 (older payloads: none)
+  const stackReviews = inbox.data?.stack_reviews ?? []; // M4b Task 16 (older payloads: none)
   const linearWaiting = useLinearNeedsYou().length; // M4L Task 12
 
   return (
@@ -55,11 +57,18 @@ export function Inbox({ overview }: { overview: Overview }) {
 
       <section aria-labelledby="ready-heading">
         <h3 id="ready-heading">Ready to inspect</h3>
-        {ready.length === 0 && <p className="muted">Nothing to inspect.</p>}
+        {ready.length === 0 && stackReviews.length === 0 && (
+          <p className="muted">Nothing to inspect.</p>
+        )}
         <ul>
           {ready.map((r) => (
             <RunItem key={r.id} run={r} />
           ))}
+          {/* M4b Task 16 */}
+          {stackReviews.map((s) => (
+            <StackReviewRow key={s.id} item={s} />
+          ))}
+          {/* end M4b Task 16 */}
         </ul>
       </section>
 
@@ -130,6 +139,26 @@ function QuestionItem({ question, title }: { question: Question; title?: string 
     </li>
   );
 }
+
+// M4b Task 16: a completed stack review (last 7 days) and its latest snapshot.
+function StackReviewRow({ item }: { item: StackReviewItem }) {
+  const latest = item.latest;
+  const findings = latest
+    ? `${latest.findings} finding${latest.findings === 1 ? "" : "s"}${latest.critical ? ` (${latest.critical} critical)` : ""}`
+    : "not started";
+  return (
+    <li>
+      <Link to={`/stack-reviews/${item.id}`}>
+        Stack review: {item.repo_slug} {item.numbers.map((n) => `#${n}`).join(" → ")}
+      </Link>
+      <div className="muted small">
+        {findings}
+        {latest && ` · ${latest.freshness} · ${ago(latest.taken_at)}`}
+      </div>
+    </li>
+  );
+}
+// end M4b Task 16
 
 function RunItem({ run }: { run: ActiveRun }) {
   return (

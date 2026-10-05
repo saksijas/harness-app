@@ -198,3 +198,29 @@ sandbox:
 #   # that move with a reason (doctor's `linear mapping` names it).
 #   started_state: In Progress
 #   review_state: In Review
+
+# --- Stack reviews (M4b) ------------------------------------------------------
+# Read-only review of an existing stack of GitHub PRs (README, "Stack review
+# (M4b)"). Nothing to turn on: it uses the daemon's gh login and a registered
+# repo. Every key below has a working default: uncomment `stack_review:` and
+# the keys you change.
+# stack_review:
+#   # PRs in one request, bottom first (a single PR is allowed). 1..20.
+#   max_prs: 8
+#   # Opening a finished review re-checks GitHub when the last check is older
+#   # than this many seconds. 10..3600.
+#   freshness_cache_seconds: 60
+#   # Minimum seconds between two "Check now" checks of one snapshot; a
+#   # sooner press answers from the last check. 1..600.
+#   check_min_seconds: 10
+#   # Time limit for reading the stack at create, start or rerun (gh pr view
+#   # per PR, one fetch, the order checks); over it the request is refused and
+#   # nothing is written. 10..600.
+#   snapshot_timeout_seconds: 120
+#   # Commits listed per PR (the total is still counted). 10..1000.
+#   max_commits_per_pr: 250
+#   # Changed files listed per PR (the total is still counted). 10..1000.
+#   max_files_per_pr: 200
+#   # Characters of each PR description the reviewer gets, inside a data
+#   # fence (0: none). 0..32000.
+#   max_body_excerpt: 8000

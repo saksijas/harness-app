@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { api, refusalOf, unwrap } from "../api/client";
-import { keys, useActivity, useTask } from "../api/queries";
+import { keys, useActivity, useStackReview, useTask } from "../api/queries";
+import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
 import type { Run } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
@@ -89,7 +90,15 @@ export function TaskDetail() {
             </button>
           )}
           {/* end M4 Task 19 */}
-          {t.status === "draft" && !delivery && (
+          {/* M4b Task 16: a stack review's task belongs to its review page
+              (started there, never queued; it has no delivery timeline). */}
+          {t.stack_review_id && (
+            <Link className="button" to={`/stack-reviews/${t.stack_review_id}`}>
+              Open stack review
+            </Link>
+          )}
+          {/* end M4b Task 16 */}
+          {t.status === "draft" && !delivery && !t.stack_review_id && (
             <button
               type="button"
               className="primary"
@@ -137,6 +146,8 @@ export function TaskDetail() {
           </p>
         )}
         {delivery && <WorkflowTimeline task={t} delivery={delivery} />}
+        {/* M4b final fix 8: a stack task's steps and its running review. */}
+        {t.stack_review_id && <StackSteps reviewId={t.stack_review_id} />}
         {/* end M4 Task 19 */}
         <h3 id="runs-heading">Runs</h3>
         {t.runs.length === 0 && <p className="muted">No runs yet.</p>}
@@ -188,6 +199,49 @@ function describeTaskEvent(event: Record<string, unknown>): string {
   if (event.error) line += `: ${String(event.error)}`;
   return line;
 }
+
+// M4b final fix 8: the step timeline of a stack review's task (its review's
+// latest snapshot: one step per PR, then the whole stack), polled while it
+// runs and refreshed by live workflow events, plus the running run's live
+// activity.
+function StackSteps({ reviewId }: { reviewId: string }) {
+  const review = useStackReview(reviewId, undefined, pollMs);
+  const s = review.data?.snapshot;
+  if (review.isError) return <p role="alert">{review.error.message}</p>;
+  if (!s) return null;
+  const steps = [
+    ...s.prs.map((p) => ({ key: `pr${p.number}`, label: `PR #${p.number}`, state: p.step_state })),
+    ...(s.combined ? [{ key: "stack", label: "Whole stack", state: s.combined.step_state }] : []),
+  ];
+  return (
+    <>
+      <h3 id="stack-steps-heading">Stack review steps</h3>
+      <ol className="feed" aria-label="Stack review steps">
+        {steps.map((step) => (
+          <li key={step.key}>
+            <span>{step.label}</span> <span className={`badge step-${step.state ?? "none"}`}>{stepLabel(step.state)}</span>
+          </li>
+        ))}
+      </ol>
+      {s.run_id && <RunningReview runId={s.run_id} />}
+    </>
+  );
+}
+
+function RunningReview({ runId }: { runId: string }) {
+  const activity = useActivity(runId);
+  return (
+    <>
+      <h3>
+        Running review (<Link to={`/runs/${runId}`}>{runId}</Link>)
+      </h3>
+      {activity.isPending && <p className="muted">Loading…</p>}
+      {activity.isError && <p role="alert">{activity.error.message}</p>}
+      {activity.data && <ActivityFeed events={activity.data.events} />}
+    </>
+  );
+}
+// end M4b final fix 8
 
 function NewestActivity({ run }: { run: Run }) {
   const activity = useActivity(run.id);

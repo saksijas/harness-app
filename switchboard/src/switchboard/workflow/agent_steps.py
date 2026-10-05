@@ -46,7 +46,13 @@ from switchboard.workflow.engine import (
     failure_body,
 )
 from switchboard.workflow.prompting import Composed
-from switchboard.workflow.records import OPEN_STATES, Step, Verdict, WorkflowView
+from switchboard.workflow.records import (  # M4b Task 2: REVIEW_KINDS (S4)
+    OPEN_STATES,
+    REVIEW_KINDS,
+    Step,
+    Verdict,
+    WorkflowView,
+)
 from switchboard.workflow.transitions import Conflict
 
 log = logging.getLogger(__name__)
@@ -194,8 +200,10 @@ class AgentSteps:
         only with `delivery.codex_routine_tool` on and the dynamic tool
         registered (`codex_routine`, Task 13b; plan review I7). Never for a
         review step (M4 final security review, M2)."""
-        if step.kind == "review":
+        # M4b Task 2 (ruling S4): every review-type step, stack ones too.
+        if step.kind in REVIEW_KINDS:
             return False
+        # end M4b Task 2
         if runtime == "claude":
             return True
         if runtime == "codex" and self.settings.delivery.codex_routine_tool:

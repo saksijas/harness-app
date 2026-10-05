@@ -264,6 +264,21 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByLabel("Persona")).toHaveCount(1);
   const newTaskOverflow = await overflow();
   expect(newTaskOverflow, "New task is wider than the phone").toBeLessThanOrEqual(0);
+  // M4b Task 16: Review stack swaps in the PR-link request; long links and
+  // the order preview wrap instead of widening the phone.
+  await page.getByLabel("Mode").selectOption("review_stack");
+  const links = page.getByLabel("Pull request links, bottom of the stack first");
+  await links.fill(
+    [11, 12, 13]
+      .map((n) => `https://github.com/an-owner-with-a-long-name/a-repository-with-a-long-name/pull/${n}/files?diff=split`)
+      .join(" "),
+  );
+  await expect(page.getByLabel("Order")).toHaveText("#11 → #12 → #13");
+  await expect(page.getByLabel("Title")).toHaveCount(0);
+  const stackRequestOverflow = await overflow();
+  expect(stackRequestOverflow, "the stack request is wider than the phone").toBeLessThanOrEqual(0);
+  await page.screenshot({ path: "test-results/m4b-phone-stack-request.png", fullPage: true });
+  // end M4b Task 16
   // M3c: Settings with the account list (Check now answers 409 here: this
   // build has no health checks) and the Add repo form (GitHub is not set up:
   // the picker's 409 message, with its fix, must wrap; so must a long slug).

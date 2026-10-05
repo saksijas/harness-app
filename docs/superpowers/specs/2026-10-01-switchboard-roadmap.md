@@ -393,6 +393,97 @@ cross-stack findings with file locations and commit references.
 Use isolated review workspaces. Do not push changes, post GitHub comments, or merge. Changed
 PR heads mark results stale; rerunning creates a new review snapshot.
 
+Design: [M4b stack review design](2026-10-04-switchboard-m4b-stack-review-design.md)
+(2026-10-04, written unattended; it wins over this section where they differ) and its
+[plan](../plans/2026-10-04-switchboard-m4b-stack-review.md) (21 tasks in six waves). It
+stacks after M4L but depends only on M4. In short:
+
+- **A second workflow kind on M4's engine** (`review_stack`) through a small kind seam;
+  new tables only for snapshots, snapshot PRs and findings (one migration, the next number
+  after M4L's).
+- **Intake** from the dashboard ("Review stack"), the orchestrator chat ("review this
+  stack: <urls>", starting only from a user message), the API, and the CLI (drafts only).
+  Full `https://github.com/<owner>/<repo>/pull/<n>` URLs, bottom first, 1-8 PRs, one
+  registered repo.
+- **Synchronous snapshot before any row is written**: `gh pr view` per PR and one fetch of
+  `refs/pull/<n>/head` and the base branches into `refs/switchboard/stack/<ss>/` (never
+  deleted). The order is verified (each base is the previous PR's head branch and the
+  previous head is an ancestor); a wrong order is refused with the suggested order; a stack
+  that was not restacked is refused with the fix.
+- **Diff boundaries**: the previous PR's head for each PR (the merge base with its base
+  branch for the bottom PR); the combined range from the bottom's diff base to the top head.
+- **One reviewer run per PR, then one combined run**, sequentially, each in its own
+  detached read-only checkout (`<task>.pr<n>`, `<task>.stack`). Default persona: the M3b
+  Stack Reviewer (Claude, read-only) for every run, overridable, never substituted; M4's
+  Codex-reviews default does not apply because there is no Switchboard builder to stay
+  independent of. A stack that changes agent configuration asks the operator first.
+- **Output**: `switchboard.stack_verdict/1` = M4's verdict plus `scope`, `pr_number`,
+  `commit`, `prs`, `snapshot_id`, `snapshot_digest`; Core checks the binding, that each file
+  and line exist at the right head, and that each commit is in the right range. Findings are
+  stored per snapshot.
+- **Staleness**: checked when the review finishes and when the operator reads or exports it
+  (at most once a minute); stale is sticky; a rerun is a new snapshot, task and workflow
+  under the same review, and the old snapshot is kept.
+- **Read-only in code**: allowlisted `gh pr view` and snapshot-only fetch refspecs, an AST
+  guard against publication imports, M4's publish step refusing other kinds, and every E2E
+  artifact proving no forbidden `gh` call and unchanged remote refs.
+- **Results**: a phone-first page per review (per PR, cross-stack, notes, history), one
+  Telegram notice ("ready" or "stale" + link) plus questions that block it, and a Markdown
+  export to paste into GitHub by hand.
+
+#### As built (M4b)
+
+Read-only review of an existing PR stack
+([design](2026-10-04-switchboard-m4b-stack-review-design.md),
+[plan](../plans/2026-10-04-switchboard-m4b-stack-review.md),
+[execution record](../plans/2026-10-04-switchboard-m4b-stack-review-execution.md)).
+Built unattended by parallel waves on `switchboard-m4b`, started from M4L's state at
+`630452e` while M4L was still finishing (M4L merged in as it landed). The plan predated
+M4's final fix wave and M4L, so a drift audit came first and the controller's rulings
+S1-S7 (security) and the design rulings for Tasks 2, 10 and 13 were given to every
+agent. Six E2E scenarios and a browser flow are green with deterministic artifacts, each
+proving no forbidden `gh` call and unchanged remote refs; nothing has run against real
+GitHub yet (the deploy README's "M4b live checklist").
+
+- **Data and config.** Migration 6 (`stack_reviews`, `stack_snapshots`,
+  `stack_snapshot_prs`, `stack_findings`); the `stack_review:` block (seven keys);
+  `WORKFLOW_KINDS` gains `review_stack`, M4's records gain `completed`, the stack step,
+  agent, gate and review kinds; `create_workflow_tx(kind=)` and `admit_tx(first_step=,
+  first_input=)` keep M4's defaults.
+- **Kind seam.** `workflow/kinds.py`: a lazily resolved kind table on M4's engine.
+  Agent starts still go through M4's `_start_agent_step` (busy waits, failure
+  questions), failure actions are filtered per kind (no "take over"), persona slots
+  `pr`/`stack`, the kind also answers `waiting_reason`, and recovery is spawned per
+  kind. Publication refuses non-delivery workflows; `start-delivery` and the
+  orchestrator's `start_run` refuse a stack draft; no review-type step (stack kinds
+  included) gets `ask_orchestrator` (S4).
+- **Reading GitHub (read-only).** `gh` is allowlisted to `pr view` and `api user`; the
+  snapshot fetch goes through M4's pinned remote with the engine's `RemoteAuth` (S1)
+  into `refs/switchboard/stack/<ss>/` only; an AST guard keeps the package away from
+  publication, push and authed git. Measurement uses M4's pinned readers,
+  `verify_objects` per range (`bad_objects`), `refuse_shallow` and M4's agent-config
+  rule with symlinks (S2).
+- **Intake.** URLs strictly parsed (bottom first, 1-8, one registered repo), personas
+  never substituted, the synchronous snapshot with one retry for a moved PR or a lagging
+  pull ref; refusals carry a kind, reason, fix and (for `wrong_order`) the suggested
+  order; a per-message duplicate guard for chat. Dashboard, chat
+  (`create_stack_review`, `rerun_stack_review`), API and a draft-only CLI (U17).
+- **Review.** `StackKind`: the agent-config gate (`stack_config`, Allow/Cancel, on
+  Telegram too) and S7's re-check at launch; one per-PR run then one combined run, each
+  in a read-only checkout; prompts `stackpr-v1` / `stackcombined-v1` with every
+  PR-author value fenced (S3); `switchboard.stack_verdict/1` checked against the
+  snapshot (binding, file and line at the PR head, commit in range).
+- **Results.** The review page, inbox *Ready to inspect*, one Telegram notice (a
+  recorded message row, so a restart re-sends it), the Markdown export (S5: only
+  Switchboard-built PR links live) on the page, API and CLI; findings rendered as plain
+  text (S6). Freshness on finish and on read (60 s cache, Check now every 10 s), stale
+  sticky, reruns as new snapshots under the same review.
+- **Unattended decisions.** U1-U22 hold as built. U23 resolved to migration 6. U11's
+  notice is a recorded message row (M4's model) instead of `notified_at`
+  (`stack_snapshots.notified_at` is UNUSED). U10 gained S7's launch re-check.
+- **Open:** see the execution record ("Open items"; the final review fixes are recorded
+  there).
+
 ### M4S — Security hardening (the Rule of Two)
 
 Added 2026-10-05 by the operator ("ship before more features"; follow-up 005). It comes after
@@ -423,7 +514,7 @@ change at once without a human in the loop. Validation was already separate and 
 - **Credentials.** Workers hold no git or SSH credentials: doctor checks it, the agent
   sockets are scrubbed, and the git credential helpers are reset.
 - **Tests.** Rule-of-Two tests per role, and a tracker-token test per intake source.
-- **Migration 7.** M5 moves to migration 8.
+- **Migration 8.** M4b's final fix round took 7 (the trusted checklist SHA), so M4S takes 8 and M5 moves to 9.
 
 ### M4R — Stall recovery
 

@@ -1,280 +1,362 @@
-# Harness
+# Switchboard
 
-Harness is a local orchestration system that turns an operator-admitted Linear issue into
-reviewed, merged work. It keeps agents moving in fixed roles across isolated environments,
-carries their completed work through independent review and merge, and surfaces to you only the
-product and authority decisions that genuinely need a human.
+This repository holds **Switchboard**, a phone-first orchestrator for Claude and Codex
+coding agents. You hand it work from Telegram, the web dashboard or Linear. It plans the
+work, waits for your approval and builds it in an isolated git worktree. It then runs the
+repo's checks in a sandbox, has a second agent review the result and opens exactly one
+pull request. While agents work, every question or permission request they raise reaches
+your phone as a message with buttons.
 
-## Architecture
+Switchboard lives in [`switchboard/`](switchboard/), and its documentation lives in
+[`docs/superpowers/`](docs/superpowers/).
 
-The implementation groups responsibilities into Core, Agents, Environments, Connectors and
-Console. The [agent-centered target design](docs/superpowers/specs/2026-09-12-agent-centered-harness-contract.md)
-revises how these work together: models choose useful work, a small safety core owns commitments
-and effects, and agents use compact context plus resumable operations. This is planned behavior;
-see the [migration plan](docs/superpowers/plans/2026-09-12-agent-centered-harness-migration.md) and
-[source refactoring audit](docs/superpowers/plans/2026-09-12-harness-implementation-refactoring-audit.md).
+## Contents
 
-- **Core**: owns all durable lifecycle state (the SQLite journal, the private queue, worktree and
-  restart leases, runtime activation). Core is the only component that may durably change
-  lifecycle state.
-- **Agents**: hold Seats and perform product or validation work inside one of four Role
-  authority contracts (below).
-- **Environments**: manage checkouts, native sessions and supervised process trees. The current
-  implementation couples several of their ownership checks; the target design separates their
-  lifetimes while preserving exclusive writers and authenticated execution.
-- **Connectors**: translate Core's typed commands into calls against one external system, and
-  translate that system's state back into Core's vocabulary.
-- **Console**: presents one read model to a human and carries an operator decision back into
-  Core.
+- [The idea](#the-idea)
+- [What it can do today](#what-it-can-do-today)
+- [Quick start: run locally](#quick-start-run-locally)
+- [Deploy to a server](#deploy-to-a-server)
+- [How it works](#how-it-works)
+- [Documentation map](#documentation-map)
+- [Development](#development)
+- [Repository layout](#repository-layout)
+- [Status and safety notes](#status-and-safety-notes)
 
-Harness recognizes four durable Roles, independent of runtime, model, or vendor:
+## The idea
 
-- **Coordinator**: admits explicitly assigned work, assigns capacity, resolves scheduling
-  ambiguity, and escalates genuine decisions instead of guessing.
-- **Builder**: decomposes a Work Item into Slices and integrates them into a Candidate; never
-  creates a pull request or merges.
-- **Reviewer**: independently reviews a Candidate, makes bounded mechanical fixes, drives CI to
-  green, creates the sole pull request, and merges.
-- **Validator**: runs harness-lane validation (the project's own test and verification surface),
-  independent of product delivery.
+The goal, from the [design spec](docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md):
+take a task from creation to an open, reviewed PR **using only a phone**, while Claude and
+Codex agents work in parallel on a server.
 
-### Deployment bindings
+These rules shape the whole design:
 
-The table below is the current concrete binding of each canonical term to a runtime, model, or
-mechanism. These names are deployment choices, not architecture, and they can change without
-changing the roles or lifecycle above. See
-the [historical v1 contract](docs/superpowers/specs/2026-09-08-harness-canonical-contract.md)
-for the original terminology mapping, and the
-[v2 contract](docs/superpowers/specs/2026-09-12-agent-centered-harness-contract.md) for future
-architecture. Existing role authority and operating commands remain in force during migration.
+- **Phone first.** Telegram plus a mobile web dashboard. Questions arrive with buttons, and
+  the run blocks until you answer that exact question.
+- **Core is the only writer.** A plain-Python Core with no LLM owns all state in one SQLite
+  file: tasks, runs, questions, accounts and an append-only event log. Agents and the
+  orchestrator ask Core to act. They never write state themselves.
+- **Validated outputs, not agent claims.** A phase is done only when Core has checked the
+  files it produced. Core measures the check results itself. A review verdict counts only
+  if it names the exact commit, base and evidence that were reviewed.
+- **Operator gates.** The plan gate always asks you before any code is written. Changes to
+  agent configuration (`.claude/`, `AGENTS.md`, `.mcp.json` and so on) also wait for you.
+  The orchestrator may answer only routine questions.
+- **Independent review.** The reviewer runs in its own read-only checkout, on a different
+  session and account from the builder. By default the builder is Claude and the reviewer
+  is Codex.
+- **Exactly one PR.** Core alone pushes (never with force) and creates the PR. It records
+  each step in a journal before it runs it, so a crash or retry can never open a second
+  PR.
+- **External text is untrusted.** Agents see Linear issues and PR descriptions only inside
+  marked data fences. Switchboard never follows a URL from them.
 
-| Canonical term | Current binding |
-| --- | --- |
-| Coordinator | Hermes Agent session |
-| Builder | Claude Code lead on a Fable model |
-| Reviewer | Codex merger on a Sol model |
-| Validator | harness-lane lead |
-| Environments | leased git worktrees plus supervised launchd processes and cmux surfaces |
-| Connectors | Linear, GitHub, CircleCI, cmux, Photon |
-| Console | the live browser dashboard (`/dashboard`) and the loopback operations console |
+## What it can do today
 
-## Set up Harness
+Each milestone has a spec, a plan and an execution record (see the
+[documentation map](#documentation-map)).
 
-Harness is intended to be installed by a coding agent with the operator present only for
-authentication and trust decisions.
+- **M1 Core:** tasks, runs in per-task worktrees, durable questions, phone web pages.
+- **M2 Telegram and orchestrator:** a Telegram bot (long polling) and one long-lived
+  orchestrator agent with a closed tool list. Agents run as a separate OS user.
+- **M2b Dashboard:** a React dashboard you can install on your phone (PWA). It has an inbox
+  (*Needs you*, *Ready to inspect*, *Failures*), live run activity, steering, chat and the
+  queue.
+- **M3a Runtimes:** Codex workers next to Claude, one writer per workspace and versioned
+  schema migrations.
+- **M3b Personas:** editable worker profiles (Planner, Builder, Reviewer, Stack Reviewer)
+  and task modes. Each repo's own `CLAUDE.md`, `AGENTS.md` and skills load as usual.
+- **M3c Accounts and repos:** account login and health checks, cooldowns, "retry on
+  another account", `repo add` from GitHub, and read confinement on a laptop.
+- **M4 Delivery:** ask in chat for work "delivered as a PR". You get a plan gate, then
+  build, sandboxed validation, an independent review, up to 5 correction cycles and one PR.
+- **M4L Linear intake:** Linear issues labelled `switchboard` become deliveries.
+  Switchboard writes back to the issue (comments and forward-only state changes) when the
+  plan is approved, when the PR opens and when a delivery stops.
+- **M4b Stack review:** a read-only review of an existing stack of GitHub PRs, per PR and
+  across the stack, with freshness checks and a Markdown export.
 
-### Give an agent this instruction
+**Next:**
 
-> Set up Harness on this Mac from this repository. Follow the supported setup sequence in
-> `README.md`. Derive local paths and non-secret configuration where possible. Ask me only for
-> account sign-in, missing credentials, Linear routing choices, and the first trust decision for
-> the local `harness-control` channel. Keep secrets in macOS Keychain, keep local settings in
-> ignored configuration files, and verify the running daemon, Orchestrator workspace, dashboard,
-> Fable lead, and Sol connection before reporting that setup is complete.
+- **M5:** run the same workflows on LangGraph, with Core still in charge
+  ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#m5--langgraph-workflow-execution)).
+- **Follow-ups:** a work report, self-improvement, self-maintenance and items deferred from
+  M4 ([follow-ups](docs/superpowers/followups/README.md)).
+- **Cleanup:** a pass after M5 that proposes what to remove from the repo.
 
-### Supported setup sequence
+## Quick start: run locally
 
-1. Install the local prerequisites:
+These steps run the whole app on a laptop in **laptop mode**: agents run as you, with no
+separate OS users. They condense
+[switchboard/README.md, "Run it locally"](switchboard/README.md#run-it-locally) and the
+[laptop-mode appendix](switchboard/deploy/README.md#appendix-laptop-mode). Run every
+`switchboard` command from the `switchboard/` directory.
 
-   - macOS
-   - Python 3.13 and [uv](https://docs.astral.sh/uv/)
-   - [Hermes Agent](https://github.com/NousResearch/hermes-agent)
-   - Claude Code with at least one Claude Max profile
-   - the Codex desktop app
-   - [cmux](https://github.com/manaflow-ai/cmux)
-   - Git and the GitHub CLI
+**1. Install the prerequisites:**
 
-2. Install Harness from the repository root:
+- Python 3.13 and [uv](https://docs.astral.sh/uv/)
+- Node.js 22.12 or later (only to build the dashboard)
+- git 2.38 or later (needed for deliveries)
+- the `claude` CLI, and `codex` too if you want Codex workers or reviews
+- the GitHub CLI `gh`
+- Tailscale (the dashboard accepts requests only through `tailscale serve`)
 
-   ```bash
-   uv sync --python 3.13 --group dev
-   ```
+**2. Install and configure:**
 
-3. Create the local configuration from the checked-in examples:
-
-   ```bash
-   cp config/projects.example.yaml config/projects.yaml
-   cp config/profiles.example.yaml config/profiles.yaml
-   cp config/linear.example.yaml config/linear.yaml
-   cp config/cmux.example.yaml config/cmux.yaml
-   cp config/policies.local.example.yaml config/policies.local.yaml
-   ```
-
-   Configure the repositories Harness may manage, the available Claude Max profile directories,
-   and the Linear teams and workflow states. The profile list is dynamic; it is not limited to
-   the aliases in the example file.
-
-   Two more example files are optional, not required for a first setup:
-
-   - `config/hermes.example.yaml` copies to `config/hermes.yaml` only if you want direct Hermes
-     wake delivery instead of the default polling fallback.
-   - `config/providers.example.yaml` copies to `config/providers.yaml` only if you want to add
-     the explicit, opt-in Bedrock provider route alongside first-party Claude Max.
-
-   `config/roles.yaml` (the role topology: which roles exist, per which project) is already
-   tracked in this repository; edit it directly rather than copying an example over it. Validate
-   any change against your configured projects:
-
-   ```bash
-   uv run hermes-orchestrator roles validate --file config/roles.yaml \
-     --projects-file config/projects.yaml --json
-   ```
-
-4. Complete the human-owned authentication steps:
-
-   - Sign in to Claude Code separately in every configured profile directory.
-   - Sign in to the Codex desktop app and GitHub CLI.
-   - Store the Linear and GitHub tokens in macOS Keychain under the services
-     `hermes-orchestrator-linear` and `hermes-orchestrator-github`, account `default`.
-   - If a configured project uses CircleCI, store its token under
-     `hermes-orchestrator-circleci`, account `default`.
-   - Approve the exact local `harness-control` channel build once when Claude Code requests the
-     trust decision.
-
-5. Initialize and activate the local system. Run this block from the repository root so the
-   deployment paths remain consistent:
-
-   ```bash
-   HARNESS_ROOT="$(pwd)"
-   HARNESS_STATE="$HOME/.local/share/hermes-orchestrator"
-   HARNESS_LOGS="$HOME/Library/Logs/harness"
-   HARNESS_RENDERED="$HARNESS_STATE/rendered"
-   HARNESS_BINARY="$HARNESS_STATE/bin/hermes-orchestrator"
-
-   uv run hermes-orchestrator init
-
-   uv run hermes-orchestrator deploy-render \
-     --binary "$HARNESS_BINARY" \
-     --config-repo "$HARNESS_ROOT" \
-     --service-state-dir "$HARNESS_STATE" \
-     --log-dir "$HARNESS_LOGS" \
-     --output-dir "$HARNESS_RENDERED"
-
-   uv run hermes-orchestrator deploy-install \
-     --binary "$HARNESS_BINARY" \
-     --config-repo "$HARNESS_ROOT" \
-     --service-state-dir "$HARNESS_STATE" \
-     --log-dir "$HARNESS_LOGS" \
-     --rendered-dir "$HARNESS_RENDERED" \
-     --launch-agents-dir "$HOME/Library/LaunchAgents" \
-     --uid "$(id -u)" \
-     --execute
-
-   uv run hermes-orchestrator hooks-install
-   uv run hermes-orchestrator runtime-activate --apply
-   uv run hermes-orchestrator orchestrator-workspace ensure
-   ```
-
-   The generated launchd configuration keeps the daemon alive independently of cmux and agent
-   sessions. `orchestrator-workspace ensure` creates or recovers the two-pane Coordinator
-   workspace (the live browser dashboard on the left, the durable Hermes session on the right)
-   if it is not already live.
-   Display-title drift is repaired in place without restarting Hermes or advancing the
-   workspace generation. An unavailable title or unconfirmed rename defers to the next
-   maintenance check; the error reports the observed and expected title. Session identity
-   and pane process checks still govern recovery.
-
-6. In the same shell, verify the installation:
-
-   ```bash
-   uv run hermes-orchestrator deploy-status \
-     --binary "$HARNESS_BINARY" \
-     --config-repo "$HARNESS_ROOT" \
-     --service-state-dir "$HARNESS_STATE" \
-     --log-dir "$HARNESS_LOGS" \
-     --rendered-dir "$HARNESS_RENDERED" \
-     --launch-agents-dir "$HOME/Library/LaunchAgents" \
-     --uid "$(id -u)" \
-     --execute
-   uv run hermes-orchestrator reconcile
-   uv run hermes-orchestrator status
-   uv run hermes-orchestrator duo-check --project your-project-key
-   ```
-
-   Setup is complete when the daemon is running under launchd, the two-pane Orchestrator
-   workspace is visible in cmux, configured profiles pass their first-party authentication
-   probes, and reconciliation reports no blocking finding. The daemon owns and recovers the cmux
-   workspace; do not start a second daemon or workspace owner inside a pane.
-   Use the [Builder/Merger duo check](docs/operations/duo-check.md) with an issue and full
-   candidate SHA to prove an exact review handoff as well as endpoint health.
-
-## Operating model
-
-Every unit of work moves through seven durable stages, in canonical terms, ending in one of
-three Remainders:
-
-```text
-Work Item -> Attempt -> Slice -> Candidate -> Verdict -> Delivery -> Completion Check
-                                                                          |
-                                                                     Remainder
-                                                          (continue | follow_up | dismiss)
+```bash
+cd switchboard
+uv sync
+cp -r config.example ~/switchboard-config   # then edit the three files
 ```
 
-- **Work Item**: one operator-admitted Linear issue. The Coordinator admits it; nothing is
-  discovered or claimed on its own.
-- **Attempt**: one occupancy of a Work Item by a Builder or Validator Seat.
-- **Slice**: one bounded internal unit of work inside an Attempt, settled against a declared
-  file boundary before it can advance.
-- **Candidate**: one coherent, reviewable unit of committed change at an exact frozen commit,
-  emitted by the Builder (or the Validator, for harness-lane work).
-- **Verdict**: the Reviewer's structured judgment on exactly one Candidate. A
-  `corrections_required` Verdict returns to Attempt; an `approved` Verdict proceeds only through
-  the Reviewer's own merge.
-- **Delivery**: the merge plus any consequent runtime activation.
-- **Completion Check**: reconciliation confirming the Work Item's queue and its Linear
-  projection agree with Delivery, always producing a Remainder: continue, follow up with a new
-  Work Item, or dismiss.
+In `~/switchboard-config/switchboard.yaml`:
 
-The Coordinator/Builder/Reviewer/Validator roles are implemented today, along with the queue,
-cells, leases, Candidates, Verdicts, merge settlement, the Completion Check's completion barrier,
-and channel delivery. The live browser dashboard (`/dashboard`, served by `serve-console` and
-opened beside the Coordinator) renders the work graph from the live projection with inline task
-editing and per-task delivery evidence; INFRA-357 retired the terminal status frame
-(`dashboard --json` still prints the read-only status document).
+- Remove `bind_socket`, `worker_user` and `worker_cli`. The daemon then listens on
+  `bind_host:bind_port` (127.0.0.1:8700).
+- Set `db_path` and `worktree_root` to local directories.
+- Set `tailscale_login` to your Tailscale login.
 
-The **full canonical lifecycle end to end, and the one-read-model rule** (Console and every
-operator surface reading lifecycle state from the same durable projection, never a private copy)
-are **Planned**, not yet fully delivered: `remote/serve.py` and `dashboard_sources.py` still
-derive separate review projections today. That migration is tracked on the open program issues
-INFRA-280 (make Core the sole lifecycle authority), INFRA-281 (make Seats and Runs
-provider-neutral), INFRA-283 (unify effects and Connectors), INFRA-284 (build one read model and
-make the web Console primary), and INFRA-285 (shadow, cut over, prove, and remove). Also
-**Planned**:
+Then set the account paths in `accounts.yaml` to local directories. `repos.yaml` can stay
+`repos: []`, because `repo add` fills it. The three files are described in
+[switchboard/README.md, "Run it locally"](switchboard/README.md#run-it-locally).
 
-- A fully operator-facing end-to-end Photon exchange covering deployment health, beyond the
-  restricted command grammar already shipped.
-- Further live-adoption trials that move remaining scheduling decisions onto the declarative
-  role topology as their sole input.
+**3. Build the dashboard:**
 
-See `docs/README.md` for the current roadmap and the specs this section summarizes.
+```bash
+cd web-ui && npm ci && npm run build && cd ..
+```
 
-## Capabilities
+**4. Sign in.** The daemon does not need to be running for these steps:
 
-- **Explicit work control**: accepts only Linear issues you assign, keeps a private ranked queue,
-  and projects only the intended assignee and workflow state back to Linear.
-- **Project-level agent orchestration**: one persistent Builder lead per active project, multiple
-  admitted issue lanes bounded by memory, disk, dependency, worktree, and account capacity, and
-  isolated cells, sessions, and worktrees per project.
-- **Independent review and merge**: a persistent Reviewer paired with each project, review
-  without requiring the Builder to open a pull request, bounded mechanical fixes, and the sole
-  pull request and merge owned by the Reviewer.
-- **Durable coordination**: authoritative assignments, corrections, and transitions stored
-  outside agent chat history; event-driven wakes instead of polling; recovery after daemon,
-  worker, cmux, or machine restarts.
-- **Subscription and resource management**: a pooled, configurable set of Claude Max profiles;
-  Bedrock and API-backed providers as explicit, opt-in alternatives; admission gated on sampled
-  memory, disk, load, and worker usage.
-- **Operator visibility and control**: a two-pane cmux command center with a live dashboard, and
-  a loopback operations console (optionally reachable over Tailscale) that can only `queue`,
-  `reprioritize`, `retry`, `checkpoint`, `approve-stall`, `pause`, `resume`, `cleanup`, and read
-  `status`, every mutation audited and confirmation-gated, with no shell, credential, or spending
-  capability by construction.
-- **Restricted messaging intake**: `photon-gateway` is a thin caller into that same policy and
-  confirmation path over a closed grammar, for a single Keychain-allow-listed operator number.
-  See [docs/operations/photon.md](docs/operations/photon.md) for its setup, grammar, and trust
-  boundary.
+```bash
+uv run switchboard github login --config ~/switchboard-config     # the daemon's own gh login
+uv run switchboard account login claude-a --config ~/switchboard-config   # each alias in accounts.yaml
+uv run switchboard repo add owner/name --config ~/switchboard-config      # clone and register a repo
+uv run switchboard linear login --config ~/switchboard-config     # optional: Linear intake (M4L)
+```
 
-## Documentation
+**5. Check the setup:**
 
-The full documentation index, including the operator runbooks, the current roadmap, and
-historical delivery evidence, is at [`docs/README.md`](docs/README.md).
+```bash
+uv run switchboard doctor --config ~/switchboard-config
+```
+
+Every line is PASS, WARN or FAIL, and each problem comes with a fix. Some laptop-mode
+lines FAIL by design. For example, `codex read isolation` fails because Codex on a laptop
+runs as you. `--canary` also proves the home-directory read block, using one real model
+turn.
+
+**6. Start the daemon and open the dashboard:**
+
+```bash
+uv run switchboard serve --config ~/switchboard-config
+tailscale serve --bg 8700     # in another terminal
+```
+
+Open `https://<laptop>.<tailnet>.ts.net/app/`. A plain `localhost:8700` tab gets 403,
+because only Tailscale adds the login header. To work on the UI with hot reload, see
+[switchboard/README.md, "Run it locally"](switchboard/README.md#run-it-locally)
+(`VITE_DEV_LOGIN=... npm run dev`).
+
+**7. Telegram (optional).** Create a bot with @BotFather, send it a message from your
+private chat with it, and put your chat id in `telegram_chat_id`. Then put the token in
+`SWITCHBOARD_TELEGRAM_TOKEN`, or in a `chmod 600` file named by `telegram_token_file`
+(the safer choice on a laptop). Without `telegram_chat_id`, Telegram is off, and so is the
+orchestrator unless you set `orchestrator_enabled: true`. You then talk to the
+orchestrator on the dashboard's Chat page. Details:
+[switchboard/README.md, "Telegram"](switchboard/README.md#telegram).
+
+**8. Make a repo deliverable.** A delivery needs a `validation:` block (the commands to
+run) on the repo in `repos.yaml`. Linear intake also needs a `linear_team`. See
+[deploy step 6, "Delivery repos"](switchboard/deploy/README.md#delivery-repos-m4) and
+[step 6c](switchboard/deploy/README.md#6c-linear-m4l-optional).
+
+The full command list is in
+[switchboard/README.md, "Command line"](switchboard/README.md#command-line), or run
+`uv run switchboard --help`.
+
+## Deploy to a server
+
+The target is a Debian or Ubuntu box with systemd and Tailscale.
+[switchboard/deploy/README.md](switchboard/deploy/README.md) is the complete, step-by-step
+guide. In short:
+
+1. **Packages:** git, bubblewrap, socat, nftables, uv, Node (build only), the pinned
+   Codex CLI and `gh`.
+2. **Users:** the daemon runs as `switchboard`. Claude agents run as `sbworker` and Codex
+   agents as `sbcodex`, sharing only the group `sbwork`. Agents cannot read the database,
+   the API socket, the GitHub login or the Linear key.
+3. **Application:** clone to `/opt/switchboard/app`, run `uv sync --frozen --no-dev`,
+   copy the Claude CLI out of the SDK and build the dashboard.
+4. **Wrappers and sudoers:** install them **before you start or upgrade the daemon**. An
+   old sudoers file makes Codex reviews fail. Always run `visudo -cf` first.
+5. **Accounts, GitHub, repos and Linear:** run `account login`, `github login`,
+   `repo add` and `linear login` as the daemon user, plus the root `chattr +i` steps that
+   `repo add` prints.
+6. **Configuration:** files in `/etc/switchboard` (root-owned) and the Telegram token in
+   `/etc/switchboard/env`.
+7. **systemd:** install `deploy/switchboard.service` and run
+   `systemctl enable --now switchboard`.
+8. **Access through Tailscale only:** `tailscale serve` to the Unix socket, never Funnel.
+   Every request must carry your Tailscale login.
+9. **Verify:** `switchboard doctor` as root, then the
+   [verification checklist](switchboard/deploy/README.md#11-verification-checklist).
+
+**Upgrading:** follow ["Updating"](switchboard/deploy/README.md#updating) and the
+section for each milestone you cross
+([M4](switchboard/deploy/README.md#upgrading-to-m4),
+[M4L](switchboard/deploy/README.md#upgrading-to-m4l),
+[M4b](switchboard/deploy/README.md#upgrading-to-m4b)). The database migrates itself.
+
+## How it works
+
+```text
+ Telegram / dashboard chat ─┐                  Linear issue (label "switchboard")
+   "deliver: ..."           │                   polled every 60 s, fenced as untrusted
+                            ▼                                    │
+                     orchestrator agent ──► Core (SQLite, the only writer) ◄──┘
+                                              │
+   plan ──► PLAN GATE (you: approve / change / edit / cancel)
+                                              │
+   build (Claude, own worktree, branch sb/<task>)
+     ──► freeze a clean candidate (base + head SHA)
+     ──► validate: the repo's commands in a sandbox, results measured by Core
+     ──► review: a second agent (Codex by default), read-only, other account
+            │ corrections_required / failed checks: back to build (cap 5, then you decide)
+            ▼ approved
+   publish: Core pushes sb/<task> (never forced) and opens EXACTLY ONE PR
+     ──► "PR opened" on Telegram; Linear gets a comment and moves to "In Review"
+```
+
+Telegram receives only what needs you: the plan gate, failures, agent-config questions,
+escalated questions and "PR opened". Validation results and review rounds appear on the
+dashboard.
+
+**Stack review (M4b)** is a second workflow on the same engine and is read-only on
+GitHub. Paste PR links, bottom of the stack first. Switchboard snapshots the stack and
+checks the order. It reviews each PR against the PR below it and then the whole stack.
+You get findings per PR and across the stack, a "stale" badge when a PR moves, and a
+Markdown export. It never pushes, comments, approves or merges.
+
+More detail:
+
+- [Deliveries](switchboard/README.md#deliveries-m4)
+- [Linear intake](switchboard/README.md#linear-intake-m4l)
+- [Stack review](switchboard/README.md#stack-review-m4b)
+- [Security](switchboard/README.md#security)
+
+## Documentation map
+
+All links are relative to the repository root.
+
+| document | what it covers | for |
+| --- | --- | --- |
+| [switchboard/README.md](switchboard/README.md) | Full product reference: components, runtimes, personas, accounts, deliveries, Linear, stack review, Telegram, dashboard, CLI, tests | operators, developers |
+| [switchboard/deploy/README.md](switchboard/deploy/README.md) | Server install step by step, isolation model, upgrades per milestone, live checklists, laptop-mode appendix | whoever deploys |
+| [switchboard/config.example/](switchboard/config.example/) | Commented examples of `switchboard.yaml`, `accounts.yaml` and `repos.yaml` | setup |
+| [switchboard/web-ui/package.json](switchboard/web-ui/package.json) | Dashboard scripts: build, tests, browser E2E | UI developers |
+| [Design spec](docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md) | The original goal, requirements, architecture and "As built" notes for M1–M3a | anyone new |
+| [Roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md) | Milestones M2b–M5, ownership model and "As built" summaries; it overrides the design spec where they differ | planning |
+| Milestone designs: [M4](docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md), [M4L](docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md), [M4b](docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md) | Detailed designs, including the decisions made during unattended runs | reviewers |
+| [Plans index](docs/superpowers/plans/README.md) | Every milestone plan and its **execution record** (what was built, decisions, open items) | developers |
+| [Delivery ledger](docs/superpowers/ledger.md) | Estimated time compared with actual time per milestone, and lessons learned | planning |
+| [Follow-ups](docs/superpowers/followups/README.md) | Feature ideas after the first release, one file each, with a status | operator |
+| [Research radar](docs/superpowers/research/README.md) | How to track what the wider agent ecosystem adopts; prompt and report template | operator, agents |
+| [AGENTS.md](AGENTS.md) | Rules for coding agents in this repo (E2E-first testing) | agents |
+
+Plans and execution records per milestone:
+
+| milestone | plan | execution record |
+| --- | --- | --- |
+| M1 core | [plan](docs/superpowers/plans/2026-09-30-switchboard-m1-core.md) | [record](docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md) |
+| M2 Telegram + orchestrator | [plan](docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md) | [record](docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md) |
+| M2b dashboard | [plan](docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md) | [record](docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md) |
+| M3a runtimes | [plan](docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md) | [record](docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md) |
+| M3b personas | [plan](docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md) | [record](docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md) |
+| M3c accounts and repos | [plan](docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md) | [record](docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md) |
+| M4 delivery | [plan](docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md) |
+| M4L Linear intake | [plan](docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md) |
+| M4b stack review | [plan](docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md) |
+
+## Development
+
+**Tests** (from `switchboard/`):
+
+```bash
+uv run pytest -q           # unit and end-to-end tests
+uv run ruff check .
+SWITCHBOARD_UPDATE_ARTIFACTS=1 uv run pytest -q tests/e2e   # rewrite E2E artifacts after an intended change
+```
+
+- The E2E scenarios in `switchboard/tests/e2e/` drive the real app on a throwaway state
+  directory. Fakes stand in only at the edges: a bare git repo instead of GitHub, a fake
+  `gh`, a fake Linear server, and scripted agents.
+- Each scenario compares against a deterministic artifact in
+  `switchboard/tests/e2e/artifacts/*.e2e.json`.
+- Live tests against real Claude or Codex are opt-in (`-m live`). See
+  [switchboard/README.md, "Tests"](switchboard/README.md#tests).
+
+**Dashboard** (from `switchboard/web-ui/`):
+
+```bash
+npm run check                    # tsc --noEmit and vitest run
+npm run build
+npx playwright install chromium  # once
+npm run e2e                      # browser flow against the real daemon; also e2e:m4, e2e:m4l, e2e:m4b
+```
+
+After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` and then
+`npm run gen:api` in `web-ui/`.
+
+**Testing rules** ([AGENTS.md](AGENTS.md)):
+
+- Prefer E2E tests as the main testing tool.
+- Do not write unit tests after the code.
+- Every E2E run leaves a repeatable artifact.
+- If you must test a part in isolation, first list how it could fail, then write the code.
+
+**How milestones are built:**
+
+1. A spec (design) in `docs/superpowers/specs/`.
+2. A plan of numbered tasks in `docs/superpowers/plans/`, run in parallel waves by agents
+   in separate worktrees, with security reviews between waves.
+3. An execution record next to the plan: what was built, the decisions made and the open
+   items.
+4. A PR per milestone, often stacked on the previous one. The README, the deploy guide and
+   the roadmap's "As built" section are updated in the same PR. `switchboard/tests/test_docs_*.py`
+   checks that the docs mention what the code does.
+
+## Repository layout
+
+```text
+.
+├── switchboard/              Switchboard (the active product)
+│   ├── src/switchboard/      core/, workflow/ (delivery + stack review), runtimes/,
+│   │                         orchestrator/, channels/ (Telegram), linear/, web/, CLI
+│   ├── web-ui/               React + Vite dashboard (PWA)
+│   ├── tests/                unit tests, e2e/ scenarios + artifacts, fakes/, live/
+│   ├── deploy/               systemd unit, sudoers, worker wrappers, sandbox profile
+│   └── config.example/       switchboard.yaml, accounts.yaml, repos.yaml
+├── docs/superpowers/
+│   ├── specs/                design spec, roadmap, milestone designs
+│   ├── plans/                milestone plans and execution records
+│   └── (on main)             ledger.md, followups/, research/
+└── AGENTS.md                 agent rules for this repo
+```
+
+## Status and safety notes
+
+- **Not deployed live yet.** Every milestone is built and green in its E2E suite, but none
+  has run on the real server or against real GitHub or Linear. The deploy guide has a live
+  checklist for [M4, M4L and M4b](switchboard/deploy/README.md#11-verification-checklist),
+  and each execution record lists what is still unverified.
+- **Agents can run arbitrary code** (tests run repo code). On a server this is contained:
+  separate OS users, the Claude Code sandbox, a 0700 state directory and a 0600 API socket.
+  `switchboard doctor` checks all of it.
+- **Laptop mode is weaker.** Agents run as you. Home read confinement covers Claude's
+  sandboxed Bash only, best effort. On macOS, validation runs under `sandbox-exec`, also
+  best effort, and that live check has not been run on a Mac yet. Use a server for real
+  isolation.
+- **Access is through Tailscale only.** There is no other login, and Funnel must never be
+  used.
+- Question text, including code excerpts, passes through Telegram's servers. This is an
+  accepted trade-off.

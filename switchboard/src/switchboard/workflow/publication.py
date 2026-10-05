@@ -511,6 +511,18 @@ class PublishStep:
 
     async def run(self, view: WorkflowView, step: Step) -> None:
         e, core, wf = self.e, self.e.core, view.workflow
+        # M4b Task 2: only a delivery publishes (M4b spec §9); before any
+        # claim, op row or gh call.
+        if wf.kind != "deliver":
+            await e.fail_step(
+                view,
+                step,
+                error_kind="internal",
+                detail=f"a {wf.kind} workflow never publishes",
+                actions=["cancel"],
+            )
+            return
+        # end M4b Task 2
         if not core.claim_workspace(view.task.id, holder=HOLDER):
             held = core.held_reservation(view.task.id)
             e._busy_wait(

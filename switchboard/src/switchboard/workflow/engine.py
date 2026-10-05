@@ -46,7 +46,12 @@ from switchboard.core.runs import (
     WorkspaceBusy,
 )
 from switchboard.core.service import Core, NotFound, TaskClosedError
-from switchboard.workflow import questions, records, transitions
+from switchboard.workflow import (  # M4b Task 2: kinds
+    kinds,
+    questions,
+    records,
+    transitions,
+)
 from switchboard.workflow.records import (
     AGENT_KINDS,
     OPEN_STATES,
@@ -151,6 +156,9 @@ Action = (
     | Wait
     | TaskClosed
 )
+# M4b Task 2: the actions another workflow kind carries out itself.
+_KIND_ACTIONS = (StartAgentStep, ReadOutput, RaiseGate, Finish, RunCoreStep)
+# end M4b Task 2
 
 
 # --- decide and the recipe ---------------------------------------------------
@@ -313,6 +321,12 @@ def failure_body(
     operator may add a note (spec §2.3), which `questions.validate` admits
     and `apply_plan_tx` passes on as `operator_note`. `retry_validation`
     likewise reruns the validate step."""
+    # M4b Task 2: a step of another workflow kind offers only the actions
+    # its kind can apply (a stack review has nothing to take over
+    # manually). Here, so fail_step, AgentSteps.reject and _raise_failure
+    # all get it.
+    actions, plan = kinds.filter_failure(step.kind, list(actions), plan)
+    # end M4b Task 2
     plan = dict(plan or {})
     retried = {
         **{k: v for k, v in step.input.items() if k not in LAUNCH_KEYS},
@@ -434,6 +448,7 @@ class DeliveryEngine:
         self._owners: dict[str, asyncio.Task[Any] | None] = {}
         self._busy_timers: dict[str, asyncio.TimerHandle] = {}
         self.busy_retry_seconds = BUSY_RETRY_SECONDS
+        self._kinds: dict[str, Any] = {}  # M4b Task 2: kinds.kind_for cache
 
     # --- plug-ins --------------------------------------------------------
 
@@ -603,7 +618,15 @@ class DeliveryEngine:
             except NotFound:
                 log.error("workflow %s does not exist", wf_id)
                 return
-            action = decide(view)
+            # M4b Task 2: a kind other than deliver decides for itself; one
+            # not built in this daemon waits with the reason (never raises).
+            try:
+                action = self._decide(view)
+            except kinds.KindNotBuilt as exc:
+                self._waiting[wf_id] = str(exc)
+                log.error("workflow %s: %s", wf_id, exc)
+                return
+            # end M4b Task 2
             if isinstance(action, Wait):
                 self._waiting[wf_id] = action.reason
                 if action.reason == "no open step":
@@ -643,7 +666,54 @@ class DeliveryEngine:
     def _live_workspaces(self, view: WorkflowView) -> tuple[str, ...]:
         return tuple(w.id for w in records.live_workspaces(self.core, view.task.id))
 
+    # M4b Task 2
+    def _decide(self, view: WorkflowView) -> Action:
+        """M4's `decide` for a delivery. For another kind: a terminal
+        workflow waits and a closed task closes the workflow (M4's
+        `TaskClosed`, whether the kind is built or not), then the kind
+        decides. KindNotBuilt when it is not in this daemon."""
+        if view.workflow.kind == "deliver":
+            return decide(view)
+        if view.workflow.status in TERMINAL:
+            return Wait(view.workflow.status)
+        if view.task.status in TASK_CLOSED:
+            return TaskClosed(view.task.status)
+        kind = kinds.kind_for(self, view.workflow.kind)
+        return decide(view) if kind is None else kind.decide(view)
+
+    async def _perform_kind(
+        self, kind: "kinds.WorkflowKind", view: WorkflowView, action: Action
+    ) -> bool:
+        """A kind runs its own agent steps (through `_start_agent_step`),
+        gates and finish. False: M4's generic handling (StepRunEnded,
+        RaiseFailure, TaskClosed)."""
+        if isinstance(action, StartAgentStep):
+            step = self._step(view, action.step_id)
+            await self._start_agent_step(view, step, steps=kind.steps)
+        elif isinstance(action, ReadOutput):
+            await kind.steps.read(view, self._step(view, action.step_id))
+        elif isinstance(action, RaiseGate):
+            await kind.raise_gate(view, self._step(view, action.step_id))
+        elif isinstance(action, Finish):
+            await kind.finish(view, action.status)
+        elif isinstance(action, RunCoreStep):
+            raise InvariantBroken(
+                f"workflow kind {kind.name} has no core step {action.kind}"
+            )
+        else:  # pragma: no cover - _perform passes only _KIND_ACTIONS
+            return False
+        return True
+
+    # end M4b Task 2
+
     async def _perform(self, view: WorkflowView, action: Action) -> None:
+        # M4b Task 2: another kind's own actions; the rest (StepRunEnded,
+        # RaiseFailure, TaskClosed) falls through without resolving it.
+        if view.workflow.kind != "deliver" and isinstance(action, _KIND_ACTIONS):
+            kind = kinds.kind_for(self, view.workflow.kind)
+            if kind is not None and await self._perform_kind(kind, view, action):
+                return
+        # end M4b Task 2
         if isinstance(action, StartAgentStep):
             await self._start_agent_step(view, self._step(view, action.step_id))
         elif isinstance(action, ReadOutput):
@@ -677,10 +747,16 @@ class DeliveryEngine:
                 return s
         raise Conflict(f"step {step_id} is not in the view")
 
-    async def _start_agent_step(self, view: WorkflowView, step: Step) -> None:
+    async def _start_agent_step(
+        self,
+        view: WorkflowView,
+        step: Step,
+        steps: Any = None,  # M4b Task 2: a kind's own steps object
+    ) -> None:
         """The agent step's start (Task 11b), with every start refusal turned
         into an answerable failure question (carry-over: a refusal is never
-        silent, and the engine owns the operator-facing question)."""
+        silent, and the engine owns the operator-facing question). `steps`:
+        whose `start` runs (default M4's `agent_steps`)."""
         # Task 11a review M5: an unregistered repo is named here; a KeyError
         # anywhere else is a bug (an "internal" failure), never a refusal.
         if view.task.repo not in {r.alias for r in self.config.repos}:
@@ -697,7 +773,8 @@ class DeliveryEngine:
             )
             return
         try:
-            await self.agent_steps.start(view, step)
+            starter = steps if steps is not None else self.agent_steps  # M4b T2
+            await starter.start(view, step)
         except WorkspaceBusy as exc:
             self._busy_wait(view.workflow.id, exc)
             return
@@ -1186,9 +1263,10 @@ class DeliveryEngine:
 
     def _step_persona(self, wf_id: str, step: Step) -> Any:
         wf = records.get_workflow(self.core, wf_id)
-        return persona_store.get_persona(
-            self.core, wf.personas[PERSONA_SLOT[step.kind]]
-        )
+        # M4b Task 2: another kind's agent steps have their own slots.
+        slot = PERSONA_SLOT.get(step.kind) or kinds.PERSONA_SLOTS[step.kind]
+        # end M4b Task 2
+        return persona_store.get_persona(self.core, wf.personas[slot])
 
     def queued_runtime(self, task: Task) -> str | None:
         wf = records.workflow_for_task(self.core, task.id)
@@ -1388,13 +1466,18 @@ class DeliveryEngine:
             and step.state == "waiting_capacity"
         ):
             return self._capacity_reason(view, step)
-        action = decide(view)
+        # M4b Task 2: the workflow's kind decides (or says it is not built).
+        try:
+            action = self._decide(view)
+        except kinds.KindNotBuilt as exc:
+            return str(exc)
+        # end M4b Task 2
         if isinstance(action, Wait):
             return action.reason
         return self._waiting.get(wf_id)
 
     def _capacity_reason(self, view: WorkflowView, step: Step) -> str:
-        name = step.kind.capitalize()
+        name = kinds.STEP_LABELS.get(step.kind) or step.kind.capitalize()  # M4b T2
         try:
             persona = self._step_persona(view.workflow.id, step)
         except (KeyError, NotFound):
@@ -1480,6 +1563,16 @@ class DeliveryEngine:
             except Exception:
                 log.exception("publication recovery failed")
         # end M4 Task 15
+        # M4b Task 2: each other kind with workflows recovers its own half
+        # done work (spawned: recover() never awaits).
+        try:
+            in_use = kinds.kinds_in_use(self.core)
+        except Exception:
+            log.exception("listing workflow kinds to recover failed")
+            in_use = []
+        if in_use:
+            self._spawn(kinds.recover_kinds(self, in_use))
+        # end M4b Task 2
         for wf in records.workflows_with_status(
             self.core, ("draft", "active", "waiting_operator")
         ):

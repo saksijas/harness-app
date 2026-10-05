@@ -1,0 +1,432 @@
+{
+  "worlds": {
+    "cancel_at_gate": [
+      {
+        "checkouts": [],
+        "forbidden_gh_calls": [],
+        "gh_calls": [
+          "api user",
+          "pr view"
+        ],
+        "page_status": "cancelled",
+        "remote_refs_unchanged": true,
+        "review": "sr1",
+        "runs": 0,
+        "snapshots": [
+          {
+            "agent_config_paths": [
+              ".claude/settings.json"
+            ],
+            "changes": [],
+            "combined_base": "sha1",
+            "digest": "dig1",
+            "findings": [],
+            "freshness": "current",
+            "id": "ss1",
+            "prs": [
+              [
+                1,
+                11,
+                "main",
+                "sha1",
+                "sha3",
+                "sha1",
+                [
+                  "sha3"
+                ]
+              ],
+              [
+                2,
+                12,
+                "stack-a",
+                "sha3",
+                "sha4",
+                "sha3",
+                [
+                  "sha4"
+                ]
+              ],
+              [
+                3,
+                13,
+                "stack-b",
+                "sha4",
+                "sha2",
+                "sha4",
+                [
+                  "sha2"
+                ]
+              ]
+            ],
+            "seq": 1,
+            "superseded_by": null,
+            "top_head": "sha2",
+            "verdicts": []
+          }
+        ],
+        "step": "cancel at the gate",
+        "steps": [
+          [
+            "stack_gate",
+            null,
+            "cancelled"
+          ]
+        ],
+        "task": "cancelled",
+        "telegram": [
+          "\ud83e\udded Stack review of 3 PRs on octo/app"
+        ],
+        "workflow": "cancelled"
+      }
+    ],
+    "gate_restart_capacity": [
+      {
+        "agent_config_paths": [
+          ".claude/settings.json"
+        ],
+        "buttons": [
+          [
+            "Allow these changes",
+            "Cancel review"
+          ]
+        ],
+        "gate": "\ud83e\udded Stack review of 3 PRs on octo/app",
+        "gate_paths": [
+          "#13 .claude/settings.json"
+        ],
+        "inbox_has_gate": true,
+        "runs_started": 0,
+        "step": "1 gated stack requested: the gate, no run",
+        "steps": [
+          [
+            "stack_gate",
+            "running"
+          ]
+        ]
+      },
+      {
+        "checkouts": [
+          [
+            "t1.pr11",
+            false
+          ],
+          [
+            "t1.pr12",
+            false
+          ]
+        ],
+        "pr12_step": [
+          "review_pr",
+          "running"
+        ],
+        "resumed": [
+          [
+            "r1",
+            "RESTART_PROMPT"
+          ]
+        ],
+        "step": "3 restart while #12 is reviewed: resumed"
+      },
+      {
+        "findings": [
+          [
+            12,
+            "so1/p1",
+            "core/lock.py"
+          ],
+          [
+            13,
+            "so2/p1",
+            "api/routes.py"
+          ]
+        ],
+        "outputs": [
+          [
+            "stack_verdict",
+            "accepted"
+          ]
+        ],
+        "step": "4 restart before #13's output read: read once on start"
+      },
+      {
+        "codex_started": 0,
+        "combined": "waiting_capacity",
+        "events_added_by_1000_queue_passes": 0,
+        "step": "5 the combined review waits for claude-a",
+        "telegram_count": 1,
+        "waiting_reason": "Whole-stack review waiting for a claude account: claude-a: weekly cooldown until 2026-10-05 12:00Z"
+      },
+      {
+        "notice_rows": [
+          [
+            "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 2 important, 0 cross-stack. https://box.ts.net/app/stack-reviews/sr1",
+            false
+          ]
+        ],
+        "run": [
+          "claude",
+          "claude-a"
+        ],
+        "step": "6 combined review on claude-a; completed, its task left open",
+        "task": "active",
+        "workflow": "completed"
+      },
+      {
+        "checkouts": [
+          [
+            "t1.pr11",
+            "review_pr",
+            "sha3",
+            true,
+            false
+          ],
+          [
+            "t1.pr12",
+            "review_pr",
+            "sha4",
+            true,
+            false
+          ],
+          [
+            "t1.pr13",
+            "review_pr",
+            "sha2",
+            true,
+            false
+          ],
+          [
+            "t1.stack",
+            "review_stack",
+            "sha2",
+            true,
+            false
+          ]
+        ],
+        "forbidden_gh_calls": [],
+        "gh_calls": [
+          "api user",
+          "pr view"
+        ],
+        "remote_refs_unchanged": true,
+        "review": "sr1",
+        "snapshots": [
+          {
+            "agent_config_paths": [
+              ".claude/settings.json"
+            ],
+            "changes": [],
+            "combined_base": "sha1",
+            "digest": "dig1",
+            "findings": [
+              [
+                "so1/p1",
+                "packet",
+                "pr",
+                12,
+                [],
+                "sha4",
+                "sha4",
+                "core/lock.py:3-5",
+                "Important"
+              ],
+              [
+                "so2/p1",
+                "packet",
+                "pr",
+                13,
+                [],
+                "sha2",
+                "sha2",
+                "api/routes.py:7-11",
+                "Important"
+              ]
+            ],
+            "freshness": "current",
+            "id": "ss1",
+            "prs": [
+              [
+                1,
+                11,
+                "main",
+                "sha1",
+                "sha3",
+                "sha1",
+                [
+                  "sha3"
+                ]
+              ],
+              [
+                2,
+                12,
+                "stack-a",
+                "sha3",
+                "sha4",
+                "sha3",
+                [
+                  "sha4"
+                ]
+              ],
+              [
+                3,
+                13,
+                "stack-b",
+                "sha4",
+                "sha2",
+                "sha4",
+                [
+                  "sha2"
+                ]
+              ]
+            ],
+            "seq": 1,
+            "superseded_by": null,
+            "top_head": "sha2",
+            "verdicts": [
+              [
+                "pr",
+                11,
+                "approved"
+              ],
+              [
+                "pr",
+                12,
+                "corrections_required"
+              ],
+              [
+                "pr",
+                13,
+                "corrections_required"
+              ],
+              [
+                "stack",
+                null,
+                "approved"
+              ]
+            ]
+          }
+        ],
+        "step": "7 restart -> recovered: task done, one notice",
+        "steps": [
+          [
+            "stack_gate",
+            null,
+            "succeeded"
+          ],
+          [
+            "review_pr",
+            11,
+            "succeeded"
+          ],
+          [
+            "review_pr",
+            12,
+            "succeeded"
+          ],
+          [
+            "review_pr",
+            13,
+            "succeeded"
+          ],
+          [
+            "review_combined",
+            null,
+            "succeeded"
+          ]
+        ],
+        "task": "done",
+        "telegram": [
+          "\ud83e\udded Stack review of 3 PRs on octo/app",
+          "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 2 important, 0 cross-stack. https://box.ts.net/app/stack-reviews/sr1"
+        ],
+        "workflow": "completed"
+      }
+    ],
+    "s7_ungated_review": [
+      {
+        "buttons": [
+          [
+            "Cancel review"
+          ]
+        ],
+        "checkouts": [],
+        "failure": [
+          "agent_config_not_allowed",
+          [
+            "cancel"
+          ]
+        ],
+        "forbidden_gh_calls": [],
+        "gh_calls": [
+          "api user",
+          "pr view"
+        ],
+        "remote_refs_unchanged": true,
+        "review": "sr1",
+        "snapshots": [
+          {
+            "agent_config_paths": [
+              ".claude/settings.json"
+            ],
+            "changes": [],
+            "combined_base": "sha1",
+            "digest": "dig1",
+            "findings": [],
+            "freshness": "current",
+            "id": "ss1",
+            "prs": [
+              [
+                1,
+                11,
+                "main",
+                "sha1",
+                "sha3",
+                "sha1",
+                [
+                  "sha3"
+                ]
+              ],
+              [
+                2,
+                12,
+                "stack-a",
+                "sha3",
+                "sha4",
+                "sha3",
+                [
+                  "sha4"
+                ]
+              ],
+              [
+                3,
+                13,
+                "stack-b",
+                "sha4",
+                "sha2",
+                "sha4",
+                [
+                  "sha2"
+                ]
+              ]
+            ],
+            "seq": 1,
+            "superseded_by": null,
+            "top_head": "sha2",
+            "verdicts": []
+          }
+        ],
+        "step": "S7: a review step without an allowed gate is refused",
+        "steps": [
+          [
+            "review_pr",
+            11,
+            "failed"
+          ]
+        ],
+        "telegram": [
+          "\ud83e\udded Stack review of 3 PRs on octo/app"
+        ],
+        "workflow": "cancelled"
+      }
+    ]
+  }
+}

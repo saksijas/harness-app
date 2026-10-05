@@ -1,0 +1,344 @@
+[
+  {
+    "changes": [
+      {
+        "field": "head",
+        "now": "sha1",
+        "pr": 12,
+        "was": "sha2"
+      },
+      {
+        "field": "head",
+        "now": "sha3",
+        "pr": 13,
+        "was": "sha4"
+      }
+    ],
+    "snapshot": "ss1",
+    "step": "stale"
+  },
+  {
+    "heads": [
+      "sha5",
+      "sha1",
+      "sha3"
+    ],
+    "history": [
+      [
+        2,
+        "current",
+        "active",
+        0
+      ],
+      [
+        1,
+        "stale",
+        "completed",
+        1
+      ]
+    ],
+    "snapshot": "ss2",
+    "step": "rerun",
+    "task": "t1",
+    "workflow": "wf1"
+  },
+  {
+    "checkouts": [
+      [
+        "t1.pr11",
+        "sha5",
+        true,
+        false
+      ],
+      [
+        "t1.pr12",
+        "sha1",
+        true,
+        false
+      ],
+      [
+        "t1.pr13",
+        "sha3",
+        true,
+        false
+      ],
+      [
+        "t1.stack",
+        "sha3",
+        true,
+        false
+      ]
+    ],
+    "freshness": "current",
+    "history": [
+      [
+        2,
+        "current",
+        "completed",
+        0
+      ],
+      [
+        1,
+        "stale",
+        "completed",
+        1
+      ]
+    ],
+    "step": "rerun completed",
+    "telegram": [
+      "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 1 important, 0 cross-stack. https://box.ts.net/app/stack-reviews/sr1",
+      "Stack review ready: octo/app #11, #12, #13 \u2014 no blocking findings. https://box.ts.net/app/stack-reviews/sr1"
+    ]
+  },
+  {
+    "checkouts": [
+      [
+        "t1.pr11",
+        "review_pr",
+        "sha5",
+        true,
+        false
+      ],
+      [
+        "t1.pr12",
+        "review_pr",
+        "sha1",
+        true,
+        false
+      ],
+      [
+        "t1.pr13",
+        "review_pr",
+        "sha3",
+        true,
+        false
+      ],
+      [
+        "t1.stack",
+        "review_stack",
+        "sha3",
+        true,
+        false
+      ]
+    ],
+    "forbidden_gh_calls": [],
+    "gh_calls": [
+      "api user",
+      "pr view"
+    ],
+    "kind": "not_restacked",
+    "reason": "PR #12 is not based on the current head of PR #11 (`2bde1c1`)",
+    "refs": [
+      [
+        "base/1",
+        "base/2",
+        "base/3",
+        "pull/11",
+        "pull/12",
+        "pull/13",
+        "trusted"
+      ],
+      [
+        "base/1",
+        "base/2",
+        "base/3",
+        "pull/11",
+        "pull/12",
+        "pull/13",
+        "trusted"
+      ]
+    ],
+    "remote_refs_unchanged": true,
+    "review": "sr1",
+    "snapshots": [
+      {
+        "agent_config_paths": [],
+        "changes": [],
+        "combined_base": "sha6",
+        "digest": "dig1",
+        "findings": [],
+        "freshness": "current",
+        "id": "ss2",
+        "prs": [
+          [
+            1,
+            11,
+            "main",
+            "sha6",
+            "sha5",
+            "sha6",
+            [
+              "sha5"
+            ]
+          ],
+          [
+            2,
+            12,
+            "stack-a",
+            "sha5",
+            "sha1",
+            "sha5",
+            [
+              "sha2",
+              "sha1"
+            ]
+          ],
+          [
+            3,
+            13,
+            "stack-b",
+            "sha1",
+            "sha3",
+            "sha1",
+            [
+              "sha3"
+            ]
+          ]
+        ],
+        "seq": 2,
+        "superseded_by": null,
+        "top_head": "sha3",
+        "verdicts": [
+          [
+            "pr",
+            11,
+            "approved"
+          ],
+          [
+            "pr",
+            12,
+            "approved"
+          ],
+          [
+            "pr",
+            13,
+            "approved"
+          ],
+          [
+            "stack",
+            null,
+            "approved"
+          ]
+        ]
+      },
+      {
+        "agent_config_paths": [],
+        "changes": [
+          {
+            "field": "head",
+            "now": "sha1",
+            "pr": 12,
+            "was": "sha2"
+          },
+          {
+            "field": "head",
+            "now": "sha3",
+            "pr": 13,
+            "was": "sha4"
+          }
+        ],
+        "combined_base": "sha6",
+        "digest": "dig2",
+        "findings": [
+          [
+            "so1/p1",
+            "packet",
+            "pr",
+            12,
+            [],
+            "sha2",
+            "sha2",
+            "core/lock.py:3-5",
+            "Important"
+          ]
+        ],
+        "freshness": "stale",
+        "id": "ss1",
+        "prs": [
+          [
+            1,
+            11,
+            "main",
+            "sha6",
+            "sha5",
+            "sha6",
+            [
+              "sha5"
+            ]
+          ],
+          [
+            2,
+            12,
+            "stack-a",
+            "sha5",
+            "sha2",
+            "sha5",
+            [
+              "sha2"
+            ]
+          ],
+          [
+            3,
+            13,
+            "stack-b",
+            "sha2",
+            "sha4",
+            "sha2",
+            [
+              "sha4"
+            ]
+          ]
+        ],
+        "seq": 1,
+        "superseded_by": "ss2",
+        "top_head": "sha4",
+        "verdicts": [
+          [
+            "pr",
+            11,
+            "approved"
+          ],
+          [
+            "pr",
+            12,
+            "corrections_required"
+          ],
+          [
+            "pr",
+            13,
+            "approved"
+          ],
+          [
+            "stack",
+            null,
+            "approved"
+          ]
+        ]
+      }
+    ],
+    "step": "refused rerun",
+    "steps": [
+      [
+        "review_pr",
+        11,
+        "succeeded"
+      ],
+      [
+        "review_pr",
+        12,
+        "succeeded"
+      ],
+      [
+        "review_pr",
+        13,
+        "succeeded"
+      ],
+      [
+        "review_combined",
+        null,
+        "succeeded"
+      ]
+    ],
+    "workflow": "completed"
+  }
+]
