@@ -22,6 +22,8 @@ from switchboard.core.persona_resolve import (
     snapshot_for,
 )
 from switchboard.core.runs import (
+    WORKFLOW_OWNED_MESSAGE,  # M4 Task 8
+    PublicationInProgress,  # M4 Task 8
     RunClosed,
     RunManager,
     RuntimeUnavailable,
@@ -316,6 +318,12 @@ def api_router(
         t = found(core.get_task, task_id)
         if t.status != "draft":
             raise HTTPException(409, f"task is {t.status}, not a draft")
+        # M4 Task 8: a task its delivery workflow drives is never queued by
+        # hand (spec §1.6).
+        guard = manager.workflow_guard
+        if guard is not None and guard.owns(t):
+            raise HTTPException(409, WORKFLOW_OWNED_MESSAGE)
+        # end M4 Task 8
         # The runtime the task's persona resolves to, not default_runtime
         # (start_task checks the same one again when the queue reaches it).
         try:
@@ -326,7 +334,11 @@ def api_router(
             raise HTTPException(422, reason)
         # The same lock start_task applies: refused now, not parked later.
         try:
-            manager.check_runtime_lock(task_id, runtime)
+            manager.check_runtime_lock(
+                task_id,
+                runtime,
+                worktree=manager.manual_lock_path(t),  # M4 Task 8
+            )
         except RuntimeUnavailable as exc:
             raise HTTPException(409, str(exc)) from exc
         core.queue_task(task_id)
@@ -336,7 +348,13 @@ def api_router(
     @router.post("/tasks/{task_id}/close")
     async def close_task(task_id: str, body: CloseBody) -> TaskOut:
         found(core.get_task, task_id)
-        return TaskOut(**asdict(await manager.close_task(task_id, body.status)))
+        # M4 Task 8: refused while a publication operation is attempted.
+        try:
+            closed = await manager.close_task(task_id, body.status)
+        except PublicationInProgress as exc:
+            raise HTTPException(409, str(exc)) from exc
+        # end M4 Task 8
+        return TaskOut(**asdict(closed))
 
     @router.post("/queue/reorder")
     async def reorder_queue(body: ReorderBody) -> QueueOut:
