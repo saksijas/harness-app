@@ -14,8 +14,8 @@ Claude account or with write access; a PR opened as draft on a non-draft repo
 import json
 from pathlib import Path
 
-from tests.e2e.m4_harness import ARTIFACTS, Agents, World, git, pr_body_lines
 from switchboard.workflow import records
+from tests.e2e.m4_harness import ARTIFACTS, Agents, World, git, pr_body_lines
 
 ARTIFACT_KEYS = (
     "m4_delivery",
@@ -35,8 +35,16 @@ ARTIFACT_KEYS = (
     ),
 )
 
-SNAPSHOT_KEYS = ("steps", "candidates", "validations", "verdicts", "ops", "prs",
-                 "telegram", "cycles")  # fmt: skip
+SNAPSHOT_KEYS = (
+    "steps",
+    "candidates",
+    "validations",
+    "verdicts",
+    "ops",
+    "prs",
+    "telegram",
+    "cycles",
+)
 
 QUEUE_PY = '''def queue_status(locked: bool) -> int:
     """POST /queue on a runtime-locked task answers 409."""
@@ -127,9 +135,7 @@ def test_m4_delivery(tmp_path, monkeypatch):
         assert [(r.name, r.status, r.exit_code) for r in receipts] == [
             ("unit", "passed", 0)
         ]
-        assert vals[0].evidence_digest and vals[0].evidence_digest.startswith(
-            "sha256:"
-        )
+        assert vals[0].evidence_digest and vals[0].evidence_digest.startswith("sha256:")
         # the Codex reviewer: its own read-only checkout, a Codex account.
         rrun = f["review_run"]
         assert rrun["runtime"] == "codex" and rrun["account"] == "codex-a"
@@ -145,7 +151,12 @@ def test_m4_delivery(tmp_path, monkeypatch):
         assert binding["reviewed_sha"] == head
         assert binding["base_sha"] == cand.base_sha
         assert binding["evidence_digest"] == vals[0].evidence_digest
-        for value in (head, cand.base_sha, vals[0].evidence_digest, f["review_step"]["id"]):
+        for value in (
+            head,
+            cand.base_sha,
+            vals[0].evidence_digest,
+            f["review_step"]["id"],
+        ):
             assert value in prompt
         w.record(
             "2 freeze -> validate -> review starts on Codex",
@@ -196,10 +207,14 @@ def test_m4_delivery(tmp_path, monkeypatch):
             ).fetchall()
         )
         worktrees = [
-            [r["kind"], Path(r["path"]).name, bool(r["released"]),
-             Path(r["path"]).exists()]
+            [
+                r["kind"],
+                Path(r["path"]).name,
+                bool(r["released"]),
+                Path(r["path"]).exists(),
+            ]
             for r in ws_rows
-        ]  # fmt: skip
+        ]
         names = {Path(r["path"]).name for r in ws_rows}
         for name in (tid, f"{tid}.plan", f"{tid}.c1.check", f"{tid}.c1.review"):
             assert name in names, (name, names)
@@ -215,15 +230,23 @@ def test_m4_delivery(tmp_path, monkeypatch):
         assert len(texts) == 2
         assert texts[0] == w.first_line(gate)
         assert texts[1].startswith("PR opened: ")
-        assert w.telegram.sent[1]["text"].endswith(
-            "https://github.com/octo/app/pull/1"
-        )
+        assert w.telegram.sent[1]["text"].endswith("https://github.com/octo/app/pull/1")
         snap = w.snapshot()
         assert snap["ops"] == [["push", "succeeded", 1], ["pr", "succeeded", 1]]
         facts = dict(
             remote_branch=w.remote_sha(f"sb/{tid}"),
-            pr={k: pr[k] for k in ("number", "url", "isDraft", "headRefOid",
-                                   "head", "base", "title")},  # fmt: skip
+            pr={
+                k: pr[k]
+                for k in (
+                    "number",
+                    "url",
+                    "isDraft",
+                    "headRefOid",
+                    "head",
+                    "base",
+                    "title",
+                )
+            },
             body=pr_body_lines(pr["body"]),
             task_status=task["status"],
             delivery_status=task["delivery"]["status"],
@@ -235,7 +258,9 @@ def test_m4_delivery(tmp_path, monkeypatch):
         w.stop()
     # The draft-repo world runs after this daemon stopped (one daemon at a time).
     draft = _draft_repo(tmp_path / "draft", monkeypatch)
-    w.record("3 review approved -> push -> one PR -> delivered", draft_repo=draft, **facts)
+    w.record(
+        "3 review approved -> push -> one PR -> delivered", draft_repo=draft, **facts
+    )
     w.write_artifact("m4_delivery")
 
 

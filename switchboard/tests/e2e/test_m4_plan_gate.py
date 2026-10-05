@@ -28,8 +28,16 @@ ARTIFACT_KEYS = (
     ),
 )
 
-SNAPSHOT_KEYS = ("steps", "candidates", "validations", "verdicts", "ops", "prs",
-                 "telegram", "cycles")  # fmt: skip
+SNAPSHOT_KEYS = (
+    "steps",
+    "candidates",
+    "validations",
+    "verdicts",
+    "ops",
+    "prs",
+    "telegram",
+    "cycles",
+)
 
 
 def test_m4_plan_gate(tmp_path, monkeypatch):
@@ -39,7 +47,9 @@ def test_m4_plan_gate(tmp_path, monkeypatch):
         a = Agents(w)
         # 1. the operator asks in the dashboard chat; the scripted brain calls
         # create_delivery in that user wake (from_message_id, start).
-        m = w.chat("deliver: make POST /queue on a runtime-locked task answer 409 in app")
+        m = w.chat(
+            "deliver: make POST /queue on a runtime-locked task answer 409 in app"
+        )
         created = w.wait(
             lambda: [c for c in w.brain_calls if c["tool"] == "create_delivery"],
             "the create_delivery call",
@@ -55,8 +65,10 @@ def test_m4_plan_gate(tmp_path, monkeypatch):
             "1 conversation -> create_delivery (user wake)",
             message=m,
             brain_calls=[[c["tool"], c["is_error"]] for c in w.brain_calls],
-            workflow={k: wf[k] for k in ("id", "status", "admitted_by",
-                                         "admitted_via", "branch")},  # fmt: skip
+            workflow={
+                k: wf[k]
+                for k in ("id", "status", "admitted_by", "admitted_via", "branch")
+            },
             brief_transcript=[[x["id"], x["direction"]] for x in brief["transcript"]],
             plan_run={k: run1[k] for k in ("id", "runtime", "status")},
         )
@@ -135,7 +147,9 @@ def test_m4_plan_gate(tmp_path, monkeypatch):
         ok = w.api(
             "POST",
             f"/api/questions/{gate2['id']}/answer",
-            json={"answer": {"action": "approve", "plan_output_id": edited.json()["id"]}},
+            json={
+                "answer": {"action": "approve", "plan_output_id": edited.json()["id"]}
+            },
         )
         assert ok.status_code == 200, ok.text
         w.settle()
@@ -145,9 +159,7 @@ def test_m4_plan_gate(tmp_path, monkeypatch):
         # Telegram still has only the two gates (D15).
         assert w.telegram_texts() == [w.first_line(gate), w.first_line(gate2)]
         delivery = w.api("GET", f"/api/workflows/{w.wf_id}").json()
-        versions = [
-            [v["version"], v["author"], v["id"]] for v in delivery["plans"]
-        ]
+        versions = [[v["version"], v["author"], v["id"]] for v in delivery["plans"]]
         w.record(
             "4-5 edit, stale approve 409, approve the edited version",
             second_gate={
