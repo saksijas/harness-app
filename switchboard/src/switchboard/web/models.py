@@ -115,6 +115,11 @@ class TaskDetailOut(TaskOut):
     # is the tasks.workflow column). None for a manual task.
     delivery: "DeliveryOut | None" = None
     # end M4 Task 17
+    # M4L Task 11: the Linear issue of a Linear delivery. Left out of the
+    # JSON when None, so a manual task's (and a form delivery's) detail keeps
+    # its exact M4 shape (tests/test_api_workflow.py pins the keys).
+    linear: "LinearLinkOut | None" = Field(default=None, exclude_if=lambda v: v is None)
+    # end M4L Task 11
 
 
 class RunDetailOut(RunOut):
@@ -594,6 +599,80 @@ class PlanEditIn(BaseModel):
 
 
 # end M4 Task 17
+
+
+# M4L Task 11: the Linear API. Linear-supplied text (titles, state and
+# project names, the viewer's name) is data; the dashboard renders it as
+# text. No Linear-supplied URL is served: issue URLs are rebuilt from the
+# workspace and the identifier (None when that is not possible). Nothing
+# here can hold the key or its fingerprint.
+class LinearStatusOut(BaseModel):
+    configured: bool  # linear_config_dir is set and a poll has looked
+    signed_in: bool
+    viewer: str | None
+    workspace: str | None
+    last_poll_at: str | None
+    last_error: str | None
+    backoff_until: str | None
+    open: int  # open Linear deliveries (slots used)
+    max_open: int
+    truncated: bool  # the last poll did not read every discovery page
+    skipped: list[str]  # issues the last poll could not check, with why
+    problem: str | None
+    fix: str | None
+
+
+class LinearOpOut(BaseModel):
+    """A write-back op; never its request or receipt."""
+
+    id: str
+    kind: str
+    milestone: str
+    state: str
+    attempts: int
+    next_attempt_at: str | None
+    error: str | None
+    adopted: bool
+    updated_at: str
+
+
+class LinearIssueOut(BaseModel):
+    issue_id: str
+    identifier: str
+    url: str | None
+    title: str
+    team_key: str
+    project_name: str | None
+    state_name: str
+    repo: str | None
+    intake: str
+    reason: str | None
+    fix: str | None
+    task_id: str | None
+    workflow_status: str | None
+    pr_url: str | None
+    changed_at: str | None
+    changes: list[str]
+    detached: str | None
+    first_seen_at: str
+
+
+class LinearLinkOut(BaseModel):
+    identifier: str
+    url: str | None
+    changed_at: str | None
+    changes: list[str]
+    detached: str | None
+    ops: list[LinearOpOut]
+
+
+class LinearDeliverIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    issue: str = Field(min_length=1, max_length=300)
+    start: bool = True
+
+
+# end M4L Task 11
 
 
 RunDetailOut.model_rebuild()
