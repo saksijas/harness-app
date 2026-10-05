@@ -463,6 +463,7 @@ review's, 8-11 and 24 the controller's, 12-23 the product review's.
 | 6, 16 | `be905d2` | `pump` catches each op's own trouble (an oversized answer, an unexpected exception) as that op's failure with Switchboard's words; auth, rate-limit and outage errors still propagate, so the poll completes and the cursor advances. "Stopped" is derived only after a *succeeded* plan op (spec U13). |
 | 4, 5 | `b842e98` | `deliver_linear_issue` is refused outside user-message wakes (start and draft); a routing refusal reaches the orchestrator as "this issue's project is not mapped to a repo" (`LinearPickRefused.agent_reason`), the real project name only in operator-facing text. |
 | 7, 10, 12 | `d35c41d` | `BodyInputs.linear_keys` (a Linear delivery only: configured team keys plus its own): Linear references are broken only for those keys (case-sensitive) and `linear.app/`, only in the title and single-line agent fields, never in code spans, fences, validation commands, check names or the identity block. Non-Linear bodies are byte-identical to M4's. `other_linear_refs` takes the configured keys (case-sensitive) plus every linear.app link. The full E2E suite passed from a copy under `/private/tmp/claude-501/…` with every committed artifact unchanged. |
+| 12 (follow-up) | `0325bff` | Linear may scan code blocks for magic words, so on a Linear delivery only, agent-written fences (plan and verdict summaries) and code spans (changed paths, packet locations, allowed agent-config paths) also break the configured team keys and `linear.app/` with the same zero-width joiner; the fence is measured after that, so it still outruns every backtick run. Repo-configured validation commands and check names, the identity block (the delivery's own issue stays intact only in its identity line) and every non-Linear body (byte-identical to M4's) are untouched. `m4l_writeback` world A regenerated: the plan summary's fence now reads "Fixes ENG\u200d-99". |
 | 11 | `3d44a6a` | the launchservices-escape control polls to a 120 s monotonic deadline (returns as soon as the marker appears; still requires the escape). |
 | 20 | `9ea8cdb` | the daemon-loop and autopoll tests wait on events with a deadline. |
 | 21 | `5eb9cc1` | `LinearWorld.fake` / `OutboxWorld.fake` (and the E2E `LinearWorld.fake`) renamed `linear_fake`. |
@@ -498,8 +499,10 @@ follows a ruling):
   adopted.
 - `test_orchestrator_linear`: outside a user wake the tool is refused (start true and
   false).
-- `test_pr_body`: the 7a test passes `linear_keys` and expects lowercase and fenced
-  references untouched; `test_core_steps`: configured, uppercase keys.
+- `test_pr_body`: the 7a test passes `linear_keys` and expects lowercase references
+  untouched (since `0325bff`, fenced and code-span ones broken);
+  `test_core_steps`: configured, uppercase keys. `test_m4l_writeback` world A checks
+  the whole PR body, fence included, since `0325bff`.
 - `test_validation`: the control's wait is a deadline (longer, not weaker).
 - `web-ui`: the Needs-you query asks for three states; fixtures gain `on`, `waiting`,
   `next_poll_at`, `intake`.
@@ -507,7 +510,7 @@ follows a ruling):
   confirming SbViewer, the status's `on` / `waiting` / `next_poll_at`, "PR opened for
   ENG-1"), `m4l_resilience` (the same status fields and notices), `m4l_intake` (the extra SbTracked
   read, no row for the refused pick, the run_idle call refused), `m4l_harness_smoke`
-  (run_idle refused), `m4l_writeback` (world A: the plan-summary fence kept as written,
+  (run_idle refused), `m4l_writeback` (world A: the plan-summary fence kept as written, then broken by `0325bff`,
   "PR opened for ENG-1"; world B: the draft notice; world C: no stopped comment),
   `m4l_browser` (the next poll, the gate card, the notice, the SbTracked read). No M4 or
   earlier artifact changed.

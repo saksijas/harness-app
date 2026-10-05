@@ -529,9 +529,10 @@ further is `skipped` with the reason). `linear.write_back: false` writes nothing
 it still ends with its PR, and the write-backs follow when Linear answers. The PR body's
 identity block says `brief source linear ENG-123 (<issue url>)`; no magic words, and
 other identifiers of a configured team key (case-sensitive) and `linear.app/` links in
-the PR title and single-line agent text are broken so Linear's GitHub integration
-cannot link or close them (code spans, fenced blocks, validation commands and every
-non-Linear PR body are left exactly as M4 writes them). A commit message naming another
+the PR title and agent-written text (fenced summaries and code-span paths included)
+are broken so Linear's GitHub integration cannot link or close them (validation
+commands, check names, the identity block and every non-Linear PR body are left
+exactly as M4 writes them). A commit message naming another
 issue of a configured team, or any linear.app link, is sent back to the builder as a
 fix-up.
 
