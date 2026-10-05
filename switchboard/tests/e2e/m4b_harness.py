@@ -817,3 +817,89 @@ StackWorld.git_head = _sb_world_git_head  # type: ignore[attr-defined]
 StackWorld.path_exists = _sb_world_path_exists  # type: ignore[attr-defined]
 StackWorld.run_prompts = _sb_world_run_prompts  # type: ignore[attr-defined]
 # end M4b Task 17
+
+# M4b Task 19
+def request_review(w: StackWorld, numbers: Any = (11, 12, 13)) -> dict[str, Any]:
+    """`POST /api/stack-reviews` (Task 12) for PRs `numbers`, started; the
+    201 body. The review becomes the world's current one."""
+    urls = [w.remote.url(n) for n in numbers]
+    r = w.api("POST", "/api/stack-reviews", json={"prs": urls})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    w.current_review, w.wf_id = body["id"], body["snapshot"]["workflow_id"]
+    w.settle()
+    return body
+
+
+def review_page(w: StackWorld) -> dict[str, Any]:
+    """`GET /api/stack-reviews/{id}`: what the review page shows."""
+    r = w.api("GET", f"/api/stack-reviews/{w.review_id()}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def button_rows(message: dict[str, Any]) -> list[list[str]]:
+    """The labels of a sent Telegram message's buttons, row by row."""
+    return [[b["text"] for b in row] for row in message.get("buttons") or []]
+
+
+def tap_button(w: StackWorld, message: dict[str, Any], label: str) -> None:
+    """The operator taps the button `label` of a sent Telegram message (a
+    `callback_query` update through the fake Bot API's long poll); waits for
+    the channel's acknowledgement."""
+    from tests.telegram_fakes import CHAT
+
+    rows = message.get("buttons") or []
+    (button,) = [b for row in rows for b in row if b["text"] == label]
+    acks = len(w.telegram.acks)
+    w.telegram.updates.append(
+        [
+            {
+                "update_id": 9500 + acks,
+                "callback_query": {
+                    "id": f"cb-{acks}",
+                    "from": {"id": CHAT, "is_bot": False, "first_name": "op"},
+                    "chat_instance": "-5550001",
+                    "data": button["callback_data"],
+                    "message": {
+                        "message_id": message["message_id"],
+                        "chat": {"id": CHAT, "type": "private"},
+                        "text": "…",
+                    },
+                },
+            }
+        ]
+    )
+    w.wait(lambda: len(w.telegram.acks) > acks, f"the {label!r} tap acknowledged")
+    w.settle()
+
+
+def step_outputs(w: StackWorld, step_id: str) -> list[list[str]]:
+    """[kind, status] of every output row of a step, oldest first."""
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT kind, status FROM step_outputs WHERE step_id = ? ORDER BY rowid",
+            (step_id,),
+        ).fetchall()
+    )
+    return [[r["kind"], r["status"]] for r in rows]
+
+
+def step_runs(w: StackWorld, step_id: str) -> list[str]:
+    """The ids of every run started for a step, oldest first."""
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT id FROM runs WHERE step_id = ? ORDER BY rowid", (step_id,)
+        ).fetchall()
+    )
+    return [r["id"] for r in rows]
+
+
+def event_count(w: StackWorld) -> int:
+    """Every event row so far."""
+    return w.call(
+        lambda: w.core.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    )
+
+
+# end M4b Task 19
