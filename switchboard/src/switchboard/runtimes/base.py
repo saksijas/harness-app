@@ -42,6 +42,10 @@ class RunSpec:
     # with `delivery.codex_routine_tool` on (plan review I7; RunManager._spec).
     routine_tool: bool = False
     # end M4 Task 13a
+    # M4S Task 5: the Claude tool profile from the persona snapshot
+    # (runtimes/tool_profiles); () = the capability's profile.
+    tools: tuple[str, ...] = ()
+    # end M4S Task 5
 
 
 class RuntimeCallbacks(Protocol):

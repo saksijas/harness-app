@@ -65,6 +65,15 @@ from switchboard.runtimes.codex_rpc import (
 from switchboard.runtimes.env import codex_env
 from switchboard.runtimes.policy import is_auto_allowed, is_path_in_artifacts
 
+# M4S Task 5
+from switchboard.runtimes.tool_profiles import (
+    CODEX_SETTINGS,
+    CODEX_WEB_SEARCH_KEY,
+    CODEX_WEB_SEARCH_OFF,
+)
+
+# end M4S Task 5
+
 log = logging.getLogger(__name__)
 
 APP_SERVER_ARGS = ("app-server", "--listen", "stdio://")
@@ -122,7 +131,56 @@ ROUTINE_OFF_AGENT = (
 
 
 class CodexSetupRefused(Exception):
-    """The run would start with repo MCP servers Switchboard cannot turn off."""
+    """The run would start with repo MCP servers Switchboard cannot turn off
+    (M4S Task 5: or with web search that cannot be shown to be off)."""
+
+
+# M4S Task 5: Codex web search off (spec §4; audit 4d, 5c). Every thread's
+# `config` sets CODEX_SETTINGS. `config/read` never shows a thread's own
+# overrides (verified on codex-cli 0.159.3: its view stays the on-disk
+# layers after thread/start), so the check below cannot confirm the override
+# took; it refuses any layer, or the effective view (a profile), that turns
+# web search on, since that layer might beat the thread's override, and a
+# view it cannot read. A Codex that ignores the key is caught by the
+# `webSearch` backstop in `_on_notification`: the run fails.
+WEB_SEARCH_RAN = "Codex ran a web search although it is disabled (M4S)"
+
+
+def web_search_problem(result: Any) -> str | None:
+    """Why `config/read`'s answer may turn Codex web search on (None: no
+    layer and not the effective view sets it, or each sets it off). Names
+    only the layer type, never a path or a raw value beyond 40 characters."""
+    if not isinstance(result, dict):
+        return "config/read returned no object"
+    layers = result.get("layers")
+    if not isinstance(result.get("config"), dict) or not isinstance(layers, list):
+        return "config/read returned no effective config or no layers"
+    sources: list[tuple[str, Any]] = [("the effective config", result["config"])]
+    for layer in layers:
+        if not isinstance(layer, dict):
+            return "config/read returned a malformed layer"
+        name = layer.get("name")
+        kind = name.get("type") if isinstance(name, dict) else None
+        label = "layer " + json.dumps(str(kind)[:40])
+        sources.append((label, {} if layer.get("config") is None else layer["config"]))
+    for where, cfg in sources:
+        if not isinstance(cfg, dict):
+            return f"{where} is malformed"
+        if cfg.get(CODEX_WEB_SEARCH_KEY, CODEX_WEB_SEARCH_OFF) not in (
+            None,
+            CODEX_WEB_SEARCH_OFF,
+        ):
+            shown = json.dumps(cfg[CODEX_WEB_SEARCH_KEY])[:40]
+            return f"{where} sets {CODEX_WEB_SEARCH_KEY} = {shown}"
+        tools = cfg.get("tools")
+        if tools is not None and not isinstance(tools, dict):
+            return f"{where} has a malformed tools table"
+        if isinstance(tools, dict) and tools.get("web_search") is True:
+            return f"{where} sets tools.web_search = true"
+    return None
+
+
+# end M4S Task 5
 
 
 def project_mcp_overrides(result: Any) -> dict[str, dict[str, Any]]:
@@ -323,21 +381,27 @@ class CodexRuntime:
         dotted `-c` keys: server names are raw repo data (`a.b` is one name)."""
         result: Any = None
         error: Exception | None = None
-        if not spec.allow_mcp or git_env:
-            try:
-                result = await conn.request(
-                    "config/read",
-                    {"cwd": str(spec.cwd), "includeLayers": True},
-                    CONFIG_READ_TIMEOUT,
-                )
-            except (CodexRpcError, TimeoutError) as exc:
-                error = exc
+        # M4S Task 5: read for every run (was: only for MCP or the git pin);
+        # web search is checked whatever the repo allows.
+        try:
+            result = await conn.request(
+                "config/read",
+                {"cwd": str(spec.cwd), "includeLayers": True},
+                CONFIG_READ_TIMEOUT,
+            )
+        except (CodexRpcError, TimeoutError) as exc:
+            error = exc
+        # end M4S Task 5
         config: dict[str, Any] = {}
         servers: dict[str, dict[str, Any]] = {}
         if not spec.allow_mcp:
             if servers := self._mcp_config(result, error):
                 config["mcp_servers"] = servers
             config["features"] = dict(NO_SKILL_MCP_INSTALL)
+        # M4S Task 5
+        self._verify_web_search(result, error)
+        config.update(CODEX_SETTINGS)
+        # end M4S Task 5
         if git_env:
             config["shell_environment_policy"] = pin_env_policy(result, git_env)
         return ({"config": config} if config else {}), list(servers)
@@ -360,6 +424,29 @@ class CodexRuntime:
                 "repository's MCP servers cannot be turned off. Fix the error, "
                 "or set allow_mcp: true for the repo in repos.yaml."
             ) from exc
+
+    # M4S Task 5
+    @staticmethod
+    def _verify_web_search(result: Any, error: Exception | None) -> None:
+        """Refuse the run (before any thread or turn) unless Codex's own view
+        of its configuration leaves web search to the thread's override."""
+        if error is not None:
+            problem = (
+                "its configuration could not be read "
+                f"({str(error)[:200] or type(error).__name__})"
+            )
+        else:
+            problem = web_search_problem(result)
+        if problem is None:
+            return
+        raise CodexSetupRefused(
+            "[switchboard] refused to start Codex: Codex web search is not "
+            f"disabled ({problem}). Set {CODEX_WEB_SEARCH_KEY} = "
+            f'"{CODEX_WEB_SEARCH_OFF}" there or remove the key (and any '
+            "tools.web_search = true), then start the run again."
+        )
+
+    # end M4S Task 5
 
     @staticmethod
     def _mcp_note(names: Sequence[str]) -> str:
@@ -617,6 +704,14 @@ class CodexRuntime:
             # must find the item even if it races this notification.
             started = params.get("item") or {}
             session.items[str(started.get("id"))] = started
+        # M4S Task 5: the backstop. Web search is off on every thread; a
+        # Codex that ran one anyway (an ignored key) fails the run, closed.
+        if method in ("item/started", "item/completed"):
+            searched = params.get("item") or {}
+            if searched.get("type") == "webSearch":
+                await self._web_search_ran(session, searched)
+                return
+        # end M4S Task 5
         await cb.activity(run_id)
         if method == "turn/started":
             session.turn_id = (params.get("turn") or {}).get("id") or session.turn_id
@@ -637,6 +732,24 @@ class CodexRuntime:
         elif method == "turn/completed":
             await self._turn_done(session, params.get("turn") or {})
         # everything else (token usage, rate limits, plans, warnings): ignored
+
+    # M4S Task 5
+    async def _web_search_ran(
+        self, session: _Session, searched: dict[str, Any]
+    ) -> None:
+        """Stop the session first (the process group goes), then record the
+        search and fail the run `policy`. Runs inside the notifier, as the
+        exit handler does."""
+        assert self.callbacks
+        run_id = session.spec.run_id
+        if self._sessions.get(run_id) is session:
+            del self._sessions[run_id]
+        session.turn_active, session.queued = False, []
+        await session.conn.close()
+        await self._report_tool(run_id, searched)
+        await self.callbacks.failed(run_id, "policy", WEB_SEARCH_RAN)
+
+    # end M4S Task 5
 
     async def _report_tool(self, run_id: str, started: dict[str, Any]) -> None:
         assert self.callbacks

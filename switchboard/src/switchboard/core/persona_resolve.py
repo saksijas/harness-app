@@ -6,11 +6,24 @@ the only thing a run (or its resume after a restart) reads afterwards.
 """
 
 from collections.abc import Collection
+from typing import Any
 
 from switchboard.core import persona_store
 from switchboard.core.models import Persona, Task
 from switchboard.core.personas import MODE_ROLE, MODES, READ_ONLY_MODES, PersonaSnapshot
 from switchboard.core.service import Core, NotFound
+
+# M4S Task 5
+from switchboard.runtimes.tool_profiles import CODEX_SETTINGS, profile_for
+
+
+def _frozen_tools(capability: str) -> dict[str, Any]:
+    """The snapshot's tool profile and Codex settings for `capability`
+    (the effective one: a read-only mode narrows the profile too)."""
+    return {"tools": profile_for(capability), "codex": dict(CODEX_SETTINGS)}
+
+
+# end M4S Task 5
 
 
 class PersonaMismatch(ValueError):
@@ -101,6 +114,7 @@ def choose_for_new_task(
 
 def legacy_snapshot(runtime: str, role: str, mode: str) -> PersonaSnapshot:
     """No persona: empty instructions, the runtime defaults, M2 behaviour."""
+    capability = effective_capability(mode, "build")
     return PersonaSnapshot(
         None,
         "(no persona)",
@@ -111,9 +125,10 @@ def legacy_snapshot(runtime: str, role: str, mode: str) -> PersonaSnapshot:
         "",
         (),
         (),
-        effective_capability(mode, "build"),
+        capability,
         (),
         mode,
+        **_frozen_tools(capability),  # M4S Task 5
     )
 
 
@@ -148,6 +163,7 @@ def snapshot_for(core: Core, task: Task, runtime: str | None = None) -> PersonaS
         effective_capability(task.mode, p.capability),
         tuple(p.preferred_accounts),
         task.mode,
+        **_frozen_tools(effective_capability(task.mode, p.capability)),  # M4S Task 5
     )
 
 
@@ -174,6 +190,7 @@ def snapshot_for_persona(core: Core, persona_id: str, mode: str) -> PersonaSnaps
         effective_capability(mode, p.capability),
         tuple(p.preferred_accounts),
         mode,
+        **_frozen_tools(effective_capability(mode, p.capability)),  # M4S Task 5
     )
 
 

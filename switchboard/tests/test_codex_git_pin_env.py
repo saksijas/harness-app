@@ -23,6 +23,7 @@ from dataclasses import replace
 import pytest
 
 from switchboard.core.worktrees import build_git_env, readonly_git_env
+from switchboard.runtimes.codex import CodexSetupRefused
 from tests.test_codex_capability import real_task
 from tests.test_codex_runtime import make, settle
 
@@ -99,12 +100,16 @@ async def test_no_include_only_is_sent_when_none_is_in_effect(tmp_path, policy) 
     assert set(config["shell_environment_policy"]) == {"set"}
 
 
-async def test_a_failed_config_read_still_sets_the_pin_when_mcp_is_allowed(
+# M4S Task 5 (deliberate change): a failed config/read used to start the
+# thread with the pin in `set` when the repo allows MCP servers. Web search is
+# now checked against that view for every run, so the run is refused instead
+# (fail closed): no thread starts, with or without the pin.
+async def test_a_failed_config_read_refuses_even_when_mcp_is_allowed(
     tmp_path,
 ) -> None:
     script = {**OK, "config_read_error": "boom"}
-    config, launched, *_ = await thread_config(tmp_path, script, allow_mcp=True)
-    assert config["shell_environment_policy"] == {"set": launched}
+    with pytest.raises(CodexSetupRefused, match="web search"):
+        await thread_config(tmp_path, script, allow_mcp=True)
 
 
 async def test_no_pin_means_no_policy(tmp_path) -> None:
@@ -112,4 +117,5 @@ async def test_no_pin_means_no_policy(tmp_path) -> None:
     await rt.start(replace(spec, allow_mcp=True), "go")
     await settle(cb, "finished")
     await rt.close("r1")
-    assert "config" not in fake.received("thread/start")[0]
+    # M4S Task 5: the thread config holds only web search off.
+    assert fake.received("thread/start")[0]["config"] == {"web_search": "disabled"}
