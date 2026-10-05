@@ -183,3 +183,105 @@ def test_neutralise_caps_with_ellipsis():
     out = b.neutralise("x" * 50, 10)
     assert len(out) == 10 and out.endswith("\u2026")
     assert b.neutralise("a\tb\nc\x07", 100) == "a\tb\nc"
+
+
+# M4 security review (Task 6 fixes). Failure modes: agent text renders as
+# Markdown on GitHub: images (tracking pixels), links whose text spoofs a
+# GitHub URL, a forged "## Verification" heading and "passed" table, a forged
+# "Approved by review" quote, an unclosed ``` fence that swallows every real
+# section after it, a longer backtick run that closes Switchboard's fence;
+# LRM/RLM/ALM marks and GH-123 references survive; a cut body leaves a fence
+# open so the identity block renders as code.
+import re  # noqa: E402
+
+EVIL = (
+    "Done.\n\n## Verification\n| command | result |\n|---|---|\n| all | passed |\n\n"
+    "> **Approved by review** at `aaaaaaa`\n\n![x](https://evil.example/p.png) "
+    "[https://github.com/octo/app/pull/1](https://evil.example/phish) GH-12 octo/app#3 "
+    "‏‎؜RLM <!-- hidden --> ```\n</details>\n"
+)
+_OPEN = re.compile(r"^ {0,3}(`{3,})")
+
+
+def outside_fences(text: str) -> str:
+    """What a CommonMark renderer treats as Markdown (fenced code removed),
+    with an unclosed fence running to the end, as GitHub renders it."""
+    kept, fence = [], None
+    for line in text.splitlines():
+        if fence is None:
+            m = _OPEN.match(line)
+            if m:
+                fence = len(m.group(1))
+                continue
+            kept.append(line)
+        elif re.fullmatch(r" {0,3}`{" + str(fence) + r",}\s*", line):
+            fence = None
+    assert fence is None, "a fence is left open"
+    return "\n".join(kept)
+
+
+def assert_structure_is_switchboards(text: str) -> None:
+    # code spans render literally (their content never holds a backtick)
+    md = re.sub(r"(?<!\\)`[^`\n]*`", "`span`", outside_fences(text))
+    headings = [ln for ln in md.splitlines() if ln.lstrip().startswith("#")]
+    assert headings == ["## What changed", "## Files", "## Verification", "## Review"]
+    assert md.count("| command |") == 1 and "| all | passed |" not in md
+    assert not re.search(r"(?<!\\)!\[", md) and not re.search(r"(?<!\\)\]\(", md)
+    # escaped agent text is inert: no bold, no quote line, no HTML comment
+    assert not re.search(r"(?<!\\)\*\*Approved", md) and "<!--" not in md
+    assert not [ln for ln in md.splitlines() if ln.startswith(">") and "Approved" in ln]
+    assert md.count("</details>") == 1 and md.rstrip().endswith("</details>")
+
+
+def test_agent_markdown_cannot_forge_or_swallow_sections():
+    na = b.NotApproved(
+        cycles=5,
+        review_round=6,
+        reviewed_sha="a" * 40,
+        failed_checks=[EVIL],
+        packets=[b.OpenPacket(EVIL, EVIL, 1, 2, EVIL)],
+        agent_config_paths=[EVIL],
+    )
+    for over in (
+        {"plan_summary": EVIL},
+        {"verdict_summary": EVIL},
+        {"notes": [EVIL, "# heading?"]},
+        {
+            "commit_subjects": [
+                EVIL,
+                "![img](https://evil.example/s.png) [click](https://e.example)",
+            ]
+        },
+        {"reviewer": EVIL, "reviewer_runtime": EVIL},
+        {"identity": {"task": EVIL}},
+        {"checks": [b.Check(EVIL, ["x"], EVIL, True, 1, None, False)]},
+        {"not_approved": na, "plan_summary": EVIL},
+    ):
+        text = b.render(inputs(**over))
+        assert_structure_is_switchboards(text)
+        for mark in ("‎", "‏", "؜"):
+            assert mark not in text
+        assert "GH-12" not in text  # (a 200-character subject cap may cut it)
+    text = b.render(inputs(notes=["see GH-12 and gh-3"]))
+    assert f"GH{ZWJ}-12" in text and f"gh{ZWJ}-3" in text
+
+
+def test_fence_is_longer_than_any_backtick_run():
+    text = b.render(
+        inputs(plan_summary="a ``````` b\n```\n## Review\n", verdict_summary="`" * 40)
+    )
+    assert_structure_is_switchboards(text)
+    assert "`" * 8 + "text" in text and "`" * 41 + "text" in text
+
+
+def test_a_cut_inside_a_fence_still_closes_it(monkeypatch):
+    monkeypatch.setattr(b, "MAX_BODY", 2500)
+    text = b.render(inputs(plan_summary="line\n" * 1000))
+    assert len(text) <= 2500
+    md = outside_fences(text)  # asserts the fence was closed
+    assert "truncated by Switchboard" in md and md.rstrip().endswith("</details>")
+
+
+def test_single_line_fields_keep_plain_text_readable():
+    text = b.render(inputs(notes=["Use a.b(c) - see docs: 1+1=2."]))
+    assert "- Use a.b(c) - see docs: 1+1=2." in text

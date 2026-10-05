@@ -10,7 +10,15 @@ minimal environment. Two failure kinds matter to the caller (Task 15):
   hold token fragments and reaches the dashboard.
 
 `list_prs` returns what gh returned, parsed strictly; filtering out PRs from
-other owners' branches of the same name is the caller's job.
+other owners' branches of the same name is the caller's job (`gh pr list
+--head` takes no `owner:branch`; pass `author=` the bot login to drop forks'
+PRs server-side, and the limit is 100 so they cannot crowd ours out).
+
+M4 security review: `create_pr` raises GhUncertain for every non-zero exit
+(gh can fail after GitHub made the PR): the caller always reconciles with
+`list_prs`. Every flag value is passed as `--flag=value`, so a title starting
+with `-` is never read as a flag. A PR's url must be
+https://github.com/<slug>/pull/<number> and its state OPEN, CLOSED or MERGED.
 """
 
 import json
@@ -33,6 +41,8 @@ URL_RE = "^https://github\\.com/{slug}/pull/([0-9]+)$"
 LOGIN_RE = re.compile(r"^[A-Za-z0-9-]{1,39}(\[bot\])?$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 FIELDS = "number,url,state,isDraft,headRefOid,author"
+STATES = ("OPEN", "CLOSED", "MERGED")
+LIST_LIMIT = 100
 
 
 class GhUncertain(GitHubError):
@@ -96,7 +106,7 @@ async def gh_json_strict(
         ) from exc
 
 
-def _pr(item: Any) -> PrInfo:
+def _pr(item: Any, slug: str) -> PrInfo:
     bad = GhUncertain("gh returned a pull request without the expected fields")
     if not isinstance(item, dict):
         raise bad
@@ -116,8 +126,13 @@ def _pr(item: Any) -> PrInfo:
     ):
         raise bad
     url, state, head, login = values
-    if not SHA_RE.fullmatch(head):
+    if not SHA_RE.fullmatch(head) or state not in STATES:
         raise bad
+    want = f"https://github.com/{slug}/pull/{number}"
+    if url.casefold() != want.casefold():
+        raise GhUncertain(
+            f"gh returned pull request {number} with a URL of another repo"
+        )
     return PrInfo(number, url, state, item["isDraft"], head, login)
 
 
@@ -130,28 +145,30 @@ async def gh_login(auth: GitHubAuth, *, runner: Runner = run_cmd) -> str:
 
 
 async def list_prs(
-    auth: GitHubAuth, *, slug: str, head: str, base: str, runner: Runner = run_cmd
+    auth: GitHubAuth,
+    *,
+    slug: str,
+    head: str,
+    base: str,
+    author: str | None = None,
+    runner: Runner = run_cmd,
 ) -> list[PrInfo]:
     args = [
         "pr",
         "list",
-        "--repo",
-        slug,
-        "--head",
-        head,
-        "--base",
-        base,
-        "--state",
-        "all",
-        "--limit",
-        "20",
-        "--json",
-        FIELDS,
+        f"--repo={slug}",
+        f"--head={head}",
+        f"--base={base}",
+        "--state=all",
+        f"--limit={LIST_LIMIT}",
+        f"--json={FIELDS}",
     ]
+    if author is not None:
+        args.append(f"--author={author}")
     data = await gh_json_strict(auth, args, runner=runner)
     if not isinstance(data, list):
         raise GhUncertain("gh pr list did not return a list")
-    return [_pr(item) for item in data]
+    return [_pr(item, slug) for item in data]
 
 
 async def create_pr(
@@ -169,20 +186,18 @@ async def create_pr(
     args = [
         "pr",
         "create",
-        "--repo",
-        slug,
-        "--base",
-        base,
-        "--head",
-        head,
-        "--title",
-        title,
-        "--body-file",
-        str(body_file),
+        f"--repo={slug}",
+        f"--base={base}",
+        f"--head={head}",
+        f"--title={title}",
+        f"--body-file={body_file}",
     ]
     if draft:
         args.append("--draft")
-    out = (await _gh(auth, args, timeout, runner)).strip().splitlines()
+    try:
+        out = (await _gh(auth, args, timeout, runner)).strip().splitlines()
+    except GhFailed as exc:
+        raise GhUncertain(f"{exc}; the pull request may exist: reconcile") from exc
     url = out[-1].strip() if out else ""
     if not re.fullmatch(URL_RE.format(slug=re.escape(slug)), url, re.IGNORECASE):
         raise GhUncertain("gh pr create did not print this repo's pull request URL")
@@ -192,5 +207,5 @@ async def create_pr(
 async def view_pr(
     auth: GitHubAuth, *, url: str, slug: str, runner: Runner = run_cmd
 ) -> PrInfo:
-    args = ["pr", "view", url, "--repo", slug, "--json", FIELDS]
-    return _pr(await gh_json_strict(auth, args, runner=runner))
+    args = ["pr", "view", url, f"--repo={slug}", f"--json={FIELDS}"]
+    return _pr(await gh_json_strict(auth, args, runner=runner), slug)

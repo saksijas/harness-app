@@ -18,7 +18,14 @@ GitHubAuth.env:
      "calls": [[argv...]]}
 
 Answers `api user`, `pr list`, `pr create`, `pr view`, `auth git-credential`
-and `auth status`; every argv is appended to `calls`. "error" prints a
+and `auth status`; every argv is appended to `calls`. Flags may be given as
+`--flag value` or `--flag=value`, like real gh.
+
+Like real gh (M4 security review): `pr create` exits 1 when the head branch
+does not exist (neither in FAKE_GH_REMOTES nor in branch_heads), when head ==
+base, or when head has no commits that base lacks; an open PR's headRefOid
+is read live from FAKE_GH_REMOTES by `pr list` and `pr view` (a closed or
+merged PR keeps the head it had); `pr list --author` filters by login. "error" prints a
 token-looking line on stderr and exits 1. `timeout_after_create` records the
 PR, then sleeps 120 s; `timeout_before_create` sleeps without recording.
 State is written with os.replace under an flock, so a killed process leaves a
@@ -56,9 +63,11 @@ def save(state: dict) -> None:
 
 
 def flag(argv: list[str], name: str) -> str | None:
-    if name in argv:
-        i = argv.index(name)
-        return argv[i + 1] if i + 1 < len(argv) else None
+    for i, arg in enumerate(argv):
+        if arg == name:
+            return argv[i + 1] if i + 1 < len(argv) else None
+        if arg.startswith(name + "="):
+            return arg[len(name) + 1 :]
     return None
 
 
@@ -76,30 +85,57 @@ def project(pr: dict, fields: str | None) -> dict:
     return {n: pr.get(n) for n in names}
 
 
-def head_sha(state: dict, slug: str, head: str) -> str:
-    remotes = state.get("FAKE_GH_REMOTES")
-    if remotes:
-        res = subprocess.run(
-            [
-                "git",
-                "--git-dir",
-                str(Path(remotes) / f"{slug}.git"),
-                "rev-parse",
-                "--verify",
-                "-q",
-                f"refs/heads/{head}",
-            ],
-            capture_output=True,
-            text=True,
-            env={
-                **os.environ,
-                "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_CONFIG_GLOBAL": "/dev/null",
-            },
-        )
+def _git(state: dict, slug: str, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [
+            "git",
+            "--git-dir",
+            str(Path(state["FAKE_GH_REMOTES"]) / f"{slug}.git"),
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+        },
+    )
+
+
+def branch_sha(state: dict, slug: str, branch: str) -> str | None:
+    """The branch's SHA (FAKE_GH_REMOTES first, then branch_heads), or None."""
+    if state.get("FAKE_GH_REMOTES"):
+        res = _git(state, slug, "rev-parse", "--verify", "-q", f"refs/heads/{branch}")
         if res.returncode == 0:
             return res.stdout.strip()
-    return (state.get("branch_heads") or {}).get(head, "0" * 40)
+    return (state.get("branch_heads") or {}).get(branch)
+
+
+def head_sha(state: dict, slug: str, head: str) -> str:
+    return branch_sha(state, slug, head) or "0" * 40
+
+
+def no_commits(state: dict, slug: str, head_oid: str, base: str) -> bool:
+    """True when head adds nothing to base (head is base or an ancestor)."""
+    base_oid = branch_sha(state, slug, base)
+    if base_oid is None:
+        return False
+    if head_oid == base_oid:
+        return True
+    if state.get("FAKE_GH_REMOTES"):
+        res = _git(state, slug, "merge-base", "--is-ancestor", head_oid, base_oid)
+        return res.returncode == 0
+    return False
+
+
+def live(state: dict, pr: dict) -> dict:
+    """An open PR follows its branch; a closed or merged one keeps its head."""
+    if pr.get("state") == "OPEN" and state.get("FAKE_GH_REMOTES"):
+        sha = branch_sha(state, pr.get("repo", ""), pr["head"])
+        if sha:
+            return {**pr, "headRefOid": sha}
+    return pr
 
 
 def same(a: str | None, b: str | None) -> bool:
@@ -129,6 +165,18 @@ def pr_create(state: dict, argv: list[str]) -> int:
                 file=sys.stderr,
             )
             return 1
+    oid = branch_sha(state, slug, head)
+    if oid is None:
+        print(
+            f"pull request create failed: Head ref {head!r} not found", file=sys.stderr
+        )
+        return 1
+    if head == base or no_commits(state, slug, oid, base):
+        print(
+            f"pull request create failed: No commits between {base} and {head}",
+            file=sys.stderr,
+        )
+        return 1
     body_path = flag(argv, "--body-file")
     body = Path(body_path).read_text() if body_path else ""
     number = state.get("next", 1)
@@ -140,7 +188,7 @@ def pr_create(state: dict, argv: list[str]) -> int:
             "repo": slug,
             "state": "OPEN",
             "isDraft": "--draft" in argv,
-            "headRefOid": head_sha(state, slug, head),
+            "headRefOid": oid,
             "author": {"login": state.get("login", "sb-bot")},
             "head": head,
             "base": base,
@@ -176,7 +224,10 @@ def pr_list(state: dict, argv: list[str]) -> int:
             continue
         if want != "ALL" and pr["state"] != want:
             continue
-        out.append(project(pr, flag(argv, "--json")))
+        author = flag(argv, "--author")
+        if author and (pr.get("author") or {}).get("login") != author:
+            continue
+        out.append(project(live(state, pr), flag(argv, "--json")))
     print(json.dumps(out[:limit]))
     return 0
 
@@ -187,7 +238,7 @@ def pr_view(state: dict, argv: list[str]) -> int:
     target = argv[2] if len(argv) > 2 else ""
     for pr in state["prs"]:
         if same(pr["url"], target) or str(pr["number"]) == target:
-            print(json.dumps(project(pr, flag(argv, "--json"))))
+            print(json.dumps(project(live(state, pr), flag(argv, "--json"))))
             return 0
     print("no pull requests found", file=sys.stderr)
     return 1

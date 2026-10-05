@@ -10,6 +10,16 @@ way (a full issue URL cross-links too), and each field is capped. Single-line
 fields additionally lose their newlines, so a path or subject cannot forge a
 heading or list item. The whole body stays within `MAX_BODY`, and the identity
 block is never the part that is cut.
+
+M4 security review: agent text must never render as Markdown. Multi-line agent
+text (plan and verdict summaries) goes inside a fenced code block whose fence
+is longer than any backtick run in it (`_fenced`), so nothing in it (an image,
+a spoofed link, a forged heading, table or quote, an unclosed fence) renders
+or swallows the sections after it. Single-line agent fields additionally
+backslash-escape the CommonMark punctuation that starts inline syntax
+(`_line`). LRM/RLM/ALM marks are dropped and `GH-123` loses its link. A body
+cut to fit `MAX_BODY` is cut at a line and any fence it leaves open is closed.
+Only text Switchboard writes renders as Markdown.
 """
 
 import html
@@ -38,7 +48,16 @@ NAME_CAP = 100
 
 # C0 controls except \t and \n (\r goes too), DEL, C1 controls, and the
 # bidirectional overrides/isolates that can make text read differently.
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+# M4 security review: also LRM, RLM and the Arabic letter mark.
+_CONTROL = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]"
+)
+_GH_REF = re.compile(r"(?i)\b(gh)(-[0-9])")
+# CommonMark punctuation that starts inline syntax or raw HTML (and `$` for
+# GitHub math); `.`, `:`, `(`, `)`, `-` stay readable: they only matter at a
+# line start (single-line fields never start a line) or after an escaped `]`.
+_INLINE = re.compile(r"([\\`*_\[\]<>!|~&#$])")
+_BACKTICKS = re.compile(r"`+")
 _MENTION = re.compile(r"@(?=[A-Za-z0-9-])")
 _ISSUE = re.compile(r"#(?=[0-9])")
 _GH_LINK = re.compile(r"(?i)(github)(\.com/)")
@@ -106,17 +125,40 @@ def neutralise(text: str, cap: int) -> str:
     text = _MENTION.sub("@" + ZWJ, text)
     text = _ISSUE.sub("#" + ZWJ, text)
     text = _GH_LINK.sub(r"\1" + ZWJ + r"\2", text)
+    text = _GH_REF.sub(r"\1" + ZWJ + r"\2", text)  # M4 security review
     return text if len(text) <= cap else text[: cap - 1] + ELLIPSIS
 
 
-def _line(text: str, cap: int) -> str:
-    """A single-line field: newlines and tabs become spaces first."""
+def _flat(text: str, cap: int) -> str:
+    """neutralise(), on one line: newlines and tabs become spaces first."""
     return neutralise(re.sub(r"[\r\n\t]+", " ", text), cap)
+
+
+def _escape(text: str) -> str:
+    """Plain text from Switchboard's own neutralised strings: `&lt;`/`&gt;`/
+    `&amp;` back to characters, then every inline-syntax character escaped."""
+    return _INLINE.sub(r"\\\1", html.unescape(text))
+
+
+def _line(text: str, cap: int) -> str:
+    """A single-line agent field (M4 security review): one line, neutralised,
+    then CommonMark inline syntax backslash-escaped, so no link, image, code
+    span, emphasis, HTML or table cell break renders."""
+    return _escape(_flat(text, cap))
 
 
 def _code(text: str, cap: int) -> str:
     """Content of a `code span`: one line, no backtick to close it early."""
-    return _line(text, cap).replace("`", "'")
+    return _flat(text, cap).replace("`", "'")
+
+
+def _fenced(text: str, cap: int) -> str:
+    """Multi-line agent text as a fenced code block (M4 security review): the
+    fence is longer than any backtick run inside, so nothing closes it."""
+    body = neutralise(text, cap)
+    longest = max((len(m) for m in _BACKTICKS.findall(body)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}text\n{body}\n{fence}"
 
 
 def _cell(text: str) -> str:
@@ -145,7 +187,8 @@ def _duration(ms: int | None) -> str:
 
 
 def title(task_title: str) -> str:
-    return _line(task_title, 200).strip() or "Switchboard delivery"
+    # A title is not rendered as Markdown: neutralised, not escaped.
+    return _flat(task_title, 200).strip() or "Switchboard delivery"
 
 
 def _not_approved(na: NotApproved, head_sha: str) -> str:
@@ -220,10 +263,10 @@ def _verification(i: BodyInputs) -> str:
         else:
             result = _line(c.status, 40)
         kind = "required" if c.required else "advisory"
-        cmd = (
-            f"{_line(c.name, NAME_CAP)} (`{_code(' '.join(c.argv), ARGV_CAP)}`), {kind}"
-        )
-        rows.append(f"| {_cell(cmd)} | {_cell(result)} | {_duration(c.duration_ms)} |")
+        # _line already escapes `|`; only the code span needs _cell.
+        argv = _cell(_code(" ".join(c.argv), ARGV_CAP))
+        cmd = f"{_line(c.name, NAME_CAP)} (`{argv}`), {kind}"
+        rows.append(f"| {cmd} | {result} | {_duration(c.duration_ms)} |")
     text = "\n".join(rows) + _more(len(i.checks) - MAX_CHECKS, bullet=False)
     if i.evidence_digest:
         text += (
@@ -250,7 +293,10 @@ def _review(i: BodyInputs) -> str:
     else:
         parts.append("_No review verdict was recorded._")
     if i.verdict_summary:
-        parts.append(neutralise(i.verdict_summary, FIELD_CAPS["summary"]))
+        parts.append(
+            "Reviewer's summary:\n\n"
+            + _fenced(i.verdict_summary, FIELD_CAPS["summary"])
+        )
     if i.notes:
         notes = [f"- {_line(n, FIELD_CAPS['note'])}" for n in i.notes[:MAX_NOTES]]
         parts.append("\n".join(notes) + _more(len(i.notes) - MAX_NOTES))
@@ -268,12 +314,43 @@ def _identity(i: BodyInputs) -> str:
     return "\n".join(lines)
 
 
+_FENCE_LINE = re.compile(r"^(`{3,})(text)?$")
+
+
+def _cut(text: str, room: int) -> str:
+    """`text` cut to at most `room` characters at a line end (no code span or
+    escape is split), closing a fence the cut leaves open (M4 security
+    review). Only Switchboard's own fence lines match _FENCE_LINE: agent text
+    inside a fence never holds a backtick run as long as its fence, and
+    single-line fields escape their backticks."""
+    fence_room = room
+    while True:
+        head = text[:fence_room]
+        if len(text) > fence_room and "\n" in head:
+            head = head[: head.rindex("\n")]
+        open_fence = None
+        for line in head.split("\n"):
+            m = _FENCE_LINE.match(line)
+            if not m:
+                continue
+            if open_fence is None and m.group(2):
+                open_fence = m.group(1)
+            elif open_fence is not None and m.group(1) == open_fence and not m.group(2):
+                open_fence = None
+        if open_fence is None:
+            return head
+        closed = f"{head}\n{open_fence}"
+        if len(closed) <= room:
+            return closed
+        fence_room = len(head) - (len(closed) - room)
+
+
 def render(i: BodyInputs) -> str:
     parts: list[str] = []
     if i.not_approved is not None:
         parts.append(_not_approved(i.not_approved, i.head_sha))
     parts.append(
-        neutralise(i.plan_summary, FIELD_CAPS["summary"])
+        "Plan summary:\n\n" + _fenced(i.plan_summary, FIELD_CAPS["summary"])
         if i.plan_summary
         else "_No plan summary was recorded._"
     )
@@ -301,7 +378,7 @@ def render(i: BodyInputs) -> str:
     text = "\n\n".join(parts)
     room = MAX_BODY - len(identity) - len(_TRUNCATED) - 2
     if len(text) + 2 + len(identity) + 1 > MAX_BODY:
-        text = text[:room] + _TRUNCATED
+        text = _cut(text, room) + _TRUNCATED
     else:
         text += "\n\n"
     return text + identity + "\n"
