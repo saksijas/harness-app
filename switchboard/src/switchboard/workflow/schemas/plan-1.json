@@ -1,0 +1,66 @@
+{
+  "$id": "switchboard.plan/1",
+  "additionalProperties": false,
+  "properties": {
+    "acceptance_criteria": {
+      "items": {
+        "maxLength": 1000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Acceptance Criteria",
+      "type": "array"
+    },
+    "open_decisions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 0,
+      "title": "Open Decisions",
+      "type": "array"
+    },
+    "plan_file": {
+      "const": "plan.md",
+      "title": "Plan File",
+      "type": "string"
+    },
+    "risks": {
+      "items": {
+        "maxLength": 1000,
+        "minLength": 0,
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Risks",
+      "type": "array"
+    },
+    "schema": {
+      "const": "switchboard.plan/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "step_id": {
+      "title": "Step Id",
+      "type": "string"
+    },
+    "summary_plain": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Summary Plain",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "step_id",
+    "plan_file",
+    "summary_plain",
+    "acceptance_criteria",
+    "risks",
+    "open_decisions"
+  ],
+  "title": "PlanOut",
+  "type": "object"
+}
