@@ -71,6 +71,10 @@ _TRUNCATED = "\n\n_(body truncated by Switchboard)_\n\n"
 # single-line agent fields: never inside a code span or a fence, never in
 # repo- or Switchboard-written text (validation commands, the identity
 # block). A body without `linear_keys` is byte-identical to M4's.
+# M4L fence refs: Linear's integration may scan code blocks too, so a Linear
+# delivery's agent-written fences (plan and verdict summaries) and code spans
+# (changed and packet paths) break configured keys and `linear.app/` as well.
+# Repo-configured validation commands and the identity block stay as written.
 _LINEAR_LINK = re.compile(r"(?i)(linear)(\.app/)")
 
 
@@ -183,15 +187,19 @@ def _line(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     return _escape(_flat(text, cap, linear_keys=linear_keys))
 
 
-def _code(text: str, cap: int) -> str:
-    """Content of a `code span`: one line, no backtick to close it early."""
-    return _flat(text, cap).replace("`", "'")
+def _code(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
+    """Content of a `code span`: one line, no backtick to close it early.
+    `linear_keys`: an agent-written span of a Linear delivery (M4L fence
+    refs)."""
+    return _flat(text, cap, linear_keys=linear_keys).replace("`", "'")
 
 
-def _fenced(text: str, cap: int) -> str:
+def _fenced(text: str, cap: int, *, linear_keys: tuple[str, ...] = ()) -> str:
     """Multi-line agent text as a fenced code block (M4 security review): the
-    fence is longer than any backtick run inside, so nothing closes it."""
-    body = neutralise(text, cap)
+    fence is longer than any backtick run inside, so nothing closes it. The
+    fence is measured after neutralising, so a joiner (M4L fence refs) never
+    shortens it."""
+    body = neutralise(text, cap, linear_keys=linear_keys)
     longest = max((len(m) for m in _BACKTICKS.findall(body)), default=0)
     fence = "`" * max(3, longest + 1)
     return f"{fence}text\n{body}\n{fence}"
@@ -251,7 +259,8 @@ def _not_approved(na: NotApproved, head_sha: str, keys: tuple[str, ...]) -> str:
         for p in na.packets[:MAX_PACKETS]:
             summary = _line(p.summary_plain, FIELD_CAPS["packet"], linear_keys=keys)
             lines.append(
-                f"- **{_line(p.severity, 40, linear_keys=keys)}** {_location(p)} "
+                f"- **{_line(p.severity, 40, linear_keys=keys)}** "
+                f"{_location(p, keys)} "
                 f"{DASH} {summary}"
             )
         lines[-1] += _more(len(na.packets) - MAX_PACKETS)
@@ -266,7 +275,8 @@ def _not_approved(na: NotApproved, head_sha: str, keys: tuple[str, ...]) -> str:
     )
     if na.agent_config_paths:
         paths = ", ".join(
-            f"`{_code(p, PATH_CAP)}`" for p in na.agent_config_paths[:MAX_CONFIG_PATHS]
+            f"`{_code(p, PATH_CAP, linear_keys=keys)}`"
+            for p in na.agent_config_paths[:MAX_CONFIG_PATHS]
         )
         paths += _more(len(na.agent_config_paths) - MAX_CONFIG_PATHS, False).replace(
             "\n", ", "
@@ -278,10 +288,10 @@ def _not_approved(na: NotApproved, head_sha: str, keys: tuple[str, ...]) -> str:
     return "\n".join(lines)
 
 
-def _location(p: OpenPacket) -> str:
+def _location(p: OpenPacket, keys: tuple[str, ...] = ()) -> str:
     if not p.file:
         return "(no file)"
-    loc = _code(p.file, PATH_CAP)
+    loc = _code(p.file, PATH_CAP, linear_keys=keys)
     if p.line_start is not None:
         loc += f":{p.line_start}"
         if p.line_end is not None and p.line_end != p.line_start:
@@ -335,7 +345,9 @@ def _review(i: BodyInputs) -> str:
     if i.verdict_summary:
         parts.append(
             "Reviewer's summary:\n\n"
-            + _fenced(i.verdict_summary, FIELD_CAPS["summary"])
+            + _fenced(
+                i.verdict_summary, FIELD_CAPS["summary"], linear_keys=i.linear_keys
+            )
         )
     if i.notes:
         notes = [
@@ -395,7 +407,8 @@ def render(i: BodyInputs) -> str:
     if i.not_approved is not None:
         parts.append(_not_approved(i.not_approved, i.head_sha, i.linear_keys))
     parts.append(
-        "Plan summary:\n\n" + _fenced(i.plan_summary, FIELD_CAPS["summary"])
+        "Plan summary:\n\n"
+        + _fenced(i.plan_summary, FIELD_CAPS["summary"], linear_keys=i.linear_keys)
         if i.plan_summary
         else "_No plan summary was recorded._"
     )
@@ -409,7 +422,8 @@ def render(i: BodyInputs) -> str:
         + _more(len(i.commit_subjects) - MAX_SUBJECTS)
     )
     files = [
-        f"- `{_code(p, PATH_CAP)}` (+{a if a is not None else '?'}"
+        f"- `{_code(p, PATH_CAP, linear_keys=i.linear_keys)}`"
+        f" (+{a if a is not None else '?'}"
         f" {MINUS}{d if d is not None else '?'})"
         for p, a, d in i.files[:MAX_FILES]
     ]

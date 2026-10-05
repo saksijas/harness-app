@@ -612,7 +612,7 @@
           "Plan summary:",
           "",
           "```text",
-          "Make POST /queue answer 409. Fixes ENG-99 as well.",
+          "Make POST /queue answer 409. Fixes ENG\u200d-99 as well.",
           "```",
           "",
           "## What changed",
