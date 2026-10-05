@@ -56,6 +56,20 @@ class AlreadyAnswered(Exception):
         self.question = question
 
 
+# M4 Task 11a fixes
+class TaskClosedError(Exception):
+    """A run or a queue slot for a task that is done or cancelled (a close
+    that raced a step start): refused before anything is written."""
+
+
+def _refuse_closed(task: Task) -> None:
+    if task.status in ("done", "cancelled"):
+        raise TaskClosedError(f"task {task.id} is {task.status}")
+
+
+# end M4 Task 11a fixes
+
+
 class AccountUnavailable(Exception):
     """M3c Task 7 fixes: the account a run is being moved to cannot take it
     now (`switch_run_account`); the message is the refusal reason."""
@@ -232,7 +246,7 @@ class Core:
         return [Task.from_row(row) for row in rows]
 
     def queue_task(self, task_id: str) -> Task:
-        self.get_task(task_id)
+        _refuse_closed(self.get_task(task_id))  # M4 Task 11a fixes
         with self.tx():
             self.conn.execute(
                 "UPDATE tasks SET status = 'queued', queue_pos = ? WHERE id = ?",
@@ -336,7 +350,7 @@ class Core:
         setup_json: str | None = None,
         step_id: str | None = None,  # M4 Task 1
     ) -> Run:
-        self.get_task(task_id)
+        _refuse_closed(self.get_task(task_id))  # M4 Task 11a fixes
         run_id = new_id("r")
         now = self.now()
         with self.tx():

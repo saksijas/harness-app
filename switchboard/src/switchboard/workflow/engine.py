@@ -18,11 +18,12 @@ Rules this module keeps:
 """
 
 import asyncio
+import contextlib
 import importlib
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -38,11 +39,11 @@ from switchboard.core.runs import (
     RunManager,
     RuntimeLocked,
     RuntimeUnavailable,
+    StartWaiting,
     StepLaunch,
     WorkspaceBusy,
-    _Waiting,
 )
-from switchboard.core.service import Core, NotFound
+from switchboard.core.service import Core, NotFound, TaskClosedError
 from switchboard.workflow import questions, records, transitions
 from switchboard.workflow.records import (
     AGENT_KINDS,
@@ -74,6 +75,13 @@ STEP_MODE = {"plan": "plan", "build": "code", "review": "review"}
 STOP_REASON_STEP = "step closed"
 MANUAL_STOP_REASON = "taken over by the operator"
 DEFAULT_FAILURE_ACTIONS = ["retry_step", "manual", "cancel"]
+# Task 11a review M7: keys a step's input gains at launch (the template the
+# prompt came from) or from one answer (its note); a retry starts without
+# them (a new note comes with the retry's own answer).
+LAUNCH_KEYS = ("template", "template_sha256", "operator_note")
+# Task 11a review I2: how long a start that met a busy workspace waits before
+# it is tried again (a holder ending `done` notifies nothing).
+BUSY_RETRY_SECONDS = 5.0
 
 
 # --- actions -----------------------------------------------------------------
@@ -293,7 +301,7 @@ def failure_body(
     likewise reruns the validate step."""
     plan = dict(plan or {})
     retried = {
-        **step.input,
+        **{k: v for k, v in step.input.items() if k not in LAUNCH_KEYS},
         "retry_of": step.id,
         "purpose_of_retry": step.input.get("purpose_of_retry", step.purpose),
     }
@@ -334,8 +342,9 @@ def _check_entry(action: str, entry: Any) -> None:
         raise ValueError(f"the plan for {action!r} has a non-object input")
 
 
-def _fingerprint(view: WorkflowView) -> tuple:
-    """What an action can change; equal before and after: no progress."""
+def _fingerprint(view: WorkflowView, workspaces: tuple[str, ...] = ()) -> tuple:
+    """What an action can change; equal before and after: no progress.
+    `workspaces`: the task's live workspace ids (Task 11a review M4)."""
     wf = view.workflow
     return (
         wf.status,
@@ -350,7 +359,8 @@ def _fingerprint(view: WorkflowView) -> tuple:
         view.candidate.id if view.candidate else None,
         (view.validation.id, view.validation.status) if view.validation else None,
         view.verdict.id if view.verdict else None,
-        tuple((o.id, o.state) for o in view.ops),
+        tuple((o.id, o.state, o.attempts) for o in view.ops),
+        workspaces,
     )
 
 
@@ -393,12 +403,18 @@ class DeliveryEngine:
         self._remote: RemoteAuth | None = None
         self._locks: dict[str, asyncio.Lock] = {}
         self._waiting: dict[str, str] = {}
-        # The _Waiting the last start of a workflow's step returned (the queue
+        # The StartWaiting the last start of a workflow's step returned (the queue
         # needs it: "slot" stops the pump, "account" holds back the runtime).
-        self._start_waits: dict[str, _Waiting] = {}
+        self._start_waits: dict[str, StartWaiting] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         self._posted: set[str] = set()
         self._stopped = False
+        # Task 11a review I1/I2: the task holding each workflow's lock (the
+        # lock is re-entered by that task: a close inside an advance), and
+        # the delayed re-kicks of starts that met a busy workspace.
+        self._owners: dict[str, asyncio.Task[Any] | None] = {}
+        self._busy_timers: dict[str, asyncio.TimerHandle] = {}
+        self.busy_retry_seconds = BUSY_RETRY_SECONDS
 
     # --- plug-ins --------------------------------------------------------
 
@@ -477,10 +493,18 @@ class DeliveryEngine:
         """Wait until no kicked work is left (tests, shutdown helpers)."""
         while self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            # A finished task leaves `_tasks` only when its `_reap` callback
+            # runs; gathering only finished tasks does not yield, so without
+            # this the loop never lets it run (found by the Task 11a review
+            # fix tests).
+            await asyncio.sleep(0)
 
     async def stop(self) -> None:
         """Cancel and await every kicked task (daemon shutdown)."""
         self._stopped = True
+        for timer in self._busy_timers.values():
+            timer.cancel()
+        self._busy_timers.clear()
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()
@@ -501,47 +525,84 @@ class DeliveryEngine:
 
     # --- the loop --------------------------------------------------------
 
-    async def advance(self, wf_id: str) -> None:
+    @contextlib.asynccontextmanager
+    async def _wf_lock(self, wf_id: str) -> AsyncIterator[None]:
+        """The workflow's lock; re-entered by the task already holding it
+        (Task 11a review I1: a close inside an advance must not deadlock)."""
+        me = asyncio.current_task()
+        if me is not None and self._owners.get(wf_id) is me:
+            yield
+            return
         lock = self._locks.setdefault(wf_id, asyncio.Lock())
         async with lock:
-            before: tuple | None = None
-            for _ in range(self.MAX_STEPS_PER_ADVANCE):
-                try:
-                    view = records.load_view(self.core, wf_id)  # on the loop
-                except NotFound:
-                    log.error("workflow %s does not exist", wf_id)
-                    return
-                action = decide(view)
-                if isinstance(action, Wait):
-                    self._waiting[wf_id] = action.reason
-                    if action.reason == "no open step":
-                        log.error("workflow %s has no open step and no outcome", wf_id)
-                    return
-                mark = _fingerprint(view)
-                if mark == before:
-                    # The last action changed nothing (a start waiting on a
-                    # busy workspace, a runner with work in flight): deciding
-                    # again would only repeat it.
-                    self._waiting[wf_id] = "in progress"
-                    return
+            self._owners[wf_id] = me
+            try:
+                yield
+            finally:
+                self._owners.pop(wf_id, None)
+
+    def _forget_lock(self, wf_id: str) -> None:
+        """Task 11a review M9: a finished workflow keeps no lock (a later
+        advance only reads it and makes a new one)."""
+        lock = self._locks.get(wf_id)
+        if lock is not None and not lock.locked():
+            try:
+                done = records.get_workflow(self.core, wf_id).status in TERMINAL
+            except NotFound:
+                done = True
+            if done:
+                self._locks.pop(wf_id, None)
                 self._waiting.pop(wf_id, None)
-                try:
-                    await self._perform(view, action)
-                except Conflict:
-                    before = None  # someone else moved it: decide again
-                    continue
-                except Exception as exc:
-                    log.exception(
-                        "workflow %s: %s failed", wf_id, type(action).__name__
-                    )
-                    await self._fail_unexpected(wf_id, action, exc)
-                    return
-                before = mark
-            log.error(
-                "workflow %s did not settle after %d actions",
-                wf_id,
-                self.MAX_STEPS_PER_ADVANCE,
-            )
+                if timer := self._busy_timers.pop(wf_id, None):
+                    timer.cancel()
+
+    async def advance(self, wf_id: str) -> None:
+        try:
+            async with self._wf_lock(wf_id):
+                await self._advance(wf_id)
+        finally:
+            self._forget_lock(wf_id)
+
+    async def _advance(self, wf_id: str) -> None:
+        before: tuple | None = None
+        for _ in range(self.MAX_STEPS_PER_ADVANCE):
+            try:
+                view = records.load_view(self.core, wf_id)  # on the loop
+            except NotFound:
+                log.error("workflow %s does not exist", wf_id)
+                return
+            action = decide(view)
+            if isinstance(action, Wait):
+                self._waiting[wf_id] = action.reason
+                if action.reason == "no open step":
+                    log.error("workflow %s has no open step and no outcome", wf_id)
+                return
+            mark = _fingerprint(view, self._live_workspaces(view))
+            if mark == before:
+                # The last action changed nothing (a start waiting on a
+                # busy workspace, a runner with work in flight): deciding
+                # again would only repeat it. A busy wait keeps its reason.
+                self._waiting.setdefault(wf_id, "in progress")
+                return
+            self._waiting.pop(wf_id, None)
+            try:
+                await self._perform(view, action)
+            except Conflict:
+                before = None  # someone else moved it: decide again
+                continue
+            except Exception as exc:
+                log.exception("workflow %s: %s failed", wf_id, type(action).__name__)
+                await self._fail_unexpected(wf_id, action, exc)
+                return
+            before = mark
+        log.error(
+            "workflow %s did not settle after %d actions",
+            wf_id,
+            self.MAX_STEPS_PER_ADVANCE,
+        )
+
+    def _live_workspaces(self, view: WorkflowView) -> tuple[str, ...]:
+        return tuple(w.id for w in records.live_workspaces(self.core, view.task.id))
 
     async def _perform(self, view: WorkflowView, action: Action) -> None:
         if isinstance(action, StartAgentStep):
@@ -581,10 +642,28 @@ class DeliveryEngine:
         """The agent step's start (Task 11b), with every start refusal turned
         into an answerable failure question (carry-over: a refusal is never
         silent, and the engine owns the operator-facing question)."""
+        # Task 11a review M5: an unregistered repo is named here; a KeyError
+        # anywhere else is a bug (an "internal" failure), never a refusal.
+        if view.task.repo not in {r.alias for r in self.config.repos}:
+            await self.fail_step(
+                view,
+                step,
+                error_kind="start_failed",
+                detail=(
+                    f"could not start the {step.kind} step: repo "
+                    f"{view.task.repo!r} is not registered (add it back to "
+                    "repos.yaml, then retry)"
+                ),
+                actions=list(DEFAULT_FAILURE_ACTIONS),
+            )
+            return
         try:
             await self.agent_steps.start(view, step)
-        except WorkspaceBusy:
-            return  # the reservation is held; the holder's end kicks us again
+        except WorkspaceBusy as exc:
+            self._busy_wait(view.workflow.id, exc)
+            return
+        except TaskClosedError:
+            return  # closed during the start: decide sees TaskClosed next
         except RuntimeLocked as exc:
             await self.fail_step(
                 view,
@@ -597,7 +676,6 @@ class DeliveryEngine:
             RuntimeUnavailable,
             PersonaMismatch,
             worktrees.WorktreeError,
-            KeyError,
             NotFound,
             OSError,
         ) as exc:
@@ -608,6 +686,22 @@ class DeliveryEngine:
                 detail=f"could not start the {step.kind} step: {exc}",
                 actions=list(DEFAULT_FAILURE_ACTIONS),
             )
+
+    def _busy_wait(self, wf_id: str, exc: WorkspaceBusy) -> None:
+        """Task 11a review I2: the reservation is held by another holder,
+        whose end may notify nothing (a run set `done` in a transaction):
+        record why and try again after `busy_retry_seconds`."""
+        holder = exc.holder_run or "a start in flight"
+        self._waiting[wf_id] = f"workspace busy ({holder})"
+        if self._stopped or wf_id in self._busy_timers:
+            return
+
+        def again() -> None:
+            self._busy_timers.pop(wf_id, None)
+            self.kick(wf_id)
+
+        loop = asyncio.get_running_loop()
+        self._busy_timers[wf_id] = loop.call_later(self.busy_retry_seconds, again)
 
     async def start_step_run(
         self,
@@ -628,11 +722,12 @@ class DeliveryEngine:
         cols: dict[str, Any] = {}
         if workspace_id is not None:
             cols["workspace_id"] = workspace_id
-        if isinstance(out, _Waiting):
+        if isinstance(out, StartWaiting):
             self._start_waits[view.workflow.id] = out
-            transitions.cas_step(
+            if not transitions.cas_step(
                 self.core, step.id, ("pending", "running"), "waiting_capacity", **cols
-            )
+            ):
+                self._unqueue(view.workflow.id, view.task.id)
             return None
         cols["run_id"] = out.id
         if input is not None:
@@ -644,8 +739,23 @@ class DeliveryEngine:
             "running",
             **cols,
         ):
+            # Task 11a review I1: the step closed while its run started (an
+            # answer, a close): the run must not live on.
             log.warning("step %s closed while its run %s started", step.id, out.id)
+            await self.manager.stop(out.id, reason=STOP_REASON_STEP)
         return out
+
+    def _unqueue(self, wf_id: str, task_id: str) -> None:
+        """A capacity wait whose step closed meanwhile (Task 11a review I1):
+        `_start` queued the task; put it back where the workflow left it
+        (a draft after `manual`, else active)."""
+        task = self.core.get_task(task_id)
+        if task.status != "queued":
+            return
+        wf = records.get_workflow(self.core, wf_id)
+        self.core.set_task_status(
+            task_id, "draft" if wf.status == "manual" else "active"
+        )
 
     async def _fail_unexpected(
         self, wf_id: str, action: Action, exc: Exception
@@ -951,6 +1061,15 @@ class DeliveryEngine:
                 outcome=spec.get("outcome", action),
             )
             return None
+        if entry.get("cycle") and not entry.get("extend_cap"):
+            # Task 11a review M3: a cycle past the cap needs an extension
+            # (the cap question's one_more_cycle); nothing is written.
+            current = records.get_workflow(core, wf_id)
+            if current.cycles_used >= current.cycle_cap:
+                raise Conflict(
+                    f"workflow {wf_id} used {current.cycles_used} of "
+                    f"{current.cycle_cap} correction cycles"
+                )
         if entry.get("extend_cap"):
             transitions.extend_cap_tx(core, wf_id, by_whom="operator")
         if entry.get("cycle"):
@@ -1028,9 +1147,9 @@ class DeliveryEngine:
         except (KeyError, NotFound):
             return None
 
-    async def start_waiting_step(self, task: Task) -> Run | _Waiting | None:
+    async def start_waiting_step(self, task: Task) -> Run | StartWaiting | None:
         """The queue reached this delivery: try its waiting step again. A Run:
-        started; a _Waiting: still no capacity (the cause `_start` gave);
+        started; a StartWaiting: still no capacity (the cause `_start` gave);
         None: nothing to start now."""
         wf = records.workflow_for_task(self.core, task.id)
         if wf is None or wf.status != "active":
@@ -1050,7 +1169,7 @@ class DeliveryEngine:
             if waited is not None:
                 return waited
             runtime = self.queued_runtime(task)
-            return _Waiting(runtime, "account") if runtime else None
+            return StartWaiting(runtime, "account") if runtime else None
         run = records.run_for_step(self.core, step.id)
         if run is not None and run.status not in ("done", "stopped"):
             return run
@@ -1070,10 +1189,19 @@ class DeliveryEngine:
         """The task closed with `status`: an open workflow is cancelled (its
         pending question and open step too); a delivered or manual one keeps
         its status. Then every live workspace of the task is released.
-        Idempotent (recovery replays it)."""
+        Idempotent (recovery replays it). Holds the workflow's lock (Task 11a
+        review I1/M2): never beside a step start or a second close."""
         wf = records.workflow_for_task(self.core, task.id)
         if wf is None:
             return
+        try:
+            async with self._wf_lock(wf.id):
+                await self._close_workflow_locked(task, wf.id, status)
+        finally:
+            self._forget_lock(wf.id)
+
+    async def _close_workflow_locked(self, task: Task, wf_id: str, status: str) -> None:
+        wf = records.get_workflow(self.core, wf_id)
         with self.core.tx():
             # Re-read inside the transaction: a concurrent close (a replay
             # beside a TaskClosed kick) finds it terminal and does nothing.
@@ -1246,8 +1374,15 @@ class DeliveryEngine:
             if wf.status == "active" or task.status in TASK_CLOSED:
                 self.kick(wf.id)
         for wf in records.workflows_with_status(self.core, ("delivered",)):
-            if self.core.get_task(wf.task_id).status not in TASK_CLOSED:
+            task = self.core.get_task(wf.task_id)
+            if task.status not in TASK_CLOSED:
                 self._spawn(self.finish_delivered(wf.id))
+            else:
+                # Task 11a review M1: the intake write-back (M4L) is owed
+                # whatever the task's status; _on_delivered runs it once.
+                self._spawn(
+                    self._on_delivered(wf.id, task, self._delivered_event(wf.id) or {})
+                )
         for wf in records.workflows_with_status(self.core, ("cancelled",)):
             if self.core.get_task(wf.task_id).status not in TASK_CLOSED:
                 self._spawn(self._close_cancelled(wf.task_id))

@@ -720,9 +720,18 @@ async def test_capacity_wait_returns_waiting_and_keeps_fifo(h):
     assert h.engine.queued_runtime(h.core.get_task(task.id)) == "claude"
     # A manual claude task queued behind it.
     manual = h.core.create_task("manual", "app", queued=True)
+    # Task 11a review M8: a spy proves the queue went through the guard.
+    through_guard: list[str] = []
+    real_start_waiting = h.engine.start_waiting_step
+
+    async def spy(t):
+        through_guard.append(t.id)
+        return await real_start_waiting(t)
+
+    h.engine.start_waiting_step = spy
     started = await h.manager.pump_queue()
     assert started == []
-    assert h.engine.start_waiting_step  # the guard is what the queue used
+    assert through_guard == [task.id]  # the guard is what the queue used
     out = await h.engine.start_waiting_step(h.core.get_task(task.id))
     assert out == _Waiting("claude", "account")
     assert rec.get_step(h.core, first).state == "waiting_capacity"

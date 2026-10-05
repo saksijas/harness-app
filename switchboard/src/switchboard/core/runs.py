@@ -154,6 +154,11 @@ class _Waiting:
     cause: Literal["account", "slot"]
 
 
+# M4 Task 8 (Task 11a review M6): the wait's public name for the engine.
+StartWaiting = _Waiting
+# end M4 Task 8
+
+
 # M3c Task 5 fixes: the id of the task's latest `run.account_chosen` event
 # after event id `?` (the task's last wait), or NULL. `subject_id IN (...)`
 # with `id > ?` is a range SEARCH on events_subject (subject_type,
