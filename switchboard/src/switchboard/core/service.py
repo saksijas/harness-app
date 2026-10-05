@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
     MESSAGE_DIRECTIONS,
+    WORKFLOW_KINDS,  # M4 Task 1
     Account,
     Event,
     Message,
@@ -125,42 +126,87 @@ class Core:
         queued: bool = False,
         mode: str = "code",
         persona_id: str | None = None,
+        workflow: str = "manual",  # M4 Task 1
     ) -> Task:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}; one of {list(MODES)}")
         task_id = new_id("t")
+        # M4 Task 1: the insert and its event live in _insert_task, so intake
+        # can write a task, its workflow and its brief in one transaction.
         with self.tx():
-            pos = self._next_queue_pos() if queued else None
-            self.conn.execute(
-                "INSERT INTO tasks "
-                "(id, title, body, repo, linear_id, status, queue_pos, "
-                "phase, default_runtime, created_at, mode, persona_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    task_id,
-                    title,
-                    body,
-                    repo,
-                    linear_id,
-                    "queued" if queued else "draft",
-                    pos,
-                    "brainstorm",
-                    runtime,
-                    self.now(),
-                    mode,
-                    persona_id,
-                ),
-            )
-            self._event(
-                "task",
+            self._insert_task(
                 task_id,
-                "task.created",
-                title=title,
+                title,
+                repo,
+                body=body,
+                linear_id=linear_id,
+                runtime=runtime,
                 queued=queued,
                 mode=mode,
                 persona_id=persona_id,
+                workflow=workflow,
             )
+        # end M4 Task 1
         return self.get_task(task_id)
+
+    # M4 Task 1
+    def _insert_task(
+        self,
+        task_id: str,
+        title: str,
+        repo: str,
+        *,
+        body: str,
+        linear_id: str | None,
+        runtime: str,
+        queued: bool,
+        mode: str,
+        persona_id: str | None,
+        workflow: str,
+    ) -> None:
+        """Inside a transaction (intake writes the task, its workflow and its
+        brief in one). Same row and event as create_task always wrote."""
+        assert self.conn.in_transaction, "_insert_task needs core.tx()"
+        if mode not in MODES:
+            raise ValueError(f"unknown mode {mode!r}; one of {list(MODES)}")
+        if workflow not in WORKFLOW_KINDS:
+            raise ValueError(
+                f"unknown workflow {workflow!r}; one of {list(WORKFLOW_KINDS)}"
+            )
+        pos = self._next_queue_pos() if queued else None
+        self.conn.execute(
+            "INSERT INTO tasks "
+            "(id, title, body, repo, linear_id, status, queue_pos, "
+            "phase, default_runtime, created_at, mode, persona_id, workflow) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                task_id,
+                title,
+                body,
+                repo,
+                linear_id,
+                "queued" if queued else "draft",
+                pos,
+                "brainstorm",
+                runtime,
+                self.now(),
+                mode,
+                persona_id,
+                workflow,
+            ),
+        )
+        self._event(
+            "task",
+            task_id,
+            "task.created",
+            title=title,
+            queued=queued,
+            mode=mode,
+            persona_id=persona_id,
+            workflow=workflow,
+        )
+
+    # end M4 Task 1
 
     def get_task(self, task_id: str) -> Task:
         row = self.conn.execute(
@@ -218,27 +264,35 @@ class Core:
     def set_task_status(self, task_id: str, status: str) -> Task:
         self.get_task(task_id)
         with self.tx():
-            if status == "queued":
-                self.conn.execute(
-                    "UPDATE tasks SET status = ?, queue_pos = ? WHERE id = ?",
-                    (status, self._next_queue_pos(), task_id),
-                )
-            else:
-                self.conn.execute(
-                    "UPDATE tasks SET status = ?, queue_pos = NULL WHERE id = ?",
-                    (status, task_id),
-                )
-            if status in ("done", "cancelled"):
-                # RunManager.close_task stops every live run first, which
-                # already released; this is the backstop. A claim whose run is
-                # still starting/running/waiting stays held until that run
-                # ends (set_run_status releases it), so a close can never let a
-                # second writer into a worktree a live run is using.
-                held = self.held_reservation(task_id)
-                if held is not None and not self._run_is_active(held.run_id):
-                    self._release(task_id, held.run_id, "task closed")
-            self._event("task", task_id, "task.status", status=status)
+            self._set_task_status_tx(task_id, status)  # M4 Task 1
         return self.get_task(task_id)
+
+    # M4 Task 1
+    def _set_task_status_tx(self, task_id: str, status: str) -> None:
+        """Inside a transaction: the same writes set_task_status always made."""
+        assert self.conn.in_transaction, "_set_task_status_tx needs core.tx()"
+        if status == "queued":
+            self.conn.execute(
+                "UPDATE tasks SET status = ?, queue_pos = ? WHERE id = ?",
+                (status, self._next_queue_pos(), task_id),
+            )
+        else:
+            self.conn.execute(
+                "UPDATE tasks SET status = ?, queue_pos = NULL WHERE id = ?",
+                (status, task_id),
+            )
+        if status in ("done", "cancelled"):
+            # RunManager.close_task stops every live run first, which
+            # already released; this is the backstop. A claim whose run is
+            # still starting/running/waiting stays held until that run
+            # ends (set_run_status releases it), so a close can never let a
+            # second writer into a worktree a live run is using.
+            held = self.held_reservation(task_id)
+            if held is not None and not self._run_is_active(held.run_id):
+                self._release(task_id, held.run_id, "task closed")
+        self._event("task", task_id, "task.status", status=status)
+
+    # end M4 Task 1
 
     def record_task_event(self, task_id: str, event_kind: str, **data: Any) -> None:
         self.get_task(task_id)
@@ -270,6 +324,7 @@ class Core:
         bind_reservation: bool = False,
         persona_json: str | None = None,
         setup_json: str | None = None,
+        step_id: str | None = None,  # M4 Task 1
     ) -> Run:
         self.get_task(task_id)
         run_id = new_id("r")
@@ -278,7 +333,7 @@ class Core:
             self.conn.execute(
                 "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
                 " branch, status, last_activity_at, created_at, persona_json,"
-                " setup_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " setup_json, step_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id,
                     task_id,
@@ -292,6 +347,7 @@ class Core:
                     now,
                     persona_json,
                     setup_json,
+                    step_id,  # M4 Task 1
                 ),
             )
             self.conn.execute(
@@ -307,6 +363,9 @@ class Core:
                 if cur.rowcount != 1:
                     raise NotFound(f"no unbound reservation for {task_id}")
                 self._event("task", task_id, "reservation.bound", run_id=run_id)
+            # M4 Task 1: step_id only when set, so manual runs' events (and
+            # the artifacts that snapshot them) stay byte-stable.
+            step = {} if step_id is None else {"step_id": step_id}
             self._event(
                 "run",
                 run_id,
@@ -315,6 +374,7 @@ class Core:
                 runtime=runtime,
                 role=role,
                 account=account,
+                **step,
             )
             self._event("task", task_id, "task.status", status="active")
         return self.get_run(run_id)
@@ -341,15 +401,23 @@ class Core:
     def set_run_status(self, run_id: str, status: str, **data: Any) -> Run:
         self.get_run(run_id)
         with self.tx():
-            self.conn.execute(
-                "UPDATE runs SET status = ?, last_activity_at = ? WHERE id = ?",
-                (status, self.now(), run_id),
-            )
-            if status in ("done", "stopped"):
-                run = self.get_run(run_id)
-                self._release(run.task_id, run_id, f"run {status}")
-            self._event("run", run_id, "run.status", status=status, **data)
+            self._set_run_status_tx(run_id, status, **data)  # M4 Task 1
         return self.get_run(run_id)
+
+    # M4 Task 1
+    def _set_run_status_tx(self, run_id: str, status: str, **data: Any) -> None:
+        """Inside a transaction: the same writes set_run_status always made."""
+        assert self.conn.in_transaction, "_set_run_status_tx needs core.tx()"
+        self.conn.execute(
+            "UPDATE runs SET status = ?, last_activity_at = ? WHERE id = ?",
+            (status, self.now(), run_id),
+        )
+        if status in ("done", "stopped"):
+            run = self.get_run(run_id)
+            self._release(run.task_id, run_id, f"run {status}")
+        self._event("run", run_id, "run.status", status=status, **data)
+
+    # end M4 Task 1
 
     def set_session(self, run_id: str, session_id: str) -> None:
         with self.tx():
@@ -670,9 +738,16 @@ class Core:
         row = self.conn.execute(
             "SELECT * FROM questions WHERE id = ?", (question_id,)
         ).fetchone()
+        if row is not None:
+            return Question.from_row(row)
+        # M4 Task 1: workflow questions share the q_ id space and the read model.
+        row = self.conn.execute(
+            "SELECT * FROM workflow_questions WHERE id = ?", (question_id,)
+        ).fetchone()
         if row is None:
             raise NotFound(question_id)
-        return Question.from_row(row)
+        return Question.from_workflow_row(row)
+        # end M4 Task 1
 
     def pending_questions(self) -> list[Question]:
         rows = self.conn.execute(
@@ -680,6 +755,22 @@ class Core:
             "ORDER BY created_at, rowid"
         )
         return [Question.from_row(r) for r in rows]
+
+    # M4 Task 1: pending_questions() above stays run-only (its callers
+    # dereference run_id); these cover workflow questions too.
+    def pending_workflow_questions(self) -> list[Question]:
+        rows = self.conn.execute(
+            "SELECT * FROM workflow_questions WHERE status = 'pending'"
+            " ORDER BY created_at, rowid"
+        )
+        return [Question.from_workflow_row(r) for r in rows]
+
+    def all_pending_questions(self) -> list[Question]:
+        """Run and workflow questions, oldest first (stable on ties)."""
+        both = [*self.pending_questions(), *self.pending_workflow_questions()]
+        return sorted(both, key=lambda q: q.created_at)
+
+    # end M4 Task 1
 
     def pending_question_for(self, run_id: str) -> Question | None:
         row = self.conn.execute(
@@ -738,25 +829,44 @@ class Core:
         *,
         question_id: str | None = None,
     ) -> Message:
+        with self.tx():
+            message_id = self._record_message_tx(  # M4 Task 1
+                direction, channel, text, question_id=question_id
+            )
+        return self.get_message(message_id)
+
+    # M4 Task 1
+    def _record_message_tx(
+        self,
+        direction: str,
+        channel: str,
+        text: str,
+        *,
+        question_id: str | None = None,
+    ) -> str:
+        """Inside a transaction: the same insert and event record_message
+        always wrote. Returns the message id."""
+        assert self.conn.in_transaction, "_record_message_tx needs core.tx()"
         if direction not in MESSAGE_DIRECTIONS:
             raise ValueError(f"unknown message direction {direction!r}")
         message_id = new_id("m")
-        with self.tx():
-            self.conn.execute(
-                "INSERT INTO messages (id, direction, channel, text, question_id,"
-                " created_at) VALUES (?,?,?,?,?,?)",
-                (message_id, direction, channel, text, question_id, self.now()),
-            )
-            # Not a state transition: this row only tells the live stream that
-            # the conversation changed (the text stays in messages).
-            self._event(
-                "message",
-                message_id,
-                "message.recorded",
-                direction=direction,
-                channel=channel,
-            )
-        return self.get_message(message_id)
+        self.conn.execute(
+            "INSERT INTO messages (id, direction, channel, text, question_id,"
+            " created_at) VALUES (?,?,?,?,?,?)",
+            (message_id, direction, channel, text, question_id, self.now()),
+        )
+        # Not a state transition: this row only tells the live stream that
+        # the conversation changed (the text stays in messages).
+        self._event(
+            "message",
+            message_id,
+            "message.recorded",
+            direction=direction,
+            channel=channel,
+        )
+        return message_id
+
+    # end M4 Task 1
 
     def get_message(self, message_id: str) -> Message:
         row = self.conn.execute(

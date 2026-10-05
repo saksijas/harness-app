@@ -66,6 +66,125 @@ MIGRATIONS: list[Migration] = [
             "ALTER TABLE accounts ADD COLUMN usage_at TEXT",
         ),
     ),
+    # M4 Task 1
+    (
+        # M4 Task 1: delivery workflows (spec §15). Additive only: existing
+        # tasks read workflow 'manual', existing runs step_id NULL.
+        4,
+        (
+            "CREATE TABLE workflows ("
+            " id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " kind TEXT NOT NULL, version INTEGER NOT NULL,"
+            " executor TEXT NOT NULL DEFAULT 'python', status TEXT NOT NULL,"
+            " personas_json TEXT NOT NULL, cycles_used INTEGER NOT NULL DEFAULT 0,"
+            " cycle_cap INTEGER NOT NULL, rebuilds_used INTEGER NOT NULL DEFAULT 0,"
+            " start_sha TEXT, branch TEXT NOT NULL, base_ref TEXT NOT NULL,"
+            " repo_slug TEXT NOT NULL, approved_plan_id TEXT,"
+            " admitted_at TEXT, admitted_by TEXT, admitted_via TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX one_workflow_per_task ON workflows(task_id)",
+            "CREATE INDEX workflows_status ON workflows(status)",
+            "CREATE TABLE workflow_steps ("
+            " id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflows(id),"
+            " seq INTEGER NOT NULL, kind TEXT NOT NULL,"
+            " purpose TEXT NOT NULL DEFAULT 'initial', state TEXT NOT NULL,"
+            " run_id TEXT REFERENCES runs(id),"
+            " workspace_id TEXT REFERENCES workspaces(id),"
+            " candidate_id TEXT REFERENCES candidates(id),"
+            " input_json TEXT NOT NULL DEFAULT '{}', output_id TEXT,"
+            " output_retries INTEGER NOT NULL DEFAULT 0, error TEXT,"
+            " created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT)",
+            "CREATE UNIQUE INDEX workflow_step_seq ON workflow_steps(workflow_id, seq)",
+            "CREATE UNIQUE INDEX one_open_step_per_workflow"
+            " ON workflow_steps(workflow_id)"
+            " WHERE state IN ('pending','waiting_capacity','running','waiting')",
+            "CREATE TABLE workspaces ("
+            " id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " kind TEXT NOT NULL, path TEXT NOT NULL, sha TEXT, candidate_id TEXT,"
+            " created_at TEXT NOT NULL, released_at TEXT, release_reason TEXT)",
+            "CREATE UNIQUE INDEX workspace_path_live ON workspaces(path)"
+            " WHERE released_at IS NULL",
+            "CREATE INDEX workspaces_task ON workspaces(task_id)",
+            "CREATE TABLE step_outputs ("
+            " id TEXT PRIMARY KEY, step_id TEXT NOT NULL REFERENCES workflow_steps(id),"
+            " run_id TEXT REFERENCES runs(id), kind TEXT NOT NULL,"
+            " schema TEXT NOT NULL,"
+            " author TEXT NOT NULL, status TEXT NOT NULL, version INTEGER,"
+            " body_json TEXT, text TEXT, sha256 TEXT NOT NULL,"
+            " problems_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL)",
+            "CREATE INDEX step_outputs_step ON step_outputs(step_id)",
+            "CREATE TABLE candidates ("
+            " id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflows(id),"
+            " step_id TEXT NOT NULL UNIQUE REFERENCES workflow_steps(id),"
+            " seq INTEGER NOT NULL, branch TEXT NOT NULL, head_sha TEXT NOT NULL,"
+            " tree_sha TEXT NOT NULL, base_sha TEXT NOT NULL, target_ref TEXT NOT NULL,"
+            " target_sha TEXT NOT NULL, changed_json TEXT NOT NULL,"
+            " files_changed INTEGER NOT NULL, insertions INTEGER, deletions INTEGER,"
+            " agent_config_paths_json TEXT NOT NULL DEFAULT '[]', correction_of TEXT,"
+            " status TEXT NOT NULL, created_at TEXT NOT NULL,"
+            " updated_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX candidate_seq ON candidates(workflow_id, seq)",
+            "CREATE TABLE validations ("
+            " id TEXT PRIMARY KEY,"
+            " candidate_id TEXT NOT NULL REFERENCES candidates(id),"
+            " attempt INTEGER NOT NULL, workspace_id TEXT REFERENCES workspaces(id),"
+            " status TEXT NOT NULL, config_digest TEXT NOT NULL, evidence_digest TEXT,"
+            " started_at TEXT NOT NULL, finished_at TEXT)",
+            "CREATE UNIQUE INDEX validation_attempt"
+            " ON validations(candidate_id, attempt)",
+            "CREATE TABLE validation_receipts ("
+            " id TEXT PRIMARY KEY,"
+            " validation_id TEXT NOT NULL REFERENCES validations(id),"
+            " seq INTEGER NOT NULL, name TEXT NOT NULL, argv_json TEXT NOT NULL,"
+            " cwd TEXT NOT NULL, required INTEGER NOT NULL, network INTEGER NOT NULL,"
+            " status TEXT NOT NULL, exit_code INTEGER,"
+            " timed_out INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER,"
+            " output_sha256 TEXT, output_bytes INTEGER, output_tail TEXT,"
+            " runner_json TEXT NOT NULL DEFAULT '{}', receipt_sha256 TEXT,"
+            " started_at TEXT NOT NULL, finished_at TEXT)",
+            "CREATE UNIQUE INDEX receipt_seq"
+            " ON validation_receipts(validation_id, seq)",
+            "CREATE TABLE verdicts ("
+            " id TEXT PRIMARY KEY,"
+            " candidate_id TEXT NOT NULL REFERENCES candidates(id),"
+            " step_id TEXT NOT NULL REFERENCES workflow_steps(id),"
+            " run_id TEXT REFERENCES runs(id),"
+            " output_id TEXT NOT NULL REFERENCES step_outputs(id),"
+            " runtime TEXT NOT NULL, account TEXT, persona_id TEXT,"
+            " verdict TEXT NOT NULL, reviewed_sha TEXT NOT NULL,"
+            " base_sha TEXT NOT NULL,"
+            " evidence_digest TEXT NOT NULL, status TEXT NOT NULL,"
+            " packets_json TEXT NOT NULL, resolved_json TEXT NOT NULL DEFAULT '[]',"
+            " notes_json TEXT NOT NULL DEFAULT '[]', summary_plain TEXT NOT NULL,"
+            " created_at TEXT NOT NULL)",
+            "CREATE INDEX verdicts_candidate ON verdicts(candidate_id)",
+            "CREATE TABLE publication_ops ("
+            " id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflows(id),"
+            " candidate_id TEXT NOT NULL REFERENCES candidates(id),"
+            " kind TEXT NOT NULL, op_key TEXT NOT NULL UNIQUE, state TEXT NOT NULL,"
+            " attempts INTEGER NOT NULL DEFAULT 0, request_json TEXT NOT NULL,"
+            " receipt_json TEXT, error TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE TABLE workflow_questions ("
+            " id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflows(id),"
+            " step_id TEXT REFERENCES workflow_steps(id), kind TEXT NOT NULL,"
+            " body_json TEXT NOT NULL, status TEXT NOT NULL, answer_json TEXT,"
+            " answered_by TEXT, answered_via TEXT, answered_at TEXT,"
+            " created_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX one_pending_workflow_question"
+            " ON workflow_questions(workflow_id) WHERE status = 'pending'",
+            "CREATE TABLE task_sources ("
+            " task_id TEXT PRIMARY KEY REFERENCES tasks(id), source TEXT NOT NULL,"
+            " external_ref TEXT, brief_json TEXT NOT NULL, created_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX task_source_ref ON task_sources(source, external_ref)"
+            " WHERE external_ref IS NOT NULL",
+            "ALTER TABLE tasks ADD COLUMN workflow TEXT NOT NULL DEFAULT 'manual'",
+            "ALTER TABLE runs ADD COLUMN step_id TEXT",
+            "CREATE INDEX runs_task ON runs(task_id, created_at)",
+            "CREATE INDEX runs_step ON runs(step_id)",
+        ),
+    ),
+    # end M4 Task 1
 ]
 
 

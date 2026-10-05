@@ -3,13 +3,15 @@ import base64
 import binascii
 import logging
 import os  # M3c Task 6 fixes
+import re  # M4 Task 1
 from collections.abc import Collection, Mapping, MutableMapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Self
 
 import yaml
 from pydantic import (
     BaseModel,
+    ConfigDict,  # M4 Task 1
     Field,
     PrivateAttr,  # M3c Task 9
     field_validator,
@@ -42,6 +44,109 @@ class AccountConfig(BaseModel):
     max_runs: int = 1
 
 
+# M4 Task 1: per-repo delivery settings (spec §5, §6.3, §8) and the daemon's
+# delivery settings. Defined before RepoConfig, whose fields use them.
+SLUG_RE = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$")
+CHECK_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+def _relative_inside(value: str, what: str) -> str:
+    """A relative POSIX path with no '..', no NUL, not absolute, not empty."""
+    if not value or "\0" in value or value.startswith(("/", "~")):
+        raise ValueError(f"{what} must be a relative path inside the checkout")
+    parts = PurePosixPath(value).parts
+    if ".." in parts:
+        raise ValueError(f"{what} must not contain '..'")
+    return value
+
+
+class ValidationCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    run: list[str] = Field(min_length=1, max_length=64)  # argv, never a shell string
+    cwd: str = "."
+    timeout_seconds: int = Field(default=1200, ge=1, le=7200)
+    required: bool = True
+    network: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not CHECK_NAME_RE.fullmatch(v):
+            raise ValueError("name: lowercase letters, digits, '-', '_', at most 32")
+        return v
+
+    @field_validator("run")
+    @classmethod
+    def _argv(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("cwd")
+    @classmethod
+    def _cwd(cls, v: str) -> str:
+        return "." if v == "." else _relative_inside(v, "cwd")
+
+
+class ValidationConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    commands: list[ValidationCommand] = Field(default_factory=list, max_length=20)
+    # Plan review I3 (unattended): on a macOS laptop a `network: true` command
+    # is refused unless the operator opts this repo in explicitly; sandbox-exec
+    # with network open is weaker than bubblewrap's namespace (spec §5.3).
+    macos_network: bool = False
+
+    @model_validator(mode="after")
+    def _unique_names(self) -> Self:
+        names = [c.name for c in self.commands]
+        if len(set(names)) != len(names):
+            raise ValueError("validation command names must be unique")
+        return self
+
+
+class ReviewConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    checklist: str | None = None  # read at base_sha with `git show` (spec §6.3)
+
+    @field_validator("checklist")
+    @classmethod
+    def _checklist(cls, v: str | None) -> str | None:
+        return None if v is None else _relative_inside(v, "review.checklist")
+
+
+class PublishConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    draft: bool = False  # D13: approved PRs open ready for review unless true
+
+
+class DeliverySettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_correction_cycles: int = Field(default=5, ge=1, le=20)  # D4
+    output_retries: int = Field(default=2, ge=0, le=5)
+    fixup_cap: int = Field(default=2, ge=0, le=5)  # per candidate (spec §3.2)
+    rebuild_cap: int = Field(default=2, ge=0, le=5)  # per workflow (spec §8.5)
+    routine_answer_minutes: int = Field(default=10, ge=1, le=1440)
+    # Plan review I7 (unattended): Codex's experimentalApi + dynamic tools stay
+    # off until live checklist item (c) passes; off, a Codex worker's questions
+    # go to the operator as `decision` questions (requestUserInput).
+    codex_routine_tool: bool = False
+    # Server: the sudo hop deploy/check-worker-cli. None: laptop mode, the
+    # daemon starts bwrap (Linux) or sandbox-exec (macOS) itself (Task 5).
+    check_worker_cli: Path | None = None
+    # Where daemon-owned validation logs go; None: <db dir>/validation.
+    validation_log_dir: Path | None = None
+
+
+# end M4 Task 1
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -52,6 +157,26 @@ class RepoConfig(BaseModel):
     roles: dict[str, str] = Field(default_factory=dict)
     # Project .mcp.json / .codex MCP servers are off unless the operator opts in.
     allow_mcp: bool = False
+    # M4 Task 1: delivery (spec §5, §6.3, §8). RepoConfig keeps extra="ignore"
+    # (an older daemon still reads a newer repos.yaml); the nested models
+    # forbid unknown keys, so a typo inside `validation:` fails at load.
+    github: str | None = None  # owner/name; a trailing .git is stripped
+    validation: ValidationConfig | None = None
+    review: ReviewConfig = Field(default_factory=ReviewConfig)
+    publish: PublishConfig = Field(default_factory=PublishConfig)
+
+    @field_validator("github")
+    @classmethod
+    def _github_slug(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip().removesuffix(".git")
+        name = s.split("/")[-1] if "/" in s else ""
+        if not SLUG_RE.fullmatch(s) or name in (".", ".."):
+            raise ValueError(f"github must be owner/name, got {v!r}")
+        return s
+
+    # end M4 Task 1
 
     # M3c final fixes: startup and `Config.reload_repos` both validate here.
     @field_validator("path")
@@ -199,6 +324,9 @@ class Settings(BaseModel):
     usage_skip_percent: int = Field(default=90, ge=1, le=100)
     # end M3c Task 5
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
+    # M4 Task 1: delivery workflows (caps, routine questions, check-worker).
+    delivery: DeliverySettings = Field(default_factory=DeliverySettings)
+    # end M4 Task 1
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header
     # only, in every bind mode (bind_socket does not require `auth`), and
@@ -355,6 +483,25 @@ class Config(BaseModel):
         if s.codex_worker_user and s.codex_worker_user == s.worker_user:
             raise ValueError("codex_worker_user must differ from worker_user")
         return self
+
+    # M4 Task 1
+    @model_validator(mode="after")
+    def _check_worker_in_server_mode(self) -> Self:
+        d = self.settings.delivery
+        if d.check_worker_cli is not None and not d.check_worker_cli.is_absolute():
+            raise ValueError("delivery.check_worker_cli must be an absolute path")
+        if (
+            self.settings.worker_user
+            and d.check_worker_cli is None
+            and any(r.validation is not None for r in self.repos)
+        ):
+            raise ValueError(
+                "delivery.check_worker_cli is required when worker_user is set and a "
+                "repo has a validation block (deploy/check-worker-cli)"
+            )
+        return self
+
+    # end M4 Task 1
 
     def codex_cli_prefix(self) -> list[str]:
         s = self.settings

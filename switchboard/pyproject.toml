@@ -34,7 +34,14 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-switchboard = ["web/templates/*.html", "personas_seed.yaml"]
+switchboard = [
+    "web/templates/*.html",
+    "personas_seed.yaml",
+    # M4 Task 1: phase prompt templates and generated output schemas.
+    "workflow/prompts/*.md",
+    "workflow/schemas/*.json",
+    # end M4 Task 1
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
