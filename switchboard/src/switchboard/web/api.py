@@ -352,17 +352,28 @@ def api_router(
 
         if engine is None:
             raise HTTPException(409, "delivery workflows are not running")
-        if body.runtime is not None:
+        if body.runtime is not None:  # W3 review B M6: the refusal object
             raise HTTPException(
                 422,
-                "a delivery takes each runtime from its persona; leave runtime out",
+                wapi.refusal(
+                    intake.AdmissionRefused(
+                        "a delivery takes each runtime from its persona",
+                        "leave runtime out",
+                    )
+                ),
             )
         chosen = body.personas or DeliveryPersonasIn()
         build = chosen.build
         if body.persona_id is not None:
             if build is not None and build != body.persona_id:
                 raise HTTPException(
-                    422, "persona_id and personas.build name different personas"
+                    422,
+                    wapi.refusal(
+                        intake.AdmissionRefused(
+                            "persona_id and personas.build name different personas",
+                            "give the builder persona once (personas.build)",
+                        )
+                    ),
                 )
             build = body.persona_id
         brief = intake.FormSource().capture(

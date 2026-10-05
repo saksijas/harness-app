@@ -26,6 +26,7 @@ Failure modes, written down first (plan Task 17):
 """
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -38,8 +39,10 @@ from switchboard.config import (
     ValidationConfig,
 )
 from switchboard.core.store import new_id
+from switchboard.web import workflow_api as wapi
 from switchboard.web.api import api_router, install_error_handlers
 from switchboard.workflow import records as rec
+from switchboard.workflow import transitions
 from tests import workflow_fixtures
 
 world = workflow_fixtures.world  # the shared fixture (Task 11b)
@@ -506,3 +509,95 @@ async def test_repos_lists_validation_and_slug(api, world):
     world.set_repo(validation=None, publish=PublishConfig())
     (repo,) = (await api.get("/api/repos")).json()
     assert repo["validation"] is None and repo["publish_draft"] is False
+
+
+# --- M4 Wave 3 review B (T17 minors) -------------------------------------------
+# Failure modes, written before the fixes:
+# (M4) a plan edit stores more than MD_CAP UTF-8 bytes (characters counted),
+#      a blank plan, an empty summary or a NUL;
+# (M5) a delivery's timeline shows a workspace's filesystem path; an op or a
+#      step error shows a secret;
+# (M6) the deliver branch of POST /api/tasks answers its own 422s with a bare
+#      string instead of {reason, fix, message};
+# (M7) the inbox reads publication ops once per delivered workflow.
+
+
+async def test_plan_edit_bounds(api, world):
+    from switchboard.workflow.outputs import MD_CAP
+
+    _task_id, wf_id, _q = await at_gate(api, world)
+    url = f"/api/workflows/{wf_id}/plan"
+    before = len(rec.accepted_plans(world.core, wf_id))
+    for body in (
+        {"markdown": "é" * (MD_CAP // 2 + 1)},  # under 200k chars, over MD_CAP bytes
+        {"markdown": "  \n\t "},
+        {"markdown": "# ok", "summary_plain": ""},
+        {"markdown": "# ok\x00"},
+        {"markdown": "# ok", "summary_plain": "x\x00y"},
+    ):
+        r = await api.put(url, json=body)
+        assert r.status_code == 422, (body.get("summary_plain"), r.text[:200])
+        assert len(r.content) < 2000
+    assert len(rec.accepted_plans(world.core, wf_id)) == before
+    ok = await api.put(url, json={"markdown": "é" * (MD_CAP // 2)})
+    assert ok.status_code == 200, ok.text[:300]
+
+
+async def test_timeline_and_errors_hide_paths_and_secrets(api, world):
+    d = world.deliver()
+    seed_rows(world, d.wf_id, n=1, receipts=1)
+    ws = Path("/private/state/worktrees/app/secret-place")
+    with world.core.tx():
+        transitions.add_workspace_tx(
+            world.core, task_id=d.task_id, kind="build", path=str(ws), sha="a" * 40
+        )
+        world.core.conn.execute(
+            "UPDATE publication_ops SET error = ? WHERE workflow_id = ?",
+            (f"push failed: token {SECRET}", d.wf_id),
+        )
+        world.core.conn.execute(
+            "UPDATE workflow_steps SET error = ? WHERE workflow_id = ?",
+            (f"step failed: {SECRET}", d.wf_id),
+        )
+    detail = await api.get(f"/api/tasks/{d.task_id}")
+    pub = await api.get(f"/api/workflows/{d.wf_id}/publication")
+    for r in (detail, pub):
+        assert r.status_code == 200
+        assert SECRET not in r.text and "secret-place" not in r.text
+    created = [e for e in detail.json()["events"] if e["kind"] == "workspace.created"]
+    assert created and "path" not in created[0]
+    assert pub.json()[0]["error"].startswith("push failed")
+
+
+async def test_deliver_422s_are_refusal_objects(api, world):
+    world.admittable()
+    before = counts(world.core)
+    for over in (
+        {"runtime": "claude"},
+        {"persona_id": world.personas["build"], "personas": {"build": "p_other"}},
+    ):
+        r = await create(api, world, **over)
+        assert r.status_code == 422, r.text
+        detail = r.json()["detail"]
+        assert set(detail) >= {"reason", "fix", "message"}, detail
+        assert detail["message"].startswith(detail["reason"])
+    assert counts(world.core) == before
+
+
+async def test_inbox_reads_ops_in_one_query(api, world):
+    for n in range(3):
+        d = world.deliver(title=f"Shipped {n}")
+        seed_rows(world, d.wf_id, n=1, receipts=1)
+        world.core.conn.execute(
+            "UPDATE workflows SET status = 'delivered' WHERE id = ?", (d.wf_id,)
+        )
+    world.core.conn.commit()
+    queries: list[str] = []
+    world.core.conn.set_trace_callback(queries.append)
+    try:
+        got = wapi.delivered(world.core)
+    finally:
+        world.core.conn.set_trace_callback(None)
+    assert len(got) == 3
+    ops = [q for q in queries if "publication_ops" in q]
+    assert len(ops) == 1, ops

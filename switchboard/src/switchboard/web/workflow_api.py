@@ -86,7 +86,7 @@ def step_out(step: Step, run_status: str | None) -> StepOut:
         run_id=step.run_id,
         candidate_id=step.candidate_id,
         output_id=step.output_id,
-        error=step.error,
+        error=redact(step.error) if step.error else step.error,  # W3 review B M5
         created_at=step.created_at,
         started_at=step.started_at,
         finished_at=step.finished_at,
@@ -177,7 +177,7 @@ def op_out(op: PublicationOp) -> PublicationOpOut:
         state=op.state,
         attempts=op.attempts,
         receipt=_public_receipt(op.receipt),
-        error=op.error,
+        error=redact(op.error) if op.error else op.error,  # W3 review B M5
         updated_at=op.updated_at,
         candidate_id=op.candidate_id,
     )
@@ -212,10 +212,12 @@ def _persona_ref(core: Core, persona_id: str) -> PersonaRefOut:
     return PersonaRefOut(id=p.id, name=p.name, runtime=str(p.runtime))
 
 
-def question_out(core: Core, q: Question) -> QuestionOut:
+def question_out(core: Core, q: Question, task: Task | None = None) -> QuestionOut:
+    """`task`: the question's task when the caller knows it (M4 Wave 3
+    review B, M7: `_questions` reads it once, not once per question)."""
     extra: dict[str, Any] = {}
     if q.run_id is None and q.workflow_id is not None:
-        task = wq.task_of(core, q)
+        task = task if task is not None else wq.task_of(core, q)
         extra = {"task_id": task.id, "task_title": task.title}
     return QuestionOut(**asdict(q), **extra)
 
@@ -249,7 +251,7 @@ def _plan_versions(core: Core, wf_id: str) -> list[PlanVersionOut]:
     ]
 
 
-def _questions(core: Core, wf_id: str) -> list[QuestionOut]:
+def _questions(core: Core, wf: Workflow) -> list[QuestionOut]:
     """The workflow's questions (any status), then its step runs' own
     questions (routine, permission, failure), oldest first."""
     found: list[Question] = [
@@ -257,7 +259,7 @@ def _questions(core: Core, wf_id: str) -> list[QuestionOut]:
         for r in core.conn.execute(
             "SELECT * FROM workflow_questions WHERE workflow_id = ?"
             " ORDER BY created_at, rowid",
-            (wf_id,),
+            (wf.id,),
         )
     ]
     found += [
@@ -266,11 +268,12 @@ def _questions(core: Core, wf_id: str) -> list[QuestionOut]:
             "SELECT q.* FROM questions q JOIN runs r ON r.id = q.run_id"
             " JOIN workflow_steps s ON s.id = r.step_id"
             " WHERE s.workflow_id = ? ORDER BY q.created_at, q.rowid",
-            (wf_id,),
+            (wf.id,),
         )
     ]
     found.sort(key=lambda q: q.created_at)
-    return [question_out(core, q) for q in found]
+    task = core.get_task(wf.task_id) if found else None
+    return [question_out(core, q, task) for q in found]
 
 
 def _source(core: Core, task_id: str) -> str | None:
@@ -317,7 +320,7 @@ def delivery_out(
         steps=shaped,
         pr=pr_of(records.ops_of(core, wf.id)),
         plans=_plan_versions(core, wf.id),
-        questions=_questions(core, wf.id),
+        questions=_questions(core, wf),
         admitted_by=wf.admitted_by,
         admitted_via=wf.admitted_via,
         source=_source(core, wf.task_id),
@@ -334,10 +337,15 @@ def task_events(core: Core, task: Task, wf: Workflow) -> list[dict[str, Any]]:
         " ORDER BY id",
         (task.id, wf.id),
     )
-    return [
-        {**json.loads(row["data_json"]), "at": row["at"], "kind": row["kind"]}
-        for row in rows
-    ]
+    out = []
+    for row in rows:
+        data = json.loads(row["data_json"])
+        # M4 Wave 3 review B (M5): a workspace's filesystem path stays on
+        # the daemon.
+        if str(row["kind"]).startswith("workspace."):
+            data.pop("path", None)
+        out.append({**data, "at": row["at"], "kind": row["kind"]})
+    return out
 
 
 def candidates_out(core: Core, wf_id: str) -> list[CandidateOut]:
@@ -417,9 +425,21 @@ def delivered(core: Core, limit: int = DELIVERED_LIMIT) -> list[DeliveredOut]:
         " ORDER BY w.updated_at DESC, w.rowid DESC LIMIT ?",
         (limit,),
     ).fetchall()
+    # M4 Wave 3 review B (M7): every workflow's ops in one IN (...) query.
+    ids = [row["id"] for row in rows]
+    ops: dict[str, list[PublicationOp]] = {i: [] for i in ids}
+    if ids:
+        marks = ",".join("?" * len(ids))
+        for r in core.conn.execute(
+            f"SELECT * FROM publication_ops WHERE workflow_id IN ({marks})"
+            " ORDER BY created_at, rowid",
+            ids,
+        ):
+            op = PublicationOp.from_row(r)
+            ops[op.workflow_id].append(op)
     out = []
     for row in rows:
-        pr = pr_of(records.ops_of(core, row["id"]))
+        pr = pr_of(ops[row["id"]])
         if pr is None:
             continue
         out.append(
