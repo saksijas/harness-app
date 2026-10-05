@@ -980,3 +980,24 @@ class Agents:
         rid, _ = self._rid(run)
         self.w.call(self.w.manager.turn_finished, rid, summary)
         self.w.settle()
+
+
+# M4 Task 20
+_ESCAPED_ID = re.compile(r"\b([a-z]{1,4})\\_([0-9a-f]{12})\b")
+_PLAN_SHA = re.compile(r"\bsha256 [0-9a-f]{16}\b")
+
+
+def pr_body_lines(text: str) -> list[str]:
+    """A PR body as an artifact may hold it: Markdown-escaped ids
+    (`t\\_<hex>`) unescaped so `World.record` aliases them, and the test
+    interpreter's path (it appears in a validation command's argv) replaced
+    by `<python>`; the plan's short sha256 (`sha256 <16 hex>`, a hash of a
+    plan output that names its random step id) becomes `sha256 <plan>`.
+    Everything else is kept verbatim, line by line."""
+    text = _ESCAPED_ID.sub(r"\1_\2", text)
+    text = _PLAN_SHA.sub("sha256 <plan>", text)
+    text = text.replace(sys.executable, "<python>")
+    return text.splitlines()
+
+
+# end M4 Task 20
