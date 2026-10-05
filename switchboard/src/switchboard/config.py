@@ -954,6 +954,11 @@ class Config(BaseModel):
         if self.settings.linear_config_dir is not None:
             paths.append(self.settings.linear_config_dir)
         # end M4L Task 1
+        # M4S Task 11 (Task 4's finding): the Telegram bot token file, a
+        # core secret (core_secrets) that sandboxed Bash could still read.
+        if self.settings.telegram_token_file is not None:
+            paths.append(self.settings.telegram_token_file)
+        # end M4S Task 11
         expanded: list[Path] = []
         for p in paths:
             real = p.resolve()

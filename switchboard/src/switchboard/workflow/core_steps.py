@@ -40,7 +40,7 @@ from typing import Any
 from switchboard.core.github import GitHubError
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
-from switchboard.core.worktrees import WorktreeError
+from switchboard.core.worktrees import WorktreeError, guard_git_config  # M4S T13
 from switchboard.workflow import (
     gitops,
     questions,
@@ -378,6 +378,12 @@ class FreezeStep:
                 return
             fetched: gitops.Fetched | None = None
             try:
+                # M4S Task 13: the first Core git call in the build worktree
+                # after the build run (`git status` runs clean filters) waits
+                # for the laptop .git/config guard; a refusal is freeze_failed
+                # with the trust fix (retry_step).
+                await guard_git_config(core, repo, e.config)
+                # end M4S Task 13
                 auth = await e.remote_auth()
                 fetched = await asyncio.to_thread(
                     gitops.fetch_target, auth, repo, wf.repo_slug, wf.base_ref
@@ -551,6 +557,10 @@ class ValidateStep:
             attempt = len(records.validations_of(core, cand.id)) + 1
             root = e.config.settings.worktree_root / repo.alias
             try:
+                # M4S Task 13: the laptop .git/config guard (an infra_error
+                # with the trust fix; retry_validation).
+                git_config = await guard_git_config(core, repo, e.config)
+                # end M4S Task 13
                 # A path that exists (an earlier attempt ran candidate code
                 # there, or it was planted) is never reused: -2, -3, ...
                 path = await asyncio.to_thread(
@@ -559,6 +569,7 @@ class ValidateStep:
                     root,
                     f"{view.task.id}.c{cand.seq}.check",
                     cand.head_sha,
+                    git_config=git_config,  # M4S Task 13
                 )
             except (WorktreeError, OSError, ValueError) as exc:
                 await self._infra(view, step, f"the check checkout failed: {exc}")

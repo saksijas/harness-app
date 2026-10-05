@@ -40,6 +40,7 @@ import time
 from pathlib import Path
 
 import pytest
+
 from switchboard.core.procprobe import (
     LinuxProcProbe,
     MacPsProbe,

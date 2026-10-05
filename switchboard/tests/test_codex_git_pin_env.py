@@ -117,5 +117,10 @@ async def test_no_pin_means_no_policy(tmp_path) -> None:
     await rt.start(replace(spec, allow_mcp=True), "go")
     await settle(cb, "finished")
     await rt.close("r1")
-    # M4S Task 5: the thread config holds only web search off.
-    assert fake.received("thread/start")[0]["config"] == {"web_search": "disabled"}
+    # M4S Task 5: the thread config holds only web search off. M4S Task 12
+    # (deliberate change): and skills may not install MCP servers, on every
+    # run (was: only while the repo's MCP servers are off).
+    assert fake.received("thread/start")[0]["config"] == {
+        "features": {"skill_mcp_dependency_install": False},
+        "web_search": "disabled",
+    }

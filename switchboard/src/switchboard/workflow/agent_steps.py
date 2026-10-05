@@ -97,7 +97,14 @@ def addressed_problems(correction_set: dict | None, body: dict) -> list[str]:
     return problems
 
 
-def _fresh_detached(repo: RepoConfig, root: Path, name: str, sha: str) -> Path:
+def _fresh_detached(
+    repo: RepoConfig,
+    root: Path,
+    name: str,
+    sha: str,
+    *,
+    git_config: str | None,  # M4S Task 13: from worktrees.guard_git_config
+) -> Path:
     """A new detached checkout at `<root>/<name>` (or `-2`, `-3`, ...): a
     path that exists on disk is never reused (a worker could have planted
     it). Blocking."""
@@ -107,7 +114,7 @@ def _fresh_detached(repo: RepoConfig, root: Path, name: str, sha: str) -> Path:
         if not os.path.lexists(path):
             break
         k += 1
-    worktrees.add_detached(repo, path, sha)
+    worktrees.add_detached(repo, path, sha, git_config=git_config)  # M4S Task 13
     return path
 
 
@@ -273,18 +280,26 @@ class AgentSteps:
             if found is not None:
                 return found.id, Path(found.path)
             sha = self._start_sha(view)
+            git_config = await self._guard(repo)  # M4S Task 13
             path = await asyncio.to_thread(
-                _fresh_detached, repo, root, f"{task.id}.plan", sha
+                _fresh_detached,
+                repo,
+                root,
+                f"{task.id}.plan",
+                sha,
+                git_config=git_config,  # M4S Task 13
             )
             return self._register(task.id, "plan", path, sha, None), path
         if step.kind == "build":
             sha = self._start_sha(view)
+            git_config = await self._guard(repo)  # M4S Task 13
             path, branch = await asyncio.to_thread(
                 worktrees.ensure_worktree_at,
                 repo,
                 self.settings.worktree_root,
                 task.id,
                 sha,
+                git_config=git_config,  # M4S Task 13
             )
             # Task 11b review M7: the build commits on the workflow's branch
             # only (an existing checkout is reused as is: read its HEAD).
@@ -320,15 +335,25 @@ class AgentSteps:
             )
             if found is not None:  # a crash before the step recorded it
                 return found.id, Path(found.path)
+            git_config = await self._guard(repo)  # M4S Task 13
             path = await asyncio.to_thread(
                 _fresh_detached,
                 repo,
                 root,
                 f"{task.id}.c{cand.seq}.review",
                 cand.head_sha,
+                git_config=git_config,  # M4S Task 13
             )
             return self._register(task.id, "review", path, cand.head_sha, cand.id), path
         raise ValueError(f"{step.kind} is not an agent step")
+
+    # M4S Task 13
+    async def _guard(self, repo: RepoConfig) -> str | None:
+        """The laptop .git/config guard before a checkout is added. Raises
+        GitConfigRefused (a WorktreeError: the engine's start_failed)."""
+        return await worktrees.guard_git_config(self.core, repo, self.engine.config)
+
+    # end M4S Task 13
 
     @staticmethod
     def _start_sha(view: WorkflowView) -> str:

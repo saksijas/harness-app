@@ -20,7 +20,7 @@ from switchboard.config import (
     pop_secret,
     telegram_token,
 )
-from switchboard.core import capacity, persona_seed
+from switchboard.core import capacity, persona_seed, worktrees  # M4S T13
 from switchboard.core.account_health import AccountProber  # M3c Task 3
 from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
@@ -54,6 +54,7 @@ BrainFactory = Callable[[OrchestratorTools], OrchestratorBrain]
 def claude_brain_factory(config: Config) -> BrainFactory:
     def factory(tools: OrchestratorTools) -> OrchestratorBrain:
         from switchboard.orchestrator.claude_brain import ClaudeBrain
+        from switchboard.runtimes.egress import plan_for  # M4S Task 11
 
         s = config.settings
         return ClaudeBrain(
@@ -70,6 +71,8 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             deny_read=config.sandbox_deny_read(),
             # M3c Task 11
             home_policy=lambda: home_confinement(config),
+            # M4S Task 11: the read-only namespace (sb-ro) on a server.
+            egress=plan_for("read_only", None, config),
         )
 
     return factory
@@ -144,6 +147,10 @@ def build(
     core = Core(connect(settings.db_path))
     capacity.sync_accounts(core, config.accounts)
     persona_seed.seed_personas(core)
+    # M4S Task 13: laptop mode: a .git/config guard (`upgrade`) for every
+    # repo registered before M4S; a repo that has one is never touched.
+    worktrees.record_missing_guards(core, config)
+    # end M4S Task 13
     # M3c Task 3: probing is on in production (no injected runtimes) or when a
     # prober is injected; a test with injected runtimes never runs `claude`.
     probing = runtimes is None or prober is not None

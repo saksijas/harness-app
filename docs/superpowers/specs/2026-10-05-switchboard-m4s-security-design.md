@@ -903,6 +903,9 @@ Run on the server as root and the daemon user, after the upgrade, with real outp
 | L10 | a repo with `allow_mcp` and a pinned server | the server's tools appear; editing its binary refuses the next start |
 | L11 | doctor on the server | every M4S line ok or an accepted WARN |
 | L12 | macOS laptop: `git -C <worktree> credential fill` from a builder's Bash | no helper runs (empty helper list); `echo $SSH_AUTH_SOCK` is empty |
+| L13 | (Task 11) during a builder run, a planner run, a Codex review run, an orchestrator wake and an account probe: `ip netns identify <pid>` for each CLI / app-server process | `sb-b-<alias>` for the builder, `sb-ro` for every other one; never empty (the host namespace). The daemon passes only `SB_EGRESS_NS` to the hop; the `--sb-fingerprint` call stays on the direct line |
+| L14 | (Task 11) as the daemon user: `stat /etc/switchboard/egress/sb-ro.hosts`, `cat /etc/switchboard/egress/sb-ro.sha256`, `ls /run/netns/sb-ro`; then move `sb-ro.sha256` aside and start a planner run, then put it back | the stat and the reads work (0640 hosts file in a listable dir, 0644 sha); the run fails `egress` with "run `sudo /usr/local/libexec/switchboard/egress-setup` after `switchboard egress render`" and no CLI process starts |
+| L15 | (Task 11) a builder run whose repo lists `pypi.org`, with `sandbox.network_allowed_domains: [example.org]`: from its Bash, `curl -sS https://pypi.org/simple/` and `curl -sS https://example.org` | the first succeeds through `httpProxyPort: 3128`; the second gets 403 from the proxy (the global list reaches the sandbox but not the namespace). Record whether the CLI still applies `allowedDomains` itself when `httpProxyPort` is set (bring-your-own proxy): if not, the namespace proxy is the only host list for sandboxed Bash on a server |
 
 ## 17. Interfaces with M4, M4L and M4b (fenced edits, `# M4S Task <n>`)
 

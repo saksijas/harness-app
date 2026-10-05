@@ -29,6 +29,7 @@ from switchboard.orchestrator.policy import (
     orchestrator_allows,
 )
 from switchboard.orchestrator.prompt import system_prompt
+from switchboard.runtimes.egress import EgressPlan  # M4S Task 11
 from switchboard.runtimes.home_confine import HomeConfinement
 from switchboard.runtimes.sandbox import isolation_options
 
@@ -137,8 +138,12 @@ class ClaudeBrain:
         # not read (every account dir, the gh config dir).
         deny_read: Sequence[Path] = (),
         home_policy: Callable[[], HomeConfinement | None] | None = None,
+        # M4S Task 11: the read-only egress (`sb-ro` on a server, through
+        # the same worker-cli hop as workers); None: the pre-M4S options.
+        egress: EgressPlan | None = None,
     ) -> None:
         self.deny_read = list(deny_read)  # M3c Task 8
+        self.egress = egress  # M4S Task 11
         self.model = model
         self.config_dir = config_dir
         self.cwd = cwd
@@ -171,6 +176,9 @@ class ClaudeBrain:
                 self.sandbox,
                 deny_read=self.deny_read,  # M3c Task 8
                 home=self.home_policy() if self.home_policy else None,  # M3c Task 11
+                # M4S Task 11: SB_EGRESS_NS=sb-ro on a server; no sandbox
+                # domains (it has no Bash: plan, spec points 2).
+                egress=self.egress,
             ),
             # Constant for a given config, so the prompt prefix caches.
             system_prompt=system_prompt(self.repos),
