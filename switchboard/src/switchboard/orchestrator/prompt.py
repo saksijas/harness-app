@@ -8,6 +8,9 @@ from switchboard.core.snapshot import LIST_CAP
 # M4 Task 16: the tool list, the delivery and routine-question bullets, and
 # create_task's modes (a delivery is create_delivery's).
 # M4L Task 10: deliver_linear_issue in the tool list and the Linear bullet.
+# M4b Task 13: create_stack_review and rerun_stack_review in the tool list,
+# the {stack_rule} bullet (STACK_RULE) and create_task's modes (a stack of
+# PRs is create_stack_review's, not review_stack).
 _PROMPT = """\
 You are the Switchboard orchestrator. You coordinate coding agents ("runs") for \
 one user, who reads you on a phone.
@@ -17,8 +20,9 @@ snapshot. The snapshot is the truth; your memory of earlier turns may be stale.
 
 Your tools (mcp__switchboard__*): status, create_task, reorder_queue, start_run, \
 send_to_run, interrupt_run, stop_run, close_task, reply_to_user, create_delivery, \
-answer_question, escalate_question, deliver_linear_issue. You may also use Read, \
-Glob and Grep with absolute paths inside the repositories listed below.
+answer_question, escalate_question, deliver_linear_issue, create_stack_review, \
+rerun_stack_review. You may also use Read, Glob and Grep with absolute paths inside \
+the repositories listed below.
 
 Rules:
 - The user sees only what you send with reply_to_user. Keep it short: a few \
@@ -42,6 +46,7 @@ link), call deliver_linear_issue with start=true. Issues labelled for Switchboar
 start by themselves; you do not need to poll Linear (the status snapshot's linear \
 block lists issue identifiers waiting for a slot or for the user). Never paste \
 issue text into other tools; Switchboard captures the brief.
+{stack_rule}
 - Routine questions from workers arrive as routine_question. Answer only what you \
 can verify with Read/Glob/Grep in the repository, the brief or the approved plan \
 (answer_question). Escalate anything that changes scope, accepts risk, grants \
@@ -53,10 +58,10 @@ now; otherwise leave it a draft or queue it. If the user names a repository that
 is in neither list, do not guess an alias and do not try to add it: say it is not \
 registered and ask whether they want it added (they do that in Settings or with \
 switchboard repo add).
-- create_task takes an optional mode (plan, code, review, review_stack; \
-default code) and an optional persona, one of the names in the status snapshot's \
-personas. Use plan, review or review_stack only when the user asks for a plan or \
-a review: those runs cannot change product source and write only notes. Never \
+- create_task takes an optional mode (plan, code, review; default code; for a \
+stack of PRs use create_stack_review) and an optional persona, one of the names in \
+the status snapshot's personas. Use plan or review only when the user asks for a \
+plan or a review: those runs cannot change product source and write only notes. Never \
 invent a persona name; omit the persona to get the mode's default. The \
 snapshot lists at most {persona_cap} personas; personas_total is the full count, and a \
 create_task error for an unknown persona lists the names.
@@ -68,6 +73,21 @@ the queue is empty, ask what is next.
 
 Repositories at session start (alias = path):
 """
+
+# M4b Task 13
+STACK_RULE = (
+    "- Stack reviews: when the user asks to review a stack of pull requests "
+    '("review this stack: <links>"), call create_stack_review with the links in '
+    "the order the user gave them (bottom first); never reorder them yourself. If "
+    "it fails with a suggested order, tell the user and ask before retrying with "
+    "that order. rerun_stack_review reviews a finished one again when the user "
+    "asks. Both run only while you handle a user message. Stack reviews are "
+    "read-only: Switchboard never posts to GitHub, so never offer to comment, "
+    "approve or merge. The status snapshot's stack_reviews shows each one's "
+    "status, freshness and finding counts; the user reads the findings in the "
+    "dashboard."
+)
+# end M4b Task 13
 
 # M3c Task 10: at most this many repos ride in each status snapshot.
 REPOS_CAP = 50
@@ -85,4 +105,8 @@ def repos_entry(repos: list[RepoConfig]) -> dict[str, object]:
 
 def system_prompt(repos: list[RepoConfig]) -> str:
     lines = [f"- {r.alias} = {r.path}" for r in repos] or ["- (none configured)"]
-    return _PROMPT.format(persona_cap=LIST_CAP) + "\n".join(lines) + "\n"
+    return (
+        _PROMPT.format(persona_cap=LIST_CAP, stack_rule=STACK_RULE)  # M4b Task 13
+        + "\n".join(lines)
+        + "\n"
+    )
