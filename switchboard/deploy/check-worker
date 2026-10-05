@@ -11,6 +11,17 @@
 #
 #   check-worker preflight|run <checkout> <cwd> <timeout 1..7200> <network 0|1> -- <argv...>
 #
+# M4R Task 7: `hook` runs ONE operator workspace hook (repos.yaml `hooks:`)
+# in the task's BUILD worktree (<worktrees>/<repo>/t_<12 hex>) instead of a
+# check checkout, exactly as `run` runs a check: offline, the same masks, the
+# same fixed environment, the same group and cwd checks. Only the checkout
+# pattern and the timeout bound differ. The daemon's preflight for a hook is
+# this mode running /bin/true. A wrapper older than M4R refuses the mode
+# (exit 64), so with it every hook fails visibly as an infrastructure error.
+#
+#   check-worker hook <worktree> <cwd> <timeout 1..3600> 0 -- <argv...>
+# end M4R Task 7
+#
 # SB_WORKTREES_ROOT, SB_MASK_DIRS and SB_WORK_GROUP exist for tests only:
 # sudo's env_reset drops them on the host (deploy/sudoers keeps nothing for
 # this wrapper), so the defaults below are what production uses.
@@ -34,7 +45,9 @@ mode=$1 checkout=$2 cwd=$3 timeout=$4 network=$5
 shift 5
 [[ ${1:-} == "--" ]] || refuse "missing --"
 shift
-[[ $mode == preflight || $mode == run ]] || refuse "mode must be preflight or run"
+# M4R Task 7: `hook` too (was: preflight or run)
+[[ $mode == preflight || $mode == run || $mode == hook ]] || refuse "mode must be preflight, run or hook"
+# end M4R Task 7
 # M4S Task 9: validation is always offline (spec §5.7). Checked before the
 # checkout and group checks, so the refusal is the same on every host; the
 # `0 or 1` check below stays (unreachable for 1).
@@ -42,8 +55,20 @@ shift
 # end M4S Task 9
 real=$(real_existing "$checkout") || refuse "checkout does not exist"
 rel=${real#"$ROOT"/}
+# M4R Task 7: a hook runs in the build worktree and never in a check
+# checkout; run and preflight keep their pattern (never a build worktree).
+# The hook's timeout is checked here, before any arithmetic: a decimal
+# without a leading zero (bash reads 0600 as octal), then the bound.
+if [[ $mode == hook ]]; then
+  [[ $real == "$ROOT"/* && $rel =~ ^[A-Za-z0-9._-]+/t_[0-9a-f]{12}$ ]] \
+    || refuse "hook worktree must be <worktrees>/<repo>/<task>"
+  [[ $timeout =~ ^[1-9][0-9]{0,3}$ ]] && (( timeout <= 3600 )) \
+    || refuse "hook timeout must be 1..3600"
+else
 [[ $real == "$ROOT"/* && $rel =~ ^[A-Za-z0-9._-]+/t_[0-9a-f]{12}\.c[0-9]{1,3}\.check(-[0-9]{1,2})?$ ]] \
   || refuse "checkout must be <worktrees>/<repo>/<task>.c<N>.check"
+fi
+# end M4R Task 7
 [[ -d $real ]] || refuse "checkout must be a directory"
 # The group by name (plan review I2): -O/-G passed for any group sbworker is in.
 [[ $(stat -c %G -- "$real") == "$WORK_GROUP" ]] || refuse "checkout group is not $WORK_GROUP"
