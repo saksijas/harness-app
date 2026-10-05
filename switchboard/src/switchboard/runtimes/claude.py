@@ -51,15 +51,19 @@ def _stopped() -> PermissionResultDeny:
     return PermissionResultDeny(message="Run was stopped", interrupt=True)
 
 
+# M4S Task 6
 def _capability_hooks(
     spec: RunSpec, allow_git: bool = True
-) -> dict[str, list[HookMatcher]] | None:
-    """Read-only runs: decide every tool call BEFORE the CLI's own permission
-    rules, so a repo's `permissions.allow` cannot widen the role. `deny` and
-    `ask` here beat allow rules; an allowed call returns nothing and continues
-    through the normal flow (and `can_use_tool`, which applies `decide` again)."""
-    if spec.capability == "build":
-        return None
+) -> dict[str, list[HookMatcher]]:
+    """Every capability: decide every tool call BEFORE the CLI's own
+    permission rules, because a repo's `permissions.allow` must not approve a
+    call before `decide` (M4S S5; audit 3c). Build runs load the repo's
+    committed `.claude/settings.json` too (`setting_sources=["project"]`), so
+    without this an allow rule such as `Bash(curl:*)` or `WebFetch` would skip
+    `can_use_tool`. `deny` and `ask` here beat allow rules; an allowed call
+    returns nothing and continues through the normal flow (and `can_use_tool`,
+    which applies `decide` again)."""
+    # end M4S Task 6
 
     async def pre_tool_use(
         input_data: Any, tool_use_id: str | None, context: Any
