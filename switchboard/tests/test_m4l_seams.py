@@ -496,6 +496,27 @@ async def test_pr_identity_names_the_issue_without_magic_words(world, url, expec
     assert not MAGIC.search(ident), ident
 
 
+# M4L final fixes (7, 12): only a Linear delivery's body carries team keys
+# (the configured ones plus its own); every other body is M4's.
+async def test_final_body_rows_carry_linear_keys_for_linear_deliveries(world):
+    got = await admit(world, linear_brief())
+    view = world.view(got.workflow_id)
+    step = rec.steps_of(world.core, got.workflow_id)[0]
+    cid = world.insert_candidate(view, step, head_sha="a" * 40, tree_sha="b" * 40)
+    cand = rec.get_candidate(world.core, cid)
+    rows = publication.body_rows(world.core, view, step, cand, team_keys=("OPS",))
+    assert rows["linear_keys"] == ("ENG", "OPS")
+    form = i.FormSource().capture(title="Form task", repo="app", body="b",
+                                  now=world.clock())  # fmt: skip
+    chat = await admit(world, form)
+    view = world.view(chat.workflow_id)
+    step = rec.steps_of(world.core, chat.workflow_id)[0]
+    cid = world.insert_candidate(view, step, head_sha="c" * 40, tree_sha="d" * 40)
+    cand = rec.get_candidate(world.core, cid)
+    rows = publication.body_rows(world.core, view, step, cand, team_keys=("OPS",))
+    assert rows["linear_keys"] == ()
+
+
 async def test_a_chat_tasks_identity_line_is_m4s(world):
     form = i.FormSource().capture(title="Form task", repo="app", body="b",
                                   now=world.clock())  # fmt: skip

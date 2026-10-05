@@ -75,8 +75,6 @@
         "SbIssue",
         "SbTracked",
         "SbViewer",
-        "SbIssue",
-        "SbViewer",
         "SbIssue"
       ],
       "rows": [
@@ -86,15 +84,6 @@
           null,
           "app",
           "t1",
-          [],
-          null
-        ],
-        [
-          "ENG-2",
-          "admitted",
-          null,
-          "app",
-          "t2",
           [],
           null
         ]
@@ -130,8 +119,8 @@
           "issue": "ENG-2",
           "start": true
         },
-        "is_error": false,
-        "result": "{\"issue\": \"ENG-2\", \"note\": \"created as a draft: deliveries start only from a user message; the operator can press Start delivery\", \"started\": false, \"status\": \"draft\", \"task_id\": \"t2\", \"workflow_id\": \"wf1\"}",
+        "is_error": true,
+        "result": "a Linear issue is delivered only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard",
         "tool": "deliver_linear_issue"
       },
       {

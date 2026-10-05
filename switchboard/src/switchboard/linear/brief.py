@@ -94,6 +94,9 @@ class Routed:
     repo: str | None
     reason: str | None
     fix: str | None
+    # M4L final fixes (4): the reason in Switchboard's words only, for the
+    # orchestrator (`reason` may name the issue's project: Linear text).
+    agent_reason: str | None = None
 
 
 def route(issue: IssueSummary, repos: Sequence[RepoConfig]) -> Routed:
@@ -130,6 +133,7 @@ def route(issue: IssueSummary, repos: Sequence[RepoConfig]) -> Routed:
             None,
             f"project {shown} matches none of {names}",
             "set or clear `linear_project` on one of them",
+            agent_reason="this issue's project is not mapped to a repo",
         )
     names = ", ".join(sorted(r.alias for r in pick))
     return Routed(

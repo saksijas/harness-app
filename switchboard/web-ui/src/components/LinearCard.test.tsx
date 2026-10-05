@@ -20,7 +20,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { linearOff, linearStatus } from "../test/fixtures";
+import { linearOff, linearStatus, repo } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { LinearCard } from "./LinearCard";
 
@@ -138,4 +138,51 @@ test("a failing status read is a quiet line, not an alert", async () => {
   renderPage(<LinearCard />);
   expect(await screen.findByText(/Linear status could not be read: boom/)).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+
+// M4L final fixes (8, 9, 17, 18)
+test("the repo -> team mapping table, as plain text", async () => {
+  mockApi({
+    "GET /api/linear": () => json(linearStatus()),
+    "GET /api/repos": () =>
+      json([
+        repo({ alias: "app", linear_team: "ENG", linear_project: XSS }),
+        repo({ alias: "api", linear_team: "OPS", linear_project: null }),
+        repo({ alias: "docs" }),
+      ]),
+  });
+  const { container } = renderPage(<LinearCard />);
+  const table = await within(card()).findByRole("table", { name: "Repositories and Linear teams" });
+  const rows = within(table).getAllByRole("row").map((r) => r.textContent);
+  expect(rows).toEqual(["RepositoryTeamProject", `appENG${XSS}`, "apiOPSany"]);
+  expect(container.querySelector("img")).toBeNull();
+});
+
+test("no repo mapped: says so and names repos.yaml", async () => {
+  mockApi({
+    "GET /api/linear": () => json(linearStatus()),
+    "GET /api/repos": () => json([repo()]),
+  });
+  renderPage(<LinearCard />);
+  expect(await within(card()).findByText(/No repository takes Linear issues yet/)).toBeInTheDocument();
+  expect(within(card()).queryByRole("table")).toBeNull();
+});
+
+test("on comes from the API's `on`, not max_open", async () => {
+  mockApi({ "GET /api/linear": () => json(linearStatus({ max_open: 0 })) });
+  renderPage(<LinearCard />);
+  expect(await screen.findByText("Linear: signed in as Mustafa (Acme)")).toBeInTheDocument();
+  expect(within(card()).getByRole("button", { name: "Poll now" })).toBeEnabled();
+});
+
+test("issues waiting for a slot and the next poll are shown passively", async () => {
+  mockApi({
+    "GET /api/linear": () =>
+      json(linearStatus({ waiting: 2, next_poll_at: "2026-10-01T12:31:00+00:00" })),
+  });
+  renderPage(<LinearCard />);
+  await screen.findByText(/Linear: signed in as Mustafa/);
+  expect(card()).toHaveTextContent("2 issues wait for a free slot");
+  expect(card()).toHaveTextContent("Next poll 2026-10-01 12:31 (UTC)");
 });

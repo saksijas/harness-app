@@ -124,9 +124,11 @@ async def test_an_unsendable_key_is_refused_before_any_request(fake, bad):
         ("ratelimited200", lc.LinearRateLimited),
         ("http429", lc.LinearRateLimited),
         ("http401", lc.LinearAuthError),
-        ("http403", lc.LinearAuthError),
+        # M4L final fixes (1), deliberate: 403 / FORBIDDEN refuse one
+        # request, not the key.
+        ("http403", lc.LinearRejected),
         ("autherror", lc.LinearAuthError),
-        ("forbidden", lc.LinearAuthError),
+        ("forbidden", lc.LinearRejected),
         ("http500", lc.LinearUnavailable),
         ("http400", lc.LinearUnavailable),
         ("timeout", lc.LinearUnavailable),

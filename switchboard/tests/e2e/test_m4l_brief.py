@@ -116,7 +116,9 @@ def _plant_own_comment(w: LinearWorld, issue_id: str) -> str:
         return cid
 
     cid = w.call(plant)
-    w.fake.comment(issue_id, "Switchboard stopped the delivery.", by=ME, comment_id=cid)
+    w.linear_fake.comment(
+        issue_id, "Switchboard stopped the delivery.", by=ME, comment_id=cid
+    )
     return cid
 
 
@@ -128,7 +130,7 @@ def _scenario(w: LinearWorld) -> None:
     w.clock.advance(tick)
     _plant_own_comment(w, issue.id)
     w.clock.advance(tick)
-    w.fake.comment(issue.id, "   ", by="ana")
+    w.linear_fake.comment(issue.id, "   ", by="ana")
     for n in range(1, 46):
         w.clock.advance(tick)
         by = ME if n == 40 else "ana"
@@ -137,7 +139,7 @@ def _scenario(w: LinearWorld) -> None:
             if n == 40
             else f"comment {n} <b>html</b>"
         )
-        w.fake.comment(issue.id, body, by=by)
+        w.linear_fake.comment(issue.id, body, by=by)
 
     w.poll()
     plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
@@ -186,17 +188,17 @@ def _scenario(w: LinearWorld) -> None:
     assert "\u2039\u2039\u2039END DATA" in prompt  # the injected marker, neutralised
 
     # (4) no URL from the issue was fetched
-    assert w.fake.urls and set(w.fake.urls) == {LINEAR_URL}
+    assert w.linear_fake.urls and set(w.linear_fake.urls) == {LINEAR_URL}
     w.checkpoint("admitted", brief_heads=[m["text"][:40] for m in msgs[:3]])
 
     # (6) an edit after capture: banner facts only, no new step
     steps_before = [[s["seq"], s["kind"], s["state"]] for s in w.steps()]
     w.clock.advance(timedelta(minutes=1))
-    w.fake.edit(issue.id, description="The inbox is slow. Now with numbers.")
+    w.linear_fake.edit(issue.id, description="The inbox is slow. Now with numbers.")
     w.clock.advance(tick)
-    w.fake.comment(issue.id, "one more", by="ana")
+    w.linear_fake.comment(issue.id, "one more", by="ana")
     w.clock.advance(tick)
-    w.fake.comment(issue.id, "and another", by="ana")
+    w.linear_fake.comment(issue.id, "and another", by="ana")
     w.poll()
     detail = w.api("GET", f"/api/tasks/{task_id}").json()
     assert detail["linear"]["changes"] == ["description", "comments: +2 -2"]
@@ -222,7 +224,7 @@ def _scenario(w: LinearWorld) -> None:
 
     # (6) moved to Done: detached, the delivery goes on, the gate answers
     w.clock.advance(timedelta(minutes=1))
-    w.fake.move(issue.id, "Done", by="ana")
+    w.linear_fake.move(issue.id, "Done", by="ana")
     w.poll()
     detail = w.api("GET", f"/api/tasks/{task_id}").json()
     assert detail["linear"]["detached"] == "moved to Done in Linear"

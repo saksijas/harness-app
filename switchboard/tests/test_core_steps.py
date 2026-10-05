@@ -977,7 +977,13 @@ async def test_commit_messages_naming_other_linear_issues_are_a_fixup(world):
     world.engine.runners["validate"] = Recorder()
     d, build = await approved(world)
     _linear(world, d.task_id)
-    msg = "feat: health for ENG-1\n\nFixes eng-2, see https://linear.app/a/issue/OPS-4"
+    # M4L final fixes (10), deliberate: identifiers of configured (or the
+    # delivery's own) team keys only, case-sensitive ("eng-2", "utf-8" and
+    # "sha-256" are not flagged), plus every linear.app link.
+    msg = (
+        "feat: health for ENG-1, utf-8 and sha-256\n\n"
+        "Fixes ENG-2 (not eng-3), see https://linear.app/a/issue/OPS-4"
+    )
     world.agent.commit(build.id, "src/health.py", "OK = 200\n", msg)
     world.agent.write_build(build.id)
     await world.agent.finish(build.id)
@@ -1013,9 +1019,19 @@ async def test_a_non_linear_delivery_keeps_its_commit_messages(world):
 
 
 def test_other_linear_refs():
-    text = "ENG-1 eng-1 Eng-12 OPS-4 ops-4 utf8 x-y 3-4 linear.app/a/issue/ENG-1"
-    assert gitops.other_linear_refs(text, own="ENG-1") == ["ENG-12", "OPS-4"]
-    assert gitops.other_linear_refs("nothing here", own="ENG-1") == []
+    # M4L final fixes (10), deliberate: configured team keys (and the own
+    # one), case-sensitive, plus linear.app links; "UTF-8" and "SHA-256" are
+    # never Linear issues.
+    text = (
+        "ENG-1 eng-1 ENG-12 Eng-13 OPS-4 ops-5 UTF-8 SHA-256 x-y 3-4 "
+        "linear.app/a/issue/ENG-1 https://linear.app/a/issue/web-7/slug"
+    )
+    refs = gitops.other_linear_refs(text, own="ENG-1", team_keys=("OPS",))
+    assert refs == ["ENG-12", "OPS-4", "WEB-7"]
+    assert gitops.other_linear_refs("nothing here", own="ENG-1", team_keys=()) == []
+    assert gitops.other_linear_refs(
+        "see linear.app/acme/settings", own="ENG-1", team_keys=()
+    ) == ["a linear.app link"]
 
 
 # end M4L wave-1 fixes (7a)

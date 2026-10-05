@@ -1062,8 +1062,10 @@ Rotating the key: run `linear login` again with the new key (the old file is mov
 aside to `api_key.replaced-<stamp>`, never deleted; the daemon picks the new key up at
 its next poll, no restart), then revoke the old key in Linear.
 `switchboard linear logout --yes` moves the key to `api_key.disabled-<stamp>` and
-prints where to revoke it; the daemon stops reading Linear at its next poll. A key Linear rejects pauses polling and
-write-back (one Telegram notice) until the key file changes.
+prints where to revoke it; the daemon stops reading Linear at its next poll. A key Linear rejects (confirmed by a second query) pauses polling and
+write-back (one Telegram notice) until the key file changes in any way (`linear login`
+again, even with the same key) or you press **Poll now**; a permission refusal (403,
+`FORBIDDEN`) only fails that one write-back or issue.
 
 Accepted risks:
 

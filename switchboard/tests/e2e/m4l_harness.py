@@ -65,12 +65,12 @@ class LinearWorld(World):
         self.edit_settings(linear_config_dir=str(self.key_dir), linear=linear or {})
         if linear_team is not None:
             self.edit_repo(linear_team=linear_team)
-        self.fake = FakeLinear(clock=self.clock)
-        self.fake.add_user("me", "Mustafa", me=True)
-        self.fake.add_user("ana", "Ana")
-        self.fake.add_team("ENG")
-        self.fake.add_team("OPS")
-        self.fake.label("switchboard")
+        self.linear_fake = FakeLinear(clock=self.clock)
+        self.linear_fake.add_user("me", "Mustafa", me=True)
+        self.linear_fake.add_user("ana", "Ana")
+        self.linear_fake.add_team("ENG")
+        self.linear_fake.add_team("OPS")
+        self.linear_fake.label("switchboard")
         self.agents = Agents(self)
         self.linear: Any = None
 
@@ -98,7 +98,7 @@ class LinearWorld(World):
             return real(
                 *args,
                 **kwargs,
-                linear_transport=self.fake.transport(key=KEY),
+                linear_transport=self.linear_fake.transport(key=KEY),
                 linear_autopoll=False,
             )
 
@@ -133,7 +133,7 @@ class LinearWorld(World):
 
         labels = () if labelled_by is None else ("switchboard",)
         by = None if labelled_by in (None, "creation") else who(labelled_by)
-        return self.fake.add_issue(
+        return self.linear_fake.add_issue(
             team, title, assignee=who(assignee), labels=labels, labelled_by=by,
             project=project, description=description,
             history_complete=history_complete, creator=who(creator),
@@ -144,7 +144,7 @@ class LinearWorld(World):
         fake; the daemon reads it on its next poll."""
         self._stamp += 1
         auth.write_key(self.key_dir, text, stamp=f"t{self._stamp}")
-        self.fake.accept_key(text)
+        self.linear_fake.accept_key(text)
 
     # --- Switchboard side -------------------------------------------------
 
@@ -190,17 +190,21 @@ class LinearWorld(World):
         subtitle); the operation names of every request, in order."""
         issues = {
             i["identifier"]: {
-                "state": self.fake.state_of(iid),
-                "comments": self.fake.comment_heads(iid),
-                "attachments": [[t, s] for _, t, s in self.fake.attachments_on(iid)],
+                "state": self.linear_fake.state_of(iid),
+                "comments": self.linear_fake.comment_heads(iid),
+                "attachments": [
+                    [t, s] for _, t, s in self.linear_fake.attachments_on(iid)
+                ],
             }
-            for iid, i in sorted(self.fake.issues.items(), key=lambda kv: kv[1]["seq"])
+            for iid, i in sorted(
+                self.linear_fake.issues.items(), key=lambda kv: kv[1]["seq"]
+            )
         }
         return {
             "rows": self.linear_rows(),
             "ops": self.linear_ops(),
             "linear": issues,
-            "requests": list(self.fake.requests),
+            "requests": list(self.linear_fake.requests),
         }
 
     def has_delivery(self) -> bool:

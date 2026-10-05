@@ -479,7 +479,7 @@
             "https://box.ts.net/app/tasks/t1/plan"
           ],
           [
-            "PR opened: Refuse queueing a locked task (fixes ENG-99) https://github.com/octo/app/pull/1",
+            "PR opened for ENG-1: Refuse queueing a locked task (fixes ENG-99) https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -612,7 +612,7 @@
           "Plan summary:",
           "",
           "```text",
-          "Make POST /queue answer 409. Fixes ENG\u200d-99 as well.",
+          "Make POST /queue answer 409. Fixes ENG-99 as well.",
           "```",
           "",
           "## What changed",
@@ -732,7 +732,7 @@
             "https://box.ts.net/app/tasks/t1/plan"
           ],
           [
-            "PR opened: Refuse queueing a locked task (fixes ENG-99) https://github.com/octo/app/pull/1",
+            "PR opened for ENG-1: Refuse queueing a locked task (fixes ENG-99) https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -1453,7 +1453,7 @@
             "https://box.ts.net/app/tasks/t1"
           ],
           [
-            "PR opened (draft, not approved): Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "PR opened for ENG-1 (draft, not approved): Refuse queueing a locked task https://github.com/octo/app/pull/1",
             "https://github.com/octo/app/pull/1"
           ]
         ],
@@ -1614,9 +1614,7 @@
           "linear": {
             "ENG-1": {
               "attachments": [],
-              "comments": [
-                "**Switchboard** \u00b7 delivery stopped: cancelled by the operator."
-              ],
+              "comments": [],
               "state": "Todo"
             }
           },
@@ -1636,14 +1634,6 @@
               "skipped",
               0,
               false
-            ],
-            [
-              "ENG-1",
-              "comment",
-              "stopped",
-              "succeeded",
-              1,
-              false
             ]
           ],
           "requests": [
@@ -1652,8 +1642,7 @@
             "SbIssue",
             "SbTracked",
             "SbCommentCreate",
-            "SbComment",
-            "SbCommentCreate"
+            "SbComment"
           ],
           "rows": [
             [
@@ -1670,7 +1659,7 @@
         "ops": [],
         "prs": [],
         "receipts": [],
-        "step": "2 cancelled: one stopped comment, state unchanged",
+        "step": "2 cancelled: nothing reached Linear, nothing written",
         "steps": [
           [
             1,

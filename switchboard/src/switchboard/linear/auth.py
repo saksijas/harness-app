@@ -50,6 +50,10 @@ class KeyRead:
     # "off", "absent", "bad" or the first 16 hex of sha256(key): notices a
     # changed key without storing it.
     fingerprint: str
+    # M4L final fixes (1): which file held the key (device, inode, mtime and
+    # ctime), so the same key written again by `linear login` (a new inode
+    # by rename) is a change too. None when no key was read.
+    file_id: str | None = None
 
 
 def fingerprint(key: str) -> str:
@@ -147,6 +151,7 @@ def read_key(config: Config, *, owner_uid: int | None = None) -> KeyRead:
                     "bad",
                 )
             raw = os.read(fd, MAX_KEY_BYTES + 1)
+            file_id = f"{fst.st_dev}:{fst.st_ino}:{fst.st_mtime_ns}:{fst.st_ctime_ns}"
         except OSError as exc:
             why = exc.strerror or type(exc).__name__
             return KeyRead(None, f"cannot read the API key ({why})", LOGIN, "bad")
@@ -163,7 +168,7 @@ def read_key(config: Config, *, owner_uid: int | None = None) -> KeyRead:
             LOGIN,
             "bad",
         )
-    return KeyRead(text, None, None, fingerprint(text))
+    return KeyRead(text, None, None, fingerprint(text), file_id)
 
 
 def _open_dir(path: Path) -> int:

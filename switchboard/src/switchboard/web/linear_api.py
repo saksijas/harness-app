@@ -18,6 +18,7 @@ Linear is called through the intake (httpx, awaited on the loop).
 
 from collections.abc import Callable
 from dataclasses import asdict
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -25,6 +26,7 @@ from fastapi import APIRouter, HTTPException, Query
 from switchboard.activity import redact
 from switchboard.core.models import LINEAR_IDENTIFIER_RE
 from switchboard.core.service import NotFound
+from switchboard.core.store import iso
 from switchboard.linear import records as lrecords
 from switchboard.linear.intake import PollStatus, open_count
 from switchboard.linear.outbox import LinearConflict, LinearOpRow, LinearOutbox
@@ -91,6 +93,7 @@ def link_out(core: Any, task_id: str) -> LinearLinkOut | None:
         return None
     return LinearLinkOut(
         identifier=row.identifier,
+        intake=row.intake,
         url=issue_url(row.identifier, row.url),
         changed_at=row.changed_at,
         changes=row.changes,
@@ -102,6 +105,7 @@ def link_out(core: Any, task_id: str) -> LinearLinkOut | None:
 def status_out(core: Any, intake: "LinearIntake | None") -> LinearStatusOut:
     if intake is None:
         return LinearStatusOut(
+            on=False,
             configured=False,
             signed_in=False,
             viewer=None,
@@ -118,6 +122,7 @@ def status_out(core: Any, intake: "LinearIntake | None") -> LinearStatusOut:
         )
     st: PollStatus = intake.status()
     return LinearStatusOut(
+        on=intake.config.settings.linear_config_dir is not None,
         configured=st.configured,
         signed_in=st.signed_in,
         viewer=st.viewer_name,
@@ -131,7 +136,35 @@ def status_out(core: Any, intake: "LinearIntake | None") -> LinearStatusOut:
         skipped=list(st.skipped or []),
         problem=st.problem,
         fix=st.fix,
+        waiting=_waiting(core),
+        next_poll_at=_next_poll(intake, st),
     )
+
+
+# M4L final fixes (17, 18)
+def _waiting(core: Any) -> int:
+    row = core.conn.execute(
+        "SELECT COUNT(*) FROM linear_issues"
+        " WHERE intake = 'waiting_slot' AND task_id IS NULL"
+    ).fetchone()
+    return int(row[0])
+
+
+def _next_poll(intake: "LinearIntake", st: PollStatus) -> str | None:
+    """When the daemon's loop polls next: the backoff's end, else the last
+    poll plus the interval; None while paused on a rejected key (only a key
+    change or "Poll now" resumes) or before the first poll."""
+    if st.auth_failed_fingerprint is not None:
+        return None
+    if st.backoff_until:
+        return st.backoff_until
+    if st.last_poll_at is None:
+        return None
+    at = datetime.fromisoformat(st.last_poll_at)
+    return iso(at + timedelta(seconds=intake.s.poll_seconds))
+
+
+# end M4L final fixes (17, 18)
 
 
 def issues_out(core: Any, rows: list[LinearIssueRow]) -> list[LinearIssueOut]:

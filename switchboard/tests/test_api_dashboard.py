@@ -193,6 +193,9 @@ def test_accounts_and_repos_hide_paths(env):
             "checklist": None,
             "publish_draft": False,
             # end M4 Task 17
+            # M4L final fixes (8), deliberate: the Linear mapping.
+            "linear_team": None,
+            "linear_project": None,
         }
     ]
 
