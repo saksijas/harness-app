@@ -311,6 +311,13 @@ class CodexRuntime:
         session = self._sessions.get(run_id)
         return session is not None and session.conn.alive
 
+    # M4R Task 1: unknown until Task 3 reads it; None means "pid unknown"
+    # (the heartbeat then judges open tools by tool_overrun only).
+    def session_pid(self, run_id: str) -> int | None:
+        return None
+
+    # end M4R Task 1
+
     # --- WorkerRuntime ---------------------------------------------------
 
     async def start(self, spec: RunSpec, prompt: str) -> None:

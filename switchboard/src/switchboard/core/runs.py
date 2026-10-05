@@ -35,7 +35,13 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     Core,
     TaskClosedError,
 )
-from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
+from switchboard.runtimes.base import (  # M4R Task 1: ToolState, UsageSample
+    REQUEST_WITHDRAWN,
+    RunSpec,
+    ToolState,
+    UsageSample,
+    WorkerRuntime,
+)
 from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
 
 if TYPE_CHECKING:
@@ -1016,6 +1022,15 @@ class RunManager:
             return
         self.core.record_run_tool(run_id, tool[:100], summarize_tool(tool, tool_input))
 
+    # M4R Task 1: a no-op until Task 5 feeds the heartbeat monitor.
+    async def tool_state(
+        self, run_id: str, tool_id: str, state: ToolState, name: str
+    ) -> None:
+        """A tool opened or closed (RuntimeCallbacks); never raises."""
+        return None
+
+    # end M4R Task 1
+
     # M4 Task 13a
     async def record_runtime_event(
         self, run_id: str, event_kind: str, data: dict[str, Any]
@@ -1031,6 +1046,13 @@ class RunManager:
             log.exception("could not record %s for %s", event_kind, run_id)
 
     # end M4 Task 13a
+
+    # M4R Task 1: a no-op until Task 4 records it (core/usage.py).
+    async def usage(self, run_id: str, sample: UsageSample) -> None:
+        """A usage sample from the runtime (RuntimeCallbacks); never raises."""
+        return None
+
+    # end M4R Task 1
 
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
