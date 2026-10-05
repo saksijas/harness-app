@@ -1,6 +1,7 @@
 # /etc/sudoers.d/switchboard  (root:root 0440; check with: visudo -cf <file>)
 # The daemon may run exactly three commands: one wrapper per worker user, and
-# (M4) check-worker as sbworker. env_reset drops every other variable,
+# (M4) check-worker as sbworker; M4S Task 10 adds a fourth, the root
+# launcher sb-netns-exec (the last rule). env_reset drops every other variable,
 # including SWITCHBOARD_TELEGRAM_TOKEN. Kept: the
 # account's CLAUDE_CONFIG_DIR (set by Switchboard) and the variables the Claude
 # Agent SDK sets for its CLI (CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_VERSION,
@@ -35,3 +36,17 @@ switchboard ALL=(sbcodex) NOPASSWD: /usr/local/libexec/switchboard/codex-worker
 # command's whole environment itself (its SB_* roots and masks are constants
 # on the host, overridable only in tests, so sudo must never keep them).
 switchboard ALL=(sbworker) NOPASSWD: /usr/local/libexec/switchboard/check-worker
+# M4S Task 10: on a server every agent CLI starts in its role's network
+# namespace (sb-ro or sb-b-<alias>) through the root launcher
+# (deploy/sb-netns-exec), which worker-cli and codex-worker-cli exec when
+# the daemon sets SB_EGRESS_NS. It runs as root: it checks the namespace
+# and the target (both arguments, both validated; no variable names a path),
+# enters the namespace, drops to the target's fixed worker user (setpriv:
+# no capabilities, no_new_privs) and rebuilds the environment with env -i,
+# passing each target only its own list from the two lines above. Kept: the
+# union of those two lists and nothing else (no new name; the git pin stays
+# 24 names). The direct lines above stay: --version, --sb-fingerprint and
+# --sb-session-copy need no network (the nft backstop drops anything else).
+Defaults!/usr/local/libexec/switchboard/sb-netns-exec env_keep += "CLAUDE_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK_VERSION CLAUDE_CODE_SDK_READS_SESSION_STATE CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING PWD CODEX_HOME TMPDIR GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL GIT_OPTIONAL_LOCKS GIT_PAGER GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 GIT_CONFIG_KEY_2 GIT_CONFIG_VALUE_2 GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3 GIT_CONFIG_KEY_4 GIT_CONFIG_VALUE_4 GIT_CONFIG_KEY_5 GIT_CONFIG_VALUE_5 GIT_CONFIG_KEY_6 GIT_CONFIG_VALUE_6 GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE"
+switchboard ALL=(root) NOPASSWD: /usr/local/libexec/switchboard/sb-netns-exec
+# end M4S Task 10

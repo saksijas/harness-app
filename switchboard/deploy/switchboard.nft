@@ -2,6 +2,9 @@
 # 127.0.0.1:8700 instead of the Unix socket, the worker user must not reach it.
 # drop, not reject: `switchboard doctor` counts a timed-out connection as
 # DENIED, while "connection refused" reads as "nothing is listening" (FAIL).
+# M4S Task 10: the second rule (the egress backstop) is not a fallback: load
+# this file on every server, after the namespaces work (deploy/README.md).
+# end M4S Task 10
 # Load with: nft -f /etc/switchboard/switchboard.nft
 # Declaring then flushing the table makes a reload replace the rule instead
 # of adding a second copy.
@@ -11,5 +14,12 @@ table inet switchboard {
   chain output {
     type filter hook output priority 0; policy accept;
     meta skuid "sbworker" tcp dport 8700 drop
+    # M4S Task 10: the egress backstop (spec §5.3). Agent CLIs run in their
+    # role's network namespace, which this host-namespace table does not
+    # see; anything a worker user runs in the HOST namespace (a hop without
+    # SB_EGRESS_NS, a launcher bug, the check-worker) may reach loopback
+    # only. drop, not reject, as above.
+    meta skuid { "sbworker", "sbcodex" } oif != "lo" drop
+    # end M4S Task 10
   }
 }

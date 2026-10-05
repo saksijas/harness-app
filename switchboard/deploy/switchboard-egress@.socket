@@ -1,0 +1,18 @@
+# M4S Task 10 (spec §5.3): the listening socket of the egress proxy for
+# namespace %i. systemd creates it INSIDE the namespace
+# (NetworkNamespacePath=, systemd 242 or later): 127.0.0.1:3128 there is the
+# only address an agent in %i can reach. The proxy itself
+# (switchboard-egress@%i.service) runs in the host namespace and gets this
+# socket as fd 3. Installed as /etc/systemd/system/switchboard-egress@.socket
+# (root:root 0644); egress-setup enables one instance per namespace.
+[Unit]
+Description=Switchboard egress proxy socket in %i
+Requires=switchboard-netns@%i.service
+After=switchboard-netns@%i.service
+
+[Socket]
+ListenStream=127.0.0.1:3128
+NetworkNamespacePath=/run/netns/%i
+
+[Install]
+WantedBy=sockets.target
