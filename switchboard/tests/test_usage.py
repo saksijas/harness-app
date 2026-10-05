@@ -44,6 +44,23 @@ Failure modes, written before the code (AGENTS.md):
     task, or misses the step kind and account the cap question names;
 13. the daemon's tick never adds agent time (app wiring), or the gap cap
     drifts from 3 x TICK_SECONDS.
+
+The real sample shapes (Tasks 2 and 3, fed through `ConnectionSignals` and
+`SessionSignals` into RunManager's callback), each counted exactly once:
+14. a resumed Claude session (a new connection, after a daemon restart too)
+    continues its session's totals under the same segment with a larger
+    epoch-microsecond seq: its first sample must be a delta against the last
+    total, not counted in full;
+15. a Claude total that goes down (a transcript without saved totals) and
+    then grows again, all under the base segment name: the later samples are
+    deltas inside the `~n` part, never compared with the base again; a
+    ConversationResetMessage's rolled segment starts from its own values;
+16. Claude's per-turn fallback (a token delta, cost None) between running
+    totals is counted twice (once as a delta, again inside the next total);
+    its cost is unknown, so the task's cost is incomplete;
+17. a resumed Codex thread (seq back at 1 in the new session) whose total
+    continues, or restarts from zero (live item L2 decides which), is
+    counted once either way, and is priced once when prices are set.
 """
 
 import json
@@ -54,15 +71,20 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from claude_agent_sdk import ConversationResetMessage, ResultMessage
 from fastapi.testclient import TestClient
 
 import switchboard.app as app_module
 from switchboard.config import BudgetSettings, CodexPrices
 from switchboard.core import usage
+from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.core.usage import Budget, CapHit
+from switchboard.runtimes import codex_signals
 from switchboard.runtimes.base import UsageSample
+from switchboard.runtimes.claude_signals import ConnectionSignals
+from switchboard.runtimes.codex_signals import SessionSignals
 from switchboard.runtimes.fake import FakeRuntime
 from tests.test_worktrees import make_repo
 
@@ -662,3 +684,263 @@ def test_the_daemon_tick_adds_agent_time(config, monkeypatch):  # (13)
             time.sleep(0.01)
         time.sleep(0.05)  # more ticks, no more scripted time: nothing more
         assert seconds(manager.core, task["id"]) == 10.0
+
+
+# --- (14) - (17): the real sample shapes of Tasks 2 and 3 -------------------
+
+MODEL = "claude-sonnet-4-5"
+
+
+def claude_result(session="sess-1", *, totals=None, turn=None, cost=None):
+    """A ResultMessage as the CLI sends it: running totals in model_usage
+    (`totals` = (input, output, cache_read, cache_write)), or only the
+    per-turn `usage` (`turn`, the same order)."""
+    model_usage = None
+    if totals is not None:
+        inp, out, cr, cw = totals
+        model_usage = {
+            MODEL: {
+                "inputTokens": inp,
+                "outputTokens": out,
+                "cacheReadInputTokens": cr,
+                "cacheCreationInputTokens": cw,
+                "costUSD": cost,
+            }
+        }
+    usage_dict = None
+    if turn is not None:
+        inp, out, cr, cw = turn
+        usage_dict = {
+            "input_tokens": inp,
+            "output_tokens": out,
+            "cache_read_input_tokens": cr,
+            "cache_creation_input_tokens": cw,
+        }
+    return ResultMessage(
+        subtype="success",
+        duration_ms=1,
+        duration_api_ms=1,
+        is_error=False,
+        num_turns=1,
+        session_id=session,
+        total_cost_usd=cost,
+        usage=usage_dict,
+        model_usage=model_usage,
+    )
+
+
+def restarted(harness, tmp_path):
+    """The daemon restarted: a new Core and RunManager on the same file."""
+    core = Core(connect(tmp_path / "db.sqlite"))
+    return RunManager(core, harness.manager.config, {"claude": harness.fake})
+
+
+async def feed_claude(manager, run_id, *messages):
+    """One Claude connection (Task 2's per-connection signal state)."""
+    signals = ConnectionSignals(run_id)
+    for msg in messages:
+        await signals.observe(manager, msg)
+
+
+def task_totals(core, task_id):
+    b = usage.budget(core, task_id, BUDGET)
+    return b.tokens, round(b.cost_usd, 9), b.cost_complete
+
+
+async def test_claude_resume_continues_the_session_totals(harness, tmp_path):
+    core = harness.core  # (14)
+    run = await started(harness)
+    await feed_claude(
+        harness.manager,
+        run.id,
+        claude_result(totals=(100, 10, 1000, 50), cost=0.10),
+        claude_result(totals=(250, 30, 3000, 80), cost=0.25),
+    )
+    # The daemon restarts; the session resumes and its first result already
+    # carries the earlier turns (CLI 2.1.285).
+    again = restarted(harness, tmp_path)
+    await feed_claude(
+        again, run.id, claude_result(totals=(400, 40, 5000, 100), cost=0.40)
+    )
+    got = rows(core, run.id)
+    assert {r["segment"] for r in got} == {f"{run.id}:sess-1"}
+    assert [r["seq"] for r in got] == sorted(r["seq"] for r in got)
+    assert [
+        (r["input_tokens"], r["output_tokens"], r["cache_write_tokens"]) for r in got
+    ] == [(100, 10, 50), (150, 20, 30), (150, 10, 20)]
+    # The final totals, once: 400 + 40 + 100 tokens, $0.40.
+    assert task_totals(core, run.task_id) == (540, 0.40, True)
+    assert dropped(core) == []
+
+
+async def test_claude_total_down_then_base_name_samples(harness):  # (15)
+    core = harness.core
+    run = await started(harness)
+    base = f"{run.id}:sess-1"
+    await feed_claude(
+        harness.manager,
+        run.id,
+        claude_result(totals=(250, 30, 0, 0), cost=0.25),
+        claude_result(totals=(40, 5, 0, 0), cost=0.05),  # went down
+        claude_result(totals=(60, 9, 0, 0), cost=0.07),
+        claude_result(totals=(90, 10, 0, 0), cost=0.10),
+    )
+    assert [
+        (r["segment"], r["input_tokens"], r["output_tokens"])
+        for r in rows(core, run.id)
+    ] == [
+        (base, 250, 30),
+        (base + "~1", 40, 5),
+        (base + "~1", 20, 4),
+        (base + "~1", 30, 1),
+    ]
+    assert task_totals(core, run.task_id) == (280 + 100, 0.35, True)
+
+
+async def test_claude_conversation_reset_rolls_its_own_segment(harness):  # (15)
+    core = harness.core
+    run = await started(harness)
+    await feed_claude(
+        harness.manager,
+        run.id,
+        claude_result(totals=(100, 10, 0, 0), cost=0.10),
+        ConversationResetMessage(
+            new_conversation_id="c-2", uuid="u-1", session_id="sess-1"
+        ),
+        claude_result(totals=(30, 3, 0, 0), cost=0.03),
+        claude_result(totals=(50, 4, 0, 0), cost=0.05),
+    )
+    got = rows(core, run.id)
+    assert len({r["segment"] for r in got}) == 2
+    assert not any("~" in r["segment"] for r in got)  # Task 2 rolled it
+    assert task_totals(core, run.task_id) == (110 + 54, 0.15, True)
+
+
+async def test_claude_per_turn_fallback_is_counted_once(harness):  # (16)
+    core = harness.core
+    run = await started(harness)
+    await feed_claude(
+        harness.manager,
+        run.id,
+        claude_result(totals=(100, 10, 0, 0), cost=0.10),
+        claude_result(turn=(30, 5, 0, 0)),  # no model_usage: a delta, no cost
+        claude_result(totals=(150, 20, 0, 0), cost=0.20),  # includes that turn
+    )
+    got = rows(core, run.id)
+    assert [r["cost_source"] for r in got] == ["reported", "none", "reported"]
+    assert [(r["input_tokens"], r["output_tokens"]) for r in got] == [
+        (100, 10),
+        (30, 5),
+        (20, 5),  # 150/20 - 100/10 - the 30/5 already counted
+    ]
+    # 170 tokens, as the last total says; the fallback's cost is unknown.
+    assert task_totals(core, run.task_id) == (170, 0.20, False)
+
+
+async def test_claude_fallback_never_makes_a_later_total_negative(harness):
+    core = harness.core  # (16)
+    run = await started(harness)
+    await feed_claude(
+        harness.manager,
+        run.id,
+        claude_result(totals=(100, 10, 0, 0), cost=0.10),
+        claude_result(turn=(30, 5, 0, 0)),
+        claude_result(totals=(110, 12, 0, 0), cost=0.11),  # grew by less
+    )
+    got = rows(core, run.id)
+    assert {r["segment"] for r in got} == {f"{run.id}:sess-1"}  # not a reset
+    assert all(r[k] >= 0 for r in got for k in usage.COUNTERS)
+    assert got[-1]["input_tokens"] == got[-1]["output_tokens"] == 0
+    assert task_totals(core, run.task_id) == (145, 0.11, False)
+
+
+def codex_usage(thread, inp, cached, out, reasoning=0):
+    total = {
+        "inputTokens": inp,
+        "cachedInputTokens": cached,
+        "outputTokens": out,
+        "reasoningOutputTokens": reasoning,
+        "totalTokens": inp + out,
+    }
+    return {
+        "threadId": thread,
+        "turnId": "turn_1",
+        "tokenUsage": {"total": total, "last": total},
+    }
+
+
+async def feed_codex(manager, run_id, *params):
+    """One Codex session (Task 3's per-session signal state: seq from 1)."""
+    signals = SessionSignals()
+    for p in params:
+        await signals.observe(manager, run_id, codex_signals.TOKEN_USAGE, p, "thr_1")
+
+
+def codex_run(core):
+    task = core.create_task("T", "app", runtime="codex")
+    return core.create_run(task.id, "codex", "worker", "codex-a", "/w", "b")
+
+
+@pytest.mark.parametrize("priced", [False, True])
+async def test_codex_thread_resume_continuing_totals(
+    harness, tmp_path, monkeypatch, priced
+):  # (17)
+    core = harness.core
+    if priced:
+        monkeypatch.setattr(harness.manager.config.settings, "budget", PRICED)
+    run = codex_run(core)
+    await feed_codex(
+        harness.manager,
+        run.id,
+        codex_usage("thr_1", 1000, 400, 100, 30),
+        codex_usage("thr_1", 2000, 900, 250, 60),
+    )
+    again = restarted(harness, tmp_path)  # the same config object
+    await feed_codex(again, run.id, codex_usage("thr_1", 2600, 1000, 300, 70))
+    got = rows(core, run.id)
+    assert [(r["segment"], r["seq"]) for r in got] == [
+        ("thr_1", 1),
+        ("thr_1", 2),
+        ("thr_1", 3),
+    ]
+    assert [r["cache_write_tokens"] for r in got] == [0, 0, 0]
+    # Uncached input 1600 + output 300, once; 1000 cache reads not counted.
+    tokens, cost, complete = task_totals(core, run.task_id)
+    assert tokens == 1900
+    if priced:
+        assert [r["cost_source"] for r in got] == ["estimated"] * 3
+        assert cost == pytest.approx((1600 * 1.25 + 1000 * 0.125 + 300 * 10) / 1e6)
+        assert complete is True
+    else:
+        assert [r["cost_source"] for r in got] == ["none"] * 3
+        assert (cost, complete) == (0.0, False)
+    assert dropped(core) == []
+
+
+async def test_codex_thread_resume_restarting_from_zero(harness, tmp_path):  # (17)
+    core = harness.core
+    run = codex_run(core)
+    await feed_codex(
+        harness.manager,
+        run.id,
+        codex_usage("thr_1", 1000, 400, 100),
+        codex_usage("thr_1", 2000, 900, 250),
+    )
+    again = restarted(harness, tmp_path)
+    await feed_codex(
+        again,
+        run.id,
+        codex_usage("thr_1", 300, 100, 20),  # this session's own total
+        codex_usage("thr_1", 500, 150, 40),
+    )
+    assert [
+        (r["segment"], r["seq"], r["input_tokens"], r["output_tokens"])
+        for r in rows(core, run.id)
+    ] == [
+        ("thr_1", 1, 600, 100),
+        ("thr_1", 2, 500, 150),
+        ("thr_1~1", 1, 200, 20),
+        ("thr_1~1", 2, 150, 20),
+    ]
+    # Both sessions' final totals, once: (1100 + 250) + (350 + 40).
+    assert task_totals(core, run.task_id)[0] == 1350 + 390

@@ -6,14 +6,20 @@ each in one `core.tx()`. Numbers come only from the runtimes' structured
 messages (`UsageSample`), never from agent text.
 
 - `record`: a `running_total` sample becomes a delta against the last total
-  of its segment. A total that went down is a reset the runtime did not
-  report: it starts segment `<segment>~<n>` with its own values, never a
-  negative delta. A reported cost is always a running total of its segment,
-  whatever the token kind: Claude's `total_cost_usd` is one per connection
-  (the SDK's ConversationResetMessage docstring), also on a ResultMessage
-  whose tokens come as a per-query delta. Codex reports no cost: it is
-  priced with `budget.codex_usd_per_mtok` (`estimated`), else
-  `cost_source: none` and the task's cost is incomplete for good.
+  of its segment (the previous row in insertion order: Claude's seq is epoch
+  microseconds, Codex's restarts per session), less the `delta` samples
+  already counted since that total (Claude's per-turn fallback, which the
+  next total includes), never below 0. A total that went down is a reset
+  the runtime did not report: it starts segment `<segment>~<n>` with its own
+  values, never a negative delta, and later samples under the base name
+  record into the latest `~n` part. A reported cost is a running total of
+  its segment (Claude's `total_cost_usd`; Task 2 sends None with a token
+  delta). Codex reports no cost: it is priced with `budget.codex_usd_per_mtok`
+  (`estimated`), else `cost_source: none`; any other sample without a cost is
+  `none` too. Either way the task's cost is incomplete for good.
+- Segments as Tasks 2 and 3 send them: Claude `<run>:<session id>` (a
+  resumed session continues its totals, so its first sample is a delta;
+  a ConversationResetMessage rolls the name itself), Codex the thread id.
 - Tokens toward the cap: uncached input + output + cache writes (R13).
   Cache reads are recorded, never counted; reasoning is inside output.
 - A seq a segment already has (a Codex thread resumed after a daemon
@@ -31,7 +37,7 @@ import json
 import logging
 import math
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
@@ -176,26 +182,38 @@ def _reset_segment(core: Core, run_id: str, segment: str) -> str:
     return f"{segment}{RESET_MARK}{n + 1}"
 
 
-def _baselines(
-    core: Core, run_id: str, segment: str
-) -> tuple[dict[str, Any] | None, float | None]:
-    """The last running total and the last reported cost of `segment`, as
-    the runtime sent them (`raw_json.sample`)."""
+@dataclass
+class _Baseline:
+    """What a new sample of a segment is measured against, newest first:
+    the last running total and the last reported cost as the runtime sent
+    them (`raw_json.sample`), and the `delta` rows counted since that total
+    (since the segment began when it has none)."""
+
     total: dict[str, Any] | None = None
     cost: float | None = None
+    since_total: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(COUNTERS, 0)
+    )
+
+
+def _baseline(core: Core, run_id: str, segment: str) -> _Baseline:
+    base = _Baseline()
     for row in core.conn.execute(
-        "SELECT raw_json FROM run_usage WHERE run_id = ? AND segment = ?"
-        " ORDER BY rowid DESC",
+        "SELECT * FROM run_usage WHERE run_id = ? AND segment = ? ORDER BY rowid DESC",
         (run_id, segment),
     ):
         sent = json.loads(row["raw_json"]).get("sample") or {}
-        if total is None and sent.get("kind") == "running_total":
-            total = sent
-        if cost is None and sent.get("cost_usd") is not None:
-            cost = float(sent["cost_usd"])
-        if total is not None and cost is not None:
+        if base.total is None:
+            if sent.get("kind") == "running_total":
+                base.total = sent
+            else:  # recorded as is: these counts are already in the task
+                for name in COUNTERS:
+                    base.since_total[name] += int(row[name])
+        if base.cost is None and sent.get("cost_usd") is not None:
+            base.cost = float(sent["cost_usd"])
+        if base.total is not None and base.cost is not None:
             break
-    return total, cost
+    return base
 
 
 def _free_seq(core: Core, run_id: str, segment: str, seq: int) -> int:
@@ -239,14 +257,21 @@ def record(core: Core, run: Run, sample: UsageSample, settings: BudgetSettings) 
     raw_json = _raw_json(sample)
     with core.tx():
         segment = _current_segment(core, run.id, sample.segment)
-        last_total, last_cost = _baselines(core, run.id, segment)
+        base = _baseline(core, run.id, segment)
         counts = {name: int(getattr(sample, name)) for name in COUNTERS}
         cost = None if sample.cost_usd is None else float(sample.cost_usd)
-        if sample.kind == "running_total" and last_total is not None:
-            counts = {n: counts[n] - int(last_total.get(n) or 0) for n in COUNTERS}
-        if cost is not None and last_cost is not None:
-            cost -= last_cost
-        if min(counts.values()) < 0 or (cost is not None and cost < 0):
+        went_down = False
+        if sample.kind == "running_total":
+            if base.total is not None:
+                counts = {n: counts[n] - int(base.total.get(n) or 0) for n in COUNTERS}
+                went_down = min(counts.values()) < 0
+            # The total includes the delta samples counted since the last
+            # one: count them once (never below 0 if it grew by less).
+            counts = {n: max(counts[n] - base.since_total[n], 0) for n in COUNTERS}
+        if cost is not None and base.cost is not None:
+            cost -= base.cost
+            went_down = went_down or cost < 0
+        if went_down:
             # A reset the runtime did not report: a new segment, its own
             # values (M4R spec §7.1), never a negative delta.
             segment = _reset_segment(core, run.id, sample.segment)
