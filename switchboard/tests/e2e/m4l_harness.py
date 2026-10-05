@@ -222,3 +222,103 @@ class LinearWorld(World):
         Linear snapshot and `extra`."""
         m4 = self.snapshot() if self.has_delivery() else {}
         self.record(step, **m4, linear=self.linear_snapshot(), **extra)
+
+
+# M4L Task 14
+# Driving one Linear delivery through M4's scripted agents (plan Task 14's
+# `run_plan_to_gate` / `approve_latest_plan` / `run_build_review_publish`,
+# built from m4_harness's `open_run` and `Agents`), and the key-secrecy
+# sweep: every place Switchboard records text, searched for a key.
+
+
+def plan_to_gate(
+    w: LinearWorld,
+    seen: set[str],
+    *,
+    criteria: tuple[str, ...] | list[str] = ("POST /queue answers 409",),
+    summary: str = "Make POST /queue answer 409 for a locked task.",
+) -> dict:
+    """The running plan step's run writes its plan and ends its turn; the
+    plan gate question (sent to Telegram)."""
+    _, prun = m4_harness.open_run(w, "plan", seen)
+    w.agents.plan(prun, criteria=criteria, summary=summary)
+    w.agents.finish(prun)
+    gate = w.wait(w.question, "the plan gate")
+    w.wait(lambda: w.telegram.sent, "the plan gate on Telegram")
+    return gate
+
+
+def answer_gate(w: LinearWorld, gate: dict, action: str = "approve") -> None:
+    r = w.answer(gate["id"], {"action": action})
+    assert r.status_code == 200, r.text
+
+
+def build(
+    w: LinearWorld,
+    seen: set[str],
+    *,
+    message: str = "queue: 409 for a locked task",
+    purpose: str | None = None,
+) -> tuple[dict, dict, str]:
+    """The next build run commits the change and ends its turn: (step, run,
+    head)."""
+    step, run = m4_harness.open_run(w, "build", seen)
+    if purpose is not None:
+        assert step["purpose"] == purpose, step["purpose"]
+    head = w.agents.build(run, files=m4_harness.QUEUE_FILES, message=message)
+    w.agents.finish(run)
+    return step, run, head
+
+
+def review(w: LinearWorld, seen: set[str], verdict: str = "approved") -> None:
+    _, run = m4_harness.open_run(w, "review", seen)
+    w.agents.review(run, verdict=verdict)
+    w.agents.finish(run)
+
+
+def wait_status(w: LinearWorld, status: str, seconds: float = 60) -> None:
+    w.wait(lambda: w.workflow()["status"] == status, f"the delivery {status}", seconds)
+    w.settle()
+
+
+def op_rows(w: LinearWorld) -> list[dict]:
+    """Every Linear op with its id, error and request, in derivation order."""
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT id, kind, milestone, state, attempts, error, request_json"
+            " FROM linear_ops ORDER BY rowid"
+        ).fetchall()
+    )
+    return [{**dict(r), "request": json.loads(r["request_json"])} for r in rows]
+
+
+def recorded_texts(w: LinearWorld) -> dict[str, str]:
+    """Everything Switchboard recorded that a key could leak into: the
+    database (every table, `iterdump`, events included), the Telegram fake's
+    texts, the orchestrator's prompts and tool results, every agent prompt
+    and RunSpec, and the artifact transcript so far."""
+
+    def dump() -> str:
+        return "\n".join(w.core.conn.iterdump())
+
+    out = {
+        "db": w.call(dump),
+        "telegram": json.dumps(w.telegram.sent, default=str),
+        "brain": json.dumps([w.brain_prompts, w.brain_calls], default=str),
+        "transcript": json.dumps(w.transcript.steps, default=str),
+    }
+    for name, rt in w.runtimes.items():
+        started = getattr(rt, "started", [])
+        out[f"runtime {name}"] = json.dumps([[repr(s), p] for s, p in started])
+    return out
+
+
+def assert_no_key(texts: dict[str, str], *keys: str) -> None:
+    """No key (nor its part after `lin_api_`) in any of `texts`."""
+    for where, text in texts.items():
+        for key in keys:
+            assert key not in text, f"a Linear key is in {where}"
+            assert key[8:] not in text, f"a Linear key's secret part is in {where}"
+
+
+# end M4L Task 14

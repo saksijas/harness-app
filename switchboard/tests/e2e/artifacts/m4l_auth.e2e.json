@@ -1,0 +1,336 @@
+{
+  "worlds": {
+    "key": [
+      {
+        "candidates": [],
+        "check_env": {
+          "direct (test runner)": [
+            "CI",
+            "HOME",
+            "LANG",
+            "PATH",
+            "TMPDIR"
+          ],
+          "linux": [
+            "CI",
+            "HOME",
+            "LANG",
+            "PATH",
+            "TMPDIR"
+          ],
+          "macos": [
+            "CI",
+            "HOME",
+            "LANG",
+            "PATH",
+            "SB_CHECK_ID",
+            "TMPDIR"
+          ]
+        },
+        "claude_env": {
+          "LINEAR_API_KEY": "",
+          "LINEAR_WORKSPACE_TOKEN": "",
+          "SWITCHBOARD_LINEAR_API_KEY": ""
+        },
+        "codex_env": [
+          "CODEX_HOME",
+          "HOME",
+          "LANG",
+          "LC_CTYPE",
+          "PATH",
+          "TERM",
+          "TMPDIR",
+          "TZ"
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "spec_fields": [
+          "allow_mcp",
+          "auto_allow_commands",
+          "capability",
+          "config_dir",
+          "cwd",
+          "disable_mcp",
+          "effort",
+          "git_dir",
+          "instructions",
+          "legacy_setup",
+          "model",
+          "plugins",
+          "routine_tool",
+          "run_id",
+          "runtime",
+          "session_id",
+          "skills"
+        ],
+        "step": "1 the plan run: no worker sees the key",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "active"
+      },
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "status": {
+          "backoff_until": null,
+          "configured": true,
+          "fix": "switchboard linear login",
+          "last_error": "Linear rejected the API key",
+          "last_poll_at": "2026-10-05T09:00:00+00:00",
+          "max_open": 3,
+          "open": 1,
+          "problem": "Linear rejected the API key",
+          "signed_in": false,
+          "skipped": [],
+          "truncated": false,
+          "viewer": "Mustafa",
+          "workspace": "Acme"
+        },
+        "step": "2 the key revoked: paused, one notice",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [
+          [
+            "Linear rejected the API key; Switchboard stopped reading Linear. Fix: switchboard linear login"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "active"
+      },
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "status": {
+          "backoff_until": null,
+          "configured": true,
+          "fix": null,
+          "last_error": null,
+          "last_poll_at": "2026-10-05T09:00:00+00:00",
+          "max_open": 3,
+          "open": 1,
+          "problem": null,
+          "signed_in": true,
+          "skipped": [],
+          "truncated": false,
+          "viewer": "Mustafa",
+          "workspace": "Acme"
+        },
+        "step": "3 a new key: resumed without a restart",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [
+          [
+            "Linear rejected the API key; Switchboard stopped reading Linear. Fix: switchboard linear login"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "active"
+      }
+    ],
+    "off": [
+      {
+        "api": [
+          [
+            "GET",
+            "/api/linear",
+            "200"
+          ],
+          [
+            "POST",
+            "/api/linear/poll",
+            "409"
+          ],
+          [
+            "GET",
+            "/api/linear/issues",
+            "409"
+          ],
+          [
+            "POST",
+            "/api/linear/deliver",
+            "409"
+          ]
+        ],
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {},
+          "ops": [],
+          "requests": [],
+          "rows": []
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "status": {
+          "backoff_until": null,
+          "configured": false,
+          "fix": "switchboard linear login, then restart the daemon",
+          "last_error": null,
+          "last_poll_at": null,
+          "max_open": 0,
+          "open": 0,
+          "problem": "Linear is off (linear_config_dir is not set)",
+          "signed_in": false,
+          "skipped": [],
+          "truncated": false,
+          "viewer": null,
+          "workspace": null
+        },
+        "step": "1 Linear off: the API says so, M4 works",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "waiting_operator"
+      }
+    ]
+  }
+}

@@ -1,0 +1,1608 @@
+{
+  "worlds": {
+    "resilience": [
+      {
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [],
+          "requests": [
+            "SbViewer",
+            "SbDiscover"
+          ],
+          "rows": []
+        },
+        "step": "a1 rate limited: no request until the reset"
+      },
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "step": "a2 after the reset: admitted, the cursor moved",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "active"
+      },
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [],
+        "receipts": [],
+        "step": "b outages back off 60/120/240 s; a success resets",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "active"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [],
+              "comments": [],
+              "state": "Todo"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "uncertain",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "uncertain",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "uncertain",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "uncertain",
+              1,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "pr_opened",
+              "skipped",
+              0,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "c1 delivered while Linear refused every write",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ],
+        "workflow": "delivered"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [
+                [
+                  "PR #1: Refuse queueing a locked task",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+              ],
+              "state": "In Progress"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "pr_opened",
+              "skipped",
+              0,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbComment",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachments",
+            "SbAttachmentCreate",
+            "SbComment",
+            "SbCommentCreate"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "c2 faults cleared: every op once, no duplicate",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ],
+        "workflow": "delivered"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "doctor": [
+          [
+            "linear",
+            true
+          ],
+          [
+            "linear key",
+            true
+          ],
+          [
+            "linear auth",
+            true
+          ],
+          [
+            "linear mapping",
+            false
+          ]
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [
+                [
+                  "PR #1: Refuse queueing a locked task",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+              ],
+              "state": "In Progress"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "pr_opened",
+              "skipped",
+              0,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbComment",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachments",
+            "SbAttachmentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbViewer",
+            "SbWorkspace"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ]
+          ]
+        },
+        "mapping": "app: team ENG has no state 'In Review'",
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "e doctor names the missing state",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ],
+        "workflow": "delivered"
+      },
+      {
+        "candidates": [],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [
+                [
+                  "PR #1: Refuse queueing a locked task",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+              ],
+              "state": "In Progress"
+            },
+            "ENG-2": {
+              "attachments": [],
+              "comments": [
+                "squatting"
+              ],
+              "state": "In Progress"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "pr_opened",
+              "skipped",
+              0,
+              false
+            ],
+            [
+              "ENG-2",
+              "comment",
+              "plan_approved",
+              "failed",
+              1,
+              false
+            ],
+            [
+              "ENG-2",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbComment",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachments",
+            "SbAttachmentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbViewer",
+            "SbWorkspace",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbComment",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbCommentCreate",
+            "SbComment"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ],
+            [
+              "ENG-2",
+              "admitted",
+              null,
+              "app",
+              "t2",
+              [],
+              null
+            ]
+          ]
+        },
+        "ops": [],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [],
+        "step": "g a teammate's comment under our id: failed, ID_TAKEN",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "running"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ],
+          [
+            "\ud83e\udded Linear issue ENG-2 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t2/plan"
+          ]
+        ],
+        "validations": [],
+        "verdicts": [],
+        "workflow": "active"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha2"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [
+                [
+                  "PR #1: Refuse queueing a locked task",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+              ],
+              "state": "In Progress"
+            },
+            "ENG-2": {
+              "attachments": [
+                [
+                  "PR #2: Speed up the inbox",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "squatting"
+              ],
+              "state": "Done"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "pr_opened",
+              "skipped",
+              0,
+              false
+            ],
+            [
+              "ENG-2",
+              "comment",
+              "plan_approved",
+              "failed",
+              1,
+              false
+            ],
+            [
+              "ENG-2",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-2",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-2",
+              "comment",
+              "pr_opened",
+              "failed",
+              6,
+              false
+            ],
+            [
+              "ENG-2",
+              "state",
+              "pr_opened",
+              "skipped",
+              0,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbComment",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachments",
+            "SbAttachmentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbViewer",
+            "SbWorkspace",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbComment",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbCommentCreate",
+            "SbComment",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ],
+            [
+              "ENG-2",
+              "admitted",
+              null,
+              "app",
+              "t2",
+              [],
+              "moved to Done in Linear"
+            ]
+          ]
+        },
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ],
+          [
+            2,
+            false,
+            "sha2",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "d1 six failures: the PR comment failed",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ],
+          [
+            "\ud83e\udded Linear issue ENG-2 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t2/plan"
+          ],
+          [
+            "PR opened: Speed up the inbox https://github.com/octo/app/pull/2",
+            "https://github.com/octo/app/pull/2"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig2"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ],
+        "workflow": "delivered"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha2"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "linear": {
+          "linear": {
+            "ENG-1": {
+              "attachments": [
+                [
+                  "PR #1: Refuse queueing a locked task",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "**Switchboard** \u00b7 plan approved, building now",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/1"
+              ],
+              "state": "In Progress"
+            },
+            "ENG-2": {
+              "attachments": [
+                [
+                  "PR #2: Speed up the inbox",
+                  "Ready for review"
+                ]
+              ],
+              "comments": [
+                "squatting",
+                "**Switchboard** \u00b7 pull request opened: https://github.com/octo/app/pull/2"
+              ],
+              "state": "Done"
+            }
+          },
+          "ops": [
+            [
+              "ENG-1",
+              "comment",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "plan_approved",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "comment",
+              "pr_opened",
+              "succeeded",
+              2,
+              false
+            ],
+            [
+              "ENG-1",
+              "state",
+              "pr_opened",
+              "skipped",
+              0,
+              false
+            ],
+            [
+              "ENG-2",
+              "comment",
+              "plan_approved",
+              "failed",
+              1,
+              false
+            ],
+            [
+              "ENG-2",
+              "state",
+              "plan_approved",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-2",
+              "attachment",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-2",
+              "comment",
+              "pr_opened",
+              "succeeded",
+              1,
+              false
+            ],
+            [
+              "ENG-2",
+              "state",
+              "pr_opened",
+              "skipped",
+              0,
+              false
+            ]
+          ],
+          "requests": [
+            "SbViewer",
+            "SbDiscover",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbComment",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbAttachments",
+            "SbAttachmentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbViewer",
+            "SbWorkspace",
+            "SbViewer",
+            "SbDiscover",
+            "SbIssue",
+            "SbTracked",
+            "SbCommentCreate",
+            "SbComment",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbIssueUpdateState",
+            "SbCommentCreate",
+            "SbComment",
+            "SbViewer",
+            "SbDiscover",
+            "SbTracked",
+            "SbAttachmentCreate",
+            "SbCommentCreate",
+            "SbIssueState",
+            "SbTeamStates",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate",
+            "SbComment",
+            "SbCommentCreate"
+          ],
+          "rows": [
+            [
+              "ENG-1",
+              "admitted",
+              null,
+              "app",
+              "t1",
+              [],
+              null
+            ],
+            [
+              "ENG-2",
+              "admitted",
+              null,
+              "app",
+              "t2",
+              [],
+              "moved to Done in Linear"
+            ]
+          ]
+        },
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ],
+          [
+            2,
+            false,
+            "sha2",
+            "sb-bot"
+          ]
+        ],
+        "receipts": [
+          [
+            "unit",
+            "passed",
+            0,
+            "..                                                                       [100%]\n2 passed <duration>"
+          ]
+        ],
+        "step": "d2 retried by the operator: sent once",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "telegram": [
+          [
+            "\ud83e\udded Linear issue ENG-1 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "PR opened: Refuse queueing a locked task https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ],
+          [
+            "\ud83e\udded Linear issue ENG-2 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t2/plan"
+          ],
+          [
+            "PR opened: Speed up the inbox https://github.com/octo/app/pull/2",
+            "https://github.com/octo/app/pull/2"
+          ]
+        ],
+        "validations": [
+          [
+            1,
+            "passed",
+            "dig2"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ],
+        "workflow": "delivered"
+      }
+    ]
+  }
+}
