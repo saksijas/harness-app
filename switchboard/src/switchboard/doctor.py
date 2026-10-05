@@ -1093,6 +1093,19 @@ def _root_owned_problem(path: str) -> str | None:
     return None
 
 
+# M4 final security review (C1): what doctor says about a macOS laptop.
+MACOS_BEST_EFFORT = (
+    "laptop sandbox on darwin (sandbox-exec), best effort: the profile is "
+    "(allow default) with denials (network, writes outside the checkout and "
+    "per-user temp, credential reads, every mach service but a short "
+    "allowlist, LaunchServices, AppleEvents, launcher binaries); other "
+    "escape vectors may exist, and a command can read the launch environment "
+    "of the operator's processes (keep the Telegram token in "
+    "telegram_token_file). Validate untrusted code on a Linux server "
+    f"(check-worker, {DELIVERY_DOC})"
+)
+
+
 def _delivery_sandbox(
     config: Config, runner: Runner, platform: str, daemon_user: str
 ) -> Check:
@@ -1126,6 +1139,9 @@ def _delivery_sandbox(
     if (problem := sandbox_problem(config, platform=platform)) is not None:
         return Check(name, False, problem)
     if not (s.worker_user and hop is not None):
+        # M4 final security review (C1): sandbox-exec is best effort.
+        if platform == "darwin":
+            return Check(name, True, MACOS_BEST_EFFORT, warn=True)
         return Check(name, True, f"laptop sandbox on {platform}")
     problems = [p for p in map(_root_owned_problem, (str(hop), CHECK_WORKER)) if p]
     if problems:

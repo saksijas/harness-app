@@ -182,8 +182,29 @@ checkout (and `/dev/null`, `/dev/tty`, the per-user temp folders under
 `/private/var/folders`), reads of the account dirs, the gh dir, the state dir and every
 M3c credential location (`~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, ...), and
 Keychain lookups through the security daemon (`mach-lookup` of
-`com.apple.SecurityServer` / `com.apple.securityd`). The command still runs as you, can
-read the rest of your home directory and can talk to other local services. A
+`com.apple.SecurityServer` / `com.apple.securityd`). M4 final security review (C1): a
+command could ask LaunchServices to start an app bundle from the checkout (`open X.app`,
+`LSOpenCFURLRef`, AppleEvents), and launchd ran it **outside** the sandbox. The profile
+now denies every `mach-lookup` except an allowlist (user/group lookups, notifications,
+logging; with the network opt-in also DNS, `trustd` and SystemConfiguration), denies
+LaunchServices (`com.apple.coreservices.launchservicesd`, `com.apple.lsd.*`, the
+quarantine resolver, `coreservicesd`, the AppleEvents server), the pasteboard and the
+security daemons explicitly after every allow, denies `appleevent-send`, denies running
+`/usr/bin/open`, `/bin/launchctl`, `/usr/bin/osascript`, `/usr/bin/automator` and
+`/usr/bin/shortcuts`, and denies `process-info*` on other processes. python, git, make,
+cc, swift, node and npm were measured to work under it; tools that need other system
+services (Xcode builds, simulators, the Keychain) do not. A test runs the escape for real
+on a Mac (`test_macos_sandbox_stops_the_launchservices_escape`). Residual risk, recorded
+as accepted: the profile is still `(allow default)` with denials, so other escape
+vectors may exist; `process-info*` does not stop `sysctl(KERN_PROCARGS2)`, so a command
+can read the launch environment of your other processes, including the daemon's (keep
+the Telegram token in `telegram_token_file`, not the environment); the per-user temp
+folders under `/private/var/folders` stay writable. Doctor's `delivery sandbox` is a WARN
+on macOS that says so; validate untrusted code on a Linux server (`check-worker`). A
+`setsid` child of a command is found by its `SB_CHECK_ID` environment marker and killed
+when the command ends (M10; a child started with a scrubbed environment escapes that).
+The command still runs as you, can read the rest of your home directory and can talk to
+other local services over sockets. A
 `network: true` command is refused on a Mac (at admission, in doctor and in the runner)
 unless the repo sets `validation.macos_network: true`. There is no unsandboxed mode: with
 no sandbox available a delivery stops with an infrastructure error and doctor's
@@ -1282,7 +1303,8 @@ adjusting a fake.
 - (f) **`sandbox-exec` on the operator's Mac** (laptop mode): network denied, a write
   outside the checkout denied, reads of an account dir, `~/.ssh` and `~/.config/gh`
   denied, `security find-generic-password` fails (the `mach-lookup` denial), and the
-  rendered profile parses.
+  rendered profile parses. M4 final security review: `open -g -j -n <checkout>/X.app`
+  fails and the bundle never runs (the darwin test does this on every run).
 - (g) **`safe.directory` with the git pin.** `git status` as `sbcodex` (and `sbworker`)
   in a plan and a review checkout: the pinned read-only env (with
   `GIT_CONFIG_GLOBAL=/dev/null`) must not hit "dubious ownership"; the pairs 4 and 5
@@ -1437,9 +1459,11 @@ commands run in bubblewrap started by the daemon on Linux, or under `sandbox-exe
 `deploy/check-worker.sb` on macOS, best effort ("Accepted risk: validation runs
 candidate code": the command runs as you, reads the rest of your home and can reach
 local services; credentials, account dirs, the gh dir, the state dir and Keychain
-lookups are denied). A `network: true` command needs `validation.macos_network: true` on
-a Mac. Doctor's `delivery sandbox` says `laptop sandbox on darwin` (or `linux`) when it
-works. M4 live check (f) has not been run on a Mac yet.
+lookups are denied; on macOS also LaunchServices, AppleEvents and every mach service
+outside a short allowlist, see section 4). A `network: true` command needs
+`validation.macos_network: true` on a Mac. Doctor's `delivery sandbox` says `laptop
+sandbox on linux` when it works, and on a Mac a WARN: `laptop sandbox on darwin
+(sandbox-exec), best effort` with the residual risk. M4 live check (f) has not been run on a Mac yet.
 
 <!-- M3c github login -->
 GitHub on a laptop: off until you sign the daemon in (`~/.config/gh` is never used).

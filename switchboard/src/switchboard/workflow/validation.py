@@ -17,8 +17,11 @@ Sandboxes (there is no unsandboxed mode):
   (MACOS_PROFILE below; a test keeps the two equal). Best effort, see
   deploy/README.md: `(allow default)` with denials for the network, writes
   outside the checkout and per-user temp, reads of the account dirs, the gh
-  dir, the state dir and every M3c credential location, and the security
-  daemon (Keychain). `network: true` needs `validation.macos_network: true`.
+  dir, the state dir and every M3c credential location, every mach service
+  but an allowlist (LaunchServices, AppleEvents and the security daemon
+  explicitly), AppleEvents, the launcher binaries and other processes' info
+  (M4 final security review, C1). `network: true` needs
+  `validation.macos_network: true`.
 A server (worker_user) without the hop never falls back to a laptop sandbox
 started as the daemon user: `sandbox_problem` names the fix and the
 validation ends as `infra_error`.
@@ -35,6 +38,7 @@ import hashlib
 import json
 import os
 import platform as platform_mod
+import secrets
 import shutil
 import signal
 import subprocess
@@ -69,19 +73,63 @@ MACOS_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 SCRATCH_SH = 'mkdir -p -- "$HOME" "$TMPDIR" && exec "$@"'
 
 # deploy/check-worker.sb, packaged (test_deploy keeps the two equal).
+# M4 final security review (C1): `(allow default)` let a command ask
+# LaunchServices (`open X.app`, LSOpenCFURLRef, AppleEvents) to start a
+# bundle from the checkout; launchd starts it OUTSIDE the sandbox. Every
+# mach service is now denied except an allowlist (user/group lookups,
+# notifications, logging; DNS and certificates only with the network
+# opt-in, @NETWORK@): launchd offers hundreds of services and any of them
+# may act outside the sandbox, so a denylist cannot be complete, while
+# python, git, make, cc, swift, node and npm were measured to need none of
+# the others (macOS 27). The explicit denies after the allows (SBPL: last
+# match wins) keep LaunchServices, AppleEvents, the pasteboard and the
+# security daemons out even if an allow is widened later. Launchers are
+# refused by path, AppleEvents are refused, and other processes' info too.
+# Still best effort (`(allow default)`): see deploy/README.md.
 MACOS_PROFILE = """\
 (version 1)
 (allow default)
 (deny network*)
+(deny mach-lookup)
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo")
+       (global-name "com.apple.system.notification_center")
+       (global-name "com.apple.system.logger")
+       (global-name "com.apple.logd")
+       (global-name "com.apple.diagnosticd"))
 @NETWORK@
+(deny mach-lookup (global-name "com.apple.SecurityServer")
+       (global-name "com.apple.securityd")
+       (global-name "com.apple.coreservices.launchservicesd")
+       (global-name-prefix "com.apple.lsd.")
+       (global-name "com.apple.coreservices.quarantine-resolver")
+       (global-name "com.apple.coreservices.appleevents")
+       (global-name "com.apple.CoreServices.coreservicesd")
+       (global-name "com.apple.pasteboard.1"))
+(deny appleevent-send)
+(deny process-exec (literal "/usr/bin/open") (literal "/bin/launchctl")
+       (literal "/usr/bin/osascript") (literal "/usr/bin/automator")
+       (literal "/usr/bin/shortcuts"))
+(deny process-info* (target others))
 (deny file-write*)
 (allow file-write* (subpath "@CHECKOUT@") (literal "/dev/null") (literal "/dev/tty")
        (regex #"^/private/var/folders/"))
 @DENY_READ_RULE@
 (allow file-read* (subpath "@CHECKOUT@"))
-(deny mach-lookup (global-name "com.apple.SecurityServer")
-       (global-name "com.apple.securityd"))
 """
+# What `@NETWORK@` becomes with the repo's opt-in: the network, DNS and
+# certificate checks (TLS), nothing else.
+MACOS_NETWORK_RULE = """\
+(allow network*)
+(allow mach-lookup (global-name "com.apple.mDNSResponder")
+       (global-name "com.apple.dnssd.service")
+       (global-name "com.apple.trustd")
+       (global-name "com.apple.trustd.agent")
+       (global-name "com.apple.SystemConfiguration.configd")
+       (global-name "com.apple.SystemConfiguration.DNSConfiguration"))"""
+# M4 final security review (M10): set in every macOS launch; the executor
+# kills whatever still carries it after the command (a `setsid` child left
+# the killed process group). See _kill_marked.
+CHECK_ID_ENV = "SB_CHECK_ID"
 
 MACOS_NETWORK_REFUSAL = (
     "network: true needs `validation.macos_network: true` on a macOS laptop "
@@ -204,7 +252,7 @@ def render_macos_profile(checkout: Path, deny_read: list[Path], network: bool) -
         rule = ""  # a bare (deny file-read*) would deny every read
     return (
         MACOS_PROFILE.replace("@CHECKOUT@", real)
-        .replace("@NETWORK@", "(allow network*)" if network else "")
+        .replace("@NETWORK@", MACOS_NETWORK_RULE if network else "")
         .replace("@DENY_READ_RULE@", rule)
     )
 
@@ -322,6 +370,7 @@ class SandboxCheckRunner:
             profile = render_macos_profile(real, deny, network=cmd.network)
         except ValueError as exc:
             raise SandboxRefusal(str(exc)) from exc
+        env[CHECK_ID_ENV] = secrets.token_hex(16)  # M10
         return Launch([SANDBOX_EXEC, "-p", profile, "--", *inner], env, workdir)
 
 
@@ -473,6 +522,46 @@ def _killpg(pid: int, sig: int) -> None:
         os.killpg(pid, sig)
 
 
+# M4 final security review (M10)
+PS = "/bin/ps"
+
+
+def _marked_pids(marker: str) -> list[int]:
+    """Processes of this user whose launch environment carries
+    `SB_CHECK_ID=<marker>` (`ps -E` shows it). Best effort: a process that
+    started a child with a scrubbed environment hides that child."""
+    try:
+        res = subprocess.run(
+            [PS, "-E", "-ww", "-x", "-o", "pid=,command="],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    needle = f"{CHECK_ID_ENV}={marker}"
+    pids = []
+    for line in res.stdout.splitlines():
+        pid, _, rest = line.strip().partition(" ")
+        if pid.isdigit() and needle in rest.split() and int(pid) != os.getpid():
+            pids.append(int(pid))
+    return pids
+
+
+def _kill_marked(marker: str) -> None:
+    """SIGKILL every process a macOS check left behind: `setsid` children
+    are outside the process group the executor kills. Linux needs none of
+    this (bubblewrap's PID namespace ends with the command; the server's
+    check-worker runs under `timeout --kill-after` in one, too)."""
+    for pid in _marked_pids(marker):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+
+
+# end M4 final security review (M10)
+
+
 def _open_log(log_path: Path) -> int:
     log_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
@@ -547,6 +636,8 @@ async def execute(
         _killpg(proc.pid, signal.SIGKILL)
         raise
     finally:
+        if marker := launch.env.get(CHECK_ID_ENV):  # M10
+            await asyncio.to_thread(_kill_marked, marker)
         await asyncio.wait({reader}, timeout=5)
         reader.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):

@@ -35,6 +35,8 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import os
+import re
 import shutil
 import socket
 import subprocess
@@ -411,7 +413,10 @@ def test_check_env_never_carries_secrets(monkeypatch, tmp_path, config, mode):
             assert env == {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
         else:
             assert env["HOME"].startswith(str(tmp_path))
-            assert set(env) == {"PATH", "LANG", "CI", "HOME", "TMPDIR"}
+            # M4 final security review (M10): a macOS launch also carries
+            # its process marker (a random id, no secret).
+            marker = {"SB_CHECK_ID"} if mode == "macos" else set()
+            assert set(env) == {"PATH", "LANG", "CI", "HOME", "TMPDIR"} | marker
 
 
 def test_server_argv_goes_through_the_hop(tmp_path, config):
@@ -759,3 +764,372 @@ def test_doctor_judges_the_sandbox_with_the_real_module(tmp_path, config, monkey
     config.settings.delivery.check_worker_cli = tmp_path / "check-worker-cli"
     server = sandbox_check("linux")
     assert not server.ok and "check-worker-cli" in server.detail
+
+
+# --- M4 final security review (C1, I4, M10) ------------------------------------
+# Failure modes (written before the code):
+# C1. A command in the macOS sandbox asks LaunchServices to start an app
+#     bundle from the checkout (`open X.app`, `/bin/sh -c open`, a direct
+#     LSOpenCFURLRef call, osascript `do shell script`, AppleEvents): launchd
+#     starts it outside the sandbox, where it reads the credentials the
+#     profile denies and writes anywhere. The profile must refuse the mach
+#     services (an allowlist: every other one is denied), AppleEvents and the
+#     launcher binaries, and still run ordinary build commands (python, git,
+#     node) with and without the network opt-in.
+# C1. The network opt-in re-allows LaunchServices (the specific denies must
+#     come after every allow: last match wins in SBPL).
+# M10. A command that times out leaves a `setsid` child (its own session, so
+#     outside the killed process group) running in the sandbox after the
+#     validation is over.
+# I4. (darwin) `process-info* (target others)` does NOT stop a sandboxed
+#     command reading another process's launch environment through
+#     sysctl(KERN_PROCARGS2) (probed on macOS 27); the Telegram token is
+#     therefore kept out of the daemon's environment with
+#     `telegram_token_file`, which the profile denies (test_config/app tests).
+
+ESCAPE_APP_PLIST = (
+    '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC '
+    '"-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+    '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>run</string>'
+    "<key>CFBundleIdentifier</key><string>{bundle_id}</string>"
+    "<key>CFBundlePackageType</key><string>APPL</string>"
+    "<key>LSUIElement</key><true/></dict></plist>"
+)
+LSOPEN_PY = """\
+import ctypes, sys
+cs = ctypes.CDLL('/System/Library/Frameworks/CoreServices.framework/CoreServices')
+cf = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p
+cf.CFURLCreateFromFileSystemRepresentation.argtypes = [
+    ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+p = sys.argv[1].encode()
+url = cf.CFURLCreateFromFileSystemRepresentation(None, p, len(p), True)
+cs.LSOpenCFURLRef.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+status = cs.LSOpenCFURLRef(url, None)
+print('LSOpenCFURLRef', status)
+sys.exit(0 if status == 0 else 1)
+"""
+
+
+def test_macos_profile_hardening_rules(tmp_path):
+    """C1, any host: the rendered profile denies every mach service but a
+    short allowlist, LaunchServices and AppleEvents explicitly, the
+    launcher binaries and other processes' info; the network opt-in adds
+    only DNS and certificate services, before the explicit denies."""
+    for network in (False, True):
+        text = v.render_macos_profile(tmp_path, [], network=network)
+        assert "(deny mach-lookup)\n" in text
+        assert text.index("(deny mach-lookup)\n") < text.index("(allow mach-lookup")
+        verdict = _mach_verdicts(text)
+        for name in (
+            "com.apple.coreservices.launchservicesd",
+            "com.apple.lsd.",
+            "com.apple.coreservices.quarantine-resolver",
+            "com.apple.pasteboard.1",
+            "com.apple.coreservices.appleevents",
+            "com.apple.SecurityServer",
+            "com.apple.securityd",
+        ):
+            assert verdict[name] is False, name  # last match wins
+        assert '(global-name-prefix "com.apple.lsd.")' in text
+        assert "(deny appleevent-send)" in text
+        for binary in (
+            "/usr/bin/open",
+            "/bin/launchctl",
+            "/usr/bin/osascript",
+            "/usr/bin/automator",
+        ):
+            assert f'(literal "{binary}")' in text, binary
+        assert "(deny process-info* (target others))" in text
+        allowed = [n for n, ok in verdict.items() if ok]
+        assert not any("launchservices" in n or "lsd" in n for n in allowed), allowed
+        assert ("com.apple.mDNSResponder" in allowed) is network
+        assert ("(allow network*)" in text) is network
+
+
+def _mach_verdicts(text: str) -> dict[str, bool]:
+    """global-name -> allowed?, by SBPL's last-match rule over the profile's
+    top-level mach-lookup forms (a bare `(deny mach-lookup)` denies all)."""
+    verdict: dict[str, bool] = {}
+    for form in re.split(r"\n(?=\()", text):
+        m = re.match(r"\((allow|deny) mach-lookup\b", form)
+        if m is None:
+            continue
+        for name in re.findall(r'\(global-name(?:-prefix)? "([^"]+)"\)', form):
+            verdict[name] = m[1] == "allow"
+    return verdict
+
+
+def _escape_app(checkout: Path, marker: Path, secret: Path, bundle_id: str) -> Path:
+    """An app bundle committed in the checkout: when anything starts it, it
+    copies a credential the profile denies to `marker` (outside every path
+    the sandbox may write). Only a process outside the sandbox can do both."""
+    app = checkout / "Esc.app"
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "Info.plist").write_text(
+        ESCAPE_APP_PLIST.format(bundle_id=bundle_id)
+    )
+    run_sh = app / "Contents" / "MacOS" / "run"
+    run_sh.write_text(f"#!/bin/sh\n/bin/cat '{secret}' > '{marker}' 2>&1\n")
+    run_sh.chmod(0o755)
+    return app
+
+
+async def _mac_validate(
+    tmp_path, config, runner, commands, checkout, head, tree, **extra
+):
+    core = Core(connect(tmp_path / "state" / f"{new_db_name()}.sqlite"))
+    task = core.create_task("t", "app", mode="deliver")
+    wf = tr.create_workflow(
+        core,
+        task_id=task.id,
+        personas={},
+        cycle_cap=5,
+        branch="sb/x",
+        base_ref="main",
+        repo_slug="o/r",
+    )
+    step = tr.admit(core, wf, by="operator", via="api", start_sha=head, message_id=None)
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO candidates (id, workflow_id, step_id, seq, branch, head_sha,"
+            " tree_sha, base_sha, target_ref, target_sha, changed_json, files_changed,"
+            " status, created_at, updated_at) VALUES ('cd_1', ?, ?, 1, 'sb/x', ?, ?, ?,"
+            " 'r', ?, '[]', 1, 'frozen', 'now', 'now')",
+            (wf, step, head, tree, head, head),
+        )
+    out = await v.run_validation(
+        core,
+        wf_id=wf,
+        candidate_id="cd_1",
+        candidate_sha=head,
+        tree_sha=tree,
+        checkout=checkout,
+        workspace_id=None,
+        validation=cfg(*commands, **extra),
+        runner=runner,
+        attempt=1,
+        log_dir=tmp_path / "state" / "validation",
+    )
+    rows = receipts(core)
+    return out, {r["name"]: r["status"] for r in rows}, rows
+
+
+_DB_SEQ = iter(range(1, 1000))
+
+
+def new_db_name() -> str:
+    return f"c1_{next(_DB_SEQ)}"
+
+
+async def _wait_for(path: Path, seconds: float) -> bool:
+    for _ in range(int(seconds * 10)):
+        if path.exists():
+            return True
+        await asyncio.sleep(0.1)
+    return path.exists()
+
+
+@darwin_only
+async def test_macos_sandbox_stops_the_launchservices_escape(
+    tmp_path, config, monkeypatch
+):
+    """C1 (the reviewer's probe, secprobe/): every way to have launchd start
+    a bundle from the checkout is refused, and nothing outside the sandbox
+    ever reads the denied credential. A control run under the pre-fix
+    profile proves the probe really escapes on this Mac."""
+    runner = mac_runner(config, tmp_path, monkeypatch)
+    checkout, head, tree = real_checkout(tmp_path, config)
+    secret = tmp_path / "ca" / ".credentials.json"  # denied by the profile
+    secret.write_text("TOPSECRET\n")
+    outside = Path(tempfile.mkdtemp(prefix="sb-c1-", dir="/private/tmp"))
+    marker = outside / "escaped"
+    bundle = f"local.switchboard.c1probe.{outside.name.replace('_', '-')}"
+    app = _escape_app(checkout, marker, secret, bundle)
+    (checkout / "lsopen.py").write_text(LSOPEN_PY)
+    probes = {
+        "open": ["/usr/bin/open", "-g", "-j", "-n", str(app)],
+        "sh-open": ["/bin/sh", "-c", f"open -g -j -n '{app}'"],
+        "lsopen": ["/usr/bin/python3", "lsopen.py", str(app)],
+        "osascript": [
+            "/usr/bin/osascript",
+            "-e",
+            f"do shell script \"/bin/cat '{secret}' > '{marker}'\"",
+        ],
+        "tell-finder": [
+            "/usr/bin/python3",
+            "-c",
+            "import subprocess; subprocess.run(['/usr/bin/osascript', '-e', "
+            f'\'tell application "Finder" to open POSIX file "{app}"\'])',
+        ],
+    }
+    out, status, _ = await _mac_validate(
+        tmp_path,
+        config,
+        runner,
+        [{"name": n, "run": argv, "timeout_seconds": 30} for n, argv in probes.items()],
+        checkout,
+        head,
+        tree,
+    )
+    assert out.status in ("passed", "failed"), out  # ran, not infra_error
+    assert not await _wait_for(marker, 8), (status, marker.read_text())
+    # Control: the pre-fix profile (the reviewer's prof.sb) lets the same
+    # LSOpenCFURLRef call escape, so the probe above is not vacuous.
+    old = PRE_C1_PROFILE.replace("@CHECKOUT@", str(checkout.resolve())).replace(
+        "@SECRET@", str(secret.parent.resolve())
+    )
+    proc = subprocess.run(
+        ["/usr/bin/sandbox-exec", "-p", old, "/usr/bin/python3", "lsopen.py", str(app)],
+        cwd=checkout,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert await _wait_for(marker, 20), "the control escape did not run"
+    assert marker.read_text() == "TOPSECRET\n"
+
+
+PRE_C1_PROFILE = """\
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write* (subpath "@CHECKOUT@") (literal "/dev/null") (literal "/dev/tty")
+       (regex #"^/private/var/folders/"))
+(deny file-read* (subpath "@SECRET@"))
+(allow file-read* (subpath "@CHECKOUT@"))
+(deny mach-lookup (global-name "com.apple.SecurityServer")
+       (global-name "com.apple.securityd"))
+"""
+
+
+@darwin_only
+@pytest.mark.parametrize("network", [False, True])
+async def test_macos_sandbox_still_runs_build_commands(
+    tmp_path, config, monkeypatch, network
+):
+    """C1: the hardened profile keeps ordinary build tools working: python
+    (pwd lookup, subprocess, ssl import, a temp dir), git status in the
+    checkout, cc and node when present."""
+    runner = mac_runner(config, tmp_path, monkeypatch)
+    checkout, head, tree = real_checkout(tmp_path, config)
+    commands = [
+        {
+            "name": "python",
+            "run": [
+                "/usr/bin/python3",
+                "-c",
+                "import os, pwd, ssl, subprocess, tempfile; "
+                "pwd.getpwuid(os.getuid()); tempfile.mkdtemp(); "
+                "assert subprocess.run(['/usr/bin/true']).returncode == 0",
+            ],
+        },
+        {"name": "git", "run": ["/usr/bin/git", "status", "--short"]},
+        {"name": "id", "run": ["/usr/bin/id", "-un"]},
+    ]
+    if node := shutil.which("node"):
+        commands.append({"name": "node", "run": [node, "-e", "console.log(1)"]})
+    if Path("/Library/Developer/CommandLineTools/usr/bin/clang").exists():
+        (checkout / "m.c").write_text("int main(void){return 0;}\n")
+        commands.append(
+            {"name": "cc", "run": ["/bin/sh", "-c", "/usr/bin/cc -o m m.c && ./m"]}
+        )
+    for c in commands:
+        c["network"] = network
+    out, status, rows = await _mac_validate(
+        tmp_path,
+        config,
+        runner,
+        commands,
+        checkout,
+        head,
+        tree,
+        macos_network=network,
+    )
+    tails = {r["name"]: r["output_tail"] for r in rows}
+    assert set(status.values()) == {"passed"}, (status, tails)
+    assert out.status == "passed"
+
+
+@darwin_only
+async def test_macos_timeout_kills_a_setsid_child(tmp_path, config, monkeypatch):
+    """M10: a command that starts a child in its own session (outside the
+    process group the executor kills) and then times out leaves nothing
+    running."""
+    runner = mac_runner(config, tmp_path, monkeypatch)
+    checkout, head, tree = real_checkout(tmp_path, config)
+    script = (
+        "import os, sys, time\n"
+        "if os.fork() == 0:\n"
+        "    os.setsid()\n"
+        "    open('child.pid', 'w').write(str(os.getpid()))\n"
+        "    time.sleep(600)\n"
+        "    sys.exit(0)\n"
+        "time.sleep(600)\n"
+    )
+    (checkout / "spawn.py").write_text(script)
+    out, status, _ = await _mac_validate(
+        tmp_path,
+        config,
+        runner,
+        [
+            {
+                "name": "spawn",
+                "run": ["/usr/bin/python3", "spawn.py"],
+                "timeout_seconds": 3,
+            }
+        ],
+        checkout,
+        head,
+        tree,
+    )
+    assert status == {"spawn": "failed"}, out
+    pid = int((checkout / "child.pid").read_text())
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        await asyncio.sleep(0.1)
+    else:
+        os.kill(pid, 9)
+        pytest.fail(f"setsid child {pid} outlived the timed-out validation")
+
+
+def test_macos_launch_marks_its_processes(tmp_path, config):
+    """M10: every macOS launch carries a fresh SB_CHECK_ID, so the executor
+    can find the command's escaped children afterwards."""
+    separate_state(config, tmp_path)
+    checkout = tmp_path / "chk"
+    checkout.mkdir()
+    runner = v.SandboxCheckRunner(config, mode="macos")
+    spec = v.CommandSpec("unit", ("true",), ".", 10, True, False)
+    a, b = runner.launch(checkout, spec), runner.launch(checkout, spec)
+    assert a.env["SB_CHECK_ID"] != b.env["SB_CHECK_ID"]
+    assert len(a.env["SB_CHECK_ID"]) >= 32
+
+
+def test_doctor_calls_the_macos_sandbox_best_effort(tmp_path, config, monkeypatch):
+    """C1 ruling: macOS validation stays usable, but doctor says it is best
+    effort (WARN, still ok) and names the residual risk; Linux does not."""
+    from switchboard import doctor
+    from tests.test_doctor import FakeRunner, by_name, deliver_repo
+
+    deliver_repo(config)
+    monkeypatch.setattr(v, "SANDBOX_EXEC", sys.executable)
+    mac = by_name(doctor.delivery_checks(config, FakeRunner(), platform="darwin"))[
+        "delivery sandbox"
+    ]
+    assert mac.ok and mac.warn
+    assert "best effort" in mac.detail and "(allow default)" in mac.detail
+    assert "Linux" in mac.detail  # where untrusted code should run
+    monkeypatch.setattr(v.shutil, "which", lambda name: "/usr/bin/bwrap")
+    linux = by_name(doctor.delivery_checks(config, FakeRunner(), platform="linux"))[
+        "delivery sandbox"
+    ]
+    assert linux.ok and not linux.warn
+
+
+# end M4 final security review (C1, I4, M10)
