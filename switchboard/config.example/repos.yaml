@@ -81,3 +81,13 @@ repos: []
 #     # A "Publish draft (not approved)" PR is always a draft.
 #     publish:
 #       draft: false
+#     # --- Linear intake (M4L) -----------------------------------------------
+#     # The Linear team key whose issues this repo takes (case-sensitive, as
+#     # Linear shows it). A repo without linear_team never gets Linear work:
+#     # it is the per-repo allowlist. Exactly one repo must match an issue,
+#     # else the issue is "unroutable" (dashboard and one Telegram notice).
+#     linear_team: ENG
+#     # Optional: only issues of this Linear project (its name, any case, or
+#     # its id). Use it when two repos share a team; a repo whose project
+#     # matches wins over one with linear_team only.
+#     linear_project: Switchboard
