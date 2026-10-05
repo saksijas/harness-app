@@ -389,10 +389,16 @@ a build run) and read-only runs also set `GIT_NO_REPLACE_OBJECTS=1` and
 `GIT_GRAFT_FILE=/dev/null`: a worker can write `.git/refs/replace/` and
 `.git/info/grafts`, which would make the reviewer's git show a benign commit in place
 of the one Switchboard pushes. M4 read-only runs set `safe.directory` for their own
-checkout and repo in pairs 4 and 5 (git's "dubious ownership" check, with
-`GIT_CONFIG_GLOBAL=/dev/null` hiding the worker's own entries); `codex-worker` admits a `safe.directory` pair only when it resolves
-to that run's own work tree or repository. Update the sudoers file before the M4 daemon:
-an M3 sudoers drops pairs 3 and 4 and `codex-worker` refuses every read-only Codex run.
+checkout and repo in pairs 4 and 5. This is a precaution, not a fix: git skips its
+"dubious ownership" check when `GIT_DIR` is set, and every run pins `GIT_DIR`, so the
+pinned runs never hit that check even though `GIT_CONFIG_GLOBAL=/dev/null` hides the
+worker's own `safe.directory` entries. The pairs only matter if a git command runs
+without the pin. M3b checklist item 13 (`git status` in a plan task on this host) stays a
+live-only check: only a run on the real host shows whether its git works. `codex-worker`
+admits a `safe.directory` pair only when it resolves to that run's own work tree or
+repository. Update the sudoers file before the M4 daemon: an M3 sudoers drops pairs 3 to
+5 and the two replace/graft variables, and `codex-worker` then refuses every read-only
+Codex run.
 M4 adds a third rule, `check-worker` as `sbworker`, with no `env_keep` at all. The Codex rule keeps
 the same git names; `codex-worker` validates them: the three paths must name one task
 (`/srv/switchboard/repos/<alias>/.git`, its `worktrees/<task>`, and

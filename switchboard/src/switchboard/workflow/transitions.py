@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
-from switchboard.core.service import Core
+from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
 from switchboard.workflow.records import (
     CLOSED_STATES,
@@ -43,6 +43,22 @@ def _touch(core: Core, wf_id: str) -> None:
     core.conn.execute(
         "UPDATE workflows SET updated_at = ? WHERE id = ?", (core.now(), wf_id)
     )
+
+
+def _require_wf(core: Core, wf_id: str) -> None:
+    """NotFound for an unknown workflow (before anything is written)."""
+    if core.conn.execute("SELECT 1 FROM workflows WHERE id = ?", (wf_id,)).fetchone():
+        return
+    raise NotFound(f"workflow {wf_id} not found")
+
+
+def _require_step_of(core: Core, step_id: str, wf_id: str) -> None:
+    """ValueError unless `step_id` is a step of workflow `wf_id`."""
+    row = core.conn.execute(
+        "SELECT workflow_id FROM workflow_steps WHERE id = ?", (step_id,)
+    ).fetchone()
+    if row is None or row[0] != wf_id:
+        raise ValueError(f"step {step_id} is not a step of workflow {wf_id}")
 
 
 def _wf_of_step(core: Core, step_id: str) -> str:
@@ -197,37 +213,54 @@ def cas_step_tx(
     core: Core, step_id: str, expect: tuple[str, ...], to: str, **cols: Any
 ) -> bool:
     """Move a step from one of `expect` to `to`, setting allow-listed columns.
-    False (and no event) when the step was not in `expect`."""
+    False (and no event) when the step was not in `expect`.
+
+    A step already in `to` (from == to) is not a move: the allow-listed
+    columns are still set (compare-and-set on the state), but no timestamps
+    change and no `step.state` event is written. A move that would open a
+    second step in the workflow is `Conflict` (the one-open-step index)."""
     _in_tx(core)
+    if not expect:
+        raise ValueError("expect must name at least one state")
     unknown = set(cols) - _STEP_COLS
     if unknown:
         raise ValueError(f"cannot set {sorted(unknown)} on a step")
     if to not in OPEN_STATES + CLOSED_STATES:
         raise ValueError(f"unknown step state {to!r}")
-    sets, args = ["state = ?"], [to]
-    for key, value in cols.items():
-        column = "input_json" if key == "input" else key
-        sets.append(f"{column} = ?")
-        args.append(json.dumps(value, sort_keys=True) if key == "input" else value)
-    if to == "running":
-        sets.append("started_at = COALESCE(started_at, ?)")
-        args.append(core.now())
-    if to in CLOSED_STATES:
-        sets.append("finished_at = ?")
-        args.append(core.now())
     row = core.conn.execute(
         "SELECT workflow_id, state FROM workflow_steps WHERE id = ?", (step_id,)
     ).fetchone()
     if row is None:
         return False
+    same = row["state"] == to
+    sets, args = ["state = ?"], [to]
+    for key, value in cols.items():
+        column = "input_json" if key == "input" else key
+        sets.append(f"{column} = ?")
+        args.append(json.dumps(value, sort_keys=True) if key == "input" else value)
+    if to == "running" and not same:
+        sets.append("started_at = COALESCE(started_at, ?)")
+        args.append(core.now())
+    if to in CLOSED_STATES and not same:
+        sets.append("finished_at = ?")
+        args.append(core.now())
     marks = ",".join("?" * len(expect))
-    cur = core.conn.execute(
-        f"UPDATE workflow_steps SET {', '.join(sets)} WHERE id = ?"
-        f" AND state IN ({marks})",
-        (*args, step_id, *expect),
-    )
+    try:
+        cur = core.conn.execute(
+            f"UPDATE workflow_steps SET {', '.join(sets)} WHERE id = ?"
+            f" AND state IN ({marks})",
+            (*args, step_id, *expect),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise Conflict(
+            f"workflow {row['workflow_id']} already has an open step"
+        ) from exc
     if cur.rowcount != 1:
         return False
+    if same:
+        if cols:
+            _touch(core, row["workflow_id"])
+        return True
     _touch(core, row["workflow_id"])
     core._event(
         "workflow",
@@ -277,10 +310,13 @@ def set_status_tx(
     expect: tuple[str, ...] | None = None,
     **data: Any,
 ) -> bool:
-    """Set the workflow status (compare-and-set when `expect` is given)."""
+    """Set the workflow status (compare-and-set when `expect` is given).
+    `data` goes on the event; it may not use the keys `from` or `to`."""
     _in_tx(core)
     if status not in WORKFLOW_STATUSES:
         raise ValueError(f"unknown workflow status {status!r}")
+    if clash := {"from", "to"} & set(data):
+        raise ValueError(f"event data may not set {sorted(clash)}")
     row = core.conn.execute(
         "SELECT status FROM workflows WHERE id = ?", (wf_id,)
     ).fetchone()
@@ -312,6 +348,7 @@ def _counter(core: Core, wf_id: str, column: str) -> int:
 
 def bump_cycle_tx(core: Core, wf_id: str, *, reason: str, source: str) -> int:
     _in_tx(core)
+    _require_wf(core, wf_id)
     core.conn.execute(
         "UPDATE workflows SET cycles_used = cycles_used + 1, updated_at = ?"
         " WHERE id = ?",
@@ -331,6 +368,7 @@ def bump_cycle_tx(core: Core, wf_id: str, *, reason: str, source: str) -> int:
 
 def extend_cap_tx(core: Core, wf_id: str, *, by_whom: str) -> int:
     _in_tx(core)
+    _require_wf(core, wf_id)
     core.conn.execute(
         "UPDATE workflows SET cycle_cap = cycle_cap + 1, updated_at = ? WHERE id = ?",
         (core.now(), wf_id),
@@ -343,6 +381,7 @@ def extend_cap_tx(core: Core, wf_id: str, *, by_whom: str) -> int:
 def bump_rebuilds_tx(core: Core, wf_id: str) -> int:
     """A counter, no event: the rebuild's own step.created records it."""
     _in_tx(core)
+    _require_wf(core, wf_id)
     core.conn.execute(
         "UPDATE workflows SET rebuilds_used = rebuilds_used + 1, updated_at = ?"
         " WHERE id = ?",
@@ -352,11 +391,23 @@ def bump_rebuilds_tx(core: Core, wf_id: str) -> int:
 
 
 def set_approved_plan_tx(core: Core, wf_id: str, output_id: str) -> None:
+    """NotFound for an unknown workflow; ValueError for an output that is not
+    one of this workflow's steps'."""
     _in_tx(core)
-    core.conn.execute(
+    _require_wf(core, wf_id)
+    owner = core.conn.execute(
+        "SELECT s.workflow_id FROM step_outputs o"
+        " JOIN workflow_steps s ON s.id = o.step_id WHERE o.id = ?",
+        (output_id,),
+    ).fetchone()
+    if owner is None or owner[0] != wf_id:
+        raise ValueError(f"output {output_id} is not an output of workflow {wf_id}")
+    cur = core.conn.execute(
         "UPDATE workflows SET approved_plan_id = ?, updated_at = ? WHERE id = ?",
         (output_id, core.now(), wf_id),
     )
+    if cur.rowcount != 1:
+        raise NotFound(f"workflow {wf_id} not found")
     core._event("workflow", wf_id, "workflow.plan_approved", output_id=output_id)
 
 
@@ -381,6 +432,7 @@ def record_output_tx(
     _in_tx(core)
     if status not in OUTPUT_STATUSES:
         raise ValueError(f"unknown output status {status!r}")
+    _require_step_of(core, step_id, wf_id)
     out_id = new_id("so")
     core.conn.execute(
         "INSERT INTO step_outputs (id, step_id, run_id, kind, schema, author, status,"

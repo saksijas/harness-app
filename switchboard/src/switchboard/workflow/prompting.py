@@ -18,9 +18,9 @@ from string import Template as _T
 
 try:
     from switchboard.workflow.outputs import out_dir_rel
-except ImportError:  # M4 Task 3 not merged yet; same literal as outputs.out_dir_rel
+except ImportError:  # UNUSED: M4 Task 3 is merged, so the import above succeeds.
 
-    def out_dir_rel(step_id: str) -> str:
+    def out_dir_rel(step_id: str) -> str:  # UNUSED (kept, never deleted)
         return f".switchboard/out/{step_id}"
 
 
@@ -69,13 +69,20 @@ FIXUP_KINDS = {
         "The task branch has no commit since its base. Commit the work on the "
         "task branch."
     ),
+    # The not-yet-pushed sentence; a pushed branch gets FIXUP_CONFLICTS_PUSHED.
+    # Which one is Core's decision (`fixup_prompt(pushed=...)`), never a
+    # reading of the fenced reason.
     "conflicts": (
         "The task branch conflicts with the target. Integrate the target commit "
-        "named above into the task branch and resolve every conflict. Rebase unless "
-        "the reason below says the branch is already on GitHub; then merge instead "
-        "and never rewrite commits that are already pushed."
+        "named above into the task branch: rebase onto the target and resolve "
+        "every conflict."
     ),
 }
+FIXUP_CONFLICTS_PUSHED = (
+    "The task branch conflicts with the target. Integrate the target commit "
+    "named above into the task branch: the branch is already on GitHub: merge "
+    "the target in, never rewrite pushed commits, and resolve every conflict."
+)
 CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",
@@ -374,17 +381,27 @@ def fixup_prompt(
     target_sha: str,
     routine: bool = False,
     operator_note: str | None = None,
+    pushed: bool | None = None,
 ) -> Composed:
+    """`pushed` (Core's decision: the task branch is already on GitHub) picks
+    the `conflicts` instruction: rebase when False, merge when True. It is
+    required for `conflicts` and ignored for the other kinds."""
     step_id = _check(step_id, ID_RE, "step_id")
     if kind not in FIXUP_KINDS:
         raise ValueError(f"bad fixup kind {kind!r}")
+    instruction = FIXUP_KINDS[kind]
+    if kind == "conflicts":
+        if not isinstance(pushed, bool):
+            raise ValueError("a conflicts fix-up needs Core's pushed decision")
+        if pushed:
+            instruction = FIXUP_CONFLICTS_PUSHED
     return compose(
         "fixup-v1",
         {
             "step_id": step_id,
             "branch": _check(branch, REF_RE, "branch"),
             "kind": kind,
-            "instruction": FIXUP_KINDS[kind],
+            "instruction": instruction,
             "target_ref": _check(target_ref, REF_RE, "target_ref"),
             "target_sha": _check(target_sha, SHA_RE, "target_sha"),
             "out_dir": out_dir_rel(step_id),
