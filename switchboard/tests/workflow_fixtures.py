@@ -805,3 +805,121 @@ World.spec_for_step_run = _spec_for_step_run  # type: ignore[attr-defined]
 World.raise_routine_question = _raise_routine_question  # type: ignore[attr-defined]
 World.resend_after_restart = _resend_after_restart  # type: ignore[attr-defined]
 # end M4 Task 13a
+
+
+# M4 Task 13b: Codex step runs on the REAL CodexRuntime over the scripted
+# app-server (tests/fakes/fake_codex_app_server.py). Server requests in a
+# script's turn carry a `name` (the fake logs the client's reply under it):
+# `world.wait_reply(fake, name)` waits for that reply,
+# `world.method_not_found(fake, name)` says whether it was METHOD_NOT_FOUND.
+# Call `await world.close_codex()` before the test ends.
+async def _t13b_wait_until(cond: Any, what: str, timeout: float = 10.0) -> Any:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline:
+        if value := cond():
+            return value
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+async def _start_codex_step_run(self: World, fake: Any, *, step: str = "plan") -> Run:
+    """A fresh delivery's step run on a real CodexRuntime over `fake`
+    (`step="plan"`: a Codex Planner; `step="build"`: a Codex Builder after
+    the plan step on the default Claude Planner was approved)."""
+    from switchboard.runtimes.codex import CodexRuntime
+
+    runtime = CodexRuntime(fake.command, lambda _config_dir: dict(fake.env))
+    runtime.callbacks = self.manager
+    self.__dict__.setdefault("_t13b_runtimes", []).append(runtime)
+    self.runtimes["codex"] = runtime  # type: ignore[assignment]  # the manager's dict
+    personas = dict(self.personas)
+    if step == "plan":
+        personas["plan"] = self.persona(
+            f"Codex planner {new_id('p')}",
+            role="plan",
+            runtime="codex",
+            capability="read_only",
+        )
+    else:
+        personas["build"] = self.persona(
+            f"Codex builder {new_id('p')}",
+            role="build",
+            runtime="codex",
+            capability="build",
+        )
+    d = self.deliver(personas=personas, title=f"codex routine {new_id('t')}")
+    await self.advance(d.wf_id)
+    step_id = d.first_step_id
+    if step == "build":
+        self.agent.write_plan(step_id)
+        await self.agent.finish(step_id)
+        q = self.question(d.wf_id)
+        assert q is not None
+        await self.answer(q.id, {"action": "approve"})
+        build = self.open_step(d.wf_id)
+        assert build is not None and build.kind == "build"
+        step_id = build.id
+    run = self.run_of(step_id)
+    assert run is not None, f"step {step_id} has no run"
+    await _t13b_wait_until(lambda: fake.received("turn/start"), "the first turn")
+    return run
+
+
+async def _close_codex(self: World) -> None:
+    for runtime in self.__dict__.get("_t13b_runtimes", []):
+        for run_id in list(runtime._sessions):
+            await runtime.close(run_id)
+
+
+def _t13b_reply(fake: Any, name: str) -> dict | None:
+    for record in fake.records():
+        if record.get("reply") == name:
+            return record["message"]
+    return None
+
+
+async def _wait_reply(fake: Any, name: str) -> dict:
+    """The client's reply to the scripted server request `name`."""
+    return await _t13b_wait_until(lambda: _t13b_reply(fake, name), f"a reply to {name}")
+
+
+async def _method_not_found(fake: Any, name: str) -> bool:
+    reply = await _wait_reply(fake, name)
+    return (reply.get("error") or {}).get("code") == -32601
+
+
+async def _wait_question(self: World, run_id: str, kind: str) -> Any:
+    def pending() -> Any:
+        q = self.core.pending_question_for(run_id)
+        return q if q is not None and q.kind == kind else None
+
+    return await _t13b_wait_until(pending, f"a {kind} question on {run_id}")
+
+
+def _run_messages(self: World, run_id: str) -> str:
+    """Every run note and agent message of the run, one per line."""
+    return "\n".join(
+        str(e.get("text", ""))
+        for e in self.core.events_for("run", run_id)
+        if e["kind"] == "run.message"
+    )
+
+
+def _routine_tool_events(self: World, run_id: str) -> list[dict]:
+    return [
+        e
+        for e in self.core.events_for("run", run_id)
+        if e["kind"] == "run.runtime.routine_tool"
+    ]
+
+
+World.start_codex_step_run = _start_codex_step_run  # type: ignore[attr-defined]
+World.close_codex = _close_codex  # type: ignore[attr-defined]
+World.wait_question = _wait_question  # type: ignore[attr-defined]
+World.run_messages = _run_messages  # type: ignore[attr-defined]
+World.routine_tool_events = _routine_tool_events  # type: ignore[attr-defined]
+World.wait_reply = staticmethod(_wait_reply)  # type: ignore[attr-defined]
+World.method_not_found = staticmethod(_method_not_found)  # type: ignore[attr-defined]
+World.wait_until = staticmethod(_t13b_wait_until)  # type: ignore[attr-defined]
+# end M4 Task 13b

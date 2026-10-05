@@ -94,6 +94,25 @@ def handle(message: dict) -> None:
     method = message.get("method")
     if "id" not in message or method is None:
         return  # notification or a response nobody waits for
+    # M4 Task 13b: an app-server that refuses the experimental API, or the
+    # dynamic tool on thread/start (the client's replies to scripted
+    # `item/tool/call` requests are logged by run_steps).
+    params = message.get("params") or {}
+    if (
+        method == "initialize"
+        and SCRIPT.get("reject_experimental")
+        and (params.get("capabilities") or {}).get("experimentalApi")
+    ):
+        return reply(message, error="unknown capability: experimentalApi")
+    if (
+        method == "thread/start"
+        and SCRIPT.get("reject_dynamic_tools")
+        and "dynamicTools" in params
+    ):
+        return reply(
+            message, error="thread/start.dynamicTools requires experimentalApi"
+        )
+    # end M4 Task 13b
     if method == "initialize":
         time.sleep(SCRIPT.get("initialize_delay", 0))
         log(

@@ -27,6 +27,17 @@ while it starts (codex-cli 0.159.3). If that view cannot be read, or has a
 layer type or shape this code does not know, the run is refused (fails
 closed). The run is told which servers were turned off, and skills may not
 install MCP servers of their own (`skill_mcp_dependency_install`).
+
+Routine questions (M4 Task 13b, plan review I7): only when the run's spec
+carries `routine_tool` (a delivery step run while
+`delivery.codex_routine_tool` is on; off by default) does the connection opt
+into `experimentalApi` and `thread/start` register the one dynamic tool
+`ask_orchestrator`; `item/tool/call` for exactly that tool (no namespace) is
+a routine question, everything else stays METHOD_NOT_FOUND. A refusal of
+either falls back to no tool (fail closed): the run goes on, with a run note
+and a line to the agent. `thread/resume` takes no `dynamicTools`
+(codex-cli 0.159.3): a resumed thread has the tool only if its start
+registered it.
 """
 
 import asyncio
@@ -43,6 +54,7 @@ from typing import Any, Literal
 from switchboard.config import Config
 from switchboard.core import worktrees
 from switchboard.core.runs import RunClosed
+from switchboard.runtimes import worker_tools  # M4 Task 13b
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.codex_rpc import (
     METHOD_NOT_FOUND,
@@ -94,6 +106,19 @@ OPERATOR_LAYERS = frozenset(
 NO_SKILL_MCP_INSTALL = {"skill_mcp_dependency_install": False}
 MAX_NOTE_NAMES = 20  # server names listed in the run note
 MAX_NOTE_NAME = 40  # characters of each
+# M4 Task 13b: the routine tool (worker_tools.codex_dynamic_tool).
+EXPERIMENTAL = {"experimentalApi": True}
+ROUTINE_EVENT = "run.runtime.routine_tool"  # {registered, thread}, new threads
+ROUTINE_OFF_NOTE = (
+    "[switchboard] routine questions are off for this run: the Codex app-server "
+    "refused {what}; the worker's questions go to the operator"
+)
+ROUTINE_OFF_AGENT = (
+    "[switchboard] The ask_orchestrator tool is not available in this run: ignore "
+    "any instruction to use it, and use AskUserQuestion for anything you need to "
+    "ask.\n\n"
+)
+# end M4 Task 13b
 
 
 class CodexSetupRefused(Exception):
@@ -172,6 +197,11 @@ class _Session:
     last_text: str = ""
     error: dict[str, Any] | None = None
     interrupt_pending: bool = False
+    # M4 Task 13b: `ask_orchestrator` is served on this session; the line
+    # telling the agent it is not (sent once, before the first turn's text).
+    routine: bool = False
+    routine_notice: str = ""
+    # end M4 Task 13b
 
 
 def error_kind(error: dict[str, Any] | None) -> str:
@@ -227,11 +257,18 @@ class CodexRuntime:
 
     async def start(self, spec: RunSpec, prompt: str) -> None:
         session = await self._open(spec, resume=None)
-        await self._begin_turn(session, prompt)
+        await self._begin_turn(session, self._first_text(session, prompt))
 
     async def resume(self, spec: RunSpec, prompt: str) -> None:
         session = await self._open(spec, resume=spec.session_id)
-        await self._begin_turn(session, prompt)
+        await self._begin_turn(session, self._first_text(session, prompt))
+
+    @staticmethod
+    def _first_text(session: _Session, prompt: str) -> str:
+        """M4 Task 13b: the prompt, after the line saying the routine tool
+        was refused (once): the composed prompt may have offered it."""
+        notice, session.routine_notice = session.routine_notice, ""
+        return notice + prompt
 
     async def send(
         self, run_id: str, text: str, mode: Literal["queue", "interrupt"]
@@ -437,37 +474,95 @@ class CodexRuntime:
         # TMPDIR only: TMP and TEMP are not in the env allowlist.
         env = {**self.env_for(spec.config_dir), "TMPDIR": str(tmp), **git_env}
         session = _Session(spec)
-        session.conn = CodexConnection(
-            self.command,
-            env,
-            spec.cwd,
-            on_notification=partial(self._on_notification, session),
-            on_request=partial(self._on_request, session),
-            on_exit=partial(self._on_exit, session),
+        # M4 Task 13b: the routine tool only when the spec says so (plan
+        # review I7); a refusal of the experimental opt-in or of the tool
+        # falls back to none, never fails the run.
+        routine, refused = spec.routine_tool, None
+        session.conn = self._connection(
+            spec, env, session, EXPERIMENTAL if routine else None
         )
+        # end M4 Task 13b
         try:
-            await session.conn.start()
+            # M4 Task 13b
+            try:
+                await session.conn.start()
+            except CodexRpcError:
+                if not routine:
+                    raise
+                # start() closed the refused connection: a plain one instead
+                routine, refused = False, "the experimental API"
+                session.conn = self._connection(spec, env, session, None)
+                await session.conn.start()
+            # end M4 Task 13b
             config, turned_off = await self._thread_config(session.conn, spec, git_env)
             if resume:
+                # ThreadResumeParams has no dynamicTools (codex-cli 0.159.3)
                 params = {**self._thread_params(spec), **config, "threadId": resume}
                 result = await session.conn.request("thread/resume", params)
             else:
                 params = {**self._new_thread_params(spec), **config}
-                result = await session.conn.request("thread/start", params)
+                # M4 Task 13b
+                if routine:
+                    tools = [worker_tools.codex_dynamic_tool()]
+                    try:
+                        result = await session.conn.request(
+                            "thread/start", {**params, "dynamicTools": tools}
+                        )
+                    except CodexRpcError:
+                        routine, refused = False, "the dynamic tool"
+                        result = await session.conn.request("thread/start", params)
+                else:
+                    result = await session.conn.request("thread/start", params)
+                # end M4 Task 13b
             session.thread_id = result["thread"]["id"]
         except BaseException:
             await session.conn.close()
             raise
+        session.routine = routine  # M4 Task 13b
         self._sessions[spec.run_id] = session
         await self.callbacks.session_started(spec.run_id, session.thread_id)
         if turned_off:  # only now: the thread accepted the overrides
             await self.callbacks.message(spec.run_id, self._mcp_note(turned_off))
+        # M4 Task 13b: what the thread got, for the run's timeline and for
+        # the next prompt of a step that resumes this thread (AgentSteps).
+        if refused is not None:
+            session.routine_notice = ROUTINE_OFF_AGENT
+            await self.callbacks.message(
+                spec.run_id, ROUTINE_OFF_NOTE.format(what=refused)
+            )
+        if spec.routine_tool and resume is None:
+            await self.callbacks.record_runtime_event(
+                spec.run_id,
+                ROUTINE_EVENT,
+                {"registered": routine, "thread": session.thread_id},
+            )
+        # end M4 Task 13b
         # After the thread exists: a workspace-write thread trusts the project
         # while it starts, so only now does config/read say what was loaded.
         # A new thread only: a resumed one was reported when it started.
         if resume is None:
             await self._probe_project_trust(session)
         return session
+
+    # M4 Task 13b
+    def _connection(
+        self,
+        spec: RunSpec,
+        env: Mapping[str, str],
+        session: _Session,
+        capabilities: dict[str, Any] | None,
+    ) -> CodexConnection:
+        return CodexConnection(
+            self.command,
+            env,
+            spec.cwd,
+            on_notification=partial(self._on_notification, session),
+            on_request=partial(self._on_request, session),
+            on_exit=partial(self._on_exit, session),
+            capabilities=capabilities,
+        )
+
+    # end M4 Task 13b
 
     async def _begin_turn(self, session: _Session, text: str) -> None:
         if session.turn_active:  # a start/resume on an already-open session
@@ -724,7 +819,42 @@ class CodexRuntime:
             return {"permissions": {}}
         if method == "mcpServer/elicitation/request":
             return {"action": "decline"}
+        # M4 Task 13b: exactly `ask_orchestrator`, un-namespaced, and only on
+        # a session that registered it; any other dynamic tool call is
+        # METHOD_NOT_FOUND like every unknown request.
+        if (
+            method == "item/tool/call"
+            and session.routine
+            and params.get("tool") == worker_tools.TOOL
+            and params.get("namespace") is None
+        ):
+            return await self._routine_call(session, params)
+        # end M4 Task 13b
         raise CodexRpcError(METHOD_NOT_FOUND, f"{method} is not supported")
+
+    # M4 Task 13b
+    async def _routine_call(
+        self, session: _Session, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """`ask_orchestrator`: a routine question through Core; a malformed
+        argument object is refused back to the worker and asks nobody."""
+
+        def result(text: str, success: bool) -> dict[str, Any]:
+            return {
+                "contentItems": [{"type": "inputText", "text": text}],
+                "success": success,
+            }
+
+        try:
+            body = worker_tools.routine_body(params.get("arguments"))
+        except ValueError as exc:
+            return result(f"invalid question: {exc}", False)
+        answer = await self._ask(session, "routine", body)
+        if answer is None:
+            return result(worker_tools.STOPPED, False)
+        return result(str(answer.get("text", "")), True)
+
+    # end M4 Task 13b
 
     async def _user_input(
         self, session: _Session, params: dict[str, Any]
