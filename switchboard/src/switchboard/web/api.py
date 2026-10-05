@@ -36,6 +36,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.web import linear_api  # M4L Task 11
+from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
 from switchboard.web.auth import (
     check_same_origin,
@@ -270,6 +271,7 @@ def api_router(
             questions=[question_out(q) for q in core.all_pending_questions()],
             runs=[RunOut(**asdict(r)) for r in core.list_runs()[:50]],
             delivered=wapi.delivered(core),  # M4 Task 17
+            stack_reviews=sapi.inbox_items(core),  # M4b Task 12
         )
 
     @router.get("/overview")
@@ -412,6 +414,20 @@ def api_router(
         # M4 Task 17: a delivery adds its read model and its workflow's
         # events; a manual task is unchanged (delivery: null).
         wf = wf_records.workflow_for_task(core, task_id)
+        # M4b Task 12: a stack review's task links its review (draft or
+        # started) and carries no delivery read model (the dashboard would
+        # draw a delivery timeline); its workflow's events stay.
+        if wf is not None and wf.kind == "review_stack":
+            from switchboard.workflow.stack import records as srec
+
+            review = srec.review_for_task(core, task_id)
+            return TaskDetailOut(
+                **asdict(t),
+                runs=[RunOut(**asdict(r)) for r in core.list_runs(task_id=task_id)],
+                events=wapi.task_events(core, t, wf),
+                stack_review_id=review.id if review else None,
+            )
+        # end M4b Task 12
         if wf is not None:
             return TaskDetailOut(
                 **asdict(t),
@@ -747,6 +763,7 @@ def api_router(
     router.include_router(persona_router(manager))
     router.include_router(wapi.workflow_router(manager, engine))  # M4 Task 17
     router.include_router(linear_api.linear_router(manager, linear))  # M4L Task 11
+    router.include_router(sapi.stack_router(manager, engine))  # M4b Task 12
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

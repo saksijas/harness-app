@@ -95,6 +95,32 @@ class InboxOut(BaseModel):
     # M4 Task 17: the most recent delivered workflows with their PR.
     delivered: list["DeliveredOut"] = []
     # end M4 Task 17
+    # M4b Task 12: completed stack reviews of the last 7 days, newest first.
+    stack_reviews: list["StackReviewItemOut"] = []
+    # end M4b Task 12
+
+
+# M4b Task 12: the inbox's and the stack-review list's summary models (the
+# rest of the stack-review models are in `web/stack_models.py`).
+class StackSnapshotSummaryOut(BaseModel):
+    id: str
+    seq: int
+    taken_at: str
+    freshness: str  # current | stale | unknown
+    workflow_status: str
+    findings: int  # packets (notes not counted)
+    critical: int
+
+
+class StackReviewItemOut(BaseModel):
+    id: str
+    repo_slug: str
+    numbers: list[int]  # bottom first, as the operator gave them
+    created_at: str
+    latest: StackSnapshotSummaryOut | None  # None: a draft
+
+
+# end M4b Task 12
 
 
 class CreatedTaskOut(TaskOut):
@@ -120,6 +146,11 @@ class TaskDetailOut(TaskOut):
     # its exact M4 shape (tests/test_api_workflow.py pins the keys).
     linear: "LinearLinkOut | None" = Field(default=None, exclude_if=lambda v: v is None)
     # end M4L Task 11
+    # M4b Task 12: the stack review a review_stack task belongs to (draft or
+    # started). Left out of the JSON when None, like `linear`, so a manual
+    # task's detail keeps its exact shape.
+    stack_review_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # end M4b Task 12
 
 
 class RunDetailOut(RunOut):
