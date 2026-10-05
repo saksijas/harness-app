@@ -3468,6 +3468,20 @@ def test_rule_of_two_fails_when_the_build_profile_gains_webfetch(
     assert "planner" not in bad.detail  # only the violating role
 
 
+def test_rule_of_two_passes_a_default_config_with_the_orchestrator(
+    config, tmp_path
+) -> None:
+    """Since M4S Task 21 the orchestrator no longer holds all three legs: on
+    a default config (orchestrator on with Telegram) the real evaluator,
+    wake probe included, passes every role."""
+    config.settings.telegram_chat_id = 42
+    assert config.settings.orchestrator_on
+    sec = sealed_host(config, tmp_path / "m4s", assess=None)
+    line = m4s(config, sec)["rule of two"]
+    assert line.ok and not line.warn, line.detail
+    assert "orchestrator/claude" in line.detail and "builder/claude" in line.detail
+
+
 def _verdict(role="orchestrator", **kw) -> r2_probe.RoleVerdict:
     legs = Legs(("wake_run_idle",), ("starts_runs",), ("create_task:starts_run",), ())
     return r2_probe.RoleVerdict(role, "claude", None, kw.pop("legs", legs), **kw)
