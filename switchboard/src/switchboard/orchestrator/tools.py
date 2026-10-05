@@ -767,6 +767,10 @@ class OrchestratorTools:
             raise ToolInputError("text is empty")
         if mode not in ("queue", "interrupt"):
             raise ToolInputError("mode must be queue or interrupt")
+        # M4S Task 2: only the user steers a run; refused before any read.
+        if refused := self._needs_user_message(f"send_to_run on {run_id} runs"):
+            return refused
+        # end M4S Task 2
         if blocked := self._step_run(run_id):  # M4 Wave 3 review B (I2)
             return blocked
         if blocked := self._user_only(run_id):
@@ -782,6 +786,10 @@ class OrchestratorTools:
     @_guarded
     async def interrupt_run(self, args: dict[str, Any]) -> ToolResult:
         run_id = _str_arg(args, "run_id")
+        # M4S Task 2: only the user steers a run; refused before any read.
+        if refused := self._needs_user_message(f"interrupt_run on {run_id} runs"):
+            return refused
+        # end M4S Task 2
         if blocked := self._step_run(run_id):  # M4 Wave 3 review B (I2)
             return blocked
         if blocked := self._user_only(run_id):
@@ -852,6 +860,10 @@ class OrchestratorTools:
     @_guarded
     async def stop_run(self, args: dict[str, Any]) -> ToolResult:
         run_id = _str_arg(args, "run_id")
+        # M4S Task 2: only the user steers a run; refused before any read.
+        if refused := self._needs_user_message(f"stop_run on {run_id} runs"):
+            return refused
+        # end M4S Task 2
         if blocked := self._pending_question([run_id]):
             return blocked
         try:

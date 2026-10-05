@@ -523,11 +523,20 @@ async def test_step_runs_are_not_steered_by_the_orchestrator(world, tools):
     t, _ = tools
     run = await world.start_step_run()
     assert run.step_id is not None
-    for result in (
-        await t.send_to_run({"run_id": run.id, "text": "do it differently"}),
-        await t.send_to_run({"run_id": run.id, "text": "stop", "mode": "interrupt"}),
-        await t.interrupt_run({"run_id": run.id}),
-    ):
+    # M4S Task 2, a deliberate change: outside a user-message wake the three
+    # are refused before the step check; inside one the step check still
+    # refuses (the assertions below are unchanged).
+    m = world.core.record_message("user_to_orch", "api", "steer the step run")
+    with t.in_wake("user_message", m.id):
+        results = (
+            await t.send_to_run({"run_id": run.id, "text": "do it differently"}),
+            await t.send_to_run(
+                {"run_id": run.id, "text": "stop", "mode": "interrupt"}
+            ),
+            await t.interrupt_run({"run_id": run.id}),
+        )
+    # end M4S Task 2
+    for result in results:
         text = error_text(result)
         assert "delivery engine drives step runs" in text
         assert "answer_question" in text and "escalate_question" in text
