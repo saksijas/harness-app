@@ -129,6 +129,25 @@ class StackKind:
         paths = [f"#{p.number} {x}" for p in changed for x in p.agent_config_paths]
         n = len(paths)
         nums = ", ".join(f"#{p.number}" for p in changed)
+        # M4b final fix C1: agent config the bottom PR's base branch carries
+        # and the default branch does not (e.g. #11 when #12 is reviewed
+        # alone); the snapshot's paths are the union over the whole range.
+        own = {x for p in changed for x in p.agent_config_paths}
+        below = [x for x in snap.agent_config_paths if x not in own]
+        bottom = prs[0].number if prs else 0
+        paths += [f"below #{bottom} {x}" for x in below]
+        parts = []
+        if changed:
+            parts.append(
+                f"PR {nums} of this stack changes {n} agent-configuration"
+                f" file{'s' if n != 1 else ''}."
+            )
+        if below:
+            k = len(below)
+            parts.append(
+                f"The base branch below PR #{bottom} carries {k} agent-configuration"
+                f" file{'s' if k != 1 else ''} that the default branch does not."
+            )
         slug = facts.repo_slug
         body = {
             "gate": "stack_config",
@@ -136,10 +155,8 @@ class StackKind:
             "repo_slug": slug,
             "prs": list(facts.order),
             "config_prs": [p.number for p in changed],
-            "detail": (
-                f"PR {nums} of this stack changes {n} agent-configuration"
-                f" file{'s' if n != 1 else ''}. The reviewer would load them from"
-                " the PR heads. Allow?"
+            "detail": " ".join(
+                [*parts, "The reviewer would load them from the PR heads. Allow?"]
             ),
             "summary_plain": (
                 "A PR in this stack changes files that configure the reviewing"

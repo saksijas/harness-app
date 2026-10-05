@@ -53,6 +53,7 @@ from tests.stack_fixtures import _ENV, SLUG, build_stack, git
 def _measure(st, metas=None, fetched=None, **kw):
     metas = metas if metas is not None else st.metas()
     heads, tips = fetched if fetched is not None else st.fetch(metas)
+    kw.setdefault("trusted", st.trusted())  # M4b final fix C1
     return snapshot.measure_stack(st.repo, SLUG, st.snap_id, metas, heads, tips, **kw)
 
 
@@ -473,3 +474,68 @@ def test_missing_or_non_hex_fetched_sha_is_a_git_error(tmp_path):
         _measure(st, fetched=({**heads, 11: "HEAD"}, tips))
     with pytest.raises(WorktreeError):
         _measure(st, fetched=(heads, ["refs/heads/main", *tips[1:]]))
+
+
+# --- M4b final fix C1: agent config below the reviewed PRs -------------------
+# Failure modes, written first: reviewing #12 alone, agent config that #11
+# added (on #12's untrusted base branch) is not reported, so the reviewer
+# loads it with no question asked; the same via a symlink into `.claude`;
+# agent config already on the default branch (trusted) is reported; the
+# checklist base is taken on an untrusted branch rather than
+# merge-base(trusted, combined_base); a missing or non-hex trusted SHA is
+# measured.
+
+
+def _hooks_on_a(st, *, links=None):
+    """#11 (stack-a) adds a SessionStart hook; #12 is then rebuilt on it."""
+    st.commit(
+        "stack-a",
+        {} if links else {".claude/settings.json": '{"hooks": {}}\n'},
+        "a: hooks",
+        links=links,
+    )
+    st.branch("stack-b", "stack-a")
+    st.commit("stack-b", {"lock.py": "LOCK = 2\n"}, "b2")
+    st.push()
+    st.branches, st.bases = {12: "stack-b"}, {12: "stack-a"}
+
+
+def test_agent_config_on_the_bottom_base_is_gated(tmp_path):
+    st = build_stack(tmp_path)
+    _hooks_on_a(st)
+    t = _measure(st)
+    assert t.prs[0].agent_config_paths == ()  # #12's own diff has none
+    assert t.agent_config_paths == (".claude/settings.json",)
+    assert t.trusted_base_sha == st.sha("main")
+
+
+def test_symlink_into_agent_config_below_the_stack_is_gated(tmp_path):
+    st = build_stack(tmp_path)
+    _hooks_on_a(st, links={"tools/cfg": "../.claude"})
+    t = _measure(st)
+    assert "tools/cfg" in t.agent_config_paths
+
+
+def test_agent_config_on_the_default_branch_is_trusted(tmp_path):
+    st = build_stack(tmp_path)
+    st.commit("main", {".claude/settings.json": "{}\n"}, "main: config")
+    st.push()
+    st.branches, st.bases = {11: "stack-a"}, {11: "main"}
+    # #11 is not rebased on main's new commit: main's config is not in
+    # merge-base(trusted, top)..top, and #11 itself adds none.
+    t = _measure(st)
+    assert t.agent_config_paths == ()
+
+
+def test_trusted_base_follows_a_moved_default_branch(tmp_path):
+    st = build_stack(tmp_path, main_moves_after_a=True)
+    st.branches, st.bases = {12: "stack-b"}, {12: "stack-a"}
+    t = _measure(st)
+    want = git("merge-base", st.sha("main"), t.combined_base_sha, cwd=st.src)
+    assert t.trusted_base_sha == want != st.sha("main")
+
+
+def test_a_non_hex_trusted_sha_is_a_git_error(tmp_path):
+    st = build_stack(tmp_path)
+    with pytest.raises(WorktreeError):
+        _measure(st, trusted="refs/heads/main")

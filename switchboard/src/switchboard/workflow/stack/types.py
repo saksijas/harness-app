@@ -117,6 +117,9 @@ class TakenSnapshot:
     top_head_sha: str
     agent_config_paths: tuple[str, ...]
     digest: str
+    # M4b final fix C1: merge-base(the fetched default branch, the combined
+    # base): where the review checklist is read (never an untrusted base).
+    trusted_base_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +155,7 @@ class SnapshotRow:
     notified_at: str | None
     superseded_by: str | None
     taken_at: str
+    trusted_base_sha: str | None = None  # M4b final fix C1 (migration 7)
 
 
 @dataclass(frozen=True)

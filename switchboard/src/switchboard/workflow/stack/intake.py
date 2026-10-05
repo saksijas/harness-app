@@ -295,6 +295,7 @@ async def _attempts(
                 metas,
                 heads,
                 tips,
+                trusted=fetched.get(github_read.trusted_ref(snap_id), ""),  # C1
                 max_commits=cfg.max_commits_per_pr,
                 max_files=cfg.max_files_per_pr,
             )

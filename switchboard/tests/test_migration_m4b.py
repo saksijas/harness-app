@@ -124,23 +124,49 @@ def _dump(conn, table):
 
 
 def test_stack_migration_is_version_6_last_and_additive(tmp_path):
-    assert stack_version() == MIGRATIONS[-1][0] == 6
+    # M4b final fix C1 (deliberate): migration 7 (stack_snapshots.
+    # trusted_base_sha) now follows 6, so the build migrates to 7.
+    assert stack_version() == 6 and MIGRATIONS[-1][0] == 7
     path = tmp_path / "s.db"
     old = _v5_db(path)
     before = {t: _dump(old, t) for t in OLD_TABLES}
     old.close()
-    conn = connect(path)  # this build migrates to 6
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+    conn = connect(path)  # this build migrates to 7
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
     assert {t: _dump(conn, t) for t in OLD_TABLES} == before
     for table in NEW_TABLES:
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
-    assert migrate(conn) == 6  # a second run (another process): no-op
+    assert migrate(conn) == 7  # a second run (another process): no-op
     conn.close()
     again = connect(path)
     assert {t: _dump(again, t) for t in OLD_TABLES} == before
 
 
+def test_migration_7_adds_a_null_trusted_base_to_old_snapshots(tmp_path):
+    """M4b final fix C1. Failure modes: a version-6 snapshot row is lost or
+    changed; its new column is anything but NULL (so its checklist would be
+    read at an unknown SHA); the record reader fails on the old row."""
+    from switchboard.workflow.stack import records as srec
+
+    path = tmp_path / "s.db"
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    assert migrate(conn, [m for m in MIGRATIONS if m[0] <= 6]) == 6
+    _base_rows(conn)
+    conn.execute(SNAP, ("ss_1", 1, "t_1", "wf_1"))
+    before = _dump(conn, "stack_snapshots")
+    conn.close()
+    conn = connect(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+    after = _dump(conn, "stack_snapshots")
+    assert [r[:-1] for r in after] == before and after[0][-1] is None
+    row = conn.execute("SELECT * FROM stack_snapshots").fetchone()
+    assert srec.snapshot_row(row).trusted_base_sha is None
+
+
 def test_an_m4l_build_refuses_a_version_6_database(tmp_path):
+    # (the database is at 7 now; an M4L build still refuses it)
     conn = connect(tmp_path / "s.db")
     with pytest.raises(SchemaTooNew):
         migrate(conn, [m for m in MIGRATIONS if m[0] <= 5])

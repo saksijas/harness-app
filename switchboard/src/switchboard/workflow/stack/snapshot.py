@@ -215,17 +215,25 @@ def measure_stack(
     heads: Mapping[int, str],
     tips: Sequence[str],
     *,
+    trusted: str,
     max_commits: int = 250,
     max_files: int = 200,
 ) -> TakenSnapshot:
     """Measure the fetched stack. `heads` maps each PR number to the commit
     its snapshot pull ref holds; `tips[k-1]` is the commit the snapshot base
-    ref of position k holds (both read back after Task 4's fetch_stack).
+    ref of position k holds; `trusted` is the tip of the repository's
+    default branch (its snapshot `trusted` ref). All are read back after
+    Task 4's fetch_stack.
+
+    M4b final fix C1: agent config is gated over the whole range
+    merge-base(trusted, top)..top, not only each PR's own diff, so config
+    already on the bottom PR's (untrusted) base branch is asked about too.
 
     Raises Moved / RefLag (retry once), StackRefused (not_restacked,
     empty_pr, bad_objects, shallow_repo) and WorktreeError (git failed)."""
     if not metas:
         raise ValueError("an empty stack")
+    trusted = _fetched(trusted, f"the default branch `{repo.default_branch}`")
     try:
         gitops.refuse_shallow(repo)
     except WorktreeError as exc:
@@ -291,7 +299,23 @@ def measure_stack(
                 agent_config_paths=tuple(config),
             )
         )
-    paths = tuple(sorted({p for pr in prs for p in pr.agent_config_paths}))
+    top = prs[-1].head_sha
+    # C1: everything the reviewers' checkouts carry that the default branch
+    # does not, object-verified first (it is read below).
+    _verify(repo, metas[0].number, top, "--not", trusted)
+    floor = gitops._sha(gitops._read(repo, "merge-base", trusted, top))
+    below = gitops._config_union(
+        gitops.agent_config_paths(
+            [
+                f.path
+                for f in _numstat(gitops._read(repo, "diff", *_DIFF, floor, top, "--"))
+            ]
+        ),
+        gitops.symlinks_into_agent_config(repo, floor, top),
+    )
+    combined_base = prs[0].diff_base_sha
+    trusted_base = gitops._sha(gitops._read(repo, "merge-base", trusted, combined_base))
+    paths = tuple(sorted({p for pr in prs for p in pr.agent_config_paths} | set(below)))
     return TakenSnapshot(
         id=snap_id,
         repo_slug=slug,
@@ -302,6 +326,7 @@ def measure_stack(
         top_head_sha=prs[-1].head_sha,
         agent_config_paths=paths,
         digest=snapshot_digest(slug, prs),
+        trusted_base_sha=trusted_base,
     )
 
 

@@ -149,15 +149,17 @@ class StackSteps(AgentSteps):
     async def _git_facts(
         self, view: WorkflowView, step: Step
     ) -> tuple[str | None, list[Any] | None]:
-        """In a thread: the checklist at the combined base (the base branch,
-        never a PR head: a PR author does not write the reviewer's checklist)
-        and, for the combined review, every file changed in the stack."""
+        """In a thread: the checklist at merge-base(the default branch, the
+        combined base) (M4b final fix C1: never a PR head and never the
+        bottom PR's base branch, which a PR author may have written; a
+        snapshot without that SHA gets no checklist) and, for the combined
+        review, every file changed in the stack."""
         repo = self.repo(view)
         snap = self._snapshot(step)
         checklist = None
-        if rel := repo.review.checklist:
+        if (rel := repo.review.checklist) and snap.trusted_base_sha:
             checklist = await asyncio.to_thread(
-                gitops.show_at, repo, snap.combined_base_sha, rel, CHECKLIST_CAP
+                gitops.show_at, repo, snap.trusted_base_sha, rel, CHECKLIST_CAP
             )
         files = None
         if step.kind == "review_combined":

@@ -418,6 +418,7 @@ def test_fetch_stack_writes_only_snapshot_refs(stack_remote):
         gr.base_ref_name(SS, 1): main,
         gr.pull_ref(SS, 12): r["b"],
         gr.base_ref_name(SS, 2): r["a"],
+        gr.trusted_ref(SS): main,  # M4b final fix C1: the default branch
     }
     after = _refs(repo.path)
     new = sorted(set(after) - set(before))
@@ -661,3 +662,61 @@ def test_stack_package_never_reaches_publication():
                 names = ["push"]
             hit = {n.rsplit(".", 1)[-1] for n in names} & (banned | {"push"})
             assert not hit, f"{path.name}:{getattr(node, 'lineno', '?')}: {hit}"
+
+
+# --- M4b final fix C1: the trusted default branch ------------------------------
+# Failure modes, written first: the default branch is not fetched with the
+# stack (so agent config below the bottom PR is measured against an untrusted
+# base); its destination is not exactly refs/switchboard/stack/<ss>/trusted;
+# a PR head (refs/pull/<n>/head) or an unsafe branch is accepted as the
+# trusted source; a second spec to `trusted` (two sources, last one wins) is
+# accepted; `trusted/x` or `trusted2` slips through the destination check.
+
+
+def test_refspecs_add_the_trusted_default_branch():
+    metas = [meta(11, "stack-x", "stack-a")]
+    specs = gr.refspecs(SS, metas, trusted="main")
+    assert specs[-1] == f"+refs/heads/main:refs/switchboard/stack/{SS}/trusted"
+    assert gr.trusted_ref(SS) == f"refs/switchboard/stack/{SS}/trusted"
+    gr.check_refspecs(SS, specs)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        f"+refs/pull/11/head:refs/switchboard/stack/{SS}/trusted",
+        f"+refs/heads/../x:refs/switchboard/stack/{SS}/trusted",
+        f"+refs/heads/main:refs/switchboard/stack/{SS}/trusted/x",
+        f"+refs/heads/main:refs/switchboard/stack/{SS}/trusted2",
+        f"+refs/heads/main:refs/switchboard/stack/{SS}/trust",
+        f"refs/heads/main:refs/switchboard/stack/{SS}/trusted",
+    ],
+)
+def test_check_refspecs_refuses_a_bad_trusted_spec(spec):
+    with pytest.raises(gr.ReadOnlyViolation):
+        gr.check_refspecs(SS, [spec])
+
+
+def test_check_refspecs_refuses_two_trusted_specs():
+    with pytest.raises(gr.ReadOnlyViolation):
+        gr.check_refspecs(
+            SS,
+            [
+                f"+refs/heads/main:refs/switchboard/stack/{SS}/trusted",
+                f"+refs/heads/stack-a:refs/switchboard/stack/{SS}/trusted",
+            ],
+        )
+
+
+def test_refspecs_refuse_an_unsafe_default_branch():
+    with pytest.raises(gr.ReadOnlyViolation):
+        gr.refspecs(SS, [meta(11, "main", "stack-a")], trusted="-x")
+
+
+def test_fetch_stack_fetches_the_default_branch_as_trusted(stack_remote):
+    r = stack_remote
+    repo: RepoConfig = r["repo"]
+    main = git("rev-parse", "main", cwd=repo.path)
+    got = gr.fetch_stack(r["auth"], repo, SLUG, SS, [meta(12, "stack-a", "stack-b")])
+    assert got[gr.trusted_ref(SS)] == main
+    assert got[gr.base_ref_name(SS, 1)] == r["a"]

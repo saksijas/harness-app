@@ -281,6 +281,14 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end M4b Task 1
+    # M4b final fix C1: where a snapshot's review checklist is read,
+    # merge-base(the fetched default branch, the combined base). NULL on
+    # snapshots taken before it: their checklist is not read (fail closed).
+    (
+        7,
+        ("ALTER TABLE stack_snapshots ADD COLUMN trusted_base_sha TEXT",),
+    ),
+    # end M4b final fix C1
 ]
 
 
