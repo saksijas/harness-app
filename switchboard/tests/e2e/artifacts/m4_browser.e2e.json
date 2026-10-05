@@ -1,0 +1,459 @@
+[
+  {
+    "conversation": [
+      "deliver: make queueing a locked task a 409 in app",
+      "Started the delivery. A planner writes the plan first; nothing is built until you approve it."
+    ],
+    "step": "1 the chat request starts a delivery and the orchestrator answers"
+  },
+  {
+    "after_finish": {
+      "open": [
+        "plan_gate",
+        "running"
+      ],
+      "workflow": "waiting_operator"
+    },
+    "needs_you": [
+      "Plan approval"
+    ],
+    "needs_you_detail": [
+      "approval \u00b7 make queueing a locked task a 409 in app"
+    ],
+    "step": "2 plan v1 is handed in and the gate waits under Needs you"
+  },
+  {
+    "approve_answer": {
+      "action": "approve",
+      "names_a_version": true
+    },
+    "approved_meta": "by operator \u00b7 Approved",
+    "bar_on_screen": true,
+    "edited_line": "2. Add a test for the locked and the unlocked case.",
+    "gate_card": [
+      "Plan approval",
+      "make queueing a locked task a 409 in app",
+      "Answer 409 when a locked task is queued. <img src=x onerror=\"window.sbPwned='plan-summary'\">",
+      "Open the plan (v1)"
+    ],
+    "step": "3 the plan renders as text; edited to v2 and v2 approved",
+    "v1_lines": [
+      "Queue answers 409 for a locked task",
+      "Return 409 from queue_status when the task is locked.",
+      "Add a test.",
+      "The planner wrote <img src=x onerror=\"window.sbPwned='plan'\"> and <script>window.sbPwned='plan'</script> literally."
+    ],
+    "v1_meta": "by agent",
+    "v2_meta": "by operator"
+  },
+  {
+    "after_finish": {
+      "open": [
+        "review",
+        "running"
+      ],
+      "workflow": "active"
+    },
+    "build": {
+      "purpose": "initial"
+    },
+    "headings": [
+      "Brief",
+      "Plan v1",
+      "Plan approval",
+      "Build #1",
+      "Candidate c1",
+      "Validation of c1",
+      "Review r1"
+    ],
+    "step": "4 build #1 -> candidate c1 -> validation \u2713 -> review r1 starts",
+    "validation": [
+      "succeeded",
+      "\u2713 1/1",
+      "evidence dig1:12"
+    ]
+  },
+  {
+    "after_finish": {
+      "open": [
+        "build",
+        "running"
+      ],
+      "workflow": "active"
+    },
+    "cycle": "cycle 1 of 5 \u00b7 sb/t1 \u2192 octo/app main",
+    "packets": [
+      [
+        "An unlocked task must still answer 202.",
+        "Important p1 core/queue.py:3"
+      ],
+      [
+        "The test covers only one case. <script>window.sbPwned='packet'</script>",
+        "Important p2 tests/test_queue.py:4-6"
+      ]
+    ],
+    "r1_badge": "succeeded",
+    "r1_summary": [
+      "Two findings before this can merge. <img src=x onerror=\"window.sbPwned='verdict'\">"
+    ],
+    "step": "5 review r1 asks for corrections (two packets); correction build starts"
+  },
+  {
+    "addressed": [
+      "vd1/p1 fixed \u00b7 kept 202 for unlocked\nvd1/p2 fixed \u00b7 added the unlocked test"
+    ],
+    "after_build2": {
+      "open": [
+        "review",
+        "running"
+      ],
+      "workflow": "active"
+    },
+    "after_r2": {
+      "open": null,
+      "workflow": "delivered"
+    },
+    "delivery": "Delivery delivered",
+    "headings": [
+      "Brief",
+      "Plan v1",
+      "Plan approval",
+      "Build #1",
+      "Candidate c1",
+      "Validation of c1",
+      "Review r1",
+      "Build #2 (correction 1)",
+      "Candidate c2",
+      "Validation of c2",
+      "Review r2",
+      "Publish",
+      "PR #1"
+    ],
+    "pr": {
+      "badges": [
+        "ready for review"
+      ],
+      "href": "https://github.com/octo/app/pull/1",
+      "text": "PR #1"
+    },
+    "step": "6 correction -> c2 -> validation \u2713 -> review r2 approved -> PR",
+    "validations": [
+      "\u2713 1/1",
+      "\u2713 1/1"
+    ],
+    "verdicts": [
+      [
+        "Review r1",
+        "corrections required",
+        [
+          "Two findings before this can merge. <img src=x onerror=\"window.sbPwned='verdict'\">"
+        ]
+      ],
+      [
+        "Review r2",
+        "approved",
+        [
+          "Both findings are resolved; the change matches the plan."
+        ]
+      ]
+    ]
+  },
+  {
+    "delivered": [
+      "make queueing a locked task a 409 in app",
+      "PR #1"
+    ],
+    "needs_you": [
+      "Nothing waits on you."
+    ],
+    "pr_href": "https://github.com/octo/app/pull/1",
+    "pr_line": "PR #1 \u00b7 ready for review",
+    "step": "7 the inbox lists the PR under Delivered, ready for review"
+  },
+  {
+    "dialogs": [],
+    "pages": {
+      "chat": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "inbox delivered": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "inbox with the gate": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "plan editor": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "plan gate question": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "plan v1": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "plan v2": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page at review r1": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page at the correction": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page delivered": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      }
+    },
+    "step": "8 every page fits the phone and kept agent HTML as text"
+  },
+  {
+    "brain_calls": [
+      [
+        "create_delivery",
+        false
+      ],
+      [
+        "reply_to_user",
+        false
+      ]
+    ],
+    "build_prompt_has_the_edited_plan": [
+      true
+    ],
+    "candidates": [
+      [
+        1,
+        "superseded",
+        "sha1"
+      ],
+      [
+        2,
+        "published",
+        "sha2"
+      ]
+    ],
+    "cycles": [
+      1,
+      5
+    ],
+    "ops": [
+      [
+        "push",
+        "succeeded",
+        1
+      ],
+      [
+        "pr",
+        "succeeded",
+        1
+      ]
+    ],
+    "plans": [
+      [
+        1,
+        "agent",
+        "accepted",
+        false
+      ],
+      [
+        2,
+        "operator",
+        "accepted",
+        true
+      ]
+    ],
+    "prs": [
+      [
+        1,
+        false,
+        "sha2",
+        "sb-bot"
+      ]
+    ],
+    "receipts": [
+      [
+        "unit",
+        "passed",
+        0,
+        "..                                                                       [100%]\n2 passed <duration>"
+      ],
+      [
+        "unit",
+        "passed",
+        0,
+        "...                                                                      [100%]\n3 passed <duration>"
+      ]
+    ],
+    "remote_branch": "sha2",
+    "step": "server facts",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        7,
+        "build",
+        "correction",
+        "succeeded"
+      ],
+      [
+        8,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        9,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        10,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        11,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "task": [
+      "t1",
+      "make queueing a locked task a 409 in app",
+      "done"
+    ],
+    "telegram": [
+      [
+        "Started the delivery. A planner writes the plan first; nothing is built until you approve it."
+      ],
+      [
+        "\ud83e\udded make queueing a locked task a 409 in app \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ],
+      [
+        "PR opened: make queueing a locked task a 409 in app https://github.com/octo/app/pull/1",
+        "https://github.com/octo/app/pull/1"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig1"
+      ],
+      [
+        1,
+        "passed",
+        "dig2"
+      ]
+    ],
+    "verdicts": [
+      [
+        "corrections_required",
+        "accepted"
+      ],
+      [
+        "approved",
+        "accepted"
+      ]
+    ],
+    "workflow": "delivered"
+  }
+]

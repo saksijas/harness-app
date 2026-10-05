@@ -22,6 +22,8 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_PORT);
 // Screenshots and traces go to test-results/ (git-ignored, never compared).
 export default defineConfig({
   testDir: "e2e",
+  // M4 Task 24: the M4 browser flow has its own server (playwright.m4.config.ts).
+  testIgnore: "m4.spec.ts",
   outputDir: "test-results",
   timeout: 90_000,
   workers: 1,
