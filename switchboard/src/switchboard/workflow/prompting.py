@@ -10,7 +10,7 @@ to a single capped, neutralised line."""
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -231,7 +231,11 @@ def _indent(key: str, value: object) -> list[str]:
     return [f"    {key}: {lines[0]}", *(f"      {x}" for x in lines[1:])]
 
 
-def render_packets(packets: Sequence[Mapping]) -> str:
+def render_packets(
+    packets: Sequence[Mapping], changed: Collection[str] | None = None
+) -> str:
+    """`changed`: the candidate's changed paths (None: unknown). A packet
+    naming a file outside them is marked, as data (M4 Wave 3 review A, M6)."""
     out: list[str] = []
     for pk in packets:
         where = pk.get("file") or "(no file)"
@@ -252,6 +256,8 @@ def render_packets(packets: Sequence[Mapping]) -> str:
                 out.extend(_indent(key, pk[key]))
         if pk.get("carried"):
             out.append("    carried: unresolved in the previous review")
+        if changed is not None and pk.get("file") and pk["file"] not in changed:
+            out.append("    scope: outside this change")
     return "\n".join(out) or "(none)"
 
 
@@ -431,6 +437,7 @@ def correction_prompt(
     cap: int,
     routine: bool,
     operator_note: str | None = None,
+    changed: Collection[str] | None = None,
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     if source not in CORRECTION_SOURCES:
@@ -455,7 +462,7 @@ def correction_prompt(
             "addressed_example": example,
             "routine": _routine(routine),
         },
-        _note([("correction_set", render_packets(packets))], operator_note),
+        _note([("correction_set", render_packets(packets, changed))], operator_note),
     )
 
 

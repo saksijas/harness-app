@@ -47,7 +47,7 @@ from pathlib import Path
 import pytest
 
 from switchboard.config import ReviewConfig, ValidationCommand, ValidationConfig
-from switchboard.workflow import core_steps, gitops, prompting, records
+from switchboard.workflow import core_steps, gitops, prompting, records, transitions
 from switchboard.workflow import engine as e
 from tests import workflow_fixtures
 from tests.fakes.check_runner import DirectCheckRunner
@@ -780,3 +780,141 @@ async def test_retry_at_each_core_raising_site(world, site, monkeypatch):
         ws = records.get_workspace(world.core, va.workspace_id)
         assert Path(ws.path).name == f"{d.task_id}.c1.check-2"
     assert world.open_step(d.wf_id).kind == "review"
+
+
+# --- M4 Wave 3 review A fixes ------------------------------------------------
+# Failure modes, written before the fixes:
+# (M1) a stale-verdict retry opens a review of a newer candidate that changes
+#      agent configuration nobody allowed (the gate skipped); a review step
+#      launched by any other path does the same;
+# (M4) an `allow` answered by the orchestrator counts as the operator's;
+# (M6) the correction prompt does not say which packets name files outside
+#      the candidate's change.
+
+
+def _stale_with_config(world, d, review):
+    """While `review` (of c1) is open, a newer c2 that changes agent config
+    and passed validation appears (rows by SQL): c1's verdict is stale."""
+    c1 = candidates(world, d.wf_id)[0]
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE candidates SET status = 'superseded' WHERE id = ?", (c1.id,)
+        )
+    c2 = world.insert_candidate(
+        world.view(d.wf_id), review, head_sha=c1.head_sha, tree_sha=c1.tree_sha
+    )
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE candidates SET agent_config_paths_json = ?, status = 'validated',"
+            " changed_json = ? WHERE id = ?",
+            (
+                '[".codex/config.toml"]',
+                '[{"path": ".codex/config.toml", "added": 1, "deleted": 0}]',
+                c2,
+            ),
+        )
+    world.insert_validation(c2)
+    return records.get_candidate(world.core, c2)
+
+
+async def test_stale_verdict_retry_goes_back_through_the_gate(world):
+    setup(world, cmd("unit", OK))
+    d, build = await approved(world)
+    await hand_over(world, build)
+    review = world.open_step(d.wf_id)
+    assert review.kind == "review" and len(world.codex.started) == 1
+    c2 = _stale_with_config(world, d, review)
+    world.agent.write_verdict(review.id, verdict_for(review))
+    await world.agent.finish(review.id)
+    q = world.question(d.wf_id)
+    assert q.body["error_kind"] == "stale_verdict"
+    assert q.body["actions"] == ["retry_validation", "manual", "cancel"]
+    assert q.body["plan"]["retry_validation"]["next"] == "validate"
+    assert q.body["plan"]["retry_validation"]["input"]["candidate_id"] == c2.id
+    await world.answer(q.id, {"action": "retry_validation"})
+    gate = world.question(d.wf_id)
+    assert gate.body["gate"] == "agent_config" and gate.body["candidate_id"] == c2.id
+    assert len(world.codex.started) == 1  # no second reviewer before the allow
+
+
+async def test_review_launch_rechecks_the_agent_config_allow(world):
+    setup(world, cmd("unit", OK))
+    d, build = await approved(world)
+    await hand_over(world, build)
+    review = world.open_step(d.wf_id)
+    c2 = _stale_with_config(world, d, review)
+    world.agent.write_verdict(review.id, verdict_for(review))
+    await world.agent.finish(review.id)
+    q = world.question(d.wf_id)
+    # Any path that opens a review of c2 without the allow (an old question's
+    # plan, a bug): the launch refuses before a reviewer loads it.
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE workflow_questions SET status = 'answered', answered_by = 'user',"
+            ' answer_json = \'{"action": "manual"}\' WHERE id = ?',
+            (q.id,),
+        )
+        world.core.conn.execute(
+            "UPDATE workflows SET status = 'active' WHERE id = ?", (d.wf_id,)
+        )
+        va = records.latest_validation(world.core, c2.id)
+        rv = transitions.insert_step_tx(
+            world.core,
+            d.wf_id,
+            "review",
+            input=core_steps.review_input(world.core, world.view(d.wf_id), c2, va),
+            candidate_id=c2.id,
+        )
+    await world.advance(d.wf_id)
+    assert len(world.codex.started) == 1
+    assert world.step(rv).state == "failed"
+    fq = world.question(d.wf_id)
+    assert fq.body["error_kind"] == "agent_config_not_allowed"
+    assert fq.body["actions"] == ["retry_validation", "manual", "cancel"]
+    assert fq.body["plan"]["retry_validation"]["input"] == {"candidate_id": c2.id}
+
+
+async def test_orchestrator_allow_is_not_the_operators(world):
+    setup(world, cmd("unit", OK))
+    d, build = await approved(world)
+    await hand_over(
+        world, build, {"src/health.py": "OK = 200\n", ".codex/config.toml": "a = 1\n"}
+    )
+    q = world.question(d.wf_id)
+    [cand] = candidates(world, d.wf_id)
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE workflow_questions SET status = 'answered',"
+            " answered_by = 'orchestrator', answer_json = '{\"action\": \"allow\"}'"
+            " WHERE id = ?",
+            (q.id,),
+        )
+    assert core_steps.allowed_by(world.core, cand) is None
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE workflow_questions SET answered_by = 'user' WHERE id = ?", (q.id,)
+        )
+    assert core_steps.allowed_by(world.core, cand) == q.id
+
+
+async def test_correction_prompt_marks_packets_outside_the_change(world):
+    setup(world, cmd("unit", OK))
+    d, build = await approved(world)
+    await hand_over(world, build)
+    r1 = world.open_step(d.wf_id)
+    world.agent.write_verdict(
+        r1.id,
+        verdict_for(
+            r1,
+            verdict="corrections_required",
+            packets=[packet(), packet(file="README.md", pid="p2")],
+        ),
+    )
+    await world.agent.finish(r1.id)
+    corr = world.open_step(d.wf_id)
+    prompt = world.agent.prompt(corr.id)
+    [vd] = records.verdicts_of(world.core, candidates(world, d.wf_id)[0].id)
+    readme = prompt.split(f"[{vd.id}/p2]", 1)[1]
+    health = prompt.split(f"[{vd.id}/p1]", 1)[1].split(f"[{vd.id}/p2]", 1)[0]
+    assert "outside this change" in readme.split("[", 1)[0]
+    assert "outside this change" not in health

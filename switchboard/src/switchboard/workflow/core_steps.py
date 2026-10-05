@@ -93,9 +93,11 @@ async def _after(engine: DeliveryEngine, wf_id: str) -> None:
 
 def allowed_by(core: Core, candidate: Candidate) -> str | None:
     """The id of an answered agent-config question about exactly this
-    candidate whose answer was `allow` (the newest), or None."""
+    candidate whose answer was `allow` (the newest), or None. M4 Wave 3
+    review A (M4): only the operator's answer counts, never the
+    orchestrator's."""
     rows = core.conn.execute(
-        "SELECT id, body_json, answer_json FROM workflow_questions"
+        "SELECT id, body_json, answer_json, answered_by FROM workflow_questions"
         " WHERE workflow_id = ? AND kind = 'approval' AND status = 'answered'"
         " ORDER BY created_at DESC, rowid DESC",
         (candidate.workflow_id,),
@@ -107,9 +109,16 @@ def allowed_by(core: Core, candidate: Candidate) -> str | None:
             body.get("gate") == "agent_config"
             and body.get("candidate_id") == candidate.id
             and answer.get("action") == "allow"
+            and row["answered_by"] != "orchestrator"
         ):
             return str(row["id"])
     return None
+
+
+def needs_agent_config_allow(core: Core, candidate: Candidate) -> bool:
+    """The candidate changes agent configuration and the operator has not
+    allowed it (M4 Wave 3 review A, M1)."""
+    return bool(candidate.agent_config_paths) and allowed_by(core, candidate) is None
 
 
 def agent_config_body(
@@ -566,7 +575,7 @@ class ValidateStep:
         core, wf_id = self.e.core, view.workflow.id
         va = records.get_validation(core, out.validation_id)
         inp = review_input(core, view, cand, va)
-        gate = bool(cand.agent_config_paths) and allowed_by(core, cand) is None
+        gate = needs_agent_config_allow(core, cand)
         with core.tx():
             transitions.set_candidate_status_tx(core, cand.id, "validated")
             if gate:
@@ -722,6 +731,20 @@ async def accept_verdict(
             plan: dict[str, dict] = {}
             actions = ["manual", "cancel"]
             if (
+                latest is not None
+                and latest_va is not None
+                and latest_va.status == "passed"
+                and needs_agent_config_allow(core, latest)
+            ):
+                # M4 Wave 3 review A (M1): back through validate, whose pass
+                # asks the agent-config gate before any reviewer loads it.
+                actions = ["retry_validation", "manual", "cancel"]
+                plan["retry_validation"] = {
+                    "next": "validate",
+                    "purpose": "retry",
+                    "input": {"candidate_id": latest.id},
+                }
+            elif (
                 latest is not None
                 and latest_va is not None
                 and latest_va.status == "passed"

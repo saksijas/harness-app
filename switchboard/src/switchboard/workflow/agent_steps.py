@@ -160,6 +160,14 @@ class AgentSteps:
             for op in records.ops_of(self.core, wf_id)
         )
 
+    def _changed_paths(self, wf_id: str) -> set[str] | None:
+        """The latest candidate's changed paths, or None when unknown (no
+        candidate, or a list cut at MAX_CHANGED_FILES): M6's scope marks."""
+        cand = records.latest_candidate(self.core, wf_id)
+        if cand is None or len(cand.changed) < (cand.files_changed or 0):
+            return None
+        return {str(c.get("path")) for c in cand.changed if isinstance(c, dict)}
+
     def _verdict(self, verdict_id: str) -> Verdict:
         row = self.core.conn.execute(
             "SELECT * FROM verdicts WHERE id = ?", (verdict_id,)
@@ -427,6 +435,7 @@ class AgentSteps:
                 cap=wf.cycle_cap,
                 routine=routine,
                 operator_note=note,
+                changed=self._changed_paths(wf.id),
             )
         if purpose in ("fixup", "rebuild"):
             fx = step.input["fixup"]
@@ -526,6 +535,8 @@ class AgentSteps:
 
     async def start(self, view: WorkflowView, step: Step) -> None:
         core = self.core
+        if step.kind == "review" and await self._config_not_allowed(view, step):
+            return
         run = records.run_for_step(core, step.id)
         if run is not None and run.status not in ("done", "stopped"):
             # A run carrying the step id exists (a crash between its creation
@@ -583,6 +594,39 @@ class AgentSteps:
                 mode=mode,
                 account=run.account,
             )
+
+    async def _config_not_allowed(self, view: WorkflowView, step: Step) -> bool:
+        """M4 Wave 3 review A (M1), defence in depth: whatever opened this
+        review step, a candidate changing agent configuration reaches no
+        reviewer before the operator's allow. The step fails; its
+        `retry_validation` goes back through validate and the gate."""
+        from switchboard.workflow import core_steps  # core_steps imports us
+
+        cid = step.input.get("candidate_id") or step.candidate_id
+        if not isinstance(cid, str):
+            return False
+        cand = records.get_candidate(self.core, cid)
+        if not core_steps.needs_agent_config_allow(self.core, cand):
+            return False
+        await self.engine.fail_step(
+            view,
+            step,
+            error_kind="agent_config_not_allowed",
+            detail=(
+                f"candidate c{cand.seq} changes agent configuration "
+                f"({', '.join(cand.agent_config_paths[:10])}) that the operator "
+                "has not allowed; no reviewer was started"
+            ),
+            actions=["retry_validation", "manual", "cancel"],
+            plan={
+                "retry_validation": {
+                    "next": "validate",
+                    "purpose": "retry",
+                    "input": {"candidate_id": cand.id},
+                }
+            },
+        )
+        return True
 
     def _workspace_of(self, view: WorkflowView, run: Run) -> Any:
         """The live workspace of the task an adopted run runs in (resolved
