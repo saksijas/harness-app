@@ -478,6 +478,10 @@ class PublishStep:
             return
         cand = _candidate(core, view, step)
         draft = " (draft, not approved)" if receipt.get("not_approved") else ""
+        # M4 final product: an approved PR opened as a draft says so too.
+        if not draft and receipt.get("draft") is True:
+            draft = " (draft)"
+        # end M4 final product
         with core.tx():  # plan review I10: the notice row is part of delivering
             notice_id = transitions.deliver_tx(
                 core,

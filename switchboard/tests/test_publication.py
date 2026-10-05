@@ -357,7 +357,8 @@ async def test_draft_switch_and_not_approved(world):
     await world.advance(p.wf_id)
     assert world.prs()[0]["isDraft"] is True
     assert not world.prs()[0]["body"].startswith("> **Not approved")
-    assert world.telegram_notices[0].startswith("PR opened: ")
+    # M4 final product: an approved draft PR says so in the notice.
+    assert world.telegram_notices[0].startswith("PR opened (draft): ")
 
     world.set_repo(publish=PublishConfig(draft=False))
     q = world.publishable(
