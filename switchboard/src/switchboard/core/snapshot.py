@@ -1,11 +1,13 @@
 """Read-only status snapshot shared by /status and the orchestrator."""
 
+from datetime import timedelta  # M4b Task 13
 from typing import Any
 
 from switchboard.core import persona_store
 from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.service import Core
+from switchboard.core.store import iso  # M4b Task 13
 from switchboard.text import truncate
 
 OPEN_RUN_STATUSES = ("starting", "running", "waiting", "idle", "failed")
@@ -82,6 +84,7 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
         "personas_total": len(active),
         **_deliveries(core, pending),  # M4 Task 16
         "linear": _linear(core),  # M4L Task 10
+        **_stack_reviews(core),  # M4b Task 13
     }
 
 
@@ -130,6 +133,9 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
     from switchboard.workflow import records
 
     wfs = records.workflows_with_status(core, OPEN_WORKFLOWS)
+    # M4b Task 13: a stack review is not a delivery (stack_reviews below).
+    wfs = [wf for wf in wfs if wf.kind == "deliver"]
+    # end M4b Task 13
     rows = []
     for wf in wfs[:LIST_CAP]:
         task = core.get_task(wf.task_id)
@@ -169,6 +175,53 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
 
 
 # end M4 Task 16
+
+
+# M4b Task 13
+STACK_RECENT = timedelta(hours=24)
+STACK_LISTED = ("active", "waiting_operator")
+
+
+def _stack_reviews(core: Core) -> dict[str, Any]:
+    """Stack reviews for the orchestrator: each review's latest snapshot whose
+    workflow is active or waiting, or completed in the last 24 hours. Ids,
+    the slug, PR numbers, status, freshness and finding counts only: no PR
+    title, branch or author, and no finding text."""
+    from switchboard.workflow.stack import records as srec
+
+    since = iso(core.clock() - STACK_RECENT)
+    marks = ",".join("?" * len(STACK_LISTED))
+    rows = core.conn.execute(
+        "SELECT s.id, w.status FROM stack_snapshots s"
+        " JOIN workflows w ON w.id = s.workflow_id"
+        " WHERE s.seq = (SELECT MAX(x.seq) FROM stack_snapshots x"
+        "                WHERE x.review_id = s.review_id)"
+        f" AND (w.status IN ({marks})"
+        "      OR (w.status = 'completed' AND w.updated_at >= ?))"
+        " ORDER BY s.taken_at DESC, s.rowid DESC",
+        (*STACK_LISTED, since),
+    ).fetchall()
+    out = []
+    for row in rows[:LIST_CAP]:
+        ss = srec.get_snapshot(core, row["id"])
+        rv = srec.get_review(core, ss.review_id)
+        packets = [f for f in srec.findings_of(core, ss.id) if f.kind == "packet"]
+        out.append(
+            {
+                "id": rv.id,
+                "repo": rv.repo,
+                "slug": rv.repo_slug,
+                "numbers": [int(p["number"]) for p in rv.prs],
+                "status": row["status"],
+                "freshness": ss.freshness,
+                "findings": len(packets),
+                "critical": sum(f.severity == "Critical" for f in packets),
+            }
+        )
+    return {"stack_reviews": out, "stack_reviews_total": len(rows)}
+
+
+# end M4b Task 13
 
 
 def _more(total: int, shown: int) -> str:

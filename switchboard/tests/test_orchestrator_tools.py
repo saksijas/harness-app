@@ -52,6 +52,8 @@ TOOL_NAMES = [
     "create_delivery", "answer_question", "escalate_question",
     # M4L Task 10, a deliberate change: a Linear issue as a delivery.
     "deliver_linear_issue",
+    # M4b Task 13, a deliberate change: read-only stack reviews.
+    "create_stack_review", "rerun_stack_review",
 ]  # fmt: skip
 
 
