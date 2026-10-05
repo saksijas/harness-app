@@ -1445,15 +1445,15 @@ class DeliveryEngine:
             if wf.status == "active" or task.status in TASK_CLOSED:
                 self.kick(wf.id)
         for wf in records.workflows_with_status(self.core, ("delivered",)):
-            task = self.core.get_task(wf.task_id)
-            if task.status not in TASK_CLOSED:
-                self._spawn(self.finish_delivered(wf.id))
-            else:
-                # Task 11a review M1: the intake write-back (M4L) is owed
-                # whatever the task's status; _on_delivered runs it once.
-                self._spawn(
-                    self._on_delivered(wf.id, task, self._delivered_event(wf.id) or {})
-                )
+            # M4 Task 22 fix: finish_delivered for a closed task too. It skips
+            # the close and posts the recorded "PR opened" row unless Telegram
+            # stamped it: resend_undelivered skips a row older than the newest
+            # sent one, so a notice queued behind a later message (the close
+            # awaits between deliver_tx and the post) and lost at a restart
+            # was never sent. Task 11a review M1 still holds: finish_delivered
+            # runs the intake write-back (_on_delivered) once.
+            self._spawn(self.finish_delivered(wf.id))
+            # end M4 Task 22 fix
         for wf in records.workflows_with_status(self.core, ("cancelled",)):
             if self.core.get_task(wf.task_id).status not in TASK_CLOSED:
                 self._spawn(self._close_cancelled(wf.task_id))

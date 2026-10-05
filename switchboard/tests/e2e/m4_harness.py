@@ -1100,3 +1100,160 @@ def wf_events(w: World, kind: str) -> list[dict]:
 
 
 # end M4 Task 21
+
+
+
+
+# M4 Task 22
+T22_QUEUE_PY = '''def queue_status(locked: bool) -> int:
+    """POST /queue on a runtime-locked task answers 409."""
+    return 409 if locked else 202
+'''
+T22_QUEUE_TEST = """from core.queue import queue_status
+
+
+def test_locked_task_is_409():
+    assert queue_status(True) == 409
+    assert queue_status(False) == 202
+"""
+T22_SNAPSHOT_KEYS = (
+    "steps",
+    "candidates",
+    "validations",
+    "verdicts",
+    "ops",
+    "prs",
+    "telegram",
+    "cycles",
+)
+
+
+class Crash(BaseException):
+    """The daemon dying at this point (a test-only stand-in for a kill): a
+    BaseException, so no `except Exception` on the way turns it into an
+    "internal" failure question the way a real crash never would."""
+
+
+def admit_to_build(w: World, a: Agents, title: str) -> dict:
+    """A dashboard delivery admitted, planned, its gate approved; returns
+    {task, gate, build_step, build_run} with the build run started (no
+    commit yet)."""
+    tid = w.admit(title, f"Make POST /queue answer 409 ({title}).")
+    plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
+    prun = w.wait(lambda: w.run_of(plan), "the plan run row")
+    a.plan(prun, criteria=["POST /queue answers 409 for a locked task"])
+    a.finish(prun)
+    gate = w.wait(w.question, "the plan gate")
+    assert gate["body"]["gate"] == "plan"
+    r = w.answer(gate["id"], {"action": "approve"})
+    assert r.status_code == 200, r.text
+    build = w.wait(lambda: w.step("build", "running"), "the build run")
+    brun = w.wait(lambda: w.run_of(build), "the build run row")
+    return {"task": tid, "gate": gate, "build_step": build, "build_run": brun}
+
+
+def commit_build(a: Agents, brun: dict) -> str:
+    """The builder commits the change and its test and writes build.json."""
+    return a.build(
+        brun,
+        files={"core/queue.py": T22_QUEUE_PY, "tests/test_queue.py": T22_QUEUE_TEST},
+        message="queue: 409 for a runtime-locked task",
+    )
+
+
+def end_turn(w: World, run: dict) -> None:
+    """`turn_finished` without settling the engine (a Core step it kicks may
+    be meant to block)."""
+    w.call(w.manager.turn_finished, run["id"], "done")
+
+
+def admit_to_review(w: World, a: Agents, title: str) -> dict:
+    """`admit_to_build`, then the build committed and its turn ended, up to
+    the review run (freeze and validation passed); adds head, review_step,
+    review_run."""
+    f = admit_to_build(w, a, title)
+    f["head"] = commit_build(a, f["build_run"])
+    a.finish(f["build_run"])
+    review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
+    f["review_step"] = review
+    f["review_run"] = w.wait(lambda: w.run_of(review), "the review run row")
+    return f
+
+
+def stop_while_blocked(w: World, release: Callable[[], None]) -> None:
+    """Stop the daemon while a worker thread of its loop is blocked (a
+    patched git call): the lifespan's teardown runs (the engine stops and
+    its kicked work is cancelled), then `release` unblocks the thread so the
+    loop's executor can shut down. Nothing the released thread returns is
+    used: its awaiting task was cancelled."""
+    import threading
+
+    engine = w.engine
+    stopper = threading.Thread(target=w.stop, name="t22-stop")
+    stopper.start()
+    w.wait(lambda: engine._stopped, "the engine to stop", 30)
+    release()
+    stopper.join(60)
+    assert not stopper.is_alive(), "the daemon did not stop"
+
+
+def gh_calls(w: World, *prefix: str) -> list[list[str]]:
+    """The fake gh's recorded argv lists starting with `prefix`."""
+    n = len(prefix)
+    return [c for c in w.gh_state()["calls"] if list(c[:n]) == list(prefix)]
+
+
+def enable_bare_reflog(w: World) -> None:
+    git("--git-dir", str(w.bare), "config", "core.logAllRefUpdates", "always",
+        cwd=w.tmp)  # fmt: skip
+
+
+def bare_reflog(w: World, branch: str) -> list[str]:
+    """The bare remote's reflog of `branch`, newest first (needs
+    `enable_bare_reflog` before the first update)."""
+    out = git(
+        "--git-dir", str(w.bare), "reflog", "show", "--format=%H",
+        f"refs/heads/{branch}", cwd=w.tmp, check=False,
+    )  # fmt: skip
+    return [line for line in out.splitlines() if line]
+
+
+def notices(w: World) -> list[dict]:
+    """Every Core notice row for Telegram (not question rows), oldest first."""
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT id, text, external_id FROM messages WHERE direction ="
+            " 'core_to_user' AND channel = 'telegram' AND question_id IS NULL"
+            " ORDER BY rowid"
+        ).fetchall()
+    )
+    return [
+        {
+            "id": r["id"],
+            "text": r["text"].splitlines()[0],
+            "sent": r["external_id"] is not None,
+        }
+        for r in rows
+    ]
+
+
+def write_world_artifact(w: World, name: str, world: str) -> None:
+    """One world's transcript under `worlds.<world>` of
+    `artifacts/<name>.e2e.json`: written with SWITCHBOARD_UPDATE_ARTIFACTS=1
+    (the other worlds' entries kept), otherwise compared with the committed
+    entry. Each scenario test owns one world, so each runs on its own."""
+    path = ARTIFACTS / f"{name}.e2e.json"
+    steps = json.loads(json.dumps(w.transcript.steps))
+    if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
+        data = json.loads(path.read_text()) if path.exists() else {"worlds": {}}
+        data.setdefault("worlds", {})[world] = steps
+        path.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n")
+    assert path.exists(), f"{path} missing: run with SWITCHBOARD_UPDATE_ARTIFACTS=1"
+    committed = json.loads(path.read_text()).get("worlds", {})
+    assert world in committed, f"{name}: no committed world {world!r}"
+    assert json.dumps(committed[world], sort_keys=True) == json.dumps(
+        steps, sort_keys=True
+    ), f"{name}: world {world!r} differs from the committed artifact"
+
+
+# end M4 Task 22
