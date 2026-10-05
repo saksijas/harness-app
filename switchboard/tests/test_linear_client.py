@@ -131,6 +131,7 @@ async def test_an_unsendable_key_is_refused_before_any_request(fake, bad):
         ("garbage", lc.LinearUnavailable),
         ("huge", lc.LinearUnavailable),
         ("nodata", lc.LinearUnavailable),
+        ("badencoding", lc.LinearUnavailable),  # M4L wave-1 fixes (I1)
         ("rejected", lc.LinearRejected),
     ],
 )
@@ -201,12 +202,52 @@ async def test_a_huge_answer_is_not_read_whole(client, fake):
     assert fake.huge_bytes_read <= lc.MAX_RESPONSE_BYTES + 65_536
 
 
+# M4L wave-1 fixes (I1): a body httpx cannot decode raises DecodingError,
+# which is not a TransportError. It holds the request (and so the
+# Authorization header): it must never escape or sit in the chain, and after
+# a mutation it is uncertain.
+def assert_no_httpx_in_chain(exc: BaseException) -> None:
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        assert not isinstance(exc, httpx.HTTPError), repr(exc)
+        exc = exc.__cause__ or exc.__context__
+
+
+async def test_an_undecodable_answer_is_an_outage_or_uncertain(client, fake):
+    issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])
+    fake.fail("SbViewer", "badencoding")
+    with pytest.raises(lc.LinearUnavailable) as info:
+        await client.viewer()
+    assert_no_httpx_in_chain(info.value)
+    assert_clean(info.value, fake)
+    fake.fail("SbCommentCreate", "badencoding")
+    cid = "11111111-1111-4111-8111-11111111111a"
+    with pytest.raises(lc.LinearUncertain) as info:
+        await client.create_comment(comment_id=cid, issue_id=issue.id, body="x")
+    assert_no_httpx_in_chain(info.value)
+    assert_clean(info.value, fake)
+
+
+# end M4L wave-1 fixes (I1)
+
+
 # mutations ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     "kind",
-    ["timeout", "http500", "lost", "connect", "garbage", "huge", "nodata", "http400"],
+    [
+        "timeout",
+        "http500",
+        "lost",
+        "connect",
+        "garbage",
+        "huge",
+        "nodata",
+        "http400",
+        "badencoding",  # M4L wave-1 fixes (I1)
+    ],
 )
 async def test_a_mutation_without_an_answer_is_uncertain(client, fake, kind):
     issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])

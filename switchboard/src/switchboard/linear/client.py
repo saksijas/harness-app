@@ -14,7 +14,8 @@ Every answer is classified (spec §2.3):
 - ``LinearRejected(code)``: any other GraphQL error answer (definite), and
   ``MALFORMED`` for data the parsers refuse.
 - ``LinearUnavailable``: no usable answer (timeout, connection error, 5xx,
-  4xx without GraphQL errors, non-JSON, no ``data``, too large) to a query.
+  4xx without GraphQL errors, non-JSON, an undecodable body, no ``data``,
+  too large) to a query.
 - ``LinearUncertain``: the same for a mutation: Linear may have applied it,
   so the outbox reconciles before any retry.
 """
@@ -194,8 +195,12 @@ class LinearClient:
                     raw = await _read_capped(resp)
                 finally:
                     await resp.aclose()
-        except (httpx.TransportError, TimeoutError):
+        # M4L wave-1 fixes (I1): every httpx failure, not only transport
+        # ones: a DecodingError (a body httpx cannot decode) holds the request
+        # and its Authorization header too. No answer was read either way.
+        except (httpx.HTTPError, httpx.StreamError, TimeoutError):
             failed = True  # raised below, outside the handler: no httpx in the chain
+        # end M4L wave-1 fixes (I1)
         if failed:
             return None
         return resp.status_code, resp.headers, raw

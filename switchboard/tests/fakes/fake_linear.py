@@ -30,6 +30,8 @@ in order per operation. Kinds:
 - ``garbage`` (200, not JSON), ``nodata`` (200, ``{}``), ``huge`` (200, a
   3 MB streamed body without Content-Length; ``huge_bytes_read`` counts what
   the client pulled).
+- ``badencoding`` (200, ``Content-Encoding: gzip`` on a body that is not
+  gzip: httpx raises ``DecodingError`` while reading it).
 
 Every error body and every raised httpx exception carries ``CANARY`` so
 tests prove Linear's text never reaches Switchboard's messages.
@@ -79,6 +81,7 @@ FAULT_KINDS = frozenset(
         "garbage",
         "nodata",
         "huge",
+        "badencoding",  # M4L wave-1 fixes (I1)
     }
 )
 HUGE_BYTES = 3_000_000
@@ -519,6 +522,12 @@ class FakeLinear:
             return httpx.Response(200, text=f"<html>{self.CANARY}</html>")
         if k == "nodata":
             return self._json(200, {})
+        if k == "badencoding":
+            return httpx.Response(
+                200,
+                headers={"Content-Encoding": "gzip"},
+                content=f"not gzip {self.CANARY}".encode(),
+            )
         # huge
         return httpx.Response(200, stream=_HugeStream(self))
 
