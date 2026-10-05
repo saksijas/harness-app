@@ -4,8 +4,8 @@
 # validation command of a candidate in its throwaway check checkout inside
 # bubblewrap: read-only /, the checkout writable, /tmp private, the accounts
 # root, the gh dir, (M4L) the Linear dir and the state dir masked by empty
-# tmpfs, no network unless
-# asked, a fixed environment. `preflight` proves the sandbox works (bwrap
+# tmpfs, no network (M4S: never; `network` must be 0), a fixed environment.
+# `preflight` proves the sandbox works (bwrap
 # running /bin/true); only its failure is an infrastructure error. Constant
 # messages; exit 64 = refused by this wrapper.
 #
@@ -35,6 +35,11 @@ shift 5
 [[ ${1:-} == "--" ]] || refuse "missing --"
 shift
 [[ $mode == preflight || $mode == run ]] || refuse "mode must be preflight or run"
+# M4S Task 9: validation is always offline (spec §5.7). Checked before the
+# checkout and group checks, so the refusal is the same on every host; the
+# `0 or 1` check below stays (unreachable for 1).
+[[ $network == 0 ]] || refuse "network must be 0 (M4S: validation is offline)"
+# end M4S Task 9
 real=$(real_existing "$checkout") || refuse "checkout does not exist"
 rel=${real#"$ROOT"/}
 [[ $real == "$ROOT"/* && $rel =~ ^[A-Za-z0-9._-]+/t_[0-9a-f]{12}\.c[0-9]{1,3}\.check(-[0-9]{1,2})?$ ]] \
@@ -60,7 +65,9 @@ args=(--die-with-parent --new-session --unshare-pid --ro-bind / / --dev /dev --p
 # visible, and the bind never re-exposes a masked dir.
 for d in "${MASKS[@]}"; do [[ -d $d ]] && args+=(--tmpfs "$d"); done
 args+=(--bind "$real" "$real")
-[[ $network == 1 ]] || args+=(--unshare-net)
+# M4S Task 9: always (was: unless network was 1)
+args+=(--unshare-net)
+# end M4S Task 9
 args+=(--chdir "$workdir" --clearenv --setenv PATH /usr/local/bin:/usr/bin:/bin
        --setenv LANG C.UTF-8 --setenv CI 1 --setenv HOME "$real/.switchboard/home"
        --setenv TMPDIR "$real/.switchboard/tmp")

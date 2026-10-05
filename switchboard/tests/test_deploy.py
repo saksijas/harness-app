@@ -1363,9 +1363,12 @@ def test_check_worker_masks_secrets_and_net(tmp_path, wrapper_env):
     ):
         assert needle in argv, needle
     assert argv.index(f"--tmpfs {tmp_path}/state") < argv.index("--bind ")
-    _check(tmp_path, "preflight", str(wrapper_env), ".", "10", "1", "--", "x")
+    # M4S Task 9, a deliberate change: `network 1` is refused (pinned in the
+    # M4S block below), so the preflight is checked offline (was: with 1,
+    # asserting --unshare-net absent).
+    _check(tmp_path, "preflight", str(wrapper_env), ".", "10", "0", "--", "x")
     argv = (tmp_path / "bwrap.argv").read_text()
-    assert "--unshare-net" not in argv and argv.rstrip().endswith("-- /bin/true")
+    assert "--unshare-net" in argv and argv.rstrip().endswith("-- /bin/true")
 
 
 @linux_only
@@ -1466,3 +1469,36 @@ def test_check_worker_masks_the_linear_dir_by_default() -> None:
 
 
 # end M4L Task 9
+
+
+# M4S Task 9: validation is always offline. Failure modes: (1) the wrapper
+# still accepts `network 1` (run or preflight) and starts bwrap with the
+# network; (2) the refusal comes after the group check, so it is only ever
+# exercised on Linux (it is checked first, so it runs on every platform);
+# (3) the refusal text echoes a value or is not the constant; (4)
+# `--unshare-net` is added conditionally, so a later edit can drop it.
+@pytest.mark.parametrize("mode", ["run", "preflight"])
+def test_check_worker_refuses_network_1(tmp_path, wrapper_env, mode):
+    res = _check(tmp_path, mode, str(wrapper_env), ".", "10", "1", "--", "true")
+    assert res.returncode == 64 and not (tmp_path / "bwrap.argv").exists()
+    assert res.stderr == (
+        "check-worker: network must be 0 (M4S: validation is offline)\n"
+    )
+
+
+def test_check_worker_always_unshares_the_net() -> None:
+    lines = [ln.strip() for ln in CHECK.read_text().splitlines()]
+    assert "args+=(--unshare-net)" in lines
+    assert not [ln for ln in lines if "--unshare-net" in ln and "||" in ln]
+    assert not [ln for ln in lines if "--unshare-net" in ln and "network" in ln]
+
+
+@linux_only
+def test_check_worker_network_0_runs_offline(tmp_path, wrapper_env):
+    for mode in ("run", "preflight"):
+        res = _check(tmp_path, mode, str(wrapper_env), ".", "10", "0", "--", "true")
+        assert res.returncode == 0, res.stderr
+        assert "--unshare-net" in (tmp_path / "bwrap.argv").read_text()
+
+
+# end M4S Task 9

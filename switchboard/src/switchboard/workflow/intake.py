@@ -549,28 +549,19 @@ def _check_validation(engine: "DeliveryEngine", repo: RepoConfig) -> None:
     cmds = repo.validation.commands
     if not cmds:
         return
+    # M4S Task 9: validation is always offline, on every host. This replaces
+    # M4's macOS opt-in (plan review I3) and the Linux laptop one (final
+    # review I3): `macos_network`/`linux_network` are UNUSED, and a server
+    # refuses too (it used to pass `1` to check-worker).
+    if names := validation.network_commands(repo.validation):
+        raise AdmissionRefused(
+            f"repo {repo.alias}: validation commands {', '.join(names)} ask for "
+            "the network",
+            validation.NETWORK_REFUSED,
+        )
+    # end M4S Task 9
     if problem := validation.sandbox_problem(engine.config, PLATFORM):
         raise _refused(problem, "run `switchboard doctor`")
-    laptop = not engine.config.settings.worker_user
-    if laptop and PLATFORM == "darwin" and not repo.validation.macos_network:
-        net = [c.name for c in cmds if c.network]
-        if net:
-            raise AdmissionRefused(
-                f"validation command(s) {', '.join(net)} need the network, which "
-                "the macOS sandbox only allows with an explicit opt-in",
-                f"set `validation.macos_network: true` for {repo.alias!r} in "
-                "repos.yaml, or make the command work offline",
-            )
-    # M4 final security review (I3): a Linux laptop too.
-    if laptop and PLATFORM.startswith("linux") and not repo.validation.linux_network:
-        net = [c.name for c in cmds if c.network]
-        if net:
-            raise AdmissionRefused(
-                f"validation command(s) {', '.join(net)} need the network, which "
-                "the Linux laptop sandbox only allows with an explicit opt-in",
-                f"set `validation.linux_network: true` for {repo.alias!r} in "
-                "repos.yaml, or make the command work offline",
-            )
 
 
 async def check_admission(
