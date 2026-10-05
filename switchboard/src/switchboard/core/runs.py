@@ -96,6 +96,10 @@ class PublicationInProgress(Exception):
 
 
 WORKFLOW_OWNED_MESSAGE = "this task is driven by its delivery workflow"
+# w1b I4b: `run_stopped` carries this reason when close_task stopped the run.
+STOP_REASON_CLOSE = "close"
+# w1b I3: the run event holding a step run's launch prompt (`text`).
+STEP_PROMPT_EVENT = "run.step_prompt"
 
 
 class WorkflowGuard(Protocol):
@@ -383,9 +387,15 @@ class RunManager:
                 return
             if run.session_id is None:
                 # A fresh session knows nothing about the task: restate it.
-                task = self.core.get_task(run.task_id)
-                capability = self._snapshot(run).capability
-                text = f"{build_prompt(task, capability)}\n\n{text}"
+                # M4 Task 8 (w1b I3): a step run restates its own launch
+                # prompt (never the manual task prompt).
+                if run.step_id is not None:
+                    text = f"{self._step_prompt(run)}\n\n{text}"
+                else:
+                    task = self.core.get_task(run.task_id)
+                    capability = self._snapshot(run).capability
+                    text = f"{build_prompt(task, capability)}\n\n{text}"
+                # end M4 Task 8
             if not self.core.claim_workspace(
                 run.task_id, holder="resume", run_id=run.id
             ):
@@ -467,6 +477,13 @@ class RunManager:
         guard = self.workflow_guard
         if guard is not None and guard.owns(self.core.get_task(task_id)):
             raise WorkflowOwned(WORKFLOW_OWNED_MESSAGE)
+        # w1b: no delivery engine in this daemon: a workflow task is refused
+        # (fail closed), never handed to the manual start.
+        if guard is None and self.core.get_task(task_id).workflow != "manual":
+            raise WorkflowOwned(
+                f"{WORKFLOW_OWNED_MESSAGE}, and delivery workflows are not "
+                "running in this daemon"
+            )
         # end M4 Task 8
         out = await self._start(task_id, runtime=runtime, role=role, prompt=prompt)
         return out if isinstance(out, Run) else None
@@ -492,13 +509,23 @@ class RunManager:
         """The worktree the runtime lock checks for a manual start: None (every
         run of the task, as before M4) for a manual task; the build worktree
         for a task a delivery drove (plan review I13), so the Codex review
-        checkouts never lock it."""
+        checkouts never lock it. Resolved (w1b), as check_runtime_lock
+        compares resolved paths."""
         if task.workflow == "manual":
             return None
         if task.worktree:
-            return task.worktree
+            return str(Path(task.worktree).resolve())
         root = self.config.settings.worktree_root
-        return str(root / task.repo / task.id)  # where ensure_worktree puts it
+        # where ensure_worktree puts it
+        return str((root / task.repo / task.id).resolve())
+
+    def _step_prompt(self, run: Run) -> str:
+        """The step run's recorded launch prompt (w1b I3). None recorded:
+        RuntimeError (the delivery fails the run; never the manual prompt)."""
+        for event in reversed(self.core.events_for("run", run.id)):
+            if event["kind"] == STEP_PROMPT_EVENT and event.get("text"):
+                return str(event["text"])
+        raise RuntimeError(f"step run {run.id} has no recorded launch prompt")
 
     async def close_session(self, run_id: str) -> None:
         """Close the run's runtime session. Never raises (logs)."""
@@ -522,8 +549,11 @@ class RunManager:
         M4 Task 8: with `worktree`, only the task's runs in that checkout
         count (spec §4.1: the lock is per workspace)."""
         earlier = self.core.list_runs(task_id=task_id)
-        if worktree is not None:  # M4 Task 8
-            earlier = [r for r in earlier if r.worktree == worktree]
+        if worktree is not None:  # M4 Task 8 (w1b: resolved paths)
+            want = Path(worktree).resolve()
+            earlier = [
+                r for r in earlier if r.worktree and Path(r.worktree).resolve() == want
+            ]
         if earlier:
             first = earlier[-1]  # list_runs is newest first
             if first.runtime != runtime:
@@ -659,6 +689,9 @@ class RunManager:
                 self.core.set_session(run.id, resume)
             elif launch.resume_session and launch.handoff_prompt:
                 text = launch.handoff_prompt
+            # w1b I3: recorded before the session opens, so a retry of a run
+            # that crashed before its session started restates it.
+            self.core.record_event("run", run.id, STEP_PROMPT_EVENT, text=text)
         run = self.core.get_run(run.id)
         try:
             if resume:
@@ -763,8 +796,17 @@ class RunManager:
                     skipped.add(task.id)
                     try:
                         step = await self.workflow_guard.start_waiting_step(task)
-                    except Exception:
+                    except Exception as exc:
+                        # w1b I5: the operator hears of it, as for a manual
+                        # task; the task stays queued (the guard owns it).
                         log.exception("workflow step start for %s failed", task.id)
+                        error = f"workflow step start failed: {exc!r}"[:500]
+                        self.core.record_task_event(
+                            task.id, "task.start_failed", error=error
+                        )
+                        await self._notify(
+                            "task_start_failed", {"task_id": task.id, "error": error}
+                        )
                         step = None
                     if isinstance(step, _Waiting):
                         if step.cause == "slot":  # the daemon is full: keep order
@@ -772,6 +814,18 @@ class RunManager:
                         waiting.add(step.runtime)  # this runtime waits
                     elif step is not None:
                         started.append(step)
+                    continue
+                # w1b: no delivery engine: a workflow task is never started by
+                # the manual path; it stays queued, untouched, and is passed
+                # over (no state change, so a later engine can take it).
+                if self.workflow_guard is None and task.workflow != "manual":
+                    log.warning(
+                        "queued task %s is a %s workflow task and no delivery"
+                        " engine runs in this daemon: not started",
+                        task.id,
+                        task.workflow,
+                    )
+                    skipped.add(task.id)
                     continue
                 # end M4 Task 8
                 # _start checks the runtime the persona resolves to and
@@ -1116,10 +1170,14 @@ class RunManager:
     # M4 Task 8
     def _step_excluded(self, run: Run) -> frozenset[str]:
         """The accounts the workflow guard excludes for a step run; empty for
-        a manual run or without a guard. A guard error excludes every account
-        of the run's provider (fail closed: no move is offered)."""
-        if run.step_id is None or self.workflow_guard is None:
+        a manual run. Without a guard, or on a guard error, every account of
+        the run's provider is excluded (fail closed: no move is offered)."""
+        if run.step_id is None:
             return frozenset()
+        if self.workflow_guard is None:  # w1b: fail closed
+            return frozenset(
+                a.alias for a in self.config.accounts if a.provider == run.runtime
+            )
         try:
             return frozenset(self.workflow_guard.excluded_accounts(run))
         except Exception:
@@ -1375,7 +1433,17 @@ class RunManager:
         await runtime.interrupt(run_id)
         self.core.record_event("run", run_id, "run.interrupted")
 
-    async def stop(self, run_id: str) -> Run:
+    async def stop(
+        self,
+        run_id: str,
+        *,
+        reason: str | None = None,  # M4 Task 8 (w1b I4b)
+    ) -> Run:
+        """Stop the run. Notifies `run_stopped` with `{"run_id"}`, plus
+        `{"reason": reason}` when given: close_task passes
+        STOP_REASON_CLOSE ("close"), and the delivery engine must not treat
+        such a stop as the operator stopping the step (the task is closing;
+        `after_close` follows)."""
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return run
@@ -1389,13 +1457,27 @@ class RunManager:
         stopped = self.core.set_run_status(run_id, "stopped")
         await self.runtimes[run.runtime].close(run_id)
         # M4 Task 8: the delivery engine fails the step of a stopped step run.
-        await self._notify("run_stopped", {"run_id": run_id})
+        stopped_data: dict[str, Any] = {"run_id": run_id}
+        if reason is not None:  # w1b I4b
+            stopped_data["reason"] = reason
+        await self._notify("run_stopped", stopped_data)
         # end M4 Task 8
         return stopped
 
     async def close_task(
         self, task_id: str, status: Literal["done", "cancelled"]
     ) -> Task:
+        """Close the task: stop its open runs, release its worktree, set the
+        status, then (a workflow task) `after_close`.
+
+        M4 Task 8 (w1b I4b) contract for the delivery engine: runs are
+        stopped *before* the status is set, and each stop notifies
+        `run_stopped` with `{"run_id": ..., "reason": "close"}`
+        (STOP_REASON_CLOSE); the engine ignores those and acts in
+        `after_close`. An `after_close` that raises is logged, never
+        re-raised (the close stands), and recorded as a
+        `workflow.close_failed` task event (`status`, `error`) that recovery
+        can replay."""
         task = self.core.get_task(task_id)
         # M4 Task 8: the workflow may refuse (PublicationInProgress) before
         # anything changes: no run stopped, no worktree released.
@@ -1406,7 +1488,7 @@ class RunManager:
         # end M4 Task 8
         for run in self.core.list_runs(task_id=task_id):
             if run.status not in ("done", "stopped", "failed"):
-                await self.stop(run.id)
+                await self.stop(run.id, reason=STOP_REASON_CLOSE)  # M4 Task 8
         if task.worktree:
             # M3c Task 9 fixes: a repo gone from the list (restart after a
             # hand edit) leaves its worktree in place; the task still closes.
@@ -1429,8 +1511,17 @@ class RunManager:
             assert self.workflow_guard is not None
             try:
                 await self.workflow_guard.after_close(closed, status)
-            except Exception:
+            except Exception as exc:
                 log.exception("closing the workflow of task %s failed", task_id)
+                try:  # w1b I4b: a record recovery can replay
+                    self.core.record_task_event(
+                        task_id,
+                        "workflow.close_failed",
+                        status=status,
+                        error=repr(exc)[:500],
+                    )
+                except Exception:
+                    log.exception("recording the close failure of %s failed", task_id)
         return closed
         # end M4 Task 8
 
