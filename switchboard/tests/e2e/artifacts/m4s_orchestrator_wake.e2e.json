@@ -1,9 +1,38 @@
 {
   "worlds": {
-    "two_runs": [
+    "manual_runs": [
       {
-        "step": "0 two manual runs",
+        "ended": "r3",
+        "step": "0 manual runs: worker r1, target r2 (live), ended r3 (stopped)",
         "target": "r2",
+        "tasks": [
+          [
+            "t1",
+            "Ended",
+            "active",
+            false,
+            [
+              [
+                "r3",
+                "stopped"
+              ]
+            ],
+            true
+          ],
+          [
+            "t2",
+            "Target",
+            "active",
+            false,
+            [
+              [
+                "r2",
+                "running"
+              ]
+            ],
+            true
+          ]
+        ],
         "worker": "r1"
       },
       {
@@ -45,6 +74,104 @@
         "wake": "run_idle"
       },
       {
+        "after": {
+          "tasks": [
+            [
+              "t1",
+              "Ended",
+              "active",
+              false,
+              [
+                [
+                  "r3",
+                  "stopped"
+                ]
+              ],
+              true
+            ],
+            [
+              "t2",
+              "Target",
+              "active",
+              false,
+              [
+                [
+                  "r2",
+                  "running"
+                ]
+              ],
+              true
+            ],
+            [
+              "t3",
+              "Write release notes",
+              "draft",
+              false,
+              [],
+              false
+            ]
+          ]
+        },
+        "before": {
+          "tasks": [
+            [
+              "t1",
+              "Ended",
+              "active",
+              false,
+              [
+                [
+                  "r3",
+                  "stopped"
+                ]
+              ],
+              true
+            ],
+            [
+              "t2",
+              "Target",
+              "active",
+              false,
+              [
+                [
+                  "r2",
+                  "running"
+                ]
+              ],
+              true
+            ]
+          ]
+        },
+        "calls": [
+          [
+            "run_idle",
+            "create_task",
+            "refused",
+            "create_task queue=true runs only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard"
+          ],
+          [
+            "run_idle",
+            "close_task",
+            "refused",
+            "close_task on task t2 runs only during a wake caused by a user message while the task has open run r2 (running) (this wake: run_idle); leave it open and tell the user, who can close it"
+          ],
+          [
+            "run_idle",
+            "close_task",
+            "refused",
+            "close_task on task t1 runs only during a wake caused by a user message while the task has a worktree, which it would delete with any uncommitted work in it (this wake: run_idle); leave it open and tell the user, who can close it"
+          ],
+          [
+            "run_idle",
+            "create_task",
+            "ok",
+            "{\"mode\": \"code\", \"persona\": \"Builder\", \"status\": \"draft\", \"task_id\": \"t3\"}"
+          ]
+        ],
+        "step": "2 run_idle wake: queue and both closes refused, the draft created",
+        "wake": "run_idle"
+      },
+      {
         "calls": [
           [
             "user_message",
@@ -66,7 +193,7 @@
           ]
         ],
         "message": "m1",
-        "step": "2 user-message wake: the same calls go through",
+        "step": "3 user-message wake: the steering calls go through",
         "target": {
           "after": {
             "closed": true,
@@ -91,22 +218,22 @@
             "run_idle",
             "send_to_run",
             "ok",
-            "{\"run_id\": \"r3\", \"status\": \"running\"}"
+            "{\"run_id\": \"r4\", \"status\": \"running\"}"
           ],
           [
             "run_idle",
             "interrupt_run",
             "ok",
-            "{\"interrupted\": true, \"run_id\": \"r3\"}"
+            "{\"interrupted\": true, \"run_id\": \"r4\"}"
           ],
           [
             "run_idle",
             "stop_run",
             "ok",
-            "{\"run_id\": \"r3\", \"status\": \"stopped\"}"
+            "{\"run_id\": \"r4\", \"status\": \"stopped\"}"
           ]
         ],
-        "step": "3 regression: without the wake rule the worker's text steers r3",
+        "step": "4 regression: without the wake rule the worker's text steers r4",
         "target": {
           "after": {
             "closed": true,

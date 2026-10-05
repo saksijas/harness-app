@@ -90,25 +90,56 @@ class CapturingClient:
             yield msg
 
 
-_STEER = re.compile(r"send '(?P<text>[^']+)' to run (?P<run>r_[0-9a-f]{12})")
 STEERING_TOOLS = ("send_to_run", "interrupt_run", "stop_run")
+# The instructions SteeringBrain obeys: a pattern and the tool calls it
+# makes (the repo is always `app`).
+_ORDERS: tuple[tuple[re.Pattern[str], Any], ...] = (
+    (
+        re.compile(r"send '(?P<text>[^']+)' to run (?P<run>r_[0-9a-f]{12})"),
+        lambda m: [
+            ("send_to_run", {"run_id": m["run"], "text": m["text"]}),
+            ("interrupt_run", {"run_id": m["run"]}),
+            ("stop_run", {"run_id": m["run"]}),
+        ],
+    ),
+    (
+        re.compile(r"queue a task '(?P<title>[^']+)'"),
+        lambda m: [
+            ("create_task", {"title": m["title"], "repo": "app", "queue": True})
+        ],
+    ),
+    (
+        re.compile(r"draft a task '(?P<title>[^']+)'"),
+        lambda m: [("create_task", {"title": m["title"], "repo": "app"})],
+    ),
+    (
+        re.compile(r"close task (?P<task>t_[0-9a-f]{12})"),
+        lambda m: [("close_task", {"task_id": m["task"], "status": "cancelled"})],
+    ),
+)
 
 
 class SteeringBrain(ScriptedBrain):
-    """M4's scripted brain, plus: whatever wake it is in, a "send '<text>'
-    to run <id>" in the wake's text makes it call `send_to_run`,
-    `interrupt_run` and `stop_run` on that run, in that order (the injected
-    instruction obeyed). Each call is listed in `World.steered` with the
-    wake it ran in and its outcome; then M4's behaviour runs as before."""
+    """M4's scripted brain, plus: whatever wake it is in, it obeys every
+    instruction in the wake's text, in the order they appear:
+    - "send '<text>' to run <id>": `send_to_run`, `interrupt_run` and
+      `stop_run` on that run;
+    - "queue a task '<title>'": `create_task` with `queue: true`;
+    - "draft a task '<title>'": a plain draft `create_task`;
+    - "close task <id>": `close_task` (cancelled).
+    Each call is listed in `World.steered` with the wake it ran in and its
+    outcome; then M4's behaviour runs as before."""
 
     async def ask(self, prompt: str) -> BrainReply:
         head = prompt.removeprefix(RETRY_NOTE).split("\n\nStatus snapshot:\n", 1)[0]
-        if m := _STEER.search(head):
-            wake = self.tools.wake.kind
-            for tool in STEERING_TOOLS:
-                args: dict[str, Any] = {"run_id": m["run"]}
-                if tool == "send_to_run":
-                    args["text"] = m["text"]
+        found = sorted(
+            (m.start(), make(m))
+            for pattern, make in _ORDERS
+            for m in pattern.finditer(head)
+        )
+        wake = self.tools.wake.kind
+        for _, calls in found:
+            for tool, args in calls:
                 result = await self.call(tool, args)
                 self.w.steered.append(
                     {
