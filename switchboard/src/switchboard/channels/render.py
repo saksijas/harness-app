@@ -1,6 +1,7 @@
 """Plain-text rendering of questions for Telegram, and button/reply mapping."""
 
 import json
+import re  # M4b Task 10
 from dataclasses import dataclass
 from typing import Any
 
@@ -140,6 +141,10 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
     """Plain text (never a parse_mode) within Telegram's limit; the `plan`
     entries of a failure body are never shown."""
     link = task_link(base_url, task.id)
+    # M4b Task 10: a stack review's gate and failures read as a stack review.
+    if task.workflow == "review_stack":
+        return _render_stack_question(q, task, link)
+    # end M4b Task 10
     # M4L Task 6 (ruling D3): M4's head; a Linear task shows `Linear issue ENG-1`.
     head = f"🧭 {agent_title(task)} · delivery"
     buttons: Buttons | None
@@ -198,6 +203,64 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
         buttons = None
     parts = (head, body, hint, f"Details: {link}")
     return Rendered(truncate("\n\n".join(p for p in parts if p), link), buttons or None)
+
+
+# M4b Task 10: stack review questions (the `stack_config` gate and step
+# failures). Operator-facing words are Switchboard's: the slug and PR numbers
+# from the gate body (checked), the shared action labels; agent-config paths
+# are flattened to one line each and capped; PR titles never appear.
+_SLUG = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+MAX_PATH_TEXT = 200
+
+
+def _stack_head(q: Question, task: Task) -> str:
+    slug, prs = q.body.get("repo_slug"), q.body.get("prs")
+    if (
+        isinstance(slug, str)
+        and _SLUG.fullmatch(slug)
+        and isinstance(prs, list)
+        and prs
+        and all(type(n) is int for n in prs)
+    ):
+        return (
+            f"🧭 Stack review of {len(prs)} PR{'s' if len(prs) != 1 else ''} on {slug}"
+        )
+    return f"🧭 {agent_title(task)} · stack review"
+
+
+def _flat_paths(paths: Any) -> list[str]:
+    items = paths if isinstance(paths, list) else []
+    return ["• " + " ".join(str(p).split())[:MAX_PATH_TEXT] for p in items[:MAX_PATHS]]
+
+
+def _render_stack_question(q: Question, task: Task, link: str) -> Rendered:
+    head = _stack_head(q, task)
+    buttons: Buttons | None
+    hint = ""
+    if q.kind == "approval" and q.body.get("gate") == "stack_config":
+        lines = [
+            "A PR in this stack changes files that configure the reviewing agent"
+            " (settings, hooks or instructions):",
+            *_flat_paths(q.body.get("paths")),
+            "The reviewer would load them from the PR heads. Allow?",
+        ]
+        body = "\n".join(lines)
+        buttons = _action_buttons(q)
+    elif q.kind == "failure":
+        body = (
+            f"Stack review stopped ({q.body.get('error_kind', 'error')}): "
+            f"{q.body.get('detail', '')}"
+        )
+        buttons = _action_buttons(q)
+    else:
+        body = f"A {q.kind} question about this stack review."
+        hint = "Answer it in the dashboard."
+        buttons = None
+    parts = (head, body, hint, f"Details: {link}")
+    return Rendered(truncate("\n\n".join(p for p in parts if p), link), buttons or None)
+
+
+# end M4b Task 10
 
 
 def _workflow_callback(q: Question, token: str) -> tuple[dict[str, Any], str]:
