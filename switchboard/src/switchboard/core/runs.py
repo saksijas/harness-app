@@ -267,7 +267,25 @@ class RunManager:
         """The run's persona snapshot (the legacy one for a pre-M3b run)."""
         return self._snapshot(run)
 
-    def _spec(self, run: Run) -> RunSpec:
+    # M4 Wave 3 review B (M2)
+    def _thread_has_routine_tool(self, thread_id: str | None) -> bool:
+        """Whether the Codex thread `thread_id` registered `ask_orchestrator`
+        when it started (its `run.runtime.routine_tool` event): thread/resume
+        cannot add the tool, so a resume serves it only then."""
+        if not thread_id:
+            return False
+        row = self.core.conn.execute(
+            "SELECT json_extract(data_json, '$.registered') FROM events"
+            " WHERE subject_type = 'run' AND kind = 'run.runtime.routine_tool'"
+            " AND json_extract(data_json, '$.thread') = ?"
+            " ORDER BY id DESC LIMIT 1",
+            (thread_id,),
+        ).fetchone()
+        return row is not None and row[0] == 1
+
+    # end M4 Wave 3 review B (M2)
+
+    def _spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
         snap = self._snapshot(run)
         account = next(
@@ -304,7 +322,12 @@ class RunManager:
             routine_tool=run.step_id is not None
             and (
                 run.runtime == "claude"
-                or self.config.settings.delivery.codex_routine_tool
+                or (
+                    self.config.settings.delivery.codex_routine_tool
+                    # M4 Wave 3 review B (M2): a resumed Codex thread only
+                    # if its start registered the tool.
+                    and (not resuming or self._thread_has_routine_tool(run.session_id))
+                )
             ),
             # end M4 Task 13a
         )
@@ -425,7 +448,7 @@ class RunManager:
             # M3c Task 7 fixes: counted from before the first await.
             self._opening[run.id] = self._opening.get(run.id, 0) + 1
             try:
-                await runtime.resume(self._spec(run), text)
+                await runtime.resume(self._spec(run, resuming=True), text)
             finally:
                 if (left := self._opening.pop(run.id) - 1) > 0:
                     self._opening[run.id] = left
@@ -716,7 +739,9 @@ class RunManager:
         run = self.core.get_run(run.id)
         try:
             if resume:
-                await self.runtimes[runtime].resume(self._spec(run), text)
+                await self.runtimes[runtime].resume(
+                    self._spec(run, resuming=True), text
+                )
             else:
                 await self.runtimes[runtime].start(self._spec(run), text)
         except Exception as exc:  # runtime could not open a session

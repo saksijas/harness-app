@@ -440,3 +440,29 @@ async def test_prompt_is_off_with_the_setting_off(world):
     _registered(world, run, True)  # whatever an earlier start recorded
     assert ROUTINE_OFF in world.agent.prompt(d.first_step_id)
     assert ROUTINE_OFF in await _revision_prompt(world, d)
+
+
+# --- M4 Wave 3 review B (M2): the resumed spec follows the thread --------------
+# Failure mode: with the setting on, a Codex resume serves `ask_orchestrator`
+# on a thread whose start never registered it (the setting was off then, or
+# the app-server refused): the worker could call a tool its prompt says is
+# not there, and Core would answer as if it were.
+
+
+@pytest.mark.parametrize(
+    ("recorded", "expected"), [(True, True), (False, False), (None, False)]
+)
+async def test_resumed_codex_spec_serves_the_tool_only_if_registered(
+    world, recorded, expected
+):
+    world.config.settings.delivery.codex_routine_tool = True
+    d, run = await _codex_planned(world)
+    if recorded is not None:
+        _registered(world, run, recorded)
+    await _revision_prompt(world, d)
+    rev = world.open_step(d.wf_id)
+    rrun = world.run_of(rev.id)
+    rt = world.agent.runtime(rrun)
+    specs = [s for s, _ in rt.resumed if s.run_id == rrun.id]
+    assert specs, "the revision did not resume the planner's thread"
+    assert specs[-1].routine_tool is expected
