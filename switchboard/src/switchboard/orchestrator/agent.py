@@ -125,6 +125,15 @@ class Orchestrator:
         self._finished_rowid = 0
         self._kept: list[WakeEvent] = []  # user messages dropped while unavailable
 
+    # M4 Task 13a
+    @property
+    def available(self) -> bool:
+        """False while degraded: routine questions go to the operator at
+        once (workflow/routine.RoutineRouter, escalate_overdue)."""
+        return not self._degraded
+
+    # end M4 Task 13a
+
     # --- inputs ----------------------------------------------------------
 
     def submit(self, event: WakeEvent) -> None:
@@ -206,6 +215,13 @@ class Orchestrator:
             )
         if kind == "question":
             q = self.core.get_question(data["question_id"])
+            # M4 Task 13a: a routine question is the orchestrator's to answer
+            # or escalate (spec §10.4); the wake names the brief and plan.
+            if q.kind == "routine" and q.run_id is not None:
+                from switchboard.workflow.routine import wake_text
+
+                return WakeEvent("routine_question", wake_text(self.core, q))
+            # end M4 Task 13a
             run = self.core.get_run(q.run_id)
             task = self.core.get_task(run.task_id)
             return WakeEvent(

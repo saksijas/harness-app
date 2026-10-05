@@ -242,6 +242,26 @@ def build(
     manager.listeners.append(engine.listener)
     # end M4 Task 11b
 
+    # M4 Task 13a: routine questions go to the operator at once while the
+    # orchestrator is off or degraded, else after routine_answer_minutes
+    # (the tick below). The router only schedules; it never awaits.
+    from switchboard.workflow import routine
+
+    def orchestrator_up() -> bool:
+        return orchestrator is not None and orchestrator.available
+
+    routine_router = routine.RoutineRouter(manager, orchestrator_up)
+    manager.listeners.append(routine_router.listener)
+
+    async def escalate_routine_questions() -> None:
+        await routine.escalate_overdue(
+            manager,
+            minutes=settings.delivery.routine_answer_minutes,
+            orchestrator_up=orchestrator_up(),
+        )
+
+    # end M4 Task 13a
+
     async def tick_forever() -> None:
         while True:
             await asyncio.sleep(TICK_SECONDS)
@@ -255,6 +275,13 @@ def build(
                 await manager.check_stalls()
             except Exception:
                 log.exception("switchboard tick failed; will retry")
+            # M4 Task 13a: its own try, so a failed tick above never keeps a
+            # routine question from the operator (and vice versa).
+            try:
+                await escalate_routine_questions()
+            except Exception:
+                log.exception("routine question escalation failed; will retry")
+            # end M4 Task 13a
 
     async def close_live_sessions() -> None:
         # Leave DB statuses alone so recover() resumes these runs on next boot.
@@ -346,4 +373,5 @@ def build(
     app.state.streams = live
     app.state.health = monitor  # M3c Task 3
     app.state.engine = engine  # M4 Task 11b
+    app.state.routine_router = routine_router  # M4 Task 13a
     return app, manager

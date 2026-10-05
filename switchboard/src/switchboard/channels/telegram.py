@@ -129,7 +129,9 @@ class TelegramChannel:
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises: it runs inside RunManager.question."""
-        if kind not in ("question", "workflow_question"):  # M4 Task 9
+        # M4 Task 9; M4 Task 13a: an escalated routine question is posted
+        # now (post_question skips one that is not escalated, D15).
+        if kind not in ("question", "workflow_question", "question_escalated"):
             return
         try:
             self.post_question(data["question_id"])
@@ -140,6 +142,10 @@ class TelegramChannel:
         q = self.core.get_question(question_id)
         if not operator_facing(q):  # M4 Task 9: D15, only once escalated
             return
+        # M4 Task 13a: posted once (a repeated notice finds its row).
+        if q.kind == "routine" and self.core.question_message(q.id, "telegram"):
+            return
+        # end M4 Task 13a
         self._queue_question(q, None)
 
     # M4 Task 9
