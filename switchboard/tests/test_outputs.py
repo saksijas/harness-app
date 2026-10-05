@@ -387,6 +387,9 @@ def test_committed_json_schemas_match_the_models(tmp_path):
     assert sorted(p.name for p in written) == [
         "build-1.json",
         "plan-1.json",
+        # M4b Task 6: the stack verdict schema is generated and committed too.
+        "stack-verdict-1.json",
+        # end M4b Task 6
         "verdict-1.json",
     ]
     packaged = Path(schemas.__file__).parent / "schemas"
