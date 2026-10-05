@@ -20,3 +20,7 @@ drops ideas here, and each one waits until it is picked into a milestone.
 | --- | --- | --- | --- |
 | [001](001-work-report.md) | Work report: completion breakdown with links, and why anything was slow or blocked | ready | operator, 2026-10-05, after the overnight M4 run |
 | [002](002-deferred-from-m4.md) | Items deferred from M4 (PR reviewer bot, reviewer-fix, auto-merge, per-account OS users, agent-config `@path` imports) | idea | M4 execution record |
+| [003](003-self-improvement.md) | Self-improvement: Switchboard proposes and delivers its own improvements from run evidence, operator friction and the research radar | idea | operator, 2026-10-05 |
+| [004](004-self-maintenance.md) | Self-review, cleanup and maintenance: scheduled security self-review, dependency, flaky-test, dead-code and docs-drift jobs | idea | operator, 2026-10-05 |
+
+Outside signals for these live in [../research/](../research/README.md) (the research radar).
