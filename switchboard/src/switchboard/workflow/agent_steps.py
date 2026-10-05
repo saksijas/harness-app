@@ -171,16 +171,56 @@ class AgentSteps:
     def routine(self, view: WorkflowView, step: Step, runtime: str) -> bool:
         """Whether the prompt mentions `ask_orchestrator`: Claude always; Codex
         only with `delivery.codex_routine_tool` on and the dynamic tool
-        registered (Task 13b replaces `codex_routine`; until then False, so
-        the prompt says ROUTINE_OFF; plan review I7)."""
+        registered (`codex_routine`, Task 13b; plan review I7)."""
         if runtime == "claude":
             return True
         if runtime == "codex" and self.settings.delivery.codex_routine_tool:
             return self.codex_routine(view, step)
         return False
 
+    # M4 Task 13b
     def codex_routine(self, view: WorkflowView, step: Step) -> bool:
-        return False  # Task 13b: the runtime registered the dynamic tool
+        """Whether a Codex step's thread will have `ask_orchestrator`, read
+        from the `run.runtime.routine_tool` events CodexRuntime records when
+        it starts a thread. The prompt is composed before the run starts, so
+        this errs towards "off" (the runtime also tells the agent when a
+        start was refused):
+
+        - a step that resumes an earlier thread (the same `prev` as
+          `launch_for`): only if that thread's start registered the tool
+          (thread/resume cannot add it, codex-cli 0.159.3);
+        - a fresh thread: unless a Codex app-server already refused the tool
+          in this workflow."""
+        from switchboard.runtimes.codex import ROUTINE_EVENT
+
+        wf_id = view.workflow.id
+        purpose = step.purpose
+        if purpose == "retry":
+            purpose = step.input.get("purpose_of_retry") or "initial"
+        prev: Run | None = None
+        if step.kind == "plan" and purpose == "revision":
+            prev = self._last_run(wf_id, "plan")
+        elif step.kind == "build" and step.purpose != "initial":
+            prev = self._last_run(wf_id, "build")
+        if prev is not None and prev.session_id:
+            row = self.core.conn.execute(
+                "SELECT json_extract(data_json, '$.registered') FROM events"
+                " WHERE subject_type = 'run' AND kind = ?"
+                " AND json_extract(data_json, '$.thread') = ?"
+                " ORDER BY id DESC LIMIT 1",
+                (ROUTINE_EVENT, prev.session_id),
+            ).fetchone()
+            return row is not None and row[0] == 1
+        refused = self.core.conn.execute(
+            "SELECT 1 FROM events e JOIN runs r ON r.id = e.subject_id"
+            " JOIN workflow_steps s ON s.id = r.step_id"
+            " WHERE e.subject_type = 'run' AND e.kind = ? AND s.workflow_id = ?"
+            " AND json_extract(e.data_json, '$.registered') = 0 LIMIT 1",
+            (ROUTINE_EVENT, wf_id),
+        ).fetchone()
+        return refused is None
+
+    # end M4 Task 13b
 
     # --- workspaces --------------------------------------------------------
 
