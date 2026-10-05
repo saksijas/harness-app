@@ -1,0 +1,88 @@
+#!/bin/bash
+# Installed as /usr/local/libexec/switchboard/sb-netns-exec (root:root 0755).
+# M4S Task 10 (spec §5.3): the only way a worker CLI enters its role's
+# network namespace, and the only new root code of M4S:
+#
+#   sb-netns-exec <ns> <claude|codex|probe> -- <args...>
+#
+# The daemon runs it as root through sudo (deploy/sudoers): worker-cli and
+# codex-worker-cli call it when the daemon sets SB_EGRESS_NS for a run, and
+# doctor runs `sb-netns-exec <ns> probe --` as root. It checks the namespace
+# (`sb-ro` or `sb-b-<alias>`, an nsfs mount under /run/netns, with a hosts
+# file installed by egress-setup), enters it (`ip netns exec`), drops to the
+# target's fixed worker user with no capabilities, an empty bounding set
+# and no_new_privs (`setpriv`), rebuilds the environment from nothing
+# (`env -i`): the target's names from the sudoers env_keep lists (the
+# wrappers validate every value again), the user's HOME/USER/LOGNAME/PATH,
+# the namespace proxy and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC; then
+# execs the target's fixed wrapper. Every step execs, so signals reach the
+# CLI as they do on the direct line.
+#
+# Every argument passes a regex or a fixed table before use, and every path
+# and program is a literal: no variable of the caller names a path or a
+# program (PATH is set here; the tests run a copy with the literals below
+# replaced). No here-document: the TMPDIR sudo keeps is the daemon's.
+# Constant messages, never a value; exit 64 = refused.
+set -euo pipefail
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+NETNS_DIR=/run/netns
+EGRESS_DIR=/etc/switchboard/egress
+LIB=/usr/local/libexec/switchboard
+PROXY=http://127.0.0.1:3128
+# The proxy's rule (switchboard/egress/proxy.NS_RE, pinned by the tests).
+NS_RE='^sb-(ro|b-[a-z0-9][a-z0-9-]{0,23})$'
+refuse() {
+  echo "sb-netns-exec: $1" >&2
+  exit 64
+}
+(( $# >= 3 )) || refuse "usage: sb-netns-exec <ns> <claude|codex|probe> -- <args>"
+ns=$1 target=$2
+shift 2
+[[ $1 == -- ]] || refuse "missing --"
+shift
+[[ $ns =~ $NS_RE ]] || refuse "bad namespace name"
+# The target's (user, wrapper, kept names): exactly the sudoers env_keep
+# list of that wrapper's direct line.
+case $target in
+  claude) user=sbworker wrapper=$LIB/claude-worker
+          keep=(CLAUDE_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK_VERSION
+                CLAUDE_CODE_SDK_READS_SESSION_STATE CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING
+                PWD) ;;
+  codex) user=sbcodex wrapper=$LIB/codex-worker
+          keep=(CODEX_HOME PWD TMPDIR) ;;
+  probe) user=sbworker wrapper=$LIB/egress-probe
+          keep=()
+          (( $# == 0 )) || refuse "probe takes no arguments" ;;
+  *) refuse "unknown target" ;;
+esac
+if [[ $target != probe ]]; then
+  # The git pin of every run (core/worktrees.py), as deploy/sudoers keeps it.
+  keep+=(GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL
+         GIT_OPTIONAL_LOCKS GIT_PAGER GIT_CONFIG_COUNT GIT_NO_REPLACE_OBJECTS
+         GIT_GRAFT_FILE)
+  for i in 0 1 2 3 4 5 6; do
+    keep+=("GIT_CONFIG_KEY_$i" "GIT_CONFIG_VALUE_$i")
+  done
+fi
+# Installed: the namespace (switchboard-netns@<ns>.service) is an nsfs
+# mount, and egress-setup installed its hosts file (so its proxy exists).
+[[ -e $NETNS_DIR/$ns ]] || refuse "namespace is not installed; run egress-setup"
+[[ $(stat -f -c %T -- "$NETNS_DIR/$ns" 2>/dev/null) == nsfs ]] || refuse "not a network namespace"
+[[ -f $EGRESS_DIR/$ns.hosts ]] || refuse "namespace has no hosts file; run egress-setup"
+home=$(getent passwd "$user" | cut -d: -f6) || refuse "worker user missing"
+[[ $home == /* ]] || refuse "worker user missing"
+envs=()
+# ${keep[@]+...}: an empty list under set -u in bash < 4.4. PWD is bash's
+# own variable, always the working directory.
+for name in ${keep[@]+"${keep[@]}"}; do
+  if [[ -n ${!name+x} ]]; then
+    envs+=("$name=${!name}")
+  fi
+done
+envs+=("HOME=$home" "USER=$user" "LOGNAME=$user" "PATH=/usr/local/bin:/usr/bin:/bin"
+       "HTTPS_PROXY=$PROXY" "HTTP_PROXY=$PROXY" "https_proxy=$PROXY" "http_proxy=$PROXY"
+       "NO_PROXY=" "no_proxy=" "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
+exec ip netns exec "$ns" setpriv --reuid="$user" --regid="$user" --init-groups \
+  --inh-caps=-all --bounding-set=-all --no-new-privs -- \
+  /usr/bin/env -i "${envs[@]}" "$wrapper" "$@"

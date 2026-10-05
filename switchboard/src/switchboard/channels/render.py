@@ -189,7 +189,10 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
         link = plan_url
     elif q.kind == "approval" and q.body.get("gate") == "agent_config":
         lines = [
-            "This change edits agent configuration:",
+            # M4S Task 16: the gate covers CI and automation config too (spec
+            # §2: "agent or CI configuration"); scenario 1 pins this text.
+            "This change edits agent or CI configuration:",
+            # end M4S Task 16
             *_path_lines(q.body.get("paths")),
             "The reviewer will load them.",
         ]

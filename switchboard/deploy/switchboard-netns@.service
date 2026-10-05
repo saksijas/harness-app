@@ -1,0 +1,29 @@
+# M4S Task 10 (spec §5.3): the egress network namespace %i (sb-ro or
+# sb-b-<alias>). Inside, the only interface is lo: no route and no DNS, so
+# the namespace's proxy on 127.0.0.1:3128 (switchboard-egress@%i.socket) is
+# the only way out. Installed as /etc/systemd/system/switchboard-netns@.service
+# (root:root 0644); egress-setup enables one instance per staged namespace.
+#
+# Nothing here removes the namespace: there is no ExecStop, so stopping the
+# unit leaves the namespace and the workers in it alone. No sandboxing
+# option either: they would give the unit its own mount namespace, and the
+# /run/netns/%i mount must be the host's.
+[Unit]
+Description=Switchboard egress namespace %i
+# The socket (in sockets.target) needs the namespace: start before it, so a
+# boot has no ordering cycle through basic.target.
+DefaultDependencies=no
+After=local-fs.target
+Before=sockets.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Fails when the namespace exists (a restart): ignored ("-"); the next line
+# then fails the unit if the namespace really is missing.
+ExecStart=-/usr/sbin/ip netns add %i
+ExecStart=/usr/sbin/ip -n %i link set lo up
+
+[Install]
+WantedBy=multi-user.target
