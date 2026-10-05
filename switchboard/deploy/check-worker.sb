@@ -1,0 +1,11 @@
+(version 1)
+(allow default)
+(deny network*)
+@NETWORK@
+(deny file-write*)
+(allow file-write* (subpath "@CHECKOUT@") (literal "/dev/null") (literal "/dev/tty")
+       (regex #"^/private/var/folders/"))
+@DENY_READ_RULE@
+(allow file-read* (subpath "@CHECKOUT@"))
+(deny mach-lookup (global-name "com.apple.SecurityServer")
+       (global-name "com.apple.securityd"))
