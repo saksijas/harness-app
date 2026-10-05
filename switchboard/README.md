@@ -315,7 +315,7 @@ an unregistered repo, a repo without `validation:` (deploy/README.md, step 6, "D
 repos") or without a GitHub slug, the root `chattr +i` steps, no working sandbox, no gh
 login, a persona that does not fit, or a Reviewer on the Builder's runtime with no
 second account of it (the review must run on another account). `switchboard task add
---mode deliver` still creates a plain task, not a delivery.
+--mode deliver` is refused: create deliveries from the dashboard or chat.
 
 **Plan and the plan gate (always asked).** A Planner (Claude by default, read-only, in a
 detached checkout of the target at the start SHA) writes `plan.md` and a structured
@@ -557,7 +557,7 @@ Configuration (`config.example/`):
 ```bash
 switchboard serve --config DIR
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
-  [--mode deliver|plan|code|review|review_stack] [--persona NAME]
+  [--mode plan|code|review|review_stack] [--persona NAME]
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
 switchboard account list [--json]                   # status, usage and fix line; never probes
 switchboard account check [ALIAS] [--accept-login]  # probe now
@@ -582,9 +582,9 @@ to accept) or when the database cannot be opened; each command's `--help` lists 
 `repos.yaml` is an empty repo list. `doctor --canary` is for laptop mode; in server mode
 it prints a note and runs no canary. `account enable` never revives a login
 that needs a fix (needs login, duplicate, changed login) and keeps a cooldown unless
-`--clear-cooldown` (it warns: the limit hits again). `task add --mode deliver` creates
-a plain task with that mode, not a delivery: deliveries start from the chat or the
-dashboard (no CLI command in M4). `repo add` needs `gh_config_dir`,
+`--clear-cooldown` (it warns: the limit hits again). `task add --mode deliver` is
+refused (exit 2, nothing written): create deliveries from the dashboard or chat (no CLI
+command in M4). `repo add` needs `gh_config_dir`,
 `repos_root` (and `worker_group` on a server); it prints the root `chattr +i` steps and,
 with Codex accounts, the `codex-trust` hint.
 

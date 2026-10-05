@@ -48,7 +48,11 @@ def main(argv: list[str] | None = None) -> int:
         "--mode",
         choices=MODES,
         default="code",
-        help="what the task is for; picks the role (default: code, the Builder)",
+        help=(
+            "what the task is for; picks the role (default: code, the "
+            "Builder). Not deliver: create deliveries from the dashboard or "
+            "chat"
+        ),
     )
     add.add_argument(
         "--persona",
@@ -256,6 +260,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "github":
         return github_cli.run(args, config, os.path.abspath(args.config))
     # end M3c github login
+
+    # M4 final product: a deliver-mode task made here was a plain task (a
+    # manual builder), never a delivery; refused before anything is written.
+    if args.mode == "deliver":
+        print(
+            "task add cannot make a delivery: create deliveries from the "
+            "dashboard or chat (New task, mode deliver; or ask the orchestrator)",
+            file=sys.stderr,
+        )
+        return 2
+    # end M4 final product
 
     try:
         config.repo(args.repo)
