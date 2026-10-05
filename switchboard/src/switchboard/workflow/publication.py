@@ -494,7 +494,10 @@ class PublishStep:
 
     async def _publish(self, view: WorkflowView, step: Step) -> dict | None:
         e, core, wf = self.e, self.e.core, view.workflow
-        transitions.cas_step(core, step.id, ("pending", "running"), "running")
+        # M4 Wave 3 review A (M7): a step that is no longer pending/running
+        # (superseded, closed) is not ours to publish.
+        if not transitions.cas_step(core, step.id, ("pending", "running"), "running"):
+            raise _Gone(step.id)
         cand = _candidate(core, view, step)
         # A crash after the PR receipt and before deliver_tx: deliver now.
         if (done := _succeeded_pr(core, wf.id, cand)) is not None:
@@ -785,6 +788,9 @@ class PublishStep:
                 # absent, or an ancestor of ours: a (fast-forward) push again
             if n == PUSH_ATTEMPTS:
                 break
+            # M4 Wave 3 review A (M2): a close may have landed during the
+            # reconciliation above; check right before the effect.
+            self._check_open(view, step)
             self._attempt(op_id)
             pushed = await asyncio.to_thread(
                 gitops.push_sha, auth, repo, wf.repo_slug, cand.head_sha, wf.branch
@@ -888,9 +894,14 @@ class PublishStep:
                 await self.sleep(backoff(n))
                 continue
             ours = [p for p in ours if p.author == login]
+            # M4 Wave 3 review A (M3): a fork's PR from a branch with the same
+            # name (head repository owned by someone else) is not a PR of
+            # this branch and never blocks ours.
+            owner = wf.repo_slug.split("/", 1)[0].casefold()
+            everyone = [p for p in everyone if (p.head_owner or "").casefold() == owner]
             mine = [p for p in ours if p.state == "OPEN"]
             match = next((p for p in mine if p.head_sha == cand.head_sha), None)
-            if match is not None:
+            if match is not None:  # adopted only at the candidate's head (I3)
                 return self._pr_receipt(
                     op_id,
                     match,
@@ -950,6 +961,9 @@ class PublishStep:
                 self._finish(op_id, "uncertain", error=str(exc)[:500])
                 await self.sleep(backoff(n))
                 continue  # the next pass lists before it creates
+            if pr.head_sha != cand.head_sha:  # M4 Wave 3 review A (I3)
+                await self._foreign_head(view, step, op_id, pr, cand)
+                return None
             return self._pr_receipt(
                 op_id,
                 pr,
@@ -969,6 +983,31 @@ class PublishStep:
             actions=["retry_step", "manual", "cancel"],
         )
         return None
+
+    async def _foreign_head(
+        self,
+        view: WorkflowView,
+        step: Step,
+        op_id: str,
+        pr: github_pr.PrInfo,
+        cand: Candidate,
+    ) -> None:
+        """M4 Wave 3 review A (I3): the PR exists but its head is not the
+        SHA Core published (someone pushed to the branch): the op fails and
+        the operator decides; never "delivered" for code nobody reviewed."""
+        why = (
+            f"pull request {pr.url} has head {pr.head_sha[:12]}, not candidate "
+            f"c{cand.seq}'s {cand.head_sha[:12]}: someone else pushed to "
+            f"{view.workflow.branch}; Switchboard did not publish that commit"
+        )
+        self._finish(op_id, "failed", error=why)
+        await self.e.fail_step(
+            view,
+            step,
+            error_kind="pr_refused",
+            detail=why,
+            actions=["manual", "cancel"],
+        )
 
     def _pr_receipt(
         self,

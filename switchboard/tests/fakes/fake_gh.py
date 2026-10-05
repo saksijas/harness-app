@@ -7,7 +7,8 @@ GitHubAuth.env:
 
     {"login": "sb-bot",
      "prs": [{"number", "url", "repo", "state", "isDraft", "headRefOid",
-              "author": {"login"}, "head", "base", "title", "body"}],
+              "author": {"login"}, "headRepositoryOwner": {"login"} (optional:
+              defaults to the repo's owner), "head", "base", "title", "body"}],
      "next": 1,
      "fail": {"create": null | "error" | "timeout_after_create"
                         | "timeout_before_create" | "foreign_url",
@@ -42,7 +43,15 @@ from pathlib import Path
 
 STATE = Path(os.environ.get("GH_CONFIG_DIR", ".")) / "fake_state.json"
 LOCK = STATE.with_name("fake_state.lock")
-FIELDS_ALL = ("number", "url", "state", "isDraft", "headRefOid", "author")
+FIELDS_ALL = (
+    "number",
+    "url",
+    "state",
+    "isDraft",
+    "headRefOid",
+    "author",
+    "headRepositoryOwner",
+)
 _LOCK_FD: list = []
 
 
@@ -82,7 +91,11 @@ def error(code: int = 1) -> int:
 
 def project(pr: dict, fields: str | None) -> dict:
     names = fields.split(",") if fields else list(FIELDS_ALL)
-    return {n: pr.get(n) for n in names}
+    # headRepositoryOwner: the PR's own value, else the repo's owner (a PR
+    # from a branch of the repo itself, as `pr create` makes).
+    owner = {"login": (pr.get("repo") or "/").split("/")[0]}
+    full = {"headRepositoryOwner": owner, **pr}
+    return {n: full.get(n) for n in names}
 
 
 def _git(state: dict, slug: str, *args: str) -> subprocess.CompletedProcess:
@@ -153,8 +166,10 @@ def pr_create(state: dict, argv: list[str]) -> int:
     slug = flag(argv, "--repo") or ""
     head, base = flag(argv, "--head") or "", flag(argv, "--base") or ""
     for pr in state["prs"]:
+        owner = (pr.get("headRepositoryOwner") or {}).get("login")
         if (
             same(pr.get("repo"), slug)
+            and (owner is None or same(owner, slug.split("/")[0]))  # not a fork's
             and pr["head"] == head
             and pr["base"] == base
             and pr["state"] == "OPEN"

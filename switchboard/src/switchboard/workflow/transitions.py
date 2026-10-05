@@ -946,13 +946,22 @@ def deliver_tx(
     that is not this workflow's; Conflict when the step is no longer open or
     the workflow no longer active (a lost race)."""
     _in_tx(core)
+    # M4 Wave 3 review A (M5): a superseded or already published candidate
+    # is never (re)published: Conflict.
     cur = core.conn.execute(
         "UPDATE candidates SET status = 'published', updated_at = ?"
-        " WHERE id = ? AND workflow_id = ?",
+        " WHERE id = ? AND workflow_id = ?"
+        " AND status NOT IN ('superseded', 'published')",
         (core.now(), candidate_id, wf_id),
     )
     if cur.rowcount != 1:
-        raise NotFound(f"candidate {candidate_id} of workflow {wf_id} not found")
+        row = core.conn.execute(
+            "SELECT status FROM candidates WHERE id = ? AND workflow_id = ?",
+            (candidate_id, wf_id),
+        ).fetchone()
+        if row is None:
+            raise NotFound(f"candidate {candidate_id} of workflow {wf_id} not found")
+        raise Conflict(f"candidate {candidate_id} is {row['status']}")
     if not cas_step_tx(core, step_id, OPEN_STATES, "succeeded"):
         raise Conflict(f"step {step_id} is not open")
     if not set_status_tx(

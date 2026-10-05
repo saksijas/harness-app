@@ -40,7 +40,7 @@ from switchboard.core.github import (
 URL_RE = "^https://github\\.com/{slug}/pull/([0-9]+)$"
 LOGIN_RE = re.compile(r"^[A-Za-z0-9-]{1,39}(\[bot\])?$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
-FIELDS = "number,url,state,isDraft,headRefOid,author"
+FIELDS = "number,url,state,isDraft,headRefOid,author,headRepositoryOwner"
 STATES = ("OPEN", "CLOSED", "MERGED")
 LIST_LIMIT = 100
 
@@ -61,6 +61,9 @@ class PrInfo:
     is_draft: bool
     head_sha: str
     author: str
+    # M4 Wave 3 review A (M3): the login owning the PR's head repository
+    # (None when gh gives none, e.g. a deleted fork).
+    head_owner: str | None = None
 
 
 def _what(args: Sequence[str]) -> str:
@@ -133,7 +136,13 @@ def _pr(item: Any, slug: str) -> PrInfo:
         raise GhUncertain(
             f"gh returned pull request {number} with a URL of another repo"
         )
-    return PrInfo(number, url, state, item["isDraft"], head, login)
+    owner = item.get("headRepositoryOwner")
+    head_owner = owner.get("login") if isinstance(owner, dict) else None
+    if head_owner is not None and not (
+        isinstance(head_owner, str) and LOGIN_RE.fullmatch(head_owner)
+    ):
+        raise bad
+    return PrInfo(number, url, state, item["isDraft"], head, login, head_owner)
 
 
 async def gh_login(auth: GitHubAuth, *, runner: Runner = run_cmd) -> str:

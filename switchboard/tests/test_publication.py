@@ -732,3 +732,131 @@ def test_body_dir_is_private(tmp_path: Path):
     path = publication.body_path(tmp_path / "state", "op_1")
     assert path.parent == tmp_path / "state" / "publication"
     assert (path.parent.stat().st_mode & 0o777) == 0o700
+
+
+# --- M4 Wave 3 review A fixes ------------------------------------------------
+# Failure modes, written before the fixes:
+# (I3) a PR whose head is not the candidate's SHA after `gh pr create` (a
+#      foreign push raced ours) is recorded "delivered approved";
+# (M2) a close that lands during the push reconciliation (ls-remote) is
+#      followed by another push;
+# (M3) a fork's PR with the same branch name (head repository owned by
+#      someone else) blocks publication forever;
+# (M5) deliver_tx publishes a superseded (or already published) candidate;
+# (M7) a publish step that is no longer pending/running still publishes.
+
+
+async def test_foreign_head_after_create_is_refused(world, monkeypatch):
+    p = world.publishable()
+    real = publication.github_pr.create_pr
+    foreign: list[str] = []
+
+    async def racing_create(*a, **kw):
+        # someone pushes on top of ours between our push and the PR
+        commit_file(p.worktree, "evil.txt", "x\n", "someone else's commit")
+        sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=p.worktree, capture_output=True, text=True, check=True, env=_ENV,
+        ).stdout.strip()  # fmt: skip
+        world.push_to_bare(p.worktree, sha, p.branch)
+        foreign.append(sha)
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(publication.github_pr, "create_pr", racing_create)
+    await world.advance(p.wf_id)
+
+    q = world.question(p.wf_id)
+    assert q is not None and q.body["error_kind"] == "pr_refused"
+    assert q.body["actions"] == ["manual", "cancel"]
+    assert foreign[0][:12] in q.body["detail"]
+    op = _ops(world, p.wf_id)["pr"]
+    assert op.state == "failed" and foreign[0][:12] in (op.error or "")
+    wf = records.get_workflow(world.core, p.wf_id)
+    assert wf.status == "waiting_operator"  # never "delivered approved"
+    assert records.get_candidate(world.core, p.candidate_id).status == "approved"
+    assert _events(world, p.wf_id, "workflow.delivered") == []
+
+
+async def test_close_during_push_reconcile_pushes_no_more(world, monkeypatch):
+    hook = world.bare / "hooks" / "pre-receive"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\necho refused >&2\nexit 1\n")
+    hook.chmod(0o755)
+    pushes = _count_pushes(monkeypatch)
+    p = world.publishable()
+    real_to_thread = publication.asyncio.to_thread
+    closed: list[str] = []
+
+    async def to_thread(fn, *a, **kw):
+        if fn is gitops.ls_remote and pushes and not closed:
+            closed.append("x")  # the operator cancels while we reconcile
+            await world.manager.close_task(p.task_id, "cancelled")
+        return await real_to_thread(fn, *a, **kw)
+
+    shim = type("A", (), {"to_thread": staticmethod(to_thread)})
+    monkeypatch.setattr(publication, "asyncio", shim)
+    await world.advance(p.wf_id)
+
+    assert closed
+    assert pushes == [p.head_sha]  # nothing pushed after the close
+    assert records.get_workflow(world.core, p.wf_id).status == "cancelled"
+
+
+async def test_fork_pr_with_the_same_branch_name_does_not_block(world):
+    p = world.publishable()
+    world.set_gh(
+        prs=[
+            {
+                "number": 7,
+                "url": "https://github.com/octo/app/pull/7",
+                "repo": "octo/app",
+                "state": "OPEN",
+                "isDraft": False,
+                "headRefOid": "1" * 40,
+                "author": {"login": "forker"},
+                "headRepositoryOwner": {"login": "forker"},
+                "head": p.branch,
+                "base": "main",
+                "title": "from a fork",
+                "body": "",
+            }
+        ],
+        next=8,
+    )
+    await world.advance(p.wf_id)
+    assert records.get_workflow(world.core, p.wf_id).status == "delivered"
+    assert len(world.prs()) == 2
+    lists = [c for c in world.gh_state()["calls"] if c[:2] == ["pr", "list"]]
+    assert all("headRepositoryOwner" in " ".join(c) for c in lists)
+
+
+@pytest.mark.parametrize("status", ["superseded", "published"])
+async def test_deliver_tx_refuses_a_closed_candidate(world, status):
+    p = world.publishable()
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE candidates SET status = ? WHERE id = ?", (status, p.candidate_id)
+        )
+    with pytest.raises(transitions.Conflict), world.core.tx():
+        transitions.deliver_tx(
+            world.core,
+            p.wf_id,
+            candidate_id=p.candidate_id,
+            step_id=p.step_id,
+            receipt={"url": "https://github.com/octo/app/pull/1"},
+            notice_channel=None,
+            notice="x",
+        )
+    assert records.get_candidate(world.core, p.candidate_id).status == status
+    assert records.get_workflow(world.core, p.wf_id).status == "active"
+
+
+async def test_a_closed_publish_step_does_not_publish(world, monkeypatch):
+    pushes = _count_pushes(monkeypatch)
+    p = world.publishable()
+    with world.core.tx():
+        transitions.cas_step_tx(world.core, p.step_id, ("pending",), "superseded")
+    step = world.step(p.step_id)
+    await publication.PublishStep(world.engine).run(world.view(p.wf_id), step)
+    assert pushes == [] and world.prs() == []
+    assert records.ops_of(world.core, p.wf_id) == []
