@@ -869,16 +869,23 @@ class LinearIntake:
             own_ids=records.own_comment_ids(self.core, row.issue_id),
             max_comments=self.s.max_comments,
         )
+        # M4L Task 13 fix: "unassigned" / "label removed" mean the issue LOST
+        # what it had (spec §4.5). A manual pick (U18) never needed either,
+        # so it is detached only after it gained one and lost it again; a
+        # reason already shown stays while it still holds.
+        unassigned = "unassigned in Linear"
+        unlabelled = f"the `{self.s.label}` label was removed"
         if s.state_type in CLOSED_TYPES:
             detached: str | None = (
                 f"moved to {brief._short(s.state_name, 80)} in Linear"
             )
-        elif not assigned:
-            detached = "unassigned in Linear"
-        elif not labelled:
-            detached = f"the `{self.s.label}` label was removed"
+        elif not assigned and (row.assigned_to_me or row.detached == unassigned):
+            detached = unassigned
+        elif not labelled and (row.labelled or row.detached == unlabelled):
+            detached = unlabelled
         else:
             detached = None
+        # end M4L Task 13 fix
         with self.core.tx():
             records.upsert_issue_tx(
                 self.core,
