@@ -1441,7 +1441,8 @@ class LinearWorld:
         from switchboard.linear import writeback
 
         op_key = f"comment:{issue_id}:plan_approved"
-        cid = writeback.comment_uuid(op_key)
+        # merge fix: ids are HMAC(install secret, op_key) since the wave-1 fixes
+        cid = writeback.comment_uuid(op_key, writeback._install_secret(self.core))
         now = self.core.now()
         request = {"issue_id": issue_id, "comment_id": cid, "body": body}
         with self.core.tx():
