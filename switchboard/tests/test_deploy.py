@@ -518,7 +518,9 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         "other key": {**build, "GIT_CONFIG_KEY_1": "core.sshCommand"},
         "pager command": {**ro, "GIT_CONFIG_VALUE_2": "sh -c x"},
         # one pair beyond the build pin (4 pairs since core.commitGraph)
-        "count too high": {**build, "GIT_CONFIG_COUNT": "5"},
+        # M4S Task 8: 5 pairs since credential.helper=, so one beyond is 6.
+        "count too high": {**build, "GIT_CONFIG_COUNT": "6"},
+        # end M4S Task 8
         "count not a number": {**build, "GIT_CONFIG_COUNT": "x"},
         "common dir elsewhere": {**build, "GIT_COMMON_DIR": str(other)},
         "git dir elsewhere": {**build, "GIT_DIR": str(other / "worktrees" / "t1")},
@@ -1466,3 +1468,85 @@ def test_check_worker_masks_the_linear_dir_by_default() -> None:
 
 
 # end M4L Task 9
+
+
+# M4S Task 8: codex-worker admits the build pin's credential-helper reset.
+# Failure modes: (1) the wrapper refuses the reset, so every Codex build run
+# fails once the daemon sends five build pairs; (2) it admits a helper value
+# (`credential.helper=store`, `!sh -c ...`), letting the daemon run a program
+# as sbcodex or plant a helper; (3) it admits a URL-scoped helper key; (4)
+# the five build pairs or the seven read-only ones fall outside the count
+# bound; (5) sudo drops pair 4 (the reset) of a build run; (6) the sudoers
+# comment no longer says what a build run sets.
+def test_codex_worker_admits_only_the_empty_credential_helper(tmp_path: Path) -> None:
+    from switchboard.core.worktrees import build_git_env, readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    build = build_git_env(git_dir, wt)
+    ro, _ = readonly_git_env(git_dir, wt)
+    assert build["GIT_CONFIG_COUNT"] == "5" and ro["GIT_CONFIG_COUNT"] == "7"
+    assert (build["GIT_CONFIG_KEY_4"], build["GIT_CONFIG_VALUE_4"]) == (
+        "credential.helper",
+        "",
+    )
+    for env in (build, ro):
+        ok = run_git_copy(copy, home, env)
+        assert ok.returncode != 64, ok.stderr
+    bad = {
+        "store": {**build, "GIT_CONFIG_VALUE_4": "store"},
+        "shell helper": {**build, "GIT_CONFIG_VALUE_4": "!sh -c 'touch /tmp/x'"},
+        "osxkeychain": {**build, "GIT_CONFIG_VALUE_4": "osxkeychain"},
+        "url-scoped key": {
+            **build,
+            "GIT_CONFIG_KEY_4": "credential.https://github.com.helper",
+        },
+        "another credential key": {
+            **build,
+            "GIT_CONFIG_KEY_4": "credential.username",
+            "GIT_CONFIG_VALUE_4": "",
+        },
+        "a sixth pair": {**build, "GIT_CONFIG_COUNT": "6"},
+    }
+    for label, env in bad.items():
+        proc = run_git_copy(copy, home, env)
+        assert proc.returncode == 64, (label, proc.stderr)
+        assert "GIT_" in proc.stderr, label
+
+
+def test_codex_worker_hands_codex_the_empty_reset(tmp_path: Path) -> None:
+    from switchboard.core.worktrees import build_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    fake = tmp_path / "fake-codex"
+    fake.write_text("#!/bin/sh\nenv\n")
+    fake.chmod(0o755)
+    text = copy.read_text()
+    line = "CODEX_BIN=/opt/switchboard/codex/codex"
+    assert line in text
+    copy.write_text(text.replace(line, f"CODEX_BIN={fake}"))
+    proc = run_git_copy(copy, home, build_git_env(git_dir, wt))
+    assert proc.returncode == 0, proc.stderr
+    lines = proc.stdout.splitlines()
+    assert "GIT_CONFIG_COUNT=5" in lines
+    assert "GIT_CONFIG_KEY_4=credential.helper" in lines
+    assert "GIT_CONFIG_VALUE_4=" in lines  # set, and empty
+
+
+def test_sudoers_keeps_the_build_reset_pair() -> None:
+    text = (DEPLOY / "sudoers").read_text()
+    for wrapper in (WORKER, CODEX_WORKER):
+        line = next(
+            x for x in keys(DEPLOY / "sudoers") if x.startswith(f"Defaults!{wrapper} ")
+        )
+        kept = line.split('env_keep += "')[1].removesuffix('"').split()
+        assert {"GIT_CONFIG_KEY_4", "GIT_CONFIG_VALUE_4"} <= set(kept), wrapper
+    assert "n = 0..4; n = 4 is credential.helper=" in text
+    readme = (DEPLOY / "README.md").read_text()
+    assert "`credential.helper=`" in readme
+
+
+# end M4S Task 8

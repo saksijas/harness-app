@@ -17,6 +17,10 @@
 # GIT_COMMON_DIR, GIT_WORK_TREE and GIT_CONFIG_COUNT/KEY_n/VALUE_n
 # (n = 0..3; n = 3 is core.commitGraph=false) (build_git_env), keeping the
 # worker's global config.
+# M4S Task 8: a build run now sets
+# n = 0..4; n = 4 is credential.helper= (empty: it clears every credential
+# helper the worker's git collects). Pair 4 is already kept: no new names.
+# end M4S Task 8
 Defaults!/usr/local/libexec/switchboard/claude-worker env_keep += "CLAUDE_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK_VERSION CLAUDE_CODE_SDK_READS_SESSION_STATE CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING PWD GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL GIT_OPTIONAL_LOCKS GIT_PAGER GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 GIT_CONFIG_KEY_2 GIT_CONFIG_VALUE_2 GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3 GIT_CONFIG_KEY_4 GIT_CONFIG_VALUE_4 GIT_CONFIG_KEY_5 GIT_CONFIG_VALUE_5 GIT_CONFIG_KEY_6 GIT_CONFIG_VALUE_6 GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE"
 switchboard ALL=(sbworker) NOPASSWD: /usr/local/libexec/switchboard/claude-worker
 # Codex: one more command, two more kept variables (the account's CODEX_HOME

@@ -28,6 +28,22 @@ LINEAR_ENVS = ("LINEAR_API_KEY", "SWITCHBOARD_LINEAR_API_KEY")
 SCRUB_ENVS: tuple[str, ...] = (*SECRET_ENVS, *GITHUB_ENVS, *LINEAR_ENVS)
 SCRUB_PREFIXES: tuple[str, ...] = ("GH_", "GITHUB_", "LINEAR_", "SWITCHBOARD_LINEAR_")
 # end M4L Task 1
+# M4S Task 8: the daemon user's agent sockets and askpass programs. An
+# inherited SSH_AUTH_SOCK lets a builder's `git push`/`ssh` sign with the
+# operator's agent key; an askpass program answers a password prompt. Blanked
+# for Claude (ssh, git and gpg treat an empty value as unset), dropped for
+# Codex (never in CODEX_PASS_THROUGH, and is_scrubbed besides). On a server
+# sudo's env_reset drops them too. Core's own authed git calls filter the
+# daemon env through is_scrubbed as well; they use gh over https, never ssh.
+AGENT_SOCKET_ENVS = (
+    "SSH_AUTH_SOCK",
+    "SSH_AGENT_PID",
+    "SSH_ASKPASS",
+    "GIT_ASKPASS",
+    "GPG_AGENT_INFO",
+)
+SCRUB_ENVS = (*SCRUB_ENVS, *AGENT_SOCKET_ENVS)
+# end M4S Task 8
 CODEX_PASS_THROUGH = (
     "PATH",
     "HOME",
