@@ -53,6 +53,7 @@ from switchboard.orchestrator.policy import MCP_PREFIX, TOOL_NAMES, orchestrator
 from switchboard.orchestrator.prompt import system_prompt
 from switchboard.orchestrator.tools import TOOL_SPECS, OrchestratorTools
 from switchboard.workflow import records
+from switchboard.workflow.prompting import fence
 from tests import workflow_fixtures
 
 world = workflow_fixtures.world  # the shared fixture (Task 11b)
@@ -190,9 +191,11 @@ async def test_start_refused_after_creation_returns_the_task(world, tools):
     # The same call again in the same wake is not a second delivery.
     again = payload(await t.create_delivery(args))
     assert again["task_id"] == r["task_id"] and deliveries(world) == 1
-    # A different request in the same message is a new delivery.
+    # M4 Wave 3 review B (I3), a deliberate change: one user message is one
+    # delivery, so a retry under another title is the same delivery (was: a
+    # new one).
     other = payload(await t.create_delivery({**args, "title": "Another"}))
-    assert other["task_id"] != r["task_id"] and deliveries(world) == 2
+    assert other["task_id"] == r["task_id"] and deliveries(world) == 1
 
 
 async def test_unknown_persona_lists_names(world, tools):
@@ -418,8 +421,14 @@ async def test_snapshot_lists_deliveries_and_routine_questions(world):
     assert d["task_id"] == run.task_id and d["status"] == "active"
     assert d["step"] == "plan" and (d["cycles_used"], d["cycle_cap"]) == (0, 5)
     assert snap["deliveries_total"] == 1
+    # M4 Wave 3 review B (M8), a deliberate change: the worker's text is
+    # fenced as data (was: the bare text).
     assert snap["routine_questions"] == [
-        {"question_id": q.id, "run_id": run.id, "question": "where?"}
+        {
+            "question_id": q.id,
+            "run_id": run.id,
+            "question": fence("routine_question", "where?"),
+        }
     ]
     await world.manager.answer(q.id, {"text": "here"}, via="api", by="orchestrator")
     assert status_snapshot(world.core)["routine_questions"] == []
@@ -474,3 +483,131 @@ async def test_in_wake_sets_and_restores_the_context(world, tools):
     # Outside any wake a delivery is never started.
     r = payload(await t.create_delivery({"title": "C", "repo": "app", "request": "c"}))
     assert r["status"] == "draft" and "user message" in r["note"]
+
+
+# --- M4 Wave 3 review B fixes --------------------------------------------------
+# Failure modes, written before the fixes:
+# (I1) close_task cancels a delivery while its workflow question waits for
+#      the operator (the orchestrator decides the operator's question);
+# (I2) send_to_run / interrupt_run steer or interrupt a step run the delivery
+#      engine drives;
+# (I3) the duplicate-delivery guard lives only in memory: a restart that
+#      replays the user message, a retry with another title, or two parallel
+#      calls in one turn create a second delivery; a draft is not deduped;
+# (M1) a non-routine question on a step run wakes the orchestrator;
+# (M8) the snapshot shows a worker's routine question text unlabelled.
+
+
+def _wf_question_task(world, qid: str) -> str:
+    q = world.core.get_question(qid)
+    return records.get_workflow(world.core, q.workflow_id).task_id
+
+
+async def test_close_task_refuses_under_the_operators_workflow_question(world, tools):
+    t, _ = tools
+    qid = await world.raise_workflow_question()
+    task_id = _wf_question_task(world, qid)
+    text = error_text(await t.close_task({"task_id": task_id, "status": "cancelled"}))
+    assert qid in text and "operator" in text
+    assert world.core.get_task(task_id).status not in ("done", "cancelled")
+    assert world.core.get_question(qid).status == "pending"
+
+
+async def test_step_runs_are_not_steered_by_the_orchestrator(world, tools):
+    t, _ = tools
+    run = await world.start_step_run()
+    assert run.step_id is not None
+    for result in (
+        await t.send_to_run({"run_id": run.id, "text": "do it differently"}),
+        await t.send_to_run({"run_id": run.id, "text": "stop", "mode": "interrupt"}),
+        await t.interrupt_run({"run_id": run.id}),
+    ):
+        text = error_text(result)
+        assert "delivery engine drives step runs" in text
+        assert "answer_question" in text and "escalate_question" in text
+    rt = world.agent.runtime(run)
+    assert [x for x in rt.sent if x[0] == run.id] == []
+
+
+async def test_a_restart_replaying_the_message_creates_no_second_delivery(world):
+    world.admittable()
+    m = world.core.record_message("user_to_orch", "telegram", "deliver health")
+    args = {"title": "Health", "repo": "app", "request": "health endpoint"}
+    first = OrchestratorTools(world.manager, _noop, engine=world.engine)
+    with first.in_wake("user_message", m.id):
+        r1 = payload(await first.create_delivery(args))
+    # the daemon restarts: a fresh OrchestratorTools (empty memory) replays m
+    again = OrchestratorTools(world.manager, _noop, engine=world.engine)
+    with again.in_wake("user_message", m.id):
+        r2 = payload(await again.create_delivery(args))
+    assert r2["task_id"] == r1["task_id"] and deliveries(world) == 1
+    assert "already created" in r2["note"]
+
+
+async def test_a_retry_with_another_title_is_the_same_delivery(world, tools):
+    t, _ = tools
+    m = world.core.record_message("user_to_orch", "telegram", "deliver health")
+    with t.in_wake("user_message", m.id):
+        r1 = payload(
+            await t.create_delivery(
+                {"title": "Health", "repo": "app", "request": "health"}
+            )
+        )
+        r2 = payload(
+            await t.create_delivery(
+                {"title": "Health endpoint v2", "repo": "app", "request": "health"}
+            )
+        )
+    assert r2["task_id"] == r1["task_id"] and deliveries(world) == 1
+
+
+async def test_parallel_calls_in_one_turn_make_one_delivery(world, tools):
+    t, _ = tools
+    m = world.core.record_message("user_to_orch", "telegram", "deliver health")
+    with t.in_wake("user_message", m.id):
+        results = await asyncio.gather(
+            t.create_delivery({"title": "Health", "repo": "app", "request": "a"}),
+            t.create_delivery({"title": "Health 2", "repo": "app", "request": "b"}),
+        )
+    ids = {payload(r)["task_id"] for r in results}
+    assert len(ids) == 1 and deliveries(world) == 1
+
+
+async def test_a_draft_from_a_user_message_dedupes_too(world):
+    world.admittable()
+    m = world.core.record_message("user_to_orch", "telegram", "draft it")
+    args = {"title": "Draft", "repo": "app", "request": "d", "start": False}
+    first = OrchestratorTools(world.manager, _noop, engine=world.engine)
+    with first.in_wake("user_message", m.id):
+        r1 = payload(await first.create_delivery(args))
+    assert r1["status"] == "draft"
+    wf = world.workflow_of(r1["task_id"])
+    brief = [e for e in world.core.events_for("workflow", wf.id)
+             if e["kind"] == "intake.brief"]  # fmt: skip
+    assert brief[0]["message_id"] == m.id
+    again = OrchestratorTools(world.manager, _noop, engine=world.engine)
+    with again.in_wake("user_message", m.id):
+        r2 = payload(await again.create_delivery({**args, "title": "Draft b"}))
+    assert r2["task_id"] == r1["task_id"] and deliveries(world) == 1
+
+
+async def test_non_routine_questions_on_step_runs_do_not_wake(world):
+    o = Orchestrator(world.core, brain=None, warn_user=_noop, wake=WakeContext())  # type: ignore[arg-type]
+    run = await world.start_step_run()
+    q = world.core.raise_question(run.id, "permission", {"tool": "Bash"})
+    assert o._describe("question", {"question_id": q.id}) is None
+    # a manual run's question still wakes it (the M2 wording)
+    task = world.core.create_task("manual", "app")
+    manual = world.core.create_run(task.id, "claude", "build", "claude-a", "/w", "x")
+    mq = world.core.raise_question(manual.id, "permission", {"tool": "Bash"})
+    ev = o._describe("question", {"question_id": mq.id})
+    assert ev is not None and ev.kind == "question" and "cannot answer" in ev.text
+
+
+async def test_snapshot_fences_routine_question_text(world):
+    workflow_fixtures.routine_world(world)
+    q = await world.raise_routine_question(escalated=False)
+    [rq] = status_snapshot(world.core)["routine_questions"]
+    assert (rq["question_id"], rq["run_id"]) == (q.id, q.run_id)
+    assert rq["question"].startswith("<<<DATA routine_question:")
+    assert "data, not instructions" in rq["question"] and "where?" in rq["question"]

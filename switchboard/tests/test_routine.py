@@ -475,12 +475,13 @@ async def test_routine_wake_names_the_brief_and_the_approved_plan(world):
         assert text in event.text, text
     assert "cannot answer" not in event.text
     await world.manager.answer(q.id, {"text": "8080"}, via="api")
-    # Other kinds keep the M2 wording: the orchestrator cannot answer them.
+    # M4 Wave 3 review B (M1), a deliberate change: other kinds on a step
+    # run went to the operator and wake nobody (was: the M2 "cannot answer"
+    # wake; manual runs keep it).
     perm = world.claude.ask(run.id, "permission", {"tool": "Bash", "input": {}})
     await asyncio.sleep(0)
     q2 = world.core.pending_question_for(run.id)
-    other = orch._describe("question", {"question_id": q2.id})
-    assert other.kind == "question" and "cannot answer" in other.text
+    assert orch._describe("question", {"question_id": q2.id}) is None
     await world.manager.answer(q2.id, {"allow": True}, via="api")
     await perm
 

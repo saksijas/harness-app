@@ -549,6 +549,26 @@ class Admitted:
         }
 
 
+def delivery_for_message(core: Core, message_id: str) -> str | None:
+    """M4 Wave 3 review B (I3): the task id of an open (non-terminal)
+    delivery created or started from user message `message_id` (its
+    `intake.brief` or `workflow.admitted` event names it), else None. The
+    orchestrator's duplicate guard reads it, so a restart that replays the
+    message, a retry with another title or a parallel call is not a second
+    delivery."""
+    marks = ",".join("?" * len(records.TERMINAL))
+    row = core.conn.execute(
+        "SELECT w.task_id FROM workflows w JOIN events e"
+        " ON e.subject_type = 'workflow' AND e.subject_id = w.id"
+        f" WHERE w.status NOT IN ({marks})"
+        " AND e.kind IN ('intake.brief', 'workflow.admitted')"
+        " AND json_extract(e.data_json, '$.message_id') = ?"
+        " ORDER BY e.id LIMIT 1",
+        (*records.TERMINAL, message_id),
+    ).fetchone()
+    return str(row["task_id"]) if row else None
+
+
 async def admit_delivery(
     engine: "DeliveryEngine",
     brief: Brief,
@@ -606,6 +626,9 @@ async def admit_delivery(
             messages=len(brief.transcript),
             admitted_by=admitted_by,
             via=via,
+            # M4 Wave 3 review B (I3): the user message this delivery came
+            # from, so a draft dedupes like a started one.
+            message_id=message_id,
         )
     if not start:
         return Admitted(core.get_task(task_id), wf_id, False, None)

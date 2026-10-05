@@ -93,6 +93,7 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
     escalated (a merged wake must not lose one)."""
     from switchboard.core.models import ROUTINE_KIND
     from switchboard.workflow import records
+    from switchboard.workflow.prompting import fence
 
     wfs = records.workflows_with_status(core, OPEN_WORKFLOWS)
     rows = []
@@ -122,7 +123,11 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
             {
                 "question_id": q.id,
                 "run_id": q.run_id,
-                "question": str(q.body.get("question", ""))[:ROUTINE_TEXT_CAP],
+                # M4 Wave 3 review B (M8): worker text, fenced as data.
+                "question": fence(
+                    "routine_question",
+                    str(q.body.get("question", ""))[:ROUTINE_TEXT_CAP],
+                ),
             }
             for q in routine[:LIST_CAP]
         ],

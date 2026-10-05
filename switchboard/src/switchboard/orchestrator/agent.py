@@ -277,6 +277,10 @@ class Orchestrator:
                 return WakeEvent("routine_question", wake_text(self.core, q))
             # end M4 Task 13a
             run = self.core.get_run(q.run_id)
+            # M4 Wave 3 review B (M1): any other question of a step run went
+            # to the operator; the engine drives step runs, so no wake.
+            if run.step_id is not None:
+                return None
             task = self.core.get_task(run.task_id)
             return WakeEvent(
                 "question",

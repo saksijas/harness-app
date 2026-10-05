@@ -17,6 +17,7 @@ a wrong type, an unknown id or a closed run comes back as an `is_error` result
 the model can read, instead of a protocol error it would retry blindly.
 """
 
+import asyncio  # M4 Wave 3 review B (I3)
 import contextlib  # M4 Task 16
 import functools
 import json
@@ -78,6 +79,7 @@ DRAFT_NOTE = (
     "created as a draft: deliveries start only from a user message; the "
     "operator can press Start delivery"
 )
+ALREADY_CREATED = "already created for this message; do not create it again"
 NOT_ROUTINE = (
     "only routine questions raised with ask_orchestrator can be {verb} by you; "
     "this one goes to the operator"
@@ -327,6 +329,11 @@ class OrchestratorTools:
         # for the same request in the same user message (a retried wake)
         # returns the delivery already created instead of a second one.
         self._delivered: dict[tuple[str, str, str], str] = {}
+        # M4 Wave 3 review B (I3): the dict above is only a fast path; Core's
+        # events are the guard (intake.delivery_for_message), checked and
+        # admitted under one lock per user message, so parallel calls in a
+        # turn cannot both pass the check.
+        self._admit_locks: dict[str, asyncio.Lock] = {}
         # end M4 Task 16
 
     def record_tool(
@@ -569,6 +576,8 @@ class OrchestratorTools:
             raise ToolInputError("text is empty")
         if mode not in ("queue", "interrupt"):
             raise ToolInputError("mode must be queue or interrupt")
+        if blocked := self._step_run(run_id):  # M4 Wave 3 review B (I2)
+            return blocked
         if blocked := self._user_only(run_id):
             return blocked
         try:
@@ -582,6 +591,8 @@ class OrchestratorTools:
     @_guarded
     async def interrupt_run(self, args: dict[str, Any]) -> ToolResult:
         run_id = _str_arg(args, "run_id")
+        if blocked := self._step_run(run_id):  # M4 Wave 3 review B (I2)
+            return blocked
         if blocked := self._user_only(run_id):
             return blocked
         try:
@@ -591,6 +602,24 @@ class OrchestratorTools:
         except RunClosed:
             return _error(f"run {run_id} is not running")
         return _ok({"run_id": run_id, "interrupted": True})
+
+    # M4 Wave 3 review B (I2)
+    def _step_run(self, run_id: str) -> ToolResult | None:
+        """Refuse to steer or interrupt a delivery step run: the engine
+        drives it (stop_run stays allowed)."""
+        try:
+            run = self.core.get_run(run_id)
+        except NotFound:
+            return _error(f"no run {run_id}")
+        if run.step_id is None:
+            return None
+        return _error(
+            f"run {run_id} is step {run.step_id} of a delivery: the delivery "
+            "engine drives step runs; use answer_question/escalate_question "
+            "for its routine questions"
+        )
+
+    # end M4 Wave 3 review B (I2)
 
     def _user_only(self, run_id: str) -> ToolResult | None:
         """Refuse to touch a run blocked on a question only the user answers.
@@ -649,6 +678,16 @@ class OrchestratorTools:
         runs = [run.id for run in self.core.list_runs(task_id=task_id)]
         if blocked := self._pending_question(runs):
             return blocked
+        # M4 Wave 3 review B (I1): a delivery's pending workflow question is
+        # the operator's; closing the task would decide it for them.
+        wf = records.workflow_for_task(self.core, task_id)
+        if wf is not None and (q := records.pending_question(self.core, wf.id)):
+            return _error(
+                f"delivery {task_id} has a pending {q.kind} question {q.id}; it "
+                "belongs to the operator, who answers it (manual/cancel are "
+                "among its actions); do not close the task"
+            )
+        # end M4 Wave 3 review B (I1)
         try:
             task = await self.manager.close_task(task_id, status)
         except NotFound:
@@ -752,11 +791,37 @@ class OrchestratorTools:
             return _error(NO_ENGINE)
         wake_msg = self._user_wake()
         key = (wake_msg or "", repo, " ".join(title.split()).casefold())
-        if wake_msg and key in self._delivered:
-            return self._delivery_state(
-                self._delivered[key],
-                "already created for this message; do not create it again",
-            )
+        if wake_msg and key in self._delivered:  # the fast path
+            return self._delivery_state(self._delivered[key], ALREADY_CREATED)
+        args5 = (title, repo, request, from_id, start, personas)
+        if not wake_msg:  # not a user wake, or its message id is unknown
+            result, _ = await self._admit(*args5, wake_msg=wake_msg)
+            return result
+        # M4 Wave 3 review B (I3): Core's record decides, under the lock.
+        lock = self._admit_locks.setdefault(wake_msg, asyncio.Lock())
+        async with lock:
+            if (done := intake.delivery_for_message(self.core, wake_msg)) is not None:
+                self._delivered[key] = done
+                return self._delivery_state(done, ALREADY_CREATED)
+            result, task_id = await self._admit(*args5, wake_msg=wake_msg)
+            if task_id is not None:
+                self._delivered[key] = task_id
+            return result
+
+    async def _admit(
+        self,
+        title: str,
+        repo: str,
+        request: str,
+        from_id: str | None,
+        start: bool,
+        personas: DeliveryPersonas,
+        *,
+        wake_msg: str | None,
+    ) -> tuple[ToolResult, str | None]:
+        """Capture the brief and admit the delivery (create_delivery's
+        effect; the caller holds the message's lock in a user wake). The
+        result and the new task's id (None when refused)."""
         if from_id is not None:
             try:
                 self.core.message_rowid(from_id)
@@ -781,13 +846,14 @@ class OrchestratorTools:
                 message_id=wake_msg or None,
             )
         except AdmissionRefused as exc:
-            return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}")
-        if wake_msg:
-            self._delivered[key] = got.task.id
+            return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}"), None
         if (refused := got.refused_reply()) is not None:
-            return _ok({**refused, "workflow_id": got.workflow_id, "started": False})
+            return _ok(
+                {**refused, "workflow_id": got.workflow_id, "started": False}
+            ), got.task.id
         draft_only = start and wake_msg is None
-        return self._delivery_state(got.task.id, DRAFT_NOTE if draft_only else None)
+        state = self._delivery_state(got.task.id, DRAFT_NOTE if draft_only else None)
+        return state, got.task.id
 
     async def _start_delivery(self, task_id: str, wf: records.Workflow) -> ToolResult:
         if wf.status != "draft":
