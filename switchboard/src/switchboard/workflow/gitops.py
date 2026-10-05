@@ -133,8 +133,63 @@ def remote_auth(auth: GitHubAuth, state_dir: Path) -> RemoteAuth:
     return RemoteAuth(auth.gh, auth.config_dir, remote_gitconfig(state_dir))
 
 
+# M4 final security review (M7): keys in the repo's own .git/config that
+# steer a remote call (where it goes, through what, with which credential,
+# or more config from elsewhere). A worker that can write .git/config (a
+# laptop Codex run: accepted risk, deploy/README.md) could plant them.
+REMOTE_STEERING_PREFIXES = ("url.", "http.", "credential.", "include.", "includeif.")
+
+
+def remote_config_problem(repo: RepoConfig) -> str | None:
+    """Why remote calls refuse this repo (with the fix), or None: its
+    .git/config (read as a file, includes not followed) has a key under
+    REMOTE_STEERING_PREFIXES, or cannot be read (fail closed). Blocking."""
+    config = repo.path.absolute() / ".git" / "config"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    try:
+        proc = subprocess.run(
+            ["git", *worktrees._SAFE, "config", "--file", str(config),
+             "--no-includes", "--name-only", "--list"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env=env,
+            cwd=repo.path,
+            timeout=T,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"{config} cannot be read ({exc}); fix: check the repository"
+    if proc.returncode != 0:
+        return (
+            f"{config} cannot be read ({proc.stderr.strip()[:200]}); fix: check "
+            "the repository"
+        )
+    keys = sorted(
+        {
+            k
+            for k in proc.stdout.split()
+            if k.casefold().startswith(REMOTE_STEERING_PREFIXES)
+        }
+    )
+    if not keys:
+        return None
+    return (
+        f"{config} sets {', '.join(keys[:10])}, which would steer Switchboard's "
+        "fetch and push (where they go, a proxy, a credential helper, or more "
+        "config from elsewhere); a worker may have planted them. fix: review "
+        "and remove them (`git config --file .git/config --unset ...`); put "
+        "what you need in <state dir>/git/remote.gitconfig instead"
+    )
+
+
 def _remote(auth: GitHubAuth, repo: RepoConfig, args: list[str]) -> str:
-    """A remote call: a plain GitHubAuth gets /dev/null as global config."""
+    """A remote call: a plain GitHubAuth gets /dev/null as global config.
+    Refused (WorktreeError) when the repo's config steers it (M7)."""
+    if problem := remote_config_problem(repo):
+        raise WorktreeError(f"refusing git {args[0]}: {problem}")
     if not isinstance(auth, RemoteAuth):
         auth = RemoteAuth(auth.gh, auth.config_dir)
     return run_git_authed(auth, repo.path, args, timeout=REMOTE_GIT_TIMEOUT_SECONDS)

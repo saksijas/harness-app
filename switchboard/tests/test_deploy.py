@@ -1356,7 +1356,10 @@ def test_check_worker_masks_secrets_and_net(tmp_path, wrapper_env):
         f"--tmpfs {tmp_path}/accounts",
         f"--tmpfs {tmp_path}/gh",
         f"--tmpfs {tmp_path}/state",
-        "-- uv run pytest",
+        # M4 final security review (M9), a deliberate change: the command
+        # runs behind the in-sandbox mkdir of HOME and TMPDIR.
+        "-- /bin/sh -c ",
+        " sh uv run pytest",
     ):
         assert needle in argv, needle
     assert argv.index(f"--tmpfs {tmp_path}/state") < argv.index("--bind ")
@@ -1395,3 +1398,32 @@ def test_packaged_macos_profile_matches_deploy_copy() -> None:
 
 
 # end M4 Task 5
+
+
+# M4 final security review (M9). Failure mode (written before the code):
+# check-worker ran `mkdir -p <checkout>/.switchboard/home ...` as sbworker
+# OUTSIDE bubblewrap, so a committed `.switchboard` symlink made it create
+# directories wherever sbworker can write. The mkdir now runs inside the
+# sandbox (read-only /, only the checkout writable), like the laptop runners.
+def test_check_worker_makes_its_scratch_dirs_inside_the_sandbox() -> None:
+    from switchboard.workflow.validation import SCRATCH_SH
+
+    text = (DEPLOY / "check-worker").read_text()
+    code = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+    mkdirs = [ln for ln in code if "mkdir" in ln]
+    assert mkdirs == [f"SCRATCH='{SCRATCH_SH}'"], mkdirs
+    assert any(
+        'bwrap "${args[@]}" -- /bin/sh -c "$SCRATCH" sh "$@"' in ln for ln in code
+    )
+
+
+@linux_only
+def test_check_worker_never_follows_a_committed_switchboard_link(tmp_path, wrapper_env):
+    outside = tmp_path / "sbworker-writable"
+    outside.mkdir()
+    (wrapper_env / ".switchboard").symlink_to(outside)
+    res = _check(tmp_path, "run", str(wrapper_env), ".", "10", "0", "--", "true")
+    assert res.returncode == 0, res.stderr
+    assert list(outside.iterdir()) == []  # nothing made outside the sandbox
+    argv = (tmp_path / "bwrap.argv").read_text()
+    assert 'mkdir -p -- "$HOME" "$TMPDIR"' in argv

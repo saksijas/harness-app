@@ -860,3 +860,71 @@ async def test_a_closed_publish_step_does_not_publish(world, monkeypatch):
     await publication.PublishStep(world.engine).run(world.view(p.wf_id), step)
     assert pushes == [] and world.prs() == []
     assert records.ops_of(world.core, p.wf_id) == []
+
+
+# --- M4 final security review (M1) ---------------------------------------------
+# Failure mode (written before the code): `gh pr list --author` is a search,
+# and GitHub's search index lags: our own open PR is missing from it right
+# after a lost create response, so Core opens a second PR for the branch.
+# "Ours" must also come from the plain list, by author and head owner.
+
+
+async def test_our_pr_missing_from_the_author_search_is_still_adopted(world):
+    p = world.publishable()
+    world.push_to_bare(p.worktree, p.head_sha, p.branch)
+    world.set_gh(
+        prs=[
+            {
+                "number": 3,
+                "url": "https://github.com/octo/app/pull/3",
+                "repo": "octo/app",
+                "state": "OPEN",
+                "isDraft": False,
+                "headRefOid": p.head_sha,
+                "author": {"login": "sb-bot"},
+                "headRepositoryOwner": {"login": "octo"},
+                "head": p.branch,
+                "base": "main",
+                "title": "ours",
+                "body": "",
+            }
+        ],
+        next=4,
+        author_search_stale=True,
+    )
+    await world.advance(p.wf_id)
+    assert records.get_workflow(world.core, p.wf_id).status == "delivered"
+    assert len(world.prs()) == 1  # adopted, not a second PR
+    calls = world.gh_state()["calls"]
+    assert not [c for c in calls if c[:2] == ["pr", "create"]]
+
+
+async def test_a_pr_by_us_from_a_fork_is_not_ours(world):
+    """The same login, but the head lives in another owner's fork: not this
+    branch's PR, neither adopted nor blocking."""
+    p = world.publishable()
+    world.set_gh(
+        prs=[
+            {
+                "number": 5,
+                "url": "https://github.com/octo/app/pull/5",
+                "repo": "octo/app",
+                "state": "CLOSED",
+                "isDraft": False,
+                "headRefOid": "2" * 40,
+                "author": {"login": "sb-bot"},
+                "headRepositoryOwner": {"login": "someone-else"},
+                "head": p.branch,
+                "base": "main",
+                "title": "fork",
+                "body": "",
+            }
+        ],
+        next=6,
+    )
+    await world.advance(p.wf_id)
+    assert records.get_workflow(world.core, p.wf_id).status == "delivered"
+    assert len(world.prs()) == 2
+
+
+# end M4 final security review (M1)

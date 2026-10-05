@@ -15,6 +15,8 @@ GitHubAuth.env:
               "list": null | "error", "view": null | "error",
               "user": null | "error"},
      "branch_heads": {"<head>": "<sha>"},
+     "author_search_stale": false (M4 final security review M1: true makes
+         `pr list --author` find nothing, like GitHub's lagging search index),
      "FAKE_GH_REMOTES": "<dir holding <slug>.git bare repos>" (optional),
      "calls": [[argv...]]}
 
@@ -240,6 +242,8 @@ def pr_list(state: dict, argv: list[str]) -> int:
         if want != "ALL" and pr["state"] != want:
             continue
         author = flag(argv, "--author")
+        if author and state.get("author_search_stale"):
+            continue
         if author and (pr.get("author") or {}).get("login") != author:
             continue
         out.append(project(live(state, pr), flag(argv, "--json")))

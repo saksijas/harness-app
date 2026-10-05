@@ -1223,6 +1223,11 @@ def _repo_delivery(
             f"github: {repo.github} but remote.origin.url names {origin}; "
             "publication refuses this; fix: correct one of them"
         )
+    # M4 final security review (M7): what would make remote calls refuse.
+    from switchboard.workflow.gitops import remote_config_problem
+
+    if (steer := remote_config_problem(repo)) is not None:
+        problems.append(steer)
     checklist = repo.review.checklist
     if checklist is not None:
         ref = f"refs/heads/{repo.default_branch}"

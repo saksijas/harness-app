@@ -164,8 +164,11 @@ checkout (`/srv/switchboard/worktrees/<repo>/<task>.c<N>.check`) writable, `/tmp
 private, `/srv/switchboard/accounts`, `/srv/switchboard/gh` and `/var/lib/switchboard`
 replaced by empty tmpfs mounts, `--unshare-net` unless the command sets `network: true`,
 `--clearenv` with `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG=C.UTF-8`, `CI=1` and `HOME`
-and `TMPDIR` inside the checkout's `.switchboard/`, a timeout (`timeout_seconds`, then a
-kill 10 s later) and `--die-with-parent`. What remains: the command can read everything
+and `TMPDIR` inside the checkout's `.switchboard/` (created inside the sandbox since the
+M4 final security review, M9: a committed `.switchboard` symlink is never followed as
+`sbworker` outside it), a timeout (`timeout_seconds`, then a kill 10 s later) and
+`--die-with-parent`. On a timeout the daemon relies on that wrapper timeout: bubblewrap's
+PID namespace ends every process of the command, `setsid` children included (M10). What remains: the command can read everything
 else `sbworker` can read (other worktrees through `sbwork`, world-readable files), and a
 `network: true` command can reach the network as `sbworker`. A `preflight` (bubblewrap
 running `/bin/true`) decides an infrastructure error alone, so a command's own exit 64 is
@@ -1471,6 +1474,16 @@ in server mode, where the worker users are the read boundary):
   accepted laptop risk). The same check as a test:
   `SWITCHBOARD_LIVE_CONFIG=<laptop config dir> uv run pytest -m live tests/live/test_home_confinement_live.py`.
   Neither has been run yet (see the M3c execution record).
+
+Remote calls on any host (M4 final security review, M7): fetch, `ls-remote` and push
+refuse a repo whose own `.git/config` has a `url.*`, `http.*`, `credential.*`,
+`include.*` or `includeIf.*` key (they would steer where the push goes, through which
+proxy, with which credential), and doctor's `delivery <alias>` names them; put what you
+need in `<state dir>/git/remote.gitconfig`. On a server `.git/config` and `.git/hooks`
+are immutable; on a laptop a Codex build run (which runs as you) can still write them,
+an accepted risk (making them read-only for Codex on a laptop is not feasible without a
+separate user): remote calls refuse the steering keys, every daemon git call forces
+`core.hooksPath=/dev/null` and `core.fsmonitor=false`, and reads go through the pin.
 
 Deliveries on a laptop (M4): leave `delivery.check_worker_cli` unset. Validation
 commands run in bubblewrap started by the daemon on Linux, or under `sandbox-exec` with

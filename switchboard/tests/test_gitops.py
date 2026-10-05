@@ -862,3 +862,36 @@ def test_worktree_maintenance_ignores_the_global_config(remote, tmp_path):
 
 
 # end M4 final security review (I1, M11)
+
+
+# M4 final security review (M7): see test_doctor. Remote calls refuse a repo
+# whose own config steers them; nothing reaches the planted remote.
+def test_remote_calls_refuse_a_repo_config_that_steers_them(remote, tmp_path):
+    repo, auth, _src, bare = remote
+    evil_src = tmp_path / "evilsrc2"
+    make_repo(evil_src)
+    evil_bare = tmp_path / "evil2" / "octo" / "app.git"
+    evil_bare.parent.mkdir(parents=True)
+    subprocess.run(
+        ["git", "clone", "-q", "--bare", str(evil_src), str(evil_bare)],
+        check=True,
+        capture_output=True,
+        env=_ENV,
+    )
+    start = gitops.fetch_target(auth, repo, "octo/app", "main").target_sha
+    path, branch = worktrees.ensure_worktree_at(repo, tmp_path / "wt", "t_m7", start)
+    head = commit(path, "a.txt", "a", "a")
+    with open(repo.path / ".git" / "config", "a") as cfg:
+        cfg.write(
+            f'[url "file://{tmp_path}/evil2/octo/"]\n'
+            "\tinsteadOf = https://github.com/octo/\n"
+        )
+    assert gitops.remote_config_problem(repo) is not None
+    with pytest.raises(worktrees.WorktreeError, match="url"):
+        gitops.fetch_target(auth, repo, "octo/app", "main")
+    with pytest.raises(worktrees.WorktreeError, match="url"):
+        gitops.ls_remote(auth, repo, "octo/app", branch)
+    pushed = gitops.push_sha(auth, repo, "octo/app", head, branch)
+    assert not pushed.ok and "url" in pushed.detail
+    assert _bare(evil_bare, "branch", "--list", branch).strip() == ""
+    assert _bare(bare, "branch", "--list", branch).strip() == ""

@@ -893,12 +893,20 @@ class PublishStep:
                     break
                 await self.sleep(backoff(n))
                 continue
-            ours = [p for p in ours if p.author == login]
             # M4 Wave 3 review A (M3): a fork's PR from a branch with the same
             # name (head repository owned by someone else) is not a PR of
             # this branch and never blocks ours.
             owner = wf.repo_slug.split("/", 1)[0].casefold()
             everyone = [p for p in everyone if (p.head_owner or "").casefold() == owner]
+            # M4 final security review (M1): `--author` is a search, whose
+            # index lags; ours is also every PR of the plain list by our
+            # login, and only with the head in this repo (a PR we opened
+            # from a fork is not this branch's).
+            by_url = {p.url: p for p in ours if p.author == login}
+            by_url.update({p.url: p for p in everyone if p.author == login})
+            ours = [
+                p for p in by_url.values() if (p.head_owner or "").casefold() == owner
+            ]
             mine = [p for p in ours if p.state == "OPEN"]
             match = next((p for p in mine if p.head_sha == cand.head_sha), None)
             if match is not None:  # adopted only at the candidate's head (I3)

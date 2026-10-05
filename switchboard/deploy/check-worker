@@ -46,7 +46,11 @@ workdir=$(real_existing "$real/$cwd") || refuse "cwd does not exist"
 [[ $workdir == "$real" || $workdir == "$real"/* ]] || refuse "cwd leaves the checkout"
 (( $# >= 1 )) || refuse "no command"
 command -v bwrap >/dev/null || refuse "bubblewrap (bwrap) is not installed"
-mkdir -p -- "$real/.switchboard/home" "$real/.switchboard/tmp"
+# M4 final security review (M9): HOME and TMPDIR are made INSIDE the
+# sandbox (read-only /, only the checkout writable), never here as sbworker:
+# a committed `.switchboard` symlink is then followed with the sandbox's
+# rights. The same line as SCRATCH_SH in workflow/validation.py.
+SCRATCH='mkdir -p -- "$HOME" "$TMPDIR" && exec "$@"'
 args=(--die-with-parent --new-session --unshare-pid --ro-bind / / --dev /dev --proc /proc
       --tmpfs /tmp)
 # Masks before the checkout bind: a checkout under a masked dir stays
@@ -60,4 +64,7 @@ args+=(--chdir "$workdir" --clearenv --setenv PATH /usr/local/bin:/usr/bin:/bin
 if [[ $mode == preflight ]]; then
   exec bwrap "${args[@]}" -- /bin/true
 fi
-exec timeout --kill-after=10 "$timeout" bwrap "${args[@]}" -- "$@"
+# M4 final security review (M10): on timeout `timeout` signals bwrap, and
+# --die-with-parent plus the PID namespace (--unshare-pid) end every process
+# of the command, setsid children included; the daemon relies on this.
+exec timeout --kill-after=10 "$timeout" bwrap "${args[@]}" -- /bin/sh -c "$SCRATCH" sh "$@"
