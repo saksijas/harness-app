@@ -36,6 +36,7 @@ rulings D4 and D5):
 import asyncio
 import inspect
 import json
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -399,9 +400,11 @@ def test_the_linear_loop_runs_only_with_autopoll(
     config, tmp_path, monkeypatch, autopoll
 ):
     events: list[str] = []
+    started = threading.Event()  # M4L final fixes (20): no wall-clock loop
 
     async def forever(self):
         events.append("started")
+        started.set()
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -414,10 +417,10 @@ def test_the_linear_loop_runs_only_with_autopoll(
         cfg, runtimes={"claude": FakeRuntime()}, environ={}, linear_autopoll=autopoll
     )
     with TestClient(app) as client:
-        for _ in range(100):
-            if events or not autopoll:
-                break
-            client.portal.call(asyncio.sleep, 0.01)
+        if autopoll:
+            assert started.wait(30)
+        else:  # the lifespan has run: a loop would have been started by now
+            client.portal.call(asyncio.sleep, 0)
         assert events == (["started"] if autopoll else [])
     assert events == (["started", "cancelled"] if autopoll else [])
 

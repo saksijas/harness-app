@@ -693,8 +693,11 @@ async def test_poll_record_for_the_snapshot(linear_world):
 
 # (20)
 async def test_forever_survives_errors_and_pumps_on_a_kick(linear_world, monkeypatch):
+    # M4L final fixes (20): driven by events with a generous deadline, not
+    # by short wall-clock loops (robust under full-suite load).
     w = linear_world
     calls = []
+    long_wait, pumped = asyncio.Event(), asyncio.Event()
 
     async def poll_once(*, force: bool = False):
         calls.append("poll")
@@ -702,27 +705,34 @@ async def test_forever_survives_errors_and_pumps_on_a_kick(linear_world, monkeyp
             raise RuntimeError("boom")
         return w.intake.status()
 
+    def next_delay() -> float:
+        if calls.count("poll") < 2:
+            return 0.05  # the failed poll is followed by another one soon
+        long_wait.set()  # the loop now waits for the next poll or a kick
+        return 3600.0
+
     monkeypatch.setattr(w.intake, "poll_once", poll_once)
-    monkeypatch.setattr(w.intake, "next_delay", lambda: 0.05)
-    task = asyncio.create_task(w.intake.forever())
-    for _ in range(200):
-        if calls.count("poll") >= 2:
-            break
-        await asyncio.sleep(0.01)
-    assert calls.count("poll") >= 2
-    monkeypatch.setattr(w.intake, "next_delay", lambda: 30.0)
-    await asyncio.sleep(0.1)
+    monkeypatch.setattr(w.intake, "next_delay", next_delay)
     pumps = w.count_pumps()
+    counted = w.outbox.pump
+
+    async def pump(client):
+        try:
+            return await counted(client)
+        finally:
+            pumped.set()
+
+    monkeypatch.setattr(w.outbox, "pump", pump)
+    task = asyncio.create_task(w.intake.forever())
+    await asyncio.wait_for(long_wait.wait(), 30)
+    assert calls.count("poll") == 2 and pumps == [0]
     source = li.LinearSource(w.intake.kick)
     await source.on_delivered(w.core.get_task(_seed_task(w)), {})
-    for _ in range(200):
-        if pumps[0]:
-            break
-        await asyncio.sleep(0.01)
+    await asyncio.wait_for(pumped.wait(), 30)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert pumps == [1]
+    assert pumps == [1] and calls.count("poll") == 2  # the kick only pumped
     assert source.name == "linear"
 
 
