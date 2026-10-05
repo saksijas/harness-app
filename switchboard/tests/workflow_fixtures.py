@@ -1229,3 +1229,221 @@ def user_wake_context() -> Any:
 
 
 # end M4 final security review (I2)
+
+
+# M4L Task 7: the Linear poller's world. `linear_world` is M4's `world` (the
+# repo `app` admittable, `linear_team: ENG`) plus a FakeLinear (users `me`
+# = Mustafa, the key's user, and `ana` = Ana; teams ENG and OPS with the
+# fake's default states; label `switchboard`) on the world's clock, a 0700
+# key dir holding LINEAR_KEY, `web_base_url = https://sb.test`, and a
+# LinearIntake on the world's engine. Notices go through M4's
+# `notify_operator` (which records message ids in `world.notices`);
+# `lw.notices` are their texts. Use it as
+# `linear_world = workflow_fixtures.linear_world`.
+LINEAR_KEY = "lin_api_" + "A" * 40
+
+
+class SimulatedCrash(Exception):
+    """Raised once by `LinearWorld.fail_once`: the process "died" there."""
+
+
+class StubOutbox:
+    """Task 7's stand-in for Task 8's LinearOutbox (`pump(client) -> int`)."""
+
+    def __init__(self) -> None:
+        self.pumps = 0
+
+    async def pump(self, client: Any) -> int:
+        self.pumps += 1
+        return 0
+
+
+def linear_outbox(w: World) -> Any:
+    # The one seam: once Task 8 merges, return LinearOutbox(w.core, w.config).
+    return StubOutbox()
+
+
+class LinearWorld:
+    def __init__(self, w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+        import os
+
+        from switchboard.linear import auth
+        from switchboard.linear.intake import LinearIntake
+        from tests.fakes.fake_linear import ME, FakeLinear
+
+        self.w, self.core, self.clock = w, w.core, w.clock
+        self._monkeypatch = monkeypatch
+        self.me = ME
+        self.T0 = w.clock.now
+        w.admittable()  # type: ignore[attr-defined]
+        w.set_repo(linear_team="ENG")  # type: ignore[attr-defined]
+        self.key_dir = w.tmp / "linear"
+        self.key_dir.mkdir(mode=0o700)
+        os.chmod(self.key_dir, 0o700)
+        auth.write_key(self.key_dir, LINEAR_KEY, stamp="t0")
+        self._stamp = 0
+        self._set(linear_config_dir=self.key_dir, web_base_url="https://sb.test")
+        self.fake = FakeLinear(clock=w.clock)
+        self.fake.add_user("me", "Mustafa", me=True)
+        self.fake.add_user("ana", "Ana")
+        self.fake.add_team("ENG")
+        self.fake.add_team("OPS")
+        self.fake.label("switchboard")
+        self.outbox = linear_outbox(w)
+        self.intake = LinearIntake(
+            w.engine, transport=self.fake.transport(key=LINEAR_KEY), outbox=self.outbox
+        )
+
+    def _set(self, **update: Any) -> None:
+        cfg = self.w.config
+        cfg.settings = cfg.settings.model_copy(update=update)
+
+    # --- Linear side ------------------------------------------------------
+
+    def issue(
+        self,
+        title: str,
+        *,
+        team: str = "ENG",
+        labelled_by: str | None = "me",
+        assignee: str | None = "me",
+        project: str | None = None,
+        description: str = "",
+        history_complete: bool = True,
+        creator: str | None = "me",
+    ) -> Any:
+        """`labelled_by`: "me", "ana" (a history entry), "creation" (set when
+        `creator` created the issue: no history entry) or None (no label)."""
+
+        def who(h: str | None) -> Any:
+            return self.me if h == "me" else h
+
+        labels = () if labelled_by is None else ("switchboard",)
+        by = None if labelled_by in (None, "creation") else who(labelled_by)
+        return self.fake.add_issue(
+            team, title, assignee=who(assignee), labels=labels, labelled_by=by,
+            project=project, description=description,
+            history_complete=history_complete, creator=who(creator),
+        )  # fmt: skip
+
+    def write_key(self, key: str) -> None:
+        from switchboard.linear import auth
+
+        self._stamp += 1
+        auth.write_key(self.key_dir, key, stamp=f"t{self._stamp}")
+        self.fake.accept_key(key)
+
+    # --- Switchboard side -------------------------------------------------
+
+    async def poll(self, *, force: bool = False) -> Any:
+        st = await self.intake.poll_once(force=force)
+        await self.w.settle()
+        return st
+
+    def row(self, issue_id: str) -> Any:
+        from switchboard.linear import records as lrecords
+
+        row = lrecords.get_issue(self.core, issue_id)
+        assert row is not None, f"no linear_issues row for {issue_id}"
+        return row
+
+    def count(self, table: str) -> int:
+        sql = f"SELECT COUNT(*) FROM {table}"
+        return int(self.core.conn.execute(sql).fetchone()[0])
+
+    def events(self, kind: str) -> list[dict]:
+        rows = self.core.conn.execute(
+            "SELECT subject_id, data_json FROM events WHERE kind = ? ORDER BY id",
+            (kind,),
+        )
+        return [{"subject": r[0], **json.loads(r[1])} for r in rows]
+
+    def steps(self) -> list[tuple]:
+        rows = self.core.conn.execute(
+            "SELECT id, kind, state FROM workflow_steps ORDER BY rowid"
+        )
+        return [tuple(r) for r in rows]
+
+    def step(self, kind: str) -> Any:
+        return next((s for s in self.steps() if s[1] == kind), None)
+
+    def workflow(self, task_id: str | None = None) -> dict:
+        if task_id is None:
+            row = self.core.conn.execute(
+                "SELECT * FROM workflows ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+        else:
+            row = self.core.conn.execute(
+                "SELECT * FROM workflows WHERE task_id = ?", (task_id,)
+            ).fetchone()
+        assert row is not None
+        return dict(row)
+
+    async def cancel(self, task_id: str) -> None:
+        await self.w.manager.close_task(task_id, "cancelled")
+        await self.w.settle()
+
+    def map_team(self, alias: str, key: str) -> None:
+        assert alias == self.w.repo.alias
+        self.w.set_repo(linear_team=key)  # type: ignore[attr-defined]
+
+    def with_settings(self, **kw: Any) -> "LinearWorld":
+        s = self.w.config.settings
+        self._set(linear=s.linear.model_copy(update=kw))
+        return self
+
+    def without_telegram(self) -> "LinearWorld":
+        self.w.engine.notify_operator = None
+        return self
+
+    @property
+    def notices(self) -> list[str]:
+        return self.w.telegram_notices  # type: ignore[attr-defined]
+
+    def fail_once(self, module: Any, name: str) -> None:
+        real = getattr(module, name)
+
+        def boom(*args: Any, **kwargs: Any) -> Any:
+            self._monkeypatch.setattr(module, name, real)
+            raise SimulatedCrash(name)
+
+        self._monkeypatch.setattr(module, name, boom)
+
+    def own_comment(self, issue_id: str, task_id: str, body: str) -> str:
+        """A comment Switchboard's outbox posted: its linear_ops row (as Task
+        8 journals it) and the comment in Linear under that id."""
+        from switchboard.linear import writeback
+
+        op_key = f"comment:{issue_id}:plan_approved"
+        cid = writeback.comment_uuid(op_key)
+        now = self.core.now()
+        request = {"issue_id": issue_id, "comment_id": cid, "body": body}
+        with self.core.tx():
+            self.core.conn.execute(
+                "INSERT INTO linear_ops (id, issue_id, task_id, kind, milestone,"
+                " op_key, state, attempts, request_json, created_at, updated_at)"
+                " VALUES (?, ?, ?, 'comment', 'plan_approved', ?, 'succeeded', 1,"
+                " ?, ?, ?)",
+                (new_id("lo"), issue_id, task_id, op_key, json.dumps(request),
+                 now, now),
+            )  # fmt: skip
+        self.fake.comment(issue_id, body, comment_id=cid)
+        return cid
+
+    def epoch_ms(self, seconds: float) -> int:
+        return int((self.T0 + timedelta(seconds=seconds)).timestamp() * 1000)
+
+    def iso(self, seconds: float) -> str:
+        from switchboard.core.store import iso
+
+        return iso(self.T0 + timedelta(seconds=seconds))
+
+
+@pytest.fixture
+async def linear_world(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[LinearWorld]:
+    yield LinearWorld(world, monkeypatch)
+
+
+# end M4L Task 7
