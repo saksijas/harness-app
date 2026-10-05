@@ -659,7 +659,9 @@ table.accounts td button {
 .markdown code,
 .repo-delivery,
 .repo-delivery code,
-.question .paths code {
+.question .paths code,
+.question .unresolved,
+.question .unresolved code {
   overflow-wrap: anywhere;
 }
 

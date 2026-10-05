@@ -342,3 +342,41 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
     `artifact differs; rerun with SWITCHBOARD_UPDATE_ARTIFACTS=1:\n${result.rendered}`,
   ).toBe(true);
 });
+
+// M4 final product: the cap card's unresolved findings name files by path; a
+// long path (no break opportunity) must wrap, not widen the phone. The flow
+// above never reaches the cap, so this card is served from a stub of
+// GET /api/questions/{id} (no server state, no artifact facts).
+test("M4: a cap card with long paths fits the phone", async ({ page }) => {
+  const longPath = `src/${"very_long_directory_name_".repeat(8)}module/handler.py`;
+  const question = {
+    id: "q_wide",
+    run_id: null,
+    workflow_id: "wf_wide",
+    step_id: null,
+    task_id: "t_wide",
+    task_title: "Wide paths",
+    kind: "failure",
+    status: "pending",
+    answer: null,
+    answered_by: null,
+    answered_via: null,
+    answered_at: null,
+    created_at: "2026-10-01T12:00:00+00:00",
+    body: {
+      error_kind: "cycle_cap",
+      detail: "The reviewer still requires 1 correction after 5 correction cycles.",
+      summary_plain: "One problem is left.",
+      packets: [{ id: "P1", summary_plain: "Lock kept", file: longPath, line_start: 41 }],
+      agent_config_paths: [`.claude/${"x".repeat(160)}.json`],
+      actions: ["one_more_cycle", "publish_draft", "manual", "cancel"],
+      plan: {},
+    },
+  };
+  await page.route("**/api/questions/q_wide", (route) => route.fulfill({ json: question }));
+  await page.goto("/app/questions/q_wide");
+  const findings = page.getByRole("list", { name: "Unresolved findings" });
+  await expect(findings.getByText(longPath, { exact: false })).toBeVisible();
+  const px = await overflow(page);
+  expect(px, "the cap card is wider than the phone").toBeLessThanOrEqual(0);
+});

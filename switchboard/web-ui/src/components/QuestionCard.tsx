@@ -557,7 +557,7 @@ function CapDetails({ body }: { body: Body }) {
     <>
       {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
       {packets.length > 0 && (
-        <ul className="small" aria-label="Unresolved findings">
+        <ul className="small unresolved" aria-label="Unresolved findings">
           {packets.map((p, i) => (
             <li key={i}>
               {str(p.summary_plain)}
