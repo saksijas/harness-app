@@ -4,9 +4,21 @@ The digest step in [radar-prompt.md](radar-prompt.md) fills this file in from `r
 
 ## Top candidate follow-ups
 
-None yet.
+1. Pin agent setting sources per role; repo instructions only from the base branch. **Taken into M4S.** [report](reports/2026-10-05-prompt-injection-mcp-security.md)
+2. Pre-PR exfiltration scan of the builder's diff. **Taken into M4S.**
+3. Credential and `/proc` isolation canary for the builder. **Taken into M4S.**
+4. Reviewer narrative isolation (verify claims). Follow-up 014.
+5. Hidden-content stripping of untrusted text. Follow-up 014.
 
 ## Items
 
 | Name | Topic | Latest adoption (dated) | Momentum | First seen | Last seen | Status | Reports |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| Rule of Two / lethal trifecta | prompt injection | design dogma (Meta, Willison), deployment counts unverified | rising | 2026-10-05 | 2026-10-05 | adopted in Switchboard (M4S) | 2026-10-05 |
+| Credential-less agent + deterministic publisher | prompt injection | Copilot cloud agent docs; Cline OIDC-only after incident | rising | 2026-10-05 | 2026-10-05 | adopted (M3c/M4) | 2026-10-05 |
+| Agent-config / instruction-file injection | prompt injection | GitInject 7/9 models; 4 Claude Code settings CVEs | rising | 2026-10-05 | 2026-10-05 | candidate, being fixed in M4S | 2026-10-05 |
+| MCP allowlist + definition pinning | MCP | GitHub allowlists GA 2026-08-06; agent-governance-toolkit 6,393★ | rising | 2026-10-05 | 2026-10-05 | adopted (M4S) | 2026-10-05 |
+| Egress allowlists for agents | sandboxing | sandbox-runtime 5,438★, 1.72M npm/month | steady | 2026-10-05 | 2026-10-05 | adopted (M4S) | 2026-10-05 |
+| Classifier layers (auto mode, LlamaFirewall) | prompt injection | auto mode 17% FNR; llm-guard archived | steady | 2026-10-05 | 2026-10-05 | rejected as primary control (add-on only) | 2026-10-05 |
+| CaMeL / taint tracking | prompt injection | reference repo 400★, unmaintained | steady (research) | 2026-10-05 | 2026-10-05 | rejected (doesn't fit free-form coding) | 2026-10-05 |
+| Enterprise MCP gateway + Code Mode (Uber) | MCP | Uber self-reported 800+ servers / 5,000+ tools | rising | 2026-10-05 | 2026-10-05 | candidate (follow-up 012, small scale) | 2026-10-05 |
