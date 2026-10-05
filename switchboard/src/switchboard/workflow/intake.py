@@ -1,0 +1,682 @@
+"""Intake and admission (M4 Task 12; spec §11).
+
+A delivery starts from a brief. Two sources ship in M4:
+
+- `ConversationSource`: Core captures the user<->orchestrator transcript
+  itself (spec §11.1, option A); the orchestrator only names the request,
+  which is stored labelled as its summary. The operator's own words reach the
+  Planner verbatim.
+- `FormSource`: the dashboard form; its body is the request and the only
+  transcript line.
+
+M4L plugs `LinearSource` into `SOURCES` through the same `IntakeSource`
+protocol (`capture`, `on_delivered`); the engine resolves `SOURCES` lazily
+for `on_delivered`.
+
+Admission (spec §11.4) checks everything before any row is written; each
+refusal is an `AdmissionRefused` with the reason and the fix, shown to the
+operator. No substitution: a default persona whose runtime cannot run here is
+refused, never swapped for another runtime. `admit_delivery` writes the task,
+its draft workflow and its brief in one transaction and, with `start`, admits
+it (`start_delivery`: fetch the target SHA from the remote, then
+`draft -> active` and the plan step). A start refused after the task exists
+returns the task id and the error (spec §11.5), so nobody creates it twice.
+
+SQLite stays on the event loop; git and gh run in threads / subprocesses.
+"""
+
+import asyncio
+import json
+import os
+import re
+import subprocess
+import sys
+import weakref
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+
+from switchboard.config import RepoConfig
+from switchboard.core import persona_resolve, worktrees
+from switchboard.core.github import GitHubError
+from switchboard.core.models import Message, Task
+from switchboard.core.persona_resolve import PersonaMismatch
+from switchboard.core.service import Core, NotFound
+from switchboard.core.store import iso, new_id
+from switchboard.workflow import github_pr, gitops, records, transitions, validation
+from switchboard.workflow.transitions import Conflict
+
+if TYPE_CHECKING:
+    from switchboard.core.runs import RunManager
+    from switchboard.workflow.engine import DeliveryEngine
+
+BRIEF_SCHEMA = "switchboard.brief/1"
+# Spec §11.1 bounds of a captured conversation (the cut marker included).
+MAX_MESSAGES = 40
+MAX_CHARS = 30_000
+OMITTED = "(earlier messages omitted)"
+DEFAULT_MESSAGES = 20
+DEFAULT_WINDOW = timedelta(hours=24)
+BODY_BUDGET = 32_000  # tasks.body
+TITLE_LIMIT = 200
+CUT = "\n\n(cut: the rest is in the stored brief)"
+CHAT = ("user_to_orch", "orch_to_user")
+# Roles of a delivery and the mode each resolves its persona with.
+ROLE_MODES = {"plan": "plan", "build": "code", "review": "review"}
+LOGIN_TTL = 60.0  # plan decision: the GitHub login check is cached 60 s
+# The platform the daemon runs on; a module value so tests can stand in macOS.
+PLATFORM = sys.platform
+
+_GITHUB_URL = re.compile(
+    r"^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)"
+    r"([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$"
+)
+
+
+class AdmissionRefused(Exception):
+    """A delivery cannot be admitted (or started); both parts are shown to
+    the operator."""
+
+    def __init__(self, reason: str, fix: str) -> None:
+        super().__init__(f"{reason}; fix: {fix}")
+        self.reason = reason
+        self.fix = fix
+
+
+def _refused(text: str, default_fix: str) -> AdmissionRefused:
+    """A helper's message that may carry its own "fix: ..." part."""
+    head, sep, tail = text.partition("fix:")
+    if not sep:
+        return AdmissionRefused(text.strip(), default_fix)
+    reason = head.rstrip(" ;(").strip() or text.strip()
+    return AdmissionRefused(reason, tail.strip().rstrip(")").strip() or default_fix)
+
+
+# --- briefs --------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BriefMessage:
+    id: str
+    direction: str
+    channel: str
+    at: str
+    text: str
+
+    def to_json(self) -> dict[str, str]:
+        return {
+            "id": self.id,
+            "direction": self.direction,
+            "channel": self.channel,
+            "at": self.at,
+            "text": self.text,
+        }
+
+
+def _clock(at: str) -> str:
+    try:
+        return datetime.fromisoformat(at).strftime("%H:%M")
+    except ValueError:
+        return at[:16]
+
+
+@dataclass(frozen=True)
+class Brief:
+    source: Literal["conversation", "form", "linear"]
+    external_ref: str | None
+    title: str
+    request: str
+    transcript: tuple[BriefMessage, ...]
+    repo: str
+    captured_at: str
+
+    def to_json(self) -> dict[str, Any]:
+        """Spec §11.2; user text is data (JSON strings), never markup."""
+        return {
+            "schema": BRIEF_SCHEMA,
+            "source": self.source,
+            "external_ref": self.external_ref,
+            "title": self.title,
+            "request": self.request,
+            "transcript": [m.to_json() for m in self.transcript],
+            "repo": self.repo,
+            "captured_at": self.captured_at,
+        }
+
+    def markdown(self) -> str:
+        """`tasks.body`: the request (for a conversation labelled as the
+        orchestrator's summary), then the transcript with the operator's
+        lines first-class. At most BODY_BUDGET characters; the full brief
+        stays in `task_sources`."""
+        parts = [f"# {self.title}", ""]
+        if self.source == "conversation":
+            parts += [
+                "## Orchestrator's summary",
+                "",
+                "(The orchestrator's words. Where the conversation below says "
+                "otherwise, the operator's own messages win.)",
+                "",
+                self.request,
+                "",
+                "## Conversation",
+                "",
+            ]
+        else:
+            parts += ["## Request", ""]
+        for m in self.transcript:
+            who = "You" if m.direction == "user_to_orch" else "Orchestrator"
+            if m.id == "":  # the cut marker
+                parts += [f"_{m.text}_", ""]
+                continue
+            parts += [f"**{who}** ({m.channel}, {_clock(m.at)}): {m.text}", ""]
+        text = "\n".join(parts).rstrip() + "\n"
+        if len(text) > BODY_BUDGET:
+            text = text[: BODY_BUDGET - len(CUT)] + CUT
+        return text
+
+
+def _bounded(messages: list[BriefMessage]) -> tuple[BriefMessage, ...]:
+    """Newest kept: at most MAX_MESSAGES and MAX_CHARS of text, the marker
+    (which counts) first when anything was cut."""
+    if (
+        len(messages) <= MAX_MESSAGES
+        and sum(len(m.text) for m in messages) <= MAX_CHARS
+    ):
+        return tuple(messages)
+    budget = MAX_CHARS - len(OMITTED)
+    kept: list[BriefMessage] = []
+    for m in reversed(messages):
+        if len(kept) >= MAX_MESSAGES - 1:
+            break
+        if len(m.text) > budget:
+            if not kept:  # the newest alone is too long: keep its start
+                kept.append(_with_text(m, m.text[:budget]))
+            break
+        kept.append(m)
+        budget -= len(m.text)
+    marker = BriefMessage("", "note", "core", kept[-1].at if kept else "", OMITTED)
+    return (marker, *reversed(kept))
+
+
+def _with_text(m: BriefMessage, text: str) -> BriefMessage:
+    return BriefMessage(m.id, m.direction, m.channel, m.at, text)
+
+
+def _of(msg: Message) -> BriefMessage:
+    return BriefMessage(msg.id, msg.direction, msg.channel, msg.created_at, msg.text)
+
+
+def _title(title: str) -> str:
+    t = " ".join(title.split())
+    if not t:
+        raise AdmissionRefused(
+            "the delivery has no title", "give the delivery a short title"
+        )
+    return t[:TITLE_LIMIT]
+
+
+@runtime_checkable
+class IntakeSource(Protocol):
+    """Spec §11.3 (plan review: the protocol carries the capture too)."""
+
+    name: str
+
+    def capture(self, *args: Any, **kwargs: Any) -> Brief: ...
+
+    async def on_delivered(self, task: Task, receipt: dict) -> None: ...
+
+
+class ConversationSource:
+    name = "conversation"
+
+    def capture(
+        self,
+        core: Core,
+        *,
+        title: str,
+        repo: str,
+        request: str,
+        from_message_id: str | None,
+        now: datetime,
+    ) -> Brief:
+        """From `from_message_id` (inclusive) to now, else the last
+        DEFAULT_MESSAGES user<->orchestrator messages of the last 24 hours.
+        Question renderings and notices (`core_to_user`) are never in it."""
+        if from_message_id is not None:
+            try:
+                start = core.message_rowid(from_message_id)
+            except NotFound:
+                raise AdmissionRefused(
+                    f"unknown message {from_message_id!r}",
+                    "pass the id of a message from this conversation, or none",
+                ) from None
+            rows = core.conn.execute(
+                "SELECT * FROM messages WHERE direction IN (?, ?) AND rowid >= ?"
+                " ORDER BY rowid",
+                (*CHAT, start),
+            ).fetchall()
+            msgs = [Message.from_row(r) for r in rows]
+        else:
+            since = now - DEFAULT_WINDOW
+            rows = core.conn.execute(
+                "SELECT * FROM messages WHERE direction IN (?, ?)"
+                " ORDER BY rowid DESC LIMIT ?",
+                (*CHAT, DEFAULT_MESSAGES),
+            ).fetchall()
+            msgs = [
+                m
+                for m in (Message.from_row(r) for r in reversed(rows))
+                if _after(m.created_at, since)
+            ]
+        return Brief(
+            source="conversation",
+            external_ref=None,
+            title=_title(title),
+            request=request[:BODY_BUDGET],
+            transcript=_bounded([_of(m) for m in msgs]),
+            repo=repo,
+            captured_at=iso(now),
+        )
+
+    async def on_delivered(self, task: Task, receipt: dict) -> None:
+        """Nothing: the "PR opened" notice is Core's."""
+
+
+def _after(at: str, since: datetime) -> bool:
+    try:
+        when = datetime.fromisoformat(at)
+    except ValueError:
+        return False
+    if when.tzinfo is None and since.tzinfo is not None:
+        when = when.replace(tzinfo=since.tzinfo)
+    return when >= since
+
+
+class FormSource:
+    name = "form"
+
+    def capture(self, *, title: str, repo: str, body: str, now: datetime) -> Brief:
+        at = iso(now)
+        line = BriefMessage(new_id("fm"), "user_to_orch", "web", at, body[:MAX_CHARS])
+        return Brief(
+            source="form",
+            external_ref=None,
+            title=_title(title),
+            request=body[:BODY_BUDGET],
+            transcript=(line,),
+            repo=repo,
+            captured_at=at,
+        )
+
+    async def on_delivered(self, task: Task, receipt: dict) -> None:
+        """Nothing: the "PR opened" notice is Core's."""
+
+
+SOURCES: dict[str, IntakeSource] = {
+    "conversation": ConversationSource(),
+    "form": FormSource(),
+}
+
+
+# --- admission -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DeliveryPersonas:
+    """Persona ids; None: the role's default persona."""
+
+    plan: str | None = None
+    build: str | None = None
+    review: str | None = None
+
+
+@dataclass(frozen=True)
+class Admission:
+    repo: RepoConfig
+    slug: str
+    base_ref: str
+    personas: dict[str, str]
+    runtimes: dict[str, str]
+    cycle_cap: int
+
+
+def _origin_url(repo: RepoConfig) -> str | None:
+    """remote.origin.url from <repo>/.git/config, read as a file (no
+    includes, no global or system config). Blocking."""
+    # No inherited GIT_* (a GIT_CONFIG_PARAMETERS or GIT_DIR must not steer
+    # the read); pinned like worktrees.config_includes.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    try:
+        proc = subprocess.run(
+            [
+                "git",
+                "config",
+                "--file",
+                str(repo.path / ".git" / "config"),
+                "--no-includes",
+                "--get",
+                "remote.origin.url",
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env=env,
+            cwd=repo.path,
+            timeout=worktrees.GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip() or None
+
+
+def slug_for(repo: RepoConfig) -> str:
+    """The repo's GitHub `owner/name`: `github:` from repos.yaml, else a
+    GitHub origin URL. Both present and different: refused. Blocking."""
+    fix_entry = f"set `github: owner/name` on the {repo.alias!r} entry in repos.yaml"
+    url = _origin_url(repo)
+    m = _GITHUB_URL.fullmatch(url or "")
+    origin = m[1] if m else None
+    if repo.github and origin and repo.github.lower() != origin.lower():
+        raise AdmissionRefused(
+            f"repo {repo.alias!r} says github: {repo.github} but its origin is "
+            f"{origin}",
+            f"{fix_entry} to the repository its origin really is, or correct the "
+            "origin",
+        )
+    slug = repo.github or origin
+    if slug is None:
+        raise AdmissionRefused(
+            f"repo {repo.alias!r} has no github slug and its origin is not a "
+            "GitHub URL",
+            fix_entry,
+        )
+    return slug
+
+
+def resolve_personas(
+    core: Core, manager: "RunManager", chosen: DeliveryPersonas
+) -> tuple[dict[str, str], dict[str, str]]:
+    """role -> persona id and role -> runtime. Explicit choices must fit the
+    role and not be archived; defaults are each role's first persona in
+    creation order, whatever runtime it is on (never a swap). Every runtime
+    must be registered and have a configured account."""
+    personas: dict[str, str] = {}
+    runtimes: dict[str, str] = {}
+    pick = "pick another persona for this delivery"
+    for role, mode in ROLE_MODES.items():
+        pid = getattr(chosen, role)
+        if pid is not None:
+            try:
+                p = persona_resolve._explicit(core, mode, pid, None)
+            except PersonaMismatch as exc:
+                raise AdmissionRefused(f"{role} persona: {exc}", pick) from None
+            if p.archived:
+                raise AdmissionRefused(
+                    f"{role} persona {p.name} is archived",
+                    f"restore it on the Personas page, or {pick}",
+                )
+        else:
+            found = persona_resolve.default_persona(core, mode)
+            if found is None:
+                raise AdmissionRefused(
+                    f"no {role} persona exists",
+                    "create or restore one on the Personas page",
+                )
+            p = found
+        if role == "build" and p.capability != "build":
+            raise AdmissionRefused(
+                f"build persona {p.name} is read-only and cannot write code", pick
+            )
+        if reason := manager.unavailable_reason(p.runtime):
+            raise AdmissionRefused(
+                f"{role} persona {p.name}: {reason}",
+                f"add a {p.runtime} account (`switchboard account add`), or pick a "
+                f"{role} persona on another runtime",
+            )
+        personas[role] = p.id
+        runtimes[role] = p.runtime
+    return personas, runtimes
+
+
+# Per engine: (monotonic time, auth) of the last successful login check.
+_LOGINS: "weakref.WeakKeyDictionary[Any, tuple[float, Any]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+async def _check_github(engine: "DeliveryEngine") -> None:
+    auth = engine.github
+    if auth is None:
+        raise AdmissionRefused(
+            "GitHub is not configured in this daemon",
+            "set gh_config_dir and run `switchboard github login`",
+        )
+    hit = _LOGINS.get(engine)
+    now = engine.monotonic()
+    if hit is not None and hit[1] == auth and now - hit[0] < LOGIN_TTL:
+        return
+    try:
+        await github_pr.gh_login(auth, runner=engine.gh_runner)
+    except (GitHubError, OSError) as exc:
+        raise AdmissionRefused(
+            f"GitHub is not logged in ({exc})", "`switchboard github login`"
+        ) from None
+    _LOGINS[engine] = (now, auth)
+
+
+def _check_validation(engine: "DeliveryEngine", repo: RepoConfig) -> None:
+    if repo.validation is None:
+        raise AdmissionRefused(
+            f"repo {repo.alias!r} has no validation block",
+            "add a `validation:` block to repos.yaml (an empty `commands: []` is "
+            "allowed)",
+        )
+    cmds = repo.validation.commands
+    if not cmds:
+        return
+    if problem := validation.sandbox_problem(engine.config, PLATFORM):
+        raise _refused(problem, "run `switchboard doctor`")
+    laptop = not engine.config.settings.worker_user
+    if laptop and PLATFORM == "darwin" and not repo.validation.macos_network:
+        net = [c.name for c in cmds if c.network]
+        if net:
+            raise AdmissionRefused(
+                f"validation command(s) {', '.join(net)} need the network, which "
+                "the macOS sandbox only allows with an explicit opt-in",
+                f"set `validation.macos_network: true` for {repo.alias!r} in "
+                "repos.yaml, or make the command work offline",
+            )
+
+
+async def check_admission(
+    engine: "DeliveryEngine", repo_alias: str, chosen: DeliveryPersonas
+) -> Admission:
+    """Every admission check, in order (plan Task 12); no writes."""
+    config = engine.config
+    try:
+        repo = config.repo(repo_alias)
+    except KeyError:
+        raise AdmissionRefused(
+            f"repo {repo_alias!r} is not registered",
+            "add it with `switchboard repo add owner/name`",
+        ) from None
+    if problem := await engine.manager.repo_guard.problem(repo):
+        raise _refused(problem, "run the commands above as root, then try again")
+    slug = await asyncio.to_thread(slug_for, repo)
+    _check_validation(engine, repo)
+    await _check_github(engine)
+    personas, runtimes = resolve_personas(engine.core, engine.manager, chosen)
+    if runtimes["review"] == runtimes["build"]:
+        provider = runtimes["build"]
+        n = sum(1 for a in config.accounts if a.provider == provider)
+        if n < 2:
+            raise AdmissionRefused(
+                f"the reviewer runs on {provider} like the builder, and there is no "
+                f"second {provider} account (an independent review needs one)",
+                f"add a second {provider} account, or pick a reviewer on the other "
+                "runtime",
+            )
+    return Admission(
+        repo=repo,
+        slug=slug,
+        base_ref=repo.default_branch,
+        personas=personas,
+        runtimes=runtimes,
+        cycle_cap=config.settings.delivery.max_correction_cycles,
+    )
+
+
+@dataclass(frozen=True)
+class Admitted:
+    task: Task
+    workflow_id: str
+    started: bool
+    error: str | None
+
+    def refused_reply(self) -> dict[str, Any] | None:
+        """Spec §11.5: the reply when the start was refused after the task
+        was created (None when it started or was not asked to)."""
+        if self.error is None:
+            return None
+        return {
+            "task_id": self.task.id,
+            "status": self.task.status,
+            "error": self.error,
+            "note": "created; do not create it again, use start_run",
+        }
+
+
+async def admit_delivery(
+    engine: "DeliveryEngine",
+    brief: Brief,
+    *,
+    personas: DeliveryPersonas,
+    admitted_by: Literal["operator", "orchestrator"],
+    via: str,
+    start: bool,
+    message_id: str | None = None,
+) -> Admitted:
+    """Check, then write the task, its draft workflow and its brief in one
+    transaction; with `start`, start it. Raises AdmissionRefused before any
+    write; a start refused afterwards returns the draft with the error."""
+    adm = await check_admission(engine, brief.repo, personas)
+    core = engine.core
+    task_id = new_id("t")
+    with core.tx():
+        core._insert_task(
+            task_id,
+            brief.title[:TITLE_LIMIT],
+            brief.repo,
+            body=brief.markdown()[:BODY_BUDGET],
+            linear_id=None,
+            runtime=adm.runtimes["build"],
+            queued=False,
+            mode="deliver",
+            persona_id=adm.personas["build"],
+            workflow="deliver",
+        )
+        wf_id = transitions.create_workflow_tx(
+            core,
+            task_id=task_id,
+            personas=adm.personas,
+            cycle_cap=adm.cycle_cap,
+            branch=f"sb/{task_id}",
+            base_ref=adm.base_ref,
+            repo_slug=adm.slug,
+        )
+        core.conn.execute(
+            "INSERT INTO task_sources (task_id, source, external_ref, brief_json,"
+            " created_at) VALUES (?, ?, ?, ?, ?)",
+            (
+                task_id,
+                brief.source,
+                brief.external_ref,
+                json.dumps(brief.to_json(), sort_keys=True),
+                core.now(),
+            ),
+        )
+        core._event(
+            "workflow",
+            wf_id,
+            "intake.brief",
+            source=brief.source,
+            messages=len(brief.transcript),
+            admitted_by=admitted_by,
+            via=via,
+        )
+    if not start:
+        return Admitted(core.get_task(task_id), wf_id, False, None)
+    try:
+        await start_delivery(
+            engine, task_id, by=admitted_by, via=via, message_id=message_id
+        )
+    except AdmissionRefused as exc:
+        # Spec §11.5: the task exists; say so, so nobody creates it again.
+        return Admitted(core.get_task(task_id), wf_id, False, str(exc))
+    return Admitted(core.get_task(task_id), wf_id, True, None)
+
+
+async def start_delivery(
+    engine: "DeliveryEngine",
+    task_id: str,
+    *,
+    by: str,
+    via: str,
+    message_id: str | None = None,
+) -> None:
+    """A draft delivery -> `active` with its plan step, at the SHA the
+    remote reports now. Admission is checked again (personas, GitHub and the
+    repo may have changed since the draft). Raises AdmissionRefused and
+    leaves the draft untouched."""
+    core = engine.core
+    wf = records.workflow_for_task(core, task_id)
+    if wf is None:
+        raise AdmissionRefused(
+            f"task {task_id} is not a delivery", "start it as an ordinary task"
+        )
+    if wf.status in ("active", "waiting_operator"):
+        raise AdmissionRefused(
+            f"delivery {task_id} is already started",
+            "nothing to do; follow it on the task page",
+        )
+    if wf.status != "draft":
+        raise AdmissionRefused(
+            f"delivery {task_id} is {wf.status}", "create a new delivery instead"
+        )
+    task = core.get_task(task_id)
+    chosen = DeliveryPersonas(**{r: wf.personas.get(r) for r in ROLE_MODES})
+    adm = await check_admission(engine, task.repo, chosen)
+    if adm.slug.lower() != wf.repo_slug.lower():
+        raise AdmissionRefused(
+            f"repo {task.repo!r} now points at {adm.slug}, but this delivery was "
+            f"created for {wf.repo_slug}",
+            "cancel this draft and create the delivery again",
+        )
+    auth = await engine.remote_auth()
+    try:
+        fetched = await asyncio.to_thread(
+            gitops.fetch_target, auth, adm.repo, wf.repo_slug, wf.base_ref
+        )
+    except (worktrees.WorktreeError, OSError) as exc:
+        raise AdmissionRefused(
+            f"could not fetch origin/{wf.base_ref}: {str(exc)[:300]}",
+            f"check `switchboard doctor` (github auth, delivery {task.repo})",
+        ) from None
+    try:
+        transitions.admit(
+            core,
+            wf.id,
+            by=by,
+            via=via,
+            start_sha=fetched.target_sha,
+            message_id=message_id,
+        )
+    except Conflict:
+        raise AdmissionRefused(
+            f"delivery {task_id} is already started",
+            "nothing to do; follow it on the task page",
+        ) from None
+    engine.kick(wf.id)

@@ -196,11 +196,17 @@ _FIRST_ITEM = re.compile(r"^repos:[^\n]*\n(?:[ \t]*(?:#[^\n]*)?\n)*( *)- ", re.M
 
 
 def _entry(repo: RepoConfig) -> dict[str, str]:
-    return {
+    entry = {
         "alias": repo.alias,
         "path": str(repo.path),
         "default_branch": repo.default_branch,
     }
+    # M4 Task 12: new entries carry the slug `repo add` cloned (admission
+    # reads it); an entry without one gets no `github:` key.
+    if repo.github:
+        entry["github"] = repo.github
+    # end M4 Task 12
+    return entry
 
 
 def _appended_text(path: Path, text: str, repo: RepoConfig) -> str:
@@ -257,6 +263,10 @@ def _appended_text(path: Path, text: str, repo: RepoConfig) -> str:
         f"{indent}  path: {q(str(repo.path))}\n"
         f"{indent}  default_branch: {q(repo.default_branch)}\n"
     )
+    # M4 Task 12
+    if repo.github:
+        new += f"{indent}  github: {q(repo.github)}\n"
+    # end M4 Task 12
     try:
         check = yaml.safe_load(new)
     except yaml.YAMLError:
@@ -692,7 +702,11 @@ async def add_repo(
                 raise failed(f"{path} appeared during the clone")
             os.rename(staging, path)
             where = path
-            repo = RepoConfig(alias=alias, path=path, default_branch=branch)
+            # M4 Task 12: `github:` is the slug that was cloned.
+            repo = RepoConfig(
+                alias=alias, path=path, default_branch=branch, github=full
+            )
+            # end M4 Task 12
             # Not in a thread: a cancellation must not land while the file is
             # being replaced (the clone would be moved aside under its entry).
             assert config.repos_path is not None  # checked by _preflight
