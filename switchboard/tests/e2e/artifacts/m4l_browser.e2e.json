@@ -1,7 +1,8 @@
 [
   {
     "card": [
-      "Linear: signed in as Mustafa (Acme)"
+      "Linear: signed in as Mustafa (Acme)",
+      "Next poll 2026-10-05 09:01 (UTC)"
     ],
     "deliveries": "0 of 3 Linear deliveries open",
     "step": "1 Settings: Poll now signs in as the key's user"
@@ -41,7 +42,7 @@
       "Plan approval"
     ],
     "needs_you_detail": [
-      "approval \u00b7 Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>"
+      "approval \u00b7 Linear issue ENG-1"
     ],
     "step": "3 Start admits the issue; plan v1 waits at the gate under Needs you",
     "task_page": {
@@ -53,7 +54,7 @@
   {
     "gate_card": [
       "Plan approval",
-      "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
+      "Linear issue ENG-1",
       "Answer 409 when a locked task is queued.",
       "Open the plan (v1)"
     ],
@@ -322,6 +323,7 @@
         "SbViewer",
         "SbDiscover",
         "SbIssue",
+        "SbTracked",
         "SbViewer",
         "SbIssue",
         "SbCommentCreate",
@@ -439,7 +441,7 @@
         "https://box.ts.net/app/tasks/t1/plan"
       ],
       [
-        "PR opened: Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script> https://github.com/octo/app/pull/1",
+        "PR opened for ENG-1: Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script> https://github.com/octo/app/pull/1",
         "https://github.com/octo/app/pull/1"
       ]
     ],

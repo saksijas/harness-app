@@ -15,7 +15,7 @@ from switchboard.core.account_status import account_status  # M3c Task 10
 from switchboard.core.agent_setup import EffectiveSetup
 from switchboard.core.github import GitHubAuth, Runner, run_cmd  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 10
-from switchboard.core.models import ACTIVE_RUN_STATUSES, Event, Run
+from switchboard.core.models import ACTIVE_RUN_STATUSES, Event, Run, agent_title
 from switchboard.core.persona_resolve import (
     PersonaMismatch,
     choose_for_new_task,
@@ -259,7 +259,8 @@ def api_router(
         extra: dict[str, Any] = {}
         if q.run_id is None and q.workflow_id is not None:
             task = wq.task_of(core, q)
-            extra = {"task_id": task.id, "task_title": task.title}
+            # M4L final fixes (22): "Linear issue ENG-1" for a Linear task (D3).
+            extra = {"task_id": task.id, "task_title": agent_title(task)}
         return QuestionOut(**asdict(q), **extra)
 
     # end M4 Task 9
@@ -756,6 +757,9 @@ def api_router(
                 checklist=r.review.checklist,
                 publish_draft=r.publish.draft,
                 # end M4 Task 17
+                # M4L final fixes (8): the Linear mapping (plain text).
+                linear_team=r.linear_team,
+                linear_project=r.linear_project,
             )
             for r in manager.config.repos
         ]

@@ -1286,15 +1286,17 @@ class LinearWorld:
         auth.write_key(self.key_dir, LINEAR_KEY, stamp="t0")
         self._stamp = 0
         self._set(linear_config_dir=self.key_dir, web_base_url="https://sb.test")
-        self.fake = FakeLinear(clock=w.clock)
-        self.fake.add_user("me", "Mustafa", me=True)
-        self.fake.add_user("ana", "Ana")
-        self.fake.add_team("ENG")
-        self.fake.add_team("OPS")
-        self.fake.label("switchboard")
+        self.linear_fake = FakeLinear(clock=w.clock)
+        self.linear_fake.add_user("me", "Mustafa", me=True)
+        self.linear_fake.add_user("ana", "Ana")
+        self.linear_fake.add_team("ENG")
+        self.linear_fake.add_team("OPS")
+        self.linear_fake.label("switchboard")
         self.outbox = linear_outbox(w)
         self.intake = LinearIntake(
-            w.engine, transport=self.fake.transport(key=LINEAR_KEY), outbox=self.outbox
+            w.engine,
+            transport=self.linear_fake.transport(key=LINEAR_KEY),
+            outbox=self.outbox,
         )
 
     def _set(self, **update: Any) -> None:
@@ -1323,7 +1325,7 @@ class LinearWorld:
 
         labels = () if labelled_by is None else ("switchboard",)
         by = None if labelled_by in (None, "creation") else who(labelled_by)
-        return self.fake.add_issue(
+        return self.linear_fake.add_issue(
             team, title, assignee=who(assignee), labels=labels, labelled_by=by,
             project=project, description=description,
             history_complete=history_complete, creator=who(creator),
@@ -1334,7 +1336,7 @@ class LinearWorld:
 
         self._stamp += 1
         auth.write_key(self.key_dir, key, stamp=f"t{self._stamp}")
-        self.fake.accept_key(key)
+        self.linear_fake.accept_key(key)
 
     # --- Switchboard side -------------------------------------------------
 
@@ -1454,7 +1456,7 @@ class LinearWorld:
                 (new_id("lo"), issue_id, task_id, op_key, json.dumps(request),
                  now, now),
             )  # fmt: skip
-        self.fake.comment(issue_id, body, comment_id=cid)
+        self.linear_fake.comment(issue_id, body, comment_id=cid)
         return cid
 
     def epoch_ms(self, seconds: float) -> int:
@@ -1509,9 +1511,9 @@ class OutboxWorld:
 
         self.world, self.core, self.config = world, world.core, world.config
         self.clock = world.clock
-        self.fake = FakeLinear(clock=world.clock)
-        self.fake.add_user("me", "Mia Operator", me=True)
-        self.transport = self.fake.transport(self.KEY)
+        self.linear_fake = FakeLinear(clock=world.clock)
+        self.linear_fake.add_user("me", "Mia Operator", me=True)
+        self.transport = self.linear_fake.transport(self.KEY)
         self.outbox = LinearOutbox(self.core, self.config)
 
     def reopen(self) -> None:
@@ -1546,10 +1548,10 @@ class OutboxWorld:
         w = self.world
         if not write_state:
             self.set_linear(write_state=False)
-        if team not in self.fake.teams:
-            self.fake.add_team(team, states)
+        if team not in self.linear_fake.teams:
+            self.linear_fake.add_team(team, states)
         d = w.deliver(title="Add a health endpoint")
-        issue = self.fake.add_issue(
+        issue = self.linear_fake.add_issue(
             team, "Add a health endpoint", labels=("switchboard",)
         )
         now = self.core.now()

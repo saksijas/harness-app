@@ -294,13 +294,15 @@ The plan's "Decisions made in this plan" hold as built, with these notes:
   needed); the same issue replayed returns `ALREADY_CREATED`.
 - Task 11: `GET /api/linear/issues?intake=…` (422 for an unknown intake), newest first,
   at most 200; issue URLs are rebuilt from the workspace and identifier, never taken
-  from Linear. `LinearStatusOut` has no explicit `on` (open item).
+  from Linear. `LinearStatusOut` had no explicit `on` (fixed in the final fix round,
+  `05be2e5`).
 - Task 12: there is no inbox route, so *From Linear* sits inside *Needs you* on the
-  Overview page; New task has a "From Linear" section, not a tab; `RepoOut` lacks the
-  Linear fields, so Settings has no mapping table yet (open item).
+  Overview page; New task has a "From Linear" section, not a tab; `RepoOut` lacked the
+  Linear fields, so Settings had no mapping table (fixed in the final fix round,
+  `05be2e5`).
 - Task 13: harness additions `w.tasks`, `row`, `cancel`, `add_repo`, `telegram_settled`;
-  trap: `LinearWorld.fake` (FakeLinear) shadows M4's `World.fake(runtime)`, so runtimes
-  are `w.runtimes[rt]`.
+  trap: `LinearWorld.fake` (FakeLinear) shadowed M4's `World.fake(runtime)`, so runtimes
+  are `w.runtimes[rt]` (renamed `linear_fake` in the final fix round, `5eb9cc1`).
 - Task 14: harness helpers `plan_to_gate`, `answer_gate`, `build`, `review`,
   `wait_status`, `op_rows`, `recorded_texts`, `assert_no_key`.
 - Task 16 (this task): the docs guards are `tests/test_docs_m4l.py` (plus the Linear
@@ -424,20 +426,20 @@ output here, and a mismatch as an open item with a fix in `linear/queries.py` /
 ## Open items
 
 - Everything under "Live checklist"; `tests/live/test_m4l_live.py` does not exist.
-- **`RepoOut` lacks `linear_team` / `linear_project`**, so Settings shows no mapping
-  table (Task 12). Open; final fix round.
-- **`LinearStatusOut` has no explicit `on`**; the dashboard infers "off" from
-  `max_open == 0`. Open; final fix round.
-- **The `linear_refs` commit check is too broad.** `gitops.other_linear_refs` matches any
-  `<letters>-<digits>` case-insensitively, so "utf-8" or "sha-256" in a commit message of
-  a Linear delivery is a fix-up. Limit it to the configured team keys (the repos'
-  `linear_team` values). Open; final fix round.
-- **A flaky macOS sandbox control under load.**
-  `test_macos_sandbox_stops_the_launchservices_escape`'s control (the old profile must
-  escape) waits 20 s and can miss under a loaded machine. Open; final fix round.
-- The plan's Settings mapping table, the spec's `next_poll_at` and `problems[]` on the
-  status, and the 30-second status cache were not built (the status has `problem` /
-  `fix`, `backoff_until`, `last_poll_at`).
+- ~~`RepoOut` lacks `linear_team` / `linear_project`~~: fixed in `05be2e5` (the
+  Settings card's mapping table).
+- ~~`LinearStatusOut` has no explicit `on`~~: fixed in `05be2e5`.
+- ~~The `linear_refs` commit check is too broad~~: fixed in `d35c41d` (configured team
+  keys, case-sensitive, plus linear.app links).
+- ~~A flaky macOS sandbox control under load~~: fixed in `3d44a6a` (a 120 s monotonic
+  deadline).
+- The spec's `problems[]` on the status and the 30-second status cache were not built
+  (the status has `problem` / `fix`, `backoff_until`, `last_poll_at` and, since the
+  final fix round, `next_poll_at`; the Settings mapping table was built in `05be2e5`).
+- Linear's team-key pattern (`config.LINEAR_TEAM_RE`) is enforced only by doctor
+  ("linear mapping"); `repos.yaml` loading keeps `linear_team` unvalidated, and the
+  final fix round's reference breaking matches the configured keys as written
+  (Linear's keys are uppercase).
 - A backlog of more than 200 matching issues is a known limit (spec inexact point 9).
 - Re-delivering an issue (U8) and linking a manual task to an issue are not in M4L.
 - Still open from M4: see the M4 record ("Open items and unverified").
@@ -447,6 +449,71 @@ output here, and a mismatch as an open item with a fix in `linear/queries.py` /
 PLACEHOLDER: the controller fills this in (two read-only reviewers over the whole
 branch, security and runtime / product, API, UI and docs; their verdicts, findings,
 fixes with commits, artifacts changed and why, and the final counts).
+
+### Fixes applied (branch `m4l-final-fixes`, off `9790521`)
+
+Each was a failing test or probe first, then the fix. Items 1-7 are the final security
+review's, 8-11 and 24 the controller's, 12-23 the product review's.
+
+| item | commit | fix |
+| --- | --- | --- |
+| 1, 19 | `a533980` | 403 / `FORBIDDEN` is `LinearRejected("FORBIDDEN")`: that op fails visibly (Retry), that issue is refused with the reason, a batched tracked read splits down to it. Only HTTP 401 / `AUTHENTICATION_ERROR` count, and only once a viewer query fails the same way. The pause is tied to the key file (fingerprint plus device, inode, mtime, ctime), so any key-file change lifts it, the same key re-written by `linear login` included; "Poll now" (`force`) tries again without a second notice. Start and the manual pick confirm and record the pause the same way (one notice per pause). The reviewer's probe sequence passes. |
+| 2, 13, 14, 15 | `7345a3a` | `records.reconsider_rows`: SQL keeps `task_id IS NULL`, assigned and labelled; `waiting_slot` rows first by `first_seen_at` on their own limit, then the others on theirs (the 21-unroutable probe now admits B). A refused manual pick or Start stores nothing (a needs-confirmation row stays so, with full slots too). `needs_confirmation` and `unroutable` rows are re-read through the batched tracked query; closed, unlabelled, unassigned or gone → `closed` with the reason. |
+| 3 | `20c01e6` | the outbox reads the workflow again immediately before journaling `attempted`; a cancel during the state read skips the op. |
+| 6, 16 | `be905d2` | `pump` catches each op's own trouble (an oversized answer, an unexpected exception) as that op's failure with Switchboard's words; auth, rate-limit and outage errors still propagate, so the poll completes and the cursor advances. "Stopped" is derived only after a *succeeded* plan op (spec U13). |
+| 4, 5 | `b842e98` | `deliver_linear_issue` is refused outside user-message wakes (start and draft); a routing refusal reaches the orchestrator as "this issue's project is not mapped to a repo" (`LinearPickRefused.agent_reason`), the real project name only in operator-facing text. |
+| 7, 10, 12 | `d35c41d` | `BodyInputs.linear_keys` (a Linear delivery only: configured team keys plus its own): Linear references are broken only for those keys (case-sensitive) and `linear.app/`, only in the title and single-line agent fields, never in code spans, fences, validation commands, check names or the identity block. Non-Linear bodies are byte-identical to M4's. `other_linear_refs` takes the configured keys (case-sensitive) plus every linear.app link. The full E2E suite passed from a copy under `/private/tmp/claude-501/…` with every committed artifact unchanged. |
+| 12 (follow-up) | `0325bff` | Linear may scan code blocks for magic words, so on a Linear delivery only, agent-written fences (plan and verdict summaries) and code spans (changed paths, packet locations, allowed agent-config paths) also break the configured team keys and `linear.app/` with the same zero-width joiner; the fence is measured after that, so it still outruns every backtick run. Repo-configured validation commands and check names, the identity block (the delivery's own issue stays intact only in its identity line) and every non-Linear body (byte-identical to M4's) are untouched. `m4l_writeback` world A regenerated: the plan summary's fence now reads "Fixes ENG\u200d-99". |
+| 11 | `3d44a6a` | the launchservices-escape control polls to a 120 s monotonic deadline (returns as soon as the marker appears; still requires the escape). |
+| 20 | `9ea8cdb` | the daemon-loop and autopoll tests wait on events with a deadline. |
+| 21 | `5eb9cc1` | `LinearWorld.fake` / `OutboxWorld.fake` (and the E2E `LinearWorld.fake`) renamed `linear_fake`. |
+| 22 | `7d11c3e` | a Linear delivery's workflow question carries `task_title` "Linear issue ENG-1" (inbox and workflow API: the gate card matches the Telegram head, D3); "PR opened for ENG-1: …". |
+| 24 | `3c44497` | `tests/conftest.py` restores `workflow.intake.SOURCES` after every test (block identical to M4b's). |
+| 8, 9, 17, 18 | `05be2e5` | `RepoOut.linear_team` / `linear_project` and the Settings mapping table; `LinearStatusOut.on` (the dashboard's `linearOn`), `waiting`, `next_poll_at`; `LinearLinkOut.intake`; *Needs you* without `waiting_slot` (counted on the Linear card). OpenAPI and `schema.d.ts` regenerated. |
+| 23 | `272087a` | this section; README and deploy README updated for the new behaviour. |
+
+Notes the product review asked to record (item 23):
+
+- **D2 / D3.** Agents, the handoff, the orchestrator and the snapshot see "Linear issue
+  ENG-1" as the title (D2); the plan gate's first line is "🧭 Linear issue ENG-1 ·
+  delivery" (D3). Since `7d11c3e` the dashboard's gate card says the same.
+- **Comment ids** are HMAC-SHA256(install secret, op key), not the plan's UUIDv5 (I4):
+  nobody can precompute and squat them; a taken id fails visibly (`ID_TAKEN`).
+- **The team-key pattern** is enforced only by doctor (see Open items).
+- **The browser flow is phone-only on purpose** (`playwright.m4l.config.ts` has one
+  `phone` project): the operator's surface is the phone; the desktop layout is covered
+  by M2b's and M4's flows.
+
+Deliberate test and artifact changes in this round (no assertion weakened; each
+follows a ruling):
+
+- `test_linear_client`: `http403` and `forbidden` classify as `LinearRejected`.
+- `test_linear_intake`: (11) "Poll now" retries a paused key (two requests, no second
+  notice); the manual-pick tests expect no row instead of `waiting_slot` / `refused`;
+  the rejected-key pick confirms (two faults) and records the pause.
+- `test_api_linear`: rejected-key polls use two faults (the confirmation); the status
+  key set gains `on`, `waiting`, `next_poll_at`. `test_api_dashboard`: `/api/repos`
+  gains `linear_team`, `linear_project`.
+- `test_linear_outbox`: the stopped-delivery tests expect no stopped comment when no
+  plan op reached Linear, and the stopped comment one pump after the plan comment is
+  adopted.
+- `test_orchestrator_linear`: outside a user wake the tool is refused (start true and
+  false).
+- `test_pr_body`: the 7a test passes `linear_keys` and expects lowercase references
+  untouched (since `0325bff`, fenced and code-span ones broken);
+  `test_core_steps`: configured, uppercase keys. `test_m4l_writeback` world A checks
+  the whole PR body, fence included, since `0325bff`.
+- `test_validation`: the control's wait is a deadline (longer, not weaker).
+- `web-ui`: the Needs-you query asks for three states; fixtures gain `on`, `waiting`,
+  `next_poll_at`, `intake`.
+- Artifacts (regenerated in their fix commits and `0bbeaaf`): `m4l_auth` (the
+  confirming SbViewer, the status's `on` / `waiting` / `next_poll_at`, "PR opened for
+  ENG-1"), `m4l_resilience` (the same status fields and notices), `m4l_intake` (the extra SbTracked
+  read, no row for the refused pick, the run_idle call refused), `m4l_harness_smoke`
+  (run_idle refused), `m4l_writeback` (world A: the plan-summary fence kept as written, then broken by `0325bff`,
+  "PR opened for ENG-1"; world B: the draft notice; world C: no stopped comment),
+  `m4l_browser` (the next poll, the gate card, the notice, the SbTracked read). No M4 or
+  earlier artifact changed.
 
 ## Post-implementation cleanup proposal
 

@@ -42,10 +42,15 @@ class LinearPickRefused(Exception):
     """A manual pick or Start that cannot go ahead (a 4xx with reason and
     fix). Defined here so the API can import it without the poller."""
 
-    def __init__(self, reason: str, fix: str) -> None:
+    def __init__(
+        self, reason: str, fix: str, *, agent_reason: str | None = None
+    ) -> None:
         super().__init__(f"{reason}; fix: {fix}")
         self.reason = reason
         self.fix = fix
+        # M4L final fixes (4): what the orchestrator may read (Switchboard's
+        # words only); `reason` itself is for the operator (plain text).
+        self.agent_reason = agent_reason or reason
 
 
 @dataclass(frozen=True)
@@ -147,6 +152,43 @@ def list_issues(
             (limit,),
         )
     return [LinearIssueRow.from_row(r) for r in rows]
+
+
+# M4L final fixes (2), (15)
+def reconsider_rows(core: Core, *, limit: int) -> list[LinearIssueRow]:
+    """Rows the poller re-considers: only ones that can auto-admit (no task,
+    assigned and labelled, in SQL). `waiting_slot` first, oldest first, on
+    their own `limit`; then up to `limit` of the others (`new`, `refused`,
+    `unroutable`), so neither can crowd the waiting ones out."""
+    can = "task_id IS NULL AND assigned_to_me = 1 AND labelled = 1"
+    waiting = core.conn.execute(
+        f"SELECT * FROM linear_issues WHERE {can} AND intake = 'waiting_slot'"
+        " ORDER BY first_seen_at, rowid LIMIT ?",
+        (limit,),
+    ).fetchall()
+    others = core.conn.execute(
+        f"SELECT * FROM linear_issues WHERE {can}"
+        " AND intake IN ('new', 'refused', 'unroutable')"
+        " ORDER BY first_seen_at, rowid LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [LinearIssueRow.from_row(r) for r in (*waiting, *others)]
+
+
+def waiting_operator_rows(core: Core, *, limit: int = 50) -> list[LinearIssueRow]:
+    """Undelivered rows shown to the operator (`needs_confirmation`,
+    `unroutable`), least recently refreshed first, so a poll re-reads up to
+    `limit` of them (one tracked query) and the rest on later polls."""
+    rows = core.conn.execute(
+        "SELECT * FROM linear_issues WHERE task_id IS NULL"
+        " AND intake IN ('needs_confirmation', 'unroutable')"
+        " ORDER BY updated_at, rowid LIMIT ?",
+        (limit,),
+    )
+    return [LinearIssueRow.from_row(r) for r in rows]
+
+
+# end M4L final fixes (2), (15)
 
 
 def tracked_issues(core: Core, *, limit: int = 50) -> list[LinearIssueRow]:

@@ -1325,6 +1325,8 @@ export interface components {
             detached: string | null;
             /** Identifier */
             identifier: string;
+            /** Intake */
+            intake: string;
             /** Ops */
             ops: components["schemas"]["LinearOpOut"][];
             /** Url */
@@ -1368,6 +1370,10 @@ export interface components {
             last_poll_at: string | null;
             /** Max Open */
             max_open: number;
+            /** Next Poll At */
+            next_poll_at?: string | null;
+            /** On */
+            on: boolean;
             /** Open */
             open: number;
             /** Problem */
@@ -1380,6 +1386,11 @@ export interface components {
             truncated: boolean;
             /** Viewer */
             viewer: string | null;
+            /**
+             * Waiting
+             * @default 0
+             */
+            waiting: number;
             /** Workspace */
             workspace: string | null;
         };
@@ -1857,6 +1868,10 @@ export interface components {
             default_branch: string;
             /** Github */
             github?: string | null;
+            /** Linear Project */
+            linear_project?: string | null;
+            /** Linear Team */
+            linear_team?: string | null;
             /**
              * Macos Network
              * @default false

@@ -265,6 +265,10 @@ class RepoOut(BaseModel):
     checklist: str | None = None
     publish_draft: bool = False
     # end M4 Task 17
+    # M4L final fixes (8): the repo -> Linear team mapping (repos.yaml),
+    # shown as plain text on the Settings Linear card.
+    linear_team: str | None = None
+    linear_project: str | None = None
 
 
 class QueueOut(BaseModel):
@@ -638,6 +642,9 @@ class PlanEditIn(BaseModel):
 # workspace and the identifier (None when that is not possible). Nothing
 # here can hold the key or its fingerprint.
 class LinearStatusOut(BaseModel):
+    # M4L final fixes (9): Linear is on (linear_config_dir is set and the
+    # daemon runs the intake); the dashboard no longer guesses from max_open.
+    on: bool
     configured: bool  # linear_config_dir is set and a poll has looked
     signed_in: bool
     viewer: str | None
@@ -651,6 +658,11 @@ class LinearStatusOut(BaseModel):
     skipped: list[str]  # issues the last poll could not check, with why
     problem: str | None
     fix: str | None
+    # M4L final fixes (17, 18): issues waiting for a free slot (passive: not
+    # in Needs you), and when the daemon polls next (None: off, paused on a
+    # rejected key, or no poll yet).
+    waiting: int = 0
+    next_poll_at: str | None = None
 
 
 class LinearOpOut(BaseModel):
@@ -690,6 +702,7 @@ class LinearIssueOut(BaseModel):
 
 class LinearLinkOut(BaseModel):
     identifier: str
+    intake: str  # M4L final fixes (18): the row's intake state
     url: str | None
     changed_at: str | None
     changes: list[str]

@@ -481,17 +481,21 @@ open issues **assigned to the key's user** that carry the label **`switchboard`*
   `linear.require_own_label: false` any labelled, assigned issue starts (weaker: anyone
   who can label and assign in your workspace starts planning).
 - at most `linear.max_open` (3) Linear deliveries are open at once (draft, active or
-  waiting for you); further issues wait for a slot, oldest first, with no task made.
+  waiting for you); further issues wait for a slot, oldest first, with no task made
+  (counted on the Settings card, not listed under *Needs you*).
 - one delivery per issue, ever (the database enforces it); a cancelled delivery's issue
   is not picked up again.
 
 You can also pick any issue of a mapped team without the label or assignee: paste
 `ENG-123`, its UUID or its `linear.app/<your workspace>/issue/...` URL into New task's
 **From Linear** (`POST /api/linear/deliver`), or say "deliver ENG-123" in chat (the
-orchestrator's `deliver_linear_issue`, which starts planning only while handling your
-message and otherwise makes a draft). An issue that cannot start (unroutable, or
-refused by M4's admission checks) is listed with its reason and fix and re-checked
-every poll, so fixing the repo list lets it through.
+orchestrator's `deliver_linear_issue`, which runs only while handling your message;
+in any other wake it is refused). A pick or **Start** that is refused (no free slot, an
+unmapped team, M4's admission checks) stores nothing: the refusal, with its fix, is the
+answer, and a row waiting for you keeps waiting. A labelled issue that cannot start
+(unroutable, or refused by M4's admission checks) is listed with its reason and fix and
+re-checked every poll, so fixing the repo list lets it through; one that is closed,
+unlabelled or unassigned in Linear meanwhile leaves the list.
 
 **The brief.** Core captures the issue once, at admission: title, description and the
 newest `linear.max_comments` (30) comments with their authors ("(you)" for the key's
@@ -515,7 +519,7 @@ task page):
 | --- | --- |
 | plan approved | a comment (the plan summary and up to 10 acceptance criteria, in code blocks) and the state `linear.started_state` ("In Progress") |
 | PR opened | the PR attached ("PR #n: <title>", "Ready for review" / "Draft" / "Draft — not approved …"), a comment with the URL, and the state `linear.review_state` ("In Review"), except for a not-approved draft |
-| stopped (cancelled or taken over) after the plan-approved write-back | one comment, no state change |
+| stopped (cancelled or taken over) after a plan-approved write-back reached Linear | one comment, no state change |
 
 Nothing is written at pickup, at the plan gate or per review round. Comments are posted
 as the key's user and start with **Switchboard**; their ids are derived from a secret
@@ -525,28 +529,39 @@ further is `skipped` with the reason). `linear.write_back: false` writes nothing
 `linear.write_state: false` only comments. Linear trouble never holds up a delivery:
 it still ends with its PR, and the write-backs follow when Linear answers. The PR body's
 identity block says `brief source linear ENG-123 (<issue url>)`; no magic words, and
-other Linear identifiers in the PR title and agent text are broken so Linear's GitHub
-integration cannot link or close them. A commit message naming another Linear issue is
-sent back to the builder as a fix-up.
+other identifiers of a configured team key (case-sensitive) and `linear.app/` links in
+the PR title and agent-written text (fenced summaries and code-span paths included)
+are broken so Linear's GitHub integration cannot link or close them (validation
+commands, check names, the identity block and every non-Linear PR body are left
+exactly as M4 writes them). A commit message naming another
+issue of a configured team, or any linear.app link, is sent back to the builder as a
+fix-up.
 
 **What reaches Telegram.** No new milestone messages: the plan gate (headed "🧭 Linear
 issue ENG-123 · delivery") and "PR opened" are M4's. Added: one notice per issue that
 needs you ("Linear ENG-123 (labelled by Ana) is waiting for you: <link>") or cannot
 start ("Linear ENG-123 was not started: <reason>. Fix: <fix>."), and one per rejected
 key ("Linear rejected the API key; Switchboard stopped reading Linear. Fix: switchboard
-linear login"). A rejected key pauses polling and write-back until the key file
-changes; outages and rate limits back off (doubling from the poll interval up to 30
-minutes, never earlier than Linear's reset time).
+linear login"). A rejected key (HTTP 401 or `AUTHENTICATION_ERROR`, confirmed by a
+second "who am I" query) pauses polling and write-back until the key file changes in any
+way (a new key, or the same key written again by `linear login`) or you press **Poll
+now**. A permission refusal (`FORBIDDEN`, HTTP 403) is about one request: that
+write-back fails with a Retry button, or that issue is refused with the reason. Outages
+and rate limits back off (doubling from the poll interval up to 30 minutes, never
+earlier than Linear's reset time). "PR opened" for a Linear delivery names the issue:
+"PR opened for ENG-123: …".
 
 **Dashboard and API.** Settings has a **Linear** card ("Linear: signed in as …", the
-last poll and backoff, **Poll now**, or the login command when off); the inbox's *Needs
-you* has **From Linear** (Start, and the reasons issues cannot start); a Linear task's
+last and next poll and backoff, the issues waiting for a slot, the repo → team (project)
+mapping table, **Poll now**, or the login command when off); the inbox's *Needs you* has
+**From Linear** (Start, and the reasons issues cannot start), and a Linear delivery's
+plan gate there is "Linear issue ENG-123"; a Linear task's
 page shows "From Linear ENG-123", the changed/detached banners and its write-back rows;
 New task has **From Linear**. The orchestrator's status snapshot lists Linear
 identifiers only (open, waiting, needs you).
 
-- `GET /api/linear`: status (signed in, viewer, workspace, last poll, error, backoff,
-  open / max open); with Linear off, how to turn it on
+- `GET /api/linear`: status (`on`, signed in, viewer, workspace, last and next poll,
+  error, backoff, open / max open, waiting); with Linear off, how to turn it on
 - `GET /api/linear/issues`: the issues Switchboard has seen, with intake state, reason,
   fix and task
 - `POST /api/linear/issues/<id>/start`: start an issue that needs you (201; 409 without
@@ -554,8 +569,9 @@ identifiers only (open, waiting, needs you).
 - `POST /api/linear/deliver`: the manual pick (`{issue, start}`)
 - `POST /api/linear/poll`: poll now (409 while a poll runs)
 - `POST /api/linear/ops/<id>/retry`: retry a failed write-back
-- `GET /api/tasks/<id>`: a Linear task also has `linear` (identifier, URL, changes,
-  detached, write-back ops)
+- `GET /api/tasks/<id>`: a Linear task also has `linear` (identifier, intake, URL,
+  changes, detached, write-back ops); `GET /api/repos` has each repo's `linear_team` and
+  `linear_project`
 
 With Linear off every route but `GET /api/linear` is 409 "Linear is off".
 

@@ -91,7 +91,7 @@ def test_m4l_auth_off(tmp_path, monkeypatch):
         gate = plan_to_gate(w, set())
         assert gate["body"]["gate"] == "plan"
         assert w.telegram_texts() == ["🧭 Queue answers 409 · delivery"]
-        assert w.fake.requests == []
+        assert w.linear_fake.requests == []
         w.checkpoint(
             "1 Linear off: the API says so, M4 works",
             api=[t.split(" ", 3)[:3] for t in api.texts],
@@ -162,7 +162,7 @@ def test_m4l_auth_key(tmp_path, monkeypatch, caplog):
         )
 
         # The key is revoked in Linear: one notice, polling paused.
-        w.fake.revoke_key(KEY)
+        w.linear_fake.revoke_key(KEY)
         sent = len(w.telegram.sent)
         w.poll()
         w.wait(lambda: len(w.telegram.sent) > sent, "the notice")
@@ -170,15 +170,15 @@ def test_m4l_auth_key(tmp_path, monkeypatch, caplog):
         assert [st["configured"], st["signed_in"]] == [True, False]
         assert st["problem"] == "Linear rejected the API key"
         assert st["fix"] == "switchboard linear login"
-        requests = len(w.fake.requests)
-        for _ in range(2):
-            w.poll()
+        requests = len(w.linear_fake.requests)
+        for _ in range(2):  # M4L final fixes (1): "Poll now" would try again
+            w.poll(force=False)
             w.pump()
-        assert len(w.fake.requests) == requests  # paused: nothing sent
+        assert len(w.linear_fake.requests) == requests  # paused: nothing sent
         r = api("POST", "/api/linear/deliver", json={"issue": issue.identifier})
         assert r.status_code == 422, r.text
         assert r.json()["detail"]["reason"] == "Linear rejected the API key"
-        assert len(w.fake.requests) == requests
+        assert len(w.linear_fake.requests) == requests
         assert w.telegram_texts()[sent:] == [NOTICE]
         w.checkpoint("2 the key revoked: paused, one notice", status=st)
 
@@ -187,14 +187,14 @@ def test_m4l_auth_key(tmp_path, monkeypatch, caplog):
         w.poll()
         st = api("GET", "/api/linear").json()
         assert [st["configured"], st["signed_in"], st["problem"]] == [True, True, None]
-        assert len(w.fake.requests) > requests
+        assert len(w.linear_fake.requests) > requests
         assert w.telegram_texts()[sent:] == [NOTICE]
         assert api("GET", f"/api/tasks/{w.workflow()['task_id']}").status_code == 200
         api("GET", "/api/linear/issues")
         w.checkpoint("3 a new key: resumed without a restart", status=st)
 
         # Linear saw both keys; nothing Switchboard recorded holds either.
-        assert w.fake.seen_keys == {KEY, NEW_KEY}
+        assert w.linear_fake.seen_keys == {KEY, NEW_KEY}
         texts = recorded_texts(w)
         texts["log"] = caplog.text
         texts["api"] = "\n".join(api.texts)

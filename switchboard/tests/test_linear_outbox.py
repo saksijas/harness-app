@@ -80,17 +80,17 @@ async def test_plan_approved_is_written_once(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved")
     assert await w.pump() == 2
-    heads = w.fake.comment_heads(t.issue_id)
+    heads = w.linear_fake.comment_heads(t.issue_id)
     assert heads == ["**Switchboard** · plan approved, building now"]
-    assert w.fake.state_of(t.issue_id) == "In Progress"
+    assert w.linear_fake.state_of(t.issue_id) == "In Progress"
     op = w.op(t, "comment", "plan_approved")
     assert op.state == "succeeded" and op.attempts == 1
     assert op.receipt == {"comment_id": op.request["comment_id"]}
     assert await w.pump() == 0
     w.reopen()  # a new LinearOutbox on the same DB: derivation inserts nothing
     assert w.outbox.derive() == 0
-    assert await w.pump() == 0 and len(w.fake.comments_on(t.issue_id)) == 1
-    assert w.fake.mutations() == ["SbCommentCreate", "SbIssueUpdateState"]
+    assert await w.pump() == 0 and len(w.linear_fake.comments_on(t.issue_id)) == 1
+    assert w.linear_fake.mutations() == ["SbCommentCreate", "SbIssueUpdateState"]
 
 
 async def test_concurrent_pumps_send_once(outbox_world):
@@ -98,8 +98,8 @@ async def test_concurrent_pumps_send_once(outbox_world):
     t = await w.delivery(at="approved")
     done = await asyncio.gather(w.pump(), w.pump())
     assert sorted(done) == [0, 2]
-    assert len(w.fake.comments_on(t.issue_id)) == 1
-    assert w.fake.mutations().count("SbCommentCreate") == 1
+    assert len(w.linear_fake.comments_on(t.issue_id)) == 1
+    assert w.linear_fake.mutations().count("SbCommentCreate") == 1
 
 
 # --- (2) (3) (4) reconcile before retry --------------------------------------
@@ -108,7 +108,7 @@ async def test_concurrent_pumps_send_once(outbox_world):
 async def test_lost_comment_answer_is_adopted(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved")
-    w.fake.fail("SbCommentCreate", "lost")
+    w.linear_fake.fail("SbCommentCreate", "lost")
     await w.pump()
     op = w.op(t, "comment", "plan_approved")
     assert op.state == "uncertain" and op.attempts == 1
@@ -118,25 +118,25 @@ async def test_lost_comment_answer_is_adopted(outbox_world):
     op = w.op(t, "comment", "plan_approved")
     assert op.state == "succeeded" and op.receipt["adopted"] is True
     assert op.attempts == 1  # reconciled, not sent again
-    assert len(w.fake.comments_on(t.issue_id)) == 1
-    assert w.fake.mutations().count("SbCommentCreate") == 1
+    assert len(w.linear_fake.comments_on(t.issue_id)) == 1
+    assert w.linear_fake.mutations().count("SbCommentCreate") == 1
 
 
 async def test_timeout_before_apply_redispatches_same_id(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved", write_state=False)
-    w.fake.fail("SbCommentCreate", "timeout")
+    w.linear_fake.fail("SbCommentCreate", "timeout")
     await w.pump()
     assert w.op(t, "comment", "plan_approved").state == "uncertain"
-    assert w.fake.comments_on(t.issue_id) == []
-    w.fake.requests.clear()
+    assert w.linear_fake.comments_on(t.issue_id) == []
+    w.linear_fake.requests.clear()
     w.clock.tick(60)
     await w.pump()
     op = w.op(t, "comment", "plan_approved")
-    assert w.fake.requests == ["SbComment", "SbCommentCreate"]  # reconcile first
+    assert w.linear_fake.requests == ["SbComment", "SbCommentCreate"]  # reconcile first
     assert op.state == "succeeded" and op.attempts == 2
     assert "adopted" not in op.receipt
-    assert list(w.fake.comments) == [op.request["comment_id"]]
+    assert list(w.linear_fake.comments) == [op.request["comment_id"]]
 
 
 @pytest.mark.parametrize("applied", [True, False])
@@ -147,19 +147,19 @@ async def test_crashed_attempt_reconciles_first(outbox_world, applied):
     op = w.op(t, "comment", "plan_approved")
     w.set_op(op.id, state="attempted", attempts=1)  # the crash
     if applied:  # Linear got it before the daemon died
-        w.fake.comment(
+        w.linear_fake.comment(
             t.issue_id, op.request["body"], comment_id=op.request["comment_id"]
         )
     assert await w.pump() == 1
     op = w.op(t, "comment", "plan_approved")
     assert op.state == "succeeded"
-    assert len(w.fake.comments_on(t.issue_id)) == 1
+    assert len(w.linear_fake.comments_on(t.issue_id)) == 1
     if applied:
         assert op.receipt["adopted"] is True and op.attempts == 1
-        assert w.fake.mutations() == []
+        assert w.linear_fake.mutations() == []
     else:
         assert op.attempts == 2
-        assert w.fake.mutations() == ["SbCommentCreate"]
+        assert w.linear_fake.mutations() == ["SbCommentCreate"]
 
 
 # --- (5) attachments ---------------------------------------------------------
@@ -168,7 +168,7 @@ async def test_crashed_attempt_reconciles_first(outbox_world, applied):
 async def test_attachment_is_idempotent(outbox_world):
     w = outbox_world
     t = await w.delivery(at="delivered", write_state=False)
-    w.fake.fail("SbAttachmentCreate", "lost")
+    w.linear_fake.fail("SbAttachmentCreate", "lost")
     await w.pump()
     att = w.op(t, "attachment", "pr_opened")
     assert att.state == "uncertain"
@@ -183,7 +183,7 @@ async def test_attachment_is_idempotent(outbox_world):
     w.set_op(att.id, state="pending")
     await w.pump()
     assert w.op(t, "attachment", "pr_opened").state == "succeeded"
-    attachments = w.fake.attachments_on(t.issue_id)
+    attachments = w.linear_fake.attachments_on(t.issue_id)
     assert len(attachments) == 1
     url, title, subtitle = attachments[0]
     assert url == w.world.prs()[0]["url"] and title.startswith("PR #1: ")
@@ -196,13 +196,13 @@ async def test_attachment_is_idempotent(outbox_world):
 async def test_states_move_forward_only(outbox_world):
     w = outbox_world
     t = await w.delivery(at="delivered")
-    w.fake.move(t.issue_id, "Done")
+    w.linear_fake.move(t.issue_id, "Done")
     await w.pump()
     for milestone in ("plan_approved", "pr_opened"):
         op = w.op(t, "state", milestone)
         assert (op.state, op.error) == ("skipped", "the issue is already in Done")
-    assert w.fake.state_of(t.issue_id) == "Done"
-    assert "SbIssueUpdateState" not in w.fake.mutations()
+    assert w.linear_fake.state_of(t.issue_id) == "Done"
+    assert "SbIssueUpdateState" not in w.linear_fake.mutations()
     assert w.op(t, "comment", "pr_opened").state == "succeeded"
 
 
@@ -226,7 +226,7 @@ async def test_missing_state_name_is_skipped(outbox_world):
         "skipped",
         "no state named 'In Review' in the issue's team",
     )
-    assert w.fake.state_of(t.issue_id) == "Todo"
+    assert w.linear_fake.state_of(t.issue_id) == "Todo"
     t2 = await w.delivery(at="approved", team="OPS")
     await w.pump()
     op = w.op(t2, "state", "plan_approved")
@@ -234,32 +234,32 @@ async def test_missing_state_name_is_skipped(outbox_world):
         "state": "Doing",
         "type": "started",
     }
-    assert w.fake.state_of(t2.issue_id) == "Doing"
+    assert w.linear_fake.state_of(t2.issue_id) == "Doing"
 
 
 async def test_already_there_is_adopted_without_update(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved")
-    w.fake.move(t.issue_id, "In Progress")
+    w.linear_fake.move(t.issue_id, "In Progress")
     assert await w.pump() == 2
     op = w.op(t, "state", "plan_approved")
     assert op.state == "succeeded"
     assert op.receipt == {"state": "In Progress", "adopted": True}
     assert op.attempts == 0
-    assert "SbIssueUpdateState" not in w.fake.mutations()
+    assert "SbIssueUpdateState" not in w.linear_fake.mutations()
 
 
 async def test_state_op_reads_before_every_attempt(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved")
-    w.fake.fail("SbIssueUpdateState", "lost")
+    w.linear_fake.fail("SbIssueUpdateState", "lost")
     await w.pump()
     assert w.op(t, "state", "plan_approved").state == "uncertain"
     w.clock.tick(60)
     await w.pump()  # the read shows the move landed: adopted, not sent again
     op = w.op(t, "state", "plan_approved")
     assert op.state == "succeeded" and op.receipt["adopted"] is True
-    assert w.fake.mutations().count("SbIssueUpdateState") == 1
+    assert w.linear_fake.mutations().count("SbIssueUpdateState") == 1
 
 
 # --- (7) bounded retries, backoff, operator retry ----------------------------
@@ -268,21 +268,21 @@ async def test_state_op_reads_before_every_attempt(outbox_world):
 async def test_gives_up_after_six_and_retry_works(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved", write_state=False)
-    w.fake.fail("SbCommentCreate", "http500", times=6)
+    w.linear_fake.fail("SbCommentCreate", "http500", times=6)
     for _ in range(7):
         await w.pump()
         w.clock.tick(1200)
     op = w.op(t, "comment", "plan_approved")
     assert op.state == "failed" and op.error.startswith("gave up after 6 attempts")
     assert op.attempts == 6
-    assert w.fake.mutations().count("SbCommentCreate") == 6
-    assert w.fake.comments_on(t.issue_id) == []
+    assert w.linear_fake.mutations().count("SbCommentCreate") == 6
+    assert w.linear_fake.comments_on(t.issue_id) == []
     again = w.outbox.retry(op.id, by="operator")
     assert (again.state, again.attempts, again.error) == ("pending", 0, None)
     assert await w.pump() == 1
     op = w.op(t, "comment", "plan_approved")
     assert op.state == "succeeded"
-    assert len(w.fake.comments_on(t.issue_id)) == 1
+    assert len(w.linear_fake.comments_on(t.issue_id)) == 1
     retried = [e for e in w.op_events(t) if e.get("retried_by")]
     assert [e["retried_by"] for e in retried] == ["operator"]
     with pytest.raises(LinearConflict):
@@ -294,7 +294,7 @@ async def test_gives_up_after_six_and_retry_works(outbox_world):
 async def test_backoff_is_honoured(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved", write_state=False)
-    w.fake.fail("SbCommentCreate", "http500", times=3)
+    w.linear_fake.fail("SbCommentCreate", "http500", times=3)
     assert w.outbox.derive() == 1
     waits = []
     for _ in range(3):
@@ -303,9 +303,9 @@ async def test_backoff_is_honoured(outbox_world):
         op = w.op(t, "comment", "plan_approved")
         assert op.state == "uncertain" and op.attempts == before + 1
         waits.append(w.minutes_until(op.next_attempt_at))
-        w.fake.requests.clear()
+        w.linear_fake.requests.clear()
         w.clock.tick(30)  # not due yet: nothing is sent or read
-        assert await w.pump() == 0 and w.fake.requests == []
+        assert await w.pump() == 0 and w.linear_fake.requests == []
         w.clock.tick(waits[-1] * 60)
     assert waits == [1, 2, 4]
     assert ob.BACKOFF_MINUTES == (1, 2, 4, 8, 16) and ob.MAX_ATTEMPTS == 6
@@ -317,31 +317,31 @@ async def test_backoff_is_honoured(outbox_world):
 async def test_auth_error_propagates_and_keeps_state(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved")
-    w.fake.fail("SbCommentCreate", "http401")
+    w.linear_fake.fail("SbCommentCreate", "http401")
     with pytest.raises(LinearAuthError):
         await w.pump()
     op = w.op(t, "comment", "plan_approved")
     assert (op.state, op.attempts) == ("attempted", 1)  # committed before the call
     assert w.op(t, "state", "plan_approved").state == "pending"
     assert await w.pump() == 2  # reconciled (absent), sent again with the same id
-    assert len(w.fake.comments_on(t.issue_id)) == 1
+    assert len(w.linear_fake.comments_on(t.issue_id)) == 1
     assert w.op(t, "comment", "plan_approved").attempts == 2
 
 
 async def test_outage_on_a_read_propagates(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved")
-    w.fake.fail("SbCommentCreate", "lost")
+    w.linear_fake.fail("SbCommentCreate", "lost")
     await w.pump()
     w.clock.tick(60)
-    w.fake.fail("SbComment", "http500")
+    w.linear_fake.fail("SbComment", "http500")
     with pytest.raises(LinearUnavailable):
         await w.pump()
     op = w.op(t, "comment", "plan_approved")
     assert (op.state, op.attempts) == ("uncertain", 1)
     await w.pump()
     assert w.op(t, "comment", "plan_approved").state == "succeeded"
-    assert len(w.fake.comments_on(t.issue_id)) == 1
+    assert len(w.linear_fake.comments_on(t.issue_id)) == 1
 
 
 # --- (9) (10) which milestones -----------------------------------------------
@@ -357,10 +357,10 @@ async def test_not_approved_draft_has_no_state_op(outbox_world):
         ("attachment", "pr_opened", "succeeded"),
         ("comment", "pr_opened", "succeeded"),
     ]
-    assert w.fake.state_of(t.issue_id) == "In Progress"  # never In Review
-    (att,) = w.fake.attachments_on(t.issue_id)
+    assert w.linear_fake.state_of(t.issue_id) == "In Progress"  # never In Review
+    (att,) = w.linear_fake.attachments_on(t.issue_id)
     assert att[2].startswith("Draft — not approved")
-    assert "not approved" in w.fake.comments_on(t.issue_id)[-1]
+    assert "not approved" in w.linear_fake.comments_on(t.issue_id)[-1]
 
 
 async def test_stopped_only_after_approval(outbox_world):
@@ -376,10 +376,10 @@ async def test_stopped_only_after_approval(outbox_world):
         ("comment", "plan_approved", "succeeded"),
         ("comment", "stopped", "succeeded"),
     ]
-    assert w.fake.comment_heads(told.issue_id)[-1] == (
+    assert w.linear_fake.comment_heads(told.issue_id)[-1] == (
         "**Switchboard** · delivery stopped: cancelled by the operator."
     )
-    assert w.fake.comments_on(early.issue_id) == []
+    assert w.linear_fake.comments_on(early.issue_id) == []
     assert w.outbox.derive() == 0
 
 
@@ -389,7 +389,7 @@ async def test_stopped_only_after_approval(outbox_world):
 async def test_events_never_carry_comment_text(outbox_world):
     w = outbox_world
     t = await w.delivery(at="delivered")
-    w.fake.fail("SbCommentCreate", "lost")
+    w.linear_fake.fail("SbCommentCreate", "lost")
     await w.pump()
     w.clock.tick(60)
     await w.pump()
@@ -418,7 +418,7 @@ async def test_events_never_carry_comment_text(outbox_world):
 async def test_refused_comment_fails_with_the_code(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved", write_state=False)
-    w.fake.fail("SbCommentCreate", "rejected", code="INVALID_INPUT")
+    w.linear_fake.fail("SbCommentCreate", "rejected", code="INVALID_INPUT")
     assert await w.pump() == 1
     op = w.op(t, "comment", "plan_approved")
     assert (op.state, op.error) == ("failed", "Linear refused it (INVALID_INPUT)")
@@ -429,11 +429,11 @@ async def test_refused_because_the_id_exists_is_adopted(outbox_world):
     t = await w.delivery(at="approved", write_state=False)
     w.outbox.derive()
     op = w.op(t, "comment", "plan_approved")
-    w.fake.comment(t.issue_id, "x", comment_id=op.request["comment_id"])
+    w.linear_fake.comment(t.issue_id, "x", comment_id=op.request["comment_id"])
     await w.pump()  # pending: sent; Linear refuses the duplicate id
     op = w.op(t, "comment", "plan_approved")
     assert op.state == "succeeded" and op.receipt["adopted"] is True
-    assert len(w.fake.comments_on(t.issue_id)) == 1
+    assert len(w.linear_fake.comments_on(t.issue_id)) == 1
 
 
 # --- (13) (14) ---------------------------------------------------------------
@@ -444,7 +444,7 @@ async def test_write_back_off_sends_nothing(outbox_world):
     t = await w.delivery(at="approved")
     w.set_linear(write_back=False)
     assert await w.pump() == 0
-    assert w.ops(t) == [] and w.fake.requests == []
+    assert w.ops(t) == [] and w.linear_fake.requests == []
 
 
 async def test_a_bad_op_does_not_block_the_others(outbox_world):
@@ -457,7 +457,7 @@ async def test_a_bad_op_does_not_block_the_others(outbox_world):
     op = w.op(t, "comment", "plan_approved")
     assert (op.state, op.error) == ("failed", "the recorded request is not usable")
     assert w.op(t, "state", "plan_approved").state == "succeeded"
-    assert w.fake.comments_on(t.issue_id) == []
+    assert w.linear_fake.comments_on(t.issue_id) == []
 
 
 async def test_reads_rows(outbox_world):
@@ -486,14 +486,17 @@ async def test_reads_rows(outbox_world):
 async def test_unsent_ops_are_skipped_once_the_delivery_stops(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved")
-    w.fake.fail("SbCommentCreate", "lost")  # the comment may be there
+    w.linear_fake.fail("SbCommentCreate", "lost")  # the comment may be there
     assert w.outbox.derive() == 2
     comment = w.op(t, "comment", "plan_approved")
     await w.cancel(t)
     w.set_op(comment.id, state="uncertain", attempts=1)
-    w.fake.clear_faults()
-    w.fake.comment(t.issue_id, "x", comment_id=comment.request["comment_id"])
-    w.fake.requests.clear()
+    w.linear_fake.clear_faults()
+    w.linear_fake.comment(t.issue_id, "x", comment_id=comment.request["comment_id"])
+    w.linear_fake.requests.clear()
+    await w.pump()
+    # M4L final fixes (16), deliberate: "stopped" is derived once the plan
+    # comment is known to be in Linear (adopted here), so on the next pump.
     await w.pump()
     state = w.op(t, "state", "plan_approved")
     assert (state.state, state.error, state.attempts) == (
@@ -504,9 +507,9 @@ async def test_unsent_ops_are_skipped_once_the_delivery_stops(outbox_world):
     comment = w.op(t, "comment", "plan_approved")
     assert comment.state == "succeeded" and comment.receipt["adopted"] is True
     assert w.op(t, "comment", "stopped").state == "succeeded"
-    assert "SbIssueState" not in w.fake.requests  # pending: no call at all
-    assert w.fake.mutations() == ["SbCommentCreate"]  # the stopped comment only
-    assert w.fake.state_of(t.issue_id) == "Todo"
+    assert "SbIssueState" not in w.linear_fake.requests  # pending: no call at all
+    assert w.linear_fake.mutations() == ["SbCommentCreate"]  # the stopped comment only
+    assert w.linear_fake.state_of(t.issue_id) == "Todo"
 
 
 @pytest.mark.parametrize("status", ["cancelled", "manual"])
@@ -522,21 +525,21 @@ async def test_stopped_before_sending_skips_building_now(outbox_world, status):
                 "UPDATE workflows SET status = 'manual' WHERE id = ?", (t.wf_id,)
             )
     await w.pump()
+    await w.pump()
+    # M4L final fixes (16), deliberate (spec U13): Linear never heard the
+    # delivery started, so no "stopped" comment either.
     assert kinds(w.ops(t)) == [
         ("comment", "plan_approved", "skipped"),
         ("state", "plan_approved", "skipped"),
-        ("comment", "stopped", "succeeded"),
     ]
-    heads = w.fake.comment_heads(t.issue_id)
-    assert len(heads) == 1 and heads[0].startswith("**Switchboard** · delivery stopped")
-    assert "building now" not in "".join(w.fake.comments_on(t.issue_id))
-    assert w.fake.state_of(t.issue_id) == "Todo"
+    assert w.linear_fake.comment_heads(t.issue_id) == []
+    assert w.linear_fake.state_of(t.issue_id) == "Todo"
 
 
 async def test_a_stopped_uncertain_op_not_in_linear_is_not_resent(outbox_world):
     w = outbox_world
     t = await w.delivery(at="approved", write_state=False)
-    w.fake.fail("SbCommentCreate", "timeout")  # not applied
+    w.linear_fake.fail("SbCommentCreate", "timeout")  # not applied
     await w.pump()
     assert w.op(t, "comment", "plan_approved").state == "uncertain"
     await w.cancel(t)
@@ -547,9 +550,10 @@ async def test_a_stopped_uncertain_op_not_in_linear_is_not_resent(outbox_world):
         "skipped",
         "the delivery stopped before this was sent",
     )
-    assert [h.split(":")[0] for h in w.fake.comment_heads(t.issue_id)] == [
-        "**Switchboard** · delivery stopped"
-    ]
+    await w.pump()
+    # M4L final fixes (16), deliberate: the plan comment never reached
+    # Linear, so no "stopped" comment (spec U13).
+    assert w.linear_fake.comment_heads(t.issue_id) == []
 
 
 # --- (16) a comment id taken by someone else ------------------------------------
@@ -563,7 +567,7 @@ async def test_id_taken_on_reconcile_fails_visibly(outbox_world, monkeypatch):
 
     w = outbox_world
     t = await w.delivery(at="approved", write_state=False)
-    w.fake.fail("SbCommentCreate", "lost")
+    w.linear_fake.fail("SbCommentCreate", "lost")
     await w.pump()
     monkeypatch.setattr(LinearClient, "comment_exists", taken)
     w.clock.tick(60)
@@ -583,9 +587,93 @@ async def test_id_taken_on_create_fails_visibly(outbox_world, monkeypatch):
     t = await w.delivery(at="approved", write_state=False)
     w.outbox.derive()
     op = w.op(t, "comment", "plan_approved")
-    w.fake.comment(t.issue_id, "not ours", comment_id=op.request["comment_id"])
+    w.linear_fake.comment(t.issue_id, "not ours", comment_id=op.request["comment_id"])
     monkeypatch.setattr(LinearClient, "comment_exists", taken)
     await w.pump()  # Linear refuses the duplicate id; the lookup says not ours
     op = w.op(t, "comment", "plan_approved")
     assert (op.state, op.error) == ("failed", "Linear refused it (ID_TAKEN)")
     assert op.receipt is None
+
+
+# M4L final fixes (3): the delivery is cancelled while the state op reads
+# the issue (the await before the send). Failure mode: the move to Started
+# is sent after the cancel. Expected: the op is skipped, no state change.
+async def test_final_cancel_during_the_state_read_sends_nothing(
+    outbox_world, monkeypatch
+):
+    from switchboard.linear.client import LinearClient
+
+    w = outbox_world
+    t = await w.delivery(at="approved")
+    real = LinearClient.issue_state
+
+    async def racing(self, issue_id):
+        got = await real(self, issue_id)
+        with w.core.tx():
+            w.core.conn.execute(
+                "UPDATE workflows SET status = 'cancelled' WHERE id = ?", (t.wf_id,)
+            )
+        return got
+
+    monkeypatch.setattr(LinearClient, "issue_state", racing)
+    before = w.linear_fake.state_of(t.issue_id)
+    await w.pump()
+    op = w.op(t, "state", "plan_approved")
+    assert (op.state, op.error, op.attempts) == (
+        "skipped",
+        "the delivery stopped before this was sent",
+        0,
+    )
+    assert w.linear_fake.state_of(t.issue_id) == before
+    assert "SbIssueUpdateState" not in w.linear_fake.mutations()
+
+
+# M4L final fixes (16), spec U13: "stopped" is written only after an earlier
+# write-back reached Linear (a succeeded plan op). Failure mode: a "delivery
+# stopped" comment on an issue Linear was never told had started.
+async def test_final_stopped_needs_a_succeeded_plan_op(outbox_world):
+    w = outbox_world
+    t = await w.delivery(at="approved", write_state=False)
+    w.linear_fake.fail("SbCommentCreate", "rejected", code="INVALID_INPUT")
+    await w.pump()
+    assert w.op(t, "comment", "plan_approved").state == "failed"
+    await w.cancel(t)
+    await w.pump()
+    assert kinds(w.ops(t)) == [("comment", "plan_approved", "failed")]
+    assert w.linear_fake.comments_on(t.issue_id) == []
+    assert w.outbox.derive() == 0
+
+
+# M4L final fixes (6): one op's unexpected error (a bug, an oversized
+# answer) fails that op with a redacted reason; the pump goes on. Auth,
+# rate-limit and outage errors still propagate (tests above).
+async def test_final_an_unexpected_error_fails_only_that_op(outbox_world, monkeypatch):
+    from switchboard.linear.client import LinearClient
+
+    w = outbox_world
+    t = await w.delivery(at="approved")
+
+    async def boom(self, team_id):
+        raise RuntimeError("secret detail lin_api_" + "X" * 30)
+
+    monkeypatch.setattr(LinearClient, "team_states", boom)
+    assert await w.pump() == 2
+    op = w.op(t, "state", "plan_approved")
+    assert (op.state, op.error) == (
+        "failed",
+        "Switchboard could not send it (an internal error: RuntimeError)",
+    )
+    assert w.op(t, "comment", "plan_approved").state == "succeeded"
+
+
+async def test_final_an_oversized_answer_fails_only_that_op(outbox_world):
+    w = outbox_world
+    t = await w.delivery(at="approved")
+    w.linear_fake.fail("SbTeamStates", "huge")
+    assert await w.pump() == 2
+    op = w.op(t, "state", "plan_approved")
+    assert (op.state, op.error) == (
+        "failed",
+        "Linear's answer was larger than Switchboard reads",
+    )
+    assert w.op(t, "comment", "plan_approved").state == "succeeded"

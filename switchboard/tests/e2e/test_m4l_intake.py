@@ -26,7 +26,6 @@ import json
 from datetime import timedelta
 
 from switchboard.linear import records as lrecords
-from switchboard.orchestrator.tools import DRAFT_NOTE
 from tests.e2e.m4_harness import ARTIFACTS, BASE_URL, notices
 from tests.e2e.m4l_harness import KEY, LinearWorld
 
@@ -199,7 +198,8 @@ def _scenario(w: LinearWorld, monkeypatch) -> None:
     )
     assert r.status_code == 409, r.text
     assert "2 Linear deliveries are open" in r.text
-    assert w.row(later.id)["task_id"] is None
+    # M4L final fixes (13), deliberate: a refused pick stores no row.
+    assert w.call(lrecords.get_issue, w.core, later.id) is None
     r = w.api(
         "POST",
         "/api/linear/deliver",
@@ -208,12 +208,13 @@ def _scenario(w: LinearWorld, monkeypatch) -> None:
     assert r.status_code == 422, r.text
     assert "workspace other, not acme" in r.text
     w.poll()  # an unlabelled pick never auto-admits from the poll
-    assert w.row(later.id)["task_id"] is None
+    assert w.call(lrecords.get_issue, w.core, later.id) is None
     # Task 13 fix: never labelled nor assigned, so nothing was "lost".
     assert w.row(picked.id)["detached"] is None
 
-    # (d)(5) The orchestrator: a draft from a run_idle wake (with the note),
-    # a started delivery from a user_message wake.
+    # (d)(5) The orchestrator: refused outright in a run_idle wake (M4L
+    # final fixes (5), deliberate: it used to make a draft), a started
+    # delivery from a user_message wake.
     w.cancel(w.row(picked.id)["task_id"])
     drafted = w.issue("Drafted by the orchestrator", labelled_by=None)
     started = w.issue("Started by the orchestrator", labelled_by=None)
@@ -224,20 +225,9 @@ def _scenario(w: LinearWorld, monkeypatch) -> None:
         "deliver_linear_issue",
         {"issue": drafted.identifier, "start": True},
     )
-    assert got.get("is_error") is not True, got
-    draft = tool_json(got)
-    assert draft["status"] == "draft" and draft["note"] == DRAFT_NOTE
-    assert draft["issue"] == drafted.identifier and draft["started"] is False
-    assert w.row(drafted.id)["intake"] == "admitted"
-    assert w.call(lrecords.admitted_via, w.core, drafted.id) == "orchestrator"
-    w.poll()  # a draft made on purpose is never started by the poll
-    draft_task = w.row(drafted.id)["task_id"]
-    wf = w.call(
-        lambda: w.core.conn.execute(
-            "SELECT status FROM workflows WHERE task_id = ?", (draft_task,)
-        ).fetchone()[0]
-    )
-    assert wf == "draft"
+    assert got.get("is_error") is True, got
+    assert "only during a wake caused by a user message" in got["content"][0]["text"]
+    assert w.call(lrecords.get_issue, w.core, drafted.id) is None
 
     w.cancel(w.row(crash.id)["task_id"])
     got = w.call(
@@ -256,12 +246,10 @@ def _scenario(w: LinearWorld, monkeypatch) -> None:
     # Task 13 fix: a manual pick never had the label (or the assignee), so
     # the poll does not call it "removed"; losing what it had still counts.
     w.poll()
-    assert w.row(drafted.id)["detached"] is None
     assert w.row(started.id)["detached"] is None
-    w.fake.assign(started.id, "ana", by="ana")
+    w.linear_fake.assign(started.id, "ana", by="ana")
     w.poll()
     assert w.row(started.id)["detached"] == "unassigned in Linear"
-    assert w.row(drafted.id)["detached"] is None
     w.record("orchestrator", **_state(w), tool_calls=w.brain_calls)
 
     # (8) and (e)

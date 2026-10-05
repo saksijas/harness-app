@@ -10,9 +10,13 @@ Every answer is classified (spec §2.3):
 
 - ``LinearRateLimited``: HTTP 429, or a GraphQL ``RATELIMITED`` error on any
   status; ``reset_at`` from ``X-RateLimit-Requests-Reset``.
-- ``LinearAuthError``: HTTP 401/403, or ``AUTHENTICATION_ERROR``/``FORBIDDEN``.
-- ``LinearRejected(code)``: any other GraphQL error answer (definite), and
-  ``MALFORMED`` for data the parsers refuse.
+- ``LinearAuthError``: HTTP 401, or ``AUTHENTICATION_ERROR`` (the key itself
+  was rejected; M4L final fixes (1): the poller confirms it with a viewer
+  query before it pauses).
+- ``LinearRejected(code)``: any other GraphQL error answer (definite),
+  including ``FORBIDDEN``; HTTP 403 is ``LinearRejected("FORBIDDEN")`` (a
+  refusal of one request, not of the key); ``MALFORMED`` for data the
+  parsers refuse.
 - ``LinearUnavailable``: no usable answer (timeout, connection error, 5xx,
   4xx without GraphQL errors, non-JSON, an undecodable body, no ``data``,
   too large) to a query.
@@ -149,8 +153,10 @@ class LinearClient:
             return self._no_answer(op, mutation, "did not answer")
         status, headers, raw = answer
         self.budget = _budget(headers)
-        if status in (401, 403):
+        if status == 401:
             raise LinearAuthError("Linear rejected the API key")
+        if status == 403:  # M4L final fixes (1): this request, not the key
+            raise LinearRejected("FORBIDDEN")
         if raw is None:
             if status == 429:
                 raise LinearRateLimited(self.budget.reset_at)
@@ -161,7 +167,7 @@ class LinearClient:
             errors = None
         if status == 429 or _has_code(errors, "RATELIMITED"):
             raise LinearRateLimited(self.budget.reset_at)
-        if _has_code(errors, "AUTHENTICATION_ERROR", "FORBIDDEN"):
+        if _has_code(errors, "AUTHENTICATION_ERROR"):
             raise LinearAuthError("Linear rejected the API key")
         if status >= 500 or status < 200 or (status >= 300 and not errors):
             return self._no_answer(op, mutation, f"answered {status}")
