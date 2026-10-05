@@ -19,7 +19,7 @@ from switchboard.core import (
     worktrees,
 )
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
-from switchboard.core.models import Question, Run, Task
+from switchboard.core.models import ROUTINE_KIND, Question, Run, Task  # M4 T13a
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.plugins import scan_plugins
 from switchboard.core.repo_guard import RepoGuard  # M3c Task 9 fixes
@@ -291,6 +291,15 @@ class RunManager:
             allow_mcp=eff.allow_mcp if eff else True,
             disable_mcp=eff.disable_mcp if eff else (),
             legacy_setup=eff is None,
+            # M4 Task 13a: step runs only (D-list "routine tool for step runs
+            # only in M4"); Codex only while delivery.codex_routine_tool is on
+            # (plan review I7), else its questions reach the operator.
+            routine_tool=run.step_id is not None
+            and (
+                run.runtime == "claude"
+                or self.config.settings.delivery.codex_routine_tool
+            ),
+            # end M4 Task 13a
         )
 
     def _usable_plugins(self, run_id: str, paths: tuple[str, ...]) -> tuple[str, ...]:
@@ -899,6 +908,22 @@ class RunManager:
             return
         self.core.record_run_tool(run_id, tool[:100], summarize_tool(tool, tool_input))
 
+    # M4 Task 13a
+    async def record_runtime_event(
+        self, run_id: str, event_kind: str, data: dict[str, Any]
+    ) -> None:
+        """A runtime's note on the run's timeline (RuntimeCallbacks). Only
+        `run.runtime.*` kinds, so a runtime cannot forge a status event;
+        never raises (it runs inside a runtime's session handling)."""
+        try:
+            if not event_kind.startswith("run.runtime.") or len(event_kind) > 100:
+                raise ValueError(f"bad runtime event kind {event_kind!r}")
+            self.core.record_event("run", run_id, event_kind, **data)
+        except Exception:
+            log.exception("could not record %s for %s", event_kind, run_id)
+
+    # end M4 Task 13a
+
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
     ) -> dict[str, Any]:
@@ -1076,6 +1101,12 @@ class RunManager:
                 raise ValueError('answer needs a boolean "allow"')
         elif q.kind == "decision" and not isinstance(answer.get("answers"), dict):
             raise ValueError('answer needs an "answers" object')
+        # M4 Task 13a: a routine answer is text for the worker (spec §10).
+        elif q.kind == ROUTINE_KIND:
+            text = answer.get("text")
+            if not isinstance(text, str) or not text.strip() or len(text) > 8000:
+                raise ValueError('answer needs a "text" of 1..8000 characters')
+        # end M4 Task 13a
 
     async def answer(
         self, question_id: str, answer: dict[str, Any], *, by: str = "user", via: str
@@ -1083,6 +1114,14 @@ class RunManager:
         # M4 Task 8: a workflow question (no run) is the delivery engine's to
         # validate and answer; Core.answer_question knows only the run table.
         found = self.core.get_question(question_id)
+        # M4 Task 13a: the orchestrator answers only pending, non-escalated
+        # routine run questions (spec §10.4), checked here in Core whatever
+        # path it took; no await between this check and the compare-and-set.
+        if by == "orchestrator":
+            from switchboard.workflow.routine import refuse_orchestrator
+
+            refuse_orchestrator(found)
+        # end M4 Task 13a
         if found.run_id is None:
             if self.workflow_guard is None:
                 raise ValueError("delivery workflows are not running in this daemon")

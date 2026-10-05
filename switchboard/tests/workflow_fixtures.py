@@ -594,3 +594,113 @@ async def world(
         yield w
     finally:
         await w.engine.stop()
+
+
+# M4 Task 13a: routine questions. `routine_world(world)` installs the
+# RoutineRouter (with `world.orchestrator_up`, default True) the daemon
+# wires in app.build; the World methods below start step runs and drive
+# the Telegram channel's restart path.
+def routine_world(w: World) -> Any:
+    from switchboard.workflow.routine import RoutineRouter
+
+    w.orchestrator_up = True  # type: ignore[attr-defined]
+    router = RoutineRouter(w.manager, lambda: w.orchestrator_up)  # type: ignore[attr-defined]
+    w.manager.listeners.append(router.listener)
+    w.routine_router = router  # type: ignore[attr-defined]
+    return router
+
+
+async def _routine_settle(self: World) -> None:
+    """Every escalation the RoutineRouter scheduled has finished."""
+    await asyncio.sleep(0)
+    await self.routine_router.settle()  # type: ignore[attr-defined]
+
+
+async def _start_step_run(
+    self: World, runtime: str = "claude", *, step: str = "plan"
+) -> Run:
+    """A fresh delivery's step run: the plan step (Planner on `runtime`) or,
+    with step="build", the build step after the plan was approved."""
+    personas = dict(self.personas)
+    if runtime == "codex":
+        personas["plan"] = self.persona(
+            f"Codex planner {new_id('p')}",
+            role="plan",
+            runtime="codex",
+            capability="read_only",
+        )
+    d = self.deliver(personas=personas, title=f"routine {new_id('t')}")
+    await self.advance(d.wf_id)
+    step_id = d.first_step_id
+    if step == "build":
+        self.agent.write_plan(step_id)
+        await self.agent.finish(step_id)
+        q = self.question(d.wf_id)
+        assert q is not None
+        await self.answer(q.id, {"action": "approve"})
+        build = self.open_step(d.wf_id)
+        assert build is not None and build.kind == "build"
+        step_id = build.id
+    run = self.run_of(step_id)
+    assert run is not None, f"step {step_id} has no run"
+    return run
+
+
+async def _spec_for_step_run(self: World, runtime: str) -> Any:
+    run = await self.start_step_run(runtime)  # type: ignore[attr-defined]
+    started = self.runtimes[runtime].started
+    return next(s for s, _ in started if s.run_id == run.id)
+
+
+async def _raise_routine_question(self: World, *, escalated: bool) -> Any:
+    from switchboard.workflow import routine
+
+    run = await self.start_step_run()  # type: ignore[attr-defined]
+    asks = self.__dict__.setdefault("routine_asks", [])
+    asks.append(self.claude.ask(run.id, "routine", {"question": "where?"}))
+    await asyncio.sleep(0)
+    q = self.core.pending_question_for(run.id)
+    assert q is not None and q.kind == "routine"
+    if escalated:
+        q = await routine.escalate_routine(self.manager, q.id, "", by="orchestrator")
+    return q
+
+
+def telegram_channel(w: World) -> tuple[Any, Any]:
+    """A real TelegramChannel over the fake Bot API (tests/telegram_fakes)."""
+    from switchboard.channels.telegram import TelegramChannel
+    from tests.telegram_fakes import BASE, CHAT, FakeApi
+
+    api = FakeApi()
+
+    async def no_sleep(_: float) -> None:
+        return None
+
+    channel = TelegramChannel(
+        w.manager, api, chat_id=CHAT, base_url=BASE, sleep=no_sleep,
+        monotonic=lambda: 0.0,
+    )  # fmt: skip
+    return channel, api
+
+
+def _resend_after_restart(self: World) -> list[str]:
+    """A fresh channel (empty outbox, as after a restart) runs
+    `resend_undelivered`; the question ids it queued, in order."""
+    channel, _ = telegram_channel(self)
+    channel.resend_undelivered()
+    queued: list[str] = []
+    while not channel._outbox.empty():
+        item = channel._outbox.get_nowait()
+        if item.message_id is not None:
+            qid = self.core.get_message(item.message_id).question_id
+            if qid is not None:
+                queued.append(qid)
+    return queued
+
+
+World.routine_settle = _routine_settle  # type: ignore[attr-defined]
+World.start_step_run = _start_step_run  # type: ignore[attr-defined]
+World.spec_for_step_run = _spec_for_step_run  # type: ignore[attr-defined]
+World.raise_routine_question = _raise_routine_question  # type: ignore[attr-defined]
+World.resend_after_restart = _resend_after_restart  # type: ignore[attr-defined]
+# end M4 Task 13a

@@ -289,11 +289,46 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
             hint = "Reply to this message with your answer."
         else:
             hint = "Several questions: answer on the web page."
+    # M4 Task 13a: an escalated routine question (only those are posted, D15).
+    elif q.kind == "routine":
+        body, buttons, hint = _routine_parts(q)
+    # end M4 Task 13a
     else:
         body = json.dumps(q.body, ensure_ascii=False)
         hint = "Answer on the web page."
     parts = (head, body, hint, f"Details: {link}")
     return Rendered(truncate("\n\n".join(p for p in parts if p), link), buttons)
+
+
+# M4 Task 13a
+MAX_ROUTINE_TEXT = 8000
+
+
+def _routine_options(q: Question) -> list[str]:
+    options = q.body.get("options", [])
+    if isinstance(options, list) and all(isinstance(o, str) for o in options):
+        return options
+    return []
+
+
+def _routine_parts(q: Question) -> tuple[str, Buttons | None, str]:
+    """The question, its context, the escalation note; options as buttons."""
+    lines = [f"Routine question: {q.body.get('question', '')}"]
+    if q.body.get("context"):
+        lines.append(f"Context: {q.body['context']}")
+    if q.body.get("note"):
+        lines.append(f"Escalated: {q.body['note']}")
+    options = _routine_options(q)
+    buttons: Buttons | None = None
+    if options:
+        buttons = [[_button(o, q.id, str(i))] for i, o in enumerate(options)]
+        hint = "Tap an option, or reply to this message with your answer."
+    else:
+        hint = "Reply to this message with your answer."
+    return "\n".join(lines), buttons, hint
+
+
+# end M4 Task 13a
 
 
 def _index(token: str, size: int) -> int:
@@ -320,6 +355,11 @@ def callback_to_answer(q: Question, token: str) -> tuple[dict[str, Any], str]:
         options = choice["options"]
         label = str(options[_index(token, len(options))].get("label"))
         return {"answers": {choice["question"]: label}}, label
+    # M4 Task 13a: an option button answers with its text.
+    if q.kind == "routine" and (routine_options := _routine_options(q)):
+        option = routine_options[_index(token, len(routine_options))]
+        return {"text": option}, option
+    # end M4 Task 13a
     raise ValueError(f"{q.kind} questions cannot be answered with a button")
 
 
@@ -332,6 +372,11 @@ def text_reply_to_answer(q: Question, text: str) -> dict[str, Any] | None:
             return {"action": "request_changes", "feedback": text.strip()}
         return None
     # end M4 Task 9
+    # M4 Task 13a: a reply to a routine question is its text answer.
+    if q.kind == "routine":
+        text = text.strip()
+        return {"text": text} if 0 < len(text) <= MAX_ROUTINE_TEXT else None
+    # end M4 Task 13a
     if q.kind == "decision" and _items(q) is None:
         raise ValueError("malformed decision body")
     item = _single_question(q)
