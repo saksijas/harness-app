@@ -1257,3 +1257,241 @@ def write_world_artifact(w: World, name: str, world: str) -> None:
 
 
 # end M4 Task 22
+
+
+
+
+# M4 Task 23
+# Routine wakes can be merged: `Orchestrator.run_forever` folds every
+# informational event queued while the brain was busy into one `[events]`
+# wake (`agent._merge`: "N events since your last wake:" then
+# "[<kind>] <text>" blocks joined by blank lines). The Task 18 brain only
+# looked at a wake that STARTS with `[routine_question]`, so a routine
+# question merged with another event (a run_idle, another question) went
+# unanswered (Task 16's note). The brain below splits a merged wake back
+# into its events and handles each routine question in it the same way;
+# every wake it sees is also listed in `World.brain_wakes` as
+# `[kind, [routine question ids]]`. Merging depends on timing; a test that
+# needs a merged wake holds the brain (`World.brain_hold`) until the events
+# it wants merged are queued.
+_INFO_BLOCK = re.compile(
+    r"\n\n(?=\[(?:run_idle|question|task_start_failed|routine_question)\] )"
+)
+_QID = re.compile(r"\b(q_[0-9a-f]{12})\b")
+_t18_ask = ScriptedBrain.ask
+
+
+def _routine_blocks(head: str) -> list[str]:
+    """The `[routine_question]` blocks of a wake head (one for a plain
+    routine wake, any number for a merged `[events]` wake)."""
+    if head.startswith("[routine_question]"):
+        return [head]
+    if not head.startswith("[events]"):
+        return []
+    body = head.split("\n", 1)[1] if "\n" in head else ""
+    return [b for b in _INFO_BLOCK.split(body) if b.startswith("[routine_question]")]
+
+
+async def _t23_routine(brain: ScriptedBrain, block: str) -> None:
+    qid = _QID.search(block)
+    if qid is None:
+        return
+    for needle, (action, text) in brain.w.brain_script.get("routine", {}).items():
+        if needle in block:
+            if action == "answer":
+                await brain.call(
+                    "answer_question", {"question_id": qid[1], "text": text}
+                )
+            else:
+                await brain.call(
+                    "escalate_question", {"question_id": qid[1], "note": text}
+                )
+            return
+
+
+async def _t23_ask(self: ScriptedBrain, prompt: str) -> BrainReply:
+    # A test may hold the brain in its next wake (`World.brain_hold`, an
+    # asyncio.Event made on the daemon's loop), so events queue up behind
+    # it and the orchestrator merges them into one `[events]` wake.
+    hold = self.w.__dict__.get("brain_hold")
+    if hold is not None:
+        self.w.__dict__["brain_held"] = True
+        await hold.wait()
+        self.w.__dict__["brain_hold"] = None
+    event = prompt.removeprefix(RETRY_NOTE)
+    head = event.split("\n\nStatus snapshot:\n", 1)[0]
+    blocks = _routine_blocks(head)
+    wakes = self.w.__dict__.setdefault("brain_wakes", [])
+    kind = head[1 : head.index("]")] if head.startswith("[") else "?"
+    wakes.append([kind, [m[1] for b in blocks if (m := _QID.search(b))]])
+    if not head.startswith("[events]"):
+        return await _t18_ask(self, prompt)
+    self.w.brain_prompts.append(prompt)
+    for block in blocks:
+        await _t23_routine(self, block)
+    return BrainReply("orch-session-1", False, "")
+
+
+ScriptedBrain.ask = _t23_ask  # type: ignore[method-assign]
+
+
+def to_build_gated(
+    w: World,
+    a: Agents,
+    title: str = "Queue 409",
+    on_gate: Callable[[dict], Any] | None = None,
+) -> dict:
+    """A dashboard delivery admitted and started, its plan written, the gate
+    approved (`on_gate(gate)` runs first): the build step's run is running.
+    Returns {task, gate, build_run, on_gate}."""
+    tid = w.admit(title, "Make POST /queue answer 409 for a runtime-locked task.")
+    plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
+    prun = w.wait(lambda: w.run_of(plan), "the plan run row")
+    a.plan(prun, criteria=["POST /queue answers 409 for a locked task"])
+    a.finish(prun)
+    gate = w.wait(w.question, "the plan gate")
+    w.wait(lambda: w.telegram.sent, "the gate on Telegram")
+    seen = on_gate(gate) if on_gate is not None else None
+    approve = w.answer(gate["id"], {"action": "approve"})
+    assert approve.status_code == 200, approve.text
+    build = w.wait(lambda: w.step("build", "running"), "the build run")
+    brun = w.wait(lambda: w.run_of(build), "the build run row")
+    return {"task": tid, "gate": gate, "build_run": brun, "on_gate": seen}
+
+
+QUEUE_FILES = {
+    "core/queue.py": (
+        "def queue_status(locked: bool) -> int:\n    return 409 if locked else 202\n"
+    ),
+    "tests/test_queue.py": (
+        "from core.queue import queue_status\n\n\n"
+        "def test_locked_task_is_409():\n    assert queue_status(True) == 409\n"
+    ),
+}
+
+
+def ask_worker(w: World, run_id: str, kind: str, body: dict) -> Any:
+    """The run's FakeRuntime raises a question through the same callback a
+    worker tool uses (`RunManager.question`); the returned asyncio.Task
+    resolves to the answer the run gets."""
+    rt = w.runtimes[w.call(w.core.get_run, run_id).runtime]
+    return w.call(lambda: rt.ask(run_id, kind, body))
+
+
+def pending_for(w: World, run_id: str) -> Any:
+    return w.call(w.core.pending_question_for, run_id)
+
+
+def run_questions(w: World, run_id: str) -> list[str]:
+    """Every question id the run raised, oldest first (any status: a routine
+    question may be answered before a test looks)."""
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT id FROM questions WHERE run_id = ? ORDER BY rowid", (run_id,)
+        ).fetchall()
+    )
+    return [r["id"] for r in rows]
+
+
+def asked(w: World, run_id: str, kind: str, body: dict) -> tuple[Any, str]:
+    """`ask_worker`, then wait for the question row: (the task, its id)."""
+    before = len(run_questions(w, run_id))
+    task = ask_worker(w, run_id, kind, body)
+    ids = w.wait(
+        lambda: (got := run_questions(w, run_id))[before:] and got,
+        f"the {kind} question",
+    )
+    return task, ids[before]
+
+
+def task_result(w: World, task: Any, what: str, seconds: float = 10) -> Any:
+    w.wait(lambda: w.call(task.done), what, seconds)
+    return w.call(task.result)
+
+
+def telegram_lines(w: World, start: int = 0) -> list[list[str]]:
+    """Every Telegram message from `start` on, as its non-empty lines minus
+    the `Details:` link line."""
+    return [
+        [x for x in m["text"].splitlines() if x and not x.startswith("Details: ")]
+        for m in w.telegram.sent[start:]
+    ]
+
+
+def operator_reply(w: World, message_id: int, text: str) -> None:
+    """The operator answers a Telegram message by replying to it."""
+    w.telegram.updates.append(
+        [
+            {
+                "update_id": 9000 + len(w.telegram.sent),
+                "message": {
+                    "message_id": 700 + len(w.telegram.sent),
+                    "chat": {"id": CHAT, "type": "private"},
+                    "from": {"id": CHAT},
+                    "text": text,
+                    "reply_to_message": {
+                        "message_id": message_id,
+                        "chat": {"id": CHAT},
+                    },
+                },
+            }
+        ]
+    )
+
+
+def codex_script(w: World, script: dict, alias: str = "codex-a") -> Path:
+    """The scripted app-server's script for every `codex` process started
+    with this account's CODEX_HOME; returns its log path."""
+    home = w.tmp / "accounts" / alias
+    (home / "fake_script.json").write_text(json.dumps(script))
+    log = home / "fake.log"
+    log.write_text("")
+    return log
+
+
+def codex_log(log: Path) -> list[dict]:
+    return [json.loads(x) for x in log.read_text().splitlines() if x]
+
+
+def codex_received(log: Path, method: str) -> list[dict]:
+    return [
+        r["recv"].get("params", {})
+        for r in codex_log(log)
+        if r.get("recv", {}).get("method") == method
+    ]
+
+
+def codex_reply(log: Path, name: str) -> dict | None:
+    for r in codex_log(log):
+        if r.get("reply") == name:
+            return r["message"]
+    return None
+
+
+def verdict_write(verdict: str = "approved") -> dict:
+    """A scripted Codex reviewer's turn step: verdict.json echoing the
+    binding its prompt carried (the fake fills the @…@ tokens)."""
+    body = {
+        "schema": "switchboard.verdict/1",
+        "step_id": "@STEP_ID@",
+        "repository": "@REPOSITORY@",
+        "branch": "@BRANCH@",
+        "reviewed_sha": "@REVIEWED_SHA@",
+        "base_sha": "@BASE_SHA@",
+        "evidence_digest": "@DIGEST@",
+        "verdict": verdict,
+        "summary_plain": "Reviewed against the plan.",
+        "contract_checks": [],
+        "packets": [],
+        "resolved": [],
+        "notes": [],
+    }
+    return {
+        "write": {
+            "path": ".switchboard/out/@STEP_ID@/verdict.json",
+            "text": json.dumps(body),
+        }
+    }
+
+
+# end M4 Task 23
