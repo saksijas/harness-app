@@ -149,6 +149,43 @@ def list_issues(
     return [LinearIssueRow.from_row(r) for r in rows]
 
 
+# M4L final fixes (2), (15)
+def reconsider_rows(core: Core, *, limit: int) -> list[LinearIssueRow]:
+    """Rows the poller re-considers: only ones that can auto-admit (no task,
+    assigned and labelled, in SQL). `waiting_slot` first, oldest first, on
+    their own `limit`; then up to `limit` of the others (`new`, `refused`,
+    `unroutable`), so neither can crowd the waiting ones out."""
+    can = "task_id IS NULL AND assigned_to_me = 1 AND labelled = 1"
+    waiting = core.conn.execute(
+        f"SELECT * FROM linear_issues WHERE {can} AND intake = 'waiting_slot'"
+        " ORDER BY first_seen_at, rowid LIMIT ?",
+        (limit,),
+    ).fetchall()
+    others = core.conn.execute(
+        f"SELECT * FROM linear_issues WHERE {can}"
+        " AND intake IN ('new', 'refused', 'unroutable')"
+        " ORDER BY first_seen_at, rowid LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [LinearIssueRow.from_row(r) for r in (*waiting, *others)]
+
+
+def waiting_operator_rows(core: Core, *, limit: int = 50) -> list[LinearIssueRow]:
+    """Undelivered rows shown to the operator (`needs_confirmation`,
+    `unroutable`), least recently refreshed first, so a poll re-reads up to
+    `limit` of them (one tracked query) and the rest on later polls."""
+    rows = core.conn.execute(
+        "SELECT * FROM linear_issues WHERE task_id IS NULL"
+        " AND intake IN ('needs_confirmation', 'unroutable')"
+        " ORDER BY updated_at, rowid LIMIT ?",
+        (limit,),
+    )
+    return [LinearIssueRow.from_row(r) for r in rows]
+
+
+# end M4L final fixes (2), (15)
+
+
 def tracked_issues(core: Core, *, limit: int = 50) -> list[LinearIssueRow]:
     """Rows of open Linear deliveries (workflow draft, active or waiting for
     the operator), oldest first: the issues change detection re-reads."""

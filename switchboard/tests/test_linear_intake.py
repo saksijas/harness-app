@@ -488,7 +488,9 @@ async def test_manual_pick(linear_world):
     assert str(full.value) == "2 Linear deliveries are open"
     assert w.count("tasks") == 2
     await w.poll(force=True)  # an unlabelled pick never auto-admits
-    assert w.row(third.id).intake == "waiting_slot" and w.count("tasks") == 2
+    # M4L final fixes (13), deliberate: a refused pick stores nothing (it
+    # used to leave a `waiting_slot` row in Needs you for good).
+    assert lrecords.get_issue(w.core, third.id) is None and w.count("tasks") == 2
 
 
 async def test_manual_pick_of_an_unmapped_team_is_refused(linear_world):
@@ -498,6 +500,7 @@ async def test_manual_pick_of_an_unmapped_team_is_refused(linear_world):
         await w.intake.deliver(issue.identifier, start=True, by="operator", via="api")
     assert exc.value.reason == "team OPS is not mapped to a repo"
     assert w.notices == []  # the operator sees the refusal directly
+    assert lrecords.get_issue(w.core, issue.id) is None  # final fixes (13)
 
 
 async def test_manual_pick_admission_refused_raises_m4s_refusal(linear_world):
@@ -508,7 +511,8 @@ async def test_manual_pick_admission_refused_raises_m4s_refusal(linear_world):
     issue = w.issue("x", labelled_by=None)
     with pytest.raises(AdmissionRefused):
         await w.intake.deliver(issue.identifier, start=True, by="operator", via="api")
-    assert w.row(issue.id).intake == "refused" and w.count("tasks") == 0
+    # M4L final fixes (13), deliberate: no `refused` row for a manual pick.
+    assert lrecords.get_issue(w.core, issue.id) is None and w.count("tasks") == 0
 
 
 async def test_manual_pick_with_the_key_rejected(linear_world):
@@ -886,3 +890,87 @@ async def test_final_poll_now_lifts_the_pause(linear_world):
 
 
 # end M4L final fixes (1)
+
+
+# M4L final fixes (2): waiting rows are re-considered before anything else
+# and on their own budget; rows that can never auto-admit (a delivered one,
+# an unlabelled or unassigned one) are filtered out in SQL.
+# Failure mode: 21 older unroutable issues fill RECONSIDER_LIMIT and the
+# waiting issue never gets the freed slot.
+async def test_final_waiting_rows_are_not_starved(linear_world):
+    w = linear_world.with_settings(max_open=1)
+    for i in range(li.RECONSIDER_LIMIT + 1):
+        w.issue(f"ops {i}", team="OPS", labelled_by="me")
+    await w.poll()
+    a = w.issue("eng A", labelled_by="me")
+    w.clock.tick(61)
+    await w.poll()
+    b = w.issue("eng B", labelled_by="me")
+    w.clock.tick(61)
+    await w.poll()
+    assert w.row(b.id).intake == "waiting_slot"
+    # Older label-lost rows that cannot auto-admit do not crowd it out either.
+    with w.core.tx():
+        w.core.conn.execute(
+            "UPDATE linear_issues SET labelled = 0 WHERE team_key = 'OPS'"
+        )
+    await w.cancel(w.row(a.id).task_id)
+    w.clock.tick(61)
+    await w.poll()
+    assert w.row(b.id).intake == "admitted"
+
+
+# M4L final fixes (14): Start with every slot taken keeps the row waiting
+# for confirmation (one Start once a slot is free, not two).
+async def test_final_start_with_full_slots_keeps_needs_confirmation(linear_world):
+    w = linear_world.with_settings(max_open=1)
+    b = w.issue("b", labelled_by="ana")
+    await w.poll()
+    assert w.row(b.id).intake == "needs_confirmation"
+    a = w.issue("a", labelled_by="me")
+    w.clock.tick(61)
+    await w.poll()
+    assert w.row(a.id).task_id is not None
+    with pytest.raises(li.LinearConflict) as full:
+        await w.intake.start_issue(b.id)
+    assert str(full.value) == "1 Linear deliveries are open"
+    row = w.row(b.id)
+    assert (row.intake, row.reason) == ("needs_confirmation", "labelled by Ana")
+    await w.cancel(w.row(a.id).task_id)
+    adm = await w.intake.start_issue(b.id)
+    assert adm.task is not None and w.row(b.id).intake == "admitted"
+
+
+# M4L final fixes (15): rows waiting for the operator (needs_confirmation,
+# unroutable) are re-read through the tracked query; one closed, unlabelled,
+# unassigned or gone in Linear leaves Needs you (intake `closed`, reason).
+# Failure mode: a stale row sits in Needs you after the issue was closed.
+async def test_final_stale_waiting_rows_are_refreshed(linear_world):
+    w = linear_world
+    done = w.issue("done", labelled_by="ana")
+    unlabelled = w.issue("unlabelled", labelled_by="ana")
+    unassigned = w.issue("unassigned", team="OPS", labelled_by="me")
+    kept = w.issue("kept", labelled_by="ana")
+    await w.poll()
+    assert w.row(done.id).intake == "needs_confirmation"
+    assert w.row(unassigned.id).intake == "unroutable"
+    w.fake.move(done.id, "Done")
+    w.fake.remove_label(unlabelled.id, "switchboard")
+    w.fake.assign(unassigned.id, None)
+    w.clock.tick(61)
+    await w.poll()
+    rows = {r.issue_id: r for r in lrecords.list_issues(w.core)}
+    assert (rows[done.id].intake, rows[done.id].reason) == (
+        "closed",
+        f"{done.identifier} is Done in Linear",
+    )
+    assert (rows[unlabelled.id].intake, rows[unlabelled.id].reason) == (
+        "closed",
+        "the `switchboard` label was removed",
+    )
+    assert (rows[unassigned.id].intake, rows[unassigned.id].reason) == (
+        "closed",
+        "unassigned in Linear",
+    )
+    assert rows[kept.id].intake == "needs_confirmation"
+    assert w.count("tasks") == 0

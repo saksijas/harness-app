@@ -199,7 +199,8 @@ def _scenario(w: LinearWorld, monkeypatch) -> None:
     )
     assert r.status_code == 409, r.text
     assert "2 Linear deliveries are open" in r.text
-    assert w.row(later.id)["task_id"] is None
+    # M4L final fixes (13), deliberate: a refused pick stores no row.
+    assert w.call(lrecords.get_issue, w.core, later.id) is None
     r = w.api(
         "POST",
         "/api/linear/deliver",
@@ -208,7 +209,7 @@ def _scenario(w: LinearWorld, monkeypatch) -> None:
     assert r.status_code == 422, r.text
     assert "workspace other, not acme" in r.text
     w.poll()  # an unlabelled pick never auto-admits from the poll
-    assert w.row(later.id)["task_id"] is None
+    assert w.call(lrecords.get_issue, w.core, later.id) is None
     # Task 13 fix: never labelled nor assigned, so nothing was "lost".
     assert w.row(picked.id)["detached"] is None
 

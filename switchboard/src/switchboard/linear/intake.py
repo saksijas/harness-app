@@ -43,6 +43,7 @@ from switchboard.config import LinearSettings
 from switchboard.core.store import iso
 from switchboard.linear import auth, brief, records
 from switchboard.linear.client import (
+    MAX_TRACKED,
     LinearAuthError,
     LinearClient,
     LinearRateLimited,
@@ -361,6 +362,7 @@ class LinearIntake:
                 p = await self._discover(client, viewer)
                 await self._retry_drafts()
                 await self._refresh_tracked(client, viewer)
+                await self._refresh_waiting(client, viewer)
                 if self.outbox is not None:
                     await self.outbox.pump(client)
                 done.append(p)
@@ -593,14 +595,12 @@ class LinearIntake:
     async def _reconsider(self, client: LinearClient, viewer: Viewer) -> None:
         """Rows waiting for something that may have changed (config, a slot,
         a crash before the decision), oldest first (spec §2.2, §5.2)."""
-        rows = records.list_issues(
-            self.core,
-            intake=("new", "waiting_slot", "refused", "unroutable"),
-            limit=RECONSIDER_LIMIT,
-        )
-        for row in rows:
-            if row.task_id is not None or not (row.assigned_to_me and row.labelled):
-                continue  # an unlabelled manual pick never auto-admits
+        # M4L final fixes (2): waiting_slot rows first on their own limit;
+        # only rows that can auto-admit (filtered in SQL: no task, assigned
+        # and labelled; an unlabelled manual pick never auto-admits).
+        for row in records.reconsider_rows(self.core, limit=RECONSIDER_LIMIT):
+            if row.issue_id in self._seen:
+                continue
             self._seen.add(row.issue_id)
             await self._try_admit(
                 client, viewer, row, records.row_summary(row), auto=True
@@ -653,7 +653,7 @@ class LinearIntake:
         self,
         client: LinearClient,
         viewer: Viewer,
-        row: records.LinearIssueRow,
+        row: records.LinearIssueRow | None,
         node: IssueSummary,
         *,
         auto: bool,
@@ -665,8 +665,12 @@ class LinearIntake:
     ) -> intake.Admitted | None:
         """Route, check the slot, fetch, check who asked, admit. `auto`: the
         poller (refusals are recorded and notified, never raised); otherwise
-        the operator's own act (Start, manual pick): refusals raise."""
+        the operator's own act (Start, manual pick): refusals raise and
+        store nothing (M4L final fixes (13), (14): the API returns the
+        refusal; a row keeps its state, a picked issue gets a row only once
+        it is admitted)."""
         ident = node.identifier
+        assert row is not None or not auto  # the poller always has the row
         if (task_id := self._adopt(node.id)) is not None:
             if not auto:
                 raise LinearConflict(f"{ident} was already delivered as task {task_id}")
@@ -676,9 +680,9 @@ class LinearIntake:
             return self._unroutable(row, routed, auto)
         if open_count(self.core) >= self.s.max_open:
             why = f"{self.s.max_open} Linear deliveries are open"
-            self._intake(row, "waiting_slot", repo=routed.repo, reason=why)
             if not auto:
                 raise LinearConflict(why)
+            self._intake(row, "waiting_slot", repo=routed.repo, reason=why)
             return None
         if detail is None:
             detail = await self._fetch(client, row, ident, routed.repo)
@@ -688,15 +692,19 @@ class LinearIntake:
         s = detail.summary
         assigned = s.assignee_id == viewer.id
         labelled = s.has_label(self.s.label)
-        with self.core.tx():
-            row = records.upsert_issue_tx(
-                self.core,
-                s,
-                assigned_to_me=assigned,
-                labelled=labelled,
-                now=self.core.now(),
-            )
+
+        def upsert() -> records.LinearIssueRow:
+            with self.core.tx():
+                return records.upsert_issue_tx(
+                    self.core,
+                    s,
+                    assigned_to_me=assigned,
+                    labelled=labelled,
+                    now=self.core.now(),
+                )
+
         if auto:
+            row = upsert()
             if s.state_type in CLOSED_TYPES:
                 self._intake(
                     row, "closed", reason=f"{ident} is {s.state_name} in Linear"
@@ -748,14 +756,16 @@ class LinearIntake:
                 message_id=message_id,
             )
         except intake.AdmissionRefused as exc:
+            if not auto:
+                raise
             self._intake(
                 row, "refused", repo=routed.repo, reason=exc.reason, fix=exc.fix
             )
-            if auto:
-                self._notify_refused(row, exc.reason, exc.fix)
-                return None
-            raise
+            self._notify_refused(row, exc.reason, exc.fix)
+            return None
         except sqlite3.IntegrityError:  # task_sources: admitted already
+            if not auto:
+                upsert()
             task_id = self._adopt(node.id)
             if not auto:
                 raise LinearConflict(
@@ -764,6 +774,8 @@ class LinearIntake:
             return None
         entry, actor = _label_entry(detail, self.s.label)
         evidence = {"label_added_by_me": mine, "history_entry": entry, "actor": actor}
+        if not auto:
+            upsert()
         with self.core.tx():
             records.link_task_tx(
                 self.core,
@@ -808,12 +820,13 @@ class LinearIntake:
         return None
 
     def _unroutable(
-        self, row: records.LinearIssueRow, routed: brief.Routed, auto: bool
+        self, row: records.LinearIssueRow | None, routed: brief.Routed, auto: bool
     ) -> None:
         assert routed.reason is not None and routed.fix is not None
-        self._intake(row, "unroutable", reason=routed.reason, fix=routed.fix)
         if not auto:
             raise LinearPickRefused(routed.reason, routed.fix)
+        assert row is not None
+        self._intake(row, "unroutable", reason=routed.reason, fix=routed.fix)
         self._notify_once(
             row,
             f"unroutable:{routed.reason}",
@@ -874,6 +887,47 @@ class LinearIntake:
                     records.mark_detached_tx(
                         self.core, row.issue_id, "no longer visible to the API key"
                     )
+
+    # M4L final fixes (15)
+    async def _refresh_waiting(self, client: LinearClient, viewer: Viewer) -> None:
+        """Rows waiting for the operator (`needs_confirmation`, `unroutable`)
+        re-read with the tracked query (up to 50 a poll, least recently
+        refreshed first). One closed, unlabelled, unassigned or no longer
+        visible in Linear leaves Needs you: intake `closed` with the reason
+        (rows are never deleted; discovery brings it back if it returns)."""
+        rows = records.waiting_operator_rows(self.core, limit=MAX_TRACKED)
+        if not rows:
+            return
+        details = await self._tracked(client, [r.issue_id for r in rows])
+        for row in rows:
+            if row.issue_id not in details:
+                self._intake(row, "closed", reason="no longer visible to the API key")
+                continue
+            d = details[row.issue_id]
+            if d is None:
+                continue  # too large to check this time (named in `skipped`)
+            s = d.summary
+            assigned = s.assignee_id == viewer.id
+            labelled = s.has_label(self.s.label)
+            with self.core.tx():
+                row = records.upsert_issue_tx(
+                    self.core,
+                    s,
+                    assigned_to_me=assigned,
+                    labelled=labelled,
+                    now=self.core.now(),
+                )
+            if s.state_type in CLOSED_TYPES:
+                why = f"{s.identifier} is {brief._short(s.state_name, 80)} in Linear"
+            elif not labelled:
+                why = f"the `{self.s.label}` label was removed"
+            elif not assigned:
+                why = "unassigned in Linear"
+            else:
+                continue
+            self._intake(row, "closed", reason=why)
+
+    # end M4L final fixes (15)
 
     async def _tracked(
         self, client: LinearClient, ids: list[str]
@@ -1064,15 +1118,19 @@ class LinearIntake:
                 f"Linear has no issue {ident} this key can read ({exc.code})", PICK_FIX
             ) from None
         s = detail.summary
-        with self.core.tx():
-            row = records.upsert_issue_tx(
-                self.core,
-                s,
-                assigned_to_me=s.assignee_id == viewer.id,
-                labelled=s.has_label(self.s.label),
-                now=self.core.now(),
-            )
-        if row.task_id is not None:
+        # M4L final fixes (13): an existing row is refreshed (Linear's side
+        # only); a new issue gets its row once it is admitted.
+        row = records.get_issue(self.core, s.id)
+        if row is not None:
+            with self.core.tx():
+                row = records.upsert_issue_tx(
+                    self.core,
+                    s,
+                    assigned_to_me=s.assignee_id == viewer.id,
+                    labelled=s.has_label(self.s.label),
+                    now=self.core.now(),
+                )
+        if row is not None and row.task_id is not None:
             raise LinearConflict(
                 f"{s.identifier} was already delivered as task {row.task_id}"
             )
