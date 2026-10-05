@@ -1,0 +1,39 @@
+{
+  "worlds": {
+    "laptop_capture": [
+      {
+        "egress": [
+          {
+            "mode": "laptop",
+            "ns": null
+          }
+        ],
+        "guard": [
+          [
+            "repo.git_config_trusted",
+            "upgrade"
+          ]
+        ],
+        "options": {
+          "pre_tool_use_hook": "every tool",
+          "tools": [
+            "Read",
+            "Glob",
+            "Grep",
+            "LS",
+            "Bash",
+            "BashOutput",
+            "KillShell",
+            "TodoWrite",
+            "Skill",
+            "AskUserQuestion",
+            "Edit",
+            "Write"
+          ]
+        },
+        "run": "stopped",
+        "step": "a laptop capture world: one manual run captured, then stopped"
+      }
+    ]
+  }
+}

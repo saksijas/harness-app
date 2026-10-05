@@ -347,7 +347,10 @@ def test_agent_config_gate_actions(gate):
     with pytest.raises(ValueError):
         wq.validate(core, q, {"action": "approve"}, by="user")
     r = render.render_workflow_question(q, task, BASE)
-    assert "agent configuration" in r.text and ".claude/f9" in r.text
+    # M4S Task 16: the gate also covers CI config (spec §2), so the text
+    # says "agent or CI configuration" (was "agent configuration").
+    assert "agent or CI configuration" in r.text and ".claude/f9" in r.text
+    # end M4S Task 16
     assert ".claude/f10" not in r.text  # the first 10 paths only
     labels = [b["text"] for row in r.buttons for b in row]
     # M4 final product: the shared action-label table (dashboard wording).
