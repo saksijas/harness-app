@@ -32,8 +32,8 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M3b personas | 12 | 12 | shipped (PR #6) |
 | M3c accounts and GitHub | 14 | 14 | shipped (PR #7) |
 | M4 delivery | 27 | 27 | shipped (PR #8 plan, #9 build) |
-| M4L Linear intake | 16 | 16 | PR #12 |
-| M4b PR-stack review | 21 | 21 | final fix round |
+| M4L Linear intake | 16 | 16 | shipped (PR #12) |
+| M4b PR-stack review | 21 | 21 | final fix round (PR #13) |
 | M5 LangGraph | 18 | 0 | planned |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
 | **total** | **~166** | **143** | **≈ 86%** (2026-10-05 12:05 ET) |
