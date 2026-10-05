@@ -67,3 +67,15 @@ export type LinearIssue = Schemas["LinearIssueOut"];
 export type LinearLink = Schemas["LinearLinkOut"];
 export type LinearOp = Schemas["LinearOpOut"];
 // end M4L Task 12
+
+// M4b Task 16: stack reviews (web/stack_models.py; summaries in web/models.py).
+export type StackReview = Schemas["StackReviewOut"];
+export type StackReviewItem = Schemas["StackReviewItemOut"];
+export type StackSnapshot = Schemas["StackSnapshotOut"];
+export type StackSnapshotSummary = Schemas["StackSnapshotSummaryOut"];
+export type StackPr = Schemas["StackPrOut"];
+export type StackCombined = Schemas["StackCombinedOut"];
+export type StackFinding = Schemas["StackFindingOut"];
+export type StackRefusal = Schemas["StackRefusalOut"];
+export type NewStackReview = Schemas["NewStackReviewIn"];
+// end M4b Task 16

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useReducer, useRef } from "react";
 import { api, unwrap } from "./client";
 import type { Account, AddRepoStatus, Capacity, GithubRepos, LinearStatus, NewRepo } from "./types";
+import type { NewStackReview, StackReview } from "./types"; // M4b Task 16
 
 /** Query keys; LiveEvents invalidates them as events arrive. */
 export const keys = {
@@ -400,3 +401,90 @@ export const useRetryLinearOp = () => {
   });
 };
 // end M4L Task 12
+
+// M4b Task 16: stack reviews. Every stack query starts with `stackKeys.all`,
+// so a live `stack_review` event refreshes them together (LiveEvents).
+export const stackKeys = {
+  all: ["stack-review"] as const,
+  list: ["stack-review", "list"] as const,
+  review: (id: string, snapshot?: string) => ["stack-review", id, snapshot ?? "latest"] as const,
+  /** Prefix of every view of one review (any snapshot). */
+  reviewAll: (id: string) => ["stack-review", id] as const,
+  exported: (id: string, snapshot: string, pr: number | null) =>
+    ["stack-review", id, "export", snapshot, pr ?? "all"] as const,
+};
+
+/** One review; polled every 5 s while its workflow runs (`pollMs`). */
+export const useStackReview = (
+  id: string,
+  snapshot: string | undefined,
+  refetchInterval: (data: StackReview | undefined) => number | false = () => false,
+) =>
+  useQuery({
+    queryKey: stackKeys.review(id, snapshot),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/stack-reviews/{review_id}", {
+          params: { path: { review_id: id }, query: snapshot ? { snapshot } : {} },
+        }),
+      ),
+    enabled: id !== "",
+    refetchInterval: (q) => refetchInterval(q.state.data),
+  });
+
+export const useStackReviews = () =>
+  useQuery({
+    queryKey: stackKeys.list,
+    queryFn: () => unwrap(api.GET("/api/stack-reviews", { params: { query: { limit: 50 } } })),
+  });
+
+export const useCreateStackReview = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: NewStackReview) => unwrap(api.POST("/api/stack-reviews", { body })),
+    onSuccess: (review: StackReview) => {
+      client.setQueryData(stackKeys.review(review.id), review);
+      void client.invalidateQueries({ queryKey: stackKeys.list });
+    },
+  });
+};
+
+/** Start, rerun or check: each answers the review (latest snapshot), which
+ * replaces the cached latest view. */
+function useStackAction(id: string, action: "start" | "rerun" | "check") {
+  const client = useQueryClient();
+  const params = { params: { path: { review_id: id } } };
+  const post = (): Promise<StackReview> => {
+    if (action === "start") return unwrap(api.POST("/api/stack-reviews/{review_id}/start", params));
+    if (action === "rerun") return unwrap(api.POST("/api/stack-reviews/{review_id}/rerun", params));
+    return unwrap(api.POST("/api/stack-reviews/{review_id}/check", params));
+  };
+  return useMutation({
+    mutationFn: post,
+    onSuccess: (review: StackReview) => client.setQueryData(stackKeys.review(id), review),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: stackKeys.reviewAll(id) });
+      void client.invalidateQueries({ queryKey: keys.inbox });
+      void client.invalidateQueries({ queryKey: keys.overview });
+    },
+  });
+}
+
+export const useStartStackReview = (id: string) => useStackAction(id, "start");
+export const useRerunStackReview = (id: string) => useStackAction(id, "rerun");
+export const useCheckStackReview = (id: string) => useStackAction(id, "check");
+
+/** The export as Markdown text (one PR's section with `pr`). */
+export const useStackExport = (id: string, snapshot: string, pr: number | null, enabled: boolean) =>
+  useQuery({
+    queryKey: stackKeys.exported(id, snapshot, pr),
+    queryFn: async () =>
+      (await unwrap(
+        api.GET("/api/stack-reviews/{review_id}/export.md", {
+          params: { path: { review_id: id }, query: pr === null ? { snapshot } : { snapshot, pr } },
+          parseAs: "text",
+        }),
+      )) as string,
+    enabled,
+  });
+// end M4b Task 16

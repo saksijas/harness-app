@@ -9,6 +9,7 @@ import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage, Questions } from "./pages/Questions";
 import { RunDetail } from "./pages/RunDetail";
 import { Settings } from "./pages/Settings";
+import { StackReviewPage } from "./pages/StackReviewPage"; // M4b Task 16
 import { TaskDetail } from "./pages/TaskDetail";
 
 const LIVE_LABEL = { live: "live", connecting: "reconnecting…", offline: "offline" };
@@ -51,6 +52,7 @@ export function App() {
           <Route path="/tasks/new" element={<NewTask />} />
           <Route path="/tasks/:taskId" element={<TaskDetail />} />
           <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
+          <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
           <Route path="/chat" element={<Chat />} />
           <Route path="/personas" element={<Personas />} />
           <Route path="/settings" element={<Settings />} />
