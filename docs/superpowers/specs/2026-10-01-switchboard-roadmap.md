@@ -518,16 +518,31 @@ change at once without a human in the loop. Validation was already separate and 
 
 ### M4R — Stall recovery
 
-Follow-up 006, after M4S and before M5. Not planned yet. It covers:
-- a Core-measured heartbeat (tool calls, git changes, output);
-- one automatic restart from the approved plan plus the current diff;
-- a Telegram question on the second stall;
-- wall-time and token or spend caps per task, recorded from runtime usage;
-- hook policy: fatal vs non-fatal repo hooks, and agents cannot register hooks.
+Follow-up 006, after M4S and before M5. Design:
+[2026-10-05-switchboard-m4r-stall-recovery-design.md](2026-10-05-switchboard-m4r-stall-recovery-design.md);
+plan: [2026-10-05-switchboard-m4r-stall-recovery.md](../plans/2026-10-05-switchboard-m4r-stall-recovery.md)
+(17 tasks, six waves). The decisions made unattended are listed in the design (R1-R25) for review.
+
+- **Heartbeat.** Core measures each run's last output, last tool call, running tools, last
+  worktree change and process CPU. Six causes: silent, tool hung, tool overrun, session gone,
+  no progress, tool loop (plus a usage-limit label). A long quiet command with CPU advancing
+  is not a stall. Thresholds are settings.
+- **First stall.** Recorded, the run stopped, the step restarted once in the same worktree in
+  a fresh session from a checkpoint: the approved plan, the current diff and the stalled
+  step's own context. The operator gets a notice.
+- **Second stall.** One question: Continue (restart from checkpoint), Scrap, Take over, with
+  the recorded cause and the one action most likely to unblock it.
+- **Caps.** Usage recorded from both runtimes. Per-task agent time, tokens and cost; a cap
+  reached stops the run and asks (Extend, publish draft, take over, cancel), never silently.
+- **Hooks.** Operator config only (`repos.yaml` workspace hooks, `switchboard.yaml` event
+  hooks), fatal or non-fatal per hook with the outside reviewer's defaults. Workspace hooks
+  run in the offline validation sandbox. Builder-written agent-CLI hooks never load in a
+  later session without the operator.
+- **Migration 9.** M4b took 7 and M4S takes 8, so M4R takes 9 and M5 moves to 10.
 
 ### M5 — LangGraph workflow execution
 
-Runs after M4S and M4R. Its migration is 8 (M4S takes 7).
+Runs after M4S and M4R. Its migration is 10 (M4b took 7, M4S takes 8, M4R takes 9).
 
 Introduce `langgraph` and its SQLite checkpointer inside the existing daemon.
 
