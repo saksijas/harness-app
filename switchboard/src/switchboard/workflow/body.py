@@ -62,6 +62,14 @@ _MENTION = re.compile(r"@(?=[A-Za-z0-9-])")
 _ISSUE = re.compile(r"#(?=[0-9])")
 _GH_LINK = re.compile(r"(?i)(github)(\.com/)")
 _TRUNCATED = "\n\n_(body truncated by Switchboard)_\n\n"
+# M4L wave-1 fixes (7a): Linear's GitHub integration links (and, after a
+# magic word, closes) every issue a PR names: an identifier (`ENG-123`, any
+# case) or a linear.app URL. Broken like `GH-123` and `github.com/`, in the
+# title and every agent-written field; only the identity block (Switchboard's
+# own values) may name the delivery's own issue.
+_LINEAR_REF = re.compile(r"(?i)\b([a-z][a-z0-9]{0,9})(-[0-9])")
+_LINEAR_LINK = re.compile(r"(?i)(linear)(\.app/)")
+# end M4L wave-1 fixes (7a)
 
 
 @dataclass(frozen=True)
@@ -130,19 +138,22 @@ class BodyInputs:
     not_approved: NotApproved | None = None
 
 
-def neutralise(text: str, cap: int) -> str:
+def neutralise(text: str, cap: int, *, linear: bool = True) -> str:
     text = _CONTROL.sub("", text)
     text = html.escape(text, quote=False)
     text = _MENTION.sub("@" + ZWJ, text)
     text = _ISSUE.sub("#" + ZWJ, text)
     text = _GH_LINK.sub(r"\1" + ZWJ + r"\2", text)
     text = _GH_REF.sub(r"\1" + ZWJ + r"\2", text)  # M4 security review
+    if linear:  # M4L wave-1 fixes (7a); off only for the identity block
+        text = _LINEAR_LINK.sub(r"\1" + ZWJ + r"\2", text)
+        text = _LINEAR_REF.sub(r"\1" + ZWJ + r"\2", text)
     return text if len(text) <= cap else text[: cap - 1] + ELLIPSIS
 
 
-def _flat(text: str, cap: int) -> str:
+def _flat(text: str, cap: int, *, linear: bool = True) -> str:
     """neutralise(), on one line: newlines and tabs become spaces first."""
-    return neutralise(re.sub(r"[\r\n\t]+", " ", text), cap)
+    return neutralise(re.sub(r"[\r\n\t]+", " ", text), cap, linear=linear)
 
 
 def _escape(text: str) -> str:
@@ -151,11 +162,11 @@ def _escape(text: str) -> str:
     return _INLINE.sub(r"\\\1", html.unescape(text))
 
 
-def _line(text: str, cap: int) -> str:
+def _line(text: str, cap: int, *, linear: bool = True) -> str:
     """A single-line agent field (M4 security review): one line, neutralised,
     then CommonMark inline syntax backslash-escaped, so no link, image, code
     span, emphasis, HTML or table cell break renders."""
-    return _escape(_flat(text, cap))
+    return _escape(_flat(text, cap, linear=linear))
 
 
 def _code(text: str, cap: int) -> str:
@@ -318,7 +329,9 @@ def _review(i: BodyInputs) -> str:
 def _identity(i: BodyInputs) -> str:
     lines = ["<details><summary>Switchboard identity</summary>", ""]
     for key, value in list(i.identity.items())[:MAX_IDENTITY]:
-        lines.append(f"- {_line(key, 40)} {_line(value, 200)}")
+        # M4L wave-1 fixes (7a): Switchboard's own values; the brief source
+        # line names (and links) the delivery's own Linear issue.
+        lines.append(f"- {_line(key, 40)} {_line(value, 200, linear=False)}")
     lines.append(f"- head `{_code(i.head_sha, 64)}` on base `{_code(i.base_sha, 64)}`")
     if i.not_approved is not None:
         lines.append("- status not approved")
