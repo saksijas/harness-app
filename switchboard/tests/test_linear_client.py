@@ -50,9 +50,12 @@ STATES = [
 ]
 
 
-@pytest.fixture
-def fake():
-    f = FakeLinear()
+# M4L wave-1 fixes (I6): every test runs against both wire orders of
+# comments and history (Linear's direction is checked live, Task 16); the
+# client must not depend on it.
+@pytest.fixture(params=[True, False], ids=["newest_first", "oldest_first"])
+def fake(request):
+    f = FakeLinear(newest_first=request.param)
     f.add_user("me", "Mustafa", me=True)
     f.add_user("ana", "Ana")
     f.add_team("ENG", states=STATES)
@@ -482,6 +485,32 @@ async def test_issue_detail(client, fake):
         ("SbIssue", issue.id),
         ("SbIssue", issue.identifier),
     ]
+
+
+# M4L wave-1 fixes (I6): the same issue reads the same in either wire order,
+# ties in createdAt included (ordered by id, never by the server).
+async def test_detail_does_not_depend_on_the_wire_order(fake):
+    issue = fake.add_issue("ENG", "x", assignee="me", labels=["switchboard"])
+    for n in range(3):
+        fake.comment(issue.id, f"same time {n}", by="ana")  # one createdAt
+        fake.move(issue.id, "Todo", by="ana")
+    fake.clock_now = fake.t0.replace(minute=1)
+    fake.comment(issue.id, "later", by="me")
+    fake.add_label(issue.id, "switchboard", by="me")
+    reads = []
+    for newest_first in (True, False):
+        fake.newest_first = newest_first
+        c = lc.LinearClient(KEY, transport=fake.transport(key=KEY))
+        reads.append(await c.issue(issue.id))
+        await c.aclose()
+    assert reads[0] == reads[1]
+    d = reads[0]
+    assert d.comments[-1].body == "later"
+    assert [c.id for c in d.comments[:3]] == sorted(c.id for c in d.comments[:3])
+    assert d.history[-1].added_label_ids == (fake.labels["switchboard"],)
+
+
+# end M4L wave-1 fixes (I6)
 
 
 async def test_hidden_history_is_reported_incomplete(client, fake):

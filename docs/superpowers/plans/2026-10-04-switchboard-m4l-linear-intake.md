@@ -2622,6 +2622,9 @@ def test_deploy_readme_covers_the_linear_key_like_gh():
 
 The live checklist (`tests/live/test_m4l_live.py`, opt-in; needs `SWITCHBOARD_LIVE_LINEAR_KEY` and a scratch team; results recorded in the execution record with real output, never invented): spec §13 (a)-(g). Each item asserts the shape the client's parser expects; a mismatch is a finding for the execution record and a fix in `queries.py`/`client.py`, with the fake updated to match.
 
+Added by the wave-1 security fixes (Task 16 runs them with (a)-(g)):
+- (b1) The wire order of `comments(last: 100, orderBy: createdAt)` and `history(last: 50, orderBy: createdAt)`, and whether `last: N` returns the newest N. The client sorts by `(createdAt, id)` and the fake serves either order (`FakeLinear(newest_first=...)`). If `last:` returns the oldest N, switch both to `first:` and record it.
+
 Execution record (same shape as the M3c and M4 records): branch and commits per wave; method (parallel subagents per wave, merge order); what was built per task; the M4 names this plan used and what they were in the merged M4 code ("code wins" mapping); deviations and why; review findings and the fix wave; the live checklist results; open items; the post-implementation cleanup proposal (the operator's standing rule: propose what to delete, delete only after approval).
 
 - [ ] **Step 1: Write the failing docs guards**; run `cd switchboard && uv run pytest tests/test_docs_m4l.py -q` → FAIL.

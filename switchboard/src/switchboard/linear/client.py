@@ -589,13 +589,15 @@ def _detail(node: Any) -> IssueDetail:
     return IssueDetail(
         summary=_summary(node),
         description=_opt(node["description"], _str) or "",
+        # M4L wave-1 fixes (I6): oldest first whatever order Linear sent
+        # them in; ties in createdAt by id, never by the server's order.
         comments=tuple(
             sorted(
                 (_comment(n) for n in _nodes(node["comments"])),
-                key=lambda c: c.created_at,
+                key=lambda c: (c.created_at, c.id),
             )
         ),
-        history=tuple(sorted(entries, key=lambda h: h.created_at)),
+        history=tuple(sorted(entries, key=lambda h: (h.created_at, h.id))),
         creator_id=_opt(node["creator"], lambda c: _uuid(c["id"])),
         created_at=_time(node["createdAt"]),  # M4L wave-1 fixes (I2)
         history_complete=not more and len(entries) < HISTORY_WINDOW,  # I3

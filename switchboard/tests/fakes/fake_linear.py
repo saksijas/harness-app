@@ -168,9 +168,18 @@ class FakeLinear:
     MISSING: Any = _Missing()
 
     def __init__(
-        self, *, clock=None, org_url_key: str = "acme", org_name: str = "Acme"
+        self,
+        *,
+        clock=None,
+        org_url_key: str = "acme",
+        org_name: str = "Acme",
+        newest_first: bool = True,
     ) -> None:
         self.t0 = T0
+        # M4L wave-1 fixes (I6): the wire order of comments and history
+        # (Linear's is checked live, Task 16). The window is the newest
+        # 100 / 50 either way; the client sorts.
+        self.newest_first = newest_first
         self.clock_now = T0
         self.clock = clock or (lambda: self.clock_now)
         self.org_url_key = org_url_key
@@ -767,15 +776,16 @@ class FakeLinear:
             description=issue["description"],
             createdAt=_ts(issue["createdAt"]),
             creator=None if issue["creator"] is None else {"id": issue["creator"]},
-            # Newest first on the wire: the client must sort.
+            # The wire order is `newest_first` (I6): the client must sort.
             comments={
                 "nodes": [
-                    {**c, "createdAt": _ts(c["createdAt"])} for c in reversed(comments)
+                    {**c, "createdAt": _ts(c["createdAt"])}
+                    for c in self._wire(comments)
                 ]
             },
             history={
                 "nodes": [
-                    {**h, "createdAt": _ts(h["createdAt"])} for h in reversed(history)
+                    {**h, "createdAt": _ts(h["createdAt"])} for h in self._wire(history)
                 ],
                 "pageInfo": {
                     "hasPreviousPage": issue["history_hidden"] > 0 or len(visible) > 50
@@ -783,6 +793,9 @@ class FakeLinear:
             },
         )
         return self._apply_overrides(issue, node)
+
+    def _wire(self, items: list[dict]) -> list[dict]:
+        return items[::-1] if self.newest_first else list(items)
 
     def _apply_overrides(self, issue: dict, node: dict) -> dict:
         for field, value in issue["overrides"].items():
