@@ -1,7 +1,8 @@
 # Switchboard M4: automatic task-to-reviewed-PR delivery (design)
 
-Status: design, operator questions resolved (2026-10-04; §21), branch `switchboard-m4-plan`
-off main `cf99afb` (M3c merged). Extends the [roadmap](2026-10-01-switchboard-roadmap.md) M4
+Status: design, operator questions resolved (2026-10-04; §21), revised after the plan review
+(unattended rulings, 2026-10-04; the "Plan review rulings" table below), branch
+`switchboard-m4-plan` off main `cf99afb` (M3c merged). Extends the [roadmap](2026-10-01-switchboard-roadmap.md) M4
 section and the [Switchboard design spec](2026-09-30-phone-first-agent-workload-design.md);
 where they differ on M4, this document wins. The implementation plan is
 [`plans/2026-10-04-switchboard-m4-delivery.md`](../plans/2026-10-04-switchboard-m4-delivery.md).
@@ -65,6 +66,33 @@ and the code disagree, the code was taken as the truth; file references are unde
 | D13 | Approved deliveries open **ready-for-review** PRs; a per-repo `publish.draft: true` switch opens them as drafts (§8.6). | 2026-10-04 (§21 Q2) |
 | D14 | The orchestrator may **start planning straight from a chat request** (a user-message wake); building still waits for the operator's plan approval (§11.4). | 2026-10-04 (§21 Q3) |
 | D15 | Telegram carries **only what needs the operator** (the plan gate, workflow failures and the cap question, run questions, escalated routine questions) **plus "PR opened"**. Everything else (validation results, review rounds, capacity waits) is on the dashboard only (§14.3). | 2026-10-04 (§21 Q4) |
+
+### Plan review rulings (plan review, unattended)
+
+The implementation plan's review (2026-10-04) raised one critical and sixteen important
+findings. The operator was asleep and authorised unattended decisions; these rulings are
+binding for M4 like the decisions above, each marked "(plan review, unattended)", and the
+sections they touch were revised in place. The plan lists the same rulings under "Decisions
+made in this plan".
+
+| # | ruling | sections |
+|---|---|---|
+| R1 (C1) | The target SHA comes from the remote, never from a worker-writable ref: `git ls-remote <url> refs/heads/<base>` (Core's GitHub path) gives it, Core fetches that exact SHA and refuses if `refs/remotes/origin/<base>` then differs. At publication the candidate's `base_sha` must be an ancestor of the freshly listed target, else a failure question and no push. (plan review, unattended) | §3.2, §8.2, §8.5 |
+| R2 (I1) | Detached checkouts (plan, check, review) and status reads of worker commits run git with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, so a committed `.gitattributes`/`.lfsconfig` cannot drive the daemon user's global filters. (plan review, unattended) | §4.2 |
+| R3 (I2) | The check-worker checks the checkout's group by name (the worker group, `sbwork`), resolves the worktrees root, and uses a portable "realpath -e" (`python3 -I -c`). (plan review, unattended) | §5.3 |
+| R4 (I3) | The macOS `sandbox-exec` profile also denies reads of `~/.config/gh`, `~/.ssh`, `~/Library/Keychains` and every M3c credential location (`CREDENTIAL_PATHS`), and `mach-lookup` of `com.apple.SecurityServer`/`com.apple.securityd`; `network: true` commands are refused on macOS laptops unless the repo opts in (`validation.macos_network: true`); what remains best effort is documented; an empty read-deny list renders no rule. (plan review, unattended) | §5.2, §5.3 |
+| R5 (I4) | The no-secrets environment is asserted for every runner mode (server, Linux laptop, macOS), not only the test runner. (plan review, unattended) | §5.3 |
+| R6 (I5) | A review run's failure question never offers `retry_other_account` onto an account a build run of the workflow used; with none left the action is not offered. (plan review, unattended) | §6.8 |
+| R7 (I6) | `publish_draft` of a candidate that changes agent configuration needs an explicit operator `allow` (the agent-config question) first; the cap question and the draft PR body list those paths. (plan review, unattended) | §7.4, §8.2, §8.7 |
+| R8 (I7) | Codex `experimentalApi` and dynamic tools sit behind `delivery.codex_routine_tool` (default false) until live checklist item (c) passes; while it is off, Codex workers' questions go to the operator as `decision` questions. The Claude routine tool stays on. (plan review, unattended) | §10.3, §15, §17 |
+| R9 (I8) | The API field is `TaskDetailOut.delivery` (a `DeliveryOut`, or null for manual tasks), not `workflow`, which is the task column. (plan review, unattended) | §14.1 |
+| R10 (I9) | Any non-zero `git push` is uncertain and is reconciled with `ls-remote` before anything else; Core never parses push text to decide, and never force-pushes. (plan review, unattended) | §8.3 |
+| R11 (I10) | The "PR opened" notice row is written in the transaction that marks the workflow delivered; recovery finishes a delivered workflow whose task is still open (closes it, sends that notice once); the restart resend covers workflow questions and skips routine questions that were not escalated. (plan review, unattended) | §8.3, §12, §14.3 |
+| R12 (I11) | Startup recovery only schedules (`kick`) each workflow's `advance`; the daemon's start never waits for one. (plan review, unattended) | §12 |
+| R13 (I12) | Every failure question's `retry_step` is answerable: by default it re-runs the same step kind with purpose `retry` and the same input; the answer may carry an operator note (§2.3). (plan review, unattended) | §2.3, §7.4 |
+| R14 (I13) | The `manual` action closes the workflow as `manual` and makes the task an ordinary `draft`, so queueing and `start_run` work at once. (plan review, unattended) | §1.3, §7.4 |
+| R15 (I14, I15, I16) | Plan structure: re-ordered waves, the scenario files committed first as `xfail` stubs and turned green task by task, the engine and routine tasks split. (plan review, unattended) | §17; the plan |
+| R16 (minor) | A `deny` on the agent-config question at the cap raises the cap question again (it never extends the cap silently); `IntakeSource` carries `capture`; account order is persona preferred accounts first, then the resume account; `admitted_via` is `orchestrator` for chat admissions; the review checklist is read off the event loop; the capacity waiting reason names each account and its reset time; a rebuild after a partial push asks for a merge, not a rebase; the sudoers update precedes the daemon upgrade. (plan review, unattended) | §4.4, §7.2, §8.5, §11.3, §11.4, §13.3, §19 |
 
 ## The design in one picture
 
@@ -136,7 +164,9 @@ function), `prompts/*.md` and `schemas/*.json` (versioned, packaged).
 `draft`: created but not admitted (§11.4). `active`: the engine owns the task.
 `waiting_operator`: a workflow question is pending. `delivered`: the PR is open; the task is
 closed `done` (its worktrees released, branches kept). `manual`: the operator took the task
-over; nothing is published automatically. `cancelled`: closed.
+over; nothing is published automatically; the task itself becomes an ordinary `draft` in the
+same transaction, so it can be queued or started at once (R14, plan review, unattended).
+`cancelled`: closed.
 
 ### 1.4 The step machine
 
@@ -306,6 +336,14 @@ On a correction attempt `addressed` must name every packet of the correction set
 complete the step: Core raises a workflow failure question with the blockers text (actions
 `retry_step` with an operator note, `manual`, `cancel`).
 
+**`retry_step` and the operator note** (R13, plan review, unattended): every workflow failure
+question that offers `retry_step` can be carried out. Unless its raiser says otherwise, it
+re-runs the failed step's kind with purpose `retry` and the same input; `retry_validation`
+re-runs the validation of the same candidate in a fresh check checkout. The answer is
+`{"action": "retry_step", "note": "…"}` with an optional note of 1..2000 characters (only on
+`retry_step`/`retry_validation`); the retried step's prompt carries it as a labelled data
+section (`operator_note`), after Core's instructions.
+
 **Verdict** (`verdict.json`), `switchboard.verdict/1`: §6.4.
 
 ### 2.4 Binding to SHAs
@@ -335,10 +373,14 @@ verdict binding, push refspec) uses the recorded SHA.
 
 ### 3.2 Freeze procedure (Core step `freeze`, all git pinned to the real `.git`)
 
-1. **Fetch first** (base freshness): `run_git_authed(fetch --no-tags <url>
-   +refs/heads/<default>:refs/remotes/origin/<default>)` with the explicit URL
-   `https://github.com/<slug>.git` and an explicit refspec; nothing is written to
-   `.git/config` (immutable on servers). `target_sha = rev-parse refs/remotes/origin/<default>`.
+1. **Fetch first** (base freshness; R1, plan review, unattended): `target_sha` is what the
+   remote reports, `run_git_authed(ls-remote <url> refs/heads/<default>)`, read from git's
+   output by the daemon; never a ref a worker can write. Core then fetches exactly that
+   commit, `run_git_authed(fetch --no-tags <url> +<target_sha>:refs/remotes/origin/<default>)`,
+   with the explicit URL `https://github.com/<slug>.git`; nothing is written to `.git/config`
+   (immutable on servers). If `rev-parse refs/remotes/origin/<default>` then differs from
+   `target_sha` (a worker rewrote the ref meanwhile), the freeze is refused and the step fails
+   with a question (`retry_step`, `manual`, `cancel`).
 2. **Clean tree**: `git status --porcelain=v1 -z --untracked-files=all` in the task worktree
    (admin dir pinned, `GIT_OPTIONAL_LOCKS=0`; `.switchboard/` is excluded by `info/exclude`).
    Dirty → a fix-up build attempt ("commit or discard: <files>") that consumes no cycle; at
@@ -402,6 +444,12 @@ Claude run used (each runtime trusts files the other could plant: `.claude/setti
   Rows are never deleted (`released_at`, `release_reason`). They are kept until close so the
   operator can inspect what was validated and reviewed. Disk: at most 6 candidates × 2
   checkouts per delivery (§20).
+- Checking out a worker-written commit (plan, check and review workspaces) runs git with
+  `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, as Core's pinned work-tree queries
+  already do: a committed `.gitattributes` or `.lfsconfig` can name a filter, but only the
+  immutable `.git/config` can define one, so the daemon user's global filters (git-lfs and the
+  like) never run on worker content (R2, plan review, unattended). Core's `git status` in the
+  build worktree runs the same way.
 - The check and review checkouts of the same candidate are separate on purpose: validation
   runs candidate code that may write anything into its checkout (for example a
   `.codex/config.toml` the Codex reviewer would load).
@@ -425,7 +473,9 @@ commit would hand it to the Codex reviewer. When `agent_config_paths` is non-emp
 raises a workflow question of kind `approval` before the review step: "This change edits
 agent configuration: <paths>. The reviewer will load them. Allow?" with the diff of those
 files. `allow` starts the review; `deny` returns to build as a correction packet
-("revert agent-config changes") that consumes a cycle; `manual`/`cancel` as usual. Repos
+("revert agent-config changes") that consumes a cycle like any return to the builder, so at
+the cap it raises the cap question (§7.4) instead of extending the cap (R16, plan review,
+unattended); `manual`/`cancel` as usual. Repos
 that legitimately change these files can still deliver, with one tap.
 
 ---
@@ -461,6 +511,7 @@ that legitimately change these files can still deliver, with one tap.
       - name: web
         run: [npm, test, --prefix, web-ui]
         required: true
+    macos_network: false                    # true: allow network: true commands on a macOS laptop (R4)
   review:
     checklist: docs/review-checklist.md     # read from base_sha, §6.3
   publish:
@@ -477,16 +528,32 @@ the reviewer prompt then say "no required validation is configured for this repo
 - **Server**: `sudo -u sbworker /usr/local/libexec/switchboard/check-worker <checkout> <timeout>
   <network 0|1> -- <argv…>` (new root-owned wrapper and one sudoers line, env_reset with no
   `env_keep`). The wrapper: checks the checkout is a directory directly matching
-  `<worktree_root>/<repo>/<task>.c<N>.check`, owned as expected; runs `timeout
+  `<worktree_root>/<repo>/<task>.c<N>.check` under the resolved worktrees root, whose group,
+  by name, is the worker group (`sbwork`; paths resolved with a portable "realpath -e",
+  `python3 -I -c`; R3, plan review, unattended); runs `timeout
   --kill-after=10` around `bwrap --die-with-parent --new-session --ro-bind / / --bind
   <checkout> <checkout> --tmpfs /tmp --tmpfs /srv/switchboard/accounts --tmpfs <state dir>
   --tmpfs <gh dir> --dev /dev --proc /proc [--unshare-net] --chdir <checkout>/<cwd>` with a
   fixed environment (`PATH`, `LANG`, `CI=1`, `HOME=<checkout>/.switchboard/home`,
   `TMPDIR=<checkout>/.switchboard/tmp`). bubblewrap is already required on the host by the
   Claude sandbox (`failIfUnavailable`).
-- **Laptop**: the same on Linux; on macOS a `sandbox-exec` profile (no network unless
-  `network: true`, writes only in the checkout and its tmp). No sandbox available → the
-  validation step fails as `infra_error` with the reason; doctor reports it.
+- **Laptop**: the same on Linux; on macOS a `sandbox-exec` profile (R4, plan review,
+  unattended): no network; writes only in the checkout and its tmp; no reads of the accounts
+  root, the gh dir, the state dir or any M3c credential location (`CREDENTIAL_PATHS`:
+  `~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, the Claude and Codex logins, cloud and
+  package-manager tokens); `mach-lookup` of `com.apple.SecurityServer` and
+  `com.apple.securityd` denied (no Keychain through the security daemon). A `network: true`
+  command is refused on a Mac unless the repo sets `validation.macos_network: true`
+  (admission, doctor and the runner all say so). **Best effort, documented**: the command runs
+  as the operator's own user, can read the rest of the home directory and talk to other local
+  services that the profile's `(allow default)` permits, and an opted-in network command has
+  the whole network; `sandbox-exec` is deprecated by Apple. An empty read-deny list renders
+  no read rule at all (a bare `(deny file-read*)` would deny every read). No sandbox
+  available → the validation step fails as `infra_error` with the reason; doctor reports it.
+- **No secrets in any mode**: the environment the daemon hands to the check command (server
+  sudo hop, Linux bubblewrap, macOS sandbox-exec) never carries `GH_*`, `GITHUB_*`,
+  `SWITCHBOARD_*`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or the daemon's `HOME`; tests assert it
+  for each mode (R5, plan review, unattended).
 - Commands run in order; stdout and stderr are combined into a daemon-owned file (cap 5 MB,
   the rest counted, not kept); the daemon also enforces the timeout and kills the process
   group.
@@ -685,6 +752,9 @@ Revisit after M4 with cycle data.
   (`capacity.select_account(..., exclude=builder_accounts)`). With the default Codex reviewer
   and Claude builder this holds trivially; with a Claude reviewer override it needs a second
   Claude account. Admission refuses a combination that can never satisfy it (§11.4).
+- A review run's failure question (rate limit, login) offers `retry_other_account` only onto
+  accounts no build run of the workflow used; with none left, the action is not offered
+  (R6, plan review, unattended).
 - The reviewer gets Core's receipts, not the builder's claims, in the first review.
 
 ---
@@ -713,7 +783,7 @@ right").
 | C. Always a fresh session | Rejected: discards the builder's working memory for no gain. |
 
 The new run prefers the previous build run's account (persona `preferred_accounts` first, then
-that account) and starts with `resume=<previous session id>` when it got it; Claude sessions
+that account; R16, plan review, unattended: the plan's `_start` uses this order) and starts with `resume=<previous session id>` when it got it; Claude sessions
 live in the account's config dir, Codex threads in its `CODEX_HOME`. On another account it
 starts a fresh session with `session_move.handoff_prompt`-style context (the plan, the last
 build report, the correction set). The event `step.builder_session` records `resumed` or
@@ -740,7 +810,8 @@ a workflow question of kind `failure`:
   "detail": "Review r6 still requires 2 corrections after 5 correction cycles.",
   "summary_plain": "…from the latest verdict…",
   "packets": [{"id": "vd_…/p1", "summary_plain": "…", "file": "…", "line_start": 10}],
-  "actions": ["one_more_cycle", "publish_draft", "manual", "cancel"]
+  "actions": ["one_more_cycle", "publish_draft", "manual", "cancel"],
+  "agent_config_paths": [".codex/config.toml"]
 }
 ```
 
@@ -753,16 +824,24 @@ a workflow question of kind `failure`:
   block that names the reason (the cap, after k cycles), lists every unresolved packet (its
   `summary_plain`, `file:line` and severity) and any required validation command that failed
   on that candidate. The preconditions of §8.2 are relaxed only as §8.2 states; nothing else
-  (the agent-config approval, base freshness, the exactly-one-PR rule) is skipped. The workflow
+  (the agent-config approval, base freshness, the exactly-one-PR rule) is skipped. In
+  particular (R7, plan review, unattended): when the latest candidate changes agent
+  configuration (`agent_config_paths` non-empty, listed in the cap question) and the operator
+  has not answered `allow` on an agent-config question for it, the publish step first raises
+  that question ("This draft PR would publish changes to agent configuration: <paths>.
+  Allow?", actions `allow`, `manual`, `cancel`) and publishes only after `allow`; the draft's
+  body lists the paths. The workflow
   ends `delivered` with `not_approved: true` on the PR receipt, and the dashboard and the
   "PR opened" notice say "draft, not approved".
-- `manual`: workflow `manual`; the task stays open with its branch, candidates and verdicts;
-  the operator steers it as a manual task (a `code` run on the build worktree). Nothing is
-  published.
+- `manual`: workflow `manual`; the task stays open with its branch, candidates and verdicts,
+  and becomes an ordinary `draft` (R14, plan review, unattended), so the operator can queue it
+  or start it at once (a `code` run on the build worktree; the runtime lock looks only at that
+  worktree, so the Codex review checkouts do not lock it). Nothing is published.
 - `cancel`: close the task `cancelled`.
 
 The same closed action set (with `retry_step` / `retry_validation` where they apply) is used
-by every workflow failure question. `publish_draft` is offered only on the cap question.
+by every workflow failure question; `retry_step` is always answerable (§2.3, R13).
+`publish_draft` is offered only on the cap question.
 
 ---
 
@@ -781,8 +860,14 @@ A **not-approved draft** (D12, the cap question's `publish_draft`) checks instea
 candidate is the latest frozen one of the workflow (any validation or review state); the cap
 question that offered `publish_draft` was answered with it by the operator (the answer id is
 stored in the publish step's `input_json`); the workflow is `active`; no other candidate has
-a publication operation. Its PR is always a draft and its receipt carries `not_approved:
-true`.
+a publication operation; and, when the candidate changes agent configuration, an operator
+`allow` on the agent-config question for it (R7). Its PR is always a draft and its receipt
+carries `not_approved: true`.
+
+Both variants, after the fresh fetch (§8.5; R1, plan review, unattended): the candidate's
+`base_sha` must be an ancestor of the target SHA the remote reports now. If it is not (the
+target branch was rewritten), the step fails with a question (`manual`, `cancel`) and nothing
+is pushed.
 
 ### 8.3 Operations and journal
 
@@ -804,11 +889,16 @@ Each row is inserted `pending` with its full request in one transaction, set `at
 
 **Push** (Core git, `run_git_authed`, pinned): `git push --porcelain
 https://github.com/<slug>.git <head_sha>:refs/heads/<branch>`. No force, no upstream, no
-remote name, nothing written to `.git/config` (immutable on servers). Reconcile: `git
+remote name, nothing written to `.git/config` (immutable on servers). Exit 0 is `succeeded`;
+**any non-zero exit is `uncertain`** (a rejection, or a connection lost after the remote
+updated): Core never reads git's text to decide (R10, plan review, unattended). Reconcile: `git
 ls-remote https://github.com/<slug>.git refs/heads/<branch>`: equal to `head_sha` →
 `succeeded` (adopt); absent → retry (at most 3 attempts, backoff); another SHA that is an
-ancestor of `head_sha` → retry (fast-forward); anything else → failure question ("the remote
-branch has commits Switchboard did not push"; actions `manual`, `cancel`). Never force-push.
+ancestor of `head_sha` → retry (fast-forward); anything else → failure question (actions
+`manual`, `cancel`) whose text says which case it is: "the remote branch has commits
+Switchboard did not push", or, when the remote SHA is one an earlier push of this workflow
+put there, "the remote branch holds <sha>, which Switchboard pushed for candidate c<N>; the
+new candidate does not descend from it" (R16). Never force-push.
 
 **PR** (`gh_json` with the daemon's `GH_CONFIG_DIR`): reconcile first, always — `gh pr list
 --repo <slug> --head <branch> --base <base_ref> --state all --json
@@ -833,8 +923,11 @@ Receipt (stored as `receipt_json`, shown in the dashboard and PR identity block)
  "adopted": false, "at": "2026-10-04T12:00:00+00:00"}
 ```
 
-After the PR receipt: workflow `delivered`, candidate `published`, and the task is closed
-`done` through `close_task` (worktrees released, branches kept). The inbox's "Ready to
+After the PR receipt: workflow `delivered`, candidate `published`, and - in the same
+transaction - the "PR opened" notice row (R11, plan review, unattended); then the task is
+closed `done` through `close_task` (worktrees released, branches kept) and the recorded notice
+is sent. A crash in between is finished by recovery (§12): the task is closed and the notice
+sent once, never written twice. The inbox's "Ready to
 inspect" lists delivered workflows with their PR link.
 
 ### 8.4 Repo slug
@@ -850,10 +943,14 @@ admission, so a later edit of `repos.yaml` cannot redirect a running delivery.
 
 ### 8.5 Base freshness at publication
 
-Before the push: fetch again (§3.2 step 1). If `target_sha` moved and `git merge-tree` reports
-conflicts with `head_sha`, raise a failure question: `rebuild` (a fix-up build attempt
-"rebase onto origin/<default>", which produces a new candidate that is validated and reviewed
-again; no cycle consumed, at most 2 per workflow), `publish_anyway` (open the PR; GitHub shows
+Before the push: fetch again (§3.2 step 1: the SHA from `ls-remote`), always, including after
+`publish_anyway`, and check that the candidate's base is in it (§8.2). If `target_sha` moved
+and `git merge-tree` reports conflicts with `head_sha`, raise a failure question: `rebuild` (a
+fix-up build attempt "rebase onto origin/<default>" - or, when an earlier publish attempt of
+this workflow already pushed the branch, "merge origin/<default> into the branch; do not
+rebase: <sha> is already on GitHub", so the next push is a fast-forward (R16) - which produces
+a new candidate that is validated and reviewed again; no cycle consumed, at most 2 per
+workflow), `publish_anyway` (open the PR; GitHub shows
 the conflict), `manual`, `cancel`. A clean merge publishes as is; GitHub's own CI covers the
 merge result (CI custody is out of scope).
 
@@ -909,7 +1006,11 @@ A not-approved draft (D12) puts this block first, before the plan summary, and a
 - **Important** (no file) — <packet summary_plain>
 
 **Failed required checks** (candidate `abc1234`): unit (exit 1)
+
+**Agent configuration changed** (allowed by the operator): `.codex/config.toml`
 ```
+
+(The last line appears only when the candidate changes agent configuration; R7.)
 
 A missing field leaves its section out with a one-line note; it never fails publication.
 Agent-authored text is neutralised before it reaches GitHub: `@name` mentions get a
@@ -1012,12 +1113,20 @@ v2 schema shipped with codex-cli 0.159.3).
 
 | option | verdict |
 |---|---|
-| **A. Opt into `experimentalApi`, register `ask_orchestrator` as a function dynamic tool on `thread/start`/`thread/resume`, and handle `item/tool/call` for exactly that tool name** | **Chosen**, fail-closed: if `initialize` or `thread/start` rejects it, the thread starts without the tool, the run gets a note, the prompt does not mention the tool, and the worker's questions go through `requestUserInput` (operator). Everything else in M4 works without it. |
+| **A. Opt into `experimentalApi`, register `ask_orchestrator` as a function dynamic tool on `thread/start`/`thread/resume`, and handle `item/tool/call` for exactly that tool name** | **Chosen, behind `delivery.codex_routine_tool` (default false; R8, plan review, unattended)**, fail-closed: if `initialize` or `thread/start` rejects it, the thread starts without the tool, the run gets a note, the prompt does not mention the tool, and the worker's questions go through `requestUserInput` (operator). Everything else in M4 works without it. |
 | B. An MCP server through the thread `config` | Rejected: `sbcodex` would need a socket to the daemon (it has none by design), and MCP is off by default. |
 | C. No routine questions for Codex | Rejected by D9; kept only as the fallback in A. |
 
 Every other `item/tool/call` (another tool name) keeps the `METHOD_NOT_FOUND` answer. Live
-verification is part of the M4 live checklist (§19).
+verification is part of the M4 live checklist (§17; item (c) of the plan's checklist).
+
+**The setting** (R8, plan review, unattended): `delivery.codex_routine_tool` is false by
+default and stays false until the live checklist's Codex item (the plan's item (c)) passes on the
+operator's host. While it
+is false, a Codex step run starts exactly like a manual one (no `experimentalApi`, no
+`dynamicTools`), its prompt does not mention `ask_orchestrator`, and anything its worker asks
+goes through `requestUserInput` to the operator as a `decision` question, which the
+orchestrator cannot answer. The Claude routine tool (§10.2) is always on for step runs.
 
 ### 10.4 The orchestrator side
 
@@ -1093,7 +1202,8 @@ class Brief:
 
 class IntakeSource(Protocol):
     name: str
-    def brief(self, ...) -> Brief: ...                          # source-specific capture
+    def capture(self, *args: Any, **kwargs: Any) -> Brief: ...  # source-specific capture (R16;
+                                                                # was spelled brief())
     async def on_delivered(self, task: Task, pr: PrReceipt) -> None: ...  # M4L: comment link
 
 def admit_delivery(core, manager, brief: Brief, *, personas: DeliveryPersonas,
@@ -1115,7 +1225,9 @@ A delivery is admitted when an operator-attributed action starts it, recorded on
   draft; or
 - the orchestrator calls `create_delivery(start=true)` (or `start_run` on a deliver draft)
   **during a wake caused by a user message**; Core checks the wake kind through the tool
-  context and records the message id. In any other wake (run idle, question, task start
+  context and records the message id. `admitted_via` is `orchestrator` for every chat
+  admission, whichever channel the message came through (`api` for the dashboard form and
+  Start delivery; R16, plan review, unattended). In any other wake (run idle, question, task start
   failed) the call creates a draft at most.
 
 This keeps "nothing starts because a ticket was assigned" while letting a chat request start
@@ -1149,8 +1261,13 @@ create it again, use start_run"}` instead of a bare error (M3b open item).
 ## 12. Recovery after a daemon restart
 
 Startup order: migrations, `reconcile_reservations`, `RunManager.recover` (runs, as today),
-then `DeliveryEngine.recover`, which calls `advance` for every `active` workflow. `advance` is
-idempotent, so recovery is "decide again from what is recorded".
+then `DeliveryEngine.recover`, which schedules (`kick`) an `advance` for every `active`
+workflow and returns; the daemon's start never waits for one (a slow fetch or sandbox in one
+workflow must not hold the HTTP server or the Telegram resend; R12, plan review, unattended).
+`advance` is idempotent, so recovery is "decide again from what is recorded". Then the
+Telegram channel re-sends what the operator has not received: every pending question of both
+tables (run questions and workflow questions: the plan gate, failures, the cap question),
+except routine questions that were not escalated, and every unsent Core notice (R11).
 
 | restarted during | what is recorded | recovery |
 |---|---|---|
@@ -1158,14 +1275,15 @@ idempotent, so recovery is "decide again from what is recorded".
 | an agent step, run `waiting` | the run's pending question | unchanged; the answer resumes as today |
 | between `turn_finished` and the output read | run `idle`, step `running`, no output row | `advance` reads the output now (the step_id check makes it safe) |
 | output accepted, next step not inserted | impossible: one transaction | — |
-| plan gate / failure question | pending workflow question | unchanged; re-sent to Telegram like run questions |
+| plan gate / failure question | pending workflow question | unchanged; re-sent to Telegram once, like run questions (R11) |
 | freeze | step `running`, no candidate row for the step | freeze again (fetch and reads are idempotent; `candidates.step_id` is unique) |
 | validation | validation `running`, some receipts | attempt `interrupted`; a fresh attempt in a fresh check checkout (§5.5) |
 | review creation | step `pending`, no run | start it (capacity permitting) |
 | publication, op `pending` | request recorded, never dispatched | dispatch |
 | publication, op `attempted` / `uncertain` | dispatched, result unknown | reconcile first: `ls-remote` for a push, `gh pr list --head` for the PR (§8.3); never a blind second create |
 | push `succeeded`, PR op absent | push receipt | create the PR op `pending`, reconcile, create |
-| PR `succeeded`, workflow not `delivered` | PR receipt | mark delivered, close the task |
+| PR `succeeded`, workflow not `delivered` | PR receipt | mark delivered (with the notice row), close the task, send the notice |
+| workflow `delivered`, task still open (crash before `close_task`) | delivered workflow, the notice row | close the task `done`; send the recorded notice once (R11) |
 | a waiting step (capacity) | task `queued`, step `waiting_capacity` | the queue pump starts it in order (§13.2) |
 
 A run stopped by the operator or ended by the run-level failure path (`stop` answer) fails its
@@ -1215,9 +1333,11 @@ hold it with no run; they are short and bounded (timeouts), and recovery re-driv
 
 ### 14.1 API (existing `/api` contract; OpenAPI regenerated and guarded by `tests/test_openapi.py`)
 
-- `GET /api/tasks/{id}` gains `workflow: WorkflowOut | null`: status, cycle `used/cap`,
-  personas, the open step and why it waits, and `steps[]` (kind, state, attempt, run id,
-  candidate id, started/finished).
+- `GET /api/tasks/{id}` gains `delivery: DeliveryOut | null` (named `delivery`, not
+  `workflow`, so it never collides with the task's `workflow` column; R9, plan review,
+  unattended): status, cycle `used/cap`, personas, the open step and why it waits (for a
+  capacity wait: each account and its reset time, §13.3), and `steps[]` (kind, state,
+  attempt, run id, candidate id, started/finished).
 - `GET /api/workflows/{id}/outputs/{output_id}`: a plan (Markdown, sha256, author, version), a
   build report, or a verdict with packets.
 - `GET /api/workflows/{id}/candidates`: candidates with SHAs, files, validations with
@@ -1262,7 +1382,8 @@ hold it with no run; they are short and bounded (timeouts), and recovery re-driv
 - **Run questions** (permission, decision, failure) as today; **routine questions only once
   escalated** (§10.4).
 - **One notice** (D15; `core_to_user`, rate-limited as today): "PR opened: <title> <url>"
-  ("draft, not approved" when D12 applied). Nothing else is sent: plan readiness arrives as
+  ("draft, not approved" when D12 applied). Its row is written in the delivering transaction
+  and survives a restart (R11). Nothing else is sent: plan readiness arrives as
   the plan-gate question itself; validation results, review rounds, correction cycles and
   capacity waits are dashboard-only (the task timeline and the overview).
 - Callback data stays under 64 bytes (question id + token, as today).
@@ -1402,9 +1523,11 @@ New event kinds: `workflow.created|admitted|status|cap_extended|delivered`,
 `validation.started|receipt|finished`, `verdict.recorded|stale`,
 `publication.op|reconciled`, `intake.brief`. All in the same transaction as their state change.
 
-Configuration added: `RepoConfig.github`, `.validation`, `.review.checklist`,
-`.publish.draft`; `Settings.delivery` (`max_correction_cycles: 5`, `output_retries: 2`,
-`routine_answer_minutes: 10`, `check_worker_cli`). The repo
+Configuration added: `RepoConfig.github`, `.validation` (with `macos_network: false`, R4),
+`.review.checklist`, `.publish.draft`; `Settings.delivery` (`max_correction_cycles: 5`,
+`output_retries: 2`, `routine_answer_minutes: 10`, `check_worker_cli`,
+`codex_routine_tool: false` (R8), and the plan's `fixup_cap`, `rebuild_cap`,
+`validation_log_dir`). The repo
 registry writer (`repo add`) learns to write `github:`; existing entries are untouched.
 
 ---
@@ -1439,7 +1562,11 @@ on `PATH` with a state file (`pr list/create/view`, `api user`), a bare "GitHub"
 `insteadOf` in the temp HOME's global config (as `test_m3c_flow.py`), a fake check-worker
 (direct execution with the same receipt path), and an injected clock. Each scenario writes a
 deterministic `tests/e2e/artifacts/<name>.e2e.json` (ids aliased by `Transcript`, `<tmp>`
-paths), rewritten only with `SWITCHBOARD_UPDATE_ARTIFACTS=1`.
+paths, validation output tails normalised: durations, addresses and temp paths replaced),
+rewritten only with `SWITCHBOARD_UPDATE_ARTIFACTS=1`. "Written first" is literal (R15, plan
+review, unattended): the fourteen scenario files are committed as `xfail` stubs (failure-mode
+docstrings, scenario steps, expected artifact keys) before the code they test, and each is
+turned green by the task that builds its part.
 
 | # | scenario (`test_m4_*.py`) | proves | artifact |
 |---|---|---|---|
@@ -1448,13 +1575,13 @@ paths), rewritten only with `SWITCHBOARD_UPDATE_ARTIFACTS=1`.
 | 3 | **corrections**: review r1 with 2 packets (file/line) → correction build resumes the builder session, `addressed` covers both → c2 → r2 verifies only the set (a new packet outside the delta without `regression_of` is rejected) → approved → PR | D7, §6.6, §7.2 | `m4_corrections` |
 | 4 | **failed validation**: a required command fails → Core packet with tail → cycle 1 → fix → passes; an advisory failure does not block; a wrapper refusal is `infra_error` with no cycle | §5.5 | `m4_validation` |
 | 5 | **stale verdict**: a verdict with the wrong `reviewed_sha`, wrong `evidence_digest`, or an old `step_id` is rejected with a follow-up; a verdict landing after its candidate was superseded is stored `stale` and ignored | §6.5 | `m4_stale_verdict` |
-| 6 | **cap reached**: 5 correction cycles, the 6th review still requires corrections → failure question; `one_more_cycle` continues; a second run of the scenario takes `manual` and nothing is published; a third takes `publish_draft`: one draft PR whose body says "Not approved by review" and lists the unresolved packets, through the same journal and receipts | D4, D12, §7.4 | `m4_cap` |
+| 6 | **cap reached**: 5 correction cycles, the 6th review still requires corrections → failure question; `one_more_cycle` continues; a second run of the scenario takes `manual`: nothing is published and the task is a draft that can be queued (R14); a third takes `publish_draft`: one draft PR whose body says "Not approved by review" and lists the unresolved packets, through the same journal and receipts; a fourth, whose last candidate changed agent configuration, gets the agent-config question before anything is pushed and publishes only after `allow` (R7) | D4, D12, §7.4 | `m4_cap` |
 | 7 | **exactly one PR**: the fake gh times out after creating → `uncertain` → reconcile adopts it; a pre-existing PR by another author → failure question; the fake remote already has the SHA → push adopted | §8.3 | `m4_one_pr` |
-| 8 | **restart mid-publication**: the app is rebuilt on the same state dir with an op `attempted` (push done, PR unknown), and again with push `succeeded` and no PR op; one PR results each time | §12 | `m4_restart_publication` |
-| 9 | **restart mid-steps**: restart during a build turn, between `turn_finished` and the output read, during freeze, during validation (fresh attempt), with a gate pending | §12 | `m4_restart_steps` |
-| 10 | **routine question**: a Claude builder calls `ask_orchestrator` → orchestrator `answer_question` → the run continues; a Codex reviewer's dynamic tool call; escalation to the operator; `answer_question` on a permission question and on a workflow question is refused; auto-escalation after the timeout; Codex without `experimentalApi` falls back | D9, §10 | `m4_routine` |
-| 11 | **capacity**: the Codex account cools during review → `waiting_capacity` with reason, no substitution, no Telegram message (D15), review starts when the cooldown ends (clock) | D3, D15, §13.3 | `m4_capacity` |
-| 12 | **agent-config gate**: a candidate that changes `.codex/config.toml` raises the approval; deny becomes a correction | §4.4 | `m4_agent_config` |
+| 8 | **restart mid-publication**: the app is rebuilt on the same state dir with an op `attempted` (push done, PR unknown), and again with push `succeeded` and no PR op; one PR results each time; a crash after delivering but before the task closed ends with the task closed and one notice (R11) | §12 | `m4_restart_publication` |
+| 9 | **restart mid-steps**: restart during a build turn, between `turn_finished` and the output read, during freeze (the start is not held up by it, R12), during validation (fresh attempt), with a gate pending (re-sent once) plus an escalated and an un-escalated routine question (only the escalated one is re-sent), and with a delivered workflow whose task is still open (closed, notice once) (R11) | §12 | `m4_restart_steps` |
+| 10 | **routine question**: a Claude builder calls `ask_orchestrator` → orchestrator `answer_question` → the run continues; a Codex reviewer's dynamic tool call; escalation to the operator; `answer_question` on a permission question and on a workflow question is refused; auto-escalation after the timeout; with `delivery.codex_routine_tool` off (the default) the Codex reviewer gets no tool and its question reaches the operator as a `decision`; with it on, the dynamic tool round trip works and Codex without `experimentalApi` falls back (R8) | D9, §10 | `m4_routine` |
+| 11 | **capacity**: the Codex account cools during review → `waiting_capacity` with a reason that names the account and its reset time, no substitution, no Telegram message (D15), review starts when the cooldown ends (clock) | D3, D15, §13.3 | `m4_capacity` |
+| 12 | **agent-config gate**: a candidate that changes `.codex/config.toml` raises the approval; deny becomes a correction; a deny at the cap raises the cap question again (R16) | §4.4 | `m4_agent_config` |
 | 13 | **independence and admission**: a Claude reviewer override with one Claude account is refused at admission; a repo without `validation` or `github` is refused; a pre-M4 `deliver` task still runs manually | §6.8, §11.4, D10 | `m4_admission` |
 | 14 | **carry-overs**: `create_task(start=True)` refused after creation returns the task id; `/queue` on a runtime-locked task is 409 (already fixed in `df89805`; asserted here) | §19 | `m4_carryovers` |
 
@@ -1468,7 +1595,9 @@ written as artifacts.
 
 **Live checklist** (opt-in `-m live`, recorded in the M4 execution record): fetch and push
 with the daemon's gh login to a scratch repo; `gh pr list/create/view` shapes; Codex
-`experimentalApi` + dynamic tool; Claude SDK MCP with strict config; check-worker under
+`experimentalApi` + dynamic tool (its pass is what allows turning `delivery.codex_routine_tool`
+on, R8); `sandbox-exec` on the operator's Mac (network, writes, credential reads and Keychain
+lookups denied, R4); Claude SDK MCP with strict config; check-worker under
 bwrap on the host; `safe.directory` for read-only runs (§19).
 
 ---
@@ -1492,7 +1621,7 @@ bwrap on the host; `safe.directory` for read-only runs (§19).
 | `runs.task_id` has no index (M3c) | migration 4 `runs_task` |
 | `POST /tasks/{id}/queue` parks a runtime-locked task instead of 409 (M3b final security review) | already fixed in `df89805` ("queueing a task locked to another runtime is a 409"); M4 asserts it in E2E 14 and extends it to workflow-owned tasks (§1.6) |
 | gh never verified live; push and PR creation reuse the daemon-only path (M3c) | publication uses `run_git_authed` and `gh_json` only; the live checklist (§17) covers fetch, push and the PR calls |
-| `safe.directory` for read-only runs (`GIT_CONFIG_GLOBAL=/dev/null` hides the worker's global entry) (M3b) | add `safe.directory=<checkout>` and the repo path to `READONLY_GIT_CONFIG` (command-line config is honoured for `safe.directory`), extend sudoers `env_keep` to `GIT_CONFIG_KEY_3/VALUE_3`; verify on the host |
+| `safe.directory` for read-only runs (`GIT_CONFIG_GLOBAL=/dev/null` hides the worker's global entry) (M3b) | add `safe.directory=<checkout>` and the repo path to `READONLY_GIT_CONFIG` (command-line config is honoured for `safe.directory`), extend sudoers `env_keep` to `GIT_CONFIG_KEY_3/VALUE_3` and `GIT_CONFIG_KEY_4/VALUE_4`; verify on the host. Deploy order: install the new sudoers (checked with `visudo -cf`) **before** upgrading the daemon, or read-only Codex runs are refused until it is (R16, plan review, unattended) |
 | Codex read-only runs have no writable temp dir | not needed for M4: the reviewer does not run tests (validation is Core's); documented |
 | Matched alias for a duplicate login in `account check` (M3c) | not M4 |
 
@@ -1502,10 +1631,10 @@ bwrap on the host; `safe.directory` for read-only runs (§19).
 
 | risk | mitigation |
 |---|---|
-| Codex dynamic tools are experimental and may change or be refused | Fail closed to "no routine tool" (§10.3); outputs do not depend on tools (§2.1); live check |
+| Codex dynamic tools are experimental and may change or be refused | Off by default (`delivery.codex_routine_tool`, R8) until the live check passes; when on, fail closed to "no routine tool" (§10.3); outputs do not depend on tools (§2.1) |
 | Reviewer false positives burn cycles | One consolidated set, re-review limited to the set and the delta, disputes visible, cap 5 with `one_more_cycle` and `manual` |
 | Validation needs network (dependency install) | Per-command `network: true`; warm caches from build runs; failures show the tail |
-| bwrap / sandbox-exec differences between host and laptop | One wrapper contract, doctor checks, `infra_error` never consumes a cycle |
+| bwrap / sandbox-exec differences between host and laptop | One wrapper contract, doctor checks, `infra_error` never consumes a cycle; on macOS credential reads and Keychain lookups denied and network commands opt-in per repo, the rest documented as best effort (R4) |
 | Disk: up to 6 candidates × 2 checkouts per delivery kept until close | Checkouts are worktrees (shared objects); doctor reports worktree disk use; release at close |
 | Base drift between plan approval and publication | Fetch at freeze and at publication, merge-tree check, rebuild with no cycle cost |
 | Agent-authored text reaches GitHub and other agents | Neutralised PR body; delimited data sections in prompts; capability enforced by policy, not prompts |

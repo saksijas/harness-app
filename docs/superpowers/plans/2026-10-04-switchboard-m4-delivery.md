@@ -12,6 +12,8 @@
 
 **Code on disk this plan was written against:** `main` at `cf99afb` (M3c merged), branch `switchboard-m4-plan`. Every `path:line` below was read on that tree; if a line moved, find the named function and keep the intent.
 
+**Revision (plan review, unattended, 2026-10-04):** the plan review's findings C1, I1-I16 and the minor items are applied in place below; each ruling is listed under "Decisions made in this plan" and in the spec's "Plan review rulings" table, marked "(plan review, unattended)". Task 11 and Task 13 are split into T11a/T11b and T13a/T13b (the numbers keep their a/b suffixes; nothing else is renumbered), T2 and T9 move into their own sub-waves, and the scenario files land first as `xfail` stubs in Task 18 (E2E-first).
+
 ## Global Constraints
 
 - **Never delete anything**: files, tables, columns, rows, branches, worktree directories of a closed task's branches, scratch dirs, settings, events. "Remove" is spelled release, supersede, stale, disable or archive. Unused code is marked `UNUSED` and stays. Workspaces are released with the existing `git worktree remove --force` form (`core/worktrees.py:500-507`) only when their task closes, and the `workspaces` row keeps `released_at`/`release_reason`. Branches `sb/<task>` are never deleted, locally or remotely.
@@ -21,25 +23,26 @@
 - **The M3 security rulings must not regress:**
   - every daemon git call goes through `worktrees._run_git` (pinned `GIT_DIR`/`GIT_COMMON_DIR`, `core.hooksPath=/dev/null`, `core.fsmonitor=false`, the planted-commondir refusal); authed calls through `github.run_git_authed`; fetch and push use explicit `https://github.com/<slug>.git` URLs and refspecs and never write `.git/config` (immutable on servers);
   - read-only roles stay read-only: Planner and Reviewer steps resolve to capability `read_only` (Claude `PreToolUse` + `can_use_tool`, Codex `read-only` sandbox with `.switchboard/` approvals path-checked); their git is `readonly_git_env`;
-  - MCP stays fail-closed: Claude keeps `strict_mcp_config` and gets exactly one Switchboard-provided in-process server (`switchboard_worker`); repo MCP config still loads only with `allow_mcp`; the Codex dynamic tool is registered only when `experimentalApi` is accepted and only `ask_orchestrator` is served;
+  - MCP stays fail-closed: Claude keeps `strict_mcp_config` and gets exactly one Switchboard-provided in-process server (`switchboard_worker`); repo MCP config still loads only with `allow_mcp`; the Codex dynamic tool is registered only when `delivery.codex_routine_tool` is true (default false until live checklist item (c) passes; plan review I7) and `experimentalApi` is accepted, and only `ask_orchestrator` is served;
   - Codex approvals are unchanged: command approvals always go to the operator; file changes of read-only roles only under `.switchboard/`;
   - the GitHub token never reaches a worker or a check command: `GH_*`/`GITHUB_*` stay scrubbed (`runtimes/env.py`), the gh dir stays in `denyRead` and 0700, the check-worker gets a fixed environment and masks the gh dir, the accounts root and the state dir; only Core's git and gh touch the token.
-- **SHAs, not refs:** a candidate, a workspace checkout, a verdict binding and a push all use SHAs Core recorded; nothing downstream resolves `sb/<task>` again after freeze.
+- **SHAs, not refs:** a candidate, a workspace checkout, a verdict binding and a push all use SHAs Core recorded; nothing downstream resolves `sb/<task>` again after freeze. The target SHA comes from the remote (`git ls-remote` output read by the daemon), never from a worker-writable ref such as `refs/remotes/origin/<base>` (plan review C1).
+- **No global or system git config in checkouts of worker code:** every daemon git call that checks out or reads files of a worker-written commit (detached plan/check/review checkouts, status in the build worktree) runs with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, as `_pinned_env` does for work-tree queries (`worktrees.py:224-245`), so a committed `.gitattributes`/`.lfsconfig` cannot drive the daemon user's global filters (plan review I1).
 - **Outputs are untrusted:** files under `.switchboard/` are read once, with `O_NOFOLLOW` directory fds, regular-file and `st_nlink == 1` checks, `O_NONBLOCK`, size caps and strict schemas; the bytes Core read are what it stores and hashes. Agent text reaches other agents only inside delimited data sections and reaches GitHub only neutralised.
 - **No silent substitution:** an unavailable runtime, persona or account is a wait or a refusal with its reason, never another runtime. The reviewer's account excludes every account a build run of the same workflow used.
-- **Tests (AGENTS.md):** failure modes first, failing tests before code, E2E is the main mechanism. Fakes only at external boundaries: scripted runtimes (FakeRuntime, the Claude SDK FakeClient, the scripted Codex app-server), a fake `gh` executable with a state file, a bare "GitHub" remote behind `insteadOf` in a temp `HOME`, a direct check runner standing in for the sandbox, an injected clock. Each M4 E2E scenario writes a deterministic `tests/e2e/artifacts/m4_*.e2e.json` (ids aliased by `Transcript`, `<tmp>` paths), rewritten only with `SWITCHBOARD_UPDATE_ARTIFACTS=1`. No unit tests after code.
+- **Tests (AGENTS.md):** failure modes first, failing tests before code, E2E is the main mechanism. The fourteen scenario files are committed first, as `xfail(strict=True)` stubs carrying their failure-mode docstrings, scenario steps and expected artifact keys (Task 18, the earliest point its dependencies allow); each wave-4 task turns its stubs green (plan review I15). Fakes only at external boundaries: scripted runtimes (FakeRuntime, the Claude SDK FakeClient, the scripted Codex app-server), a fake `gh` executable with a state file, a bare "GitHub" remote behind `insteadOf` in a temp `HOME`, a direct check runner standing in for the sandbox, an injected clock. Each M4 E2E scenario writes a deterministic `tests/e2e/artifacts/m4_*.e2e.json` (ids aliased by `Transcript`, `<tmp>` paths), rewritten only with `SWITCHBOARD_UPDATE_ARTIFACTS=1`. No unit tests after code.
 - **Frontend:** `web-ui/` conventions (typed `api/client.ts`, TanStack Query hooks in `api/queries.ts`, `openapi.json` + `schema.d.ts` regenerated with `uv run switchboard openapi --out web-ui/openapi.json && (cd web-ui && npm run gen:api)`, vitest + testing-library). Markdown is rendered without raw HTML. `npm run build` and `npm test` stay green.
 - **Shared-file edits are small and fenced** with the repo's existing marker style: `# M4 Task <n>` ... `# end M4 Task <n>` (TypeScript: `// M4 Task <n>`). A task touches a shared file only where the "Shared files" table says.
 - **Commit trailer** (blank line first): `Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>`. Commands run from `switchboard/`: `uv run pytest -q`; `uv run ruff check . && uv run ruff format --check .`; frontend from `switchboard/web-ui/`: `npm test && npm run build`.
 
 ## Review Focus
 
-1. **Advancing on anything but a recorded result, twice, or not at all after a restart.** An idle run, a summary or a duplicate `run_idle` advancing a step; two `advance` calls racing; a crash between closing a run and opening the next step; a step that holds the reservation forever; a workflow with no open step and no question. Expected: one open step per workflow (partial unique index), compare-and-set transitions, run `done` + reservation release + step `succeeded` + next step in one transaction, an `advance` that re-decides from rows and adopts work it already started (a run carrying the step id, a candidate keyed by step). Pinned in Tasks 2, 8 and 11; exercised by Task 22 (restart mid-steps).
-2. **Publishing anything other than the reviewed SHA, or on a stale verdict.** A worker moving `sb/<task>` after freeze, a verdict naming another SHA/base/digest/step, a verdict landing after its candidate was superseded, a re-validation changing the digest, a push of a ref name. Expected: candidates measured by Core, verdict binding checked field by field and never "corrected", stale verdicts stored and ignored, publication re-checks the binding and pushes `<head_sha>:refs/heads/<branch>`. Pinned in Tasks 4, 14 and 15; exercised by Tasks 20 and 21.
-3. **More than one PR, a force push, or a blind retry.** A lost `gh pr create` response, a crash between `attempted` and the receipt, a pre-existing PR by someone else, a remote branch with foreign commits. Expected: op rows persisted before dispatch with unique `op_key`, reconcile (`ls-remote`, `gh pr list --head`) before any retry, adopt only our own open PR at our SHA, never `--force`. Pinned in Task 15; exercised by Task 22.
-4. **Untrusted files and text.** A symlinked `.switchboard/out`, a FIFO that blocks the daemon, a hard link to a secret, a 2 GB file, deeply nested JSON, an output for another step, Markdown with raw HTML, `@mentions` and data-section delimiters in agent text. Expected: rejected with a precise follow-up, never followed, never blocking; stored as data; neutralised before GitHub and fenced in prompts. Pinned in Tasks 3, 6 and 7.
-5. **Running candidate code.** Validation as the daemon user, with network, reading the gh dir, the accounts root or the state dir; an infrastructure refusal consuming a correction cycle; a command exiting 64 being read as a wrapper refusal; a timeout leaving processes behind. Expected: check-worker as the worker user in bubblewrap (server) / `sandbox-exec` (macOS laptop), a separate preflight call that alone decides `infra_error`, process-group kill, Core-measured receipts. Pinned in Tasks 5, 10 and 14; exercised by Task 21.
-6. **Authority boundaries.** The orchestrator answering a permission, decision, failure or workflow question; admitting a delivery outside a user-message wake; a reviewer on the builder's account; a Codex runtime quietly replacing a Claude persona; a Codex thread keeping a tool it should not have; repo MCP servers loading next to `switchboard_worker`. Expected: Core-side refusals with reasons, wake-kind checks, independence enforced at admission and at review start, `strict_mcp_config` kept, dynamic tool fail-closed. Pinned in Tasks 12, 13 and 16; exercised by Tasks 20 and 23.
+1. **Advancing on anything but a recorded result, twice, or not at all after a restart.** An idle run, a summary or a duplicate `run_idle` advancing a step; two `advance` calls racing; a crash between closing a run and opening the next step; a step that holds the reservation forever; a workflow with no open step and no question. Expected: one open step per workflow (partial unique index), compare-and-set transitions, run `done` + reservation release + step `succeeded` + next step in one transaction, an `advance` that re-decides from rows and adopts work it already started (a run carrying the step id, a candidate keyed by step). Pinned in Tasks 2, 8, 11a and 11b; exercised by Task 22 (restart mid-steps).
+2. **Publishing anything other than the reviewed SHA, or on a stale verdict.** A worker moving `sb/<task>` after freeze, a verdict naming another SHA/base/digest/step, a verdict landing after its candidate was superseded, a re-validation changing the digest, a push of a ref name, a target SHA read from a worker-writable ref. Expected: candidates measured by Core, the target SHA taken from `ls-remote` and verified after the fetch, verdict binding checked field by field and never "corrected", stale verdicts stored and ignored, publication re-checks the binding and that the candidate's base is an ancestor of the fresh target, and pushes `<head_sha>:refs/heads/<branch>`. Pinned in Tasks 4, 14 and 15; exercised by Tasks 20 and 21.
+3. **More than one PR, a force push, or a blind retry.** A lost `gh pr create` response, a crash between `attempted` and the receipt, a pre-existing PR by someone else, a remote branch with foreign commits. Expected: op rows persisted before dispatch with unique `op_key`, any non-zero push treated as uncertain and reconciled (`ls-remote`, `gh pr list --head`) before any retry, adopt only our own open PR at our SHA, never `--force`. Pinned in Tasks 4 and 15; exercised by Task 22.
+4. **Untrusted files and text.** A symlinked `.switchboard/out`, a FIFO that blocks the daemon, a hard link to a secret, a 2 GB file, deeply nested JSON, an output for another step, Markdown with raw HTML, `@mentions` and data-section delimiters in agent text. Expected: rejected with a precise follow-up, never followed, never blocking; stored as data; neutralised before GitHub and fenced in prompts; a committed `.gitattributes`/`.lfsconfig` never reaches the daemon's global filters when Core checks the commit out. Pinned in Tasks 3, 4, 6 and 7.
+5. **Running candidate code.** Validation as the daemon user, with network, reading the gh dir, the accounts root, the state dir or (macOS) `~/.ssh`, `~/.config/gh`, the Keychain; an infrastructure refusal consuming a correction cycle; a command exiting 64 being read as a wrapper refusal; a timeout leaving processes behind. Expected: check-worker as the worker user in bubblewrap (server) / `sandbox-exec` (macOS laptop, `network: true` refused without a per-repo opt-in), a separate preflight call that alone decides `infra_error`, process-group kill, Core-measured receipts, `Launch.env` free of secrets in every runner mode. Pinned in Tasks 5, 10 and 14; exercised by Task 21.
+6. **Authority boundaries.** The orchestrator answering a permission, decision, failure or workflow question; admitting a delivery outside a user-message wake; a reviewer on the builder's account (including through a failure question's `retry_other_account`); a Codex runtime quietly replacing a Claude persona; a not-approved draft publishing agent-configuration changes nobody allowed; a Codex thread keeping a tool it should not have; repo MCP servers loading next to `switchboard_worker`. Expected: Core-side refusals with reasons, wake-kind checks, independence enforced at admission, at review start and in `retry_other_account`, `strict_mcp_config` kept, dynamic tool off by default and fail-closed, `publish_draft` gated by an explicit agent-config allow. Pinned in Tasks 8, 12, 13a, 13b, 14, 15 and 16; exercised by Tasks 20, 21 and 23.
 
 ---
 
@@ -59,45 +62,47 @@ Create (backend, under `switchboard/src/switchboard/`):
 - `workflow/prompts/plan-v1.md`, `revision-v1.md`, `build-v1.md`, `fixup-v1.md`, `correction-v1.md`, `review-v1.md`, `rereview-v1.md`, `followup-v1.md` - versioned phase templates, packaged.
 - `workflow/prompting.py` - template loading, sha256, slot filling, delimited data sections, the per-phase composers.
 - `workflow/questions.py` - workflow questions: raise, answer (compare-and-set), validation of answers, rendering helpers.
-- `workflow/engine.py` - `Action` types, the pure `decide(view)`, the recipe table `next_after(...)`, `DeliveryEngine` (advance loop, locks, listener, the RunManager `WorkflowGuard` implementation, recovery).
-- `workflow/agent_steps.py` - workspaces for agent steps, `StepLaunch` building, output acceptance, run completion, plan gate answers.
+- `workflow/engine.py` - `Action` types, the pure `decide(view)`, the recipe table `next_after(...)`, `DeliveryEngine` (advance loop, locks, listener, the RunManager `WorkflowGuard` implementation, `fail_step` with its default `retry_step`, recovery) (T11a).
+- `workflow/agent_steps.py` - workspaces for agent steps, `StepLaunch` building, output acceptance, run completion, plan gate answers (T11b).
 - `workflow/core_steps.py` - freeze, validate, agent-config gate, correction and cap transitions.
 - `workflow/review.py` - `check_verdict`, carried packets, the correction set, validation packets, delta classification.
 - `workflow/publication.py` - publish preconditions, base freshness, the push and PR operations, journal and reconciliation, delivered.
 - `workflow/intake.py` - `Brief`, `BriefMessage`, `DeliveryPersonas`, `ConversationSource`, `FormSource`, `IntakeSource`, admission checks, `admit_delivery`, `start_delivery`.
-- `workflow/routine.py` - routine question bodies, `answer_routine`, `escalate_routine`, `escalate_overdue`.
-- `runtimes/worker_tools.py` - the `ask_orchestrator` tool spec shared by both runtimes and the Claude in-process MCP server.
+- `workflow/routine.py` - routine question bodies, `answer_routine`, `escalate_routine`, `escalate_overdue` (T13a).
+- `runtimes/worker_tools.py` - the `ask_orchestrator` tool spec shared by both runtimes and the Claude in-process MCP server (T13a; the Codex dynamic-tool spec is used by T13b).
 - `web/workflow_api.py` - the M4 API router (task workflow, outputs, candidates, publication, plan edit, start-delivery).
 - `deploy/check-worker` (root-owned wrapper), `deploy/check-worker-cli` (sudo hop), `deploy/check-worker.sb` (macOS sandbox profile template, used in laptop mode).
 
-Modify (backend): `core/migrations.py` (version 4), `core/models.py` (`Task.workflow`, `Run.step_id`, `Question` with optional `run_id`), `core/service.py` (`_insert_task`, `create_run(step_id=)`, `_set_run_status_tx`, question lookups across both tables), `config.py` (`RepoConfig.github/validation/review/publish`, `Settings.delivery`), `core/runs.py` (`StepLaunch`, `start_step`, the `WorkflowGuard` hooks, per-workspace runtime lock, step-run failure actions, routine answers), `core/persona_resolve.py` (`snapshot_for_persona`), `core/worktrees.py` (`ensure_worktree_at`, `add_detached`, safe.directory), `core/repo_registry.py` (writes `github:`), `runtimes/base.py` (`RunSpec.routine_tool`), `runtimes/claude.py`, `runtimes/codex.py`, `runtimes/codex_rpc.py`, `runtimes/policy.py`, `orchestrator/tools.py`, `orchestrator/agent.py`, `orchestrator/policy.py`, `orchestrator/prompt.py`, `channels/telegram.py`, `channels/render.py`, `web/api.py`, `web/models.py`, `core/snapshot.py` (deliveries and routine questions in the status snapshot), `app.py`, `doctor.py`, `pyproject.toml` (package data), `deploy/sudoers`, `deploy/codex-worker` (safe.directory pairs).
+Modify (backend): `core/migrations.py` (version 4), `core/models.py` (`Task.workflow`, `Run.step_id`, `Question` with optional `run_id`), `core/service.py` (`_insert_task`, `create_run(step_id=)`, `_set_run_status_tx`, `_set_task_status_tx`, `_record_message_tx`, question lookups across both tables), `config.py` (`RepoConfig.github/validation/review/publish`, `Settings.delivery`), `core/runs.py` (`StepLaunch`, `start_step`, the `WorkflowGuard` hooks, per-workspace runtime lock, step-run failure actions, routine answers), `core/persona_resolve.py` (`snapshot_for_persona`), `core/worktrees.py` (`ensure_worktree_at`, `add_detached`, safe.directory), `core/repo_registry.py` (writes `github:`), `runtimes/base.py` (`RunSpec.routine_tool`), `runtimes/claude.py`, `runtimes/codex.py`, `runtimes/codex_rpc.py`, `runtimes/policy.py`, `orchestrator/tools.py`, `orchestrator/agent.py`, `orchestrator/policy.py`, `orchestrator/prompt.py`, `channels/telegram.py`, `channels/render.py`, `web/api.py`, `web/models.py`, `core/snapshot.py` (deliveries and routine questions in the status snapshot), `app.py`, `doctor.py`, `pyproject.toml` (package data), `deploy/sudoers`, `deploy/codex-worker` (safe.directory pairs).
 
 Create (frontend, under `switchboard/web-ui/src/`): `components/WorkflowTimeline.tsx`, `pages/PlanPage.tsx`, `lib/markdown.tsx` (text-only Markdown renderer), their tests; `web-ui/e2e/m4.spec.ts`, `web-ui/playwright.m4.config.ts`. Modify: `api/types.ts`, `api/queries.ts`, `api/schema.d.ts` + `openapi.json` (regenerated), `pages/TaskDetail.tsx`, `components/Inbox.tsx`, `components/QuestionCard.tsx`, `pages/NewTask.tsx`, `pages/Settings.tsx`, `lib/modes.ts`, `App.tsx` (one route), `package.json` (one script).
 
-Create (tests, under `switchboard/tests/`): `test_migration_4.py`, `test_workflow_records.py`, `test_outputs.py`, `test_gitops.py`, `test_validation.py`, `test_pr_body.py`, `test_github_pr.py`, `test_prompting.py`, `test_step_launch.py`, `test_workflow_questions.py`, `test_engine_decide.py`, `test_agent_steps.py`, `test_intake.py`, `test_routine.py`, `test_core_steps.py`, `test_review_verdicts.py`, `test_publication.py`, `test_orchestrator_delivery.py`, `test_api_workflow.py`, `test_docs_m4.py`, `workflow_fixtures.py` (the shared `world` fixture); `fakes/fake_gh.py`, `fakes/check_runner.py`; `e2e/m4_harness.py`, `e2e/test_m4_harness_smoke.py`, `e2e/test_m4_plan_gate.py`, `test_m4_delivery.py`, `test_m4_admission.py`, `test_m4_carryovers.py`, `test_m4_corrections.py`, `test_m4_validation.py`, `test_m4_stale_verdict.py`, `test_m4_cap.py`, `test_m4_agent_config.py`, `test_m4_one_pr.py`, `test_m4_restart_publication.py`, `test_m4_restart_steps.py`, `test_m4_routine.py`, `test_m4_capacity.py`, `e2e/m4_server.py` and their `artifacts/m4_*.e2e.json`; `live/test_m4_live.py` (opt-in). Modify: `fakes/fake_codex_app_server.py` (initialize capabilities, `item/tool/call`, file writes), `test_deploy.py`, `test_doctor.py`, `test_worktrees.py`, `test_repo_registry.py`, `test_openapi.py` (only if its guard needs the new router).
+Create (tests, under `switchboard/tests/`): `test_migration_4.py`, `test_workflow_records.py`, `test_outputs.py`, `test_gitops.py`, `test_validation.py`, `test_pr_body.py`, `test_github_pr.py`, `test_prompting.py`, `test_step_launch.py`, `test_workflow_questions.py`, `test_engine_decide.py`, `test_agent_steps.py`, `test_intake.py`, `test_routine.py`, `test_core_steps.py`, `test_review_verdicts.py`, `test_publication.py`, `test_orchestrator_delivery.py`, `test_api_workflow.py`, `test_docs_m4.py`, `workflow_fixtures.py` (the shared `world` fixture); `fakes/fake_gh.py`, `fakes/check_runner.py`; `e2e/m4_harness.py`, `e2e/test_m4_harness_smoke.py`, and (committed as `xfail` stubs by T18, turned green by T20-T23) `e2e/test_m4_plan_gate.py`, `test_m4_delivery.py`, `test_m4_admission.py`, `test_m4_carryovers.py`, `test_m4_corrections.py`, `test_m4_validation.py`, `test_m4_stale_verdict.py`, `test_m4_cap.py`, `test_m4_agent_config.py`, `test_m4_one_pr.py`, `test_m4_restart_publication.py`, `test_m4_restart_steps.py`, `test_m4_routine.py`, `test_m4_capacity.py`, `e2e/m4_server.py` and their `artifacts/m4_*.e2e.json`; `live/test_m4_live.py` (opt-in). Modify: `fakes/fake_codex_app_server.py` (initialize capabilities, `item/tool/call`, file writes), `test_deploy.py`, `test_doctor.py`, `test_worktrees.py`, `test_repo_registry.py`, `test_openapi.py` (only if its guard needs the new router).
 
 Docs: `docs/superpowers/specs/2026-10-01-switchboard-roadmap.md` (M4 as built, M4L next), `docs/superpowers/plans/README.md`, `docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md`, `switchboard/README.md`, `switchboard/deploy/README.md`, `switchboard/config.example/switchboard.yaml`, `switchboard/config.example/repos.yaml`.
 
 ## Task index
 
 - Task 1: Migration 4, model fields, Core helpers and configuration (wave 0)
-- Task 2: Workflow records and transitions (wave 1)
-- Task 3: Output contracts: strict schemas and the untrusted-file reader (wave 1)
-- Task 4: Git operations: start branch, detached workspaces, fetch, freeze measurement, push (wave 1)
-- Task 5: Validation executor, check-worker wrapper and receipts (wave 1)
-- Task 6: PR body and gh PR wrappers (wave 1)
-- Task 7: Phase prompt templates and composition (wave 1)
-- Task 8: RunManager step launches, run completion and the workflow guard (wave 1)
-- Task 9: Workflow questions: storage, answers, inbox and Telegram (wave 1)
-- Task 10: Doctor, sudoers and the safe.directory carry-over (wave 1)
-- Task 11: Delivery engine: decide, advance, agent steps, plan gate, recovery (wave 2)
-- Task 12: Intake and admission (wave 2)
-- Task 13: Routine questions: worker tools, Core semantics, auto-escalation (wave 2)
+- Task 2: Workflow records and transitions (wave 1a)
+- Task 3: Output contracts: strict schemas and the untrusted-file reader (wave 1b)
+- Task 4: Git operations: start branch, detached workspaces, fetch, freeze measurement, push (wave 1b)
+- Task 5: Validation executor, check-worker wrapper and receipts (wave 1b)
+- Task 6: PR body and gh PR wrappers (wave 1b)
+- Task 7: Phase prompt templates and composition (wave 1b)
+- Task 8: RunManager step launches, run completion and the workflow guard (wave 1b)
+- Task 9: Workflow questions: storage, answers, inbox and Telegram (wave 1c)
+- Task 10: Doctor, sudoers and the safe.directory carry-over (wave 1b)
+- Task 11a: Delivery engine core: decide, advance, guard, failures, recovery (wave 2a)
+- Task 11b: Agent steps, plan gate, the `world` fixture and app wiring (wave 2b)
+- Task 12: Intake and admission (wave 2c)
+- Task 13a: Routine questions: Core semantics, the Claude worker tool, orchestrator-side answer/escalate, auto-escalation (wave 2c)
+- Task 13b: Routine questions for Codex: the dynamic tool behind `delivery.codex_routine_tool`, the fake app-server (wave 3)
 - Task 14: Core steps: freeze, validate, verdict checks, corrections, cap, agent-config gate (wave 3)
 - Task 15: Publication: journal, push, PR, reconciliation, delivered (wave 3)
 - Task 16: Orchestrator: create_delivery, wake context, answer/escalate, carry-over (wave 3)
-- Task 17: API: workflow read models, plan edit, start-delivery, deliver task creation, inbox (wave 3)
-- Task 18: M4 E2E harness and fakes (wave 3)
+- Task 17: API: delivery read models, plan edit, start-delivery, deliver task creation, inbox (wave 3)
+- Task 18: M4 E2E harness, fakes and the `xfail` scenario stubs (wave 3, merged first)
 - Task 19: Dashboard: timeline, plan page, inbox, new deliver task, repo settings (wave 4)
 - Task 20: E2E plan gate, happy path, admission, carry-overs (scenarios 1, 2, 13, 14) (wave 4)
 - Task 21: E2E corrections, validation, stale verdict, cap, agent-config (scenarios 3, 4, 5, 6, 12) (wave 4)
@@ -108,66 +113,85 @@ Docs: `docs/superpowers/specs/2026-10-01-switchboard-roadmap.md` (M4 as built, M
 
 ## Dependency graph and waves
 
+Revised after the plan review (I14, I16; plan review, unattended): T2 runs alone first because T5 and T9 build on `transitions`/`records`; T9's API test needs T8's `workflow_guard`, so T9 follows T8; T11 and T13 are split; T12 and T13a need T11b's `world` fixture; T15 builds its test rows with raw SQL (a fenced `world.publishable(...)` helper of its own), so it does not wait for T14's candidate/verdict writers and runs beside it.
+
 ```text
-wave 0   T1 ───────────────────────────────────────────────────────────────┐
-           │                                                               │
-wave 1   T2  T3  T4  T5  T6  T7  T8  T9  T10        (all need only T1)     │
-           │   │   │   │   │   │   │   │                                   │
-wave 2   T11 ◄─ T2 T3 T4 T5 T7 T8 T9                                       │
-         T12 ◄─ T2 T4 T5 T6 T8                                              │
-         T13 ◄─ T8 T9                                                       │
-           │                                                               │
-wave 3   T14 ◄─ T3 T4 T5 T11        T15 ◄─ T4 T6 T11                        │
-         T16 ◄─ T12 T13             T17 ◄─ T9 T11 T12                       │
-         T18 ◄─ T5 T6 T11 T12 (app.build's injection points, admit_delivery)│
-           │                                                               │
-wave 4   T19 ◄─ T17                                                         │
-         T20 T21 T22 T23 ◄─ T14 T15 T16 T17 T18                             │
-           │                                                               │
-wave 5   T24 ◄─ T19 T18 (and the wave 4 E2E green)                          │
-         T25 ◄─ everything (last) ◄──────────────────────────────────────────┘
+wave 0   T1
+           │
+wave 1a  T2                                   (needs T1)
+           │
+wave 1b  T3  T4  T5  T6  T7  T8  T10          (T5 needs T2; the rest need only T1)
+           │
+wave 1c  T9 ◄─ T2 T8                          (its API test drives T8's guard)
+           │
+wave 2a  T11a ◄─ T2 T8 T9                     (decide, advance, guard, fail_step, recover)
+           │
+wave 2b  T11b ◄─ T11a T3 T4 T5 T6 T7          (agent steps, plan gate, world fixture, app.py)
+           │
+wave 2c  T12  ◄─ T11b T2 T4 T5 T6 T8
+         T13a ◄─ T11b T8 T9
+           │
+wave 3   T18  ◄─ T5 T6 T11b T12               (harness + xfail scenario stubs; merged first)
+         T13b ◄─ T13a                         (Codex tool behind delivery.codex_routine_tool)
+         T14  ◄─ T3 T4 T5 T11b
+         T15  ◄─ T4 T6 T11b T12               (test rows by raw SQL, not T14's writers)
+         T16  ◄─ T12 T13a
+         T17  ◄─ T9 T11b T12
+           │
+wave 4   T19 ◄─ T17
+         T20 T21 T22 ◄─ T14 T15 T16 T17 T18
+         T23 ◄─ T13b T14 T15 T16 T17 T18
+           │
+wave 5   T24 ◄─ T18 T19 (and the wave 4 E2E green)
+         T25 ◄─ everything (last)
 ```
 
 | wave | tasks (parallel) | merge order inside the wave | gate before the next wave |
 |---|---|---|---|
 | 0 | T1 | — | `uv run pytest -q` green |
-| 1 | T2, T3, T4, T5, T6, T7, T8, T9, T10 | any; T8 before T9 if both changed `core/runs.py` near each other (they do not: see table) | full suite green on the merged branch |
-| 2 | T11, T12, T13 | T11 first (it owns `app.py` engine wiring), then T12, T13 | full suite green |
-| 3 | T14, T15, T16, T17, T18 | T14, T15 (both register with T11's engine), then T16, T17, T18 | full suite green; `npm test` green |
-| 4 | T19, T20, T21, T22, T23 | any (each E2E task owns its files; harness additions are appended) | every `m4_*.e2e.json` committed and stable on two consecutive runs |
+| 1a | T2 | — | full suite green |
+| 1b | T3, T4, T5, T6, T7, T8, T10 | any (T4 and T10 both touch `core/worktrees.py` in separate fenced blocks) | full suite green on the merged branch |
+| 1c | T9 | — | full suite green |
+| 2a | T11a | — | full suite green |
+| 2b | T11b | — | full suite green (it owns `app.py` engine wiring and creates `tests/workflow_fixtures.py`) |
+| 2c | T12, T13a | T12, then T13a | full suite green |
+| 3 | T18, T13b, T14, T15, T16, T17 | T18 first (the `xfail` stubs land before anything they test), then T13b, T14, T15 (both register with T11a's engine), T16, T17 | full suite green (stubs report `xfail`); `npm test` green |
+| 4 | T19, T20, T21, T22, T23 | any (each E2E task owns its files and turns its own stubs green; harness additions are appended) | every `m4_*.e2e.json` committed and stable on two consecutive runs; no `xfail` left in `tests/e2e/test_m4_*.py` |
 | 5 | T24, then T25 | T24 then T25 | the final verification in Task 25 |
 
 Each task's subagent works on its own branch from the merged result of the previous wave and merges back with `git merge --no-ff`; a conflict outside a fenced block means a task strayed from the table below and is fixed by the task that strayed.
 
 ## Shared files (who edits what)
 
-Every edit in a shared file is fenced `# M4 Task <n>` / `# end M4 Task <n>`.
+Every edit in a shared file is fenced `# M4 Task <n>` / `# end M4 Task <n>` (with the a/b suffix where a task is split, e.g. `# M4 Task 11b`). Redrawn after the plan review (I14, I16).
 
 | file | Task (wave): region |
 |---|---|
 | `core/migrations.py` | T1 (0): appends version 4 |
 | `core/models.py` | T1 (0): `Task.workflow`, `Run.step_id`, `Question` optional `run_id`, `workflow_id`, `step_id`, `from_workflow_row`, `QUESTION_KINDS` |
-| `core/service.py` | T1 (0): `_insert_task`, `create_task(workflow=)`, `create_run(step_id=)`, `_set_run_status_tx`, `get_question` fallback, `pending_workflow_questions`, `all_pending_questions` |
-| `config.py` | T1 (0): new models after `RepoConfig`, four `RepoConfig` fields, `DeliverySettings`, `Settings.delivery` |
+| `core/service.py` | T1 (0): `_insert_task`, `create_task(workflow=)`, `create_run(step_id=)`, `_set_run_status_tx`, `_set_task_status_tx`, `_record_message_tx`, `get_question` fallback, `pending_workflow_questions`, `all_pending_questions` |
+| `config.py` | T1 (0): new models after `RepoConfig`, four `RepoConfig` fields, `ValidationConfig.macos_network`, `DeliverySettings` (incl. `codex_routine_tool`), `Settings.delivery` |
 | `pyproject.toml` | T1 (0): package-data globs for `workflow/prompts/*.md` and `workflow/schemas/*.json` |
-| `core/runs.py` | T8 (1): `StepLaunch`, `WorkflowGuard`, `_start(launch=)`, `start_step`, `check_runtime_lock(worktree=)`, `_queue_runtime`, `pump_queue` hook, `failed` actions for step runs, `answer` routing, `stop`/`close_task` hooks, `close_session`; T13 (2): `validate_answer` routine branch, `_spec` `routine_tool` |
-| `core/persona_resolve.py` | T8 (1): `snapshot_for_persona` (appended) |
-| `core/worktrees.py` | T4 (1): `ensure_worktree_at`, `add_detached` appended after `release_worktree`; T10 (1): `READONLY_GIT_CONFIG` / `readonly_git_env` safe.directory |
-| `core/repo_registry.py` | T12 (2): `_entry` / `_appended_text` write `github:` |
-| `runtimes/base.py` | T13 (2): `RunSpec.routine_tool` |
-| `runtimes/claude.py`, `runtimes/codex.py`, `runtimes/codex_rpc.py`, `runtimes/policy.py` | T13 (2) only |
-| `orchestrator/agent.py` | T13 (2): `Orchestrator.available` property; T16 (3): wake context, message ids, `_describe` |
+| `workflow/transitions.py`, `workflow/records.py` | T2 (1a) creates; T14 (3): candidate/verdict writers, `live_workspace`, `get_verdict`; T15 (3): op writers, `deliver_tx` - each appended in its own fenced block at the end |
+| `core/worktrees.py` | T4 (1b): `NO_GLOBAL_GIT_CONFIG`, `ensure_worktree_at`, `add_detached` appended after `release_worktree`; T10 (1b): `READONLY_GIT_CONFIG` / `readonly_git_env` safe.directory |
+| `core/runs.py` | T8 (1b): `StepLaunch`, `WorkflowGuard` (incl. `excluded_accounts`), `_start(launch=)`, `start_step`, `check_runtime_lock(worktree=)`, `_queue_runtime`, `pump_queue` hook, `failed` actions for step runs, `_other_accounts` exclusion, `answer` routing, `stop`/`close_task` hooks, `close_session`; T13a (2c): `validate_answer` routine branch, `_spec` `routine_tool`, `record_runtime_event` |
+| `core/persona_resolve.py` | T8 (1b): `snapshot_for_persona` (appended) |
+| `web/api.py` | T8 (1b): `/tasks/{id}/queue` and `/tasks/{id}/close` refusals; T9 (1c): `/inbox` covers both tables; T17 (3): `create_task` deliver branch, `task` adds `delivery`, `repos` fields, `include_router(workflow_router(...))` |
+| `web/models.py` | T9 (1c): `QuestionOut` fields; T17 (3): `TaskDetailOut.delivery`, `InboxOut.delivered`, `RepoOut` fields, new delivery models |
+| `channels/render.py`, `channels/telegram.py` | T9 (1c): workflow question render, callbacks, text replies, `notice`/`post_recorded`, `_queue_question`/`_inbox_text` branches, `resend_undelivered` over `all_pending_questions()` and Core notices; T13a (2c): routine filter in `listener` and `resend_undelivered`, the escalated routine render |
+| `app.py` | T11b (2b): engine construction, guard, listener, lifespan recovery (`engine.recover()` kicks, never awaits `advance`), `build()` keywords `check_runner`/`gh_runner`/`monotonic`; T13a (2c): `RoutineRouter` and escalation in `tick_forever`; T16 (3): `WakeContext` wiring; T17 (3): `engine` into `api_router` |
+| `tests/workflow_fixtures.py` | T11b (2b) creates the `world` fixture; T12, T13a (2c) and T13b, T14, T15, T16 (3) append helpers in their own fenced blocks at the end (an end-of-file merge conflict is resolved by keeping both blocks) |
+| `core/repo_registry.py` | T12 (2c): `_entry` / `_appended_text` write `github:` |
+| `runtimes/base.py` | T13a (2c): `RunSpec.routine_tool`, `RuntimeCallbacks.record_runtime_event` |
+| `runtimes/claude.py`, `runtimes/policy.py` | T13a (2c) only |
+| `runtimes/codex.py`, `runtimes/codex_rpc.py` | T13b (3) only |
+| `orchestrator/agent.py` | T13a (2c): `Orchestrator.available` property; T16 (3): wake context, message ids, `_describe` |
 | `orchestrator/tools.py`, `orchestrator/policy.py`, `orchestrator/prompt.py`, `core/snapshot.py` | T16 (3) only |
-| `workflow/transitions.py`, `workflow/records.py` | T2 (1) creates; T14 (3): candidate/verdict writers, `live_workspace`, `get_verdict`; T15 (3): op writers, `deliver_tx` - each appended in its own fenced block at the end |
-| `tests/workflow_fixtures.py` | T11 (2) creates the `world` fixture; T12, T13 (2) and T14, T15, T16 (3) append helpers in their own fenced blocks at the end (an end-of-file merge conflict is resolved by keeping both blocks) |
-| `channels/render.py`, `channels/telegram.py` | T9 (1): workflow question render, callbacks, text replies, `notice`, `_queue_question`/`_inbox_text` branches; T13 (2): routine filter in `listener` and the escalated routine render |
-| `web/models.py` | T9 (1): `QuestionOut` fields; T17 (3): `TaskDetailOut.workflow`, `InboxOut.delivered`, `RepoOut` fields, new workflow models |
-| `web/api.py` | T8 (1): `/tasks/{id}/queue` and `/tasks/{id}/close` refusals; T9 (1): `/inbox` covers both tables; T17 (3): `create_task` deliver branch, `task` adds `workflow`, `repos` fields, `include_router(workflow_router(...))` |
-| `app.py` | T11 (2): engine construction, guard, listener, lifespan recovery, `build()` keywords `check_runner`/`gh_runner`/`monotonic`; T13 (2): `RoutineRouter` and escalation in `tick_forever`; T16 (3): `WakeContext` wiring; T17 (3): `engine` into `api_router` |
-| `doctor.py` | T10 (1) only |
-| `deploy/sudoers` | T10 (1) only (`env_keep` +2 pairs, the check-worker line) |
-| `tests/fakes/fake_codex_app_server.py` | T13 (2): initialize capabilities, `item/tool/call`; T18 (3): `write` step |
+| `doctor.py` | T10 (1b) only |
+| `deploy/sudoers` | T10 (1b) only (`env_keep` +2 pairs, the check-worker line) |
+| `tests/fakes/fake_codex_app_server.py` | T13b (3): initialize capabilities, `item/tool/call`; T18 (3): `write` step - separate fenced blocks, T18 merges first |
 | `tests/e2e/m4_harness.py` | T18 (3) creates; T20-T23 (4) may append helpers at the end only |
+| `tests/e2e/test_m4_*.py` (the fourteen scenario files) | T18 (3) creates each as an `xfail` stub; T20 (1, 2, 13, 14), T21 (3, 4, 5, 6, 12), T22 (7, 8, 9), T23 (10, 11) replace the stub bodies of their own files only |
 | `web-ui/src/**` | T19 (4) only; T24 (5): `e2e/m4.spec.ts`, `playwright.m4.config.ts`, `package.json` script |
 
 ---
@@ -177,7 +201,7 @@ Every edit in a shared file is fenced `# M4 Task <n>` / `# end M4 Task <n>`.
 **Files:**
 - Modify: `switchboard/src/switchboard/core/migrations.py` (append version 4 to `MIGRATIONS`, `:16`)
 - Modify: `switchboard/src/switchboard/core/models.py` (`Task` `:11`, `Run` `:33`, `Question` `:55`)
-- Modify: `switchboard/src/switchboard/core/service.py` (`create_task` `:117`, `create_run` `:262`, `set_run_status` `:341`, `get_question` `:669`, `pending_questions` `:677`)
+- Modify: `switchboard/src/switchboard/core/service.py` (`create_task` `:117`, `set_task_status` `:218`, `create_run` `:262`, `set_run_status` `:341`, `get_question` `:669`, `pending_questions` `:677`, `record_message` `:733`)
 - Modify: `switchboard/src/switchboard/config.py` (after `RepoConfig` `:45`; `Settings` `:155`)
 - Modify: `switchboard/pyproject.toml` (`[tool.setuptools.package-data]`)
 - Create: `switchboard/src/switchboard/workflow/__init__.py` (empty), `workflow/prompts/.keep`, `workflow/schemas/.keep` (so the globs and later tasks have a home)
@@ -192,8 +216,10 @@ Every edit in a shared file is fenced `# M4 Task <n>` / `# end M4 Task <n>`.
   - `Core._insert_task(task_id, title, repo, *, body, linear_id, runtime, queued, mode, persona_id, workflow) -> None` (inside a transaction, with its `task.created` event); `Core.create_task(..., workflow: str = "manual")`.
   - `Core.create_run(..., step_id: str | None = None)`.
   - `Core._set_run_status_tx(run_id, status, **data) -> None` (inside a transaction; releases the run's reservation for `done`/`stopped` exactly as `set_run_status` does today); `set_run_status` wraps it.
+  - `Core._set_task_status_tx(task_id, status) -> None` (the body of `set_task_status`, `service.py:218-241`, inside the caller's transaction; `set_task_status` wraps it). Used by the `manual` action, which sets the task `draft` in the transaction that closes its workflow as `manual` (plan review I13).
+  - `Core._record_message_tx(direction, channel, text, *, question_id=None) -> str` (the body of `record_message`, `service.py:733-757`, inside the caller's transaction; returns the message id; `record_message` wraps it). Used by `deliver_tx` to write the "PR opened" notice row in the delivering transaction (plan review I10).
   - `Core.get_question(qid)` finds run and workflow questions; `Core.pending_workflow_questions() -> list[Question]`; `Core.all_pending_questions() -> list[Question]` (both tables, oldest first). `Core.pending_questions()` stays run-only (its callers dereference `run_id`).
-  - Config: `ValidationCommand`, `ValidationConfig`, `ReviewConfig`, `PublishConfig`, `DeliverySettings`; `RepoConfig.github: str | None`, `.validation: ValidationConfig | None`, `.review: ReviewConfig`, `.publish: PublishConfig`; `Settings.delivery: DeliverySettings`.
+  - Config: `ValidationCommand`, `ValidationConfig` (with `macos_network: bool = False`, the per-repo opt-in for `network: true` commands on macOS laptops, plan review I3), `ReviewConfig`, `PublishConfig`, `DeliverySettings` (with `codex_routine_tool: bool = False`, plan review I7); `RepoConfig.github: str | None`, `.validation: ValidationConfig | None`, `.review: ReviewConfig`, `.publish: PublishConfig`; `Settings.delivery: DeliverySettings`.
 
 Schema (one statement per entry, additive only; forward `REFERENCES` to tables created later in the same migration are legal in SQLite, foreign keys are checked at insert time):
 
@@ -360,6 +386,10 @@ class ValidationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     commands: list[ValidationCommand] = Field(default_factory=list, max_length=20)
+    # Plan review I3 (unattended): on a macOS laptop a `network: true` command
+    # is refused unless the operator opts this repo in explicitly; sandbox-exec
+    # with network open is weaker than bubblewrap's namespace (spec §5.3).
+    macos_network: bool = False
 
     @model_validator(mode="after")
     def _unique_names(self) -> Self:
@@ -394,6 +424,10 @@ class DeliverySettings(BaseModel):
     fixup_cap: int = Field(default=2, ge=0, le=5)  # per candidate (spec §3.2)
     rebuild_cap: int = Field(default=2, ge=0, le=5)  # per workflow (spec §8.5)
     routine_answer_minutes: int = Field(default=10, ge=1, le=1440)
+    # Plan review I7 (unattended): Codex's experimentalApi + dynamic tools stay
+    # off until live checklist item (c) passes; off, a Codex worker's questions
+    # go to the operator as `decision` questions (requestUserInput).
+    codex_routine_tool: bool = False
     # Server: the sudo hop deploy/check-worker-cli. None: laptop mode, the
     # daemon starts bwrap (Linux) or sandbox-exec (macOS) itself (Task 5).
     check_worker_cli: Path | None = None
@@ -401,9 +435,9 @@ class DeliverySettings(BaseModel):
     validation_log_dir: Path | None = None
 ```
 
-and in `RepoConfig` (fenced): `github: str | None = None` (validated with `SLUG_RE`, a trailing `.git` stripped, the name part not `.`/`..`), `validation: ValidationConfig | None = None`, `review: ReviewConfig = Field(default_factory=ReviewConfig)`, `publish: PublishConfig = Field(default_factory=PublishConfig)`; in `Settings`: `delivery: DeliverySettings = Field(default_factory=DeliverySettings)` and a validator that `delivery.check_worker_cli` is absolute when set and required when `worker_user` is set and any repo has a `validation` block (a model validator on `Config`, since repos live there). `RepoConfig` keeps pydantic's default `extra="ignore"` (an older daemon must still read a newer `repos.yaml`); the new nested models forbid unknown keys, so a typo inside `validation:` is an error at load and at `reload_repos` (which keeps the old list, `config.py:468-475`).
+and in `RepoConfig` (fenced): `github: str | None = None` (validated with `SLUG_RE`, a trailing `.git` stripped, the name part not `.`/`..`), `validation: ValidationConfig | None = None`, `review: ReviewConfig = Field(default_factory=ReviewConfig)`, `publish: PublishConfig = Field(default_factory=PublishConfig)`; in `Settings`: `delivery: DeliverySettings = Field(default_factory=DeliverySettings)` and a validator that `delivery.check_worker_cli` is absolute when set and required when `worker_user` is set and any repo has a `validation` block (a model validator on `Config`, since repos live there). `RepoConfig` keeps pydantic's default `extra="ignore"` (an older daemon must still read a newer `repos.yaml`); the new nested models forbid unknown keys, so a typo inside `validation:` is an error at load and at `reload_repos` (which keeps the old list, `config.py:419`).
 
-Failure modes to pin: (1) a pre-M4 database (version 3, with tasks, runs, run questions, a held reservation) migrates with every row intact, tasks read `workflow == "manual"`, runs `step_id is None`, and `Task.from_row`/`Run.from_row` still work (they splat every column into the dataclass, so a new column without a dataclass field would raise `TypeError` on every read); (2) a second process that already migrated (version 4) is a no-op; (3) the partial index refuses a second open step for one workflow and a second pending workflow question; (4) `create_task` without `workflow` writes `manual`, and `_insert_task` called outside a transaction is a programming error (asserted with `conn.in_transaction`); (5) `_set_run_status_tx(..., "done")` releases exactly the run's held reservation and nothing else, and `set_run_status` behaves exactly as before; (6) `get_question` finds a workflow question by id and still raises `NotFound` for an unknown id; `pending_questions()` never returns a workflow question (Telegram's `_inbox_text` and the overview dereference `run_id`); (7) config: `run: "uv run pytest"` (a string), `cwd: ../x`, `cwd: /abs`, `timeout_seconds: 0`, two commands named `unit`, an unknown key under `validation`, `github: "a/b/c"`, `github: "-/."` are refused with the field named; `repos.yaml` without the new keys loads unchanged; `github: "Octo/App.git"` reads as `Octo/App`.
+Failure modes to pin: (1) a pre-M4 database (version 3, with tasks, runs, run questions, a held reservation) migrates with every row intact, tasks read `workflow == "manual"`, runs `step_id is None`, and `Task.from_row`/`Run.from_row` still work (they splat every column into the dataclass, so a new column without a dataclass field would raise `TypeError` on every read); (2) a second process that already migrated (version 4) is a no-op; (3) the partial index refuses a second open step for one workflow and a second pending workflow question; (4) `create_task` without `workflow` writes `manual`, and `_insert_task` called outside a transaction is a programming error (asserted with `conn.in_transaction`); (5) `_set_run_status_tx(..., "done")` releases exactly the run's held reservation and nothing else, and `set_run_status` behaves exactly as before; `_set_task_status_tx` and `_record_message_tx` refuse to run outside a transaction, roll back with it, and their wrappers behave exactly as `set_task_status`/`record_message` do today; (6) `get_question` finds a workflow question by id and still raises `NotFound` for an unknown id; `pending_questions()` never returns a workflow question (Telegram's `_inbox_text` and the overview dereference `run_id`); (7) config: `run: "uv run pytest"` (a string), `cwd: ../x`, `cwd: /abs`, `timeout_seconds: 0`, two commands named `unit`, an unknown key under `validation`, `github: "a/b/c"`, `github: "-/."` are refused with the field named; `repos.yaml` without the new keys loads unchanged; `github: "Octo/App.git"` reads as `Octo/App`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -541,6 +575,21 @@ def test_set_run_status_tx_releases_only_the_runs_claim(tmp_path):
     assert core.get_run(run.id).status == "done"
 
 
+def test_task_status_and_message_tx_roll_back_together(tmp_path):
+    # Plan review I10/I13: the manual action and deliver_tx write these inside
+    # their own transaction; a failure later in it leaves neither behind.
+    core = Core(connect(tmp_path / "db.sqlite"))
+    task = core.create_task("t", "app")
+    with pytest.raises(AssertionError):
+        core._record_message_tx("core_to_user", "telegram", "PR opened")
+    with pytest.raises(RuntimeError), core.tx():
+        core._set_task_status_tx(task.id, "queued")
+        core._record_message_tx("core_to_user", "telegram", "PR opened")
+        raise RuntimeError("later step failed")
+    assert core.get_task(task.id).status == "draft"
+    assert core.undelivered_messages("core_to_user", "telegram") == []
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -658,6 +707,8 @@ Split `set_run_status`:
             self._set_run_status_tx(run_id, status, **data)
         return self.get_run(run_id)
 ```
+
+`set_task_status` and `record_message` are split the same way: `_set_task_status_tx(task_id, status)` holds today's body (`service.py:218-241`: the queue position, the backstop release on `done`/`cancelled`, the `task.status` event) and `_record_message_tx(direction, channel, text, *, question_id=None) -> str` holds today's insert and `message.recorded` event (`service.py:733-757`); both assert `self.conn.in_transaction`, and the public methods wrap them in `with self.tx():` (behaviour unchanged).
 
 Questions:
 
@@ -1082,13 +1133,13 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Produces (`workflow/outputs.py`):
   - caps `JSON_CAP = 256 * 1024`, `MD_CAP = 200 * 1024`, `MAX_DEPTH = 32`.
   - `class OutputMissing(Exception)`, `class OutputRejected(Exception)` (message = the problem, short, no file content).
-  - `out_dir_rel(step_id) -> str` = `.switchboard/out/<step_id>`; `ensure_out_dir(workspace: Path, step_id: str) -> Path` (creates `.switchboard/out/<step_id>/` with the `private_tmp` symlink refusal rules, `worktrees.py:514-532`; idempotent).
+  - `out_dir_rel(step_id) -> str` = `.switchboard/out/<step_id>`; `ensure_out_dir(workspace: Path, step_id: str) -> Path` (creates `.switchboard/out/<step_id>/` with the no-follow and ownership rules of `private_tmp`/`_ensure_excluded` (`worktrees.py:514-560`), done with directory fds so nothing is followed even for an instant: each level is opened `O_DIRECTORY | O_NOFOLLOW` relative to its parent's fd and created with `mkdir(dir_fd=)`; a symlink or non-directory at any level is refused; the `<step_id>` directory itself must be owned by the daemon's uid (only Core creates it); idempotent; plan review minor item).
   - `read_output_file(workspace: Path, step_id: str, name: str, cap: int) -> tuple[bytes, str]` (bytes, `sha256` hex) - raises `OutputMissing` / `OutputRejected`.
   - `parse_json(data: bytes) -> Any` (strict UTF-8, depth ≤ `MAX_DEPTH`, no NaN/Infinity, duplicate keys rejected) - raises `OutputRejected`.
   - `@dataclass(frozen=True) Read(ok: bool, kind: str, schema: str, body: dict | None, text: str | None, sha256: str, problems: tuple[str, ...])`.
   - `read_step_output(kind: str, workspace: Path, step_id: str) -> Read` (never raises for anything the worker controls; `sha256` is of the canonical concatenation of the files read, `"0"*64` when nothing was read).
 
-Failure modes to pin (the worker controls everything under `.switchboard/`): (1) `.switchboard` or `out` or `<step_id>` is a symlink (to `/etc`, to the account dir) → rejected, never followed; (2) the file is a symlink, a directory, a FIFO (an `open` without `O_NONBLOCK` would block the daemon forever), a socket or a device → rejected; (3) a hard link to a file elsewhere (`st_nlink > 1`) → rejected; (4) a file over the cap (a 2 GB file) → rejected after reading at most `cap + 1` bytes; (5) invalid UTF-8, a BOM-less UTF-16 file, `NaN`, duplicate keys, 10 000 nested arrays → rejected without a `RecursionError`; (6) `additionalProperties` (an extra key), a missing key, a wrong type (`"1"` for an int; strict mode) → rejected with the JSON path; (7) `step_id` echoing another step (an old file left in `.switchboard/`) → rejected; (8) a plan with `open_decisions` non-empty, zero acceptance criteria, or `plan.md` missing → rejected; (9) the file swapped after Core read it → the stored bytes and sha are the ones read (the reader returns bytes, nothing re-reads); (10) a verdict saying `ACCEPT_WITH_REVIEWER_FIX` → rejected; `REWORK_REQUIRED` → read as `corrections_required`; (11) the committed JSON Schema files match the models (a model edit without regenerating fails a test).
+Failure modes to pin (the worker controls everything under `.switchboard/`): (1) `.switchboard` or `out` or `<step_id>` is a symlink (to `/etc`, to the account dir) → rejected, never followed, by the reader and by `ensure_out_dir` (which creates nothing inside the symlink's target); (2) the file is a symlink, a directory, a FIFO (an `open` without `O_NONBLOCK` would block the daemon forever), a socket or a device → rejected; (3) a hard link to a file elsewhere (`st_nlink > 1`) → rejected; (4) a file over the cap (a 2 GB file) → rejected after reading at most `cap + 1` bytes; (5) invalid UTF-8, a BOM-less UTF-16 file, `NaN`, duplicate keys, 10 000 nested arrays → rejected without a `RecursionError`; (6) `additionalProperties` (an extra key), a missing key, a wrong type (`"1"` for an int; strict mode) → rejected with the JSON path; (7) `step_id` echoing another step (an old file left in `.switchboard/`) → rejected; (8) a plan with `open_decisions` non-empty, zero acceptance criteria, or `plan.md` missing → rejected; (9) the file swapped after Core read it → the stored bytes and sha are the ones read (the reader returns bytes, nothing re-reads); (10) a verdict saying `ACCEPT_WITH_REVIEWER_FIX` → rejected; `REWORK_REQUIRED` → read as `corrections_required`; (11) the committed JSON Schema files match the models (a model edit without regenerating fails a test).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1140,6 +1191,17 @@ def test_symlinked_directories_are_never_followed(tmp_path, where):
     os.symlink(target, link)
     r = outputs.read_step_output("plan", tmp_path, STEP)
     assert not r.ok and any("not a plain directory" in p for p in r.problems)
+
+
+def test_ensure_out_dir_never_follows_a_planted_symlink(tmp_path):
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    os.symlink(target, ws / ".switchboard")
+    with pytest.raises(OSError, match="not a plain directory"):
+        outputs.ensure_out_dir(ws, STEP)
+    assert list(target.iterdir()) == []  # nothing created where the link points
 
 
 def test_fifo_hardlink_symlink_and_oversize_files_are_rejected(tmp_path):
@@ -1264,18 +1326,32 @@ def out_dir_rel(step_id: str) -> str:
 
 
 def ensure_out_dir(workspace: Path, step_id: str) -> Path:
-    """Create .switchboard/out/<step_id>/ (Core does, before the run starts),
-    refusing a planted symlink or non-directory at every level."""
-    path = workspace
-    for part in (SWITCHBOARD_DIR, "out", step_id):
-        path = path / part
-        try:
-            path.mkdir(exist_ok=True)
-        except FileExistsError:
-            pass
-        if path.is_symlink() or not path.is_dir():
-            raise OSError(f"{path} is not a plain directory; refusing to use it")
-    return path
+    """Create .switchboard/out/<step_id>/ (Core does, before the run starts).
+
+    Plan review (unattended): the same no-follow and ownership rules as
+    worktrees.private_tmp/_ensure_excluded, with directory fds: a path-based
+    mkdir would follow a `.switchboard` symlink planted a moment earlier and
+    create `out/` wherever it points. Every level is mkdir'd and opened
+    relative to its parent's fd with O_NOFOLLOW; the step's own directory must
+    belong to the daemon (Core is the only creator of `<step_id>/`)."""
+    fds = [os.open(workspace, _DIR_FLAGS)]
+    try:
+        for part in (SWITCHBOARD_DIR, "out", step_id):
+            try:
+                os.mkdir(part, 0o775, dir_fd=fds[-1])
+            except FileExistsError:
+                pass
+            try:
+                fds.append(os.open(part, _DIR_FLAGS, dir_fd=fds[-1]))
+            except OSError as exc:
+                raise OSError(f"{workspace}/{out_dir_rel(step_id)}: {part} is not a plain"
+                              " directory; refusing to use it") from exc
+        if os.fstat(fds[-1]).st_uid != os.getuid():
+            raise OSError(f"{workspace}/{out_dir_rel(step_id)} is not ours; refusing to use it")
+    finally:
+        for fd in reversed(fds):
+            os.close(fd)
+    return workspace / out_dir_rel(step_id)
 
 
 def read_output_file(workspace: Path, step_id: str, name: str, cap: int) -> tuple[bytes, str]:
@@ -1447,7 +1523,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ### Task 4: Git operations: start branch, detached workspaces, fetch, freeze measurement, push
 
 **Files:**
-- Modify: `switchboard/src/switchboard/core/worktrees.py` (append `ensure_worktree_at`, `add_detached` after `release_worktree`, `:500-507`)
+- Modify: `switchboard/src/switchboard/core/worktrees.py` (append `NO_GLOBAL_GIT_CONFIG`, `ensure_worktree_at`, `add_detached` after `release_worktree`, `:500-507`; factor the two planted-commondir checks of `_run_git` (`:70-80`) into `refuse_planted(git_dir, admin_dir)`, which `_run_git` calls unchanged)
 - Create: `switchboard/src/switchboard/workflow/gitops.py`
 - Test: `switchboard/tests/test_gitops.py`
 
@@ -1455,13 +1531,14 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Consumes: `worktrees._git`, `worktrees._run_git(repo, args, *, admin_dir, work_tree, timeout, config_args, extra_env)` (`:36`), `worktrees._DIFF`, `_numstat`, `FileChange`, `exclude_artifacts`, `WorktreeError`, `GIT_TIMEOUT_SECONDS`; `github.GitHubAuth`, `github.run_git_authed(auth, repo, args, *, timeout)` (`github.py:178`), `REMOTE_GIT_TIMEOUT_SECONDS`.
 - Produces (`core/worktrees.py`, fenced `# M4 Task 4`):
   - `ensure_worktree_at(repo: RepoConfig, root: Path, task_id: str, start_sha: str) -> tuple[Path, str]`: like `ensure_worktree` (`:465`) but a new branch `sb/<task_id>` starts at `start_sha` (`worktree add --no-track -b <branch> <path> <start_sha>`); an existing path or branch is reused as is (recovery); a 40-hex check on `start_sha`.
-  - `add_detached(repo: RepoConfig, path: Path, sha: str) -> Path`: `worktree prune`, then `worktree add --detach <path> <sha>`; refuses an existing path (`WorktreeError`); calls `exclude_artifacts(repo)`.
+  - `NO_GLOBAL_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}` (plan review I1).
+  - `add_detached(repo: RepoConfig, path: Path, sha: str) -> Path`: `worktree prune`, then `worktree add --detach <path> <sha>` run through `_run_git(..., extra_env=NO_GLOBAL_GIT_CONFIG)`, so the checkout of a worker-written commit never applies a filter, `lfs` hook or other setting from the daemon user's global or system config (a committed `.gitattributes`/`.lfsconfig` can name a filter, but only the immutable `.git/config` can define one); refuses an existing path (`WorktreeError`); calls `exclude_artifacts(repo)`. Used for the plan, check and review workspaces.
 - Produces (`workflow/gitops.py`; all blocking, call from `asyncio.to_thread`; all git through the pinned helpers):
   - `HEX40 = re.compile(r"^[0-9a-f]{40}$")`; `remote_url(slug) -> str` = `https://github.com/<slug>.git` (slug re-validated with `config.SLUG_RE`).
-  - `@dataclass(frozen=True) Fetched(target_ref: str, target_sha: str)`; `fetch_target(auth, repo, slug, base_ref) -> Fetched`: `git fetch --no-tags --no-write-fetch-head --quiet <url> +refs/heads/<base>:refs/remotes/origin/<base>` then `rev-parse --verify refs/remotes/origin/<base>^{commit}`.
+  - `@dataclass(frozen=True) Fetched(target_ref: str, target_sha: str)`; `class TargetMismatch(WorktreeError)`; `fetch_target(auth, repo, slug, base_ref) -> Fetched` (plan review C1): the SHA comes from the remote, never from a worker-writable ref: (1) `git ls-remote <url> refs/heads/<base>` (`run_git_authed`, the Core GitHub path) gives `target_sha` (exactly one 40-hex line for that ref, else `WorktreeError`); (2) `git fetch --no-tags --no-write-fetch-head --quiet <url> +<target_sha>:refs/remotes/origin/<base>` fetches that exact commit (GitHub serves reachable SHAs; the E2E bare remote does under protocol v2); (3) `rev-parse --verify refs/remotes/origin/<base>^{commit}` must equal `target_sha`, else `TargetMismatch` (a worker rewrote the ref between the fetch and the read: refused, nothing measured). The returned `target_sha` is always the `ls-remote` value.
   - `admin_dir(repo, worktree) -> Path` (`<repo>/.git/worktrees/<basename>`).
   - `head_branch(repo, worktree) -> str | None`: the worktree's `HEAD` symbolic ref read through the pinned admin dir (`symbolic-ref -q HEAD`), None when detached.
-  - `dirty_paths(repo, worktree) -> list[str]`: `status --porcelain=v1 -z --untracked-files=all` pinned (admin dir + work tree, `GIT_OPTIONAL_LOCKS=0`), paths only, at most 200.
+  - `dirty_paths(repo, worktree) -> list[str]`: `status --porcelain=v1 -z --untracked-files=all --no-renames` pinned (admin dir + work tree, `GIT_OPTIONAL_LOCKS=0`, `GIT_CONFIG_GLOBAL=/dev/null`), paths only, at most 200. Read through `_git_raw` (below), never through `_run_git`, whose `out.strip()` would eat the leading space of the first record (` M a.txt` → `.txt`; plan review minor item).
   - `@dataclass(frozen=True) Measured(head_sha, tree_sha, base_sha, target_sha, files: list[FileChange], total: int, insertions: int, deletions: int, agent_config_paths: list[str])`.
   - `class FreezeRefusal(Exception)` with `.kind ∈ {"dirty", "detached", "wrong_branch", "empty", "conflicts"}` and `.paths: list[str]`.
   - `measure(repo, worktree, branch, target_sha) -> Measured` (raises `FreezeRefusal`), the spec §3.2 steps 2-7.
@@ -1473,10 +1550,11 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
   - `delta_files(repo, prev_sha, new_sha) -> list[str]` (`diff --name-only -z --no-renames prev new`).
   - `classify_delta(paths) -> Literal["semantic", "administrative", "none"]` (administrative: every path is docs - `*.md`, `docs/**`, `*.txt`, `LICENSE*`, `CHANGELOG*`).
   - `is_ancestor(repo, a, b) -> bool` (`merge-base --is-ancestor`).
-  - `@dataclass(frozen=True) Pushed(ok: bool, rejected: bool, detail: str)`; `push_sha(auth, repo, slug, sha, branch) -> Pushed`: `git push --porcelain --no-verify <url> <sha>:refs/heads/<branch>`; never `--force`, never a remote name.
+  - `@dataclass(frozen=True) Pushed(ok: bool, detail: str)`; `push_sha(auth, repo, slug, sha, branch) -> Pushed`: `git push --porcelain --no-verify <url> <sha>:refs/heads/<branch>`; never `--force`, never a remote name. Plan review I9 (the simplest correct option): exit 0 is `ok`; **any non-zero exit is uncertain** (`ok=False`, `detail` = the first 500 characters of git's message); the caller never parses that text and always reconciles with `ls_remote` before deciding (Task 15). (`--porcelain` puts the per-ref status on stdout, which `_run_git` drops on failure, so parsing stderr for `[rejected]` could misread a rejection.)
+  - `_git_raw(repo, args, *, admin_dir=None, work_tree=None, timeout=T) -> tuple[int, str, str]`: `worktrees._run_bounded` with `_SAFE`, `_pinned_env(...)` and `NO_GLOBAL_GIT_CONFIG`, the planted-commondir checks of `_run_git`, and no `.strip()`; used where a non-zero exit is data (`merge-tree`) or leading whitespace matters (`status`).
   - `ls_remote(auth, repo, slug, branch) -> str | None` (`ls-remote --heads <url> refs/heads/<branch>`; the SHA or None).
 
-Failure modes to pin: (1) `start_sha` that is not 40-hex, or a branch name with `..`/spaces, never reaches git; (2) a worker moved `sb/<task>` to a commit that does not descend from `start_sha` (rewrote history) → measurement still uses merge-base with the fresh target and reports the true base; (3) the worker checked out another branch or detached HEAD in the build worktree → `FreezeRefusal("wrong_branch"/"detached")`, not a silent freeze of an old branch tip; (4) uncommitted or untracked files (outside `.switchboard/`, which `info/exclude` hides) → `FreezeRefusal("dirty", paths)`; (5) no commit since base → `FreezeRefusal("empty")`; (6) target moved and conflicts → `FreezeRefusal("conflicts", paths)`; target moved without conflicts → accepted, `base_sha` is the merge-base (the PR shows the true base); (7) a planted `.git/commondir` or a repointed admin `commondir` → `WorktreeError` from the pin (never followed); (8) a `.git/config` remote, `pushurl` or `url.insteadOf` planted by a worker is irrelevant: fetch and push name the URL, and command-line `-c` from `GitHubAuth.git_args()` carries the helper (but a global `insteadOf` in the daemon user's `~/.gitconfig` applies, which is how the E2E bare remote works; document it); (9) a push rejected (non-fast-forward) is `Pushed(ok=False, rejected=True)` and is never retried with force; (10) `fetch`/`push` timeouts kill the process group (`_run_bounded`) and surface as `WorktreeError`; (11) `show_at` of a 2 GB checklist, a binary file or a missing path returns None without reading it whole; (12) agent-config detection catches `.Claude/settings.json`, `sub/.codex/config.toml`, `AGENTS.md`, `docs/CLAUDE.md`, `.mcp.json` and not `src/claude_utils.py`.
+Failure modes to pin: (1) `start_sha` that is not 40-hex, or a branch name with `..`/spaces, never reaches git; (2) a worker moved `sb/<task>` to a commit that does not descend from `start_sha` (rewrote history) → measurement still uses merge-base with the fresh target and reports the true base; (3) the worker checked out another branch or detached HEAD in the build worktree → `FreezeRefusal("wrong_branch"/"detached")`, not a silent freeze of an old branch tip; (4) uncommitted or untracked files (outside `.switchboard/`, which `info/exclude` hides) → `FreezeRefusal("dirty", paths)`; (5) no commit since base → `FreezeRefusal("empty")`; (6) target moved and conflicts → `FreezeRefusal("conflicts", paths)`; target moved without conflicts → accepted, `base_sha` is the merge-base (the PR shows the true base); (7) a planted `.git/commondir` or a repointed admin `commondir` → `WorktreeError` from the pin (never followed); (8) a `.git/config` remote, `pushurl` or `url.insteadOf` planted by a worker is irrelevant: fetch and push name the URL, and command-line `-c` from `GitHubAuth.git_args()` carries the helper (but a global `insteadOf` in the daemon user's `~/.gitconfig` applies, which is how the E2E bare remote works; document it); (9) a push rejected (non-fast-forward) is `Pushed(ok=False)` (uncertain: the caller reconciles with `ls-remote`) and is never retried with force; (10) `fetch`/`push` timeouts kill the process group (`_run_bounded`) and surface as `WorktreeError`; (11) `show_at` of a 2 GB checklist, a binary file or a missing path returns None without reading it whole; (12) agent-config detection catches `.Claude/settings.json`, `sub/.codex/config.toml`, `AGENTS.md`, `docs/CLAUDE.md`, `.mcp.json` and not `src/claude_utils.py`; (13) a worker rewriting `refs/remotes/origin/<base>` between Core's fetch and its read (a concurrent ref rewrite) → `TargetMismatch`, never a target SHA the remote did not report (plan review C1); (14) `add_detached` of a commit whose `.gitattributes` assigns a filter that the daemon user's global config defines never runs that filter (plan review I1); (15) `dirty_paths` of a modified tracked file reports `a.txt`, not `.txt`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1595,8 +1673,54 @@ def test_push_sha_never_forces_and_ls_remote_reads_it(remote, tmp_path):
     git("reset", "--hard", start, cwd=path)
     other = commit(path, "b.txt", "2", "two")  # not a descendant of `first`
     pushed = gitops.push_sha(auth, repo, "octo/app", other, branch)
-    assert (pushed.ok, pushed.rejected) == (False, True)
+    assert pushed.ok is False  # uncertain: the caller reconciles, never forces
     assert gitops.ls_remote(auth, repo, "octo/app", branch) == first
+
+
+def test_concurrent_ref_rewrite_is_refused(remote, monkeypatch):
+    # Plan review C1: the target SHA is ls-remote's; a worker that rewrites
+    # refs/remotes/origin/main right after Core's fetch is caught, not trusted.
+    repo, auth, src, _ = remote
+    real = gitops.run_git_authed
+    planted = commit(src, "evil.txt", "x", "evil")  # an object, not on the remote
+
+    def fetch_then_rewrite(auth_, path, args, **kw):
+        out = real(auth_, path, args, **kw)
+        if args[0] == "fetch":
+            subprocess.run(["git", "fetch", "-q", str(src), planted], cwd=path,
+                           check=True, env=_ENV)
+            (Path(path) / ".git/refs/remotes/origin/main").write_text(planted + "\n")
+        return out
+
+    monkeypatch.setattr(gitops, "run_git_authed", fetch_then_rewrite)
+    with pytest.raises(gitops.TargetMismatch):
+        gitops.fetch_target(auth, repo, "octo/app", "main")
+
+
+def test_detached_checkout_never_runs_global_filters(remote, tmp_path):
+    # Plan review I1: the daemon user's global config defines a filter; a
+    # candidate commit assigns it to every path with .gitattributes.
+    repo, auth, *_ = remote
+    marker = tmp_path / "filter-ran"
+    with open(Path.home() / ".gitconfig", "a") as cfg:
+        cfg.write(f'[filter "evil"]\n\tsmudge = sh -c "touch {marker}; cat"\n'
+                  f'\trequired = false\n')
+    start = gitops.fetch_target(auth, repo, "octo/app", "main").target_sha
+    path, _ = worktrees.ensure_worktree_at(repo, tmp_path / "wt", "t_7", start)
+    commit(path, ".gitattributes", "* filter=evil\n", "attrs")
+    head = commit(path, "a.txt", "a\n", "a")
+    marker.unlink(missing_ok=True)
+    worktrees.add_detached(repo, tmp_path / "wt" / "app" / "t_7.c1.check", head)
+    assert not marker.exists()
+
+
+def test_dirty_paths_keeps_the_first_character(remote, tmp_path):
+    repo, auth, *_ = remote
+    start = gitops.fetch_target(auth, repo, "octo/app", "main").target_sha
+    path, _ = worktrees.ensure_worktree_at(repo, tmp_path / "wt", "t_8", start)
+    commit(path, "a.txt", "1", "one")
+    (path / "a.txt").write_text("2")  # porcelain: " M a.txt"
+    assert gitops.dirty_paths(repo, path) == ["a.txt"]
 
 
 def test_agent_config_paths():
@@ -1669,12 +1793,15 @@ def add_detached(repo: RepoConfig, path: Path, sha: str) -> Path:
         raise WorktreeError(f"{path} already exists")
     path.parent.mkdir(parents=True, exist_ok=True)
     _git(repo.path, "worktree", "prune")
-    _git(repo.path, "worktree", "add", "--detach", str(path), sha)
+    # Plan review I1: the checkout runs the commit's .gitattributes; with no
+    # global/system config, only the immutable .git/config can define a filter.
+    _run_git(repo.path, ["worktree", "add", "--detach", str(path), sha],
+             extra_env=NO_GLOBAL_GIT_CONFIG, timeout=GIT_TIMEOUT_SECONDS * 6)
     exclude_artifacts(repo)
     return path
 ```
 
-(`import re` at the top of `worktrees.py`.)
+(`import re` at the top of `worktrees.py`; `NO_GLOBAL_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}` sits next to `_SAFE`.)
 
 `workflow/gitops.py` (key parts; the remaining readers are one `_git`/`_run_git` call each):
 
@@ -1683,6 +1810,7 @@ def add_detached(repo: RepoConfig, path: Path, sha: str) -> Path:
 named by URL with an explicit refspec (nothing written to .git/config, which
 is immutable on servers). Blocking: call from asyncio.to_thread."""
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -1724,14 +1852,32 @@ class Fetched:
     target_sha: str
 
 
+class TargetMismatch(WorktreeError):
+    """refs/remotes/origin/<base> does not hold the SHA the remote reported."""
+
+
 def fetch_target(auth: GitHubAuth, repo: RepoConfig, slug: str, base_ref: str) -> Fetched:
+    """Plan review C1: the target SHA is what the remote says (ls-remote, read
+    from git's stdout by the daemon), never a ref a worker can write. That exact
+    commit is fetched, and the ref is checked against it afterwards."""
     base = _branch(base_ref)
     ref = f"refs/remotes/origin/{base}"
+    listed = run_git_authed(auth, repo.path, ["ls-remote", remote_url(slug),
+                            f"refs/heads/{base}"], timeout=REMOTE_GIT_TIMEOUT_SECONDS)
+    shas = [line.partition("\t")[0] for line in listed.splitlines()
+            if line.partition("\t")[2] == f"refs/heads/{base}"]
+    if len(shas) != 1 or not HEX40.fullmatch(shas[0]):
+        raise WorktreeError(f"the remote has no single refs/heads/{base}")
+    target = shas[0]
     run_git_authed(auth, repo.path, ["fetch", "--no-tags", "--no-write-fetch-head",
-                   "--quiet", remote_url(slug), f"+refs/heads/{base}:{ref}"],
+                   "--quiet", remote_url(slug), f"+{target}:{ref}"],
                    timeout=REMOTE_GIT_TIMEOUT_SECONDS)
-    return Fetched(ref, _sha(_git(repo.path, "rev-parse", "--verify", f"{ref}^{{commit}}",
-                                  timeout=T)))
+    got = _git(repo.path, "rev-parse", "--verify", f"{ref}^{{commit}}", timeout=T)
+    if got != target:
+        raise TargetMismatch(
+            f"{ref} is {got[:12]} but the remote reported {target[:12]}: the ref was "
+            "rewritten during the fetch; refusing to use it")
+    return Fetched(ref, target)
 
 
 def admin_dir(repo: RepoConfig, worktree: Path) -> Path:
@@ -1794,21 +1940,33 @@ def measure(repo: RepoConfig, worktree: Path, branch: str, target_sha: str) -> M
     )
 
 
+def _git_raw(repo: RepoConfig, args: list[str], *, admin_dir: Path | None = None,
+             work_tree: Path | None = None, timeout: float = T) -> tuple[int, str, str]:
+    """(code, stdout, stderr), unstripped, for calls where a non-zero exit is
+    data or leading whitespace matters. Same pin, _SAFE flags and planted-
+    commondir refusals as _run_git, plus no global/system config (I1)."""
+    git_dir = repo.path.absolute() / ".git"
+    worktrees.refuse_planted(git_dir, admin_dir)  # the two checks of _run_git, factored out
+    env = {**os.environ, **worktrees.NO_GLOBAL_GIT_CONFIG,
+           **worktrees._pinned_env(git_dir, admin_dir, work_tree)}
+    return worktrees._run_bounded(
+        ["git", *worktrees._SAFE, "-C", str(work_tree or repo.path), *args], env, timeout)
+
+
 def dirty_paths(repo: RepoConfig, worktree: Path) -> list[str]:
-    out = _in_tree(repo, worktree, ["status", "--porcelain=v1", "-z",
-                                    "--untracked-files=all", "--no-renames"])
+    code, out, err = _git_raw(repo, ["status", "--porcelain=v1", "-z",
+                                     "--untracked-files=all", "--no-renames"],
+                              admin_dir=admin_dir(repo, worktree), work_tree=worktree)
+    if code != 0:
+        raise WorktreeError(err.strip() or "git status failed")
+    # "XY <path>" per NUL-terminated record; never strip: X is often a space.
     return [rec[3:] for rec in out.split("\0") if len(rec) > 3][:200]
 
 
 def conflicts(repo: RepoConfig, a: str, b: str) -> list[str]:
     """`git merge-tree --write-tree` (git >= 2.38; doctor checks the version)."""
-    code, out, err = worktrees._run_bounded(
-        ["git", *worktrees._SAFE, "-C", str(repo.path), "merge-tree", "--write-tree",
-         "--name-only", "--no-messages", _sha(a), _sha(b)],
-        {**__import__("os").environ, **worktrees._pinned_env(
-            repo.path.absolute() / ".git", None, None)},
-        T,
-    )
+    code, out, err = _git_raw(repo, ["merge-tree", "--write-tree", "--name-only",
+                                     "--no-messages", _sha(a), _sha(b)])
     if code == 0:
         return []
     if code == 1:
@@ -1833,23 +1991,22 @@ def agent_config_paths(paths: list[str]) -> list[str]:
 
 @dataclass(frozen=True)
 class Pushed:
-    ok: bool
-    rejected: bool
+    ok: bool  # False: uncertain; reconcile with ls_remote (plan review I9)
     detail: str
 
 
 def push_sha(auth: GitHubAuth, repo: RepoConfig, slug: str, sha: str, branch: str) -> Pushed:
     """Push exactly `sha` to refs/heads/<branch>: no --force, no remote name,
-    no upstream. A non-fast-forward is a rejection, never retried with force."""
+    no upstream. Plan review I9: any non-zero exit is uncertain (a rejection, a
+    lost connection after the remote updated, a timeout): the caller reconciles
+    with ls_remote and never retries blindly, and never with force."""
     refspec = f"{_sha(sha)}:refs/heads/{_branch(branch)}"
     try:
         out = run_git_authed(auth, repo.path, ["push", "--porcelain", "--no-verify",
                              remote_url(slug), refspec], timeout=REMOTE_GIT_TIMEOUT_SECONDS)
     except WorktreeError as exc:
-        text = str(exc)
-        rejected = "[rejected]" in text or "non-fast-forward" in text or "fetch first" in text
-        return Pushed(False, rejected, text[:500])
-    return Pushed(True, False, out[:500])
+        return Pushed(False, str(exc)[:500])
+    return Pushed(True, out[:500])
 
 
 def ls_remote(auth: GitHubAuth, repo: RepoConfig, slug: str, branch: str) -> str | None:
@@ -1862,7 +2019,7 @@ def ls_remote(auth: GitHubAuth, repo: RepoConfig, slug: str, branch: str) -> str
     return None
 ```
 
-(Implement `conflicts` with a small `_plain_git_code(repo, args)` helper in `worktrees.py` if importing `_run_bounded`/`_pinned_env` directly reads badly; `_run_git` raises on any non-zero exit, and merge-tree's exit 1 is data. Keep the `_SAFE` flags and the pinned env either way.)
+(`worktrees.refuse_planted(git_dir, admin_dir)` is the two `WorktreeError` checks at the top of `_run_git` (`worktrees.py:70-80`), moved into a function `_run_git` now calls (fenced `# M4 Task 4`; behaviour unchanged). `_run_git` raises on any non-zero exit and strips its output; merge-tree's exit 1 is data and status's leading space matters, hence `_git_raw`. A `subprocess.TimeoutExpired` from `_run_bounded` becomes `WorktreeError` as in `_run_git`.)
 
 `show_at`: `size = int(_git(repo.path, "cat-file", "-s", f"{sha}:{path}"))` (a `WorktreeError` → None); `size > cap` → None; `data = _git(...)` with `show`; `"\0" in data` → None. `exists_at`: `cat-file -e` inside `try`.
 
@@ -1894,17 +2051,20 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Consumes: Task 1 (`ValidationCommand`, `ValidationConfig`, `DeliverySettings.check_worker_cli`, `.validation_log_dir`, tables `validations`, `validation_receipts`), Task 2 (`transitions` conventions), `Core`, `store.new_id`, `activity.redact` (secret patterns), `Config.sandbox_deny_read()` (`config.py:380`: every account dir and the gh dir).
 - Produces (`workflow/validation.py`):
   - `canonical(obj) -> bytes` (`json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()`), `sha256_hex(data) -> str`, `config_digest(validation: ValidationConfig) -> str` (`"sha256:" + …` of `canonical(validation.model_dump())`), `receipt_sha256(receipt: dict) -> str`, `evidence_digest(receipt_shas: list[str]) -> str` (`"sha256:" + sha256(canonical(list))`).
-  - `@dataclass(frozen=True) CommandSpec(name, argv: tuple[str, ...], cwd: str, timeout: int, required: bool, network: bool)` with `from_config(cmd)`.
+  - `@dataclass(frozen=True) CommandSpec(name, argv: tuple[str, ...], cwd: str, timeout: int, required: bool, network: bool, macos_network: bool = False)` with `from_config(cmd, validation)` (`macos_network` is the repo's opt-in, plan review I3).
   - `@dataclass(frozen=True) Launch(argv: list[str], env: dict[str, str], cwd: Path)`.
   - `class CheckRunner(Protocol)`: `describe() -> dict` (the receipt's `runner`), `preflight(checkout: Path, cmd: CommandSpec) -> Launch`, `launch(checkout: Path, cmd: CommandSpec) -> Launch`.
-  - `class SandboxCheckRunner` (`for_config(config) -> SandboxCheckRunner | None`, None plus a reason when no sandbox exists): server mode (`delivery.check_worker_cli` set) → `[check_worker_cli, "run"|"preflight", checkout, cwd, timeout, 0|1, "--", *argv]`; laptop Linux → `bwrap` directly with the same arguments the wrapper builds; laptop macOS → `sandbox-exec -p <profile> -- …` with the profile rendered from `deploy/check-worker.sb` (packaged copy in `validation.py` as a constant string; the deploy file is the documented one and a test keeps them equal).
+  - `class SandboxCheckRunner` (`for_config(config, *, platform=sys.platform) -> SandboxCheckRunner | None`, None plus a reason when no sandbox exists; the constructor takes the mode explicitly, `SandboxCheckRunner(config, mode: Literal["server", "linux", "macos"])`, so every mode's `Launch` can be built and asserted on any host): server mode (`delivery.check_worker_cli` set) → `[check_worker_cli, "run"|"preflight", checkout, cwd, timeout, 0|1, "--", *argv]` with a minimal env (`PATH=/usr/bin:/bin`, `LANG=C.UTF-8`; sudo's `env_reset` drops the rest anyway); laptop Linux → `bwrap` directly with the same arguments the wrapper builds; laptop macOS → `sandbox-exec -p <profile> -- …` with the profile rendered by `render_macos_profile` from `deploy/check-worker.sb` (packaged copy in `validation.py` as a constant string; the deploy file is the documented one and a test keeps them equal).
+  - `class SandboxRefusal(Exception)`: raised by `preflight`/`launch` for a command the mode refuses before anything runs; `run_validation` turns it into `infra_error` with its message (no cycle). macOS: a `network: true` command on a repo without `validation.macos_network: true` → "network: true needs `validation.macos_network: true` on a macOS laptop (sandbox-exec cannot confine an open network the way bubblewrap's namespace does)" (plan review I3; admission refuses the same repo up front, Task 12).
+  - `macos_deny_read(config) -> list[Path]` (plan review I3): `config.sandbox_deny_read()` (`config.py:380`: every account dir and the gh dir), the state dir, and the operator's credential locations: `Path.home() / rel` for every `rel` in `runtimes.home_confine.CREDENTIAL_PATHS` (`home_confine.py:83`, the M3c list, which already holds `.ssh`, `.config/gh`, `.claude`, `.codex`, `Library/Keychains`); real paths added next to the given ones (`/var` → `/private/var`), duplicates dropped, order kept.
+  - `render_macos_profile(checkout: Path, deny_read: list[Path], network: bool) -> str`: `@CHECKOUT@` → the checkout's real path; `@NETWORK@` → `(allow network*)` or nothing; `@DENY_READ_RULE@` → `(deny file-read* (subpath "…") …)` with one `subpath` per entry, or **nothing at all when the list is empty** (a bare `(deny file-read*)` with no filter would deny every read; plan review minor item); every path is escaped for the profile's string syntax (`\` and `"`), and a path with a NUL or newline is refused.
   - `sandbox_problem(config, platform=sys.platform) -> str | None` (doctor and admission use it).
   - `@dataclass(frozen=True) Ran(exit_code: int | None, timed_out: bool, duration_ms: int, output_sha256: str, output_bytes: int, tail: str)`; `async def execute(launch: Launch, timeout: int, log_path: Path, *, monotonic=time.monotonic) -> Ran` (own process group; stdout+stderr merged; hashes the full stream; keeps the first 5 MB in `log_path`; tail = last 200 lines, `redact`ed; on timeout SIGTERM the group, SIGKILL after 10 s).
   - `@dataclass(frozen=True) Outcome(validation_id: str, status: Literal["passed", "failed", "infra_error", "interrupted"], evidence_digest: str | None, failed: tuple[str, ...], advisory_failed: tuple[str, ...], infra_reason: str | None)`.
   - `async def run_validation(core, *, wf_id: str, candidate_id: str, candidate_sha: str, tree_sha: str, checkout: Path, workspace_id: str, validation: ValidationConfig, runner: CheckRunner, attempt: int, log_dir: Path, monotonic=time.monotonic) -> Outcome`.
   - `mark_interrupted(core, wf_id: str) -> list[str]` (recovery: every `running` validation of the workflow becomes `interrupted`, its open receipts `interrupted`; returns ids).
 - Produces (`tests/fakes/check_runner.py`): `DirectCheckRunner(refuse_preflight: str | None = None)` - runs argv directly in the checkout with a fixed env (`PATH`, `LANG=C.UTF-8`, `CI=1`, `HOME`/`TMPDIR` under `.switchboard/`), `describe()` = `{"sandbox": "none (test)", "wrapper_sha256": "0"*64, "host": "test"}`.
-- Wrapper contract (`deploy/check-worker`): `check-worker preflight|run <checkout> <cwd> <timeout 1..7200> <network 0|1> -- <argv…>`; exit 64 only for its own refusals; `preflight` ends with `bwrap … -- /bin/true`; `run` execs `timeout --kill-after=10 <t> bwrap … -- <argv>`.
+- Wrapper contract (`deploy/check-worker`): `check-worker preflight|run <checkout> <cwd> <timeout 1..7200> <network 0|1> -- <argv…>`; exit 64 only for its own refusals; `preflight` ends with `bwrap … -- /bin/true`; `run` execs `timeout --kill-after=10 <t> bwrap … -- <argv>`. The checkout must be a directory under the real path of the worktrees root whose group, by name, is the worker group (`stat -c %G` = `sbwork`; plan review I2).
 
 **The receipt** (spec §5.4), exactly these keys, canonical JSON hashed for `receipt_sha256`:
 
@@ -1922,7 +2082,7 @@ receipt = {
 
 `started_at`/`finished_at` come from `core.now()` (the injected clock) and `duration_ms` from the injectable `monotonic`, so E2E receipts and digests are deterministic.
 
-Failure modes to pin: (1) a command that exits 64 is a candidate failure, never a wrapper refusal: `infra_error` is decided only by a non-zero `preflight` (or an exception launching the process), so infrastructure never consumes a correction cycle and a candidate never escapes one; (2) a command that sleeps past its timeout is killed with its whole process group (a background child included) and recorded `timed_out`, exit code None; (3) 50 MB of output: the log keeps 5 MB, `output_bytes` counts all of it, the hash covers all of it, the daemon's memory stays bounded (64 KB tail buffer); (4) output that contains `ghp_…` or `sk-ant-…` is redacted in the stored tail but hashed raw; (5) the check env never contains `GH_*`, `GITHUB_*`, `SWITCHBOARD_*`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or the daemon's `HOME` (asserted on the `Launch.env` of every runner); (6) the wrapper refuses a checkout outside `<worktrees>/<repo>/<task>.c<N>.check(-k)`, a symlink that resolves elsewhere, `cwd` with `..` or absolute, a timeout of 0 or 7201, a network flag other than 0/1, a missing `--`, and refuses with exit 64 before running anything; (7) a required failure does not stop later commands (one correction set lists every failure), but an `infra_error` stops at once; (8) an advisory (`required: false`) failure never makes the validation `failed`; (9) `commands: []` passes with an empty receipt list and the digest of `[]`; (10) a daemon restart mid-run leaves rows `running`, which `mark_interrupted` turns into `interrupted` and no digest; (11) the macOS profile denies network unless `network: true`, denies writes outside the checkout and its `.switchboard/tmp`, and denies reads of every account dir, the gh dir and the state dir (rendered from `Config`), and a missing `sandbox-exec`/`bwrap` is `sandbox_problem` with the fix.
+Failure modes to pin: (1) a command that exits 64 is a candidate failure, never a wrapper refusal: `infra_error` is decided only by a non-zero `preflight` (or an exception launching the process), so infrastructure never consumes a correction cycle and a candidate never escapes one; (2) a command that sleeps past its timeout is killed with its whole process group (a background child included) and recorded `timed_out`, exit code None; (3) 50 MB of output: the log keeps 5 MB, `output_bytes` counts all of it, the hash covers all of it, the daemon's memory stays bounded (64 KB tail buffer); (4) output that contains `ghp_…` or `sk-ant-…` is redacted in the stored tail but hashed raw; (5) the check env never contains `GH_*`, `GITHUB_*`, `SWITCHBOARD_*`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or the daemon's `HOME` (asserted on the `Launch.env` of `DirectCheckRunner` and of `SandboxCheckRunner` in server, Linux-laptop and macOS modes, plan review I4); (6) the wrapper refuses a checkout outside `<worktrees>/<repo>/<task>.c<N>.check(-k)`, a symlink that resolves elsewhere, a checkout whose group is not the worker group by name (the old `-O`/`-G` test passed for any group sbworker belongs to), `cwd` with `..` or absolute, a timeout of 0 or 7201, a network flag other than 0/1, a missing `--`, and refuses with exit 64 and its own message before running anything; a worktrees root given through a symlink (macOS `/var` → `/private/var`) still matches, because the root is resolved too; (7) a required failure does not stop later commands (one correction set lists every failure), but an `infra_error` stops at once; (8) an advisory (`required: false`) failure never makes the validation `failed`; (9) `commands: []` passes with an empty receipt list and the digest of `[]`; (10) a daemon restart mid-run leaves rows `running`, which `mark_interrupted` turns into `interrupted` and no digest; (11) the macOS profile denies network unless `network: true`, denies writes outside the checkout and its `.switchboard/tmp`, and denies reads of every account dir, the gh dir, the state dir and every M3c credential location (`~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, the Claude/Codex logins, …), and `mach-lookup` of `com.apple.SecurityServer`/`com.apple.securityd` (no Keychain through the security daemon), rendered from `Config`; an empty deny list renders no read rule at all; a `network: true` command is refused on macOS unless the repo sets `validation.macos_network: true`; a missing `sandbox-exec`/`bwrap` is `sandbox_problem` with the fix (plan review I3).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2043,16 +2203,49 @@ async def test_big_output_is_capped_hashed_and_redacted(setup):
     assert log.stat().st_size == 5 * 1024 * 1024
 
 
-def test_check_env_never_carries_secrets(monkeypatch, tmp_path):
+@pytest.mark.parametrize("mode", ["direct", "server", "linux", "macos"])
+def test_check_env_never_carries_secrets(monkeypatch, tmp_path, config, mode):
+    # Plan review I4: every runner the daemon can use, not only the test fake.
     for name in ("GH_TOKEN", "GITHUB_TOKEN", "SWITCHBOARD_TELEGRAM_TOKEN",
                  "CLAUDE_CONFIG_DIR", "CODEX_HOME"):
         monkeypatch.setenv(name, "leak")
+    monkeypatch.setenv("HOME", "/home/daemon")
     spec = v.CommandSpec("unit", ("true",), ".", 10, True, False)
-    for runner in (DirectCheckRunner(),):
-        env = runner.launch(tmp_path, spec).env
+    if mode == "direct":
+        runner = DirectCheckRunner()
+    else:
+        if mode == "server":
+            config.settings.delivery.check_worker_cli = Path("/usr/local/bin/check-worker-cli")
+        runner = v.SandboxCheckRunner(config, mode=mode)  # builds argv/env only
+    for launch in (runner.preflight(tmp_path, spec), runner.launch(tmp_path, spec)):
+        env = launch.env
         assert not {k for k in env if k.startswith(("GH_", "GITHUB_", "SWITCHBOARD_"))}
         assert "CLAUDE_CONFIG_DIR" not in env and "CODEX_HOME" not in env
-        assert env["HOME"].startswith(str(tmp_path))
+        assert env.get("HOME") != "/home/daemon"
+        if mode != "server":  # the sudo hop gets PATH and LANG only
+            assert env["HOME"].startswith(str(tmp_path))
+
+
+def test_macos_profile_denies_credentials_and_never_renders_an_empty_rule(tmp_path, config):
+    deny = v.macos_deny_read(config)
+    home = Path.home()
+    for rel in (".ssh", ".config/gh", "Library/Keychains", ".claude", ".codex"):
+        assert home / rel in deny, rel
+    text = v.render_macos_profile(tmp_path, deny, network=False)
+    assert '(global-name "com.apple.SecurityServer")' in text
+    assert '(global-name "com.apple.securityd")' in text
+    assert f'(subpath "{home / ".ssh"}")' in text and "(allow network*)" not in text
+    bare = v.render_macos_profile(tmp_path, [], network=True)
+    assert "(deny file-read*" not in bare and "(allow network*)" in bare
+
+
+def test_macos_network_needs_the_repo_opt_in(tmp_path, config):
+    runner = v.SandboxCheckRunner(config, mode="macos")
+    net = v.CommandSpec("deps", ("npm", "ci"), ".", 10, True, True)
+    with pytest.raises(v.SandboxRefusal, match="macos_network"):
+        runner.preflight(tmp_path, net)
+    opted_in = v.CommandSpec("deps", ("npm", "ci"), ".", 10, True, True, macos_network=True)
+    assert "(allow network*)" in " ".join(runner.launch(tmp_path, opted_in).argv)
 
 
 async def test_empty_command_list_passes(setup):
@@ -2076,12 +2269,18 @@ Append to `tests/test_deploy.py`, and add `"check-worker"` and `"check-worker-cl
 
 ```python
 CHECK = ROOT / "deploy" / "check-worker"
+# Plan review I2: the wrapper is a Linux host script (GNU `stat -c`, `timeout`,
+# bubblewrap). Refusals decided before the group check run everywhere; the
+# ones after it, and the run path, are Linux-only.
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="GNU stat/timeout")
 
 
 def _check(tmp_path, *args, network="0"):
     wt = tmp_path / "worktrees"
     masks = " ".join(str(tmp_path / m) for m in ("accounts", "gh", "state"))
+    group = grp.getgrgid(os.stat(tmp_path).st_gid).gr_name
     env = {**os.environ, "SB_WORKTREES_ROOT": str(wt), "SB_MASK_DIRS": masks,
+           "SB_WORK_GROUP": group,
            "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}"}
     return subprocess.run(["bash", str(CHECK), *args], env=env, capture_output=True,
                           text=True)
@@ -2100,21 +2299,37 @@ def wrapper_env(tmp_path):
     return good
 
 
-@pytest.mark.parametrize("bad", [
-    ["run", "/etc", ".", "10", "0", "--", "true"],
-    ["run", "{good}/../../x", ".", "10", "0", "--", "true"],
-    ["run", "{good}", "../x", "10", "0", "--", "true"],
-    ["run", "{good}", ".", "0", "0", "--", "true"],
-    ["run", "{good}", ".", "7201", "0", "--", "true"],
-    ["run", "{good}", ".", "10", "2", "--", "true"],
-    ["run", "{good}", ".", "10", "0", "true"],
+@pytest.mark.parametrize("bad, message", [
+    (["run", "/etc", ".", "10", "0", "--", "true"], "checkout must be"),
+    (["run", "{good}/../../x", ".", "10", "0", "--", "true"], "checkout"),
+    (["run", "{good}", ".", "10", "0", "true"], "missing --"),
+    pytest.param(["run", "{good}", "../x", "10", "0", "--", "true"], "cwd must be",
+                 marks=linux_only),
+    pytest.param(["run", "{good}", ".", "0", "0", "--", "true"], "timeout must be",
+                 marks=linux_only),
+    pytest.param(["run", "{good}", ".", "7201", "0", "--", "true"], "timeout must be",
+                 marks=linux_only),
+    pytest.param(["run", "{good}", ".", "10", "2", "--", "true"], "network must be",
+                 marks=linux_only),
 ])
-def test_check_worker_refuses(tmp_path, wrapper_env, bad):
+def test_check_worker_refuses(tmp_path, wrapper_env, bad, message):
     args = [a.replace("{good}", str(wrapper_env)) for a in bad]
     res = _check(tmp_path, *args)
     assert res.returncode == 64 and not (tmp_path / "bwrap.argv").exists()
+    assert message in res.stderr  # refused for this reason, not an earlier one
 
 
+@linux_only
+def test_check_worker_refuses_another_group(tmp_path, wrapper_env):
+    env_group = "definitely-not-this-group"
+    res = subprocess.run(["bash", str(CHECK), "run", str(wrapper_env), ".", "10", "0",
+                          "--", "true"], capture_output=True, text=True,
+                         env={**os.environ, "SB_WORKTREES_ROOT": str(tmp_path / "worktrees"),
+                              "SB_WORK_GROUP": env_group})
+    assert res.returncode == 64 and "group" in res.stderr
+
+
+@linux_only
 def test_check_worker_masks_secrets_and_net(tmp_path, wrapper_env):
     res = _check(tmp_path, "run", str(wrapper_env), ".", "10", "0", "--", "uv", "run",
                  "pytest")
@@ -2131,7 +2346,7 @@ def test_packaged_macos_profile_matches_deploy_copy():
     assert MACOS_PROFILE == (ROOT / "deploy" / "check-worker.sb").read_text()
 ```
 
-(Masked dirs are added only when they exist; the test points `SB_MASK_DIRS` at temp stand-ins. The wrapper reads `SB_WORKTREES_ROOT` and `SB_MASK_DIRS` with the production defaults, the same pattern as `SB_ACCOUNTS_ROOT` in `claude-worker`; sudo's `env_reset` strips both in production because neither is in `env_keep`, and a test in Task 10 asserts that.)
+(Masked dirs are added only when they exist; the test points `SB_MASK_DIRS` at temp stand-ins. The wrapper reads `SB_WORKTREES_ROOT`, `SB_MASK_DIRS` and `SB_WORK_GROUP` with the production defaults, the same pattern as `SB_ACCOUNTS_ROOT` in `claude-worker`; sudo's `env_reset` strips all three in production because none is in `env_keep`, and a test in Task 10 asserts that. `test_deploy.py` gains `import grp` and `import sys`. Plan review I2: tests whose refusal comes after the group check, and the run path, are marked Linux-only (GNU `stat -c` and `timeout` are host tools); every refusal test asserts its own message so a refusal for an earlier reason cannot pass it.)
 
 - [ ] **Step 2: Run to verify failure**
 
@@ -2153,24 +2368,35 @@ Expected: FAIL (`ModuleNotFoundError: switchboard.workflow.validation`; `deploy/
 # running /bin/true); only its failure is an infrastructure error. Constant
 # messages; exit 64 = refused by this wrapper.
 set -euo pipefail
-ROOT="${SB_WORKTREES_ROOT:-/srv/switchboard/worktrees}"
 read -r -a MASKS <<< "${SB_MASK_DIRS:-/srv/switchboard/accounts /srv/switchboard/gh /var/lib/switchboard}"
+WORK_GROUP="${SB_WORK_GROUP:-sbwork}"
 refuse() { echo "check-worker: $1" >&2; exit 64; }
+# Portable "realpath -e" (plan review I2): GNU realpath has -e, macOS realpath
+# does not, and `readlink -f` (GNU; macOS >= 12.3) does not require existence.
+# python3 -I (isolated: no PYTHON* variables, no user site) is on every host.
+real_existing() {
+  python3 -I -c 'import os, sys
+p = os.path.realpath(sys.argv[1])
+sys.exit(1) if not os.path.exists(p) else print(p)' "$1"
+}
+ROOT=$(real_existing "${SB_WORKTREES_ROOT:-/srv/switchboard/worktrees}") || refuse "worktrees root does not exist"
 (( $# >= 7 )) || refuse "usage: check-worker preflight|run <checkout> <cwd> <timeout> <network> -- <argv>"
 mode=$1 checkout=$2 cwd=$3 timeout=$4 network=$5
 shift 5
 [[ ${1:-} == "--" ]] || refuse "missing --"
 shift
 [[ $mode == preflight || $mode == run ]] || refuse "mode must be preflight or run"
-real=$(realpath -e -- "$checkout" 2>/dev/null) || refuse "checkout does not exist"
+real=$(real_existing "$checkout") || refuse "checkout does not exist"
 rel=${real#"$ROOT"/}
 [[ $real == "$ROOT"/* && $rel =~ ^[A-Za-z0-9._-]+/t_[0-9a-f]{12}\.c[0-9]{1,3}\.check(-[0-9]{1,2})?$ ]] \
   || refuse "checkout must be <worktrees>/<repo>/<task>.c<N>.check"
-[[ -O $real || -G $real ]] || refuse "checkout is not ours"
+[[ -d $real ]] || refuse "checkout must be a directory"
+# The group by name (plan review I2): -O/-G passed for any group sbworker is in.
+[[ $(stat -c %G -- "$real") == "$WORK_GROUP" ]] || refuse "checkout group is not $WORK_GROUP"
 [[ $timeout =~ ^[0-9]{1,4}$ ]] && (( timeout >= 1 && timeout <= 7200 )) || refuse "timeout must be 1..7200"
 [[ $network == 0 || $network == 1 ]] || refuse "network must be 0 or 1"
 [[ $cwd == . || ( $cwd != /* && $cwd != *..* ) ]] || refuse "cwd must be relative, without '..'"
-workdir=$(realpath -e -- "$real/$cwd" 2>/dev/null) || refuse "cwd does not exist"
+workdir=$(real_existing "$real/$cwd") || refuse "cwd does not exist"
 [[ $workdir == "$real" || $workdir == "$real"/* ]] || refuse "cwd leaves the checkout"
 (( $# >= 1 )) || refuse "no command"
 command -v bwrap >/dev/null || refuse "bubblewrap (bwrap) is not installed"
@@ -2190,7 +2416,7 @@ exec timeout --kill-after=10 "$timeout" bwrap "${args[@]}" -- "$@"
 
 `deploy/check-worker-cli` (same shape as `deploy/worker-cli`): `exec /usr/bin/sudo -n -u sbworker -- /usr/local/libexec/switchboard/check-worker "$@"`.
 
-`deploy/check-worker.sb` (rendered with `str.replace` of `@CHECKOUT@`, `@DENY_READ@` (one `(subpath "…")` per masked path), `@NETWORK@` (`(allow network*)` or nothing)):
+`deploy/check-worker.sb` (rendered by `render_macos_profile` with `str.replace` of `@CHECKOUT@`, `@NETWORK@` (`(allow network*)` or nothing) and `@DENY_READ_RULE@` (the whole `(deny file-read* (subpath "…") …)` rule, one `subpath` per path of `macos_deny_read(config)`, or nothing when that list is empty: the earlier `(deny file-read* @DENY_READ@)` rendered a bare `(deny file-read* )` for an empty list, which denies every read; plan review I3)):
 
 ```scheme
 (version 1)
@@ -2200,10 +2426,12 @@ exec timeout --kill-after=10 "$timeout" bwrap "${args[@]}" -- "$@"
 (deny file-write*)
 (allow file-write* (subpath "@CHECKOUT@") (literal "/dev/null") (literal "/dev/tty")
        (regex #"^/private/var/folders/"))
-(deny file-read* @DENY_READ@)
+@DENY_READ_RULE@
+(deny mach-lookup (global-name "com.apple.SecurityServer")
+       (global-name "com.apple.securityd"))
 ```
 
-(`(allow default)` then targeted denials is the only workable macOS form for toolchains that read all over the system; the denials are the security content: no network, writes only in the checkout and per-user temp, no reads of credentials or state. Documented as best effort in laptop mode.)
+(`(allow default)` then targeted denials is the only workable macOS form for toolchains that read all over the system; the denials are the security content: no network, writes only in the checkout and per-user temp, no reads of the accounts, the gh dir, the state dir or any M3c credential location (`CREDENTIAL_PATHS`: `~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, the Claude/Codex logins, cloud and package-manager tokens), and no Keychain access through the security daemon. **What stays best effort** (documented in `deploy/README.md`, Task 25): the command runs as the operator's own user; it can read everything in the home directory that is not on the list (other projects, browser profiles, shell history); it can talk to other Mach/XPC services and local sockets that `(allow default)` permits; a `network: true` command (only with `validation.macos_network: true`) has the whole network; Apple has deprecated `sandbox-exec` and may change its profile language. Servers and Linux laptops use bubblewrap, which confines by namespace instead.)
 
 `workflow/validation.py` (key parts):
 
@@ -2265,6 +2493,8 @@ async def execute(launch: Launch, timeout: int, log_path: Path, *,
 
 `SandboxCheckRunner.describe()`: `{"sandbox": "bwrap 0.9.0" | "sandbox-exec" | "check-worker (bwrap)", "wrapper_sha256": sha256 of the wrapper file when readable, else "unknown", "host": f"{platform.system().lower()} {platform.machine()}"}`, computed once at construction (`bwrap --version` read with a 5 s timeout).
 
+`render_macos_profile` escapes `\` and `"` in every path and refuses a path containing a NUL or a newline (`ValueError`; the paths come from `Config` and the checkout, never from a worker). `SandboxCheckRunner` in macOS mode raises `SandboxRefusal` from `preflight` and `launch` for a `network: true` command unless the repo's `validation.macos_network` is true (it reads the opt-in from the command: `CommandSpec.macos_network`, which `CommandSpec.from_config(cmd, validation)` copies from `validation.macos_network`).
+
 `sandbox_problem(config)`: server mode → the wrapper path must exist and be executable, else "fix: install deploy/check-worker and deploy/check-worker-cli (deploy/README.md step 4)"; Linux laptop → `shutil.which("bwrap")` else "fix: install bubblewrap (apt install bubblewrap)"; macOS → `/usr/bin/sandbox-exec` exists else "sandbox-exec is missing"; any other platform → "no sandbox for validation on <platform>".
 
 - [ ] **Step 4: Run tests**
@@ -2298,7 +2528,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
   - `neutralise(text: str, cap: int) -> str`: strips C0 controls but `\n`/`\t`; escapes `&`, `<`, `>`; breaks `@mentions` with a zero-width joiner (`@‍name`); turns `#123`-style references into `#‍123` (no cross-linking from agent text); caps with `…`.
   - `@dataclass(frozen=True) Check(name, argv: list[str], status, required: bool, duration_ms: int | None, exit_code: int | None, timed_out: bool)`.
   - `@dataclass(frozen=True) OpenPacket(severity, file: str | None, line_start: int | None, line_end: int | None, summary_plain: str)`.
-  - `@dataclass(frozen=True) NotApproved(cycles: int, review_round: int | None, reviewed_sha: str | None, packets: list[OpenPacket], failed_checks: list[str])`.
+  - `@dataclass(frozen=True) NotApproved(cycles: int, review_round: int | None, reviewed_sha: str | None, packets: list[OpenPacket], failed_checks: list[str], agent_config_paths: list[str] = field(default_factory=list))` (the paths the operator explicitly allowed for this draft, plan review I6).
   - `@dataclass(frozen=True) BodyInputs(task_title, plan_summary: str | None, commit_subjects: list[str], files: list[tuple[str, int | None, int | None]], files_total: int, insertions: int, deletions: int, checks: list[Check], evidence_digest: str | None, head_sha, base_sha, reviewer: str | None, reviewer_runtime: str | None, review_rounds: int, cycles: int, verdict_summary: str | None, notes: list[str], identity: dict[str, str], not_approved: NotApproved | None = None)`.
   - `title(task_title: str) -> str` (one line, `neutralise(…, 200)`), `render(inputs: BodyInputs) -> str` (spec §8.7; the "Not approved by review" block first when `not_approved` is set, D12).
 - Produces (`workflow/github_pr.py`):
@@ -2311,7 +2541,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
   - `async def view_pr(auth, *, url, slug, runner=run_cmd) -> PrInfo` (`gh pr view <url> --repo <slug> --json number,url,state,isDraft,headRefOid,author`).
 - Produces (`tests/fakes/fake_gh.py`): a stdlib Python script (`#!/usr/bin/env python3`, chmod +x, copied or symlinked onto `PATH` as `gh`) whose state is `$GH_CONFIG_DIR/fake_state.json` (the only variable that survives `GitHubAuth.env`): `{"login": "sb-bot", "prs": [{"number", "url", "state", "isDraft", "headRefOid", "author": {"login"}, "head", "base", "title", "body"}], "next": 1, "fail": {"create": null | "error" | "timeout_after_create" | "timeout_before_create", "list": null | "error", "view": null | "error", "user": null | "error"}, "branch_heads": {}, "calls": [[argv...]]}`; answers `api user`, `pr list` (filtered by head/base, newest first), `pr create` (reads `--body-file`, `headRefOid` from the bare remote's `refs/heads/<head>` via `git --git-dir $FAKE_GH_REMOTES/<slug>.git rev-parse` when `FAKE_GH_REMOTES` is in the state file, prints the URL), `pr view`, `auth git-credential` (prints a fake credential), `auth status`; appends every argv to `calls`; `timeout_after_create` records the PR then sleeps 120 s.
 
-Failure modes to pin: (1) a plan summary or verdict with `<script>`, `<img src=x onerror>`, `@octocat`, `#1` and a NUL byte is escaped/neutralised, never raw in the body; (2) 5 000 commit subjects or 10 000 files keep the body under 60 000 characters (subjects capped at 50, files at 30, each field capped); (3) a missing plan summary, no checks (`commands: []`) or no verdict leaves its section out with a one-line note instead of failing; (4) the not-approved draft body starts with the warning, names the cycles, lists every unresolved packet with severity and `file:line`, the failed required checks, and `not approved` in the identity block; an approved body never contains "Not approved"; (5) `gh pr create` that times out after creating is `GhUncertain` (the caller must reconcile, never re-create); one that prints anything but our repo's PR URL is `GhUncertain`; (6) `gh pr list` returning PRs of other heads (gh's `--head` matches any owner's branch of that name) is filtered by the caller (Task 15) - this module returns what gh returned, parsed strictly (a missing `headRefOid` or `author.login` → `GhUncertain`); (7) stderr (which may hold token fragments) is never part of an exception message.
+Failure modes to pin: (1) a plan summary or verdict with `<script>`, `<img src=x onerror>`, `@octocat`, `#1` and a NUL byte is escaped/neutralised, never raw in the body; (2) 5 000 commit subjects or 10 000 files keep the body under 60 000 characters (subjects capped at 50, files at 30, each field capped); (3) a missing plan summary, no checks (`commands: []`) or no verdict leaves its section out with a one-line note instead of failing; (4) the not-approved draft body starts with the warning, names the cycles, lists every unresolved packet with severity and `file:line`, the failed required checks, the agent-configuration paths the draft changes ("**Agent configuration changed** (allowed by the operator): …", plan review I6), and `not approved` in the identity block; an approved body never contains "Not approved"; (5) `gh pr create` that times out after creating is `GhUncertain` (the caller must reconcile, never re-create); one that prints anything but our repo's PR URL is `GhUncertain`; (6) `gh pr list` returning PRs of other heads (gh's `--head` matches any owner's branch of that name) is filtered by the caller (Task 15) - this module returns what gh returned, parsed strictly (a missing `headRefOid` or `author.login` → `GhUncertain`); (7) stderr (which may hold token fragments) is never part of an exception message.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2369,8 +2599,10 @@ def test_missing_parts_degrade_with_a_note():
 def test_not_approved_draft_body():
     na = b.NotApproved(cycles=5, review_round=6, reviewed_sha="a" * 40, failed_checks=["unit"],
                        packets=[b.OpenPacket("Critical", "core/runs.py", 41, 58, "Still racy."),
-                                b.OpenPacket("Important", None, None, None, "No E2E.")])
+                                b.OpenPacket("Important", None, None, None, "No E2E.")],
+                       agent_config_paths=[".codex/config.toml"])
     text = b.render(inputs(not_approved=na))
+    assert "Agent configuration changed" in text and "`.codex/config.toml`" in text
     assert text.startswith("> **Not approved by review.**")
     assert "after 5 correction cycles" in text and "`core/runs.py:41-58`" in text
     assert "**Critical**" in text and "(no file)" in text and "unit (exit" not in text
@@ -2511,7 +2743,7 @@ def render(i: BodyInputs) -> str:
     return text
 ```
 
-`_verification`: no checks → "## Verification\nNo required validation is configured for this repo."; else a table `| command | result | duration |` with `name (`argv joined`)`, `passed`/`failed (exit N)`/`timed out`, `required`/`advisory` marker, then "Evidence digest `<digest>` (Switchboard receipts; candidate `<head[:7]>`)." `_review`: "Reviewed by <reviewer> (<runtime>) at `<head[:7]>`: approved after <k> correction cycle(s)." or, not approved, "Review did not approve this candidate (see above)."; then the neutralised verdict summary and notes. `_identity`: `<details><summary>Switchboard identity</summary>` + one line `key value` per identity item (+ `not approved` when set) + `</details>`. `_not_approved`: the exact block shown in spec §8.7 (D12), packets as `- **<severity>** `<file>:<start>-<end>` — <summary>` or `(no file)`.
+`_verification`: no checks → "## Verification\nNo required validation is configured for this repo."; else a table `| command | result | duration |` with `name (`argv joined`)`, `passed`/`failed (exit N)`/`timed out`, `required`/`advisory` marker, then "Evidence digest `<digest>` (Switchboard receipts; candidate `<head[:7]>`)." `_review`: "Reviewed by <reviewer> (<runtime>) at `<head[:7]>`: approved after <k> correction cycle(s)." or, not approved, "Review did not approve this candidate (see above)."; then the neutralised verdict summary and notes. `_identity`: `<details><summary>Switchboard identity</summary>` + one line `key value` per identity item (+ `not approved` when set) + `</details>`. `_not_approved`: the exact block shown in spec §8.7 (D12), packets as `- **<severity>** `<file>:<start>-<end>` — <summary>` or `(no file)`, then, when `agent_config_paths` is non-empty, "**Agent configuration changed** (allowed by the operator): `<path>`, …" (at most 30 paths, neutralised).
 
 `workflow/github_pr.py`:
 
@@ -2623,7 +2855,7 @@ Rules:
 $data
 ```
 
-Failure modes to pin: (1) agent text containing `<<<END DATA brief>>>` cannot close the fence early (it is rewritten to `‹‹‹END DATA brief›››`); (2) a missing slot is a `KeyError`, never a prompt with `$title` left in it; (3) the template sha256 changes when the file changes (recorded on the step, spec §6.1); (4) the review prompt contains the binding values verbatim outside any data fence and tells the reviewer to echo them; packets, plan, brief, receipts and the checklist are inside fences; (5) the correction prompt lists every packet id first and says `addressed` must name each exactly once; (6) `ROUTINE_OFF` is used when the run has no routine tool (Codex without `experimentalApi`): the prompt must not mention `ask_orchestrator`; (7) a 300 KB plan in a build prompt is capped (`MAX_DATA = 120_000` characters per fence, with a "(truncated; the full plan is in the dashboard)" line), so a prompt never exceeds the CLI argument limits.
+Failure modes to pin: (1) agent text containing `<<<END DATA brief>>>` cannot close the fence early (it is rewritten to `‹‹‹END DATA brief›››`); (2) a missing slot is a `KeyError`, never a prompt with `$title` left in it; (3) the template sha256 changes when the file changes (recorded on the step, spec §6.1); (4) the review prompt contains the binding values verbatim outside any data fence and tells the reviewer to echo them; packets, plan, brief, receipts and the checklist are inside fences; (5) the correction prompt lists every packet id first and says `addressed` must name each exactly once; (6) `ROUTINE_OFF` is used when the run has no routine tool (every Codex run while `delivery.codex_routine_tool` is off, the default; Codex without `experimentalApi`): the prompt must not mention `ask_orchestrator`; (6b) an `operator_note` (a retried step's note, plan review I12) is rendered only inside a fenced `operator_note` data section; (7) a 300 KB plan in a build prompt is capped (`MAX_DATA = 120_000` characters per fence, with a "(truncated; the full plan is in the dashboard)" line), so a prompt never exceeds the CLI argument limits.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2787,7 +3019,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ### Task 8: RunManager step launches, run completion and the workflow guard
 
 **Files:**
-- Modify: `switchboard/src/switchboard/core/runs.py` (fenced `# M4 Task 8` blocks at: new dataclasses and exceptions after `RuntimeLocked` `:60-68`; `RunManager.__init__` `:123`; `start_task` `:380`; `check_runtime_lock` `:392`; `_start` `:407-497`; `_queue_runtime` `:546`; `_next_in_turn` `:554`; `pump_queue` `:561-609`; `failed` `:721-725`; `answer` `:809-830`; `stop` `:1134-1147`; `close_task` `:1149-1171`; a new `close_session` method)
+- Modify: `switchboard/src/switchboard/core/runs.py` (fenced `# M4 Task 8` blocks at: new dataclasses and exceptions after `RuntimeLocked` `:60-68`; `RunManager.__init__` `:123`; `start_task` `:380`; `check_runtime_lock` `:392`; `_start` `:407-497`; `_queue_runtime` `:546`; `_next_in_turn` `:554`; `pump_queue` `:561-609`; `failed` `:721-741`; `answer` `:809-830`; `_other_accounts` `:865-890`; `stop` `:1134-1147`; `close_task` `:1149-1171`; a new `close_session` method)
 - Modify: `switchboard/src/switchboard/core/persona_resolve.py` (append `snapshot_for_persona`)
 - Modify: `switchboard/src/switchboard/web/api.py` (`/tasks/{id}/queue` `:314-334` and `/tasks/{id}/close` `:336-339`: two fenced refusals)
 - Test: `switchboard/tests/test_step_launch.py`
@@ -2800,7 +3032,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 # M4 Task 8
 @dataclass(frozen=True)
 class StepLaunch:
-    """One agent step attempt of a delivery workflow (Task 11 builds these)."""
+    """One agent step attempt of a delivery workflow (Task 11b builds these)."""
 
     step_id: str
     persona_id: str  # the workflow's persona for this step (no substitution)
@@ -2833,15 +3065,17 @@ class WorkflowGuard(Protocol):
                      via: str) -> Question: ...
     def before_close(self, task: Task) -> None: ...
     async def after_close(self, task: Task, status: str) -> None: ...
+    def excluded_accounts(self, run: Run) -> frozenset[str]: ...  # plan review I5
 # end M4 Task 8
 ```
 
-  - `RunManager.workflow_guard: WorkflowGuard | None = None` (set by `app.build`, Task 11).
+  - `RunManager.workflow_guard: WorkflowGuard | None = None` (set by `app.build`, Task 11b).
   - `async def start_step(self, task_id: str, launch: StepLaunch) -> Run | None` (None: queued for capacity, exactly like `start_task`).
-  - `def check_runtime_lock(self, task_id, runtime, worktree: str | None = None)`: with `worktree`, only runs whose `runs.worktree` is that path count (spec §4.1); without, unchanged.
+  - `def check_runtime_lock(self, task_id, runtime, worktree: str | None = None)`: with `worktree`, only runs whose `runs.worktree` is that path count (spec §4.1); without, unchanged. A manual start of a task whose `workflow` column is `deliver` (a delivery the operator took over with `manual`, plan review I13) passes `worktree=task.worktree`, so the Codex review runs in `<task>.cN.review` do not lock the Claude builder's checkout.
   - `async def close_session(self, run_id: str) -> None` (closes the runtime session; never raises; logs).
   - `start_task` raises `WorkflowOwned` for a task the guard owns.
   - listeners get a new kind `"run_stopped"` `{run_id}` after `stop()`.
+  - `_other_accounts(run, kind)` (fenced) also excludes `self.workflow_guard.excluded_accounts(run)` for a step run (plan review I5): a review run's failure question never offers `retry_other_account` onto any account a build run of its workflow used; when nothing is left the action is not offered at all (the existing `if other := ...` already drops it). `_move_to_other_account` with no account named picks from the same filtered list, and `validate_answer` refuses a named account outside `other_accounts` as today.
 - Produces (`core/persona_resolve.py`): `snapshot_for_persona(core, persona_id: str, mode: str) -> PersonaSnapshot` (`_explicit(core, mode, persona_id, None)`; archived personas allowed as for tasks; capability narrowed by `effective_capability(mode, ...)`; `mode` recorded on the snapshot).
 
 Behaviour of `_start(task_id, *, runtime=None, role=None, prompt=None, launch: StepLaunch | None = None)`:
@@ -2863,8 +3097,10 @@ Behaviour of `_start(task_id, *, runtime=None, role=None, prompt=None, launch: S
         self.check_runtime_lock(task_id, runtime, worktree=lock_path)  # M4 Task 8
         ...  # unchanged availability, RepoGuard, claim
         try:
+            # Plan review (unattended): persona preferred accounts first, then
+            # the step's own (the previous build run's account, spec §7.2).
             preferred = (
-                (*launch.preferred_accounts, *snap.preferred_accounts)
+                (*snap.preferred_accounts, *launch.preferred_accounts)
                 if launch is not None else snap.preferred_accounts
             )
             selection = capacity.select_account(
@@ -2928,7 +3164,7 @@ Behaviour of `_start(task_id, *, runtime=None, role=None, prompt=None, launch: S
 
 and `_queue_runtime(task)` returns `self.workflow_guard.queued_runtime(task)` for an owned task (the waiting step's runtime, e.g. Codex for a review, so FIFO-per-runtime holds back the right runtime, spec §13.2).
 
-`failed` (fenced): for a run with `step_id`, `body["actions"] = ["retry", "stop"]` - `requeue` would hand the task to the default start path; `retry_other_account` is still appended when offered.
+`failed` (fenced): for a run with `step_id`, `body["actions"] = ["retry", "stop"]` - `requeue` would hand the task to the default start path; `retry_other_account` is still appended when offered, from `_other_accounts`, which for a step run also excludes `workflow_guard.excluded_accounts(run)` (`builder_accounts(wf)` for a review run; empty for plan and build runs) - plan review I5.
 
 `answer` (fenced, before the existing validation):
 
@@ -2947,7 +3183,7 @@ and `_queue_runtime(task)` returns `self.workflow_guard.queued_runtime(task)` fo
 
 `web/api.py` (fenced): `/tasks/{id}/queue` → `if manager.workflow_guard is not None and manager.workflow_guard.owns(t): raise HTTPException(409, "this task is driven by its delivery workflow")` before the persona check; `/tasks/{id}/close` → `except PublicationInProgress as exc: raise HTTPException(409, str(exc))`. The orchestrator's `start_run` and `create_task(start=True)` already turn `RuntimeUnavailable` subclasses into tool errors (`orchestrator/tools.py:344-350`), so `WorkflowOwned` needs no tool change; `close_task`'s generic `except Exception` (`tools.py:122-124`) reports `PublicationInProgress` with its message.
 
-Failure modes to pin: (1) a step start never calls `ensure_worktree` or `set_task_worktree` (a review run in `task.c1.review` must not repoint the task's worktree); (2) the runtime lock is per workspace: a Claude plan run in `task.plan` and a Codex review in `task.c1.review` coexist, but a Codex run in the build worktree after a Claude build is `RuntimeLocked`; manual tasks behave exactly as before (no `worktree` argument); (3) `exclude_accounts` covering every account of the runtime queues the task with a `task.no_capacity` event (no substitution, no error); (4) the builder's session is resumed only when the run lands on `resume_account`; on another account it starts fresh with the handoff prompt, never `--resume` with a session the account does not hold; (5) a step run's failure question offers `retry`/`stop` (+ another account), never `requeue`; (6) `pump_queue` with a workflow task whose guard returns None returns instead of spinning (the test bounds it with `asyncio.wait_for(…, 2)`); (7) a workflow question answered through `RunManager.answer` reaches the guard and never `Core.answer_question` (which only knows the run table); (8) `close_task` refused by `before_close` changes nothing (runs still running, worktree still there); (9) a manual start of a guarded task is a `WorkflowOwned` (API 409) before any claim; (10) `snapshot_for_persona` with a build persona in mode `review` is `PersonaMismatch` (no silent role change), and a Planner persona with capability `build` in mode `plan` still resolves `read_only`.
+Failure modes to pin: (1) a step start never calls `ensure_worktree` or `set_task_worktree` (a review run in `task.c1.review` must not repoint the task's worktree); (2) the runtime lock is per workspace: a Claude plan run in `task.plan` and a Codex review in `task.c1.review` coexist, but a Codex run in the build worktree after a Claude build is `RuntimeLocked`; manual tasks behave exactly as before (no `worktree` argument); (3) `exclude_accounts` covering every account of the runtime queues the task with a `task.no_capacity` event (no substitution, no error); (4) the builder's session is resumed only when the run lands on `resume_account`; on another account it starts fresh with the handoff prompt, never `--resume` with a session the account does not hold; (5) a step run's failure question offers `retry`/`stop` (+ another account), never `requeue`; a review run's `retry_other_account` never lists a builder account, and is absent when only builder accounts are left (plan review I5); (6) `pump_queue` with a workflow task whose guard returns None returns instead of spinning (the test bounds it with `asyncio.wait_for(…, 2)`); (7) a workflow question answered through `RunManager.answer` reaches the guard and never `Core.answer_question` (which only knows the run table); (8) `close_task` refused by `before_close` changes nothing (runs still running, worktree still there); (9) a manual start of a guarded task is a `WorkflowOwned` (API 409) before any claim; (10) `snapshot_for_persona` with a build persona in mode `review` is `PersonaMismatch` (no silent role change), and a Planner persona with capability `build` in mode `plan` still resolves `read_only`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2985,6 +3221,8 @@ class Guard:
         return q
     def before_close(self, task): pass
     async def after_close(self, task, status): self.closed.append((task.id, status))
+    def excluded_accounts(self, run): return self.excluded
+    excluded = frozenset()
 
 
 @pytest.fixture
@@ -3075,6 +3313,23 @@ async def test_step_failure_offers_no_requeue(h):
     assert "requeue" not in q.body["actions"] and q.body["actions"][:2] == ["retry", "stop"]
 
 
+async def test_review_retry_never_moves_onto_a_builder_account(h):
+    # Plan review I5: a Claude reviewer (override) on claude-b, the builder used
+    # claude-a: a rate limit offers no account, so no retry_other_account.
+    reviewer = persona_store.create_persona(h.core, PersonaSpec(
+        name="CR", role="review", runtime="claude", capability="read_only")).id
+    task = h.core.create_task("t", "app", mode="deliver")
+    h.guard.excluded = frozenset({"claude-a"})
+    run = await h.manager.start_step(task.id, launch(
+        h, reviewer, "review", h.tmp / "w" / "t.c1.review",
+        exclude_accounts=frozenset({"claude-a"})))
+    assert run.account == "claude-b"
+    await h.manager.failed(run.id, "rate_limit", "429")
+    q = h.core.pending_question_for(run.id)
+    assert "retry_other_account" not in q.body["actions"]
+    assert "claude-a" not in q.body.get("other_accounts", [])
+
+
 async def test_guarded_tasks_are_refused_and_pumped_without_spinning(h):
     task = h.core.create_task("t", "app", mode="deliver", queued=True)
     h.guard.owned.add(task.id)
@@ -3150,8 +3405,8 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 **Files:**
 - Create: `switchboard/src/switchboard/workflow/questions.py`
 - Modify: `switchboard/src/switchboard/channels/render.py` (`_ACTION_LABELS` `:70`, a new `render_workflow_question`, `callback_to_answer` `:150`, `text_reply_to_answer` `:169`)
-- Modify: `switchboard/src/switchboard/channels/telegram.py` (`listener` `:118`, `_queue_question` `:151`, `_callback_note` (plan-gate "request changes" hint), `_on_message` reply routing for workflow questions, `_inbox_text` `:460`, a new `notice(text)`)
-- Modify: `switchboard/src/switchboard/web/models.py` (`QuestionOut` `:47`)
+- Modify: `switchboard/src/switchboard/channels/telegram.py` (`listener` `:118`, `resend_undelivered` `:130-149`, `_queue_question` `:151`, `_callback_note` (plan-gate "request changes" hint), `_on_message` reply routing for workflow questions, `_inbox_text` `:460`, new `notice(text)` and `post_recorded(message_id)`)
+- Modify: `switchboard/src/switchboard/web/models.py` (`QuestionOut` `:49`)
 - Modify: `switchboard/src/switchboard/web/api.py` (`/inbox` `:224-229`, `/questions/{id}/answer` `:355-371`)
 - Test: `switchboard/tests/test_workflow_questions.py`
 
@@ -3161,14 +3416,14 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
   - `GATE_ACTIONS = ("approve", "request_changes", "cancel")`, `CAP_ACTIONS = ("one_more_cycle", "publish_draft", "manual", "cancel")`, `AGENT_CONFIG_ACTIONS = ("allow", "deny", "manual", "cancel")`, `MAX_FEEDBACK = 8000`.
   - `class StaleAnswer(ValueError)` (API 409: "a newer plan version exists").
   - `raise_tx(core, *, wf_id: str, step_id: str | None, kind: Literal["approval", "failure"], body: dict, question_id: str | None = None) -> str` (`question_id`: a pre-made `q_` id when the body must name its own question, Task 14) (inserts `pending`, sets the workflow `waiting_operator` (expect `active`), events `question.raised` on the question and `workflow.status` on the workflow; returns `q_…`).
-  - `validate(core, q: Question, answer: dict, *, by: str) -> dict` (returns the normalised answer; raises `ValueError`/`StaleAnswer`): `by == "orchestrator"` is always refused (workflow questions are USER_ONLY, spec §9.1); plan gate (`kind == "approval"`, `body["gate"] == "plan"`): `action ∈ GATE_ACTIONS`; `approve` with `plan_output_id` must be `records.latest_plan(...).id` (else `StaleAnswer`), without it (Telegram's button) the latest id is filled in; `request_changes` needs `feedback` 1..8000 characters; agent-config gate (`body["gate"] == "agent_config"`) and `failure`: `action ∈ body["actions"]`; unknown keys refused.
+  - `validate(core, q: Question, answer: dict, *, by: str) -> dict` (returns the normalised answer; raises `ValueError`/`StaleAnswer`): `by == "orchestrator"` is always refused (workflow questions are USER_ONLY, spec §9.1); plan gate (`kind == "approval"`, `body["gate"] == "plan"`): `action ∈ GATE_ACTIONS`; `approve` with `plan_output_id` must be `records.latest_plan(...).id` (else `StaleAnswer`), without it (Telegram's button) the latest id is filled in; `request_changes` needs `feedback` 1..8000 characters; agent-config gate (`body["gate"] == "agent_config"`) and `failure`: `action ∈ body["actions"]`; an optional operator `note` (a string of 1..2000 characters) is accepted only with `retry_step` or `retry_validation` (spec §2.3 "`retry_step` with an operator note"; plan review I12) and reaches the retried step's prompt as a labelled data section; every offered action other than `manual`/`cancel` must have an entry in `body["plan"]` (a question that cannot be carried out is a programming error, raised as `ValueError` with the action named); unknown keys refused.
   - `answer_tx(core, q: Question, answer: dict, *, by: str, via: str) -> None` (compare-and-set `pending → answered`; raises `AlreadyAnswered` when it lost; sets the workflow `active` (expect `waiting_operator`); event `question.answered`).
   - `cancel_pending_tx(core, wf_id) -> None` (a workflow closing with a pending question: `cancelled`, event).
   - `task_of(core, q) -> Task` (the workflow's task).
-- Produces (channels): `render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered`; `callback_to_answer` handles workflow questions (plan gate tokens `a` → `{"action": "approve"}`, `c` → `{"action": "cancel"}`; `r` raises `NeedsText`; failure / agent-config questions → their action by index, like run failures); `text_reply_to_answer` turns a reply to a plan-gate message into `{"action": "request_changes", "feedback": text}`; `TelegramChannel.listener` also posts on kind `"workflow_question"`; `TelegramChannel.notice(text: str) -> None` (records a `core_to_user` message and queues it; the only non-question Telegram message M4 sends, D15). `_ACTION_LABELS` gains `one_more_cycle: "One more cycle"`, `publish_draft: "Publish draft (not approved)"`, `manual: "Take over (manual)"`, `cancel: "Cancel delivery"`, `retry_step: "Retry step"`, `retry_validation: "Retry validation"`, `rebuild: "Rebuild on new base"`, `publish_anyway: "Publish anyway"`, `allow: "Allow"`, `deny: "Deny"`; `_OWN_ROW` gains `publish_draft`.
+- Produces (channels): `render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered`; `callback_to_answer` handles workflow questions (plan gate tokens `a` → `{"action": "approve"}`, `c` → `{"action": "cancel"}`; `r` raises `NeedsText`; failure / agent-config questions → their action by index, like run failures); `text_reply_to_answer` turns a reply to a plan-gate message into `{"action": "request_changes", "feedback": text}`; `TelegramChannel.listener` also posts on kind `"workflow_question"`; `TelegramChannel.notice(text: str) -> None` (records a `core_to_user` message and queues it; the only non-question Telegram message M4 sends, D15) and `TelegramChannel.post_recorded(message_id: str) -> None` (queues a `core_to_user` row Core already wrote, e.g. the "PR opened" row `deliver_tx` writes in the delivering transaction, plan review I10; a row already queued or stamped is not queued again); `resend_undelivered` re-queues every pending question of **both** tables (`core.all_pending_questions()`, so a pending plan gate or workflow failure survives a restart, plan review I10) and the unsent Core notices. `_ACTION_LABELS` gains `one_more_cycle: "One more cycle"`, `publish_draft: "Publish draft (not approved)"`, `manual: "Take over (manual)"`, `cancel: "Cancel delivery"`, `retry_step: "Retry step"`, `retry_validation: "Retry validation"`, `rebuild: "Rebuild on new base"`, `publish_anyway: "Publish anyway"`, `allow: "Allow"`, `deny: "Deny"`; `_OWN_ROW` gains `publish_draft`.
 - Produces (web): `QuestionOut.run_id: str | None`, `workflow_id: str | None = None`, `step_id: str | None = None`, `task_id: str | None = None`, `task_title: str | None = None`; `/inbox` lists `core.all_pending_questions()` with `task_id`/`task_title` filled for workflow questions; `/questions/{id}/answer` maps `StaleAnswer` to 409 (before the generic `ValueError` → 422).
 
-Plan gate body (spec §9.2), written by Task 11:
+Plan gate body (spec §9.2), written by Task 11b:
 
 ```json
 {"gate": "plan", "plan_output_id": "so_…", "plan_sha256": "…", "version": 2,
@@ -3177,9 +3432,9 @@ Plan gate body (spec §9.2), written by Task 11:
  "actions": ["approve", "request_changes", "cancel"]}
 ```
 
-Failure / cap / agent-config bodies carry `error_kind`, `detail`, `actions`, optional `packets`/`paths`, and `plan: {<action>: {...}}`: the transition each action performs, precomputed by whoever raised the question (Task 11 applies it generically). Telegram renders only `detail`, `summary_plain`, the first 5 `packets` (`summary_plain` and `file:line`), the first 10 `paths`, and the buttons; `plan` is never shown.
+Failure / cap / agent-config bodies carry `error_kind`, `detail`, `actions`, optional `packets`/`paths`, and `plan: {<action>: {...}}`: the transition each action performs, precomputed by whoever raised the question (Task 11a applies it generically; `failure_body` fills in the default `retry_step`/`retry_validation` entries, plan review I12). Telegram renders only `detail`, `summary_plain`, the first 5 `packets` (`summary_plain` and `file:line`), the first 10 `paths`, and the buttons; `plan` is never shown.
 
-Failure modes to pin: (1) two answers race (Telegram button and dashboard): exactly one wins, the other gets "already answered by X via Y" (`AlreadyAnswered`), and the workflow status flips once; (2) an approve naming an older plan version is `StaleAnswer` (409) and changes nothing; a Telegram Approve with no id approves the version that is latest *at answer time*; (3) `request_changes` with empty or 9 000-character feedback is refused before the compare-and-set; (4) an action not in `body["actions"]` (e.g. `publish_draft` on a non-cap failure) is refused; (5) the orchestrator can never answer a workflow question, whatever the kind (refused in Core, not in a prompt); (6) a workflow question in `/api/inbox` carries its task id and title, and `Core.pending_questions()` (used by the overview's per-run map and Telegram `/inbox`) still never contains one; (7) Telegram renders a plan gate whose `summary_plain` holds 50 KB, HTML and Markdown as plain text within Telegram's 4096-character limit (via `truncate`), with the "Open plan" URL button and callback data under 64 bytes; (8) a reply to the plan-gate message is "request changes" with that text; a reply to a failure question gets the "use the buttons" hint; (9) `notice()` is recorded before it is queued, so a restart re-sends it like the orchestrator's unsent replies (`resend_undelivered` covers `core_to_user` rows: extend it to that direction, fenced).
+Failure modes to pin: (1) two answers race (Telegram button and dashboard): exactly one wins, the other gets "already answered by X via Y" (`AlreadyAnswered`), and the workflow status flips once; (2) an approve naming an older plan version is `StaleAnswer` (409) and changes nothing; a Telegram Approve with no id approves the version that is latest *at answer time*; (3) `request_changes` with empty or 9 000-character feedback is refused before the compare-and-set; (4) an action not in `body["actions"]` (e.g. `publish_draft` on a non-cap failure) is refused; (5) the orchestrator can never answer a workflow question, whatever the kind (refused in Core, not in a prompt); (6) a workflow question in `/api/inbox` carries its task id and title, and `Core.pending_questions()` (used by the overview's per-run map and Telegram `/inbox`) still never contains one; (7) Telegram renders a plan gate whose `summary_plain` holds 50 KB, HTML and Markdown as plain text within Telegram's 4096-character limit (via `truncate`), with the "Open plan" URL button and callback data under 64 bytes; (8) a reply to the plan-gate message is "request changes" with that text; a reply to a failure question gets the "use the buttons" hint; (9) `notice()` is recorded before it is queued, and `post_recorded()` queues a row written earlier in a Core transaction, so a restart re-sends either like the orchestrator's unsent replies (`resend_undelivered` covers `core_to_user` rows without a `question_id`: extend it to that direction, fenced), exactly once; (10) after a restart `resend_undelivered` re-sends a pending workflow question (the plan gate) once, through `all_pending_questions()`, not only run questions; (11) a `retry_step` answer with a 2 001-character note, or a note on `cancel`, is refused.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -3280,6 +3535,8 @@ def test_telegram_render_is_plain_capped_and_has_buttons(gate):
         "action": "request_changes", "feedback": "use sqlite"}
 ```
 
+Also append (plan review I10, I12): `test_resend_after_restart_covers_workflow_questions_and_notices` (a `TelegramChannel` over the `gate` core with a fresh outbox, plus one unstamped `core_to_user` row without a `question_id`: `resend_undelivered()` queues the gate once and the notice once; a second call queues nothing new) and `test_retry_note_rules` (a failure question with `actions: ["retry_step", "manual", "cancel"]` and a `plan` entry for `retry_step`: a 2 000-character note passes, 2 001 characters or a note on `cancel` raise `ValueError`; a failure body offering `retry_step` without a `plan` entry raises `ValueError` naming it).
+
 Append API tests to the same file using the `config`/`harness` fixtures and `build()`'s `TestClient` as `tests/test_api.py` does: `/api/inbox` returns the workflow question with `task_title == "Refuse queueing"` and `run_id is None`; `POST /api/questions/{id}/answer` with an old `plan_output_id` is 409 when a stub guard (as in Task 8's test) raises `StaleAnswer` from `validate_answer`.
 
 - [ ] **Step 2: Run to verify failure**
@@ -3334,7 +3591,20 @@ def answer_tx(core, q, answer, *, by, via) -> None:
         self.post(truncate(text, f"{self.base_url}/"), message_id=row.id)
 ```
 
-and `resend_undelivered` also re-queues `undelivered_messages("core_to_user", "telegram")` rows that carry no `question_id` (question rows are handled by the pending-question loop above it).
+`post_recorded`:
+
+```python
+    def post_recorded(self, message_id: str) -> None:
+        """Queue a core_to_user row Core wrote in its own transaction (plan
+        review I10: the "PR opened" notice is written by deliver_tx)."""
+        if message_id in self._queued:
+            return
+        row = self.core.get_message(message_id)
+        if row.external_id is None:
+            self.post(truncate(row.text, f"{self.base_url}/"), message_id=row.id)
+```
+
+`resend_undelivered` (fenced): the pending-question loop iterates `self.core.all_pending_questions()` instead of `pending_questions()` (`_queue_question` already handles `run_id is None`), and the method also re-queues `undelivered_messages("core_to_user", "telegram")` rows that carry no `question_id` (question rows are handled by the pending-question loop above it). Task 13a adds, in its own fenced block, the skip of routine questions that were not escalated.
 
 - [ ] **Step 4: Run tests**
 
@@ -3355,7 +3625,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ### Task 10: Doctor, sudoers and the safe.directory carry-over
 
 **Files:**
-- Modify: `switchboard/src/switchboard/doctor.py` (new checks appended to `run_checks` `:1201`, same `Check` shape)
+- Modify: `switchboard/src/switchboard/doctor.py` (new checks appended to `run_checks` `:1034`, same `Check` shape)
 - Modify: `switchboard/deploy/sudoers` (both `env_keep` lines: `GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3 GIT_CONFIG_KEY_4 GIT_CONFIG_VALUE_4`; a third command line for `check-worker`)
 - Modify: `switchboard/deploy/codex-worker` (the git pin's config-pair validation also admits `safe.directory` with a value equal to `GIT_WORK_TREE` or to the repo dir of `GIT_COMMON_DIR`); `switchboard/deploy/claude-worker` only if it validates config pairs (read it; today it passes them through `env_keep`)
 - Modify: `switchboard/src/switchboard/core/worktrees.py` (`READONLY_GIT_CONFIG` `:250`, `readonly_git_env` `:257-284`)
@@ -3366,13 +3636,13 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Produces (doctor checks, each a `Check(name, ok, detail)` with a `fix:` in `detail` when not ok):
   - `git version`: `git version` ≥ 2.38 (`merge-tree --write-tree`), FAIL with "fix: upgrade git".
   - `delivery sandbox`: `validation.sandbox_problem(config)` is None (server: the wrapper and its sudo hop exist, root-owned, and `sudo -n -l` lists `check-worker`; laptop Linux: `bwrap --version` runs; macOS: `/usr/bin/sandbox-exec` exists); skipped (ok, "no repo has a validation block") when no repo has `validation`.
-  - `delivery <alias>` per repo with a `validation` block: a GitHub slug (`github:` or a parseable `remote.origin.url`; both present and different is a FAIL), `review.checklist` exists at `refs/heads/<default_branch>` when set (`git cat-file -e`), and the M3c `github auth` check passed (reuse its result; no second `gh` call).
+  - `delivery <alias>` per repo with a `validation` block: on macOS, a `network: true` command without `validation.macos_network: true` is a FAIL naming the opt-in (plan review I3); a GitHub slug (`github:` or a parseable `remote.origin.url`; both present and different is a FAIL), `review.checklist` exists at `refs/heads/<default_branch>` when set (`git cat-file -e`), and the M3c `github auth` check passed (reuse its result; no second `gh` call).
   - `delivery <alias>` for a repo without `validation`: ok, "manual tasks only: add a `validation:` block to deliver (deploy/README.md)".
 - Produces (`core/worktrees.py`, fenced): `readonly_git_env(git_dir, worktree)` adds `safe.directory=<worktree absolute>` and `safe.directory=<repo dir absolute>` after the three fixed pairs (`GIT_CONFIG_COUNT` becomes 5). `READONLY_GIT_CONFIG` itself is unchanged (it is a constant; the two entries are per call).
 
 Why safe.directory: read-only runs set `GIT_CONFIG_GLOBAL=/dev/null` (`worktrees.py:241`), which hides the worker user's own global `safe.directory` entries, and on the host the repo and worktrees are owned by `switchboard:sbwork` while the reviewer runs as `sbworker`/`sbcodex`, so git refuses with "dubious ownership" (M3b open item, spec §19). `safe.directory` is honoured from command-line scope, which `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n` are.
 
-Failure modes to pin: (1) the read-only env gains exactly two `safe.directory` pairs, both absolute paths of this run's worktree and repo, never `*`; (2) `codex-worker` still refuses any other config key/value, and refuses `safe.directory` pointing anywhere but the run's own work tree or repo (a daemon bug must not widen sbcodex's git); (3) sudoers keeps `env_reset` and the new `check-worker` line names exactly `/usr/local/libexec/switchboard/check-worker` as `sbworker`, with no `env_keep` at all (its environment is built inside bwrap; `SB_WORKTREES_ROOT`/`SB_MASK_DIRS` must NOT be kept); (4) a too-old git is a doctor FAIL with the reason, not a runtime surprise at freeze; (5) a repo with `github: octo/app` but `remote.origin.url` of `https://github.com/evil/app.git` is a doctor FAIL (publication would also refuse it, Task 12); (6) the doctor never runs a validation command or any repo code.
+Failure modes to pin: (1) the read-only env gains exactly two `safe.directory` pairs, both absolute paths of this run's worktree and repo, never `*`; (2) `codex-worker` still refuses any other config key/value, and refuses `safe.directory` pointing anywhere but the run's own work tree or repo (a daemon bug must not widen sbcodex's git); (3) sudoers keeps `env_reset` and the new `check-worker` line names exactly `/usr/local/libexec/switchboard/check-worker` as `sbworker`, with no `env_keep` at all (its environment is built inside bwrap; `SB_WORKTREES_ROOT`/`SB_MASK_DIRS`/`SB_WORK_GROUP` must NOT be kept); (4) a too-old git is a doctor FAIL with the reason, not a runtime surprise at freeze; (5) a repo with `github: octo/app` but `remote.origin.url` of `https://github.com/evil/app.git` is a doctor FAIL (publication would also refuse it, Task 12); (6) the doctor never runs a validation command or any repo code.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -3401,6 +3671,7 @@ def test_sudoers_m4_lines():
     assert ("switchboard ALL=(sbworker) NOPASSWD: /usr/local/libexec/switchboard/check-worker"
             in text)
     assert "check-worker env_keep" not in text and "SB_MASK_DIRS" not in text
+    assert "SB_WORK_GROUP" not in text and "SB_WORKTREES_ROOT" not in text
 
 
 def test_codex_worker_safe_directory_only_for_its_own_run(tmp_path):
@@ -3489,26 +3760,25 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 
 ---
 
-### Task 11: Delivery engine: decide, advance, agent steps, plan gate, recovery
+### Task 11a: Delivery engine core: decide, advance, guard, failures, recovery
+
+(Split from the original Task 11 by the plan review, I16: this half is the engine and its guard; Task 11b adds the agent steps, the plan gate, the `world` fixture and the app wiring. Wave 2a.)
 
 **Files:**
 - Create: `switchboard/src/switchboard/workflow/engine.py`
-- Create: `switchboard/src/switchboard/workflow/agent_steps.py`
-- Modify: `switchboard/src/switchboard/app.py` (fenced `# M4 Task 11`: `build()` keyword arguments `check_runner`, `gh_runner`, `monotonic`; engine construction after the `RunManager` `:135`; `manager.workflow_guard`; `manager.listeners.append(engine.listener)` after the orchestrator's `:201`; lifespan `:239-273`: `await engine.recover()` after `manager.recover()`, `await engine.stop()` before `close_live_sessions()`; `app.state.engine`)
-- Create (test infrastructure): `switchboard/tests/workflow_fixtures.py` - the `world` fixture (real Core + `RunManager` + `DeliveryEngine`, FakeRuntime for `claude` and `codex`, accounts `claude-a`, `claude-b`, `codex-a`, seeded personas, a repo cloned from a bare remote behind `insteadOf`, the fake `gh` of Task 6 with `login: sb-bot`, an injected clock, a Telegram stand-in listener recording notify kinds, `world.agent` helpers that write outputs and finish turns); later tasks append helpers at its end only
-- Test: `switchboard/tests/test_engine_decide.py`, `switchboard/tests/test_agent_steps.py`
+- Test: `switchboard/tests/test_engine_decide.py`, `switchboard/tests/test_engine_core.py`
 
 **Interfaces:**
-- Consumes: Task 2 (records, view, transitions), Task 3 (`outputs.read_step_output`, `ensure_out_dir`, `out_dir_rel`), Task 4 (`worktrees.ensure_worktree_at`, `add_detached`, `gitops.delta_files`, `classify_delta`), Task 7 (composers), Task 8 (`StepLaunch`, `start_step`, `close_session`, `WorkflowGuard`, `_Waiting`, `WorkflowOwned`, `PublicationInProgress`), Task 9 (`questions.raise_tx`, `answer_tx`, `validate`, `cancel_pending_tx`, `TelegramChannel` listener kind `"workflow_question"`), `capacity.waiting_note`, `RunManager._notify`, `RunManager.send`, `RunManager.close_task`.
+- Consumes: Task 2 (records, view, transitions), Task 8 (`StepLaunch`, `start_step`, `close_session`, `WorkflowGuard`, `_Waiting`, `WorkflowOwned`, `PublicationInProgress`), Task 9 (`questions.raise_tx`, `answer_tx`, `validate`, `cancel_pending_tx`, `TelegramChannel` listener kind `"workflow_question"`), Task 1 (`Core._set_task_status_tx`), `capacity.select_account`, `RunManager._notify`, `RunManager.send`, `RunManager.close_task`.
 - Produces (`workflow/engine.py`):
   - Actions (frozen dataclasses): `StartAgentStep(step_id)`, `ReadOutput(step_id)`, `RaiseGate(step_id)`, `RunCoreStep(step_id, kind)`, `StepRunEnded(step_id, run_status)`, `RaiseFailure(step_id)`, `Finish(status)`, `Wait(reason)`.
   - `decide(view: WorkflowView) -> Action` (pure; the table below).
   - `RECIPE: dict[tuple[str, str], str | None]` and `next_after(kind, outcome) -> str | None` (the recipe M5 must reproduce).
-  - `STEP_RUNNERS = {"freeze": "switchboard.workflow.core_steps:FreezeStep", "validate": "switchboard.workflow.core_steps:ValidateStep", "publish": "switchboard.workflow.publication:PublishStep"}` and `VERDICT_ACCEPTOR = "switchboard.workflow.core_steps:accept_verdict"` (resolved lazily with `importlib`, so Tasks 14 and 15 plug in without editing this file; until they exist the step fails with "not built in this daemon").
+  - `STEP_RUNNERS = {"freeze": "switchboard.workflow.core_steps:FreezeStep", "validate": "switchboard.workflow.core_steps:ValidateStep", "publish": "switchboard.workflow.publication:PublishStep"}`, `VERDICT_ACCEPTOR = "switchboard.workflow.core_steps:accept_verdict"` and `AGENT_STEPS = "switchboard.workflow.agent_steps:AgentSteps"` (resolved lazily with `importlib`, so Tasks 11b, 14 and 15 plug in without editing this file; until they exist the step fails with "not built in this daemon").
   - `class StepRunner(Protocol)`: `async def run(self, view: WorkflowView, step: Step) -> None`.
-  - `class DeliveryEngine` (implements `WorkflowGuard`): `__init__(core, manager, config, *, github: GitHubAuth | None, check_runner: CheckRunner | None, gh_runner: Runner = run_cmd, monotonic=time.monotonic, notify_operator: Callable[[str], None] | None = None)`; `advance(wf_id) -> None`; `kick(wf_id) -> None`; `listener(kind, data)`; `recover()`; `stop()`; `waiting_reason(wf_id) -> str | None`; attributes `state_dir` (`settings.db_path.parent`), `validation_log_dir` (`delivery.validation_log_dir` or `state_dir / "validation"`), `github`, `gh_runner`, `check_runner`, `monotonic`, `notify_operator`; `notify_workflow_question(wf_id)` (after a transaction that may have raised one: notify listeners `"workflow_question"` for the workflow's pending question, if any); `fail_step(view, step, *, error_kind, detail, actions, plan) -> None` (one transaction: step `failed` + failure question; then `notify("workflow_question")`); `raise_question(view, step, kind, body) -> str`; `apply_plan(view, q, answer) -> None` (the generic action applier); the guard methods.
+  - `class DeliveryEngine` (implements `WorkflowGuard`): `__init__(core, manager, config, *, github: GitHubAuth | None, check_runner: CheckRunner | None, gh_runner: Runner = run_cmd, monotonic=time.monotonic, notify_operator: Callable[[str], None] | None = None)` (`notify_operator(message_id)` queues a `core_to_user` row Core already recorded: Telegram's `post_recorded`, plan review I10); `advance(wf_id) -> None`; `kick(wf_id) -> None`; `listener(kind, data)`; `recover() -> None` (kicks, never awaits `advance`, plan review I11); `stop()`; `waiting_reason(wf_id) -> str | None`; `builder_accounts(wf_id) -> frozenset[str]`; `async finish_delivered(wf_id, *, notice_id=None) -> None` (after `deliver_tx`, and from `recover()` for a delivered workflow whose task is open: close the task `done` unless it is closed, post the recorded "PR opened" row (`notice_id`, or the `notice_message_id` that `deliver_tx` put on the `workflow.delivered` event) through `notify_operator`, run `intake.SOURCES[...].on_delivered` once (guarded by an `intake.delivered` event; `intake` is Task 12's and is imported inside the method, like the lazy runners); idempotent; plan review I10); attributes `state_dir` (`settings.db_path.parent`), `validation_log_dir` (`delivery.validation_log_dir` or `state_dir / "validation"`), `github`, `gh_runner`, `check_runner`, `monotonic`, `notify_operator`, `agent_steps` (resolved from `AGENT_STEPS`; tests replace it); `notify_workflow_question(wf_id)` (after a transaction that may have raised one: notify listeners `"workflow_question"` for the workflow's pending question, if any); `fail_step(view, step, *, error_kind, detail, actions, plan=None, extra=None) -> None` (one transaction: step `failed` + failure question built by `failure_body`, whose `retry_step` defaults to the same step kind, purpose `retry`, same input (plan review I12); then `notify("workflow_question")`); `raise_question(view, step, kind, body) -> str`; `apply_plan_tx(view, q, answer) -> str | None` (the generic action applier); the guard methods, including `excluded_accounts(run)`.
+  - `failure_body(step, *, error_kind, detail, actions, plan=None, extra=None) -> dict` (module function; used by every raiser of a failure question).
   - `runner_for(kind) -> StepRunner` (resolves `STEP_RUNNERS`; tests replace `engine.runners[kind]`).
-- Produces (`workflow/agent_steps.py`): `class AgentSteps` with `start(view, step)`, `read(view, step)`, `raise_gate(view, step)`, `complete_tx(view, step, run, *, outcome, next_kind, purpose, input, output_id)`, `workspace_for(view, step) -> tuple[str, Path]` (workspace id, path; creates plan/build/review checkouts), `launch_for(view, step, ws_path) -> tuple[StepLaunch, Composed]`, `builder_accounts(wf_id) -> set[str]`.
 
 **The decide table** (first match wins; `S` = the open step, `R` = its newest run):
 
@@ -3522,7 +3792,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 | no `S`, last step `failed` | `RaiseFailure(last)` |
 | no `S` | `Wait("no open step")` (logged as a bug; the API shows it) |
 | `S` agent kind, `pending` | `StartAgentStep` |
-| `S` agent kind, `waiting_capacity` | `Wait("capacity")` |
+| `S` agent kind, `waiting_capacity` | `Wait("capacity")` (the API's `waiting_reason` spells it out: see `waiting_reason` below) |
 | `S` agent kind, `running`, no `R` | `StartAgentStep` (adopts a run carrying `step_id` first) |
 | `S` agent kind, `R` `idle` | `ReadOutput` |
 | `S` agent kind, `R` `stopped` | `StepRunEnded(S, "stopped")` |
@@ -3579,7 +3849,28 @@ RECIPE: dict[tuple[str, str], str | None] = {
 
 (Rule: **never touch `core.conn` from a worker thread.** The connection is shared with the event-loop thread and `check_same_thread=False` does not make concurrent use safe. Git, sandbox launches and file reads go to threads; SQLite reads and writes stay on the loop. `load_view` is a handful of indexed reads.)
 
-`_fail_unexpected`: when an action raised something unexpected and the open step is still open, `fail_step(..., error_kind="internal", detail=repr(exc)[:500], actions=["retry_step", "manual", "cancel"])`; a workflow is never left silently stuck.
+`_fail_unexpected`: when an action raised something unexpected and the open step is still open, `fail_step(..., error_kind="internal", detail=repr(exc)[:500], actions=["retry_step", "manual", "cancel"])` (its `retry_step` gets the default plan below); a workflow is never left silently stuck.
+
+**`fail_step` and its default `retry_step`** (plan review I12, unattended): every failure question that offers `retry_step` must be answerable, so `fail_step(view, step, *, error_kind, detail, actions, plan=None, extra=None)` builds the body through one helper, `failure_body(step, *, error_kind, detail, actions, plan=None, extra=None) -> dict`, which in-transaction raisers (blockers, rejected outputs, Core steps) also use:
+
+```python
+def failure_body(step: Step, *, error_kind: str, detail: str, actions: list[str],
+                 plan: dict[str, dict] | None = None, extra: dict | None = None) -> dict:
+    """A workflow failure question's body. `retry_step` defaults to the same
+    step kind, purpose "retry", the same input; the operator may add a note
+    (spec §2.3), which questions.validate admits and apply_plan_tx passes on."""
+    plan = dict(plan or {})
+    if "retry_step" in actions:
+        plan.setdefault("retry_step", {"next": step.kind, "purpose": "retry",
+                                       "input": {**step.input, "retry_of": step.id}})
+    if "retry_validation" in actions:
+        plan.setdefault("retry_validation", {"next": "validate", "purpose": "retry",
+                                             "input": {**step.input, "retry_of": step.id}})
+    return {"error_kind": error_kind, "detail": detail[:2000], "actions": actions,
+            "plan": plan, **(extra or {})}
+```
+
+The answer may carry `note` (1..2000 characters, Task 9's `validate`); `apply_plan_tx` merges it into the new step's input as `operator_note`, and every composer renders `operator_note` as a fenced `operator_note` data section after Core's instructions (Task 7's `fence`). A retried agent step uses its original purpose's prompt (`input.purpose_of_retry` = the failed step's purpose) plus the note; a retried Core step reruns with the same input.
 
 `kick(wf_id)` = `self._tasks.add(t := asyncio.create_task(self.advance(wf_id)))` with a done-callback that discards it and logs exceptions; `stop()` cancels and awaits them. The listener never awaits `advance` (it runs inside `RunManager._notify`):
 
@@ -3597,131 +3888,6 @@ RECIPE: dict[tuple[str, str], str | None] = {
             return
         self.kick(wf_id)
 ```
-
-**Agent steps** (`agent_steps.py`):
-
-`workspace_for(view, step)`:
-
-| step | path | how | registered `kind` |
-|---|---|---|---|
-| plan (initial) | `<worktree_root>/<repo>/<task>.plan` | `worktrees.add_detached(repo, path, wf.start_sha)` | `plan` |
-| plan (revision) | the live `plan` workspace (same checkout, the Planner's earlier files stay) | reuse | - |
-| build | `<worktree_root>/<repo>/<task>` | `worktrees.ensure_worktree_at(repo, root, task_id, wf.start_sha)` + `core.set_task_worktree` | `build` |
-| review | `<worktree_root>/<repo>/<task>.c<N>.review` (`-k` suffix on a retry) | `worktrees.add_detached(repo, path, candidate.head_sha)` | `review` |
-
-A live workspace row of the same kind and SHA is reused (recovery); a path that exists on disk without a live row is never reused (a worker could have planted it): the next free `-k` suffix is used instead. Blocking git runs in `asyncio.to_thread`; the `workspaces` row is written on the loop after it returns.
-
-`launch_for(view, step, ws_path)`:
-
-| kind / purpose | persona | mode | prompt | resume | exclude |
-|---|---|---|---|---|---|
-| plan / initial | `personas["plan"]` | `plan` | `plan_prompt` | - | - |
-| plan / revision | `personas["plan"]` | `plan` | `revision_prompt` | previous plan run's session on its account | - |
-| build / initial | `personas["build"]` | `code` | `build_prompt` | - | - |
-| build / correction | `personas["build"]` | `code` | `correction_prompt` | the last build run's session on its account; else `handoff_prompt` = `session_move.handoff_prompt(...)` + the correction prompt | - |
-| build / fixup, rebuild, retry | `personas["build"]` | `code` | `fixup_prompt` (retry: the original purpose's prompt + the operator's note) | as correction | - |
-| review / initial | `personas["review"]` | `review` | `review_prompt` | never (spec §6.8) | `builder_accounts(wf)` |
-| review / re-review (`input.rereview_of`) | `personas["review"]` | `review` | `rereview_prompt` | never | `builder_accounts(wf)` |
-
-Every prompt's template name and sha256 go into `step.input` (`template`, `template_sha256`) with `cas_step(..., input=...)` when the step moves to `running`. `routine` (whether to mention `ask_orchestrator`) is True for Claude personas and, for Codex, True only when the runtime registered the dynamic tool on its last thread start (Task 13 records `run.routine_tool`; before Task 13, False).
-
-`start(view, step)`:
-
-```python
-    async def start(self, view: WorkflowView, step: Step) -> None:
-        run = records.run_for_step(self.core, step.id)
-        if run is not None and run.status not in ("done", "stopped"):
-            transitions.cas_step(self.core, step.id, ("pending", "waiting_capacity",
-                                 "running"), "running", run_id=run.id)  # adopt
-            return
-        ws_id, path = await self.workspace_for(view, step)
-        await asyncio.to_thread(outputs.ensure_out_dir, path, step.id)
-        launch, launch_meta = self.launch_for(view, step, path)  # meta: the Composed
-        try:
-            run = await self.engine.manager.start_step(view.task.id, launch)
-        except WorkspaceBusy:
-            return  # the reservation is still held; the holder's end kicks us
-        except RuntimeLocked as exc:
-            await self.engine.fail_step(view, step, error_kind="runtime_locked",
-                                        detail=str(exc), actions=["manual", "cancel"])
-            return
-        except (RuntimeUnavailable, PersonaMismatch, WorktreeError, OSError) as exc:
-            await self.engine.fail_step(view, step, error_kind="start_failed",
-                                        detail=str(exc), actions=["retry_step", "manual",
-                                                                  "cancel"])
-            return
-        if run is None:
-            transitions.cas_step(self.core, step.id, ("pending",), "waiting_capacity",
-                                 workspace_id=ws_id)
-            return
-        transitions.cas_step(self.core, step.id, ("pending", "waiting_capacity"),
-                             "running", run_id=run.id, workspace_id=ws_id,
-                             input={**step.input, "template": launch_meta.template,
-                                    "template_sha256": launch_meta.template_sha256})
-        if launch.resume_session:
-            mode = "resumed" if run.account == launch.resume_account else "handoff"
-            self.core.record_event("workflow", view.workflow.id, "step.builder_session",
-                                   step_id=step.id, mode=mode, account=run.account)
-```
-
-`read(view, step)`:
-
-```python
-    async def read(self, view: WorkflowView, step: Step) -> None:
-        run = view.run
-        ws = records.get_workspace(self.core, step.workspace_id)
-        kind = {"plan": "plan", "build": "build_report", "review": "verdict"}[step.kind]
-        got = await asyncio.to_thread(outputs.read_step_output, kind, Path(ws.path), step.id)
-        problems = list(got.problems)
-        if not problems and step.kind == "build":
-            problems += addressed_problems(step.input.get("correction_set"), got.body)
-        if not problems and step.kind == "review":
-            problems = await self.engine.verdict_acceptor(self.engine, view, step, got)
-            if not problems:
-                return  # Task 14 accepted it and moved the workflow on
-        if problems:
-            return await self.reject(view, step, run, got, problems)
-        await self.engine.manager.close_session(run.id)
-        wf = view.workflow
-        with self.core.tx():
-            if step.kind == "plan":
-                version = len(records.accepted_plans(self.core, wf.id)) + 1
-                out = transitions.record_output_tx(
-                    self.core, wf_id=wf.id, step_id=step.id, run_id=run.id, kind="plan",
-                    schema=got.schema, author="agent", status="accepted", body=got.body,
-                    text=got.text, sha256=got.sha256, problems=[], version=version)
-                self.complete_tx(view, step, run, outcome="succeeded",
-                                 next_kind="plan_gate", output_id=out)
-            elif got.body["blockers"]:
-                out = transitions.record_output_tx(
-                    self.core, wf_id=wf.id, step_id=step.id, run_id=run.id,
-                    kind="build_report", schema=got.schema, author="agent",
-                    status="accepted", body=got.body, text=None, sha256=got.sha256,
-                    problems=[])
-                self.core._set_run_status_tx(run.id, "done", reason="blockers")
-                transitions.close_and_next_tx(self.core, step.id, "failed", None,
-                                              error="the builder reported blockers")
-                questions.raise_tx(self.core, wf_id=wf.id, step_id=step.id,
-                                   kind="failure", body=blockers_body(step, got.body))
-            else:
-                out = transitions.record_output_tx(
-                    self.core, wf_id=wf.id, step_id=step.id, run_id=run.id,
-                    kind="build_report", schema=got.schema, author="agent",
-                    status="accepted", body=got.body, text=None, sha256=got.sha256,
-                    problems=[])
-                self.complete_tx(view, step, run, outcome="succeeded",
-                                 next_kind="freeze", output_id=out,
-                                 input={"build_output_id": out})
-        self.engine.notify_workflow_question(wf.id)
-```
-
-`complete_tx` = `core._set_run_status_tx(run.id, "done", reason="output accepted", step_id=step.id)` + `transitions.close_and_next_tx(...)` in the caller's transaction (run done releases the reservation, so the next step can claim it).
-
-`addressed_problems(correction_set, body)`: on a correction build, `addressed` must name every `packet["ref"]` of the set exactly once (missing, duplicate and unknown refs are each a problem naming the refs); a disputed packet needs a non-empty note.
-
-`reject(view, step, run, got, problems)`: in one transaction record the output `rejected` with the problems and `bump_output_retries_tx`; if the new count ≤ `delivery.output_retries`, after the transaction `await manager.send(run.id, followup_prompt(...).text, source="switchboard")` (the run goes back to `running`); else close the session, then in one transaction set the run `stopped` (reason "output rejected"), the step `failed`, and raise the failure question (`retry_step`, `manual`, `cancel`) with the problems as `detail`.
-
-`raise_gate(view, step)`: in one transaction `cas_step_tx(step, ("pending",), "running")` and `questions.raise_tx(..., kind="approval", body=<plan gate body of Task 9>)` for `records.latest_plan(...)`; then `manager._notify("workflow_question", {"question_id": qid})`. Telegram posts it (D15: the plan gate is the operator's first and only message until a question or "PR opened").
 
 **Answers** (`DeliveryEngine.answer`, the guard method; `validate_answer` calls `questions.validate(core, q, answer, by="user")` - the `by` the caller passes is re-checked in `answer`):
 
@@ -3743,34 +3909,16 @@ Every prompt's template name and sha256 go into `step.input` (`template`, `templ
 - plan gate `approve`: `set_approved_plan_tx(wf, plan_output_id)`; `close_and_next_tx(gate, "succeeded", "build", input={"plan_output_id": id})`.
 - plan gate `request_changes`: `close_and_next_tx(gate, "succeeded", "plan", purpose="revision", input={"feedback": text, "previous_plan_id": latest})`.
 - `cancel` (any question): close the open step `cancelled` if any; `set_status_tx(wf, "cancelled")`; return `"cancelled"`.
-- `manual`: close the open step `cancelled` if any; `set_status_tx(wf, "manual")` (the task stays open; the operator steers it as a manual task: `owns()` is False from now on); return None.
-- any other action: `step = q.body["plan"][action]` (the raiser precomputed it): `{"next": kind | None, "purpose": str, "input": dict, "cycle": bool, "extend_cap": bool, "rebuild": bool}` → `extend_cap_tx` if `extend_cap`; `bump_cycle_tx` if `cycle`; `bump_rebuilds_tx` if `rebuild`; close the open step (if one is open: the question's step) `succeeded`, and `insert_step_tx(next, purpose, input)`. A plan entry naming an unknown kind is a `ValueError` (refused before the compare-and-set by `questions.validate`, which also checks `body["plan"]` covers every offered action except `manual`/`cancel`).
+- `manual`: close the open step `cancelled` if any; `set_status_tx(wf, "manual")`; and, in the same transaction, `core._set_task_status_tx(task, "draft")` (plan review I13, unattended: the workflow is closed as manual and the task becomes an ordinary draft, so `POST /tasks/{id}/queue` and the orchestrator's `start_run` work at once; `owns()` is False from now on, and Task 8's per-worktree lock keeps the Codex review checkouts from locking the build worktree); return None.
+- any other action: `step = q.body["plan"][action]` (the raiser precomputed it): `{"next": kind | None, "purpose": str, "input": dict, "cycle": bool, "extend_cap": bool, "rebuild": bool}` → `extend_cap_tx` if `extend_cap`; `bump_cycle_tx` if `cycle`; `bump_rebuilds_tx` if `rebuild`; close the open step (if one is open: the question's step) `succeeded`, and `insert_step_tx(next, purpose, {**input, "operator_note": note} if a note was given else input)`. One more entry shape (plan review, unattended: a `deny` at the cap raises the cap question again instead of extending it silently): `{"return_to_builder": {"source": str, "source_id": str, "packets": [...]}}` calls `core_steps.return_to_builder_tx` (resolved lazily, Task 14) in the same transaction, which opens the correction build or, at the cap, raises the cap question. A plan entry naming an unknown kind is a `ValueError` (refused before the compare-and-set by `questions.validate`, which also checks `body["plan"]` covers every offered action except `manual`/`cancel`).
 
-**Guard methods**: `owns(task)` = the workflow exists and is `active`/`waiting_operator`; `queued_runtime(task)` = the runtime of the persona of the open step when it is `waiting_capacity`, else None; `start_waiting_step(task)`: CAS the open `waiting_capacity` step back to `pending`, then `await self.advance(wf)`; return the step's run if it now has one, `_Waiting(runtime, "account")` if it went back to `waiting_capacity`, else None; `before_close(task)`: raise `PublicationInProgress("publication in progress; try again in a minute")` when an op of the workflow is `attempted`; `after_close(task, status)`: if the workflow is not terminal, cancel its pending question and set it `cancelled` (an operator closing a delivery from the dashboard or the orchestrator's `close_task`); for every status, release the task's live workspaces except the build worktree (which `close_task` already removed): `worktrees.release_worktree(repo, path)` in a thread, then `release_workspace` rows with reason `task <status>`. A delivered workflow stays `delivered`.
+**Guard methods**: `owns(task)` = the workflow exists and is `active`/`waiting_operator`; `excluded_accounts(run)` = `builder_accounts(wf)` for a review step's run, else an empty set (plan review I5; `builder_accounts(wf_id) -> frozenset[str]` = the accounts of every run whose step is a `build` step of the workflow, an engine method that Task 11b's launches also use); `queued_runtime(task)` = the runtime of the persona of the open step when it is `waiting_capacity`, else None; `start_waiting_step(task)`: CAS the open `waiting_capacity` step back to `pending`, then `await self.advance(wf)`; return the step's run if it now has one, `_Waiting(runtime, "account")` if it went back to `waiting_capacity`, else None; `before_close(task)`: raise `PublicationInProgress("publication in progress; try again in a minute")` when an op of the workflow is `attempted`; `after_close(task, status)`: if the workflow is not terminal, cancel its pending question and set it `cancelled` (an operator closing a delivery from the dashboard or the orchestrator's `close_task`); for every status, release the task's live workspaces except the build worktree (which `close_task` already removed): `worktrees.release_worktree(repo, path)` in a thread, then `release_workspace` rows with reason `task <status>`. A delivered workflow stays `delivered`.
 
-**Recovery** (`recover`): resolve `core_steps.recover` lazily and call it (Task 14: interrupted validations); then `await self.advance(wf)` for every `active` workflow, in `created_at` order. `RunManager.recover` has already resumed `running` runs and reconciled reservations (claims that never became runs are freed, `service.py:535-536`), so a Core step that died holding `core:<kind>` re-claims cleanly.
+**`waiting_reason(wf_id)`** (minor item; scenario 11): for a `waiting_capacity` agent step, a sentence that names the step, the runtime, each account and why it cannot take the step now, from `capacity.select_account(core, runtime, preferred, skip_percent=…, exclude=excluded).refusals` plus the excluded accounts: "Review waiting for a codex account: codex-a cooling until 14:30 UTC (weekly)" or "…: claude-a built this delivery (independence); claude-b cooling until …". For other waits, the `Wait` reason. Shown by the API (Task 17) and the dashboard; never sent to Telegram (D15).
 
-**App wiring** (`app.py`, fenced):
+**Recovery** (`recover()`, a plain method; plan review I11 and I10, unattended): resolve `core_steps.recover` lazily and call it (Task 14: interrupted validations); then `self.kick(wf)` for every `active` workflow, in `created_at` order - **never `await self.advance(...)` inside the lifespan**: a slow fetch or a sandbox launch in one workflow must not hold the daemon's startup (the Telegram resend and the HTTP server come after it). It also repairs a delivery that was recorded `delivered` but whose task is still open (a crash between `deliver_tx` and `close_task`): it kicks `self.finish_delivered(wf)`, which calls `manager.close_task(task, "done")` and posts the already-recorded "PR opened" row through `notify_operator(message_id)` - the row was written once, inside `deliver_tx` (Task 15), so the notice is never written twice, and `post_recorded` never queues a stamped row (Task 9). `intake.SOURCES[...].on_delivered` runs from there too, guarded by an `intake.delivered` event so it runs once. `RunManager.recover` has already resumed `running` runs and reconciled reservations (claims that never became runs are freed, `service.py:535-536`), so a Core step that died holding `core:<kind>` re-claims cleanly.
 
-```python
-    # M4 Task 11
-    from switchboard.workflow.engine import DeliveryEngine
-    from switchboard.workflow.validation import SandboxCheckRunner
-
-    engine = DeliveryEngine(
-        core, manager, config, github=github_auth(config),
-        check_runner=check_runner if check_runner is not None
-        else SandboxCheckRunner.for_config(config),
-        gh_runner=gh_runner or run_cmd, monotonic=monotonic or time.monotonic,
-        notify_operator=telegram.notice if telegram is not None else None,
-    )
-    manager.workflow_guard = engine
-    # end M4 Task 11
-```
-
-(after the Telegram channel exists, `app.py:141-150`), `manager.listeners.append(engine.listener)` after the orchestrator's listener, and in `lifespan`: `await manager.recover()`, `await engine.recover()`, then the existing `await manager.pump_queue()`; on shutdown `await engine.stop()` before `close_live_sessions()`.
-
-Failure modes to pin: (1) an idle run with no file, a summary that says "done", or a `run_idle` delivered twice never advances a step (only `ReadOutput` + an accepted file does, and the second read finds the step closed); (2) `advance` called concurrently for one workflow runs once at a time (the per-workflow lock) and a `Conflict` re-decides instead of erroring; (3) a crash between `start_step` creating the run and the step's CAS: on restart `decide` sees `running`/`pending` with a run carrying the step id and adopts it instead of starting a second run; (4) a rejected output gets exactly `output_retries` follow-ups with the exact problems and expected path, then a failure question - never an infinite retry; (5) a correction build whose `addressed` misses, repeats or invents a packet ref is rejected with each ref named; (6) blockers fail the step with a question carrying the blockers text; (7) the plan gate is raised once per plan version, and an approve of the latest version starts the build with that plan id stored on the workflow; `request_changes` resumes the Planner's session in the same plan checkout; (8) the reviewer's launch excludes every account any build run of the workflow used; with a Claude reviewer override and only `claude-a` having built, the review runs on `claude-b`; with no other account, it waits (`waiting_capacity`) - never on the builder's account; (9) `close_task` during an `attempted` publication is refused and changes nothing; a delivered workflow's `close_task(done)` keeps `delivered`; (10) the engine never touches SQLite from a thread; (11) an exception inside an action fails the step with a question instead of leaving the workflow stuck with no question; (12) `run_idle` of a manual task's run is ignored.
+Failure modes to pin: (1) `advance` called concurrently for one workflow runs once at a time (the per-workflow lock) and a `Conflict` re-decides instead of erroring; (2) an exception inside an action fails the step with a question instead of leaving the workflow stuck with no question; (3) every failure question that offers `retry_step` carries a `plan` entry for it (same kind, purpose `retry`, same input) and answering it with a note opens exactly that step with `operator_note` in its input (plan review I12); (4) `manual` closes the workflow as `manual` and sets the task `draft` in one transaction, after which `POST /tasks/{id}/queue` is accepted (plan review I13); `cancel` closes the task `cancelled`; (5) `close_task` during an `attempted` publication is refused and changes nothing; a delivered workflow's `close_task(done)` keeps `delivered`; (6) the engine never touches SQLite from a thread; (7) `run_idle` of a manual task's run is ignored; (8) `recover()` returns without awaiting any `advance` (a runner that blocks forever does not hold it) and every active workflow gets one kick; a `delivered` workflow whose task is still open is closed `done` and its recorded notice is posted once, with no second notice row (plan review I10, I11); (9) `excluded_accounts` of a review run is exactly the accounts its workflow's build runs used (plan review I5); (10) a `waiting_capacity` step's `waiting_reason` names each account and its reset time (scenario 11).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -3845,6 +3993,215 @@ def test_recipe_is_total_for_every_outcome_the_engine_emits():
         e.next_after("review", "maybe")
 ```
 
+`tests/test_engine_core.py` uses a light harness (real Core + `RunManager` over `FakeRuntime`, a `DeliveryEngine` whose `agent_steps` and `runners[...]` are recorders; no git): a workflow created with `transitions.create_workflow` + `admit`, and asserts:
+- `test_concurrent_advance_runs_once`: two `advance` calls racing on one workflow perform the recorder's action once; a `Conflict` raised by the first action makes the loop re-decide.
+- `test_unexpected_exception_fails_the_step_with_a_question`: a fake freeze runner that raises `RuntimeError` → step `failed`, one failure question with `retry_step`/`manual`/`cancel` and a `plan["retry_step"]` entry.
+- `test_retry_step_default_plan_and_note` (plan review I12): `fail_step(..., actions=["retry_step", "manual", "cancel"])` with no `plan` → answering `{"action": "retry_step", "note": "use the staging db"}` opens a step of the same kind, purpose `retry`, the old input plus `operator_note`; this test is parametrised over the raising sites this task owns (`_fail_unexpected`, `StepRunEnded(stopped)`); Tasks 11b, 14 and 15 add one such test for each raising site they own.
+- `test_manual_makes_the_task_a_queueable_draft` (plan review I13): answering `manual` → workflow `manual`, task `draft`, `manager.workflow_guard.owns(task)` False, `core.queue_task` and `manager.start_task` accepted (FakeRuntime started once).
+- `test_close_during_attempted_publication_is_refused`: insert a `publication_ops` row `attempted`; `manager.close_task` raises `PublicationInProgress` and the task is still `active`.
+- `test_recover_kicks_and_never_waits` (plan review I11): a runner that awaits an `asyncio.Event` forever; `engine.recover()` returns at once, the runner was entered once per active workflow; `engine.stop()` cancels it.
+- `test_recover_finishes_a_delivered_workflow_once` (plan review I10): a workflow `delivered` whose task is `active` and whose `core_to_user` "PR opened" row exists unstamped → after `recover()` and a settle, the task is `done`, `notify_operator` got that row's id once, and there is still exactly one such row.
+- `test_excluded_accounts_and_waiting_reason`: a build run on `claude-a`, a review step `waiting_capacity` with `codex-a` cooling until a known time → `excluded_accounts(review_run) == {"claude-a"}` and `waiting_reason` contains `codex-a` and that time.
+
+- [ ] **Step 2: Run to verify failure**
+
+Run: `cd switchboard && uv run pytest tests/test_engine_decide.py tests/test_engine_core.py -q`
+Expected: FAIL (`ModuleNotFoundError: switchboard.workflow.engine`).
+
+- [ ] **Step 3: Implement** as specified above. Keep `engine.py` to the actions, `decide`, the recipe, the loop, the guard, `failure_body`/`fail_step`, answers and recovery (≈ 450 lines). Every database write goes through `transitions`/`questions` helpers; the only direct `core` calls are `get_*` reads, `record_event`, and `_set_run_status_tx`/`_set_task_status_tx` inside a transaction.
+
+- [ ] **Step 4: Run tests**
+
+Run: `cd switchboard && uv run pytest tests/test_engine_decide.py tests/test_engine_core.py tests/test_step_launch.py tests/test_workflow_questions.py -q && uv run pytest -q`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add switchboard/src/switchboard/workflow/engine.py switchboard/tests/test_engine_decide.py switchboard/tests/test_engine_core.py
+git commit -m "feat(switchboard): M4 delivery engine core: decide, advance, guard, failures and recovery
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
+```
+
+---
+
+### Task 11b: Agent steps, plan gate, the `world` fixture and app wiring
+
+(Split from the original Task 11 by the plan review, I16. Wave 2b, after Task 11a.)
+
+**Files:**
+- Create: `switchboard/src/switchboard/workflow/agent_steps.py`
+- Modify: `switchboard/src/switchboard/app.py` (fenced `# M4 Task 11b`: `build()` keyword arguments `check_runner`, `gh_runner`, `monotonic`; engine construction after the `RunManager` `:135`; `manager.workflow_guard`; `manager.listeners.append(engine.listener)` after the orchestrator's `:201`; lifespan `:239-273`: `engine.recover()` after `manager.recover()`, `await engine.stop()` before `close_live_sessions()`; `app.state.engine`)
+- Create (test infrastructure): `switchboard/tests/workflow_fixtures.py` - the `world` fixture (real Core + `RunManager` + `DeliveryEngine`, FakeRuntime for `claude` and `codex`, accounts `claude-a`, `claude-b`, `codex-a`, seeded personas, a repo cloned from a bare remote behind `insteadOf`, the fake `gh` of Task 6 with `login: sb-bot`, an injected clock, a Telegram stand-in listener recording notify kinds, `world.agent` helpers that write outputs and finish turns); later tasks append helpers at its end only
+- Test: `switchboard/tests/test_agent_steps.py`
+
+**Interfaces:**
+- Consumes: Task 11a (`DeliveryEngine`, `failure_body`, `fail_step`, `builder_accounts`, `AGENT_STEPS`), Task 3 (`outputs.read_step_output`, `ensure_out_dir`, `out_dir_rel`), Task 4 (`worktrees.ensure_worktree_at`, `add_detached`, `gitops.delta_files`, `classify_delta`, `show_at`), Task 5 (`SandboxCheckRunner.for_config` for the app wiring), Task 6 (the fake `gh` for the fixture), Task 7 (composers), Task 8 (`StepLaunch`, `start_step`, `close_session`), Task 9 (`questions.raise_tx`, `TelegramChannel.post_recorded`).
+- Produces (`workflow/agent_steps.py`): `class AgentSteps` with `start(view, step)`, `read(view, step)`, `raise_gate(view, step)`, `complete_tx(view, step, run, *, outcome, next_kind, purpose, input, output_id)`, `workspace_for(view, step) -> tuple[str, Path]` (workspace id, path; creates plan/build/review checkouts), `launch_for(view, step, ws_path, *, checklist=None) -> tuple[StepLaunch, Composed]`.
+
+**Agent steps** (`agent_steps.py`):
+
+`workspace_for(view, step)`:
+
+| step | path | how | registered `kind` |
+|---|---|---|---|
+| plan (initial) | `<worktree_root>/<repo>/<task>.plan` | `worktrees.add_detached(repo, path, wf.start_sha)` | `plan` |
+| plan (revision) | the live `plan` workspace (same checkout, the Planner's earlier files stay) | reuse | - |
+| build | `<worktree_root>/<repo>/<task>` | `worktrees.ensure_worktree_at(repo, root, task_id, wf.start_sha)` + `core.set_task_worktree` | `build` |
+| review | `<worktree_root>/<repo>/<task>.c<N>.review` (`-k` suffix on a retry) | `worktrees.add_detached(repo, path, candidate.head_sha)` | `review` |
+
+A live workspace row of the same kind and SHA is reused (recovery); a path that exists on disk without a live row is never reused (a worker could have planted it): the next free `-k` suffix is used instead. Blocking git runs in `asyncio.to_thread`; the `workspaces` row is written on the loop after it returns.
+
+`launch_for(view, step, ws_path, *, checklist: str | None = None)`:
+
+| kind / purpose | persona | mode | prompt | resume | exclude |
+|---|---|---|---|---|---|
+| plan / initial | `personas["plan"]` | `plan` | `plan_prompt` | - | - |
+| plan / revision | `personas["plan"]` | `plan` | `revision_prompt` | previous plan run's session on its account | - |
+| build / initial | `personas["build"]` | `code` | `build_prompt` | - | - |
+| build / correction | `personas["build"]` | `code` | `correction_prompt` | the last build run's session on its account; else `handoff_prompt` = `session_move.handoff_prompt(...)` + the correction prompt | - |
+| build / fixup, rebuild, retry | `personas["build"]` | `code` | `fixup_prompt` (retry: the original purpose's prompt + the operator's note) | as correction | - |
+| plan, review / retry | the step's persona | as initial | the original purpose's prompt + the operator's note | as the original purpose | as the original purpose |
+| review / initial | `personas["review"]` | `review` | `review_prompt` (the checklist text is passed in, read beforehand in a thread) | never (spec §6.8) | `engine.builder_accounts(wf)` |
+| review / re-review (`input.rereview_of`) | `personas["review"]` | `review` | `rereview_prompt` | never | `engine.builder_accounts(wf)` |
+
+Account order (plan review, unattended; spec §7.2): `StepLaunch.preferred_accounts` holds only the step's own preference - the previous build run's account for a correction, fixup, rebuild or retry build, the previous plan run's account for a revision - and Task 8's `_start` puts the persona's `preferred_accounts` first and these after them.
+
+Every prompt's template name and sha256 go into `step.input` (`template`, `template_sha256`) with `cas_step(..., input=...)` when the step moves to `running`. `routine` (whether to mention `ask_orchestrator`) is True for Claude personas and, for Codex, True only when `delivery.codex_routine_tool` is on (default off, plan review I7) and the runtime registered the dynamic tool on its last thread start (Task 13b records `run.routine_tool`; before Task 13b, and whenever the setting is off, False: the prompt says `ROUTINE_OFF` and the Codex worker's questions go to the operator as `decision` questions).
+
+`start(view, step)`:
+
+```python
+    async def start(self, view: WorkflowView, step: Step) -> None:
+        run = records.run_for_step(self.core, step.id)
+        if run is not None and run.status not in ("done", "stopped"):
+            transitions.cas_step(self.core, step.id, ("pending", "waiting_capacity",
+                                 "running"), "running", run_id=run.id)  # adopt
+            return
+        ws_id, path = await self.workspace_for(view, step)
+        await asyncio.to_thread(outputs.ensure_out_dir, path, step.id)
+        checklist = None
+        if step.kind == "review" and (rel := self.repo(view).review.checklist):
+            # Minor item (plan review): git show runs in a thread, before
+            # launch_for, which stays a pure composition over SQLite reads.
+            checklist = await asyncio.to_thread(
+                gitops.show_at, self.repo(view), step.input["binding"]["base_sha"], rel,
+                20_000)
+        launch, launch_meta = self.launch_for(view, step, path, checklist=checklist)
+        try:
+            run = await self.engine.manager.start_step(view.task.id, launch)
+        except WorkspaceBusy:
+            return  # the reservation is still held; the holder's end kicks us
+        except RuntimeLocked as exc:
+            await self.engine.fail_step(view, step, error_kind="runtime_locked",
+                                        detail=str(exc), actions=["manual", "cancel"])
+            return
+        except (RuntimeUnavailable, PersonaMismatch, WorktreeError, OSError) as exc:
+            await self.engine.fail_step(view, step, error_kind="start_failed",
+                                        detail=str(exc), actions=["retry_step", "manual",
+                                                                  "cancel"])
+            return  # retry_step: the default plan of failure_body (plan review I12)
+        if run is None:
+            transitions.cas_step(self.core, step.id, ("pending",), "waiting_capacity",
+                                 workspace_id=ws_id)
+            return
+        transitions.cas_step(self.core, step.id, ("pending", "waiting_capacity"),
+                             "running", run_id=run.id, workspace_id=ws_id,
+                             input={**step.input, "template": launch_meta.template,
+                                    "template_sha256": launch_meta.template_sha256})
+        if launch.resume_session:
+            mode = "resumed" if run.account == launch.resume_account else "handoff"
+            self.core.record_event("workflow", view.workflow.id, "step.builder_session",
+                                   step_id=step.id, mode=mode, account=run.account)
+```
+
+`read(view, step)`:
+
+```python
+    async def read(self, view: WorkflowView, step: Step) -> None:
+        run = view.run
+        ws = records.get_workspace(self.core, step.workspace_id)
+        kind = {"plan": "plan", "build": "build_report", "review": "verdict"}[step.kind]
+        got = await asyncio.to_thread(outputs.read_step_output, kind, Path(ws.path), step.id)
+        problems = list(got.problems)
+        if not problems and step.kind == "build":
+            problems += addressed_problems(step.input.get("correction_set"), got.body)
+        if not problems and step.kind == "review":
+            problems = await self.engine.verdict_acceptor(self.engine, view, step, got)
+            if not problems:
+                return  # Task 14 accepted it and moved the workflow on
+        if problems:
+            return await self.reject(view, step, run, got, problems)
+        await self.engine.manager.close_session(run.id)
+        wf = view.workflow
+        with self.core.tx():
+            if step.kind == "plan":
+                version = len(records.accepted_plans(self.core, wf.id)) + 1
+                out = transitions.record_output_tx(
+                    self.core, wf_id=wf.id, step_id=step.id, run_id=run.id, kind="plan",
+                    schema=got.schema, author="agent", status="accepted", body=got.body,
+                    text=got.text, sha256=got.sha256, problems=[], version=version)
+                self.complete_tx(view, step, run, outcome="succeeded",
+                                 next_kind="plan_gate", output_id=out)
+            elif got.body["blockers"]:
+                out = transitions.record_output_tx(
+                    self.core, wf_id=wf.id, step_id=step.id, run_id=run.id,
+                    kind="build_report", schema=got.schema, author="agent",
+                    status="accepted", body=got.body, text=None, sha256=got.sha256,
+                    problems=[])
+                self.core._set_run_status_tx(run.id, "done", reason="blockers")
+                transitions.close_and_next_tx(self.core, step.id, "failed", None,
+                                              error="the builder reported blockers")
+                questions.raise_tx(self.core, wf_id=wf.id, step_id=step.id,
+                                   kind="failure", body=failure_body(
+                                       step, error_kind="blockers",
+                                       detail="; ".join(got.body["blockers"]),
+                                       actions=["retry_step", "manual", "cancel"]))
+            else:
+                out = transitions.record_output_tx(
+                    self.core, wf_id=wf.id, step_id=step.id, run_id=run.id,
+                    kind="build_report", schema=got.schema, author="agent",
+                    status="accepted", body=got.body, text=None, sha256=got.sha256,
+                    problems=[])
+                self.complete_tx(view, step, run, outcome="succeeded",
+                                 next_kind="freeze", output_id=out,
+                                 input={"build_output_id": out})
+        self.engine.notify_workflow_question(wf.id)
+```
+
+`complete_tx` = `core._set_run_status_tx(run.id, "done", reason="output accepted", step_id=step.id)` + `transitions.close_and_next_tx(...)` in the caller's transaction (run done releases the reservation, so the next step can claim it).
+
+`addressed_problems(correction_set, body)`: on a correction build, `addressed` must name every `packet["ref"]` of the set exactly once (missing, duplicate and unknown refs are each a problem naming the refs); a disputed packet needs a non-empty note.
+
+`reject(view, step, run, got, problems)`: in one transaction record the output `rejected` with the problems and `bump_output_retries_tx`; if the new count ≤ `delivery.output_retries`, after the transaction `await manager.send(run.id, followup_prompt(...).text, source="switchboard")` (the run goes back to `running`); else close the session, then in one transaction set the run `stopped` (reason "output rejected"), the step `failed`, and raise the failure question (`retry_step`, `manual`, `cancel`, body from `failure_body`, so `retry_step` has its default plan) with the problems as `detail`.
+
+`raise_gate(view, step)`: in one transaction `cas_step_tx(step, ("pending",), "running")` and `questions.raise_tx(..., kind="approval", body=<plan gate body of Task 9>)` for `records.latest_plan(...)`; then `manager._notify("workflow_question", {"question_id": qid})`. Telegram posts it (D15: the plan gate is the operator's first and only message until a question or "PR opened").
+
+**App wiring** (`app.py`, fenced):
+
+```python
+    # M4 Task 11b
+    from switchboard.workflow.engine import DeliveryEngine
+    from switchboard.workflow.validation import SandboxCheckRunner
+
+    engine = DeliveryEngine(
+        core, manager, config, github=github_auth(config),
+        check_runner=check_runner if check_runner is not None
+        else SandboxCheckRunner.for_config(config),
+        gh_runner=gh_runner or run_cmd, monotonic=monotonic or time.monotonic,
+        notify_operator=telegram.post_recorded if telegram is not None else None,
+    )
+    manager.workflow_guard = engine
+    # end M4 Task 11b
+```
+
+(after the Telegram channel exists, `app.py:141-150`), `manager.listeners.append(engine.listener)` after the orchestrator's listener, and in `lifespan`: `await manager.recover()`, then `engine.recover()` (a plain call that only kicks: it never awaits `advance`, plan review I11), then the existing `await manager.pump_queue()`; on shutdown `await engine.stop()` (cancels and awaits the kicked tasks) before `close_live_sessions()`.
+
+Failure modes to pin: (1) an idle run with no file, a summary that says "done", or a `run_idle` delivered twice never advances a step (only `ReadOutput` + an accepted file does, and the second read finds the step closed); (2) a crash between `start_step` creating the run and the step's CAS: on restart `decide` sees `running`/`pending` with a run carrying the step id and adopts it instead of starting a second run; (3) a rejected output gets exactly `output_retries` follow-ups with the exact problems and expected path, then a failure question - never an infinite retry; (4) a correction build whose `addressed` misses, repeats or invents a packet ref is rejected with each ref named; (5) blockers fail the step with a question carrying the blockers text; (6) the plan gate is raised once per plan version, and an approve of the latest version starts the build with that plan id stored on the workflow; `request_changes` resumes the Planner's session in the same plan checkout; (7) the reviewer's launch excludes every account any build run of the workflow used; with a Claude reviewer override and only `claude-a` having built, the review runs on `claude-b`; with no other account, it waits (`waiting_capacity`) - never on the builder's account; (8) the review checklist is read with `git show` in a thread before `launch_for` (the event loop never waits on git); (9) every `retry_step` this task raises (`start_failed`, rejected output, blockers) is answerable and reopens the same step kind with the note (plan review I12); (10) a Codex step run's prompt says `ROUTINE_OFF` while `delivery.codex_routine_tool` is off (plan review I7); (11) a correction build prefers the persona's accounts first, then the previous build run's account (plan review, account order).
+
+- [ ] **Step 1: Write the failing tests**
+
 `tests/test_agent_steps.py` uses the `world` fixture (`tests/workflow_fixtures.py`, imported with `from tests.workflow_fixtures import world  # noqa: F401`): a real Core + `RunManager` + `FakeRuntime` (claude and codex) over a real git repo with a bare remote (the `remote` fixture shape of `test_gitops.py`), creates a workflow with `transitions.create_workflow` + `admit`, injects fake step runners (`engine.runners["freeze"] = Recorder()`), and asserts:
 - `test_plan_round_trip`: `advance` starts the plan run in `<task>.plan` with mode `plan` and the composed prompt (template name recorded on the step); the fake agent writes `plan.json`/`plan.md` into `.switchboard/out/<step>/` and `turn_finished`; the listener kicks `advance`; the step is `succeeded`, the run `done`, the reservation released, a `plan_gate` step is open, one pending approval question exists, the workflow is `waiting_operator`, and the Telegram fake (a listener recording kinds) saw `"workflow_question"`.
 - `test_request_changes_resumes_the_planner_session`: answering `request_changes` opens a `plan` step with purpose `revision`; its run resumes the first plan run's session (`FakeRuntime.resumed`) in the same checkout; the second output is plan version 2; approving version 1 now is `StaleAnswer`.
@@ -3853,26 +4210,27 @@ def test_recipe_is_total_for_every_outcome_the_engine_emits():
 - `test_duplicate_idle_does_not_double_advance`: two `run_idle` notifications for one turn produce one accepted output and one next step.
 - `test_adopts_a_run_started_before_a_crash`: create a run with `step_id` directly through `manager.start_step` without the CAS (simulate the crash), then `advance`: the step is `running` with that run id and `FakeRuntime.started` has one entry.
 - `test_review_excludes_builder_accounts`: with a Claude reviewer persona and a build run on `claude-a`, the review run lands on `claude-b`; remove `claude-b` from config and the review step is `waiting_capacity`.
-- `test_close_during_attempted_publication_is_refused`: insert a `publication_ops` row `attempted`; `manager.close_task` raises `PublicationInProgress` and the task is still `active`.
-- `test_unexpected_exception_fails_the_step_with_a_question`: a fake freeze runner that raises `RuntimeError`.
+- `test_retry_step_at_each_raising_site` (plan review I12): parametrised over `start_failed` (a persona whose runtime is unregistered), a rejected output past `output_retries`, and blockers; answering `retry_step` with a note reopens the same step kind with purpose `retry` and the note in the prompt's `operator_note` section.
+- `test_review_checklist_is_read_off_the_loop`: `gitops.show_at` patched to record the thread it ran on; it is not the event loop's thread, and `launch_for` received its text.
+- `test_codex_steps_say_routine_off_by_default` (plan review I7): a Codex review step's prompt contains no `ask_orchestrator`.
 
 - [ ] **Step 2: Run to verify failure**
 
-Run: `cd switchboard && uv run pytest tests/test_engine_decide.py tests/test_agent_steps.py -q`
-Expected: FAIL (`ModuleNotFoundError: switchboard.workflow.engine`).
+Run: `cd switchboard && uv run pytest tests/test_agent_steps.py -q`
+Expected: FAIL (`ModuleNotFoundError: switchboard.workflow.agent_steps`).
 
-- [ ] **Step 3: Implement** as specified above. Keep `engine.py` to the actions, `decide`, the recipe, the loop, the guard and answers (≈ 400 lines); `agent_steps.py` holds workspaces, launches, reads and the gate (≈ 400 lines). Every database write goes through `transitions`/`questions` helpers; the only direct `core` calls are `get_*` reads, `record_event`, and `_set_run_status_tx` inside a transaction.
+- [ ] **Step 3: Implement** as specified above. Keep `agent_steps.py` to workspaces, launches, reads and the gate (≈ 400 lines).
 
 - [ ] **Step 4: Run tests**
 
-Run: `cd switchboard && uv run pytest tests/test_engine_decide.py tests/test_agent_steps.py tests/test_app.py -q && uv run pytest -q`
+Run: `cd switchboard && uv run pytest tests/test_engine_decide.py tests/test_engine_core.py tests/test_agent_steps.py tests/test_app.py -q && uv run pytest -q`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add switchboard/src/switchboard/workflow/engine.py switchboard/src/switchboard/workflow/agent_steps.py switchboard/src/switchboard/app.py switchboard/tests/workflow_fixtures.py switchboard/tests/test_engine_decide.py switchboard/tests/test_agent_steps.py
-git commit -m "feat(switchboard): M4 delivery engine: decide, advance, agent steps and the plan gate
+git add switchboard/src/switchboard/workflow/agent_steps.py switchboard/src/switchboard/app.py switchboard/tests/workflow_fixtures.py switchboard/tests/test_agent_steps.py
+git commit -m "feat(switchboard): M4 agent steps, plan gate, world fixture and engine wiring
 
 Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
@@ -3883,17 +4241,17 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 
 **Files:**
 - Create: `switchboard/src/switchboard/workflow/intake.py`
-- Modify: `switchboard/src/switchboard/core/repo_registry.py` (`_entry` `:196`, `_appended_text` `:206-266`, `add_repo` `:695`: write `github:` for new entries; fenced)
+- Modify: `switchboard/src/switchboard/core/repo_registry.py` (`_entry` `:198`, `_appended_text` `:206-266`, `add_repo` `:609`: write `github:` for new entries; fenced)
 - Test: `switchboard/tests/test_intake.py`; `switchboard/tests/test_repo_registry.py` (append one test)
 
 **Interfaces:**
-- Consumes: Task 1 (`Core._insert_task`, `RepoConfig.github/validation`, `DeliverySettings.max_correction_cycles`, `task_sources`), Task 2 (`transitions.create_workflow_tx`, `admit`), Task 4 (`gitops.fetch_target`), Task 6 (`github_pr.gh_login`), Task 8 (`RunManager.unavailable_reason`, `repo_guard`), `persona_resolve.default_persona`, `_explicit`, `persona_store.get_persona`, `capacity` (configured accounts per provider), `github.github_auth`, `validation.sandbox_problem` (Task 5).
+- Consumes: Task 1 (`Core._insert_task`, `RepoConfig.github/validation`, `DeliverySettings.max_correction_cycles`, `task_sources`), Task 2 (`transitions.create_workflow_tx`, `admit`), Task 11b (the `world` fixture, `DeliveryEngine.kick`), Task 4 (`gitops.fetch_target`), Task 6 (`github_pr.gh_login`), Task 8 (`RunManager.unavailable_reason`, `repo_guard`), `persona_resolve.default_persona`, `_explicit`, `persona_store.get_persona`, `capacity` (configured accounts per provider), `github.github_auth`, `validation.sandbox_problem` (Task 5).
 - Produces (`workflow/intake.py`):
   - `@dataclass(frozen=True) BriefMessage(id: str, direction: str, channel: str, at: str, text: str)`.
   - `@dataclass(frozen=True) Brief(source: Literal["conversation", "form", "linear"], external_ref: str | None, title: str, request: str, transcript: tuple[BriefMessage, ...], repo: str, captured_at: str)` with `to_json() -> dict` (`schema: "switchboard.brief/1"`, spec §11.2) and `markdown() -> str` (the request labelled "Orchestrator's summary" and then the transcript, user lines first-class: `**You** (telegram, 12:01): …`).
   - `@dataclass(frozen=True) DeliveryPersonas(plan: str | None = None, build: str | None = None, review: str | None = None)` (persona ids; None = the role's default).
   - `class AdmissionRefused(Exception)` with `.reason` and `.fix` (both shown to the operator; `str()` is `"<reason>; fix: <fix>"`).
-  - `class IntakeSource(Protocol)`: `name: str`; `async def on_delivered(self, task: Task, receipt: dict) -> None`.
+  - `class IntakeSource(Protocol)` (spec §11.3; plan review minor item: the protocol carries the capture too): `name: str`; `def capture(self, *args: Any, **kwargs: Any) -> Brief` (source-specific arguments: a conversation, a form body, in M4L a Linear issue; spec §11.3 names the same method); `async def on_delivered(self, task: Task, receipt: dict) -> None`.
   - `class ConversationSource`: `name = "conversation"`; `capture(core, *, title, repo, request, from_message_id: str | None, now: datetime) -> Brief` (from `from_message_id` (inclusive) to now, else the last 20 user↔orchestrator messages of the last 24 hours; at most 40 messages and 30 000 characters, newest kept, "(earlier messages omitted)" as a first pseudo-line); `on_delivered` does nothing (the "PR opened" notice is Core's).
   - `class FormSource`: `name = "form"`; `capture(*, title, repo, body, now) -> Brief` (the form body is the request and the only transcript line, direction `user_to_orch`, channel `web`).
   - `SOURCES: dict[str, IntakeSource]`.
@@ -3909,7 +4267,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 Admission checks (all before any row is written, in this order; each refusal names its fix):
 
 1. The repo is registered (`config.repo(alias)`), RepoGuard passes (`await manager.repo_guard.problem(repo)`), `slug_for(repo)` resolves, and `repo.validation is not None` ("fix: add a `validation:` block to repos.yaml (an empty `commands: []` is allowed)").
-2. Validation can run here: `repo.validation.commands` empty, or `validation.sandbox_problem(config)` is None.
+2. Validation can run here: `repo.validation.commands` empty, or `validation.sandbox_problem(config)` is None; on a macOS laptop, a `network: true` command needs `repo.validation.macos_network: true` ("fix: set `validation.macos_network: true` for this repo in repos.yaml, or make the command work offline"; plan review I3).
 3. GitHub: `github_auth(config)` is set ("fix: set gh_config_dir and run `switchboard github login`") and `gh_login` answers (cached by the engine for 60 s; "fix: `switchboard github login`").
 4. Personas resolve; each runtime is registered and has a configured account (`manager.unavailable_reason(runtime)` is None). No substitution.
 5. Independence: if the review runtime equals the build runtime, that provider has at least two configured accounts ("fix: add a second <provider> account, or pick a reviewer on the other runtime").
@@ -3954,7 +4312,7 @@ async def admit_delivery(engine, brief, *, personas, admitted_by, via, start,
 
 `start_delivery`: the workflow must be `draft` (else `AdmissionRefused("already started")`); re-run `check_admission` (personas and GitHub may have changed since the draft); `fetched = await asyncio.to_thread(gitops.fetch_target, auth, repo, slug, base_ref)` (`WorktreeError` → `AdmissionRefused("could not fetch origin/<base>: …", "check `switchboard doctor` (github auth, delivery <alias>)")`); `transitions.admit(core, wf_id, by=by, via=via, start_sha=fetched.target_sha, message_id=message_id)` (a `Conflict` → `AdmissionRefused("already started")`); `engine.kick(wf_id)`.
 
-The base ref is `repo.default_branch`. The slug and base ref are copied onto the workflow, so a later `repos.yaml` edit cannot redirect a running delivery (spec §8.4).
+The base ref is `repo.default_branch`. The slug and base ref are copied onto the workflow, so a later `repos.yaml` edit cannot redirect a running delivery (spec §8.4). `admitted_via` (plan review minor item): `"orchestrator"` for every chat admission (Telegram or dashboard chat; the channel is on the recorded message, whose id is the admission's `message_id`), `"api"` for the dashboard form and `POST /tasks/{id}/start-delivery`.
 
 Failure modes to pin: (1) any refusal writes no task, workflow, source or event (checked by row counts before/after); (2) a repo with `github: octo/app` and an origin of `evil/app` is refused; one with neither is refused; a repo added by `repo add` has `github:` and passes; (3) no Codex account → the default Reviewer (Codex) is refused with "no account configured for runtime 'codex'", never swapped for a Claude reviewer even when a Claude review persona exists; (4) an explicit Claude reviewer with one Claude account is refused (independence); with two it is admitted; (5) an archived explicit persona is refused at admission (it may still finish a running delivery); (6) a capture from a message id returns that message and every later user↔orchestrator message, never `core_to_user` rows (question renderings) and never more than 40 messages / 30 000 characters (newest kept, the cut marked); (7) `admit_delivery(start=True)` whose fetch fails returns the task id with `started=False` and the error, the task a draft (spec §11.5), and a later `start_delivery` works once the remote is back; (8) a second `start_delivery` of the same task is refused, not a second plan step; (9) the brief JSON stores user text as data; `markdown()` caps the body at 32 000 characters (the `tasks.body` budget).
 
@@ -3968,7 +4326,7 @@ import pytest
 
 from switchboard.workflow import intake as i
 from switchboard.workflow import records as rec
-from tests.workflow_fixtures import world  # noqa: F401  (Task 11's fixture)
+from tests.workflow_fixtures import world  # noqa: F401  (Task 11b's fixture)
 
 
 def counts(core):
@@ -4034,7 +4392,7 @@ async def test_failed_fetch_returns_the_draft_task(world):
     world.break_("remote_gone")
     brief = i.FormSource().capture(title="t", repo="app", body="b", now=world.clock())
     got = await i.admit_delivery(world.engine, brief, personas=i.DeliveryPersonas(),
-                                 admitted_by="orchestrator", via="telegram", start=True)
+                                 admitted_by="orchestrator", via="orchestrator", start=True)
     assert (got.started, got.task.status) == (False, "draft") and "fetch" in got.error
     world.fix("remote_gone")
     await i.start_delivery(world.engine, got.task.id, by="operator", via="api")
@@ -4069,25 +4427,24 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 
 ---
 
-### Task 13: Routine questions: worker tools, Core semantics, auto-escalation
+### Task 13a: Routine questions: Core semantics, the Claude worker tool, orchestrator-side answer/escalate, auto-escalation
+
+(Split from the original Task 13 by the plan review, I16. Wave 2c. Task 13b adds the Codex side behind `delivery.codex_routine_tool`.)
 
 **Files:**
 - Create: `switchboard/src/switchboard/runtimes/worker_tools.py`
 - Create: `switchboard/src/switchboard/workflow/routine.py`
 - Modify: `switchboard/src/switchboard/runtimes/base.py` (`RunSpec.routine_tool: bool = False`, last field; `RuntimeCallbacks.record_runtime_event`)
-- Modify: `switchboard/src/switchboard/core/runs.py` (fenced `# M4 Task 13`: `_spec` `:178-209` sets `routine_tool=run.step_id is not None`; `validate_answer` `:786-807` routine branch)
+- Modify: `switchboard/src/switchboard/core/runs.py` (fenced `# M4 Task 13a`: `_spec` `:178-209` sets `routine_tool = run.step_id is not None and (run.runtime == "claude" or settings.delivery.codex_routine_tool)` (plan review I7); `validate_answer` `:786-807` routine branch; `record_runtime_event`)
 - Modify: `switchboard/src/switchboard/runtimes/claude.py` (`_open` `:182-250`: `mcp_servers` when `spec.routine_tool`; a `_routine` method)
-- Modify: `switchboard/src/switchboard/runtimes/codex_rpc.py` (`CodexConnection(..., capabilities: dict | None = None)`; `start()` `:96-100` sends them)
-- Modify: `switchboard/src/switchboard/runtimes/codex.py` (`_Session.routine: bool` `:164`; `_open` `:419-469`: experimental opt-in with fallback, `dynamicTools` on `thread/start` with fallback; `_on_request` `:635-727`: `item/tool/call` for `ask_orchestrator` only)
 - Modify: `switchboard/src/switchboard/runtimes/policy.py` (`decide` `:370`: allow the worker tool for both capabilities)
-- Modify: `switchboard/src/switchboard/channels/telegram.py` (`listener`: skip non-escalated routine questions; post on `question_escalated`), `switchboard/src/switchboard/channels/render.py` (render routine questions: buttons for `options`, text reply → `{"text": …}`)
+- Modify: `switchboard/src/switchboard/channels/telegram.py` (`listener`: skip non-escalated routine questions; post on `question_escalated`; `resend_undelivered`: skip pending routine questions that were not escalated, plan review I10), `switchboard/src/switchboard/channels/render.py` (render routine questions: buttons for `options`, text reply → `{"text": …}`)
 - Modify: `switchboard/src/switchboard/orchestrator/agent.py` (fenced: `Orchestrator.available` property = `not self._degraded`)
-- Modify: `switchboard/src/switchboard/app.py` (fenced `# M4 Task 13`: `RoutineRouter` listener; `escalate_overdue` in `tick_forever`)
-- Modify: `switchboard/tests/fakes/fake_codex_app_server.py` (record `initialize` params; script keys `reject_experimental`, `reject_dynamic_tools`; a turn step `{"request": "item/tool/call", "params": {...}}` already works through the scripted `request` steps - add logging of the client's reply)
+- Modify: `switchboard/src/switchboard/app.py` (fenced `# M4 Task 13a`: `RoutineRouter` listener; `escalate_overdue` in `tick_forever`)
 - Test: `switchboard/tests/test_routine.py`
 
 **Interfaces:**
-- Consumes: Task 1 (`ROUTINE_KIND`), Task 8 (`Run.step_id` on step runs), Task 9 (Telegram listener structure), `RunManager.question` (`runs.py:636`), `RunManager.answer`, `Core.raise_question` (any kind), `claude_agent_sdk.create_sdk_mcp_server`, `tool`.
+- Consumes: Task 1 (`ROUTINE_KIND`, `DeliverySettings.codex_routine_tool`), Task 8 (`Run.step_id` on step runs), Task 9 (Telegram listener structure, `resend_undelivered`), Task 11b (the `world` fixture), `RunManager.question` (`runs.py:636`), `RunManager.answer`, `Core.raise_question` (any kind), `claude_agent_sdk.create_sdk_mcp_server`, `tool`.
 - Produces (`runtimes/worker_tools.py`):
 
 ```python
@@ -4154,14 +4511,16 @@ def codex_dynamic_tool() -> dict[str, Any]:
   - `async def escalate_routine(manager, question_id: str, note: str, *, by: str) -> Question`: compare-and-set on `(status = 'pending', body_json = <the body read>)` writing `{**body, "escalated": True, "escalated_by": by, "note": note[:1000]}`; event `question.escalated`; then `manager._notify("question_escalated", {"question_id": …})`; a second escalation is a no-op returning the question.
   - `async def escalate_overdue(manager, *, minutes: int, orchestrator_up: bool) -> list[str]`: every pending, non-escalated routine question older than `minutes` (or all of them when `orchestrator_up` is False) is escalated with "the orchestrator did not answer".
   - `class RoutineRouter`: `__init__(manager, orchestrator_up: Callable[[], bool])`; `listener(kind, data)`: on `question` of kind `routine` when the orchestrator is not up, escalate at once (scheduled as a task, never awaited inside `_notify`).
+  - These are the orchestrator-side semantics (plan review I16: they belong to T13a); Task 16 only registers the `answer_question`/`escalate_question` tools that call them.
 - Produces (runtime behaviour):
   - Claude: a step run (`spec.routine_tool`) gets `mcp_servers={SERVER: build_worker_server(partial(self._routine, spec))}` while `strict_mcp_config` stays `not spec.allow_mcp` (`claude.py:242`): with strict on, only this server loads (repo, user and plugin MCP config ignored). `_routine` = `answer = await self._ask(spec, "routine", body)`; `None` → "The run was stopped; there is no answer."; else `answer["text"]`.
   - `policy.decide`: `if tool_name == TOOL_ID: return Decision("allow")` before the capability branches (both capabilities; the handler only raises a question).
-  - Codex: a step run starts its connection with `capabilities={"experimentalApi": True}`; if `initialize` fails with a `CodexRpcError`, the connection is closed and a plain one is started (`session.routine = False`, a run note "[switchboard] routine questions are off for this run: the Codex app-server refused the experimental API"); `thread/start` gets `dynamicTools: [codex_dynamic_tool()]`; if that request fails with a `CodexRpcError`, it is retried once without the key (`routine = False`, the same note). `thread/resume` has no `dynamicTools` parameter in codex-cli 0.159.3 (checked against the generated experimental schema, `ThreadResumeParams`): a resumed thread keeps `session.routine` True only if the run's last thread start registered the tool. The runtime records that as an event `run.routine_tool` `{registered: bool}` through a new callback `RuntimeCallbacks.record_runtime_event(run_id, kind, **data)` (`runtimes/base.py`, fenced) that `RunManager` implements as `self.core.record_event("run", run_id, kind, **data)` (a fenced one-liner in Task 13's `runs.py` block); `FakeRuntime` needs nothing (it never calls it). `_on_request("item/tool/call")`: only `params["tool"] == TOOL`, no `namespace`, and `session.routine` → `{"contentItems": [{"type": "inputText", "text": answer}], "success": True}`; a malformed argument object → `{"contentItems": [{"type": "inputText", "text": "invalid question: …"}], "success": False}`; anything else keeps `METHOD_NOT_FOUND` (`codex.py:727`).
+  - `RunSpec.routine_tool` is True for Claude step runs, and for Codex step runs only while `delivery.codex_routine_tool` is on (Task 13b serves it then). With the setting off (the default until live checklist item (c) passes, plan review I7) a Codex step run gets no tool, its prompt says `ROUTINE_OFF`, and its questions reach the operator through `requestUserInput` as ordinary `decision` questions - never `routine`, so the orchestrator cannot answer them.
   - `RunManager.validate_answer`: kind `routine` needs `{"text": str}` with 1..8000 characters.
   - Telegram: a routine question is posted only once escalated (D15); the rendering shows the question, the context, the escalation note and the options as buttons; a reply is the text answer.
+  - `resend_undelivered` (Telegram, fenced): a pending `routine` question whose body has no `escalated: true` is skipped, so a restart never pushes an un-escalated routine question to the phone (D15; plan review I10).
 
-Failure modes to pin: (1) the orchestrator answering a permission, decision, failure, approval or workflow question through `answer_routine` is refused in Core (`NotRoutine`), whatever its prompt says; (2) the orchestrator answering an escalated routine question is refused (the operator owns it now); the operator can still answer it; (3) a routine question is never posted to Telegram unless escalated; escalated ones are posted once; (4) auto-escalation fires after `routine_answer_minutes` on the injected clock and at once when the orchestrator is off or degraded; (5) Claude: strict MCP stays on with exactly one server named `switchboard_worker`; a repo `.mcp.json` server never loads; a manual (non-step) run gets no worker server at all; (6) the tool is auto-allowed for read-only runs too (no permission question for asking a question); (7) Codex without `experimentalApi`, or rejecting `dynamicTools`, still runs the step (fail closed to "no routine tool"), with a run note, and the prompt said `ROUTINE_OFF` (Task 11 reads `run.routine_tool`); (8) a Codex `item/tool/call` for any other tool name, with a namespace, or on a session without the tool is `METHOD_NOT_FOUND`; (9) a malformed tool argument (a 3 000-character question, 7 options, an extra key) is answered `success: false` and raises no question; (10) a run stopped while its routine question is pending: the question is cancelled with the run (existing `stop` path) and the tool returns the "stopped" text.
+Failure modes to pin: (1) the orchestrator answering a permission, decision, failure, approval or workflow question through `answer_routine` is refused in Core (`NotRoutine`), whatever its prompt says; (2) the orchestrator answering an escalated routine question is refused (the operator owns it now); the operator can still answer it; (3) a routine question is never posted to Telegram unless escalated, neither live nor by `resend_undelivered` after a restart; escalated ones are posted once; (4) auto-escalation fires after `routine_answer_minutes` on the injected clock and at once when the orchestrator is off or degraded; (5) Claude: strict MCP stays on with exactly one server named `switchboard_worker`; a repo `.mcp.json` server never loads; a manual (non-step) run gets no worker server at all; (6) the tool is auto-allowed for read-only runs too (no permission question for asking a question); (7) a Codex step run's `RunSpec.routine_tool` is False while `delivery.codex_routine_tool` is off (plan review I7); (8) a run stopped while its routine question is pending: the question is cancelled with the run (existing `stop` path) and the tool returns the "stopped" text.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -4175,7 +4534,6 @@ import pytest
 from switchboard.runtimes import worker_tools as wt
 from switchboard.runtimes.policy import decide
 from switchboard.workflow import routine
-from tests.fakes.fake_codex import FakeCodex
 from tests.workflow_fixtures import world  # noqa: F401
 
 
@@ -4231,13 +4589,98 @@ async def test_orchestrator_down_escalates_at_once(world):
     assert world.core.pending_question_for(run.id).body["escalated"] is True
 
 
+def test_codex_step_runs_have_no_tool_while_the_setting_is_off(world):
+    # Plan review I7: the default.
+    assert world.spec_for_step_run("codex").routine_tool is False
+    assert world.spec_for_step_run("claude").routine_tool is True
+
+
+def test_unescalated_routine_questions_are_not_resent(world):
+    # Plan review I10: resend_undelivered after a restart.
+    world.raise_routine_question(escalated=False)
+    q2 = world.raise_routine_question(escalated=True)
+    assert world.resend_after_restart() == [q2]
+
+
 def test_claude_step_runs_get_exactly_the_worker_server(world):
     options = world.claude_options(routine_tool=True)  # FakeClient captures options
     assert list(options.mcp_servers) == [wt.SERVER] and options.strict_mcp_config
     assert world.claude_options(routine_tool=False).mcp_servers == {}
 
 
-async def test_codex_dynamic_tool_and_fallbacks(tmp_path, world):
+```
+
+(`start_step_run`, `claude_options`, `wait_question`, `run_messages`, `orchestrator_up`, `telegram_kinds` are helpers Task 13a appends to `tests/workflow_fixtures.py`; `claude_options` builds a `ClaudeRuntime` with the `FakeClient` of `tests/test_claude_runtime.py:25` and returns the options of the client it created;)
+
+- [ ] **Step 2: Run to verify failure**
+
+Run: `cd switchboard && uv run pytest tests/test_routine.py -q`
+Expected: FAIL (`ModuleNotFoundError: switchboard.runtimes.worker_tools`).
+
+- [ ] **Step 3: Implement** as above.
+
+- [ ] **Step 4: Run tests**
+
+Run: `cd switchboard && uv run pytest tests/test_routine.py tests/test_claude_runtime.py tests/test_policy.py tests/test_policy_capability.py tests/test_telegram_channel.py -q`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add switchboard/src/switchboard/runtimes/worker_tools.py switchboard/src/switchboard/runtimes/base.py switchboard/src/switchboard/runtimes/claude.py switchboard/src/switchboard/runtimes/policy.py switchboard/src/switchboard/workflow/routine.py switchboard/src/switchboard/core/runs.py switchboard/src/switchboard/channels switchboard/src/switchboard/orchestrator/agent.py switchboard/src/switchboard/app.py switchboard/tests/workflow_fixtures.py switchboard/tests/test_routine.py
+git commit -m "feat(switchboard): M4 routine questions: ask_orchestrator for Claude, Core-only answers, escalation
+
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
+```
+
+---
+
+### Task 13b: Routine questions for Codex: the dynamic tool behind `delivery.codex_routine_tool`
+
+(Split from the original Task 13 by the plan review, I16. Wave 3. Plan review I7, unattended: `experimentalApi` and the dynamic tool are used only when `delivery.codex_routine_tool` is true; the default is false until live checklist item (c) passes, and with it off nothing in this task runs - Codex step runs start exactly like manual ones, and their questions go to the operator as `decision` questions.)
+
+**Files:**
+- Modify: `switchboard/src/switchboard/runtimes/codex_rpc.py` (`CodexConnection(..., capabilities: dict | None = None)`; `start()` `:76-100` sends them in `initialize` `:98`)
+- Modify: `switchboard/src/switchboard/runtimes/codex.py` (`_Session.routine: bool` `:164`; `_open` `:419-469`: experimental opt-in with fallback, `dynamicTools` on `thread/start` with fallback; `_on_request` `:635-727`: `item/tool/call` for `ask_orchestrator` only)
+- Modify: `switchboard/tests/fakes/fake_codex_app_server.py` (fenced `# M4 Task 13b`: record `initialize` params; script keys `reject_experimental`, `reject_dynamic_tools`; a turn step `{"request": "item/tool/call", "params": {...}}` already works through the scripted `request` steps - add logging of the client's reply)
+- Test: `switchboard/tests/test_routine_codex.py`
+
+**Interfaces:**
+- Consumes: Task 13a (`worker_tools.TOOL`, `codex_dynamic_tool`, `routine_body`, `RunSpec.routine_tool`, `RuntimeCallbacks.record_runtime_event`), Task 1 (`DeliverySettings.codex_routine_tool`).
+- Produces (runtime behaviour):
+  - Codex (only while `delivery.codex_routine_tool` is true, so only when `RunSpec.routine_tool` is set; plan review I7): a step run starts its connection with `capabilities={"experimentalApi": True}`; if `initialize` fails with a `CodexRpcError`, the connection is closed and a plain one is started (`session.routine = False`, a run note "[switchboard] routine questions are off for this run: the Codex app-server refused the experimental API"); `thread/start` gets `dynamicTools: [codex_dynamic_tool()]`; if that request fails with a `CodexRpcError`, it is retried once without the key (`routine = False`, the same note). `thread/resume` has no `dynamicTools` parameter in codex-cli 0.159.3 (checked against the generated experimental schema, `ThreadResumeParams`): a resumed thread keeps `session.routine` True only if the run's last thread start registered the tool. The runtime records that as an event `run.routine_tool` `{registered: bool}` through a new callback `RuntimeCallbacks.record_runtime_event(run_id, kind, **data)` (`runtimes/base.py`, fenced) that `RunManager` implements as `self.core.record_event("run", run_id, kind, **data)` (a fenced one-liner in Task 13a's `runs.py` block); `FakeRuntime` needs nothing (it never calls it). `_on_request("item/tool/call")`: only `params["tool"] == TOOL`, no `namespace`, and `session.routine` → `{"contentItems": [{"type": "inputText", "text": answer}], "success": True}`; a malformed argument object → `{"contentItems": [{"type": "inputText", "text": "invalid question: …"}], "success": False}`; anything else keeps `METHOD_NOT_FOUND` (`codex.py:727`).
+
+Failure modes to pin: (1) with `delivery.codex_routine_tool` off (the default), a Codex step run sends no `capabilities` and no `dynamicTools`, and an `item/tool/call` for `ask_orchestrator` is `METHOD_NOT_FOUND`; a `requestUserInput` from it is a `decision` question for the operator; (2) with it on, Codex without `experimentalApi`, or rejecting `dynamicTools`, still runs the step (fail closed to "no routine tool"), with a run note, and the prompt said `ROUTINE_OFF` (Task 11b reads `run.routine_tool`); (3) a Codex `item/tool/call` for any other tool name, with a namespace, or on a session without the tool is `METHOD_NOT_FOUND`; (4) a malformed tool argument (a 3 000-character question, 7 options, an extra key) is answered `success: false` and raises no question.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+# switchboard/tests/test_routine_codex.py
+import pytest
+
+from tests.fakes.fake_codex import FakeCodex
+from tests.workflow_fixtures import world  # noqa: F401
+
+
+@pytest.fixture
+def codex_tool_on(world):
+    world.config.settings.delivery.codex_routine_tool = True  # plan review I7
+    return world
+
+
+async def test_codex_tool_is_off_by_default(tmp_path, world):
+    script = {"turns": [{"steps": [{"request": "item/tool/call", "params": {
+        "threadId": "th", "turnId": "tu", "callId": "c1", "tool": "ask_orchestrator",
+        "arguments": {"question": "where?"}}}]}]}
+    fake = FakeCodex(tmp_path, script)
+    await world.start_codex_step_run(fake)
+    assert "capabilities" not in fake.received("initialize")[0]
+    assert "dynamicTools" not in fake.received("thread/start")[0]
+    assert world.method_not_found(fake, "c1")
+
+
+async def test_codex_dynamic_tool_and_fallbacks(tmp_path, codex_tool_on):
+    world = codex_tool_on
     script = {"turns": [{"steps": [{"request": "item/tool/call", "params": {
         "threadId": "th", "turnId": "tu", "callId": "c1", "tool": "ask_orchestrator",
         "arguments": {"question": "where?"}}}]}]}
@@ -4258,7 +4701,8 @@ async def test_codex_dynamic_tool_and_fallbacks(tmp_path, world):
         assert world.method_not_found(fake2, "c1")
 
 
-async def test_codex_other_tools_stay_method_not_found(tmp_path, world):
+async def test_codex_other_tools_stay_method_not_found(tmp_path, codex_tool_on):
+    world = codex_tool_on
     script = {"turns": [{"steps": [{"request": "item/tool/call", "params": {
         "threadId": "th", "turnId": "tu", "callId": "c9", "tool": "shell",
         "arguments": {}}}]}]}
@@ -4267,14 +4711,14 @@ async def test_codex_other_tools_stay_method_not_found(tmp_path, world):
     assert world.method_not_found(fake, "c9")
 ```
 
-(`start_step_run`, `start_codex_step_run`, `claude_options`, `wait_question`, `wait_reply`, `method_not_found`, `run_messages`, `orchestrator_up`, `telegram_kinds` are helpers Task 13 appends to `tests/workflow_fixtures.py`; `claude_options` builds a `ClaudeRuntime` with the `FakeClient` of `tests/test_claude_runtime.py:25` and returns the options of the client it created; `start_codex_step_run` builds `CodexRuntime(fake.command, lambda d: fake.env)` and starts a step through `manager.start_step`.)
+(`start_codex_step_run`, `wait_reply`, `method_not_found` are helpers Task 13b appends to `tests/workflow_fixtures.py`; `start_codex_step_run` builds `CodexRuntime(fake.command, lambda d: fake.env)` and starts a step through `manager.start_step`.)
 
 - [ ] **Step 2: Run to verify failure**
 
-Run: `cd switchboard && uv run pytest tests/test_routine.py -q`
-Expected: FAIL (`ModuleNotFoundError: switchboard.runtimes.worker_tools`).
+Run: `cd switchboard && uv run pytest tests/test_routine_codex.py -q`
+Expected: FAIL (no `capabilities` support in `CodexConnection`).
 
-- [ ] **Step 3: Implement** as above. In `codex.py` `_open`, keep the order of today's code (connection start, `_thread_config`, `thread/start`/`thread/resume`) and wrap only the two requests:
+- [ ] **Step 3: Implement** In `codex.py` `_open`, keep the order of today's code (connection start, `_thread_config`, `thread/start`/`thread/resume`) and wrap only the two requests:
 
 ```python
         routine = spec.routine_tool and (resume is None or self._registered(spec.run_id))
@@ -4305,14 +4749,14 @@ followed by the run note when `note` is set and `self.callbacks.record_runtime_e
 
 - [ ] **Step 4: Run tests**
 
-Run: `cd switchboard && uv run pytest tests/test_routine.py tests/test_claude_runtime.py tests/test_codex_runtime.py tests/test_codex_rpc.py tests/test_policy.py tests/test_policy_capability.py tests/test_telegram_channel.py -q`
-Expected: PASS (existing Codex tests: a non-step run sends no `capabilities` and no `dynamicTools`, so their logs are unchanged).
+Run: `cd switchboard && uv run pytest tests/test_routine_codex.py tests/test_routine.py tests/test_codex_runtime.py tests/test_codex_rpc.py -q`
+Expected: PASS (existing Codex tests: a non-step run, and any run with the setting off, sends no `capabilities` and no `dynamicTools`, so their logs are unchanged).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add switchboard/src/switchboard/runtimes switchboard/src/switchboard/workflow/routine.py switchboard/src/switchboard/core/runs.py switchboard/src/switchboard/channels switchboard/src/switchboard/orchestrator/agent.py switchboard/src/switchboard/app.py switchboard/tests/fakes/fake_codex_app_server.py switchboard/tests/workflow_fixtures.py switchboard/tests/test_routine.py
-git commit -m "feat(switchboard): M4 routine questions: ask_orchestrator for Claude and Codex, escalation
+git add switchboard/src/switchboard/runtimes/codex.py switchboard/src/switchboard/runtimes/codex_rpc.py switchboard/tests/fakes/fake_codex_app_server.py switchboard/tests/workflow_fixtures.py switchboard/tests/test_routine_codex.py
+git commit -m "feat(switchboard): M4 Codex ask_orchestrator dynamic tool behind delivery.codex_routine_tool
 
 Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
@@ -4327,7 +4771,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Test: `switchboard/tests/test_core_steps.py`, `switchboard/tests/test_review_verdicts.py`
 
 **Interfaces:**
-- Consumes: Task 2 (records/transitions), Task 3 (`Read`, `schemas`), Task 4 (`gitops.fetch_target`, `measure`, `FreezeRefusal`, `exists_at`, `delta_files`, `classify_delta`, `show_at`; `worktrees.add_detached`), Task 5 (`run_validation`, `mark_interrupted`, `Outcome`), Task 9 (`questions.raise_tx`), Task 11 (`DeliveryEngine`: `engine.core`, `engine.manager`, `engine.config`, `engine.github`, `engine.check_runner`, `engine.monotonic`, `engine.fail_step`, `engine.notify_workflow_question`; the `StepRunner` protocol; `agent_steps.complete_tx`).
+- Consumes: Task 2 (records/transitions), Task 3 (`Read`, `schemas`), Task 4 (`gitops.fetch_target`, `measure`, `FreezeRefusal`, `exists_at`, `delta_files`, `classify_delta`, `show_at`; `worktrees.add_detached`), Task 5 (`run_validation`, `mark_interrupted`, `Outcome`), Task 9 (`questions.raise_tx`), Task 11a (`DeliveryEngine`: `engine.core`, `engine.manager`, `engine.config`, `engine.github`, `engine.check_runner`, `engine.monotonic`, `engine.fail_step`, `failure_body`, `engine.notify_workflow_question`; the `StepRunner` protocol; the `return_to_builder` plan entry of `apply_plan_tx`), Task 11b (`agent_steps.complete_tx`, the `world` fixture).
 - Produces (`workflow/review.py`, pure except `check_verdict`'s `exists_at` callback):
   - `binding_for(view, candidate, validation) -> dict` = `{"repository": task.repo, "branch": candidate.branch, "reviewed_sha": candidate.head_sha, "base_sha": candidate.base_sha, "evidence_digest": validation.evidence_digest}` (the review step adds its own `step_id`).
   - `check_verdict(step: Step, body: dict, *, prior: Verdict | None, prior_set: list[dict], delta: list[str], exists_at: Callable[[str, str], bool]) -> list[str]` (spec §6.4 rules 1-6; every problem names the field and the expected value).
@@ -4337,7 +4781,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Produces (`workflow/core_steps.py`):
   - `class FreezeStep` / `class ValidateStep` with `__init__(engine)` and `async def run(view, step) -> None` (the `StepRunner` protocol; resolved through `engine.STEP_RUNNERS`).
   - `async def accept_verdict(engine, view, step, got: Read) -> list[str]` (empty list = accepted and transitioned; resolved through `engine.VERDICT_ACCEPTOR`).
-  - `def return_to_builder_tx(engine, view, step, *, packets: list[dict], source: str, source_id: str, outcome: str) -> str | None` (in the caller's transaction: either the cap question (returns its id) or `bump_cycle_tx` + the correction build step (returns None)).
+  - `def return_to_builder_tx(engine, view, step, *, packets: list[dict], source: str, source_id: str, outcome: str) -> str | None` (in the caller's transaction: either the cap question (returns its id) or `bump_cycle_tx` + the correction build step (returns None); `step` is closed `succeeded` only if it is still open - the agent-config `deny` calls it after the validate step already closed, through the engine's `return_to_builder` plan entry).
   - `def recover(engine) -> None` (`validation.mark_interrupted` for every active workflow; their validate steps go back to `pending` so `advance` starts a fresh attempt in a fresh check checkout).
 
 **Freeze** (spec §3.2):
@@ -4362,7 +4806,7 @@ class FreezeStep:
                     gitops.measure, repo, Path(build.path), wf.branch, fetched.target_sha)
             except gitops.FreezeRefusal as r:
                 return self._refused(view, step, r, fetched)
-            except (WorktreeError, GitHubError) as exc:
+            except (WorktreeError, GitHubError) as exc:  # incl. gitops.TargetMismatch (C1)
                 return await e.fail_step(view, step, error_kind="freeze_failed",
                                          detail=str(exc)[:1000],
                                          actions=["retry_step", "manual", "cancel"])
@@ -4382,7 +4826,7 @@ class FreezeStep:
             core.release_workspace(view.task.id, run_id=None, reason="freeze done")
 ```
 
-`insert_candidate_tx` is added to `workflow/transitions.py` by this task (a fenced block at the end of the file; Task 2's tests stay as they are). `_refused(view, step, r, fetched)`: count the fixup build steps since the last frozen candidate (`purpose == "fixup"`); below `delivery.fixup_cap` → in one transaction `close_and_next_tx(step, "failed", "build", purpose="fixup", input={"fixup": {"kind": r.kind, "reason": str(r), "paths": r.paths[:50], "target_ref": fetched.target_ref, "target_sha": fetched.target_sha}}, error=str(r))` (no cycle consumed); at the cap → `engine.fail_step(..., error_kind="freeze_" + r.kind, detail=…, actions=["retry_step", "manual", "cancel"])`.
+`insert_candidate_tx` is added to `workflow/transitions.py` by this task (a fenced block at the end of the file; Task 2's tests stay as they are). `_refused(view, step, r, fetched)`: count the fixup build steps since the last frozen candidate (`purpose == "fixup"`); below `delivery.fixup_cap` → in one transaction `close_and_next_tx(step, "failed", "build", purpose="fixup", input={"fixup": {"kind": r.kind, "reason": str(r), "paths": r.paths[:50], "target_ref": fetched.target_ref, "target_sha": fetched.target_sha}}, error=str(r))` (no cycle consumed); at the cap → `engine.fail_step(..., error_kind="freeze_" + r.kind, detail=…, actions=["retry_step", "manual", "cancel"])` (its `retry_step` is the default plan: the freeze runs again, plan review I12).
 
 **Validate** (spec §5):
 
@@ -4424,8 +4868,8 @@ class ValidateStep:
             core.release_workspace(view.task.id, run_id=None, reason="validation done")
 ```
 
-- `_infra`: `fail_step(..., error_kind="infra_error", actions=["retry_validation", "manual", "cancel"], plan={"retry_validation": {"next": "validate", "purpose": "retry", "input": {"candidate_id": cand.id}}})` - no cycle.
-- `_passed`: candidate `validated`; if `cand.agent_config_paths` and no earlier `allow` answer for this candidate → in one transaction close the validate step `succeeded` with no next step and raise the agent-config approval question (spec §4.4): body `{"gate": "agent_config", "paths": [...], "diff_stat": [...], "actions": ["allow", "deny", "manual", "cancel"], "plan": {"allow": {"next": "review", "input": <review input>}, "deny": {"next": "build", "purpose": "correction", "cycle": true, "extend_cap": <cycles_used >= cycle_cap>, "input": {"correction_set": {"source": "agent_config", "source_id": qid, "packets": [agent_config_packet(qid, paths)]}}}}}` (the question id is pre-made with `question_id=`; `deny` is the operator's own correction request, so at the cap it extends the cap by one instead of raising the cap question - a decision recorded below); else close `succeeded` → `review` with input `{"candidate_id", "validation_id", "binding": binding_for(...), "rereview_of": <the accepted verdict on the previous candidate, if this candidate answers a verdict>}`.
+- `_infra`: `fail_step(..., error_kind="infra_error", actions=["retry_validation", "manual", "cancel"])` - `failure_body`'s default `retry_validation` plan reruns this validate step's input (`{"candidate_id": cand.id}`) in a fresh check checkout; no cycle. A `SandboxRefusal` (macOS `network: true` without the opt-in, Task 5) lands here too.
+- `_passed`: candidate `validated`; if `cand.agent_config_paths` and no earlier `allow` answer for this candidate → in one transaction close the validate step `succeeded` with no next step and raise the agent-config approval question (spec §4.4): body `{"gate": "agent_config", "paths": [...], "diff_stat": [...], "actions": ["allow", "deny", "manual", "cancel"], "plan": {"allow": {"next": "review", "input": <review input>}, "deny": {"return_to_builder": {"source": "agent_config", "source_id": qid, "packets": [agent_config_packet(qid, paths)]}}}}` (the question id is pre-made with `question_id=`; `deny` goes through `return_to_builder_tx` like every other return to the builder, so it consumes a cycle and, at the cap, raises the cap question again instead of extending the cap silently - plan review, unattended, replacing the earlier "deny at the cap extends the cap" decision); else close `succeeded` → `review` with input `{"candidate_id", "validation_id", "binding": binding_for(...), "rereview_of": <the accepted verdict on the previous candidate, if this candidate answers a verdict>}`.
 - `_failed`: candidate `validation_failed`; packets = `validation_packets(out.validation_id, failed receipts)`; in one transaction `return_to_builder_tx(..., source="validation", source_id=out.validation_id, outcome="failed")`.
 
 **`return_to_builder_tx`** (spec §7):
@@ -4450,18 +4894,29 @@ def return_to_builder_tx(engine, view, step, *, packets, source, source_id, outc
                          "file": p.get("file"), "line_start": p.get("line_start"),
                          "severity": p["severity"]} for p in packets],
             "actions": ["one_more_cycle", "publish_draft", "manual", "cancel"],
+            # Plan review I6: the cap question names the agent-config paths a
+            # draft would publish; publish_draft needs an explicit allow (T15).
+            "agent_config_paths": latest.agent_config_paths,
             "plan": {
                 "one_more_cycle": {**correction, "extend_cap": True},
                 "publish_draft": {"next": "publish", "purpose": "initial", "input": {
                     "candidate_id": latest.id, "not_approved": True,
-                    "unresolved": packets, "cap_question": qid}},
+                    "unresolved": packets, "cap_question": qid,
+                    "agent_config_paths": latest.agent_config_paths,
+                    "agent_config_allowed_by": allowed_by(core, latest)}},
             },
         })
     transitions.bump_cycle_tx(core, wf.id, reason=outcome, source=source_id)
-    transitions.close_and_next_tx(core, step.id, "succeeded", "build",
-                                  purpose="correction", input=correction["input"])
+    if records.get_step(core, step.id).state in OPEN_STATES:
+        transitions.close_and_next_tx(core, step.id, "succeeded", "build",
+                                      purpose="correction", input=correction["input"])
+    else:  # the agent-config deny: its validate step closed when it asked
+        transitions.insert_step_tx(core, wf.id, "build", purpose="correction",
+                                   input=correction["input"])
     return None
 ```
+
+(The cap branch closes `step` the same way: only if it is still open. `allowed_by(core, candidate) -> str | None` is the id of an answered agent-config question of this candidate whose action was `allow`, if any.)
 
 (`questions.raise_tx` takes an optional `question_id` (Task 9 interface), so the stored plan names its own question and the publish step can prove the operator chose `publish_draft` on exactly that question, spec §8.2.)
 
@@ -4529,7 +4984,7 @@ async def accept_verdict(engine, view, step, got) -> list[str]:
 5. Nothing else is read from the verdict for publication (PR number, URLs, branch names to push): the schema has no such fields, and `branch` is only compared.
 6. Harness labels were normalised by the reader (Task 3).
 
-Failure modes to pin: (1) a dirty tree, detached HEAD, other branch, empty change or conflict at freeze becomes a fixup build with the exact reason and paths and consumes no cycle; the third consecutive fixup becomes a failure question; (2) the candidate row and the next step are one transaction; recovery re-runs a freeze whose step is `running` with no candidate (fetch and measure are idempotent; `candidates.step_id` is unique); (3) a validation failure consumes one cycle and hands the builder one Critical packet per failed required command with its tail; an advisory failure does not; an `infra_error` consumes nothing and asks `retry_validation`; (4) a restart mid-validation marks the attempt `interrupted` and the retry runs in `…c<N>.check-2`, never reusing a checkout candidate code already ran in; (5) the cap: with `cycles_used == cycle_cap` a return to the builder raises the cap question (actions `one_more_cycle`, `publish_draft`, `manual`, `cancel`) instead of a build step; `one_more_cycle` extends the cap and opens exactly the pending correction; `publish_draft` opens a publish step bound to that question id and the latest candidate; (6) a verdict with the wrong `reviewed_sha`, `base_sha`, `evidence_digest`, `branch`, `repository` or `step_id` is rejected with the expected value in the problem (the follow-up shows it) and never accepted; (7) a re-review that skips a prior packet, invents one, or opens a new packet outside the delta without `regression_of` is rejected; unresolved prior packets are carried into the next set with their refs; (8) a packet naming a file that does not exist at the reviewed SHA is rejected; (9) a candidate changing agent configuration (`.codex/config.toml`) raises the approval before any review run starts, so the Codex reviewer never loads that file without the operator; `deny` consumes a cycle with a revert packet; (10) every Core step releases the `core:<kind>` reservation in `finally`, and refuses to run while a run still holds the task's reservation.
+Failure modes to pin: (1) a dirty tree, detached HEAD, other branch, empty change or conflict at freeze becomes a fixup build with the exact reason and paths and consumes no cycle; the third consecutive fixup becomes a failure question; (2) the candidate row and the next step are one transaction; recovery re-runs a freeze whose step is `running` with no candidate (fetch and measure are idempotent; `candidates.step_id` is unique); (3) a validation failure consumes one cycle and hands the builder one Critical packet per failed required command with its tail; an advisory failure does not; an `infra_error` consumes nothing and asks `retry_validation`; (4) a restart mid-validation marks the attempt `interrupted` and the retry runs in `…c<N>.check-2`, never reusing a checkout candidate code already ran in; (5) the cap: with `cycles_used == cycle_cap` a return to the builder raises the cap question (actions `one_more_cycle`, `publish_draft`, `manual`, `cancel`) instead of a build step; `one_more_cycle` extends the cap and opens exactly the pending correction; `publish_draft` opens a publish step bound to that question id and the latest candidate; (6) a verdict with the wrong `reviewed_sha`, `base_sha`, `evidence_digest`, `branch`, `repository` or `step_id` is rejected with the expected value in the problem (the follow-up shows it) and never accepted; (7) a re-review that skips a prior packet, invents one, or opens a new packet outside the delta without `regression_of` is rejected; unresolved prior packets are carried into the next set with their refs; (8) a packet naming a file that does not exist at the reviewed SHA is rejected; (9) a candidate changing agent configuration (`.codex/config.toml`) raises the approval before any review run starts, so the Codex reviewer never loads that file without the operator; `deny` consumes a cycle with a revert packet, and a `deny` at the cap raises the cap question instead of extending the cap; the cap question lists the latest candidate's agent-config paths (plan review I6); (10) every Core step releases the `core:<kind>` reservation in `finally`, and refuses to run while a run still holds the task's reservation; (11) every `retry_step`/`retry_validation` this task raises (`freeze_failed`, the fixup cap, `infra_error`) is answerable and reruns the same step kind with the same input (plan review I12).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -4628,7 +5083,8 @@ def test_validation_packets_one_per_failed_required():
 - `test_infra_error_is_no_cycle`: `DirectCheckRunner(refuse_preflight="no bwrap")` → failure question `retry_validation`; answering it reruns in `…c1.check-2`.
 - `test_interrupted_validation_restarts_in_a_fresh_checkout`: leave a `validations` row `running` and call `core_steps.recover(engine)` then `advance`.
 - `test_cap_question_and_its_actions`: set `cycles_used = cycle_cap` and fail validation → cap question with the four actions; `one_more_cycle` → cap 6, a correction build; in a second world `publish_draft` → a publish step whose input names the question id and `not_approved: True`.
-- `test_agent_config_needs_the_operator`: a commit touching `.codex/config.toml` → after validation an approval question, no review run started (`codex` FakeRuntime has no `started`); `deny` → correction build with the revert packet and `cycles_used == 1`; `allow` (another world) → review starts.
+- `test_agent_config_needs_the_operator`: a commit touching `.codex/config.toml` → after validation an approval question, no review run started (`codex` FakeRuntime has no `started`); `deny` → correction build with the revert packet and `cycles_used == 1`; `allow` (another world) → review starts; a third world with `cycles_used == cycle_cap` → `deny` raises the cap question (cap unchanged), whose body lists `.codex/config.toml` under `agent_config_paths`.
+- `test_retry_at_each_core_raising_site` (plan review I12): parametrised over `freeze_failed` (fetch patched to raise `TargetMismatch` once), the fixup cap and `infra_error`; answering `retry_step`/`retry_validation` reruns the same step kind with the same input; the retried freeze measures and the retried validation runs in `…c1.check-2`.
 - `test_verdict_binding_and_stale`: a review output with the wrong digest is rejected and followed up; the right one is accepted (`approved` → publish step).
 
 - [ ] **Step 2: Run to verify failure**
@@ -4662,13 +5118,13 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Test: `switchboard/tests/test_publication.py`
 
 **Interfaces:**
-- Consumes: Task 2, Task 4 (`gitops.fetch_target`, `conflicts`, `push_sha`, `ls_remote`, `is_ancestor`, `commit_subjects`), Task 6 (`body.render`, `title`, `BodyInputs`, `NotApproved`, `OpenPacket`, `Check`; `github_pr.gh_login`, `list_prs`, `create_pr`, `view_pr`, `GhUncertain`, `GhFailed`), Task 9 (`questions.raise_tx`), Task 11 (`engine.fail_step`, `engine.notify_operator`, `engine.github`, `engine.gh_runner`, `RunManager.close_task`), Task 12 (`intake.SOURCES` for `on_delivered`).
+- Consumes: Task 2, Task 4 (`gitops.fetch_target`, `conflicts`, `push_sha`, `ls_remote`, `is_ancestor`, `commit_subjects`), Task 6 (`body.render`, `title`, `BodyInputs`, `NotApproved`, `OpenPacket`, `Check`; `github_pr.gh_login`, `list_prs`, `create_pr`, `view_pr`, `GhUncertain`, `GhFailed`), Task 9 (`questions.raise_tx`), Task 11a (`engine.fail_step`, `failure_body`, `engine.notify_operator`, `engine.github`, `engine.gh_runner`, `RunManager.close_task`), Task 11b (the `world` fixture), Task 12 (`intake.SOURCES` for `on_delivered`), Task 1 (`Core._record_message_tx`). Not Task 14: this task's tests build their candidate, validation, receipt and verdict rows with raw SQL through a fenced `world.publishable(...)` helper of their own (plan review I14), so T14 and T15 run side by side in wave 3.
 - Produces (`workflow/publication.py`):
   - `class PublishStep` (`StepRunner`): `async def run(view, step) -> None`.
   - `def preconditions(core, view, step) -> list[str]` (spec §8.2; the not-approved variant).
   - `def body_rows(core, view, step, candidate) -> dict` (every SQLite read the body needs) and `def body_git(repo, rows) -> BodyInputs` (adds commit subjects; blocking git, called through `asyncio.to_thread`).
   - `PUSH_ATTEMPTS = 3`, `PR_ATTEMPTS = 3`, backoff `2 ** n` seconds (capped at 30, `asyncio.sleep`, injectable for tests as `PublishStep.sleep`).
-- Produces (`transitions.py`): `insert_op_tx(core, *, wf_id, candidate_id, kind, op_key, request) -> str` (unique `op_key`: an existing row is returned instead, never a second row), `cas_op_tx(core, op_id, expect, to, *, receipt=None, error=None, attempt=False) -> bool` (event `publication.op` with kind, state, attempts; receipts are stored, not evented beyond `number`/`url`), `deliver_tx(core, wf_id, *, candidate_id, step_id, receipt)` (candidate `published`, the publish step `succeeded`, workflow `delivered`, event `workflow.delivered` with the PR url and `not_approved`).
+- Produces (`transitions.py`): `insert_op_tx(core, *, wf_id, candidate_id, kind, op_key, request) -> str` (unique `op_key`: an existing row is returned instead, never a second row), `cas_op_tx(core, op_id, expect, to, *, receipt=None, error=None, attempt=False) -> bool` (event `publication.op` with kind, state, attempts; receipts are stored, not evented beyond `number`/`url`), `deliver_tx(core, wf_id, *, candidate_id, step_id, receipt, notice_channel: str | None, notice: str) -> str | None` (candidate `published`, the publish step `succeeded`, workflow `delivered`, event `workflow.delivered` with the PR url, `not_approved` and `notice_message_id`, and - plan review I10 - the "PR opened" notice row written with `core._record_message_tx("core_to_user", notice_channel, text)` in the same transaction when `notice_channel` is set; returns that message id. A crash after this transaction can no longer lose the notice or send it twice: the row exists exactly once, and Telegram's `resend_undelivered` or the engine's `post_recorded` call delivers it).
 
 **The publish step** (spec §8):
 
@@ -4687,15 +5143,28 @@ class PublishStep:
                 return await e.fail_step(view, step, error_kind="publish_preconditions",
                                          detail="; ".join(problems),
                                          actions=["manual", "cancel"])
+            if self._needs_agent_config_allow(step):  # plan review I6
+                return self._ask_agent_config_allow(view, step, cand)
             repo = e.config.repo(view.task.repo)
-            if not step.input.get("allow_conflicts"):
-                fetched = await asyncio.to_thread(gitops.fetch_target, e.github, repo,
-                                                  wf.repo_slug, wf.base_ref)
-                if fetched.target_sha != cand.target_sha:
-                    paths = await asyncio.to_thread(gitops.conflicts, repo,
-                                                    fetched.target_sha, cand.head_sha)
-                    if paths:
-                        return await self._base_moved(view, step, cand, fetched, paths)
+            # Plan review C1: always fetch (the target SHA is ls-remote's) and
+            # require the candidate's base to be in the fresh target; a rewritten
+            # target branch stops here, before anything is pushed.
+            fetched = await asyncio.to_thread(gitops.fetch_target, e.github, repo,
+                                              wf.repo_slug, wf.base_ref)
+            if not await asyncio.to_thread(gitops.is_ancestor, repo, cand.base_sha,
+                                           fetched.target_sha):
+                return await e.fail_step(
+                    view, step, error_kind="publish_preconditions",
+                    detail=(f"the candidate's base {cand.base_sha[:12]} is not in "
+                            f"origin/{wf.base_ref} at {fetched.target_sha[:12]} (the target "
+                            "branch was rewritten?); nothing was pushed"),
+                    actions=["manual", "cancel"])
+            if (not step.input.get("allow_conflicts")
+                    and fetched.target_sha != cand.target_sha):
+                paths = await asyncio.to_thread(gitops.conflicts, repo,
+                                                fetched.target_sha, cand.head_sha)
+                if paths:
+                    return await self._base_moved(view, step, cand, fetched, paths)
             if not await self._push(view, step, cand, repo):
                 return
             receipt = await self._pr(view, step, cand, repo)
@@ -4703,19 +5172,15 @@ class PublishStep:
                 return
         finally:
             core.release_workspace(view.task.id, run_id=None, reason="publication done")
-        with core.tx():
-            transitions.deliver_tx(core, wf.id, candidate_id=cand.id, step_id=step.id,
-                                   receipt=receipt)
-        await e.manager.close_task(view.task.id, "done")  # worktrees released, branch kept
         draft = " (draft, not approved)" if receipt.get("not_approved") else ""
-        if e.notify_operator is not None:
-            e.notify_operator(f"PR opened{draft}: {view.task.title[:120]} {receipt['url']}")
-        source = records.task_source(core, view.task.id)
-        if source is not None and source.source in intake.SOURCES:
-            try:
-                await intake.SOURCES[source.source].on_delivered(view.task, receipt)
-            except Exception:
-                log.exception("intake on_delivered failed for %s", view.task.id)
+        with core.tx():  # plan review I10: the notice row is part of delivering
+            notice_id = transitions.deliver_tx(
+                core, wf.id, candidate_id=cand.id, step_id=step.id, receipt=receipt,
+                notice_channel="telegram" if e.notify_operator is not None else None,
+                notice=f"PR opened{draft}: {view.task.title[:120]} {receipt['url']}")
+        # Close, post the recorded notice, run on_delivered: the same helper the
+        # engine's recover() uses for a delivered workflow whose task is open.
+        await e.finish_delivered(view.workflow.id, notice_id=notice_id)
 ```
 
 `_push(view, step, cand, repo) -> bool`:
@@ -4744,9 +5209,7 @@ class PublishStep:
                     continue
                 if remote is not None and not await asyncio.to_thread(
                         gitops.is_ancestor, repo, remote, cand.head_sha):
-                    self._finish(op_id, "failed", error=(
-                        f"the remote branch {wf.branch} is at {remote[:12]}, which "
-                        "Switchboard did not push; nothing was force-pushed"))
+                    self._finish(op_id, "failed", error=foreign_or_ours(core, wf, remote))
                     continue
             if n == PUSH_ATTEMPTS:
                 break
@@ -4758,7 +5221,8 @@ class PublishStep:
             if pushed.ok:
                 self._finish(op_id, "succeeded", {"kind": "push", "sha": cand.head_sha,
                              "branch": wf.branch, "adopted": False, "at": core.now()})
-            else:
+            else:  # plan review I9: any non-zero push is uncertain; the next pass
+                # reconciles with ls-remote (adopt, fast-forward retry, or refuse)
                 self._finish(op_id, "uncertain", error=pushed.detail[:500])
                 await self.sleep(min(2 ** n, 30))
         await e.fail_step(view, step, error_kind="push_failed",
@@ -4841,13 +5305,18 @@ The body file lives in a daemon-owned directory (`<db dir>/publication/`, 0700 l
 
 `preconditions(core, view, step)`:
 - approved path: the candidate is the latest; `status == "approved"`; `records.accepted_verdict(cand)` exists with `verdict == "approved"`, `reviewed_sha == head_sha`, `base_sha == cand.base_sha`, `evidence_digest ==` the latest validation's digest; that validation `passed` with every required receipt exit 0; workflow `active`; no publication op of another candidate.
-- not-approved path (`input.not_approved`): the candidate is the latest; `step.input["cap_question"]` is an answered question of this workflow whose answer's action is `publish_draft`; workflow `active`; no publication op of another candidate.
+- not-approved path (`input.not_approved`): the candidate is the latest; `step.input["cap_question"]` is an answered question of this workflow whose answer's action is `publish_draft`; workflow `active`; no publication op of another candidate; and, when `input.agent_config_paths` is non-empty, `input.agent_config_allowed_by` names an answered agent-config question of this candidate whose action was `allow` (plan review I6) - checked by `_needs_agent_config_allow` before `preconditions` runs, so the missing allow becomes the question below rather than a failure.
+- both paths, after the fetch (plan review C1): `gitops.is_ancestor(repo, cand.base_sha, fresh_target_sha)`; false → `publish_preconditions` failure question (`manual`, `cancel`), nothing pushed.
 
-`_base_moved(view, step, cand, fetched, paths)`: failure question `error_kind: "base_moved"`, detail listing up to 20 conflicted paths, actions `["rebuild", "publish_anyway", "manual", "cancel"]` (`rebuild` only while `rebuilds_used < delivery.rebuild_cap`), plan `rebuild: {"next": "build", "purpose": "rebuild", "rebuild": true, "input": {"fixup": {"kind": "conflicts", "reason": "rebase onto origin/<base> at <sha>", "paths": paths, "target_ref": fetched.target_ref, "target_sha": fetched.target_sha}}}`, `publish_anyway: {"next": "publish", "purpose": "retry", "input": {**step.input, "allow_conflicts": true}}`. A rebuild's new candidate is validated and reviewed again (its freeze supersedes the approved candidate, staling its verdict).
+`_ask_agent_config_allow(view, step, cand)` (plan review I6, unattended): a not-approved draft whose candidate changes agent configuration and has no recorded `allow` raises the agent-config question in one transaction (step closed `succeeded` with no next step): body `{"gate": "agent_config", "context": "publish_draft", "paths": cand.agent_config_paths, "detail": "This draft PR would publish changes to agent configuration: <paths>. Allow?", "actions": ["allow", "manual", "cancel"], "plan": {"allow": {"next": "publish", "purpose": "retry", "input": {**step.input, "agent_config_allowed_by": qid}}}}`. The PR body's "Not approved" block lists the same paths (Task 6's `NotApproved.agent_config_paths`).
+
+`foreign_or_ours(core, wf, remote) -> str`: "the remote branch holds <remote[:12]>, which Switchboard pushed for candidate c<N>; …never force-pushes" when a succeeded push op of this workflow has `receipt.sha == remote`, else "the remote branch <branch> is at <remote[:12]>, which Switchboard did not push; nothing was force-pushed".
+
+`_base_moved(view, step, cand, fetched, paths)`: failure question `error_kind: "base_moved"`, detail listing up to 20 conflicted paths, actions `["rebuild", "publish_anyway", "manual", "cancel"]` (`rebuild` only while `rebuilds_used < delivery.rebuild_cap`), plan `rebuild: {"next": "build", "purpose": "rebuild", "rebuild": true, "input": {"fixup": {"kind": "conflicts", "reason": <reason>, "paths": paths, "target_ref": fetched.target_ref, "target_sha": fetched.target_sha}}}`, `publish_anyway: {"next": "publish", "purpose": "retry", "input": {**step.input, "allow_conflicts": true}}`. A rebuild's new candidate is validated and reviewed again (its freeze supersedes the approved candidate, staling its verdict). `<reason>` (plan review minor item: a rebuild after a partial push gets a correct message): normally "rebase onto origin/<base> at <sha>"; but when a push op of this workflow already `succeeded` (an earlier publish attempt pushed `sb/<task>` at `<pushed>` and then stopped, e.g. at the PR), it is "merge origin/<base> at <sha> into sb/<task>; do not rebase or rewrite: <pushed[:12]> is already on GitHub and Switchboard never force-pushes", so the rebuilt head descends from what is on the remote and the next push is a fast-forward. The push reconciliation names the case too: a remote SHA that is not an ancestor of the new head but **is** the `sha` of a succeeded push op of this workflow fails with "the remote branch holds <pushed[:12]>, which Switchboard pushed for candidate c<N>; the new candidate does not descend from it and Switchboard never force-pushes" (actions `manual`, `cancel`), never with "which Switchboard did not push".
 
 `body_rows` + `body_git` collect: the approved plan's `summary_plain` (`workflow.approved_plan_id`), `gitops.commit_subjects(repo, base, head)`, the candidate's files and totals, the latest validation's receipts as `Check`s and digest, the accepted verdict's persona name/runtime (from the review run's persona snapshot) and summary and notes, `review_rounds` (count of verdicts), `cycles_used`, identity `{task, workflow, candidate, verdict, plan (sha256), brief source}`; for a not-approved draft, `NotApproved(cycles_used, review_round, reviewed_sha, packets=[OpenPacket from step.input["unresolved"]], failed_checks=[failed required receipt names])`.
 
-Failure modes to pin: (1) a push that succeeded but whose response was lost (`uncertain`/`attempted` on restart) is adopted by `ls-remote` without a second push; (2) the remote branch at a foreign SHA that is not an ancestor → `failed`, a question, never `--force`; an ancestor (an earlier push of ours) → a fast-forward push; (3) `gh pr create` that timed out after creating → `uncertain`; the next pass lists, finds our open PR at our SHA and adopts it: exactly one PR (the fake's PR list has length 1); (4) an existing PR for the branch by someone else, or closed/merged → `failed`, a question (`manual`, `cancel`), no second PR; (5) only the candidate the verdict bound is pushed: a worker moving `sb/<task>` after freeze changes nothing (the refspec is the SHA); (6) the PR opens ready for review by default, as a draft with `publish.draft: true`, and always as a draft for a not-approved publish, whose body starts with "Not approved by review"; (7) after the receipt: the workflow is `delivered`, the task `done` (`close_task`: worktrees released, the branch kept locally and remotely), one "PR opened" notice (D15) and nothing else; (8) base moved with conflicts → the question; a clean move → published as is; (9) preconditions failing (no accepted verdict, a digest mismatch, a second candidate with an op) → a question, nothing pushed; (10) every external call happens after its op row is `attempted` in a committed transaction, and a crash at any point leaves a row that reconciliation resolves.
+Failure modes to pin: (1) a push that succeeded but whose response was lost (`uncertain`/`attempted` on restart) is adopted by `ls-remote` without a second push; (2) the remote branch at a foreign SHA that is not an ancestor → `failed`, a question, never `--force`; an ancestor (an earlier push of ours) → a fast-forward push; (3) `gh pr create` that timed out after creating → `uncertain`; the next pass lists, finds our open PR at our SHA and adopts it: exactly one PR (the fake's PR list has length 1); (4) an existing PR for the branch by someone else, or closed/merged → `failed`, a question (`manual`, `cancel`), no second PR; (5) only the candidate the verdict bound is pushed: a worker moving `sb/<task>` after freeze changes nothing (the refspec is the SHA); (6) the PR opens ready for review by default, as a draft with `publish.draft: true`, and always as a draft for a not-approved publish, whose body starts with "Not approved by review"; (7) after the receipt: the workflow is `delivered`, the task `done` (`close_task`: worktrees released, the branch kept locally and remotely), one "PR opened" notice (D15) and nothing else - its row is written inside `deliver_tx`, so a crash after it neither loses nor repeats it (plan review I10); (8) base moved with conflicts → the question; a clean move → published as is; (9) preconditions failing (no accepted verdict, a digest mismatch, a second candidate with an op) → a question, nothing pushed; (10) every external call happens after its op row is `attempted` in a committed transaction, and a crash at any point leaves a row that reconciliation resolves; (11) a target branch rewritten so that the candidate's base is no longer in it stops publication with a question, nothing pushed (plan review C1); (12) a not-approved draft that changes agent configuration asks the agent-config question first and publishes only after `allow` (plan review I6); (13) a rebuild after a partial push tells the builder to merge, not rebase, and a non-descendant head on top of our own earlier push fails with the "Switchboard pushed for candidate c<N>" message (plan review minor item).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -4860,13 +5329,20 @@ Failure modes to pin: (1) a push that succeeded but whose response was lost (`un
 - `test_draft_switch_and_not_approved`: `publish.draft: true` → `isDraft` true; a not-approved publish step (input with `cap_question` answered `publish_draft`) → draft, body starts with "> **Not approved by review.**", notice says "draft, not approved".
 - `test_base_moved_with_conflicts_asks`: push a conflicting commit to `main` on the remote → `base_moved` question with `rebuild` and `publish_anyway`; `publish_anyway` publishes; in another world `rebuild` opens a build step with purpose `rebuild` and `rebuilds_used == 1`.
 - `test_preconditions`: a digest mismatch between the verdict and the latest validation → `publish_preconditions` question, nothing pushed (`ls_remote` None).
+- `test_rewritten_target_is_refused` (plan review C1): force-push `main` on the bare remote to a commit that does not contain the candidate's `base_sha` → `publish_preconditions` question naming both SHAs, `ls_remote` None.
+- `test_draft_with_agent_config_needs_an_allow` (plan review I6): a not-approved publish step whose candidate changed `.codex/config.toml` and has no allow → the agent-config question (`allow`, `manual`, `cancel`), nothing pushed; `allow` → one draft PR whose body lists `.codex/config.toml`.
+- `test_rebuild_after_partial_push` (minor item): a push op `succeeded` for c1, then `base_moved` → the `rebuild` plan's reason says "merge" and names c1's SHA; a hand-made non-descendant c2 → `push_refused` whose detail says "Switchboard pushed for candidate c1".
+- `test_retry_step_after_push_and_pr_failures` (plan review I12): the fake remote refusing every push (a pre-receive hook in the bare repo) → `push_failed` after 3 attempts; `retry_step` with a note opens a new `publish` step, purpose `retry`, the same input; the same for `pr_failed` with the fake gh failing `create` three times.
+- `test_notice_survives_a_crash_after_delivering` (plan review I10): `manager.close_task` patched to raise once → the workflow is `delivered`, one `core_to_user` "PR opened" row exists; `engine.recover()` closes the task and posts that row once (no second row).
+
+The rows these tests start from are inserted by `world.publishable(...)` (raw SQL in this task's fenced block of `tests/workflow_fixtures.py`: a frozen candidate at a real commit, a passed validation with one receipt and its digest, an accepted verdict bound to them), not by Task 14's writers (plan review I14).
 
 - [ ] **Step 2: Run to verify failure**
 
 Run: `cd switchboard && uv run pytest tests/test_publication.py -q`
 Expected: FAIL (`ModuleNotFoundError: switchboard.workflow.publication`).
 
-- [ ] **Step 3: Implement** as above (`body_rows` on the loop, `body_git` in a thread: the "never touch `core.conn` from a thread" rule of Task 11).
+- [ ] **Step 3: Implement** as above (`body_rows` on the loop, `body_git` in a thread: the "never touch `core.conn` from a thread" rule of Task 11a).
 
 - [ ] **Step 4: Run tests**
 
@@ -4895,10 +5371,10 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Test: `switchboard/tests/test_orchestrator_delivery.py`
 
 **Interfaces:**
-- Consumes: Task 12 (`intake.ConversationSource`, `DeliveryPersonas`, `admit_delivery`, `start_delivery`, `AdmissionRefused`), Task 13 (`routine.answer_routine`, `escalate_routine`, `NotRoutine`, `Orchestrator.available`), Task 11 (`engine`), `records.workflow_for_task`.
+- Consumes: Task 12 (`intake.ConversationSource`, `DeliveryPersonas`, `admit_delivery`, `start_delivery`, `AdmissionRefused`), Task 13a (`routine.answer_routine`, `escalate_routine`, `NotRoutine`, `Orchestrator.available`), Task 11a/11b (`engine`, the `world` fixture), `records.workflow_for_task`, `records.task_source`.
 - Produces (`orchestrator/agent.py`): `@dataclass class WakeContext: kind: str | None = None; message_id: str | None = None` (mutable; set only by `Orchestrator._attempt`, read only by tools).
 - Produces (`orchestrator/tools.py`), new tools (schemas `additionalProperties: false`):
-  - `create_delivery(title ≤200, repo, request ≤8000, from_message_id?, personas? {plan?, build?, review?: persona names}, start?: bool)` → `{"task_id", "workflow_id", "status", "started", "error"?, "note"?}`. Start is honoured only when `wake.kind == "user_message"` (spec §11.4, D14); otherwise the delivery is created as a draft and the result says `"note": "created as a draft: deliveries start only from a user message; the operator can press Start delivery"`. The admitted message id is `wake.message_id`. Refusals come back as tool errors with the fix line.
+  - `create_delivery(title ≤200, repo, request ≤8000, from_message_id?, personas? {plan?, build?, review?: persona names}, start?: bool)` → `{"task_id", "workflow_id", "status", "started", "error"?, "note"?}`. Start is honoured only when `wake.kind == "user_message"` (spec §11.4, D14); otherwise the delivery is created as a draft and the result says `"note": "created as a draft: deliveries start only from a user message; the operator can press Start delivery"`. The admitted message id is `wake.message_id`; the call passes `admitted_by="orchestrator", via="orchestrator"` (plan review minor item: `admitted_via` is `"orchestrator"` for every chat admission, whichever channel the message came through). Refusals come back as tool errors with the fix line.
   - `answer_question(question_id, text ≤8000)` → `routine.answer_routine(manager, question_id, text, by="orchestrator")`; `NotRoutine` → tool error "only routine questions raised with ask_orchestrator can be answered by you; this one goes to the operator".
   - `escalate_question(question_id, note ≤1000)` → `routine.escalate_routine(..., by="orchestrator")`.
   - `create_task(start=True)` refused after creation → `_ok({"task_id", "status": "draft", "error": <reason>, "note": "created; do not create it again, use start_run"})` (spec §11.5 carry-over).
@@ -4908,7 +5384,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 Wake changes (`agent.py`):
 - `user_message(text, message_id)` submits `WakeEvent("user_message", f"[{message_id}] The user wrote:\n{text}", rowid, message_id=message_id)` (replays in `recover` the same, with the row's id).
 - `_describe("run_idle")` returns None for a run with `step_id` (the engine owns step runs; the operator gets "PR opened" or a question, D15).
-- `_describe("question")`: a workflow question (`run_id is None`) → None (it went to the operator); a `routine` question → `WakeEvent("routine_question", "Run <run> (task <title>, step <kind>) asks a routine question <qid>: <question> | context: <context> | options: <…>. Answer it with answer_question if you can verify the answer from the repository, the brief or the approved plan; otherwise escalate_question.")`; every other kind keeps today's text. `routine_question` joins `INFO_KINDS` (it may share a wake with other info events; the snapshot lists pending routine questions so nothing is lost).
+- `_describe("question")`: a workflow question (`run_id is None`) → None (it went to the operator); a `routine` question → `WakeEvent("routine_question", "Run <run> (task <title>, step <kind>) asks a routine question <qid>: <question> | context: <context> | options: <…> | brief: task_sources of <task> (source <source>) | approved plan: <po_…> (version <n>). Answer it with answer_question if you can verify the answer from the repository, the brief or the approved plan; otherwise escalate_question.")` (spec §10.4: the brief and approved plan ids, for workflow tasks; plan review minor item); every other kind keeps today's text. `routine_question` joins `INFO_KINDS` (it may share a wake with other info events; the snapshot lists pending routine questions so nothing is lost).
 - `_attempt` sets `self.wake.kind`/`message_id` from the event before `brain.ask` and clears both in `finally`; a merged `events` wake has kind `events` (never a user message: user messages are never merged, `agent.py:242-247`).
 - `status_snapshot` gains `deliveries` (per open workflow: task id, title, status, open step kind, cycle used/cap) and `routine_questions` (pending, not escalated) - `core/snapshot.py`, fenced, capped at `LIST_CAP`.
 
@@ -4917,7 +5393,7 @@ Prompt rules (replace the create-task bullets and add, keep it short so it cache
 - "Routine questions from workers arrive as `routine_question`. Answer only what you can verify with Read/Glob/Grep in the repository, the brief or the approved plan. Escalate anything that changes scope, accepts risk, grants permission or approves something. Never answer for the user."
 - the tool list line gains the three tools.
 
-Failure modes to pin: (1) `create_delivery(start=true)` during a `run_idle`, `question` or merged `events` wake creates a draft only; during a `user_message` wake it starts, recording the message id as `admitted_via`/`message_id`; (2) the brief's transcript is captured by Core from `from_message_id` - the model's `request` is stored as the labelled summary, not as the only record; a `from_message_id` that does not exist falls back to the last 20 messages (not an error); (3) `answer_question` on a permission/decision/failure/approval/workflow/escalated question is a tool error from Core, and the question stays pending; (4) `create_task(start=true)` whose start is refused returns the task id with `status: draft`, and a second identical call by the model is visible as a duplicate in the snapshot (the note tells it not to); (5) no orchestrator wake for step-run idles or workflow questions (noise), so the model does not narrate the pipeline to the phone; (6) `tests/test_orchestrator_tools.py::test_tools_never_touch_sql` stays green: `tools.py` calls `intake`/`routine` functions and never `core.conn`/`execute(`/`.tx(`.
+Failure modes to pin: (1) `create_delivery(start=true)` during a `run_idle`, `question` or merged `events` wake creates a draft only; during a `user_message` wake it starts, recording `admitted_by = admitted_via = "orchestrator"` and the message id on the `workflow.admitted` event; (2) the brief's transcript is captured by Core from `from_message_id` - the model's `request` is stored as the labelled summary, not as the only record; a `from_message_id` that does not exist falls back to the last 20 messages (not an error); (3) `answer_question` on a permission/decision/failure/approval/workflow/escalated question is a tool error from Core, and the question stays pending; (4) `create_task(start=true)` whose start is refused returns the task id with `status: draft`, and a second identical call by the model is visible as a duplicate in the snapshot (the note tells it not to); (5) no orchestrator wake for step-run idles or workflow questions (noise), so the model does not narrate the pipeline to the phone; (6) `tests/test_orchestrator_tools.py::test_tools_never_touch_sql` stays green: `tools.py` calls `intake`/`routine` functions and never `core.conn`/`execute(`/`.tx(`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -4962,6 +5438,7 @@ async def test_create_delivery_starts_only_in_a_user_wake(world, tools):
     brief = world.brief_of(r2["task_id"])
     assert brief["transcript"][0]["text"] == "make queue 409 on locks"
     assert brief["request"] == "409"
+    assert world.workflow_of(r2["task_id"]).admitted_via == "orchestrator"
 
 
 async def test_answer_question_refuses_everything_but_routine(world, tools):
@@ -5036,18 +5513,18 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 
 ---
 
-### Task 17: API: workflow read models, plan edit, start-delivery, deliver task creation, inbox
+### Task 17: API: delivery read models, plan edit, start-delivery, deliver task creation, inbox
 
 **Files:**
-- Create: `switchboard/src/switchboard/web/workflow_api.py` (`workflow_router(manager, engine) -> APIRouter`, `workflow_out(core, engine, wf) -> WorkflowOut`)
-- Modify: `switchboard/src/switchboard/web/models.py` (fenced: new models; `TaskDetailOut.workflow: WorkflowOut | None = None` `:91`; `InboxOut.delivered: list[DeliveredOut] = []` `:80`; `RepoOut` gains `github`, `validation`, `checklist`, `publish_draft` `:322`)
-- Modify: `switchboard/src/switchboard/web/api.py` (fenced: `NewTask.personas` `:81`; `create_task` `:259-303` deliver branch; `task` `:305-312` adds `workflow`; `inbox` `:224` adds `delivered`; `repos` `:568-578` new fields; `router.include_router(workflow_router(manager, engine))` next to `persona_router` `:580`)
+- Create: `switchboard/src/switchboard/web/workflow_api.py` (`workflow_router(manager, engine) -> APIRouter`, `delivery_out(core, engine, wf) -> DeliveryOut`)
+- Modify: `switchboard/src/switchboard/web/models.py` (fenced: new models; `TaskDetailOut.delivery: DeliveryOut | None = None` `:91` (plan review I8: named `delivery`, not `workflow`, so it never collides with the `Task.workflow` column `"manual"|"deliver"`); `InboxOut.delivered: list[DeliveredOut] = []` `:80`; `RepoOut` gains `github`, `validation`, `checklist`, `publish_draft` `:195`)
+- Modify: `switchboard/src/switchboard/web/api.py` (fenced: `NewTask.personas` `:81`; `create_task` `:259-303` deliver branch; `task` `:305-312` adds `delivery`; `inbox` `:224` adds `delivered`; `repos` `:568-578` new fields; `router.include_router(workflow_router(manager, engine))` next to `persona_router` `:580`)
 - Modify: `switchboard/src/switchboard/app.py` (fenced: pass `engine` to `api_router`)
 - Modify (generated): `switchboard/web-ui/openapi.json`, `switchboard/web-ui/src/api/schema.d.ts`
 - Test: `switchboard/tests/test_api_workflow.py`; `switchboard/tests/test_openapi.py` stays green after regeneration
 
 **Interfaces:**
-- Consumes: Task 2 (records), Task 9 (`questions`), Task 11 (`engine.waiting_reason`, `engine.answer`), Task 12 (`intake.FormSource`, `DeliveryPersonas`, `admit_delivery`, `start_delivery`, `AdmissionRefused`), Task 14/15 row shapes (candidates, validations, receipts, verdicts, publication ops) through `records`.
+- Consumes: Task 2 (records), Task 9 (`questions`), Task 11a (`engine.waiting_reason`, `engine.answer`), Task 11b (the `world` setup), Task 12 (`intake.FormSource`, `DeliveryPersonas`, `admit_delivery`, `start_delivery`, `AdmissionRefused`), Task 14/15 row shapes (candidates, validations, receipts, verdicts, publication ops) through `records`.
 - Produces (`web/models.py`):
 
 ```python
@@ -5081,7 +5558,7 @@ class PrOut(BaseModel):
     head_sha: str
 
 
-class WorkflowOut(BaseModel):
+class DeliveryOut(BaseModel):  # plan review I8: was WorkflowOut
     id: str
     status: str
     cycles_used: int
@@ -5201,7 +5678,7 @@ class PlanEditIn(BaseModel):
 ```
 
 - Produces (routes; all `async def`, Tailscale + same-origin as every route):
-  - `GET /api/tasks/{id}` → `TaskDetailOut` with `workflow` (None for manual tasks).
+  - `GET /api/tasks/{id}` → `TaskDetailOut` with `delivery` (None for manual tasks).
   - `GET /api/workflows/{wf}/outputs/{output_id}` → `OutputOut` (404 unless the output belongs to that workflow).
   - `GET /api/workflows/{wf}/candidates` → `list[CandidateOut]` (newest first).
   - `GET /api/workflows/{wf}/publication` → `list[PublicationOpOut]`.
@@ -5211,17 +5688,17 @@ class PlanEditIn(BaseModel):
   - `GET /api/inbox` → `InboxOut` with `delivered` (the 20 most recent delivered workflows with their PR).
   - `GET /api/repos` → `RepoOut` with `github`, `validation: list[{name, run, cwd, required, network, timeout_seconds}]`, `checklist`, `publish_draft`.
 
-Failure modes to pin: (1) a manual task's detail has `workflow: null` and is otherwise byte-identical to today's shape (the dashboard and old clients keep working); (2) an output id from another workflow is 404, never leaked; (3) `PUT /plan` when no gate is pending is 409; a 300 KB plan is 422 (Field cap); the stored version is `author: operator` and the next gate approve with that id works while the older id is 409 (`StaleAnswer`, Task 9); (4) `POST /tasks` deliver with a Codex-less config is 422 naming the fix and creates nothing; (5) receipts expose the redacted tail and hashes, never the raw log file path (`<state dir>` stays private); (6) `GET /candidates` on a workflow with 6 candidates × 3 receipts stays one request (no N+1 beyond small indexed reads); (7) the regenerated `openapi.json` matches `uv run switchboard openapi` (the existing `tests/test_openapi.py` guard).
+Failure modes to pin: (1) a manual task's detail has `delivery: null` and is otherwise byte-identical to today's shape (no field named `workflow` is added to the task models: that name is the `tasks.workflow` column's, plan review I8) (the dashboard and old clients keep working); (2) an output id from another workflow is 404, never leaked; (3) `PUT /plan` when no gate is pending is 409; a 300 KB plan is 422 (Field cap); the stored version is `author: operator` and the next gate approve with that id works while the older id is 409 (`StaleAnswer`, Task 9); (4) `POST /tasks` deliver with a Codex-less config is 422 naming the fix and creates nothing; (5) receipts expose the redacted tail and hashes, never the raw log file path (`<state dir>` stays private); (6) `GET /candidates` on a workflow with 6 candidates × 3 receipts stays one request (no N+1 beyond small indexed reads); (7) the regenerated `openapi.json` matches `uv run switchboard openapi` (the existing `tests/test_openapi.py` guard).
 
 - [ ] **Step 1: Write the failing tests**
 
 `tests/test_api_workflow.py` builds the real app (`build(config, runtimes={"claude": FakeRuntime(), "codex": FakeRuntime()}, check_runner=DirectCheckRunner(), ...)`) inside `TestClient` with the `world` repo/remote/gh setup and drives a workflow to the plan gate through `POST /api/tasks` (deliver) and the fake agent:
-- `test_deliver_task_creation_and_detail`: 201; `GET /api/tasks/{id}` → `workflow.status == "active"`, `open_step.kind == "plan"`, personas named Planner/Builder/Reviewer with runtimes claude/claude/codex.
+- `test_deliver_task_creation_and_detail`: 201; `GET /api/tasks/{id}` → `delivery.status == "active"`, `delivery.open_step.kind == "plan"`, personas named Planner/Builder/Reviewer with runtimes claude/claude/codex.
 - `test_deliver_refusal_is_422_and_writes_nothing`: config without a Codex account → 422 containing "fix:"; `GET /api/tasks` unchanged.
-- `test_plan_edit_and_stale_approve`: after the gate is raised: `PUT /plan` → 200 version 2 `author: operator`; `POST /questions/{q}/answer` approve with version 1's id → 409; with version 2's id → 200 and `workflow.approved_plan_id` is version 2.
+- `test_plan_edit_and_stale_approve`: after the gate is raised: `PUT /plan` → 200 version 2 `author: operator`; `POST /questions/{q}/answer` approve with version 1's id → 409; with version 2's id → 200 and `delivery.approved_plan_id` is version 2.
 - `test_plan_edit_without_gate_is_409`.
 - `test_output_of_another_workflow_is_404`.
-- `test_manual_task_detail_has_null_workflow`.
+- `test_manual_task_detail_has_null_delivery`.
 - `test_repos_lists_validation_and_slug`.
 
 - [ ] **Step 2: Run to verify failure**
@@ -5229,7 +5706,7 @@ Failure modes to pin: (1) a manual task's detail has `workflow: null` and is oth
 Run: `cd switchboard && uv run pytest tests/test_api_workflow.py -q`
 Expected: FAIL (404s: the routes do not exist).
 
-- [ ] **Step 3: Implement** the models and routes; then regenerate: `cd switchboard && uv run switchboard openapi --out web-ui/openapi.json && cd web-ui && npm run gen:api && npx tsc --noEmit` (the dashboard compiles against the new schema before Task 19 uses it; `TaskDetailOut.workflow` is optional so nothing breaks).
+- [ ] **Step 3: Implement** the models and routes; then regenerate: `cd switchboard && uv run switchboard openapi --out web-ui/openapi.json && cd web-ui && npm run gen:api && npx tsc --noEmit` (the dashboard compiles against the new schema before Task 19 uses it; `TaskDetailOut.delivery` is optional so nothing breaks).
 
 - [ ] **Step 4: Run tests**
 
@@ -5247,15 +5724,16 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 
 ---
 
-### Task 18: M4 E2E harness and fakes
+### Task 18: M4 E2E harness, fakes and the `xfail` scenario stubs
 
 **Files:**
 - Create: `switchboard/tests/e2e/m4_harness.py`
 - Modify: `switchboard/tests/fakes/fake_codex_app_server.py` (fenced: a turn step `{"write": {"path": "<relative to the thread cwd>", "text": "…"}}` that writes a file before the next step, with `@STEP_ID@`, `@REVIEWED_SHA@`, `@BASE_SHA@`, `@DIGEST@` substituted from the `turn/start` input text's "Binding" block, so the scripted reviewer can echo a binding it was only told in the prompt)
 - Test: `switchboard/tests/e2e/test_m4_harness_smoke.py` (one smoke test that the harness boots, admits a delivery from a dashboard chat message and reaches the plan gate; it stays as the harness's own regression test)
+- Create (plan review I15, E2E-first): the fourteen scenario files of spec §17 as `xfail` stubs - `switchboard/tests/e2e/test_m4_plan_gate.py`, `test_m4_delivery.py`, `test_m4_admission.py`, `test_m4_carryovers.py`, `test_m4_corrections.py`, `test_m4_validation.py`, `test_m4_stale_verdict.py`, `test_m4_cap.py`, `test_m4_agent_config.py`, `test_m4_one_pr.py`, `test_m4_restart_publication.py`, `test_m4_restart_steps.py`, `test_m4_routine.py`, `test_m4_capacity.py`
 
 **Interfaces:**
-- Consumes: `app.build(config, runtimes, *, telegram_api, brain_factory, check_runner, gh_runner, monotonic)` (Task 11's keywords), `tests.e2e.test_m1_flow.Transcript`, `tests.test_worktrees._ENV/make_repo/git`, `tests.telegram_fakes.FakeApi`, `tests.fakes.fake_gh` (Task 6), `tests.fakes.check_runner.DirectCheckRunner` (Task 5), `tests.fakes.fake_codex.SERVER`, `switchboard.runtimes.fake.FakeRuntime`, `switchboard.orchestrator.agent.BrainReply`.
+- Consumes: `app.build(config, runtimes, *, telegram_api, brain_factory, check_runner, gh_runner, monotonic)` (Task 11b's keywords), `tests.e2e.test_m1_flow.Transcript`, `tests.test_worktrees._ENV/make_repo/git`, `tests.telegram_fakes.FakeApi`, `tests.fakes.fake_gh` (Task 6), `tests.fakes.check_runner.DirectCheckRunner` (Task 5), `tests.fakes.fake_codex.SERVER`, `switchboard.runtimes.fake.FakeRuntime`, `switchboard.orchestrator.agent.BrainReply`.
 - Produces (`tests/e2e/m4_harness.py`):
   - `class Clock` (injected; `advance(timedelta)`), `class Tick` (monotonic, 1 s per read).
   - `class World`: `__init__(tmp_path, monkeypatch, *, accounts=("claude-a", "claude-b", "codex-a"), validation: list[dict] | None = None, publish_draft=False, codex_runtime: Literal["fake", "app_server"] = "fake", orchestrator=True, delivery: dict | None = None)` (`delivery` overrides `Settings.delivery` keys, e.g. `{"output_retries": 3}`); sets `HOME` (with the `insteadOf` `.gitconfig`), `PATH` (fake `gh` first), `TZ=UTC`; creates the bare remote `remotes/octo/app.git` with one commit, the daemon's clone at `repos/app` (`github: octo/app`), `repos.yaml` with the `validation` block (default: `[{"name": "unit", "run": [sys.executable, "-m", "pytest", "-q", "tests"]}]` over a tiny repo test suite committed in the seed), accounts, `switchboard.yaml` (`max_concurrent_runs: 4`, `stall_minutes: 100000`, `gh_config_dir`, `delivery.max_correction_cycles: 5`); patches `Core.__init__` defaults with the clock (as `test_m3c_flow.py` does) and `app.TICK_SECONDS = 0.05`.
@@ -5265,14 +5743,43 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
   - `class Agents`: drives FakeRuntime runs by step kind, called by the test (never by a background task, so ordering is deterministic): `plan(run, *, criteria=("…",), md="# Plan\n…")`, `build(run, *, files: dict[str, str], message, addressed=None, blockers=())` (writes files in the run's worktree, commits with a fixed author/date env so SHAs are stable, writes `build.json`), `review(run, *, verdict="approved", packets=(), resolved=(), binding_override=None)` (reads the binding from the step's `input_json` - the same values the prompt carried - and writes `verdict.json`), `finish(run, summary="done")` (`turn_finished` on the portal loop), `bad_output(run)`.
   - `World.wait(predicate, what, seconds=10)` (polls through `client.portal.call`, like `test_m3c_flow.py:198`).
   - `World.wf_id` (the current delivery's workflow), `World.step(kind, state=None, purpose=None)`, `World.run_of(step)`, `World.question()`, `World.answer(qid, answer, via="api")`, `World.prs()`, `World.remote_sha(branch)`, `World.telegram_texts()`, `World.first_line(question)` (the first line of its Telegram rendering), `World.workflow()`, `World.brief()`, `World.task_by_title(title)`, `World.fake(runtime) -> FakeRuntime`, `World.brain` (the `ScriptedBrain`, with `call_in_wake(kind, tool, args)` that runs one tool with the shared `WakeContext` set to `kind`).
-  - `World.snapshot() -> dict`: the facts every artifact records - workflow status, steps `(seq, kind, purpose, state)`, candidates `(seq, status, head short sha aliased)`, validations `(attempt, status, digest aliased)`, verdicts `(verdict, status)`, ops `(kind, state, attempts)`, PRs `(number, isDraft, head aliased, author)`, Telegram texts (titles and URLs only), cycles used/cap.
+  - `World.snapshot() -> dict`: the facts every artifact records - workflow status, steps `(seq, kind, purpose, state)`, candidates `(seq, status, head short sha aliased)`, validations `(attempt, status, digest aliased)`, receipts `(name, status, exit code, normalised tail)`, verdicts `(verdict, status)`, ops `(kind, state, attempts)`, PRs `(number, isDraft, head aliased, author)`, Telegram texts (titles and URLs only), cycles used/cap.
+  - `normalise_tail(text) -> str` (plan review minor item): an output tail goes into an artifact only through this - durations (`0.12s`, `in 1.03 seconds`, `1m21s`), hex addresses (`0x7f…`), `<tmp>` paths and pytest's `rootdir:`/`platform` header lines are replaced by fixed tokens - and the seed repo's default command is quiet (`python -m pytest -q -p no:cacheprovider tests`), so an artifact never differs between two runs or two machines.
   - `World.write_artifact(name: str)` → `tests/e2e/artifacts/<name>.e2e.json` via `Transcript` (ids aliased in order of first appearance: `t1`, `wf1`, `st1…`, `cd1…`, `vd1…`, `q1…`, SHAs `sha1…`, digests `dig1…`), compared unless `SWITCHBOARD_UPDATE_ARTIFACTS=1`.
 
-Determinism rules (written in the module docstring, enforced by the harness): commits use `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE` from the injected clock and a fixed author, so SHAs are stable; durations come from `Tick`; the clock advances only when a test says so; receipts' `runner` is `DirectCheckRunner.describe()` (no host names); every id and SHA in an artifact is aliased; times are never written; Telegram texts are reduced to their first line and URLs.
+Determinism rules (written in the module docstring, enforced by the harness): commits use `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE` from the injected clock and a fixed author, so SHAs are stable; durations come from `Tick`; the clock advances only when a test says so; receipts' `runner` is `DirectCheckRunner.describe()` (no host names); output tails pass through `normalise_tail`; every id and SHA in an artifact is aliased; times are never written; Telegram texts are reduced to their first line and URLs.
 
 Failure modes to pin (the smoke test): (1) the daemon's git reaches the bare remote only through `https://github.com/` + `insteadOf` (the clone's `origin` is never used: rename it to `unused` in the seed to prove it); (2) the fake gh's state survives a `World.restart()`; (3) two runs of the smoke test produce byte-identical artifacts.
 
-- [ ] **Step 1: Write the smoke test first** (`tests/e2e/test_m4_harness_smoke.py`): `World(tmp_path, monkeypatch)`, `start()`, admit a delivery with `World.admit(title, body)` (calls `intake.admit_delivery(engine, FormSource().capture(...), personas=DeliveryPersonas(), admitted_by="operator", via="api", start=True)` on the portal loop: Task 12's surface, so this task does not wait for Task 16's `create_delivery` or Task 17's routes, which are wave-3 siblings; the chat path is Task 20's), wait for a `plan` step `running`, `Agents.plan(...)`, `finish`, wait for the plan gate question, assert one Telegram message (the gate) and `world.snapshot()["steps"] == [[1, "plan", "initial", "succeeded"], [2, "plan_gate", "initial", "running"]]`, `write_artifact("m4_harness_smoke")`.
+- [ ] **Step 0: Commit the scenario stubs first** (plan review I15, unattended). Before any harness code, write the fourteen scenario files as stubs and commit them on their own (`test(switchboard): M4 E2E scenario stubs (xfail)`), so the acceptance tests exist before the code they accept. Each stub carries, in this order: the module docstring with the scenario's failure modes (copied from spec §17 and the Task 20-23 text below); one test function per world of the scenario, decorated `@pytest.mark.xfail(strict=True, reason="M4 scenario stub: turned green by Task <n>")`; a body that lists the scenario's steps as comments, one per assertion Task 20-23 names, and ends in `pytest.fail("not built yet")`; and a module constant `ARTIFACT_KEYS` naming the artifact (`m4_<name>`) and the top-level keys it will hold (`steps`, `candidates`, `validations`, `verdicts`, `ops`, `prs`, `telegram`, `cycles`, plus the scenario's own, e.g. `draft_repo` for scenario 2, `worlds` for 6). For example:
+
+```python
+# switchboard/tests/e2e/test_m4_cap.py (stub; Task 21 replaces the body)
+"""Cap reached (spec §17 scenario 6; D4, D12, §7.4).
+
+Failure modes: a sixth correction cycle starting without the operator; the cap
+question missing an action or the unresolved packets; `manual` publishing
+anything; `publish_draft` opening a second PR, a ready PR, or a body that does not
+say "Not approved by review"; a draft publishing agent-config changes nobody
+allowed (plan review I6)."""
+
+import pytest
+
+ARTIFACT_KEYS = ("m4_cap", ("worlds", "steps", "ops", "prs", "telegram", "cycles"))
+
+
+@pytest.mark.xfail(strict=True, reason="M4 scenario stub: turned green by Task 21")
+def test_m4_cap(tmp_path, monkeypatch):
+    # five corrections_required reviews -> the cap question (four actions, packets)
+    # world A: one_more_cycle -> cycle_cap 6, a correction build, approval, normal PR
+    # world B: manual -> workflow manual, task draft, no ops, /queue accepted
+    # world C: publish_draft -> one draft PR, "Not approved by review", receipts
+    pytest.fail("not built yet")
+```
+
+`strict=True` makes a stub that passes by accident fail the suite, and the wave-4 gate (no `xfail` left in `tests/e2e/test_m4_*.py`) makes sure every stub is turned green.
+
+- [ ] **Step 1: Write the smoke test first** (`tests/e2e/test_m4_harness_smoke.py`): `World(tmp_path, monkeypatch)`, `start()`, admit a delivery with `World.admit(title, body)` (calls `intake.admit_delivery(engine, FormSource().capture(...), personas=DeliveryPersonas(), admitted_by="operator", via="api", start=True)` on the portal loop: Task 12's surface, so this task does not wait for Task 16's `create_delivery` or Task 17's routes, which are wave-3 siblings merged after it; the chat path is Task 20's), wait for a `plan` step `running`, `Agents.plan(...)`, `finish`, wait for the plan gate question, assert one Telegram message (the gate) and `world.snapshot()["steps"] == [[1, "plan", "initial", "succeeded"], [2, "plan_gate", "initial", "running"]]`, `write_artifact("m4_harness_smoke")`.
 
 - [ ] **Step 2: Run to verify failure**
 
@@ -5286,7 +5793,7 @@ Expected: FAIL (`ModuleNotFoundError: tests.e2e.m4_harness`).
 Run: `cd switchboard && SWITCHBOARD_UPDATE_ARTIFACTS=1 uv run pytest tests/e2e/test_m4_harness_smoke.py -q && uv run pytest tests/e2e/test_m4_harness_smoke.py -q`
 Expected: PASS both times; `git diff --stat tests/e2e/artifacts` shows only the new file.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Commit** (the stubs were committed in Step 0)
 
 ```bash
 git add switchboard/tests/e2e/m4_harness.py switchboard/tests/e2e/test_m4_harness_smoke.py switchboard/tests/e2e/artifacts/m4_harness_smoke.e2e.json switchboard/tests/fakes/fake_codex_app_server.py
@@ -5304,20 +5811,21 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Create: `switchboard/web-ui/src/components/WorkflowTimeline.tsx`
 - Create: `switchboard/web-ui/src/pages/PlanPage.tsx`
 - Create tests: `src/lib/markdown.test.tsx`, `src/components/WorkflowTimeline.test.tsx`, `src/pages/PlanPage.test.tsx`
-- Modify: `src/api/types.ts` (aliases for the new schemas), `src/api/queries.ts` (`useCandidates(wf)`, `usePublication(wf)`, `useOutput(wf, id)`, keys), `src/pages/TaskDetail.tsx` (replace the M4 placeholder comment `:8-10` and render `<WorkflowTimeline>` when `t.workflow`), `src/components/Inbox.tsx` (workflow questions in "Needs you" / "Failures" with their `task_title`; a "Delivered" list of PR links in "Ready to inspect"), `src/components/QuestionCard.tsx` (workflow question kinds: plan gate links to the plan page; failure actions incl. `publish_draft` with a confirm; agent-config paths), `src/pages/NewTask.tsx` (mode Deliver: three persona pickers, defaults preselected per role), `src/lib/modes.ts` (`deliver.help` = "A planner writes a plan you approve; then a builder implements it, Switchboard validates it, a reviewer on another account reviews it, and Switchboard opens one pull request."), `src/pages/Settings.tsx` (repos: slug, validation commands, checklist, draft switch; read-only), `src/App.tsx` (route `/tasks/:taskId/plan` → `PlanPage`)
+- Modify: `src/api/types.ts` (aliases for the new schemas, `Delivery` = `DeliveryOut`), `src/api/queries.ts` (`useCandidates(wf)`, `usePublication(wf)`, `useOutput(wf, id)`, keys), `src/pages/TaskDetail.tsx` (replace the M4 placeholder comment `:8-10` and render `<WorkflowTimeline>` when `t.delivery`, plan review I8), `src/components/Inbox.tsx` (workflow questions in "Needs you" / "Failures" with their `task_title`; a "Delivered" list of PR links in "Ready to inspect"), `src/components/QuestionCard.tsx` (workflow question kinds: plan gate links to the plan page; failure actions incl. `publish_draft` with a confirm; agent-config paths), `src/pages/NewTask.tsx` (mode Deliver: three persona pickers, defaults preselected per role), `src/lib/modes.ts` (`deliver.help` = "A planner writes a plan you approve; then a builder implements it, Switchboard validates it, a reviewer on another account reviews it, and Switchboard opens one pull request."), `src/pages/Settings.tsx` (repos: slug, validation commands, checklist, draft switch; read-only), `src/App.tsx` (route `/tasks/:taskId/plan` → `PlanPage`)
 - Test: the files above plus updates to `TaskDetail.test.tsx`, `NewTask.test.tsx`, `QuestionCard.test.tsx`, `Overview.test.tsx`, `Settings.test.tsx` fixtures (`src/test/fixtures.ts`)
 
 **Interfaces:**
-- Consumes: Task 17's schema (`WorkflowOut`, `StepOut`, `CandidateOut`, `OutputOut`, `PublicationOpOut`, `DeliveredOut`, `PlanEditIn`, `QuestionOut` with `workflow_id`/`task_title`), the existing `ActivityFeed`, `QuestionCard`, `useTask`, `useActivity`, `api`/`unwrap`.
-- Produces: `WorkflowTimeline({ task, workflow })`, `PlanPage()`, `Markdown({ text })`.
+- Consumes: Task 17's schema (`DeliveryOut` as `TaskDetailOut.delivery`, `StepOut`, `CandidateOut`, `OutputOut`, `PublicationOpOut`, `DeliveredOut`, `PlanEditIn`, `QuestionOut` with `workflow_id`/`task_title`), the existing `ActivityFeed`, `QuestionCard`, `useTask`, `useActivity`, `api`/`unwrap`.
+- Produces: `WorkflowTimeline({ task, delivery })`, `PlanPage()`, `Markdown({ text })`.
 
-Timeline (spec §14.2): a vertical rail of phases built from `workflow.steps` grouped by kind and candidates:
+Timeline (spec §14.2): a vertical rail of phases built from `delivery.steps` grouped by kind and candidates:
 
 ```tsx
 /** One delivery, oldest phase first: Brief → Plan vN → Build #k → Candidate cN →
  * Validation → Review rK → … → PR. The open step shows its live run activity
  * (ActivityFeed) or why it waits. Agent text is React text only. */
-export function WorkflowTimeline({ task, workflow }: { task: TaskDetail; workflow: Workflow }) {
+export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; delivery: Delivery }) {
+  const workflow = delivery; // plan review I8: the API field is `delivery`
   const candidates = useCandidates(workflow.id);
   const byId = new Map((candidates.data ?? []).map((c) => [c.id, c]));
   return (
@@ -5350,7 +5858,7 @@ export function WorkflowTimeline({ task, workflow }: { task: TaskDetail; workflo
 
 `Phase` renders per kind: `plan` → "Plan v<n>" with a link to the plan page and author; `build` → purpose (initial / correction k / fixup) and the build report's `summary_plain` and addressed packets; `freeze` → "Candidate c<N> `abc1234` on `def5678`, <files> files" + an "agent configuration" badge; `validate` → "✓ 3/3" or the failed command with its tail in a `<pre>` (text), digest shortened; `review` → persona, runtime, account, verdict, each packet's `summary_plain` with `file:line` and the technical fields in a `<details>`; `publish` → the PR receipt or the op states.
 
-Plan page (spec §14.2, phone-first): the latest plan version rendered with `Markdown`, a "newer version exists" banner when the viewed version is not the latest, a sticky bottom bar with **Approve** (posts `{"action": "approve", "plan_output_id": <shown version>}`; 409 → the banner), **Request changes** (a sheet with a textarea, 1..8000 characters), **Edit** (full-screen monospace `<textarea>`, Save → `PUT /plan`, then the page shows the new version and Approve approves it). The bar is shown only while the gate question is pending (`workflow.question_id`).
+Plan page (spec §14.2, phone-first): the latest plan version rendered with `Markdown`, a "newer version exists" banner when the viewed version is not the latest, a sticky bottom bar with **Approve** (posts `{"action": "approve", "plan_output_id": <shown version>}`; 409 → the banner), **Request changes** (a sheet with a textarea, 1..8000 characters), **Edit** (full-screen monospace `<textarea>`, Save → `PUT /plan`, then the page shows the new version and Approve approves it). The bar is shown only while the gate question is pending (`delivery.question_id`).
 
 Failure modes to pin: (1) plan Markdown containing `<img src=x onerror=alert(1)>`, `<script>`, `javascript:` links renders as text (asserted: no `img`/`script` elements, no anchor with a non-https href); (2) Approve sends the version on screen, and a 409 shows "A newer version exists" without approving anything; (3) Edit → Save → Approve approves the saved version id; (4) at 360 px width the plan page and the timeline do not scroll horizontally (`pre` wraps; long SHAs and paths break: CSS `overflow-wrap: anywhere`), the bottom bar stays visible; (5) `publish_draft` in a cap question asks for confirmation ("This opens a draft PR marked not approved…"); (6) the New task form in Deliver mode sends `personas` with the three ids and shows the admission refusal text (422 detail) as an alert; (7) a manual task's detail page is unchanged (no timeline section).
 
@@ -5398,7 +5906,7 @@ const page = () => renderPage(<PlanPage />, { path: "/tasks/t_1/plan", route: "/
 
 test("approve sends the shown version; a 409 shows the newer-version banner", async () => {
   const calls = mockApi({
-    "GET /api/tasks/t_1": () => json({ ...task({ id: "t_1" }), runs: [], events: [], workflow: wf() }),
+    "GET /api/tasks/t_1": () => json({ ...task({ id: "t_1" }), runs: [], events: [], delivery: wf() }),
     "GET /api/workflows/wf_1/outputs/so_2": () => json(plan("so_2", 2, "# Plan v2")),
     "POST /api/questions/q_1/answer": () => json({ detail: "a newer plan version exists" }, 409),
   });
@@ -5413,7 +5921,7 @@ test("approve sends the shown version; a 409 shows the newer-version banner", as
 
 test("edit, save, approve approves the saved version", async () => {
   const calls = mockApi({
-    "GET /api/tasks/t_1": () => json({ ...task({ id: "t_1" }), runs: [], events: [], workflow: wf() }),
+    "GET /api/tasks/t_1": () => json({ ...task({ id: "t_1" }), runs: [], events: [], delivery: wf() }),
     "GET /api/workflows/wf_1/outputs/so_2": () => json(plan("so_2", 2, "# Plan v2")),
     "PUT /api/workflows/wf_1/plan": () => json({ ...plan("so_3", 3, "# Mine"), author: "operator" }),
     "POST /api/questions/q_1/answer": () => json({ id: "q_1", status: "answered" }),
@@ -5433,7 +5941,7 @@ test("edit, save, approve approves the saved version", async () => {
 
 test("request changes needs text", async () => {
   const calls = mockApi({
-    "GET /api/tasks/t_1": () => json({ ...task({ id: "t_1" }), runs: [], events: [], workflow: wf() }),
+    "GET /api/tasks/t_1": () => json({ ...task({ id: "t_1" }), runs: [], events: [], delivery: wf() }),
     "GET /api/workflows/wf_1/outputs/so_2": () => json(plan("so_2", 2, "# Plan v2")),
     "POST /api/questions/q_1/answer": () => json({ id: "q_1", status: "answered" }),
   });
@@ -5476,7 +5984,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ### Task 20: E2E plan gate, happy path, admission, carry-overs (scenarios 1, 2, 13, 14)
 
 **Files:**
-- Create: `switchboard/tests/e2e/test_m4_plan_gate.py`, `test_m4_delivery.py`, `test_m4_admission.py`, `test_m4_carryovers.py`
+- Modify (turn the Task 18 `xfail` stubs green: replace their bodies, drop the marks): `switchboard/tests/e2e/test_m4_plan_gate.py`, `test_m4_delivery.py`, `test_m4_admission.py`, `test_m4_carryovers.py`
 - Create (generated, committed): `switchboard/tests/e2e/artifacts/m4_plan_gate.e2e.json`, `m4_delivery.e2e.json`, `m4_admission.e2e.json`, `m4_carryovers.e2e.json`
 - Modify (append only, fenced `# M4 Task 20`): `switchboard/tests/e2e/m4_harness.py` if a helper is missing
 
@@ -5484,7 +5992,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - Consumes: Task 18's `World`, `Agents`, `ScriptedBrain`; everything above through its public surface (HTTP API, Telegram fake, the orchestrator's tools via the scripted brain).
 - Produces: four committed artifacts.
 
-These E2E files are the acceptance tests of the spec (§17, "written first"): their assertions were fixed by the spec before any code; each task in wave 4 writes them, runs them red against the integrated branch, and fixes what they expose in the owning module (fenced `# M4 Task 20 fix` blocks, listed in the execution record).
+These E2E files are the acceptance tests of the spec (§17, "written first"): their assertions were fixed by the spec before any code, and the files themselves were committed as `xfail(strict=True)` stubs in Task 18 (plan review I15); each task in wave 4 replaces its stubs' bodies with the full scenario, removes the `xfail` mark, runs them red against the integrated branch, and fixes what they expose in the owning module (fenced `# M4 Task 20 fix` blocks, listed in the execution record).
 
 Scenario 1 - **plan gate** (`m4_plan_gate`, D1, D2, D14, spec §9.2, §11):
 
@@ -5532,7 +6040,7 @@ def test_m4_plan_gate(tmp_path, monkeypatch):
     w.brain.call_in_wake("run_idle", "create_delivery", {
         "title": "Sneaky", "repo": "app", "request": "x", "start": True})
     sneaky = w.task_by_title("Sneaky")
-    assert sneaky["status"] == "draft" and sneaky["workflow"]["status"] == "draft"
+    assert sneaky["status"] == "draft" and sneaky["delivery"]["status"] == "draft"
     w.write_artifact("m4_plan_gate")
 ```
 
@@ -5542,7 +6050,7 @@ Scenario 13 - **independence and admission** (`m4_admission`, §6.8, §11.4, D10
 
 Scenario 14 - **carry-overs** (`m4_carryovers`, §19): the orchestrator's `create_task(start=True)` with no Claude account configured returns `{"task_id": …, "status": "draft", "error": …, "note": "created; do not create it again, use start_run"}`; `POST /tasks/{id}/queue` on a task locked to another runtime is 409 (`df89805`; asserted); the read-only review run's git env carries the two `safe.directory` entries (asserted on `FakeRuntime.started[...][0]` → `RunSpec`, then `worktrees.readonly_git_env(spec.git_dir, spec.cwd)`); `runs_task` index exists (`PRAGMA index_list(runs)`).
 
-- [ ] **Step 1: Write the four test files** (scenario 1 as above; 2, 13 and 14 in the same style, each assertion listed above is a line in the test).
+- [ ] **Step 1: Replace the four stubs** (scenario 1 as above; 2, 13 and 14 in the same style, each assertion listed above is a line in the test; the `xfail` marks go).
 - [ ] **Step 2: Run red** on the integrated branch: `cd switchboard && uv run pytest tests/e2e/test_m4_plan_gate.py tests/e2e/test_m4_delivery.py tests/e2e/test_m4_admission.py tests/e2e/test_m4_carryovers.py -q` - record every failure and its fix in the execution record.
 - [ ] **Step 3: Fix** what they expose in the owning modules (fenced).
 - [ ] **Step 4: Generate and verify the artifacts twice**: `SWITCHBOARD_UPDATE_ARTIFACTS=1 uv run pytest tests/e2e/test_m4_{plan_gate,delivery,admission,carryovers}.py -q && uv run pytest tests/e2e/test_m4_{plan_gate,delivery,admission,carryovers}.py -q && uv run pytest -q`
@@ -5560,7 +6068,8 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ### Task 21: E2E corrections, validation, stale verdict, cap, agent-config (scenarios 3, 4, 5, 6, 12)
 
 **Files:**
-- Create: `switchboard/tests/e2e/test_m4_corrections.py`, `test_m4_validation.py`, `test_m4_stale_verdict.py`, `test_m4_cap.py`, `test_m4_agent_config.py` and their `artifacts/m4_*.e2e.json`
+- Modify (turn the Task 18 stubs green): `switchboard/tests/e2e/test_m4_corrections.py`, `test_m4_validation.py`, `test_m4_stale_verdict.py`, `test_m4_cap.py`, `test_m4_agent_config.py`
+- Create (generated, committed): their `artifacts/m4_*.e2e.json`
 
 Scenario 3 - **corrections** (`m4_corrections`, D7, §6.6, §7.2): r1 `corrections_required` with packets p1 (`core/queue.py:3-4`) and p2 (`tests/test_queue.py:1-2`) → a correction build step (purpose `correction`, `cycles_used == 1`) whose run **resumes** the first build run's session on the same account (`FakeRuntime.resumed`; event `step.builder_session` `resumed`) and whose prompt lists `[vd…/p1]` and `[vd…/p2]` first → `Agents.build(addressed=[p1 fixed, p2 disputed with a note])` → c2 frozen, c1 `superseded` → validation of c2 → r2 is a re-review (prompt names the delta range and the disputed note as a builder claim) → a first r2 output that opens a new packet on `README.md` (outside the delta, no `regression_of`) is rejected with a follow-up naming the delta files → the second r2 output resolves p1 and p2 → approved → PR. A variant where the build account is now cooling: the correction run lands on `claude-b` with the handoff prompt (event `handoff`).
 
@@ -5568,39 +6077,39 @@ Scenario 4 - **failed validation** (`m4_validation`, §5.5): the first build com
 
 Scenario 5 - **stale verdict** (`m4_stale_verdict`, §6.5): r1 outputs with (a) the wrong `reviewed_sha`, (b) the wrong `evidence_digest`, (c) `step_id` of an earlier step (the harness copies the file from a previous review step's directory) → each rejected with a follow-up naming the expected value (the follow-up texts are in the artifact); this world sets `delivery.output_retries: 3`, so the three bad outputs each get a follow-up and the fourth (good) output is accepted; a second world with the default 2 shows the third bad output failing the step with a `retry_step` question; (d) staleness by supersession: an approved c1 whose publication finds `main` moved with a conflict (the harness pushes a conflicting commit to the bare remote after approval) → `base_moved` question → `rebuild` → fixup build → c2 frozen → c1's verdict `stale`, never used: the publish step after c2 requires a new review (r2) and the PR's head is c2's SHA. An old review run that goes idle after its step closed (the harness calls `turn_finished` on it) changes nothing.
 
-Scenario 6 - **cap reached** (`m4_cap`, D4, D12, §7.4): `delivery.max_correction_cycles: 5`; five `corrections_required` reviews (each a new packet) → after the 6th review still requires corrections, the cap question (four actions, packets listed, Telegram buttons including "Publish draft (not approved)"); world A answers `one_more_cycle` → `cycle_cap == 6`, a correction build, then an approval → normal PR; world B answers `manual` → workflow `manual`, task open, no op rows, no PR (`World.prs() == []`), and `POST /tasks/{id}/queue` now works (a manual task); world C answers `publish_draft` → one draft PR whose body starts "> **Not approved by review.**" and lists the unresolved packets with `file:line`, ops `push`/`pr` `succeeded` with receipts (`not_approved: true`), workflow `delivered`, the notice says "draft, not approved".
+Scenario 6 - **cap reached** (`m4_cap`, D4, D12, §7.4): `delivery.max_correction_cycles: 5`; five `corrections_required` reviews (each a new packet) → after the 6th review still requires corrections, the cap question (four actions, packets listed, Telegram buttons including "Publish draft (not approved)"); world A answers `one_more_cycle` → `cycle_cap == 6`, a correction build, then an approval → normal PR; world B answers `manual` → workflow `manual`, task `draft` (plan review I13), no op rows, no PR (`World.prs() == []`), and `POST /tasks/{id}/queue` now works (a manual task; its Claude run starts in the build worktree even though Codex reviewed the task, because the lock is per worktree); world C answers `publish_draft` → one draft PR whose body starts "> **Not approved by review.**" and lists the unresolved packets with `file:line`, ops `push`/`pr` `succeeded` with receipts (`not_approved: true`), workflow `delivered`, the notice says "draft, not approved"; world D (plan review I6): the last candidate also changed `.codex/config.toml` → the cap question lists the path, `publish_draft` raises the agent-config question first (no op rows yet), `allow` → one draft PR whose body lists `.codex/config.toml`.
 
-Scenario 12 - **agent-config gate** (`m4_agent_config`, §4.4): the build commits `.codex/config.toml` → after validation, an approval question with the path; no review run exists yet (`World.fake("codex").started == []`); `deny` → correction build with the revert packet `q…/c1`, `cycles_used == 1`; the builder reverts; c2 has no agent-config paths; review proceeds. World B: `allow` → the review starts on c1.
+Scenario 12 - **agent-config gate** (`m4_agent_config`, §4.4): the build commits `.codex/config.toml` → after validation, an approval question with the path; no review run exists yet (`World.fake("codex").started == []`); `deny` → correction build with the revert packet `q…/c1`, `cycles_used == 1`; the builder reverts; c2 has no agent-config paths; review proceeds. World B: `allow` → the review starts on c1. World C (plan review, unattended): `cycles_used == cycle_cap` when the operator denies → the cap question is raised again (`cycle_cap` unchanged), not a silent extension.
 
-Steps 1-5 as in Task 20 (write, run red, fix, generate twice, commit with message `test(switchboard): M4 E2E corrections, validation, staleness, cap and agent-config gate with artifacts`).
+Steps 1-5 as in Task 20 (replace the stubs, run red, fix, generate twice, commit with message `test(switchboard): M4 E2E corrections, validation, staleness, cap and agent-config gate with artifacts`).
 
 ---
 
 ### Task 22: E2E exactly one PR, restart mid-publication, restart mid-steps (scenarios 7, 8, 9)
 
 **Files:**
-- Create: `switchboard/tests/e2e/test_m4_one_pr.py`, `test_m4_restart_publication.py`, `test_m4_restart_steps.py` and their artifacts
+- Modify (turn the Task 18 stubs green): `switchboard/tests/e2e/test_m4_one_pr.py`, `test_m4_restart_publication.py`, `test_m4_restart_steps.py`; create their artifacts
 
 Scenario 7 - **exactly one PR** (`m4_one_pr`, §8.3): (a) the fake gh `timeout_after_create` (runner timeout patched short) → op `uncertain` → the next pass lists and adopts: one PR, receipt `adopted: true`; (b) a pre-existing open PR for the branch by `someone-else` → failure question `pr_refused`, still one PR; (c) the remote already has the candidate SHA on `sb/<task>` (pushed by the harness) → the push op is adopted by `ls-remote` without a push (the bare repo's reflog has no second update).
 
-Scenario 8 - **restart mid-publication** (`m4_restart_publication`, §12): (a) stop the daemon (`World.restart()`) right after the push op is `succeeded` and the PR op is `attempted` with the PR already created in the fake gh state (the harness makes `create` hang and restarts while it hangs) → on start, reconcile lists, adopts, delivers: one PR; (b) push `succeeded` and no PR op row → on start the PR op is created `pending`, reconciled, created: one PR; (c) the PR op `succeeded` but the workflow not `delivered` (the harness kills between the receipt transaction and `deliver_tx` by raising in a patched `deliver_tx` once) → on start: delivered, task closed, one notice.
+Scenario 8 - **restart mid-publication** (`m4_restart_publication`, §12): (a) stop the daemon (`World.restart()`) right after the push op is `succeeded` and the PR op is `attempted` with the PR already created in the fake gh state (the harness makes `create` hang and restarts while it hangs) → on start, reconcile lists, adopts, delivers: one PR; (b) push `succeeded` and no PR op row → on start the PR op is created `pending`, reconciled, created: one PR; (c) the PR op `succeeded` but the workflow not `delivered` (the harness kills between the receipt transaction and `deliver_tx` by raising in a patched `deliver_tx` once) → on start: delivered, task closed, one notice; (d) `deliver_tx` committed (its notice row with it) but `close_task` never ran (the harness raises in a patched `close_task` once) → on start `engine.recover()` closes the task and the recorded notice is sent once; the `messages` table holds exactly one "PR opened" row (plan review I10).
 
-Scenario 9 - **restart mid-steps** (`m4_restart_steps`, §12): restart (a) during a build turn (run `running` → resumed with the restart prompt; the step waits; then the agent finishes and it proceeds); (b) between `turn_finished` and the output read (patch the listener off for one turn, restart; recovery reads the output); (c) during freeze (patch `gitops.measure` to block on an event, restart; the freeze reruns and produces one candidate); (d) during validation (a command that sleeps; restart; the attempt is `interrupted`, a fresh attempt runs in `…c1.check-2`); (e) with the plan gate pending (the question is re-sent to Telegram once, `resend_undelivered`, and answering it after the restart works).
+Scenario 9 - **restart mid-steps** (`m4_restart_steps`, §12): restart (a) during a build turn (run `running` → resumed with the restart prompt; the step waits; then the agent finishes and it proceeds); (b) between `turn_finished` and the output read (patch the listener off for one turn, restart; recovery reads the output); (c) during freeze (patch `gitops.measure` to block on an event, restart; the freeze reruns and produces one candidate; the restart is not held up by it: the app starts while the old freeze would still block, because `engine.recover()` only kicks, plan review I11); (d) during validation (a command that sleeps; restart; the attempt is `interrupted`, a fresh attempt runs in `…c1.check-2`); (e) with the plan gate pending and two routine questions pending, one escalated and one not (plan review I10): after the restart Telegram gets the plan gate once and the escalated routine question once (`resend_undelivered` over `all_pending_questions()`), never the un-escalated one; answering the gate after the restart works; and a workflow left `delivered` with its task still open at the restart is closed `done` with its "PR opened" notice sent once.
 
-Steps 1-5 as in Task 20 (commit message `test(switchboard): M4 E2E exactly-one-PR and restart recovery with artifacts`).
+Steps 1-5 as in Task 20 (replace the stubs; commit message `test(switchboard): M4 E2E exactly-one-PR and restart recovery with artifacts`).
 
 ---
 
 ### Task 23: E2E routine questions and capacity (scenarios 10, 11)
 
 **Files:**
-- Create: `switchboard/tests/e2e/test_m4_routine.py`, `test_m4_capacity.py` and their artifacts
+- Modify (turn the Task 18 stubs green): `switchboard/tests/e2e/test_m4_routine.py`, `test_m4_capacity.py`; create their artifacts
 
-Scenario 10 - **routine question** (`m4_routine`, D9, §10): a Claude builder (FakeRuntime raising `question(run, "routine", …)`, the same callback the in-process MCP tool calls) asks "which command runs the e2e tests?" → the orchestrator wakes with `routine_question` → the scripted brain calls `answer_question` → the run gets the text and continues; the brain's `answer_question` on a pending permission question and on the plan-gate question is a tool error and both stay pending; a second routine question the brain escalates → Telegram gets it (one message), the operator answers by reply; a third that nobody answers → auto-escalated after `routine_answer_minutes` (clock advance) with "the orchestrator did not answer"; the Codex reviewer variant uses the real `CodexRuntime` with the scripted app-server (`World(codex_runtime="app_server")`): `initialize` carried `experimentalApi`, `thread/start` carried the dynamic tool, the `item/tool/call` reply has `success: true`; with `reject_experimental` the review still completes, the run has the "routine questions are off" note and the review prompt has no `ask_orchestrator`.
+Scenario 10 - **routine question** (`m4_routine`, D9, §10): a Claude builder (FakeRuntime raising `question(run, "routine", …)`, the same callback the in-process MCP tool calls) asks "which command runs the e2e tests?" → the orchestrator wakes with `routine_question` → the scripted brain calls `answer_question` → the run gets the text and continues; the brain's `answer_question` on a pending permission question and on the plan-gate question is a tool error and both stay pending; a second routine question the brain escalates → Telegram gets it (one message), the operator answers by reply; a third that nobody answers → auto-escalated after `routine_answer_minutes` (clock advance) with "the orchestrator did not answer"; the Codex reviewer variant uses the real `CodexRuntime` with the scripted app-server: by default (`World(codex_runtime="app_server")`, `delivery.codex_routine_tool` off, plan review I7) `initialize` carries no `experimentalApi`, `thread/start` no dynamic tool, the review prompt has no `ask_orchestrator`, and the reviewer's `requestUserInput` reaches the operator as a `decision` question (Telegram gets it; the brain's `answer_question` on it is a tool error); with `World(codex_runtime="app_server", delivery={"codex_routine_tool": True})` `initialize` carried `experimentalApi`, `thread/start` carried the dynamic tool, the `item/tool/call` reply has `success: true`; with that setting and `reject_experimental` the review still completes, the run has the "routine questions are off" note and the review prompt has no `ask_orchestrator`.
 
 Scenario 11 - **capacity** (`m4_capacity`, D3, D15, §13.3): after validation the only Codex account is set cooling (`account_state.set_typed_cooldown(... weekly ...)` until T+3h) → the review step is `waiting_capacity`, the task detail shows the waiting reason with the account and reset time, no run started on a Claude account, no Telegram message; advance the clock past the reset and tick → the review starts on `codex-a`; a manual Codex task queued behind it waits its turn (FIFO per runtime), while a Claude manual task queued after it starts at once.
 
-Steps 1-5 as in Task 20 (commit message `test(switchboard): M4 E2E routine questions and capacity waits with artifacts`).
+Steps 1-5 as in Task 20 (replace the stubs; commit message `test(switchboard): M4 E2E routine questions and capacity waits with artifacts`).
 
 ---
 
@@ -5647,7 +6156,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 
 **Files:**
 - Modify: `switchboard/README.md` (Deliveries: what happens after "deliver: …", the plan gate, cycles, the cap and its actions, what reaches Telegram (D15), routine questions, where the PR comes from)
-- Modify: `switchboard/deploy/README.md` (step 4: install `check-worker` and `check-worker-cli` (`install -m 0755 -o root -g root`), bubblewrap requirement, sudoers re-check with `visudo -cf`; a new step "Delivery repos": `github:`, `validation:` (argv lists, `network`, timeouts), `review.checklist`, `publish.draft`; the gh login must be able to push and open PRs on those repos; verification checklist: `switchboard doctor` lines `git version`, `delivery sandbox`, `delivery <alias>`; accepted risks: validation commands run candidate code as `sbworker` in bubblewrap with the accounts root, gh dir and state dir masked and no network unless asked; laptop mode: `sandbox-exec` on macOS is best effort (it confines network, writes and reads of credentials, not everything), bubblewrap on Linux laptops)
+- Modify: `switchboard/deploy/README.md` (upgrade order, first and in bold (plan review minor item): **install the new `deploy/sudoers` (both `env_keep` lines gain `GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3 GIT_CONFIG_KEY_4 GIT_CONFIG_VALUE_4`) and check it with `visudo -cf` BEFORE upgrading the daemon** - the new daemon hands read-only runs five config pairs, and an old sudoers would drop pairs 3-4 so `codex-worker`'s count check refuses every read-only Codex run; then install `codex-worker`, then the daemon; step 4: install `check-worker` and `check-worker-cli` (`install -m 0755 -o root -g root`), bubblewrap requirement, sudoers re-check with `visudo -cf`; a new step "Delivery repos": `github:`, `validation:` (argv lists, `network`, timeouts), `review.checklist`, `publish.draft`; the gh login must be able to push and open PRs on those repos; verification checklist: `switchboard doctor` lines `git version`, `delivery sandbox`, `delivery <alias>`; accepted risks: validation commands run candidate code as `sbworker` in bubblewrap with the accounts root, gh dir and state dir masked and no network unless asked; laptop mode: `sandbox-exec` on macOS is best effort - it denies network, writes outside the checkout, reads of the accounts, gh dir, state dir and every M3c credential location, and Keychain lookups through the security daemon, but the command runs as the operator, can read the rest of the home directory and talk to other local services; a `network: true` command is refused on a Mac unless the repo sets `validation.macos_network: true` (plan review I3); bubblewrap on Linux laptops; `delivery.codex_routine_tool` stays false until live checklist item (c) passes (plan review I7))
 - Modify: `switchboard/config.example/switchboard.yaml` (a commented `delivery:` block with every key and one line each), `switchboard/config.example/repos.yaml` (a commented delivery-ready entry)
 - Modify: `docs/superpowers/specs/2026-10-01-switchboard-roadmap.md` (M4 as built: one paragraph per area with the "Decisions made in this plan" list; M4L next, before M4b)
 - Modify: `docs/superpowers/plans/README.md` (the execution record link)
@@ -5683,11 +6192,12 @@ def test_deploy_readme_installs_the_check_worker_and_names_the_doctor_lines():
     text = (ROOT / "deploy" / "README.md").read_text()
     for needle in ("check-worker", "check-worker-cli", "bubblewrap", "visudo -cf",
                    "delivery sandbox", "git version", "sandbox-exec", "publish.draft",
-                   "PR opened"):
+                   "PR opened", "GIT_CONFIG_KEY_4", "BEFORE upgrading",
+                   "macos_network", "codex_routine_tool"):
         assert needle in text, needle
 ```
 
-The live checklist (`tests/live/test_m4_live.py`, opt-in; results recorded in the execution record with real output, never invented): (a) `fetch_target` and `push_sha` with the daemon's gh login against a scratch repo; (b) `gh pr list/create/view` reply shapes against `github_pr._pr`; (c) Codex `initialize` with `experimentalApi`, `thread/start` with `dynamicTools`, one `item/tool/call` round trip (codex-cli 0.159.3; record the version); (d) the Claude SDK in-process MCP server with `strict_mcp_config` (the tool is listed and callable; a repo `.mcp.json` server is not); (e) `check-worker` preflight and run under bubblewrap on the host as `sbworker`, with `--unshare-net` blocking `curl`; (f) `sandbox-exec` on the operator's Mac: network denied, a write outside the checkout denied, a read of an account dir denied; (g) `safe.directory` for read-only runs on the host (`git status` as `sbcodex` in a review checkout).
+The live checklist (`tests/live/test_m4_live.py`, opt-in; results recorded in the execution record with real output, never invented): (a) `fetch_target` and `push_sha` with the daemon's gh login against a scratch repo; (b) `gh pr list/create/view` reply shapes against `github_pr._pr`; (c) Codex `initialize` with `experimentalApi`, `thread/start` with `dynamicTools`, one `item/tool/call` round trip (codex-cli 0.159.3; record the version), run with `delivery.codex_routine_tool: true` on a scratch config - only a pass here lets the operator turn the setting on (plan review I7); (d) the Claude SDK in-process MCP server with `strict_mcp_config` (the tool is listed and callable; a repo `.mcp.json` server is not); (e) `check-worker` preflight and run under bubblewrap on the host as `sbworker`, with `--unshare-net` blocking `curl`; (f) `sandbox-exec` on the operator's Mac: network denied, a write outside the checkout denied, reads of an account dir, `~/.ssh` and `~/.config/gh` denied, `security find-generic-password` fails (the `mach-lookup` denial), and the rendered profile parses (plan review I3); (g) `safe.directory` for read-only runs on the host (`git status` as `sbcodex` in a review checkout).
 
 Execution record (same shape as the M3c record): branch and commits per wave, method (parallel subagents per wave, merge order), what was built per task, deviations and why, review findings and the fix wave, the live checklist results, open items, and the post-implementation cleanup proposal (the operator's standing rule: propose what to delete, delete only after approval).
 
@@ -5721,8 +6231,8 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 
 1. **Run completion in one transaction** (spec §1.6): `Core.set_run_status` opens its own `BEGIN IMMEDIATE` (`service.py:341-352`) and `Core.tx()` cannot nest. T1 splits out `_set_run_status_tx` so "run done + reservation released + step succeeded + next step" is one transaction.
 2. **New columns would crash every read**: `Task.from_row` and `Run.from_row` splat every column into the dataclass (`models.py:30-31`, `:52-53`). T1 adds `Task.workflow` and `Run.step_id` as defaulted last fields in the same commit as migration 4.
-3. **Codex dynamic tools on resume** (spec §10.3): the experimental schema generated from codex-cli 0.159.3 (`codex app-server generate-json-schema --experimental`) has `dynamicTools` on `ThreadStartParams` but not on `ThreadResumeParams`. Reviewer runs are never resumed (spec §6.8); a resumed Codex step run serves `ask_orchestrator` only if its thread start registered it (event `run.routine_tool`), else `METHOD_NOT_FOUND` (T13). The initialize capability is `InitializeCapabilities.experimentalApi` and the server request is `item/tool/call` with `DynamicToolCallParams {arguments, callId, threadId, tool, turnId, namespace?}`, answered with `{contentItems: [{type: "inputText", text}], success}` (checked against the same schema).
-4. **The Codex `initialize` call is hard-coded** (`codex_rpc.py:97-99`): T13 adds a `capabilities` parameter and a fallback connection without it.
+3. **Codex dynamic tools on resume** (spec §10.3): the experimental schema generated from codex-cli 0.159.3 (`codex app-server generate-json-schema --experimental`) has `dynamicTools` on `ThreadStartParams` but not on `ThreadResumeParams`. Reviewer runs are never resumed (spec §6.8); a resumed Codex step run serves `ask_orchestrator` only if its thread start registered it (event `run.routine_tool`), else `METHOD_NOT_FOUND` (T13b; and only while `delivery.codex_routine_tool` is on). The initialize capability is `InitializeCapabilities.experimentalApi` and the server request is `item/tool/call` with `DynamicToolCallParams {arguments, callId, threadId, tool, turnId, namespace?}`, answered with `{contentItems: [{type: "inputText", text}], success}` (checked against the same schema).
+4. **The Codex `initialize` call is hard-coded** (`codex_rpc.py:97-99`): T13b adds a `capabilities` parameter and a fallback connection without it.
 5. **"Versioned JSON Schema" validation** (spec §2.3): there is no JSON Schema library in `pyproject.toml`; T3 uses strict pydantic models as the validator and commits JSON Schema files generated from them (a test keeps them equal), instead of adding a dependency.
 6. **`gh pr create` prints a URL, not JSON**, and `gh_json` requires JSON (`github.py:158-175`): T6 adds `gh_text` with the same no-stderr error rule and classifies timeouts as `GhUncertain`.
 7. **Wrapper exit 64 is ambiguous** (spec §5.3): a validation command may itself exit 64. T5 makes the wrapper two-phase: `preflight` (bwrap running `/bin/true`) alone decides `infra_error`; a `run` exit code is always the candidate's.
@@ -5730,7 +6240,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 9. **The orchestrator's tools cannot see the wake kind** (spec §11.4 "Core checks the wake kind through the tool context"): tools and the orchestrator are separate objects built in `app.build` (`app.py:193-201`); T16 adds a shared `WakeContext` set around each `brain.ask`.
 10. **The queue pump would mishandle workflow tasks**: `_queue_runtime` uses the task's persona (`runs.py:546-552`), but a waiting review step is Codex while the task's persona is the Claude builder; and `_park` would turn a workflow task into a draft on any start refusal. T8 routes owned tasks through the guard (`queued_runtime`, `start_waiting_step`, never `_park`) and skips them within one pump so it cannot spin.
 11. **"requeue" on a step run's failure question** would hand the task to the default start path (`runs.py:842-845`). T8 offers `retry`/`stop` (+ another account) for step runs; `stop` fails the step and the workflow asks.
-12. **`close_task` would cancel a delivered workflow** (spec §1.6 says close cancels; §8.3 closes the task after delivery): T11's `after_close` leaves a `delivered` workflow alone.
+12. **`close_task` would cancel a delivered workflow** (spec §1.6 says close cancels; §8.3 closes the task after delivery): T11a's `after_close` leaves a `delivered` workflow alone.
 13. **The default persona helper can substitute**: `default_persona(..., available=...)` prefers a persona on an available runtime (`persona_resolve.py:46-54`), which would swap a Codex reviewer for a Claude one when Codex is down. T12 resolves defaults without `available` and refuses instead (D3).
 14. **A verdict "landing after its candidate was superseded"** (scenario 5) cannot occur with one open step per workflow: a freeze cannot run while a review step is open, and an old run's late output is never read (only the open step's run is). T14 keeps the stale branch as a guard; scenario 5 proves staleness through the real path that exists - an approved candidate superseded by a base-drift rebuild at publication - and proves a late idle of an old review run changes nothing.
 15. **codex-worker TMPDIR "must grow"** (spec §4.2): the existing pattern (`codex-worker:72-74`) already admits `<task>.plan` and `<task>.cN.review` (one path component). No wrapper change; T10 adds a test.
@@ -5741,19 +6251,19 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ## Decisions made in this plan (not fixed by the spec)
 
 - **Strict pydantic models are the output validators**; JSON Schema files are generated from them and committed (T3).
-- **Step state `waiting` is derived, not stored** (from the run's `waiting` status), removing a transition that would race the run's own question flow (T11, T17).
-- **Core-step runners and the verdict acceptor are resolved lazily from a table in `engine.py`**, so Tasks 14 and 15 plug in without editing the engine and can run in parallel (T11).
-- **Workflow questions carry a precomputed per-action `plan`**, applied by one generic applier; the raiser decides what each answer does, the engine only executes it in one transaction (T9, T11, T14, T15).
+- **Step state `waiting` is derived, not stored** (from the run's `waiting` status), removing a transition that would race the run's own question flow (T11a, T17).
+- **Core-step runners, the agent steps and the verdict acceptor are resolved lazily from a table in `engine.py`**, so Tasks 11b, 14 and 15 plug in without editing the engine and 14/15 can run in parallel (T11a).
+- **Workflow questions carry a precomputed per-action `plan`**, applied by one generic applier; the raiser decides what each answer does, the engine only executes it in one transaction (T9, T11a, T14, T15).
 - **`Core.pending_questions()` stays run-only**; `all_pending_questions()` covers both tables (T1).
 - **Step runs' failure questions offer `retry`/`stop` (+ another account), never `requeue`** (T8).
-- **The routine tool is enabled for step runs only in M4**; manual runs are unchanged (T13).
+- **The routine tool is enabled for step runs only in M4**; manual runs are unchanged (T13a).
 - **Validation is two-phase (preflight, run)**; every command runs even after a required failure (one correction set lists all failures); an infrastructure error stops at once and never consumes a cycle (T5).
 - **Receipts are deterministic under test**: `started_at`/`finished_at` from the injected clock, `duration_ms` from an injectable monotonic, the runner description fixed by the test runner (T5, T18).
 - **Laptop mode sandboxes validation too**: macOS uses a `sandbox-exec` profile (`(allow default)` with denials for network, writes outside the checkout and reads of account dirs, the gh dir and the state dir; best effort, documented); Linux laptops run bubblewrap directly; no sandbox → `infra_error` with a doctor fix. There is no unsandboxed mode (T5, T10).
 - **All M4 events use `subject_type = "workflow"`** (workspace events stay on the task); the API merges them into the task timeline (T2, T17).
 - **Operator plan edits attach to the pending gate step** as `author: operator` versions and never answer the gate (T17, spec §9.2).
 - **Telegram plan gate**: Approve, Request changes, Cancel delivery and an "Open plan" URL button; a reply is "request changes"; Approve without an id approves the latest version at answer time (T9).
-- **Denying an agent-config change at the cap extends the cap by one** (it is the operator's own correction request), instead of asking the cap question (T14).
+- ~~Denying an agent-config change at the cap extends the cap by one~~ - **revised (plan review, unattended): a `deny` goes through `return_to_builder_tx` like any other return to the builder, so at the cap it raises the cap question again** instead of extending the cap silently (T11a's `return_to_builder` plan entry, T14).
 - **`publish_draft` publishes the latest candidate whatever its validation/review state**, only after the operator answered that exact cap question, always as a draft (T14, T15; spec §8.2 updated).
 - **Fixup and rebuild caps are settings** (`delivery.fixup_cap = 2` per candidate, `delivery.rebuild_cap = 2` per workflow) (T1).
 - **The start SHA is fetched when a delivery starts, not when the draft is created**; a draft keeps no SHA (T12).
@@ -5761,24 +6271,49 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - **Publication bounds**: 3 push and 3 PR attempts with backoff (≤ 30 s), then a question; the PR body file is kept in `<state dir>/publication/` (T15).
 - **Validation logs** live in `<state dir>/validation/<validation id>/<seq>.log`, first 5 MB, kept (T5).
 - **The orchestrator gets no wakes for step-run idles or workflow questions**; it hears about deliveries only through its status snapshot (T16), matching D15's "only what needs the operator".
-- **SQLite never leaves the event-loop thread**: git, sandbox and file IO go to threads; every database read or write stays on the loop (T11, T15).
+- **SQLite never leaves the event-loop thread**: git, sandbox and file IO go to threads; every database read or write stays on the loop (T11a, T11b, T15).
 - **E2E agents act only when the test says** (no background reaction to runs), for deterministic ordering and artifacts (T18).
 - **The M4 Playwright flow has its own config and server** (`playwright.m4.config.ts`, `tests/e2e/m4_server.py`) next to M2b's (T24).
 
+### Rulings from the plan review (plan review, unattended, 2026-10-04)
+
+The operator was asleep and authorised unattended decisions; each ruling below is also in the spec's "Plan review rulings" table.
+
+- **C1 - the target SHA comes from the remote (plan review, unattended).** `gitops.fetch_target` reads the SHA with `git ls-remote <url> refs/heads/<base>` (the Core GitHub path), fetches exactly that SHA into `refs/remotes/origin/<base>`, and refuses (`TargetMismatch`) when `rev-parse` of that ref then differs; at publication `is_ancestor(cand.base_sha, fresh_target)` must hold, else a `publish_preconditions` question and no push; `test_concurrent_ref_rewrite_is_refused` (T4, T14, T15).
+- **I1 - no global/system git config in checkouts of worker commits (plan review, unattended).** `add_detached` (plan, check and review checkouts) and `dirty_paths` run with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, as `_pinned_env` does; `test_detached_checkout_never_runs_global_filters` (T4).
+- **I2 - check-worker hardening (plan review, unattended).** The group is checked by name (`stat -c %G` = `sbwork`, `SB_WORK_GROUP` in tests, never kept by sudo); the `-O`/`-G` test is gone; `ROOT` is resolved; a portable "realpath -e" through `python3 -I -c` (GNU `realpath -e` is not on macOS; `readlink -f` does not check existence); refusal tests assert their message, and those past the group check plus the run path are Linux-only (T5, T10).
+- **I3 - macOS sandbox-exec profile (plan review, unattended).** Reads of `~/.config/gh`, `~/.ssh`, `~/Library/Keychains` and every M3c `CREDENTIAL_PATHS` entry are denied, plus `mach-lookup` of `com.apple.SecurityServer`/`com.apple.securityd`; `network: true` commands are refused on macOS laptops unless the repo sets `validation.macos_network: true` (admission, doctor and the runner); what stays best effort is documented; an empty deny list renders no read rule (`@DENY_READ_RULE@`) (T1, T5, T10, T12, T25).
+- **I4 - secret-env tests cover every runner (plan review, unattended).** `Launch.env` is asserted for `SandboxCheckRunner` in server, Linux-laptop and macOS modes as well as the test runner (T5).
+- **I5 - reviewer independence holds on retries (plan review, unattended).** `retry_other_account` on a review run never offers a builder account (`WorkflowGuard.excluded_accounts`, `_other_accounts` filtered by `builder_accounts(wf)`); the action is dropped when nothing is left (T8, T11a).
+- **I6 - a not-approved draft needs an explicit agent-config allow (plan review, unattended).** `publish_draft` of a candidate with non-empty `agent_config_paths` and no recorded `allow` raises the agent-config question first; the cap question and the draft PR body list those paths (T6, T14, T15).
+- **I7 - Codex routine tool off by default (plan review, unattended).** `experimentalApi` and the dynamic tool sit behind `delivery.codex_routine_tool` (default false) until live checklist item (c) passes; off, Codex workers' questions go to the operator as `decision` questions; the Claude routine tool stays on (T1, T13a, T13b, T23, T25).
+- **I8 - the API field is `delivery` (plan review, unattended).** `TaskDetailOut.delivery: DeliveryOut | None`, so it never collides with the `Task.workflow` column (T17, T19, T20).
+- **I9 - any non-zero push is uncertain (plan review, unattended).** `push_sha` returns `ok=False` for every non-zero exit without parsing git's text; the publish step reconciles with `ls-remote` before deciding; never force (T4, T15).
+- **I10 - restart gaps closed (plan review, unattended).** The "PR opened" row is written inside `deliver_tx`; `recover` finishes a delivered workflow whose task is still open (close, notice once); `resend_undelivered` covers workflow questions (`all_pending_questions`) and skips routine questions that were not escalated; scenarios 8(d) and 9(e) cover it (T1, T9, T11a, T13a, T15, T22).
+- **I11 - recovery kicks (plan review, unattended).** `engine.recover()` only kicks; the lifespan never awaits `advance` (T11a, T11b).
+- **I12 - every `retry_step` is answerable (plan review, unattended).** `failure_body`/`fail_step` default `retry_step` (and `retry_validation`) to the same step kind, purpose `retry`, the same input; the answer may carry an operator `note` (1..2000 characters, spec §2.3), passed to the retried step as `operator_note`; a test per raising site (T9, T11a, T11b, T14, T15).
+- **I13 - `manual` makes the task a draft (plan review, unattended).** The workflow closes as `manual` and the task becomes `draft` in one transaction, so `/queue` and `start_run` work; a manual start of a former delivery locks per worktree; scenario 6 world B keeps its place (T1, T8, T11a, T21).
+- **I14 - waves redrawn (plan review, unattended).** T2 alone in wave 1a; T9 after T8 (wave 1c); T12 and T13a after T11b; T15 builds its test rows with raw SQL (`world.publishable`) instead of depending on T14 (graph, wave table and shared-file table above).
+- **I15 - E2E first (plan review, unattended).** T18 commits the fourteen scenario files as `xfail(strict=True)` stubs (failure-mode docstrings, scenario steps, `ARTIFACT_KEYS`) before its harness code, in wave 3 (the earliest its dependencies allow) and merged first there; T20-T23 turn their own stubs green; no `xfail` may remain at the wave-4 gate.
+- **I16 - T11 and T13 split (plan review, unattended).** T11a (decide, advance, guard, failures, recovery) / T11b (agent steps, plan gate, `world` fixture, app wiring); T13a (routine Core semantics, the Claude MCP tool, orchestrator-side answer/escalate) / T13b (the Codex dynamic tool behind the setting, the fake app-server). The other task numbers are unchanged; fences use the suffixed names.
+- **Minor items (plan review, unattended).** Line references corrected (`doctor.run_checks` `:1034`, `repo_registry.add_repo` `:609` and `_entry` `:198`, `RepoOut` `:195`, `reload_repos` `:419`, `QuestionOut` `:49`); validation tails reach artifacts only through `normalise_tail` and the seed uses quiet commands (T18); `IntakeSource` carries `capture` (T12, spec §11.3); account order is persona preferred accounts first, then the step's resume account (T8, T11b, spec §7.2); the `routine_question` wake carries the brief and approved plan ids (T16); `admitted_via` is `"orchestrator"` for every chat admission (T12, T16, T20); the review checklist is read in a thread before `launch_for` (T11b); the capacity waiting reason names each account and its reset time (T11a, scenario 11); a `deny` at the cap raises the cap question again (T14, replacing the earlier decision above); `ensure_out_dir` uses directory fds with no-follow and an ownership check like `private_tmp` (T3); `dirty_paths` never strips porcelain output (T4); a rebuild after a partial push tells the builder to merge, and the push failure names our own earlier push (T15); the deploy notes put the sudoers update (`GIT_CONFIG_KEY_3/4`) BEFORE the daemon upgrade (T25).
+
 ## Self-review
 
-**Spec coverage.** §1 workflow model and step machine → T2, T11; §1.6 run completion and reservation hand-off → T1, T8, T11; §1.7 invalid output → T11; §2 output contracts → T3; §3 freeze → T4, T14; §4 workspaces and per-workspace runtime lock → T4, T8, T11; §4.4 agent-config gate → T14; §5 validation → T5, T14, T10; §6 review contract, verdicts, staleness, re-review, independence → T7, T14, T11 (account exclusion), T12 (admission); §7 corrections and cap with `publish_draft` → T14, T15; §8 publication, slug, base freshness, draft/ready, body → T4, T6, T12, T15; §9 workflow questions and plan gate → T9, T11, T17; §10 routine questions → T13, T16; §11 intake and admission → T12, T16, T17; §12 recovery → T11, T14, T15, E2E T22; §13 accounts and capacity → T8, T11, E2E T23; §14 API, dashboard, Telegram → T9, T17, T19; §15 migration 4 and configuration → T1; §16 security notes → Global Constraints and the tasks named there; §17 E2E scenarios 1-14 → T20 (1, 2, 13, 14), T21 (3, 4, 5, 6, 12), T22 (7, 8, 9), T23 (10, 11); browser flow → T24; live checklist → T25; §18 M5 interfaces → T11 (`decide`, `RECIPE`, op identities persisted before dispatch, `workflows.executor`); §19 carry-overs → the table above; §21 operator decisions D12-D15 → T14/T15 (D12), T15 (D13), T16 (D14), T9/T11/T15/T23 (D15). No gap found.
+Re-run after the plan review's revision (plan review, unattended, 2026-10-04).
 
-**Placeholder scan.** No "TBD"/"TODO"/"similar to Task N". Code steps carry code for every load-bearing part (migration SQL, transitions, the reader, gitops, the executor and wrapper, the body renderer, gh wrappers, prompt composition, the RunManager changes, questions, the engine loop and decide table, agent steps, admission, routine tools, freeze/validate/accept, publication, orchestrator tools, API models, the browser flow's steps). Places that depend on a file the implementer must read are named with the file and line: the existing test helpers `wrapper_with_git_roots`/`run_git_copy` (`test_deploy.py:469-490`), `FakeRunner`/`by_name` (`test_doctor.py:131`, `:202`), `renderPage`/`mockApi` (`web-ui/src/test/utils.tsx`), the Claude `FakeClient` (`test_claude_runtime.py:25`), `Transcript` (`tests/e2e/test_m1_flow.py:31`). The scenario files of Tasks 21-23 list their assertions as prose lines rather than full code, because they are written red against the integrated branch in wave 4 with Task 18's harness; each listed fact is one assertion and one artifact entry.
+**Spec coverage.** §1 workflow model and step machine → T2, T11a; §1.6 run completion and reservation hand-off → T1, T8, T11a, T11b; §1.7 invalid output → T11b; §2 output contracts → T3 (and §2.3's operator note on `retry_step` → T9, T11a); §3 freeze, with the target SHA from `ls-remote` → T4, T14; §4 workspaces and per-workspace runtime lock → T4 (no global git config in checkouts), T8, T11b; §4.4 agent-config gate → T14 (and for drafts, T15); §5 validation → T5, T14, T10 (macOS profile and network opt-in → T5, T10, T12); §6 review contract, verdicts, staleness, re-review, independence → T7, T14, T11b (account exclusion at start), T8 (exclusion on `retry_other_account`), T12 (admission); §7 corrections and cap with `publish_draft` → T14, T15; §8 publication, slug, base freshness and ancestry, draft/ready, body, push reconciliation → T4, T6, T12, T15; §9 workflow questions and plan gate → T9, T11a, T11b, T17; §10 routine questions → T13a (Claude, Core), T13b (Codex behind `delivery.codex_routine_tool`), T16; §11 intake and admission (`IntakeSource.capture`) → T12, T16, T17; §12 recovery (kick-only startup, delivered-but-open tasks, resend of workflow questions) → T9, T11a, T13a, T14, T15, E2E T22; §13 accounts and capacity (account order, the waiting reason) → T8, T11a, T11b, E2E T23; §14 API (`delivery` field), dashboard, Telegram → T9, T17, T19; §15 migration 4 and configuration → T1; §16 security notes → Global Constraints and the tasks named there; §17 E2E scenarios 1-14 → stubs in T18, green in T20 (1, 2, 13, 14), T21 (3, 4, 5, 6, 12), T22 (7, 8, 9), T23 (10, 11); browser flow → T24; live checklist → T25; §18 M5 interfaces → T11a (`decide`, `RECIPE`, op identities persisted before dispatch, `workflows.executor`); §19 carry-overs → the table above; §21 operator decisions D12-D15 → T14/T15 (D12), T15 (D13), T16 (D14), T9/T11b/T15/T23 (D15); the spec's "Plan review rulings" table (R1-R16) → "Rulings from the plan review" above, each mapped to its tasks. No gap found.
 
-**Type consistency** (checked across tasks): `StepLaunch` fields (T8) are the ones T11 fills; `WorkflowGuard` methods (T8) are the ones `DeliveryEngine` implements (T11); `questions.raise_tx(..., question_id=)` (T9) is used by T14; `Read` (T3) feeds `accept_verdict` (T14); `CheckRunner`/`run_validation`/`Outcome` (T5) match `ValidateStep` (T14); `Fetched`, `Measured`, `FreezeRefusal`, `Pushed` (T4) match T14/T15; `PrInfo`, `GhUncertain`, `GhFailed` (T6) match T15; `BodyInputs`/`NotApproved`/`OpenPacket` (T6) match `body_rows`/`body_git` (T15); `Brief`/`DeliveryPersonas`/`Admitted`/`AdmissionRefused` (T12) match T16/T17/T18; `WakeContext` (T16) matches `app.py`; packet refs `vd_…/pN`, `va_…/cN`, `q_…/c1` match `PACKET_REF_RE` (T3), `review.py` (T14) and the correction prompt (T7); event subject `workflow` everywhere; `Question.run_id: str | None` handled by every consumer named in "Spec points" 8.
+**Placeholder scan.** No "TBD"/"TODO"/"similar to Task N" (the `pytest.fail("not built yet")` bodies are the deliberate `xfail` stubs of I15, each replaced by a named task). Code steps carry code for every load-bearing part (migration SQL, the new `_tx` helpers, transitions, the reader and `ensure_out_dir`, gitops with `ls-remote`-based `fetch_target`, `_git_raw` and uncertain pushes, the executor, the wrapper and the macOS profile, the body renderer, gh wrappers, prompt composition, the RunManager changes, questions and `post_recorded`, the engine loop, decide table, `failure_body`, agent steps, admission, routine tools, freeze/validate/accept, publication, orchestrator tools, API models, the stub template, the browser flow's steps). Places that depend on a file the implementer must read are named with the file and line: the existing test helpers `wrapper_with_git_roots`/`run_git_copy` (`test_deploy.py:469-490`), `FakeRunner`/`by_name` (`test_doctor.py:131`, `:202`), `renderPage`/`mockApi` (`web-ui/src/test/utils.tsx`), the Claude `FakeClient` (`test_claude_runtime.py:25`), `Transcript` (`tests/e2e/test_m1_flow.py:31`), `CREDENTIAL_PATHS` (`runtimes/home_confine.py:83`). Every `path:line` touched by the revision was re-read on this branch: `doctor.run_checks` `:1034`, `repo_registry._entry` `:198`, `_appended_text` `:206`, `add_repo` `:609`, `web/models.py` `QuestionOut` `:49`, `InboxOut` `:80`, `TaskDetailOut` `:91`, `RepoOut` `:195`, `config.py` `RepoConfig` `:45`, `Settings` `:155`, `sandbox_deny_read` `:380`, `reload_repos` `:419`, `worktrees.py` `_run_git` `:36` (planted-commondir checks `:70-80`), `_run_bounded` `:126`, `_pinned_env` `:224`, `READONLY_GIT_CONFIG` `:250`, `readonly_git_env` `:257`, `ensure_worktree` `:465`, `release_worktree` `:500`, `private_tmp` `:514`, `service.py` `set_task_status` `:218`, `record_message` `:733`, `undelivered_messages` `:830`, `runs.py` `failed` `:672` (actions `:724`, other accounts `:738-740`), `validate_answer` `:786`, `_other_accounts` `:865`, `channels/telegram.py` `listener` `:118`, `resend_undelivered` `:130`, `_queue_question` `:151`, `codex_rpc.py` `start` `:76` (`initialize` `:98`), `codex.py` `_Session` `:164`, `_open` `:419`, `_on_request` `:635`, `METHOD_NOT_FOUND` `:727`, `claude.py` `_open` `:182` (`strict_mcp_config` `:242`), `policy.decide` `:370`, `github.py` `run_git_authed` `:178`, `capacity.waiting_note` `:254`, `app.py` `RunManager` `:135`, lifespan `:239`. The scenario files of Tasks 21-23 list their assertions as prose lines rather than full code, because they are written red against the integrated branch in wave 4 with Task 18's harness; each listed fact is one assertion and one artifact entry, and each already exists as a comment line in its stub.
 
-**Review Focus coverage.** (1) advancing only on recorded results, idempotence, restarts → T2 (CAS, one open step), T8 (run completion), T11 (decide, adopt, lock), T22; (2) only the reviewed SHA, stale verdicts → T4, T14, T15, T20, T21; (3) exactly one PR, no force, reconcile first → T15, T22; (4) untrusted files and text → T3, T6, T7, T19 (Markdown); (5) candidate code execution → T5, T10, T14, T21; (6) authority boundaries → T12, T13, T16, T20, T23. Each has at least one unit-level pin and one E2E.
+**Type consistency** (checked across tasks after the revision): `StepLaunch` fields (T8) are the ones T11b fills (`preferred_accounts` now holds only the step's own preference; the persona's come first in `_start`); `WorkflowGuard` methods (T8, including `excluded_accounts`) are the ones `DeliveryEngine` implements (T11a); `failure_body`/`fail_step(..., plan=None, extra=None)` (T11a) are what T11b, T14 and T15 call; `questions.raise_tx(..., question_id=)` and the `note` rule of `questions.validate` (T9) match `apply_plan_tx` (T11a) and the cap/agent-config bodies (T14, T15); the `return_to_builder` plan entry (T11a) calls `return_to_builder_tx` (T14) with its "close only if open" rule; `Read` (T3) feeds `accept_verdict` (T14); `CheckRunner`/`CommandSpec(..., macos_network)`/`SandboxRefusal`/`run_validation`/`Outcome` (T5) match `ValidateStep` (T14); `Fetched`, `TargetMismatch` (a `WorktreeError`), `Measured`, `FreezeRefusal`, `Pushed(ok, detail)` (T4) match T14/T15; `PrInfo`, `GhUncertain`, `GhFailed` (T6) match T15; `BodyInputs`/`NotApproved(..., agent_config_paths)`/`OpenPacket` (T6) match `body_rows`/`body_git` (T15); `deliver_tx(..., notice_channel, notice) -> message id` (T15) uses `Core._record_message_tx` (T1) and feeds `engine.finish_delivered` (T11a) and `TelegramChannel.post_recorded` (T9) through `notify_operator(message_id)` (T11b wiring); `Core._set_task_status_tx` (T1) is what the `manual` action uses (T11a); `Brief`/`IntakeSource.capture`/`DeliveryPersonas`/`Admitted`/`AdmissionRefused` (T12) match T16/T17/T18; `DeliveryOut` as `TaskDetailOut.delivery` (T17) is what T19 reads and scenario 1 asserts; `WakeContext` (T16) matches `app.py`; `RunSpec.routine_tool` (T13a) is what T13b's Codex runtime reads; packet refs `vd_…/pN`, `va_…/cN`, `q_…/c1` match `PACKET_REF_RE` (T3), `review.py` (T14) and the correction prompt (T7); event subject `workflow` everywhere; `Question.run_id: str | None` handled by every consumer named in "Spec points" 8, now including `resend_undelivered`.
+
+**Review Focus coverage.** (1) advancing only on recorded results, idempotence, restarts → T2 (CAS, one open step), T8 (run completion), T11a (decide, lock, kick-only recovery), T11b (adopt), T22; (2) only the reviewed SHA, stale verdicts, a remote-sourced target → T4 (`ls-remote`, `TargetMismatch`), T14, T15 (base ancestry), T20, T21; (3) exactly one PR, no force, reconcile first, uncertain pushes → T4, T15, T22; (4) untrusted files and text, no global filters on worker commits → T3 (`ensure_out_dir`), T4 (I1), T6, T7, T19 (Markdown); (5) candidate code execution → T5 (every runner's env, the wrapper's group check, the macOS profile and network opt-in), T10, T14, T21; (6) authority boundaries → T8 (`retry_other_account`), T12, T13a, T13b, T15 (draft agent-config allow), T16, T20, T23. Each has at least one unit-level pin and one E2E.
 
 **Known risks, stated rather than hidden.**
-- **The Codex dynamic tool is experimental.** It needs `initialize.capabilities.experimentalApi` and may change in any codex-cli release; the plan checked the shapes only against the schema generated from the installed 0.159.3. Mitigation: fail closed to "no routine tool" (Claude-side routine questions and every output path work without it), prompt text matches what the run actually has, live checklist item (c), and the version is recorded in the execution record.
+- **The Codex dynamic tool is experimental.** It needs `initialize.capabilities.experimentalApi` and may change in any codex-cli release; the plan checked the shapes only against the schema generated from the installed 0.159.3. Mitigation: it is off by default (`delivery.codex_routine_tool: false`, plan review I7) until live checklist item (c) passes; when on, it fails closed to "no routine tool" (Claude-side routine questions and every output path work without it), prompt text matches what the run actually has, and the version is recorded in the execution record.
 - **gh is not verified live.** `gh pr list/create/view` and `gh api user` shapes are taken from gh 2.74.2's documented JSON fields and the fake mirrors them; the first real publication is the live checklist (a)/(b) on a scratch repo before the operator's first real delivery. `gh pr list --head` matches any owner's branch of that name, so T15 filters by repo URL and author.
-- **bubblewrap vs laptops.** Servers (Linux) already require bubblewrap for the Claude sandbox, and the check-worker uses it as `sbworker`. A macOS laptop has no bubblewrap: laptop mode there uses `sandbox-exec` with a generated profile (network denied unless `network: true`, writes only in the check checkout and per-user temp, reads of account dirs, the gh dir and the state dir denied). It runs as the operator's own user (laptop mode has no worker user), so it is best effort and documented as such; a Mac without `/usr/bin/sandbox-exec`, or a Linux laptop without `bwrap`, cannot validate: admission refuses deliveries on repos with commands (`commands: []` still works), `switchboard doctor` names the fix, and a validation that finds the sandbox gone is an `infra_error` question that never consumes a cycle. Ubuntu hosts that restrict unprivileged user namespaces through AppArmor break bwrap for both Claude and the check-worker equally; the doctor's `delivery sandbox` check runs the real preflight.
+- **bubblewrap vs laptops.** Servers (Linux) already require bubblewrap for the Claude sandbox, and the check-worker uses it as `sbworker`. A macOS laptop has no bubblewrap: laptop mode there uses `sandbox-exec` with a generated profile (network denied, and `network: true` refused unless the repo opts in with `validation.macos_network: true`; writes only in the check checkout and per-user temp; reads of account dirs, the gh dir, the state dir and every M3c credential location denied; Keychain lookups through the security daemon denied; plan review I3). It runs as the operator's own user (laptop mode has no worker user), so it is best effort and documented as such; a Mac without `/usr/bin/sandbox-exec`, or a Linux laptop without `bwrap`, cannot validate: admission refuses deliveries on repos with commands (`commands: []` still works), `switchboard doctor` names the fix, and a validation that finds the sandbox gone is an `infra_error` question that never consumes a cycle. Ubuntu hosts that restrict unprivileged user namespaces through AppArmor break bwrap for both Claude and the check-worker equally; the doctor's `delivery sandbox` check runs the real preflight.
 - **`git merge-tree --write-tree` needs git ≥ 2.38**; the doctor checks it.
 - **Disk:** up to (cycles + fixups + 1) candidates × (check + review) detached checkouts per delivery live until the task closes (shared objects; checkouts only).
 - **The scenario count is large** (14 E2E files plus the browser flow); they run in parallel in wave 4 and share the harness, whose additions are append-only.
