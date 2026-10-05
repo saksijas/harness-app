@@ -1248,7 +1248,8 @@ class SimulatedCrash(Exception):
 
 
 class StubOutbox:
-    """Task 7's stand-in for Task 8's LinearOutbox (`pump(client) -> int`)."""
+    """UNUSED since Task 8 merged (the seam below returns the real outbox):
+    Task 7's stand-in for LinearOutbox (`pump(client) -> int`)."""
 
     def __init__(self) -> None:
         self.pumps = 0
@@ -1259,8 +1260,10 @@ class StubOutbox:
 
 
 def linear_outbox(w: World) -> Any:
-    # The one seam: once Task 8 merges, return LinearOutbox(w.core, w.config).
-    return StubOutbox()
+    # The one seam (was StubOutbox() until Task 8 merged).
+    from switchboard.linear.outbox import LinearOutbox
+
+    return LinearOutbox(w.core, w.config)
 
 
 class LinearWorld:
@@ -1400,6 +1403,29 @@ class LinearWorld:
     def notices(self) -> list[str]:
         return self.w.telegram_notices  # type: ignore[attr-defined]
 
+    def count_pumps(self) -> list[int]:
+        """Count the outbox's pumps from now on (`[n]`), still pumping."""
+        real, n = self.outbox.pump, [0]
+
+        async def pump(client: Any) -> int:
+            n[0] += 1
+            return await real(client)
+
+        self._monkeypatch.setattr(self.outbox, "pump", pump)
+        return n
+
+    async def approve_plan(self, task_id: str) -> None:
+        """The plan run writes its plan and ends; the operator approves."""
+        wf_id = self.workflow(task_id)["id"]
+        step = self.w.open_step(wf_id)
+        assert step is not None and step.kind == "plan"
+        self.w.agent.write_plan(step.id)
+        await self.w.agent.finish(step.id)
+        q = self.w.question(wf_id)
+        assert q is not None
+        body = {"action": "approve", "plan_output_id": q.body["plan_output_id"]}
+        await self.w.answer(q.id, body)
+
     def fail_once(self, module: Any, name: str) -> None:
         real = getattr(module, name)
 
@@ -1447,3 +1473,164 @@ async def linear_world(
 
 
 # end M4L Task 7
+
+
+# M4L Task 8
+# `outbox_world`: M4's `world` brought to chosen workflow states by M4's own
+# transitions, one `linear_issues` row per delivery and a `FakeLinear`
+# (sharing the world's clock) holding the matching issues. A test module
+# assigns BOTH fixtures (`outbox_world` requests `world`):
+#
+#     world = workflow_fixtures.world
+#     outbox_world = workflow_fixtures.outbox_world
+#
+# `await w.delivery(at="gate"|"approved"|"delivered", team=, states=,
+# write_state=, not_approved=)` -> `OutboxDelivery(task_id, wf_id, issue_id,
+# identifier)`; `await w.pump()` runs `LinearOutbox.pump` with a fresh client;
+# `w.op(t, kind, milestone)`, `w.ops(t)`, `w.op_events(t)`, `w.reopen()` (a
+# new LinearOutbox on the same DB), `w.set_op(op_id, **columns)` (raw SQL: a
+# crash or a corrupt row), `w.set_linear(**LinearSettings fields)`,
+# `await w.cancel(t)`, `w.minutes_until(iso)`.
+@dataclass(frozen=True)
+class OutboxDelivery:
+    task_id: str
+    wf_id: str
+    issue_id: str
+    identifier: str
+
+
+class OutboxWorld:
+    KEY = "lin_api_outbox_world_test_key"
+
+    def __init__(self, world: World) -> None:
+        from switchboard.linear.outbox import LinearOutbox
+        from tests.fakes.fake_linear import FakeLinear
+
+        self.world, self.core, self.config = world, world.core, world.config
+        self.clock = world.clock
+        self.fake = FakeLinear(clock=world.clock)
+        self.fake.add_user("me", "Mia Operator", me=True)
+        self.transport = self.fake.transport(self.KEY)
+        self.outbox = LinearOutbox(self.core, self.config)
+
+    def reopen(self) -> None:
+        from switchboard.linear.outbox import LinearOutbox
+
+        self.outbox = LinearOutbox(self.core, self.config)
+
+    def set_linear(self, **update: Any) -> None:
+        s = self.config.settings
+        s.linear = s.linear.model_copy(update=update)
+
+    async def pump(self) -> int:
+        from switchboard.linear.client import LinearClient
+
+        client = LinearClient(self.KEY, transport=self.transport)
+        try:
+            return await self.outbox.pump(client)
+        finally:
+            await client.aclose()
+
+    async def delivery(
+        self,
+        *,
+        at: str,
+        team: str = "ENG",
+        states: tuple[str, ...] | None = None,
+        write_state: bool = True,
+        not_approved: bool = False,
+    ) -> OutboxDelivery:
+        if at not in ("gate", "approved", "delivered"):
+            raise ValueError(f"unknown delivery state {at!r}")
+        w = self.world
+        if not write_state:
+            self.set_linear(write_state=False)
+        if team not in self.fake.teams:
+            self.fake.add_team(team, states)
+        d = w.deliver(title="Add a health endpoint")
+        issue = self.fake.add_issue(
+            team, "Add a health endpoint", labels=("switchboard",)
+        )
+        now = self.core.now()
+        with self.core.tx():
+            self.core.conn.execute(
+                "INSERT INTO linear_issues (issue_id, identifier, url, title,"
+                " team_key, state_type, state_name, assigned_to_me, labelled,"
+                " intake, task_id, repo, linear_updated_at, first_seen_at,"
+                " updated_at) VALUES (?, ?, ?, ?, ?, 'unstarted', 'Todo', 1, 1,"
+                " 'admitted', ?, 'app', ?, ?, ?)",
+                (
+                    issue.id,
+                    issue.identifier,
+                    issue.url,
+                    issue.title,
+                    team,
+                    d.task_id,
+                    now,
+                    now,
+                    now,
+                ),
+            )
+        await w.advance(d.wf_id)
+        w.agent.write_plan(d.first_step_id)
+        await w.agent.finish(d.first_step_id)
+        q = w.question(d.wf_id)
+        assert q is not None
+        if at != "gate":
+            await w.answer(
+                q.id, {"action": "approve", "plan_output_id": q.body["plan_output_id"]}
+            )
+        if at == "delivered":
+            # Task 5's note: the publishable candidate supersedes the running
+            # build step, whose run is stopped so it frees the workspace.
+            build = w.open_step(d.wf_id)
+            p = w.publishable(delivery=d, not_approved=not_approved)  # type: ignore[attr-defined]
+            run = w.run_of(build.id) if build is not None else None
+            if run is not None:
+                await w.manager.stop(run.id)
+            await w.settle()
+            await w.advance(p.wf_id)
+            assert records.get_workflow(self.core, d.wf_id).status == "delivered"
+        return OutboxDelivery(d.task_id, d.wf_id, issue.id, issue.identifier)
+
+    async def cancel(self, t: OutboxDelivery) -> None:
+        await self.world.manager.close_task(t.task_id, "cancelled")
+        await self.world.settle()
+
+    def ops(self, t: OutboxDelivery) -> list[Any]:
+        from switchboard.linear.outbox import ops_for_task
+
+        return ops_for_task(self.core, t.task_id)
+
+    def op(self, t: OutboxDelivery, kind: str, milestone: str) -> Any:
+        found = [o for o in self.ops(t) if (o.kind, o.milestone) == (kind, milestone)]
+        assert len(found) == 1, f"{kind}/{milestone}: {found}"
+        return found[0]
+
+    def op_events(self, t: OutboxDelivery) -> list[dict]:
+        return [
+            e
+            for e in self.core.events_for("linear", t.issue_id)
+            if e["kind"] == "linear.op"
+        ]
+
+    def set_op(self, op_id: str, **columns: Any) -> None:
+        if "request" in columns:
+            columns["request_json"] = json.dumps(columns.pop("request"), sort_keys=True)
+        sets = ", ".join(f"{name} = ?" for name in columns)
+        with self.core.tx():
+            self.core.conn.execute(
+                f"UPDATE linear_ops SET {sets} WHERE id = ?",
+                (*columns.values(), op_id),
+            )
+
+    def minutes_until(self, at: str) -> float:
+        return (datetime.fromisoformat(at) - self.clock.now).total_seconds() / 60
+
+
+@pytest.fixture
+async def outbox_world(world: World) -> OutboxWorld:
+    return OutboxWorld(world)
+
+
+# end M4L Task 8

@@ -20,6 +20,13 @@ from switchboard.core.service import Core
 from switchboard.linear.brief import issue_title
 from switchboard.linear.models import IssueSummary
 
+# The one Linear 409 class is the outbox's (Task 8); re-exported here and in
+# linear.intake for the poller's own conflicts (not waiting for
+# confirmation, no free slot, already delivered).
+from switchboard.linear.outbox import LinearConflict
+
+__all__ = ["LinearConflict", "LinearIssueRow", "LinearPickRefused"]
+
 INTAKE_STATES = (
     "new",
     "unroutable",
@@ -33,18 +40,12 @@ INTAKE_STATES = (
 
 class LinearPickRefused(Exception):
     """A manual pick or Start that cannot go ahead (a 4xx with reason and
-    fix). Defined here so the outbox and the API can import it without the
-    poller."""
+    fix). Defined here so the API can import it without the poller."""
 
     def __init__(self, reason: str, fix: str) -> None:
         super().__init__(f"{reason}; fix: {fix}")
         self.reason = reason
         self.fix = fix
-
-
-class LinearConflict(Exception):
-    """The row is not in the state the request needs (a 409): not waiting
-    for confirmation, no free slot, already delivered."""
 
 
 @dataclass(frozen=True)

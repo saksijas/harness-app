@@ -50,7 +50,8 @@ from switchboard.linear.client import (
     LinearUnavailable,
 )
 from switchboard.linear.models import CLOSED_TYPES, IssueDetail, IssueSummary, Viewer
-from switchboard.linear.records import LinearConflict, LinearPickRefused
+from switchboard.linear.outbox import LinearConflict
+from switchboard.linear.records import LinearPickRefused
 from switchboard.workflow import intake
 from switchboard.workflow import records as wrecords
 
@@ -84,7 +85,8 @@ OPEN_STATUSES = ("draft", "active", "waiting_operator")
 
 
 class Pumpable(Protocol):
-    """Task 8's `LinearOutbox` as the poller uses it."""
+    """Task 8's `LinearOutbox` as the poller uses it (`pump` runs under
+    `poll_lock`; its auth, rate-limit and outage errors propagate here)."""
 
     async def pump(self, client: LinearClient) -> int: ...
 

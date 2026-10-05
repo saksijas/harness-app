@@ -69,6 +69,7 @@ from switchboard.linear import records as lrecords
 from tests import workflow_fixtures
 
 world = workflow_fixtures.world
+outbox_world = workflow_fixtures.outbox_world  # Task 8's rule: both assigned
 linear_world = workflow_fixtures.linear_world
 
 
@@ -665,17 +666,17 @@ async def test_forever_survives_errors_and_pumps_on_a_kick(linear_world, monkeyp
     assert calls.count("poll") >= 2
     monkeypatch.setattr(w.intake, "next_delay", lambda: 30.0)
     await asyncio.sleep(0.1)
-    before = w.outbox.pumps
+    pumps = w.count_pumps()
     source = li.LinearSource(w.intake.kick)
     await source.on_delivered(w.core.get_task(_seed_task(w)), {})
     for _ in range(200):
-        if w.outbox.pumps > before:
+        if pumps[0]:
             break
         await asyncio.sleep(0.01)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert w.outbox.pumps == before + 1
+    assert pumps == [1]
     assert source.name == "linear"
 
 
@@ -685,9 +686,32 @@ def _seed_task(w) -> str:
 
 async def test_pump_now_runs_only_the_outbox(linear_world):
     w = linear_world
+    pumps = w.count_pumps()
     await w.intake.pump_now()
-    assert w.outbox.pumps == 1 and "SbDiscover" not in w.fake.requests
+    assert pumps == [1] and "SbDiscover" not in w.fake.requests
     w.fake.fail("SbViewer", "http401")
     await w.poll()
+    assert pumps == [1]  # the poll stopped at the viewer
     await w.intake.pump_now()  # paused: no request, no pump
-    assert w.outbox.pumps == 1
+    assert pumps == [1]
+
+
+# The real outbox (Task 8) inside the poll: the plan-approved write-back
+# goes out on the next poll, and Switchboard's own comment never counts as
+# a change of the issue.
+async def test_poll_pumps_the_outbox_and_ignores_its_own_comment(linear_world):
+    w = linear_world
+    issue = w.issue("x", labelled_by="me")
+    await w.poll()
+    task_id = w.row(issue.id).task_id
+    await w.approve_plan(task_id)
+    w.clock.tick(61)
+    await w.poll()
+    heads = w.fake.comment_heads(issue.id)
+    assert len(heads) == 1 and w.fake.state_of(issue.id) == "In Progress"
+    assert len(lrecords.own_comment_ids(w.core, issue.id)) == 1
+    w.clock.tick(61)
+    await w.poll()
+    assert w.row(issue.id).changes == [] and w.row(issue.id).changed_at is None
+    assert w.row(issue.id).detached is None
+    assert len(w.fake.comment_heads(issue.id)) == 1
