@@ -246,8 +246,7 @@ More detail:
 
 ## Documentation map
 
-All links are relative to the repository root. The ledger, follow-ups and research
-directories live on `main` and reach this branch when the branches merge.
+All links are relative to the repository root.
 
 | document | what it covers | for |
 | --- | --- | --- |
@@ -259,9 +258,9 @@ directories live on `main` and reach this branch when the branches merge.
 | [Roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md) | Milestones M2b–M5, ownership model and "As built" summaries; it overrides the design spec where they differ | planning |
 | Milestone designs: [M4](docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md), [M4L](docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md), [M4b](docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md) | Detailed designs, including the decisions made during unattended runs | reviewers |
 | [Plans index](docs/superpowers/plans/README.md) | Every milestone plan and its **execution record** (what was built, decisions, open items) | developers |
-| [Delivery ledger](docs/superpowers/ledger.md) (on `main`) | Estimated time compared with actual time per milestone, and lessons learned | planning |
-| [Follow-ups](docs/superpowers/followups/README.md) (on `main`) | Feature ideas after the first release, one file each, with a status | operator |
-| [Research radar](docs/superpowers/research/README.md) (on `main`) | How to track what the wider agent ecosystem adopts; prompt and report template | operator, agents |
+| [Delivery ledger](docs/superpowers/ledger.md) | Estimated time compared with actual time per milestone, and lessons learned | planning |
+| [Follow-ups](docs/superpowers/followups/README.md) | Feature ideas after the first release, one file each, with a status | operator |
+| [Research radar](docs/superpowers/research/README.md) | How to track what the wider agent ecosystem adopts; prompt and report template | operator, agents |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents in this repo (E2E-first testing) | agents |
 
 Plans and execution records per milestone:
