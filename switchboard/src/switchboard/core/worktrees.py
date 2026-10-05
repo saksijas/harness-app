@@ -1,6 +1,7 @@
 import contextlib
 import logging
 import os
+import re  # M4 Task 4
 import signal
 import stat
 import subprocess
@@ -68,16 +69,10 @@ def _run_git(
     # re-review A1): one repointed at another git dir makes the branch (and
     # HEAD) resolve there. Such a query is refused, like a main commondir.
     git_dir = repo.absolute() / ".git"
-    if os.path.lexists(git_dir / "commondir"):
-        raise WorktreeError(
-            f"{git_dir}/commondir exists: a main repository never has one, so "
-            "it was planted; remove it (and review the repo) before continuing"
-        )
-    if admin_dir is not None and not admin_commondir_ok(git_dir, admin_dir):
-        raise WorktreeError(
-            f"{admin_dir}/commondir does not point at {git_dir} (planted?): "
-            "write `../..` into it (and review the task) before continuing"
-        )
+    # M4 Task 4: the two planted-commondir checks, factored out unchanged so
+    # workflow/gitops._git_raw applies exactly the same refusals.
+    refuse_planted(git_dir, admin_dir)
+    # end M4 Task 4
     base: Mapping[str, str] = os.environ
     if extra_env is not None:
         # M3c security review: an authed call (run_git_authed) must not hand
@@ -505,6 +500,85 @@ def release_worktree(repo: RepoConfig, path: Path) -> None:
     # config, all of which the worker can write. With --force git deletes the
     # directory without that check (the branch keeps every commit).
     _git(repo.path, "worktree", "remove", "--force", str(path))
+
+
+# M4 Task 4
+def refuse_planted(git_dir: Path, admin_dir: Path | None) -> None:
+    """The planted-commondir refusals of `_run_git` (see its comments): a main
+    .git with a commondir file, or an admin dir whose commondir does not point
+    at the real .git, raises WorktreeError. Never followed, never repaired."""
+    if os.path.lexists(git_dir / "commondir"):
+        raise WorktreeError(
+            f"{git_dir}/commondir exists: a main repository never has one, so "
+            "it was planted; remove it (and review the repo) before continuing"
+        )
+    if admin_dir is not None and not admin_commondir_ok(git_dir, admin_dir):
+        raise WorktreeError(
+            f"{admin_dir}/commondir does not point at {git_dir} (planted?): "
+            "write `../..` into it (and review the task) before continuing"
+        )
+
+
+# Plan review I1: a checkout (or read) of a worker-written commit runs the
+# commit's .gitattributes; with no global or system config, only the repo's
+# immutable .git/config can define the filter, merge driver or lfs hook that
+# such an attribute names.
+NO_GLOBAL_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+_TASK_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
+
+
+def ensure_worktree_at(
+    repo: RepoConfig, root: Path, task_id: str, start_sha: str
+) -> tuple[Path, str]:
+    """The task worktree on branch sb/<task_id>, which a delivery starts at the
+    freshly fetched `start_sha` (spec §3.2), not the local default branch. An
+    existing path or branch is reused as is (recovery). Blocking."""
+    if not _HEX40.fullmatch(start_sha):
+        raise ValueError(f"start_sha must be 40 hex characters, got {start_sha!r}")
+    if not _TASK_ID.fullmatch(task_id) or ".." in task_id:
+        raise ValueError(f"unsafe task id for a branch name: {task_id!r}")
+    branch = f"sb/{task_id}"
+    path = root / repo.alias / task_id
+    if path.exists():
+        exclude_artifacts(repo)
+        return path, branch
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _git(repo.path, "worktree", "prune")
+    # A reused branch holds worker commits: check them out without the daemon
+    # user's global/system config (I1). --no-track: nothing into .git/config.
+    if _git(repo.path, "branch", "--list", branch):
+        args = ["worktree", "add", str(path), branch]
+    else:
+        args = ["worktree", "add", "--no-track", "-b", branch, str(path), start_sha]
+    _run_git(
+        repo.path, args, extra_env=NO_GLOBAL_GIT_CONFIG, timeout=GIT_TIMEOUT_SECONDS * 6
+    )
+    exclude_artifacts(repo)
+    return path, branch
+
+
+def add_detached(repo: RepoConfig, path: Path, sha: str) -> Path:
+    """A checkout of `sha` with no branch (plan, check and review workspaces).
+    A path that exists is refused: a workspace is never reused for another
+    SHA. Blocking."""
+    if not _HEX40.fullmatch(sha):
+        raise ValueError(f"sha must be 40 hex characters, got {sha!r}")
+    if os.path.lexists(path):
+        raise WorktreeError(f"{path} already exists")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _git(repo.path, "worktree", "prune")
+    _run_git(
+        repo.path,
+        ["worktree", "add", "--detach", str(path), sha],
+        extra_env=NO_GLOBAL_GIT_CONFIG,
+        timeout=GIT_TIMEOUT_SECONDS * 6,
+    )
+    exclude_artifacts(repo)
+    return path
+
+
+# end M4 Task 4
 
 
 SWITCHBOARD_DIR = ".switchboard"  # per-worktree scratch (M3b artifacts, tmp)
