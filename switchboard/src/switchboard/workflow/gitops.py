@@ -24,10 +24,10 @@ import signal  # M4S Task 20
 import stat
 import subprocess
 import threading  # M4S Task 20
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping  # M4S Task 20: Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import BinaryIO, Literal  # M4S Task 20: BinaryIO
 
 from switchboard.config import SLUG_RE, RepoConfig
 from switchboard.core import worktrees
@@ -502,12 +502,23 @@ def verify_objects(repo: RepoConfig, *revs: str) -> None:
 # M4S Task 20
 def rehash_objects(repo: RepoConfig, oids: list[str], timeout: float) -> str | None:
     """The first of `oids` whose content, as git reads it, does not hash to
-    its name (or that is missing or cannot be read), or None. One pinned
-    `git cat-file --batch`, streamed (a large blob is never held whole),
-    killed with its process group after `timeout`. Blocking; WorktreeError
-    on a timeout."""
+    its name (or that is missing or cannot be read), or None. Streamed
+    (`cat_file_batch`: a large blob is never held whole). Blocking;
+    WorktreeError on a timeout."""
     if not oids:
         return None
+    with cat_file_batch(repo, oids, timeout) as stream:
+        return _read_batch(stream, oids)
+
+
+@contextlib.contextmanager
+def cat_file_batch(
+    repo: RepoConfig, names: list[str], timeout: float
+) -> Iterator[BinaryIO]:
+    """A pinned `git cat-file --batch` (repo side, no global config, the
+    daemon_git hardening) fed `names` from a thread; yields its stdout. The
+    process group is killed after `timeout` (then WorktreeError) or when
+    the block ends. Blocking."""
     git_dir = repo.path.absolute() / ".git"
     worktrees.refuse_planted(git_dir, None)
     env = {
@@ -536,7 +547,7 @@ def rehash_objects(repo: RepoConfig, oids: list[str], timeout: float) -> str | N
     def feed() -> None:
         assert proc.stdin is not None
         with contextlib.suppress(BrokenPipeError, OSError):
-            proc.stdin.write("".join(f"{o}\n" for o in oids).encode())
+            proc.stdin.write("".join(f"{n}\n" for n in names).encode())
         with contextlib.suppress(BrokenPipeError, OSError):
             proc.stdin.close()
 
@@ -544,24 +555,21 @@ def rehash_objects(repo: RepoConfig, oids: list[str], timeout: float) -> str | N
     writer = threading.Thread(target=feed, daemon=True)
     timer.start()
     writer.start()
+    assert proc.stdout is not None
     try:
-        bad = _read_batch(proc, oids)
+        yield proc.stdout
     finally:
         timer.cancel()
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
         writer.join(5)
-        assert proc.stdout is not None
         proc.stdout.close()
     if timed_out.is_set():
         raise WorktreeError(f"git cat-file timed out after {timeout:g}s")
-    return bad
 
 
-def _read_batch(proc: subprocess.Popen[bytes], oids: list[str]) -> str | None:
-    out = proc.stdout
-    assert out is not None
+def _read_batch(out: BinaryIO, oids: list[str]) -> str | None:
     for oid in oids:
         header = out.readline().split()
         if (

@@ -117,6 +117,12 @@ CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",
     "agent_config": "the operator, who denied the change to agent configuration",
+    # M4S Task 20
+    "exfil_scan": (
+        "the operator, who sent the change back after the pre-PR scan found a "
+        "possible secret or data leak"
+    ),
+    # end M4S Task 20
 }
 DELTA_KINDS = {
     "semantic": (

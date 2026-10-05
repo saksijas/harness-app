@@ -1,5 +1,7 @@
 {
   "allow": "Allow these changes",
+  "allow_publish": "Allow publish",
+  "back_to_builder": "Back to the builder",
   "cancel": "Cancel delivery",
   "deny": "Deny: back to the builder",
   "manual": "Take over manually",
