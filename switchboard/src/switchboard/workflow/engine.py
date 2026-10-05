@@ -1789,6 +1789,11 @@ class DeliveryEngine:
                     "usage limit reached: the provider rejected the run's requests",
                 ),
             )
+        # M4R Task 11: the stalled build run ended (stall_stop notifies
+        # nothing): its after_run hooks, recorded only (the restart or the
+        # question below is the step's), before the restart can claim it.
+        await self.hooks.after_run(core.get_run(run.id))
+        # end M4R Task 11
         if seq == 1 and hb.auto_restart and cause != "usage_limit":
             next_id = await self._restart_stalled(view, step, run, verdict, cause)
         else:

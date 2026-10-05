@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from switchboard.config import Config
-from switchboard.core import hook_guard
+from switchboard.core import hook_guard, stalls
 from switchboard.core import hooks as operator_hooks
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Question, Run, Task
 from switchboard.core.runs import StepLaunch, WorkspaceBusy
@@ -55,7 +55,6 @@ from switchboard.workflow.engine import (
     DEFAULT_FAILURE_ACTIONS,
     DeliveryEngine,
     HookFailed,
-    _resolve,
 )
 from switchboard.workflow.records import OPEN_STATES, Step, WorkflowView
 from switchboard.workflow.transitions import Conflict
@@ -67,10 +66,6 @@ log = logging.getLogger(__name__)
 HOOK_HOLDER = "core:hook"
 # The task event that marks a build worktree's after_create hooks as passed.
 SETUP_DONE = "hooks.after_create_done"
-# Task 9's `mark_refused(core, step)`: a refused restart's stall row becomes
-# `restart_refused`, inside the hook_failed question's transaction. Resolved
-# lazily (absent until Task 9 lands: nothing to mark).
-MARK_REFUSED = "switchboard.core.stalls:mark_refused"
 PUBLISH_HOOK_ACTIONS = ["retry_validation", "retry_step", "manual", "cancel"]
 _STOPPED = {
     "after_create": "the build run was not started",
@@ -495,15 +490,9 @@ class HookLifecycle:
                 "hook_run_id": outcome.hook_run_id or None,
                 "output_tail": outcome.output_tail,
             },
-            also=lambda: self._restart_refused_tx(step),
+            # Task 9: a refused automatic restart says so on its stall row.
+            also=lambda: stalls.mark_refused_tx(self.core, step),
         )
-
-    def _restart_refused_tx(self, step: Step) -> None:
-        if step.purpose != "restart":
-            return
-        mark = _resolve(MARK_REFUSED)
-        if mark is not None:
-            mark(self.core, step)
 
     async def fail_open_step(
         self, wf_id: str, step_id: str, outcome: operator_hooks.HookOutcome

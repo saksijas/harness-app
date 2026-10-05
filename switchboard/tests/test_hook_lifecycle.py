@@ -68,7 +68,6 @@ No hooks
     hook event (M4, M4L, M4b and M4S E2E artifacts stay unchanged).
 """
 
-import dataclasses
 import json
 import os
 import re
@@ -79,8 +78,9 @@ from types import SimpleNamespace
 import yaml
 
 from switchboard.core import hooks as h
+from switchboard.core.heartbeat import Verdict
 from switchboard.core.models import ACTIVE_RUN_STATUSES
-from switchboard.workflow import hook_lifecycle, records
+from switchboard.workflow import records
 from tests.e2e.m4_harness import (
     BASE_URL,
     CHANGE,
@@ -863,40 +863,58 @@ def test_a_repo_without_hooks_records_nothing(tmp_path, monkeypatch):  # (18)
 
 # --- a refused restart (Task 9's stall row) ----------------------------------------
 
-REFUSED: list[tuple[bool, str, str]] = []
 
-
-def record_refused(core, step) -> None:  # stands in for stalls.mark_refused
-    REFUSED.append((core.conn.in_transaction, step.id, step.purpose))
-
-
-def test_a_refused_restart_marks_its_stall_row_in_the_question_tx(
-    tmp_path, monkeypatch
-):  # (7)
-    monkeypatch.setattr(
-        hook_lifecycle, "MARK_REFUSED", "tests.test_hook_lifecycle:record_refused"
+def stall_rows(w: World) -> list[dict]:
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT outcome, restart_step_id, run_id FROM stalls ORDER BY rowid"
+        ).fetchall()
     )
-    REFUSED.clear()
-    w = World(tmp_path, monkeypatch)
-    w.start()
+    return [dict(r) for r in rows]
+
+
+def test_a_stall_runs_after_run_and_a_refused_restart_marks_its_stall_row(
+    tmp_path, monkeypatch
+):  # (7) (8)
+    x = hooked(
+        tmp_path,
+        monkeypatch,
+        [
+            {"name": "gate", "phase": "before_run"},
+            {"name": "report", "phase": "after_run"},
+        ],
+    )
+    w, a, seen = x.w, x.a, set()
     try:
-        a, seen = Agents(w), set()
-        step, _ = to_build(w, a, seen)
-        outcome = h.HookOutcome(
-            "prep", "before_run", True, "failed", 3, 10, "tail", "hr_000000000001"
+        _, brun = to_build(w, a, seen)
+        before = starts(w)
+        fail(x, "gate")
+        # The heartbeat's verdict (Task 9's handler): the stalled run is
+        # stopped, its after_run hooks run, then the restart step's start
+        # meets the failing before_run hook.
+        w.call(w.manager.stall_handler, Verdict(brun["id"], "silent", "quiet", {}))
+        w.settle()
+        q = w.wait(w.question, "the hook_failed question", 60)
+        assert_hook_failed(
+            w, q, hook="gate", phase="before_run", actions=FIRST_FAILURE_ACTIONS
         )
-
-        wf_id = w.workflow()["id"]
-
-        async def refuse(purpose: str) -> None:
-            view = records.load_view(w.core, wf_id)
-            s = next(s for s in view.steps if s.id == step["id"])
-            restart = dataclasses.replace(s, purpose=purpose)
-            await w.engine.hooks.hook_failed(view, restart, outcome)
-
-        w.call(refuse, "restart")
-        q = w.wait(w.question, "the hook_failed question")
-        assert q["body"]["error_kind"] == "hook_failed"
-        assert [(True, step["id"], "restart")] == REFUSED
+        rstep = w.step("build", "failed", purpose="restart")
+        assert rstep is not None and rstep["run_id"] is None
+        assert starts(w) == before  # the restart never opened a session
+        # The stall row says the restart was refused (in the question's tx).
+        assert stall_rows(w) == [
+            {
+                "outcome": "restart_refused",
+                "restart_step_id": rstep["id"],
+                "run_id": brun["id"],
+            }
+        ]
+        assert [(r["phase"], r["hook"], r["outcome"], r["run_id"]) for r in ws_rows(w)][
+            1:
+        ] == [
+            ("after_run", "report", "ok", brun["id"]),  # the stalled run
+            ("before_run", "gate", "failed", None),  # the restart
+        ]
+        assert all(s["live"] == [] for s in x.spy.seen)
     finally:
         w.stop()
