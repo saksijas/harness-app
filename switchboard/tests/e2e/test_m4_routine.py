@@ -390,6 +390,16 @@ def _tool_call(question: str) -> dict:
 Q_REVIEW = "Should the review also cover the README?"
 
 
+def _review_with_run(w: World) -> dict | None:
+    """The latest review step that has started (running or finished) and
+    has a run row, or None."""
+    for state in ("running", "succeeded"):
+        step = w.step("review", state)
+        if step is not None and w.run_of(step) is not None:
+            return step
+    return None
+
+
 def _codex_review(w: World, a: Agents) -> dict:
     """Admission -> plan gate -> build (Fake Claude) -> freeze -> validate ->
     the review run on the real CodexRuntime. Returns {task, review_run}."""
@@ -398,8 +408,12 @@ def _codex_review(w: World, a: Agents) -> dict:
     assert tg_before == 1  # the plan gate
     a.build(f["build_run"], files=QUEUE_FILES, message="queue: 409 for a locked task")
     a.finish(f["build_run"])
-    review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
-    rrun = w.wait(lambda: w.run_of(review), "the review run row")
+    # The fake app-server can finish the review turn before this thread
+    # polls, so `running` alone races (it failed every time on a fast
+    # machine): wait for the review step that has its run row, whether it
+    # is still running or already done.
+    review = w.wait(lambda: _review_with_run(w), "the review run", 60)
+    rrun = w.run_of(review)
     assert rrun["runtime"] == "codex" and rrun["account"] == "codex-a"
     return {
         "task": f["task"],
