@@ -23,3 +23,10 @@
 - **Second stall.** A Telegram question (continue / scrap / take over) with the recorded cause.
 - **Caps.** Per-task wall time and token or $ caps are recorded from runtime usage. Reaching one asks the operator; it never silently stops.
 - **Fatal vs non-fatal hooks.** Repo setup and teardown hooks are marked fatal (they stop the run) or non-fatal (they warn), as in Symphony's lifecycle (see 011).
+
+## Hook policy (outside reviewer's answer, 2026-10-05; binding for M4R)
+
+- **Configured per hook.** Each hook says whether it is fatal or non-fatal.
+- **Fatal by default:** anything lifecycle-critical, or that mutates git or gates a merge. That covers workspace setup, checkout, required tests and the push/PR step. If a fatal hook fails, the run fails.
+- **Non-fatal by default:** side effects that can fail without killing the task, such as Telegram or Slack notifications, metrics, and optional lint. A failure is recorded and the run continues.
+- **No agent-registered hooks.** Agents can never register or change hooks. Hooks live in operator config, behind the agent-config gate.

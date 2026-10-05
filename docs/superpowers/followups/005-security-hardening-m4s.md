@@ -29,3 +29,15 @@
 3. **Per-role tool allowlists** for the planner, builder, reviewer and stack reviewer, recorded in the persona snapshot.
 4. **Rule-of-Two check.** For each role, a test asserts it never holds all three of: untrusted input, sensitive access, and external communication or state change.
 5. **Tracker tokens stay on the host** (already true for GitHub and Linear). Add a test so it stays true for every intake source.
+
+## Egress design (outside reviewer's answer, 2026-10-05; binding for M4S)
+
+- **One network namespace plus an allowlisting proxy per role**, not a single host firewall. The allowlist is by destination host, per role.
+- **Reviewer:** almost no egress (model APIs only).
+- **Builder:** pinned package and git hosts only.
+- **Validation:** stays offline (it already does; builder egress is the gap).
+- **Avoid:**
+  - DNS that bypasses the proxy
+  - wildcard registries
+  - secrets in a proxy path the agent can read
+  - trusting the model to "only call safe URLs"
