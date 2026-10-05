@@ -610,6 +610,44 @@ def _items(rv) -> list[str]:
     return [str(p["url"]) for p in rv.prs]
 
 
+# M4b final fix 7: a start or rerun reuses the stored PR list, so a list in
+# the wrong order, or with a PR that is no longer open, can never succeed.
+# The refusal names the way out: a new stack review, in the suggested order
+# (or without the closed PR), which the dashboard offers prefilled.
+DEAD_ENDS = ("wrong_order", "not_open")
+
+
+def _way_out(rv, exc: StackRefused) -> StackRefused:
+    if exc.kind not in DEAD_ENDS:
+        return exc
+    if exc.kind == "wrong_order" and exc.suggestion:
+        order = tuple(exc.suggestion)
+    elif exc.kind == "not_open" and exc.pr is not None:
+        order = tuple(n for n in (int(p["number"]) for p in rv.prs) if n != exc.pr)
+    else:
+        return exc
+    if not order:
+        return StackRefused(
+            exc.kind, exc.reason, "no open PR of this stack is left to review"
+        )
+    nums = ", ".join(f"#{n}" for n in order)
+    return StackRefused(
+        exc.kind, exc.reason, f"create a new stack review with {nums}", suggestion=order
+    )
+
+
+def _refused_start_tx(core: Core, review_id: str, exc: StackRefused) -> None:
+    """Spec §11: `stack.refused` on the review when a draft's start is
+    refused (kind and suggested order only; no PR-author text)."""
+    core._event(
+        "stack_review",
+        review_id,
+        "stack.refused",
+        kind=exc.kind,
+        suggested_order=list(exc.suggestion) if exc.suggestion else None,
+    )
+
+
 async def start_stack_review(
     engine: "DeliveryEngine",
     review_id: str,
@@ -632,13 +670,19 @@ async def start_stack_review(
             "use Rerun for a new snapshot",
         )
     task_id = rv.draft_task_id
-    adm = await check_stack_admission(
-        engine,
-        _items(rv),
-        repo_alias=rv.repo,
-        personas=StackPersonas(**{k: rv.personas.get(k) for k in KEYS}),
-    )
-    taken = await take_snapshot(engine, adm, new_id("ss"))
+    try:
+        adm = await check_stack_admission(
+            engine,
+            _items(rv),
+            repo_alias=rv.repo,
+            personas=StackPersonas(**{k: rv.personas.get(k) for k in KEYS}),
+        )
+        taken = await take_snapshot(engine, adm, new_id("ss"))
+    except StackRefused as exc:
+        out = _way_out(rv, exc)  # M4b final fix 7
+        with core.tx():
+            _refused_start_tx(core, review_id, out)
+        raise out from None
     max_body = engine.config.settings.stack_review.max_body_excerpt
     with core.tx():
         if (dup := _duplicate_admit(core, review_id, message_id)) is not None:
@@ -692,13 +736,16 @@ async def rerun_stack_review(
             "a review of this stack is running",
             "wait for it to finish, or cancel its task first",
         )
-    adm = await check_stack_admission(
-        engine,
-        _items(rv),
-        repo_alias=rv.repo,
-        personas=StackPersonas(**{k: rv.personas.get(k) for k in KEYS}),
-    )
-    taken = await take_snapshot(engine, adm, new_id("ss"))
+    try:
+        adm = await check_stack_admission(
+            engine,
+            _items(rv),
+            repo_alias=rv.repo,
+            personas=StackPersonas(**{k: rv.personas.get(k) for k in KEYS}),
+        )
+        taken = await take_snapshot(engine, adm, new_id("ss"))
+    except StackRefused as exc:
+        raise _way_out(rv, exc) from None  # M4b final fix 7
     max_body = engine.config.settings.stack_review.max_body_excerpt
     with core.tx():
         if (dup := _duplicate_admit(core, review_id, message_id)) is not None:

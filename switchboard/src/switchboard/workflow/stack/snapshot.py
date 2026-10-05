@@ -89,6 +89,7 @@ def order_problems(metas: Sequence[PrMeta]) -> StackRefused | None:
                 f"PR #{m.number} is {m.state.lower()}; remove it from the list",
                 "the next PR's base is probably the default branch now; check it "
                 "on GitHub",
+                pr=m.number,
             )
     for k in range(1, len(metas)):
         prev, cur = metas[k - 1], metas[k]

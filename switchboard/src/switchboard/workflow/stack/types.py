@@ -31,6 +31,8 @@ class StackRefused(Exception):
         reason: str,
         fix: str = "",
         suggestion: tuple[int, ...] | None = None,
+        *,
+        pr: int | None = None,
     ) -> None:
         # Explicit (not `assert`): `python -O` must not let a typo through.
         if kind not in REFUSAL_KINDS:
@@ -38,6 +40,9 @@ class StackRefused(Exception):
         super().__init__(f"{reason}; fix: {fix}" if fix else reason)
         self.kind, self.reason, self.fix = kind, reason, fix
         self.suggestion = suggestion
+        # M4b final fix 7: the PR a `not_open` refusal names (not in the
+        # detail; start and rerun suggest the list without it).
+        self.pr = pr
 
     def to_detail(self) -> dict[str, Any]:
         return {
