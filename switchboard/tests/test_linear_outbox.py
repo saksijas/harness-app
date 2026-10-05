@@ -589,3 +589,36 @@ async def test_id_taken_on_create_fails_visibly(outbox_world, monkeypatch):
     op = w.op(t, "comment", "plan_approved")
     assert (op.state, op.error) == ("failed", "Linear refused it (ID_TAKEN)")
     assert op.receipt is None
+
+
+# M4L final fixes (3): the delivery is cancelled while the state op reads
+# the issue (the await before the send). Failure mode: the move to Started
+# is sent after the cancel. Expected: the op is skipped, no state change.
+async def test_final_cancel_during_the_state_read_sends_nothing(
+    outbox_world, monkeypatch
+):
+    from switchboard.linear.client import LinearClient
+
+    w = outbox_world
+    t = await w.delivery(at="approved")
+    real = LinearClient.issue_state
+
+    async def racing(self, issue_id):
+        got = await real(self, issue_id)
+        with w.core.tx():
+            w.core.conn.execute(
+                "UPDATE workflows SET status = 'cancelled' WHERE id = ?", (t.wf_id,)
+            )
+        return got
+
+    monkeypatch.setattr(LinearClient, "issue_state", racing)
+    before = w.fake.state_of(t.issue_id)
+    await w.pump()
+    op = w.op(t, "state", "plan_approved")
+    assert (op.state, op.error, op.attempts) == (
+        "skipped",
+        "the delivery stopped before this was sent",
+        0,
+    )
+    assert w.fake.state_of(t.issue_id) == before
+    assert "SbIssueUpdateState" not in w.fake.mutations()

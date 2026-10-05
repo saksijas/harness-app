@@ -265,7 +265,9 @@ class LinearOutbox:
             return self._finish(op.id, "failed", None, _refused(exc))
         except _BadRequest:
             return self._finish(op.id, "failed", None, BAD_REQUEST)
-        if stopped:
+        # M4L final fixes (3): read again after the awaits above (the state
+        # read, a reconcile): a cancel that landed meanwhile sends nothing.
+        if stopped or (op.milestone != "stopped" and self._stopped(op.task_id)):
             return self._finish(op.id, "skipped", None, STOPPED)
         if op.attempts >= MAX_ATTEMPTS:
             return self._finish(
