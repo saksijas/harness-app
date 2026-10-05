@@ -112,15 +112,15 @@ class ValidationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     commands: list[ValidationCommand] = Field(default_factory=list, max_length=20)
-    # Plan review I3 (unattended): on a macOS laptop a `network: true` command
-    # is refused unless the operator opts this repo in explicitly; sandbox-exec
-    # with network open is weaker than bubblewrap's namespace (spec §5.3).
+    # M4S Task 9: UNUSED. Validation is always offline (spec §5.7): a
+    # `network: true` command is refused whatever these say. Kept so existing
+    # repos.yaml files still load; load_config warns when one is set.
+    # Was (plan review I3): the macOS laptop opt-in for `network: true`.
     macos_network: bool = False
-    # M4 final security review (I3): the same opt-in on a Linux laptop
-    # (bubblewrap started by the daemon as the operator). A server's
-    # check-worker needs none. Separate from macos_network, so an existing
-    # macOS opt-in never opens the network on Linux.
+    # M4S Task 9: UNUSED, as above. Was (M4 final security review I3): the
+    # same opt-in on a Linux laptop.
     linux_network: bool = False
+    # end M4S Task 9
 
     @model_validator(mode="after")
     def _unique_names(self) -> Self:
@@ -705,6 +705,7 @@ class Config(BaseModel):
             warn_ignored_repo_keys(entries, path)  # M4 Task 1 fixes
             current = {r.alias: r for r in self.repos}
             fresh = [r for r in merged if current.get(r.alias) != r]
+            warn_network_validation(fresh, path)  # M4S Task 9
             candidate = self.model_copy(update={"repos": merged})
             # M4 Task 1 fixes: model_copy skips the model validators; the
             # rule startup enforces is checked on the candidate list here.
@@ -815,6 +816,47 @@ def warn_ignored_repo_keys(entries: object, source: Path) -> None:
 # end M4 Task 1 fixes
 
 
+# M4S Task 9
+def warn_network_validation(repos: list["RepoConfig"], source: Path) -> None:
+    """Validation is always offline (spec §5.7). A config that still asks for
+    the network loads (the daemon starts, doctor can list it), but each such
+    repo gets one warning naming its `network: true` commands and the fix
+    (admission refuses the repo until it is fixed), and one naming the old
+    opt-in keys it sets, which are UNUSED. Names only, never values."""
+    # Imported here: workflow.validation imports this module.
+    from switchboard.workflow.validation import NETWORK_REFUSED, network_commands
+
+    log = logging.getLogger(__name__)
+    for repo in repos:
+        if repo.validation is None:
+            continue
+        if names := network_commands(repo.validation):
+            log.warning(
+                "%s: repo %r: validation commands %s ask for the network, so "
+                "deliveries are refused; fix: %s",
+                source,
+                repo.alias,
+                ", ".join(names),
+                NETWORK_REFUSED,
+            )
+        keys = [
+            f"validation.{k}"
+            for k in ("macos_network", "linux_network")
+            if getattr(repo.validation, k)
+        ]
+        if keys:
+            log.warning(
+                "%s: repo %r sets %s, which are UNUSED since M4S (validation is "
+                "always offline) and ignored; fix: remove them",
+                source,
+                repo.alias,
+                ", ".join(keys),
+            )
+
+
+# end M4S Task 9
+
+
 def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
     """Take a secret out of the environment so no child process inherits it."""
     return environ.pop(name, None) or None
@@ -921,6 +963,7 @@ def load_config(config_dir: Path) -> Config:
         repos=repo_entries,
     )
     warn_ignored_repo_keys(repo_entries, repos_path)  # M4 Task 1 fixes
+    warn_network_validation(config.repos, repos_path)  # M4S Task 9
     config._remember_dir(config_dir, repos_sig)
     return config
 
