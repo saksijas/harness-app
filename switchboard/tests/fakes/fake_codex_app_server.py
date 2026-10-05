@@ -140,6 +140,9 @@ def handle(message: dict) -> None:
         turns = SCRIPT.get("turns", [])
         steps = turns[state["turn_index"]] if state["turn_index"] < len(turns) else []
         state["turn_index"] += 1
+        # M4 Task 18
+        t18_capture(message.get("params") or {})
+        # end M4 Task 18
         run_steps(steps)
     elif method == "turn/interrupt":
         if SCRIPT.get("interrupt_error"):
@@ -199,6 +202,61 @@ def complete(spec: dict | None) -> None:
     )
 
 
+# M4 Task 18: a turn step {"write": {"path": "<relative to the thread cwd>",
+# "text": "..."}} writes a file before the next step. @STEP_ID@,
+# @REVIEWED_SHA@, @BASE_SHA@ and @DIGEST@ (also @REPOSITORY@, @BRANCH@) are
+# taken from the "Binding" block of the turn/start input text, so a scripted
+# reviewer can echo a binding it was only told in its prompt.
+T18_BINDING_KEYS = {
+    "step_id": "@STEP_ID@",
+    "reviewed_sha": "@REVIEWED_SHA@",
+    "base_sha": "@BASE_SHA@",
+    "evidence_digest": "@DIGEST@",
+    "repository": "@REPOSITORY@",
+    "branch": "@BRANCH@",
+}
+
+
+def t18_capture(params: dict) -> None:
+    text = "".join(
+        item.get("text", "")
+        for item in params.get("input") or []
+        if isinstance(item, dict)
+    )
+    binding: dict[str, str] = {}
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if not line.startswith("Binding"):
+            continue
+        for entry in lines[i + 1 :]:
+            if not entry.startswith("- "):
+                break
+            key, _, value = entry[2:].partition(": ")
+            if key in T18_BINDING_KEYS:
+                binding[key] = value.strip()
+        break
+    state["binding"] = binding
+    state["cwd"] = params.get("cwd") or os.getcwd()
+
+
+def t18_fill(text: str) -> str:
+    for key, token in T18_BINDING_KEYS.items():
+        text = text.replace(token, state.get("binding", {}).get(key, token))
+    return text
+
+
+def t18_write(spec: dict) -> None:
+    text = t18_fill(spec.get("text", ""))
+    path = os.path.join(state.get("cwd") or os.getcwd(), t18_fill(spec["path"]))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(text)
+    log({"wrote": spec["path"]})
+
+
+# end M4 Task 18
+
+
 def run_steps(steps: list) -> None:
     done = False
     for step in steps:
@@ -243,6 +301,10 @@ def run_steps(steps: list) -> None:
         elif "complete" in step:
             complete(step["complete"])
             done = True
+        # M4 Task 18
+        elif "write" in step:
+            t18_write(step["write"])
+        # end M4 Task 18
     if not done:
         complete(None)
 
