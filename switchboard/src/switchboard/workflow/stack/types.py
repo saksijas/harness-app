@@ -31,6 +31,8 @@ class StackRefused(Exception):
         reason: str,
         fix: str = "",
         suggestion: tuple[int, ...] | None = None,
+        *,
+        pr: int | None = None,
     ) -> None:
         # Explicit (not `assert`): `python -O` must not let a typo through.
         if kind not in REFUSAL_KINDS:
@@ -38,6 +40,9 @@ class StackRefused(Exception):
         super().__init__(f"{reason}; fix: {fix}" if fix else reason)
         self.kind, self.reason, self.fix = kind, reason, fix
         self.suggestion = suggestion
+        # M4b final fix 7: the PR a `not_open` refusal names (not in the
+        # detail; start and rerun suggest the list without it).
+        self.pr = pr
 
     def to_detail(self) -> dict[str, Any]:
         return {
@@ -117,6 +122,9 @@ class TakenSnapshot:
     top_head_sha: str
     agent_config_paths: tuple[str, ...]
     digest: str
+    # M4b final fix C1: merge-base(the fetched default branch, the combined
+    # base): where the review checklist is read (never an untrusted base).
+    trusted_base_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +160,7 @@ class SnapshotRow:
     notified_at: str | None
     superseded_by: str | None
     taken_at: str
+    trusted_base_sha: str | None = None  # M4b final fix C1 (migration 7)
 
 
 @dataclass(frozen=True)

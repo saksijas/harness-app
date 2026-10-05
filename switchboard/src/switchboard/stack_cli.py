@@ -23,7 +23,7 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.store import connect
 from switchboard.workflow.stack import intake as stack_intake
 from switchboard.workflow.stack import records as srec
-from switchboard.workflow.stack.export import render_markdown
+from switchboard.workflow.stack.export import linear_keys, render_markdown
 from switchboard.workflow.stack.types import StackRefused, StackView
 
 # C0 controls except \t and \n, DEL, C1 controls, and the bidirectional
@@ -98,7 +98,7 @@ def run(args: argparse.Namespace, config: Config) -> int:
             return _add(args, config, core)
         if args.stack_command == "list":
             return _list(args, core)
-        return _export(args, core)
+        return _export(args, core, linear_keys(config))
     except (sqlite3.Error, PermissionError) as exc:
         return _error(
             f"cannot use the database {config.settings.db_path}: {exc}",
@@ -191,7 +191,7 @@ def _list(args: argparse.Namespace, core: Core) -> int:
 # --- export ------------------------------------------------------------------------
 
 
-def _export(args: argparse.Namespace, core: Core) -> int:
+def _export(args: argparse.Namespace, core: Core, keys: tuple[str, ...] = ()) -> int:
     try:
         view = srec.load_stack_view(core, args.review_id, args.snapshot)
     except NotFound as exc:
@@ -206,7 +206,7 @@ def _export(args: argparse.Namespace, core: Core) -> int:
             f"snapshot {snap.id} has no PR #{args.pr}",
             "name one of: " + " ".join(f"#{p.number}" for p in view.prs),
         )
-    text = render_markdown(view, pr=args.pr)
+    text = render_markdown(view, pr=args.pr, linear_keys=keys)
     if snap is not None:
         text = (
             text.rstrip("\n")

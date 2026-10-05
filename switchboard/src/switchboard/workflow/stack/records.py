@@ -60,6 +60,7 @@ def snapshot_row(row: sqlite3.Row) -> SnapshotRow:
         notified_at=row["notified_at"],  # UNUSED (drift ruling, Task 10)
         superseded_by=row["superseded_by"],
         taken_at=row["taken_at"],
+        trusted_base_sha=row["trusted_base_sha"],  # M4b final fix C1
     )
 
 

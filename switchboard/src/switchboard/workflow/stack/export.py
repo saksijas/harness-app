@@ -29,6 +29,7 @@ agent or a PR author chose. A cut to `MAX_EXPORT` closes any fence or
 
 import re
 from collections.abc import Sequence
+from contextvars import ContextVar
 from urllib.parse import quote
 
 from switchboard.workflow import body
@@ -130,14 +131,33 @@ def _unlink(text: str) -> str:
     )
 
 
+# M4b final fixes: Linear references are broken as M4L's ruling has it for a
+# Linear delivery's body: the configured team keys only (`linear_keys`, from
+# every repo's `linear_team`), in prose, code spans and fences alike (Linear's
+# integration reads the comment the operator pastes). Without keys (no Linear
+# configured) "ENG-12" or "UTF-8" stay as written. Set per render_markdown
+# call, so the module stays pure.
+_KEYS: ContextVar[tuple[str, ...]] = ContextVar("stack_export_linear_keys", default=())
+
+
+def linear_keys(config: object) -> tuple[str, ...]:
+    """Every repo's configured `linear_team` (M4L's PR body uses the same)."""
+    repos = getattr(config, "repos", ()) or ()
+    return tuple(sorted({r.linear_team for r in repos if r.linear_team}))
+
+
 def _text(value: object, cap: int) -> str:
     """A single-line untrusted value, inert in prose."""
-    return body._line(_unlink(str(value)), cap)
+    return body._line(_unlink(str(value)), cap, linear_keys=_KEYS.get())
 
 
 def _code(value: object, cap: int) -> str:
     """An untrusted value in a code span (paths, branch names, SHAs)."""
-    return f"`{body._code(str(value), cap) or ' '}`"
+    return f"`{body._code(str(value), cap, linear_keys=_KEYS.get()) or ' '}`"
+
+
+def _fenced(value: str, cap: int) -> str:
+    return body._fenced(value, cap, linear_keys=_KEYS.get())
 
 
 def _short(sha: str | None) -> str:
@@ -153,7 +173,7 @@ def _pr(slug: str, number: int) -> str:
 def _loc(f: FindingRow) -> str:
     if not f.file:
         return ""
-    loc = body._code(f.file, PATH_CAP)
+    loc = body._code(f.file, PATH_CAP, linear_keys=_KEYS.get())
     if f.line_start is not None:
         loc += f":{f.line_start}"
         if f.line_end is not None and f.line_end != f.line_start:
@@ -183,7 +203,7 @@ def _finding(f: FindingRow) -> list[str]:
     ):
         value = b.get(key)
         if value:
-            details += [f"{label}:", "", body._fenced(str(value), DETAIL_CAP), ""]
+            details += [f"{label}:", "", _fenced(str(value), DETAIL_CAP), ""]
     tests = [t for t in b.get("required_tests") or [] if t]
     if tests:
         details += ["Tests:", ""]
@@ -205,7 +225,7 @@ def _counts(found: Sequence[FindingRow]) -> str:
 def _verdict_lines(found: Sequence[FindingRow], summary: str) -> list[str]:
     lines = [_counts(found), ""]
     if summary:
-        lines += [body._fenced(summary, SUMMARY_CAP), ""]
+        lines += [_fenced(summary, SUMMARY_CAP), ""]
     return lines
 
 
@@ -298,9 +318,19 @@ def _fit(text: str) -> str:
     return cut + tail
 
 
-def render_markdown(view: StackView, *, pr: int | None = None) -> str:
+def render_markdown(
+    view: StackView, *, pr: int | None = None, linear_keys: tuple[str, ...] = ()
+) -> str:
     """The export; `pr` limits it to that PR's section (no cross-stack, no
-    notes)."""
+    notes); `linear_keys`: the configured Linear team keys to break."""
+    token = _KEYS.set(tuple(linear_keys))
+    try:
+        return _render(view, pr)
+    finally:
+        _KEYS.reset(token)
+
+
+def _render(view: StackView, pr: int | None) -> str:
     snap, slug = view.snapshot, view.review.repo_slug
     title = f"## Switchboard stack review: {_code(slug, REF_CAP)}"
     if snap is None:

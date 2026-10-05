@@ -173,7 +173,8 @@ def test_the_execution_record_index_and_roadmap() -> None:
         "PLACEHOLDER",
         "no separate review; final review",
         "headRefOid",
-        "Open; final fix round",
+        "## Final fix round",  # M4b final fix 17: the open items are fixed
+        "**Fixed**",
     ):
         assert needle in text, needle
     for ruling in ("S1", "S2", "S3", "S4", "S5", "S6", "S7"):

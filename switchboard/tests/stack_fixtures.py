@@ -169,6 +169,14 @@ class Stack:
         tips = [self._ref(base_ref_name(ss, p)) for p in range(1, len(metas) + 1)]
         return heads, tips
 
+    def trusted(self, snap_id: str | None = None, branch: str = "main") -> str:
+        """M4b final fix C1: fetch the default branch into the snapshot's
+        `trusted` ref (as Task 4's fetch_stack does) and return its tip."""
+        ref = f"refs/switchboard/stack/{snap_id or self.snap_id}/trusted"
+        spec = f"+refs/heads/{branch}:{ref}"
+        git("fetch", "-q", "--no-tags", str(self.bare), spec, cwd=self.repo.path)
+        return self._ref(ref)
+
     def _ref(self, ref: str) -> str:
         # The ref's value only: peeling (`^{commit}`) would parse the object,
         # which newer git hash-checks; the planted-object tests need the name.

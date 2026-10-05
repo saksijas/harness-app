@@ -261,6 +261,7 @@ def api_router(
             task = wq.task_of(core, q)
             # M4L final fixes (22): "Linear issue ENG-1" for a Linear task (D3).
             extra = {"task_id": task.id, "task_title": agent_title(task)}
+            extra["workflow_kind"] = task.workflow  # M4b final fix 6
         return QuestionOut(**asdict(q), **extra)
 
     # end M4 Task 9

@@ -26,7 +26,15 @@ Failure modes, written down first:
 import re
 
 from tests.e2e.m4_harness import rejected_problems
-from tests.e2e.m4b_harness import StackAgents, StackWorld, inert_problems, lock_packet
+from tests.e2e.m4b_harness import (
+    StackAgents,
+    StackWorld,
+    export_md,
+    get_stack,
+    inert_problems,
+    lock_packet,
+    post_stack,
+)
 
 # Agent-written finding text that would be live Markdown if pasted raw.
 EVIL_SUMMARY = (
@@ -77,7 +85,7 @@ def test_m4b_cross_stack(tmp_path, monkeypatch):
     w.start()
     a = StackAgents(w)
     try:
-        resp = w.request([11, 12, 13])
+        resp = post_stack(w, [11, 12, 13])
         assert resp.status_code == 201, resp.text
         snap = resp.json()["snapshot"]
         for n in (11, 12, 13):
@@ -106,7 +114,7 @@ def test_m4b_cross_stack(tmp_path, monkeypatch):
         w.wait_status("completed")
         assert len(w.fake("claude").started) == 4  # no new run for the retries
 
-        done = w.review()
+        done = get_stack(w)
         s = done["snapshot"]
         assert s["freshness"] == "current"
         assert all(p["findings"] == [] for p in s["prs"])  # (6)
@@ -125,7 +133,7 @@ def test_m4b_cross_stack(tmp_path, monkeypatch):
         )
         assert f["summary_plain"] == EVIL_SUMMARY  # data, for the dashboard
 
-        md = w.export_md()  # (7)
+        md = export_md(w)  # (7)
         cross = md.split("### Cross-stack", 1)[1]
         assert "**Changes suggested**: 1 important." in cross
         assert f"PRs #11, #13 `api/routes.py:4-9` in `{f['commit_sha'][:7]}`" in cross
@@ -143,7 +151,7 @@ def test_m4b_cross_stack(tmp_path, monkeypatch):
             "evil" not in u for u in re.findall(r"\]\(([^)]*)\)", md)
         )
 
-        only12 = w.export_md(pr=12)
+        only12 = export_md(w, "?pr=12")
         assert "### PR [#12]" in only12
         assert "### PR [#11]" not in only12 and "### PR [#13]" not in only12
         assert "### Cross-stack" not in only12 and "### Notes" not in only12

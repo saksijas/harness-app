@@ -3050,6 +3050,17 @@
               }
             ],
             "title": "Workflow Id"
+          },
+          "workflow_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Kind"
           }
         },
         "required": [
@@ -4496,7 +4507,7 @@
         "type": "object"
       },
       "StackRefusedOut": {
-        "description": "The 404/409/422 body of a refused create, start or rerun.",
+        "description": "The body of every stack API error (M4b final fix 9): a refused\ncreate, start or rerun, an unknown review or snapshot (`not_found`),\nstack reviews off (`not_running`), a running review's or a too early\n\"Check now\" (`running`, `too_soon`), a malformed request\n(`bad_request`).",
         "properties": {
           "detail": {
             "$ref": "#/components/schemas/StackRefusalOut"
@@ -4704,6 +4715,17 @@
               }
             ],
             "title": "Question Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           },
           "seq": {
             "title": "Seq",
@@ -7691,6 +7713,13 @@
             "description": "Successful Response"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
             "description": "no such stack review or snapshot"
           },
           "422": {
@@ -7709,7 +7738,7 @@
     },
     "/api/stack-reviews/{review_id}/check": {
       "post": {
-        "description": "\"Check now\": the latest snapshot's freshness from GitHub (at most\nonce per `check_min_seconds`; a running review is not checked).",
+        "description": "\"Check now\": the freshness of the snapshot shown (`?snapshot=`,\nelse the latest) from GitHub. M4b final fix 10: a running review is\na 409 `running` (its finish checks it) and a check within\n`check_min_seconds` of the last one a 429 `too_soon` (Retry-After),\nso the page says why nothing was checked.",
         "operationId": "check_stack_review_api_stack_reviews__review_id__check_post",
         "parameters": [
           {
@@ -7719,6 +7748,22 @@
             "schema": {
               "title": "Review Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "snapshot",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot"
             }
           },
           {
@@ -7750,10 +7795,24 @@
             "description": "Successful Response"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
             "description": "no such stack review or snapshot"
           },
           "409": {
-            "description": "stack reviews are not running"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "running, or off"
           },
           "422": {
             "content": {
@@ -7764,6 +7823,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
+            "description": "checked moments ago"
           }
         },
         "summary": "Check Stack Review"
@@ -7844,6 +7913,13 @@
             "description": "Successful Response"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackRefusedOut"
+                }
+              }
+            },
             "description": "no such stack review or snapshot"
           },
           "422": {

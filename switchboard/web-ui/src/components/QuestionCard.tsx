@@ -139,6 +139,8 @@ export function QuestionCard({
   const yesNo = !workflow && (question.kind === "permission" || question.kind === "approval");
   const title = workflowTitle(question) ?? TITLES[question.kind] ?? question.kind;
   // end M4 Task 19
+  // M4b final fix 6: a stack review's question cancels a review.
+  const stack = isStackQuestion(question);
   // After a success, nothing more is sent until the refetch shows the answer.
   const busy = answer.isPending || answer.isSuccess;
   const send = (value: Answer) => {
@@ -224,11 +226,17 @@ export function QuestionCard({
       )}
       {/* M4 Task 19: failure, cap and agent-config questions of a workflow. */}
       {pending && workflow && (question.kind === "failure" || gate === "agent_config") && (
-        <WorkflowActions body={body} busy={busy} onSend={send} />
+        <WorkflowActions
+          body={body}
+          busy={busy}
+          onSend={send}
+          confirm={stack ? STACK_CONFIRM : CONFIRM}
+          kind={stack ? "review_stack" : undefined}
+        />
       )}
       {/* M4b Task 16: Allow / Cancel with Telegram's labels (shared table). */}
       {pending && workflow && gate === "stack_config" && (
-        <WorkflowActions body={body} busy={busy} onSend={send} confirm={STACK_CONFIRM} />
+        <WorkflowActions body={body} busy={busy} onSend={send} confirm={STACK_CONFIRM} kind="review_stack" />
       )}
       {/* end M4 Task 19 */}
       {pending && question.kind === "decision" && (
@@ -477,10 +485,17 @@ const WORKFLOW_TITLES: Record<string, string> = {
   stack_config: "Agent configuration in the stack", // M4b Task 16
 };
 
+/** M4b final fix 6: a question of a stack review's workflow (its kind, or
+ * the stack gate for a server that does not send the kind yet). */
+function isStackQuestion(question: Question): boolean {
+  return question.workflow_kind === "review_stack" || question.body.gate === "stack_config";
+}
+
 function workflowTitle(question: Question): string | undefined {
   if (question.run_id || !question.workflow_id) return undefined;
   const body = question.body;
   if (question.kind === "approval") return WORKFLOW_TITLES[str(body.gate)];
+  if (question.kind === "failure" && isStackQuestion(question)) return "Stack review failed";
   if (question.kind === "failure") return WORKFLOW_TITLES[str(body.error_kind)] ?? "Delivery failed";
   return undefined;
 }
@@ -489,6 +504,12 @@ function workflowTitle(question: Question): string | undefined {
 // M4 final product: the one action-label table, shared with Telegram
 // (switchboard/channels/render.py reads the same file).
 const ACTION_LABELS: Record<string, string> = actionLabels;
+
+/** M4b final fix 6: a workflow kind's own label (`review_stack.cancel`)
+ * before the shared one, as Telegram does. */
+export function actionLabel(action: string, kind?: string): string {
+  return (kind && ACTION_LABELS[`${kind}.${action}`]) || ACTION_LABELS[action] || action;
+}
 
 const CONFIRM: Record<string, string> = {
   publish_draft:
@@ -515,11 +536,13 @@ function WorkflowActions({
   busy,
   onSend,
   confirm = CONFIRM, // M4b Task 16
+  kind, // M4b final fix 6
 }: {
   body: Body;
   busy: boolean;
   onSend: (answer: Answer) => void;
   confirm?: Record<string, string>;
+  kind?: string;
 }) {
   const [note, setNote] = useState("");
   const actions = failureActions(body);
@@ -550,7 +573,7 @@ function WorkflowActions({
             disabled={busy}
             onClick={() => send(action)}
           >
-            {ACTION_LABELS[action] ?? action}
+            {actionLabel(action, kind)}
           </button>
         ))}
       </div>

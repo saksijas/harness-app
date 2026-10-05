@@ -87,7 +87,7 @@
         "buttons": [
           [
             "Allow these changes",
-            "Cancel delivery"
+            "Cancel review"
           ]
         ],
         "gate": "\ud83e\udded Stack review of 3 PRs on octo/app",
@@ -154,7 +154,7 @@
         "events_added_by_1000_queue_passes": 0,
         "step": "5 the combined review waits for claude-a",
         "telegram_count": 1,
-        "waiting_reason": "Stack review waiting for a claude account: claude-a: weekly cooldown until 2026-10-05 12:00Z"
+        "waiting_reason": "Whole-stack review waiting for a claude account: claude-a: weekly cooldown until 2026-10-05 12:00Z"
       },
       {
         "notice_rows": [
@@ -345,7 +345,7 @@
       {
         "buttons": [
           [
-            "Cancel delivery"
+            "Cancel review"
           ]
         ],
         "checkouts": [],
@@ -423,7 +423,7 @@
           ]
         ],
         "telegram": [
-          "\ud83e\udded Stack review: octo/app #11, #12, #13 \u00b7 stack review"
+          "\ud83e\udded Stack review of 3 PRs on octo/app"
         ],
         "workflow": "cancelled"
       }

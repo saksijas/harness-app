@@ -173,8 +173,9 @@ def insert_snapshot_tx(
     core.conn.execute(
         "INSERT INTO stack_snapshots (id, review_id, seq, task_id, workflow_id,"
         " digest, base_ref, base_sha, combined_base_sha, top_head_sha,"
-        " agent_config_paths_json, freshness, freshness_json, checked_at, taken_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'current', '[]', ?, ?)",
+        " agent_config_paths_json, freshness, freshness_json, checked_at, taken_at,"
+        " trusted_base_sha)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'current', '[]', ?, ?, ?)",
         (
             taken.id,
             review_id,
@@ -189,6 +190,7 @@ def insert_snapshot_tx(
             json.dumps(list(taken.agent_config_paths)),
             now,
             now,
+            taken.trusted_base_sha,  # M4b final fix C1
         ),
     )
     for p in taken.prs:

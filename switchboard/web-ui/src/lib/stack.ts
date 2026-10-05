@@ -95,10 +95,15 @@ const STEP_LABELS: Record<string, string> = {
 export const stepLabel = (state: string | null): string =>
   state === null ? "waiting" : (STEP_LABELS[state] ?? state);
 
-/** The PRs a stale snapshot's changes name, each once, in order. */
+/** Changes that make a snapshot stale (freshness.STALE_FIELDS); a state
+ * change alone (a PR merged or closed) is not "changed" (M4b final fix 11). */
+const STALE_FIELDS = new Set(["head", "base"]);
+
+/** The PRs a stale snapshot's head or base changes name, each once, in order. */
 export function changedPrs(snapshot: StackSnapshot): number[] {
   const seen: number[] = [];
   for (const c of snapshot.changes) {
+    if (!STALE_FIELDS.has(String(c.field))) continue;
     const n = c.pr;
     if (typeof n === "number" && !seen.includes(n)) seen.push(n);
   }

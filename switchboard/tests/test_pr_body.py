@@ -75,8 +75,12 @@ def test_agent_text_is_neutralised():
             commit_subjects=["fix @admin #2 <i>"],
         )
     )
-    assert "<script>" not in text and "<img" not in text and "<b>" not in text
-    assert "<i>" not in text
+    # M4b final fix 15 (deliberate): fenced summaries are literal (GitHub
+    # renders nothing inside a fence); everything outside a fence is escaped.
+    md = outside_fences(text)
+    assert "<script>" not in md and "<img" not in md and "<b>" not in md
+    assert "<i>" not in text and "<b>" not in text
+    assert "```text\n<script>x</script>" in text
     assert "@octocat" not in text and f"@{ZWJ}octocat" in text and f"#{ZWJ}1" in text
     assert "@team" not in text and "@admin" not in text and f"#{ZWJ}2" in text
     assert "\x00" not in text
@@ -474,3 +478,25 @@ def test_text_without_linear_references_is_unchanged():
 
 
 # end M4L wave-1 fixes (7a)
+
+
+# M4b final fix 15: GitHub shows a fenced code block literally, so HTML
+# escaping inside a fence shows up as a visible `&lt;`. Failure modes,
+# written first: `<`, `>` or `&` in a plan or verdict summary reaches the
+# body as an entity; the fence-length rule or Linear-ref breaking is lost
+# with the escaping; single-line fields and code spans stop escaping (they
+# are not fences: there `<b>` would render).
+def test_fenced_text_is_literal_not_html_escaped():
+    summary = "if a < b && c > d: keep <details>; R&D ``` x"
+    text = b.render(inputs(plan_summary=summary, notes=["a <b>c</b> & d"]))
+    assert "````text\n" + summary + "\n````" in text
+    fenced = text.split("````text\n", 1)[1].split("\n````", 1)[0]
+    assert "&lt;" not in fenced and "&gt;" not in fenced and "&amp;" not in fenced
+    assert "a \\<b\\>c\\</b\\> \\& d" in text  # a single-line field: escaped
+
+
+def test_fenced_text_still_breaks_linear_refs_unescaped():
+    text = b.render(
+        inputs(plan_summary="Fixes ENG-99 when a < b", linear_keys=("ENG",))
+    )
+    assert f"```text\nFixes ENG{ZWJ}-99 when a < b\n```" in text

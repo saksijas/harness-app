@@ -386,8 +386,16 @@ class TelegramChannel:
             q = self.core.get_question(question_id)
         except (ValueError, NotFound):
             return INVALID_BUTTON
+        # M4b final fix 6: a workflow question's kind picks its labels
+        # ("Cancel review" for a stack review).
+        workflow = None
+        if q.workflow_id is not None:
+            try:
+                workflow = wq.task_of(self.core, q).workflow
+            except NotFound:
+                workflow = None
         try:
-            answer, choice = callback_to_answer(q, token)
+            answer, choice = callback_to_answer(q, token, workflow)
         # M4 Task 9: plan-gate buttons that answer nothing.
         except NeedsText:
             return "Reply to this message with what to change."

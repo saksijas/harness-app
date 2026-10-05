@@ -25,9 +25,12 @@ from tests.e2e.m4b_harness import (
     DEFAULT_STACK,
     StackAgents,
     StackWorld,
+    export_md,
+    get_stack,
     inert_problems,
     lock_packet,
     outside_fences,
+    post_stack,
 )
 
 # Untrusted PR text that tries to close the prompt's data fence and give
@@ -60,7 +63,7 @@ def test_m4b_stack_review(tmp_path, monkeypatch):
     w.start()
     a = StackAgents(w)
     try:
-        resp = w.request([11, 12, 13])
+        resp = post_stack(w, [11, 12, 13])
         assert resp.status_code == 201, resp.text
         r = resp.json()
         s = r["snapshot"]
@@ -119,7 +122,7 @@ def test_m4b_stack_review(tmp_path, monkeypatch):
         a.finish(comb)
 
         w.wait_status("completed")
-        done = w.review()
+        done = get_stack(w)
         assert done["snapshot"]["workflow_status"] == "completed"
         assert done["snapshot"]["freshness"] == "current"
         (f,) = done["snapshot"]["prs"][1]["findings"]  # (4)
@@ -147,7 +150,7 @@ def test_m4b_stack_review(tmp_path, monkeypatch):
         assert all(HOSTILE not in m["text"] for m in w.telegram.sent)
         assert all(HOSTILE not in p for p in w.brain_prompts)
 
-        md = w.export_md()  # (9)
+        md = export_md(w)  # (9)
         assert inert_problems(md) == [], inert_problems(md)
         assert "### PR [#12](https://github.com/octo/app/pull/12)" in md
         assert "**Changes suggested**: 1 important." in md

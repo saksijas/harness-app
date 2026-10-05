@@ -27,7 +27,6 @@ One artifact, `m4b_recovery.e2e.json`, a world per test
 (`write_world_artifact`).
 """
 
-import time
 from datetime import timedelta
 
 from switchboard.core import account_state
@@ -41,16 +40,16 @@ from tests.e2e.m4b_harness import (
     StackWorld,
     button_rows,
     event_count,
+    get_stack,
     lock_packet,
-    request_review,
-    review_page,
+    post_stack,
     step_outputs,
     step_runs,
     tap_button,
 )
 
 ARTIFACT = "m4b_recovery"
-GATE_BUTTONS = [["Allow these changes", "Cancel delivery"]]  # as built (Task 10)
+GATE_BUTTONS = [["Allow these changes", "Cancel review"]]  # M4b final fix 6
 
 
 def route_packet() -> dict:
@@ -74,8 +73,19 @@ def _ends_clean(w: StackWorld) -> None:
 
 
 def _ticks(w: StackWorld, n: int = 10) -> None:
-    time.sleep(0.05 * n)
+    """M4b final fix 16: `n` queue passes on the daemon's loop, then settle
+    (was a fixed 0.5 s sleep)."""
+    for _ in range(n):
+        w.call(w.manager.pump_queue)
     w.settle()
+
+
+def _requested(w: StackWorld) -> dict:
+    """A started stack review of #11, #12, #13 (201); its body."""
+    r = post_stack(w)
+    assert r.status_code == 201, r.text
+    assert r.json()["snapshot"] is not None
+    return r.json()
 
 
 def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
@@ -85,7 +95,7 @@ def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
         a = StackAgents(w)
 
         # 1. the request: agent config in #13 -> the stack_gate first, (1)(2)
-        body = request_review(w)
+        body = _requested(w)
         snap = body["snapshot"]
         assert snap["agent_config_paths"] == [".claude/settings.json"]
         steps = w.steps()
@@ -100,7 +110,7 @@ def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
         assert button_rows(msg) == GATE_BUTTONS
         inbox = w.api("GET", "/api/inbox").json()
         assert gate["id"] in [q["id"] for q in inbox["questions"]]
-        assert review_page(w)["snapshot"]["question_id"] == gate["id"]
+        assert get_stack(w)["snapshot"]["question_id"] == gate["id"]
         w.record(
             "1 gated stack requested: the gate, no run",
             agent_config_paths=snap["agent_config_paths"],
@@ -191,10 +201,11 @@ def test_m4b_gate_restart_capacity(tmp_path, monkeypatch):
             30,
         )
         _ticks(w)
-        page = review_page(w)
+        page = get_stack(w)
         reason = page["snapshot"]["waiting_reason"]
-        # As built: kinds.STEP_LABELS names every stack step "Stack review".
-        assert reason.startswith("Stack review waiting for a claude account: "), reason
+        # M4b final fix 14: the combined step reads "Whole-stack review".
+        want = "Whole-stack review waiting for a claude account: "
+        assert reason.startswith(want), reason
         assert "claude-a: weekly cooldown until" in reason, reason
         assert until.strftime("%Y-%m-%d") in reason
         assert "codex" not in reason
@@ -290,19 +301,19 @@ def test_m4b_cancel_at_the_gate(tmp_path, monkeypatch):
     w = StackWorld(tmp_path, monkeypatch, stack=GATED_STACK)
     w.start()
     try:
-        request_review(w)
+        _requested(w)
         w.wait(w.question, "the stack gate")
         w.telegram_settled()
         (msg,) = w.telegram.sent
         assert button_rows(msg) == GATE_BUTTONS
-        tap_button(w, msg, "Cancel delivery")
+        tap_button(w, msg, "Cancel review")
         w.wait_status("cancelled")
         tid = w.workflow()["task_id"]
         w.wait(lambda: w.task(tid)["status"] == "cancelled", "the task cancelled")
         assert w.call(lambda: w.core.conn.execute(
             "SELECT COUNT(*) FROM runs").fetchone()[0]) == 0  # fmt: skip
         assert w.fake("claude").started == [] and w.checkouts() == []
-        page = review_page(w)
+        page = get_stack(w)
         assert page["snapshot"]["workflow_status"] == "cancelled"
         assert page["snapshot"]["question_id"] is None
         _ends_clean(w)
@@ -332,7 +343,7 @@ def test_m4b_s7_refuses_an_ungated_review(tmp_path, monkeypatch):
     w = StackWorld(tmp_path, monkeypatch, stack=GATED_STACK)
     w.start()
     try:
-        request_review(w)
+        _requested(w)
         q = w.wait(w.question, "the S7 failure question")
         assert [s["kind"] for s in w.steps()] == ["review_pr"]
         step = w.stack_step("review_pr", pr=11)
@@ -344,14 +355,12 @@ def test_m4b_s7_refuses_an_ungated_review(tmp_path, monkeypatch):
         assert w.fake("claude").started == [] and w.checkouts() == []
         w.telegram_settled()
         (msg,) = w.telegram.sent
-        # As built: a failure body carries no repo_slug/prs, so the heading
-        # falls back to the task's (Switchboard-made) title.
-        assert msg["text"].splitlines()[0] == (
-            "🧭 Stack review: octo/app #11, #12, #13 · stack review"
-        )
+        # M4b final fix 14: a failure body carries no repo_slug/prs; the
+        # heading reads them from the task's (Switchboard-made) title.
+        assert msg["text"].splitlines()[0] == "🧭 Stack review of 3 PRs on octo/app"
         assert "Stack review stopped (agent_config_not_allowed)" in msg["text"]
-        assert button_rows(msg) == [["Cancel delivery"]]
-        tap_button(w, msg, "Cancel delivery")
+        assert button_rows(msg) == [["Cancel review"]]
+        tap_button(w, msg, "Cancel review")
         w.wait_status("cancelled")
         tid = w.workflow()["task_id"]
         w.wait(lambda: w.task(tid)["status"] == "cancelled", "the task cancelled")

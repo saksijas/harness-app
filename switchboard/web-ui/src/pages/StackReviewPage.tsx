@@ -50,14 +50,16 @@ export function StackReviewPage() {
   const older = Boolean(snapshotParam && s && r.history[0] && r.history[0].id !== s.id);
   return (
     <div className="stack-review">
-      <StackHeader review={r} onLatest={() => setParams({})} />
+      <StackHeader review={r} snapshot={snapshotParam} onLatest={() => setParams({})} />
       {older && (
         <p className="banner">
           This is an older snapshot. <Link to={`/stack-reviews/${r.id}`}>Open the latest</Link>
         </p>
       )}
       {!s && <DraftNotice review={r} />}
-      {s && s.freshness === "stale" && <StaleBanner review={r} snapshot={s} />}
+      {s && s.freshness === "stale" && (
+        <StaleBanner review={r} snapshot={s} onLatest={() => setParams({})} />
+      )}
       {s && <Progress snapshot={s} />}
       {s?.prs.map((pr) => <PrCard key={pr.number} pr={pr} />)}
       {s?.combined && <CombinedCard combined={s.combined} />}
@@ -68,9 +70,20 @@ export function StackReviewPage() {
 
 const CHECK_COOLDOWN_MS = 10_000;
 
-function StackHeader({ review, onLatest }: { review: StackReview; onLatest: () => void }) {
+function StackHeader({
+  review,
+  snapshot,
+  onLatest,
+}: {
+  review: StackReview;
+  snapshot: string | undefined;
+  onLatest: () => void;
+}) {
   const s = review.snapshot;
-  const check = useCheckStackReview(review.id);
+  // M4b final fix 10: the snapshot shown is the one checked; never while
+  // the review runs (its finish checks it).
+  const check = useCheckStackReview(review.id, snapshot);
+  const moving = Boolean(s && MOVING_STATUSES.includes(s.workflow_status));
   const [cooling, setCooling] = useState(false);
   const [exporting, setExporting] = useState(false);
   useEffect(() => {
@@ -115,7 +128,8 @@ function StackHeader({ review, onLatest }: { review: StackReview; onLatest: () =
         <div className="actions">
           <button
             type="button"
-            disabled={cooling || check.isPending}
+            disabled={cooling || check.isPending || moving}
+            title={moving ? "Checked when the review finishes" : undefined}
             onClick={() => {
               setCooling(true);
               check.mutate();
@@ -129,11 +143,33 @@ function StackHeader({ review, onLatest }: { review: StackReview; onLatest: () =
           </button>
         </div>
       )}
-      {check.error && <p role="alert">{check.error.message}</p>}
+      {check.error && <CheckNote error={check.error} />}
       {s && exporting && <ExportSheet review={review} snapshot={s} />}
     </section>
   );
 }
+
+const MOVING_STATUSES = ["active", "waiting_operator"];
+
+/** M4b final fix 10: why Check now did not check (429 too soon, 409
+ * running), visible with its fix. */
+function CheckNote({ error }: { error: Error }) {
+  const refusal = stackRefusalOf(error);
+  return (
+    <div role="status" aria-label="Check now" className="plain">
+      <p>{refusal ? refusal.reason : error.message}</p>
+      {refusal?.fix && <p>Fix: {refusal.fix}</p>}
+    </div>
+  );
+}
+
+/** M4b final fix 7: the request form, prefilled with these PRs in order. */
+export function newReviewHref(slug: string, order: number[]): string {
+  const prs = order.map((n) => `https://github.com/${slug}/pull/${n}`).join("\n");
+  return `/tasks/new?${new URLSearchParams({ mode: "review_stack", prs }).toString()}`;
+}
+
+const DEAD_ENDS = ["wrong_order", "not_open"];
 
 const RUNNING = "A review of this stack is running";
 
@@ -145,12 +181,21 @@ function refusalText(error: Error): { reason: string; fix: string } {
   return refusal ? { reason: refusal.reason, fix: refusal.fix } : { reason: error.message, fix: "" };
 }
 
-function RefusalAlert({ error }: { error: Error }) {
+function RefusalAlert({ error, review }: { error: Error; review: StackReview }) {
   const { reason, fix } = refusalText(error);
+  // M4b final fix 7: a start or rerun refused for the stored list (wrong
+  // order, a PR no longer open) is not a dead end: a new review, prefilled.
+  const refusal = stackRefusalOf(error);
+  const order = refusal && DEAD_ENDS.includes(refusal.kind) ? refusal.suggested_order : null;
   return (
     <div role="alert" className="plain">
       <p>{reason}</p>
       {fix && <p>Fix: {fix}</p>}
+      {order && order.length > 0 && (
+        <Link className="button" to={newReviewHref(review.repo_slug, order)}>
+          New stack review with {order.map((n) => `#${n}`).join(", ")}
+        </Link>
+      )}
     </div>
   );
 }
@@ -169,7 +214,7 @@ function RerunButton({ review, onDone, label = "Rerun" }: { review: StackReview;
       >
         {label}
       </button>
-      {rerun.error && <RefusalAlert error={rerun.error} />}
+      {rerun.error && <RefusalAlert error={rerun.error} review={review} />}
     </>
   );
 }
@@ -248,12 +293,20 @@ function DraftNotice({ review }: { review: StackReview }) {
         </button>
         {review.draft_task_id && <Link to={`/tasks/${review.draft_task_id}`}>Open the task</Link>}
       </div>
-      {start.error && <RefusalAlert error={start.error} />}
+      {start.error && <RefusalAlert error={start.error} review={review} />}
     </section>
   );
 }
 
-function StaleBanner({ review, snapshot }: { review: StackReview; snapshot: StackSnapshot }) {
+function StaleBanner({
+  review,
+  snapshot,
+  onLatest,
+}: {
+  review: StackReview;
+  snapshot: StackSnapshot;
+  onLatest: () => void;
+}) {
   const prs = changedPrs(snapshot);
   const who =
     prs.length === 0
@@ -262,7 +315,8 @@ function StaleBanner({ review, snapshot }: { review: StackReview; snapshot: Stac
   return (
     <div className="banner" role="status" aria-label="Stale review">
       <p>{who} changed after this review. Findings may no longer apply.</p>
-      <RerunButton review={review} onDone={() => {}} />
+      {/* M4b final fix 10: the rerun's snapshot is the latest: show it. */}
+      <RerunButton review={review} onDone={onLatest} />
     </div>
   );
 }
@@ -286,14 +340,29 @@ function Progress({ snapshot }: { snapshot: StackSnapshot }) {
         : "Review in progress.";
   } else if (status === "waiting_operator") {
     line = "Waiting for you.";
+  } else if (status === "cancelled") {
+    line = cancelledLine(snapshot); // M4b final fix 14 (spec §12)
   }
   return (
     <section className="stack-progress" aria-label="Progress">
       {line && <p>{line}</p>}
       {snapshot.waiting_reason && <p className="muted plain">{snapshot.waiting_reason}</p>}
+      {/* M4b final fix 8: the running reviewer's live activity. */}
+      {snapshot.run_id && (
+        <p className="small">
+          <Link to={`/runs/${snapshot.run_id}`}>Open the running review's activity</Link>
+        </p>
+      )}
       {snapshot.question_id && <PendingQuestion id={snapshot.question_id} />}
     </section>
   );
+}
+
+/** "Cancelled after PR #12": the last PR reviewed before the cancel. */
+function cancelledLine(snapshot: StackSnapshot): string {
+  const done = snapshot.prs.filter((p) => p.step_state === "succeeded");
+  const last = done[done.length - 1];
+  return last ? `Cancelled after PR #${last.number}.` : "Cancelled before any PR was reviewed.";
 }
 
 function PendingQuestion({ id }: { id: string }) {

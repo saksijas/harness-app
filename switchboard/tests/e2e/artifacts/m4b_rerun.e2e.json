@@ -135,7 +135,8 @@
         "base/3",
         "pull/11",
         "pull/12",
-        "pull/13"
+        "pull/13",
+        "trusted"
       ],
       [
         "base/1",
@@ -143,7 +144,8 @@
         "base/3",
         "pull/11",
         "pull/12",
-        "pull/13"
+        "pull/13",
+        "trusted"
       ]
     ],
     "remote_refs_unchanged": true,

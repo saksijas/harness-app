@@ -13,7 +13,7 @@
  * 6. A single-PR review shows a cross-stack card; a draft has no way to
  *    start.
  * 7. A pending stack_gate question is missing, or offers other wording
- *    than Telegram ("Allow these changes", "Cancel delivery").
+ *    than Telegram ("Allow these changes", "Cancel review").
  * 8. Export: the Markdown is not shown as plain text, cannot be copied, or
  *    the per-PR export asks for the wrong PR.
  * 9. History: an older snapshot cannot be reached, or reads as the latest.
@@ -255,7 +255,8 @@ test("a pending stack gate renders with its paths and Telegram's labels", async 
   open();
   const card = await screen.findByRole("article", { name: "Agent configuration in the stack question" });
   expect(within(card).getByText("#13 .claude/settings.json")).toBeInTheDocument();
-  expect(within(card).getByRole("button", { name: "Cancel delivery" })).toBeInTheDocument();
+  // M4b final fix 6 (deliberate): a stack review's cancel reads as one.
+  expect(within(card).getByRole("button", { name: "Cancel review" })).toBeInTheDocument();
   await userEvent.click(within(card).getByRole("button", { name: "Allow these changes" }));
   await waitFor(() =>
     expect(calls.find((c) => c.path === "/api/questions/q_gate/answer")?.body).toEqual({

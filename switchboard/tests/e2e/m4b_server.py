@@ -94,6 +94,7 @@ from tests.e2e.m4b_harness import (
     StackWorld,
     lock_packet,
 )
+from tests.e2e.m4b_harness import restack as restack_pr  # the one restack (fix 16)
 
 ARTIFACT_NAME = "m4b_browser"
 REVIEW_KINDS = ("review_pr", "review_combined")
@@ -196,15 +197,7 @@ def make_app(state: Path) -> FastAPI:
         }
 
     def restack(number: int) -> str:
-        r = w.remote
-        spec = r.specs[number]
-        r._src("checkout", "-q", spec["branch"])
-        r._src("rebase", "-q", spec["base"])
-        sha = r._src("rev-parse", "HEAD")
-        r._push(f"+refs/heads/{spec['branch']}:refs/heads/{spec['branch']}")
-        r._set_pull(number, sha)
-        r._settled()
-        return sha
+        return restack_pr(w, number)
 
     async def telegram_posted() -> list[str]:
         """Every recorded Telegram message posted; their first lines."""

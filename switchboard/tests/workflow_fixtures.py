@@ -1758,7 +1758,9 @@ class StackWorld:
         ss = new_id("ss")
         metas = [m for m in self.stack.metas() if m.number in prs]
         heads, tips = self.stack.fetch(metas, ss)
-        taken = snapshot.measure_stack(w.repo, self.SLUG, ss, metas, heads, tips)
+        taken = snapshot.measure_stack(
+            w.repo, self.SLUG, ss, metas, heads, tips, trusted=self.stack.trusted(ss)
+        )
         personas = personas or {"pr": self.reviewer, "stack": self.reviewer}
         refs = [PrRef("octo", "app", m.number, m.url) for m in metas]
         title = f"Stack review: {self.SLUG} " + ", ".join(f"#{n}" for n in prs)

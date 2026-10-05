@@ -105,8 +105,11 @@ def test_m4b_stale_head(tmp_path, monkeypatch):
         calls = pr_view_calls(w)
         _later(w, 9)  # (2) Check now inside check_min_seconds: no GitHub read
         r = stack_call(w, "check")
-        assert r.status_code == 200, r.text
-        assert pr_view_calls(w) == calls and _fresh(r.json())["freshness"] == "stale"
+        # M4b final fix 10 (deliberate): a visible 429 that says when to retry.
+        assert r.status_code == 429, r.text
+        assert r.json()["detail"]["fix"] == "try again in 1 s"
+        assert pr_view_calls(w) == calls
+        assert _fresh(get_stack(w))["freshness"] == "stale"
         _later(w, 2)  # 11 s: Check now asks GitHub; stale stays
         r = stack_call(w, "check")
         assert r.status_code == 200, r.text

@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, refusalOf, unwrap } from "../api/client";
 import { usePersonas, useRepoSetup, useRepos } from "../api/queries";
 import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; // M4L Task 12
@@ -50,7 +50,11 @@ export function NewTask() {
   const [title, setTitle] = useState("");
   const [repo, setRepo] = useState("");
   const [body, setBody] = useState("");
-  const [mode, setMode] = useState<Mode>("code");
+  // M4b final fix 7: `?mode=review_stack&prs=...` opens a prefilled stack request.
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<Mode>(() =>
+    MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code",
+  );
   const [personaId, setPersonaId] = useState("");
   const choices = personasForMode(personas.data ?? [], mode);
   // A persona that left the list (archived, or another mode) is never sent;
@@ -318,7 +322,7 @@ export function NewTask() {
         )}
         {/* end M4 Task 19 */}
       </form>
-      {stack && <StackRequestForm />} {/* M4b Task 16 */}
+      {stack && <StackRequestForm initialText={params.get("prs") ?? ""} />} {/* M4b Task 16 */}
       {/* M4L Task 12 */}
       <FromLinear />
       {/* end M4L Task 12 */}

@@ -448,17 +448,22 @@ export const useCreateStackReview = () => {
 
 /** Start, rerun or check: each answers the review (latest snapshot), which
  * replaces the cached latest view. */
-function useStackAction(id: string, action: "start" | "rerun" | "check") {
+function useStackAction(id: string, action: "start" | "rerun" | "check", snapshot?: string) {
   const client = useQueryClient();
   const params = { params: { path: { review_id: id } } };
   const post = (): Promise<StackReview> => {
     if (action === "start") return unwrap(api.POST("/api/stack-reviews/{review_id}/start", params));
     if (action === "rerun") return unwrap(api.POST("/api/stack-reviews/{review_id}/rerun", params));
-    return unwrap(api.POST("/api/stack-reviews/{review_id}/check", params));
+    // M4b final fix 10: check the snapshot shown (the latest when none).
+    return unwrap(
+      api.POST("/api/stack-reviews/{review_id}/check", {
+        params: { path: { review_id: id }, query: snapshot ? { snapshot } : {} },
+      }),
+    );
   };
   return useMutation({
     mutationFn: post,
-    onSuccess: (review: StackReview) => client.setQueryData(stackKeys.review(id), review),
+    onSuccess: (review: StackReview) => client.setQueryData(stackKeys.review(id, snapshot), review),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: stackKeys.reviewAll(id) });
       void client.invalidateQueries({ queryKey: keys.inbox });
@@ -469,7 +474,8 @@ function useStackAction(id: string, action: "start" | "rerun" | "check") {
 
 export const useStartStackReview = (id: string) => useStackAction(id, "start");
 export const useRerunStackReview = (id: string) => useStackAction(id, "rerun");
-export const useCheckStackReview = (id: string) => useStackAction(id, "check");
+export const useCheckStackReview = (id: string, snapshot?: string) =>
+  useStackAction(id, "check", snapshot);
 
 /** The export as Markdown text (one PR's section with `pr`). */
 export const useStackExport = (id: string, snapshot: string, pr: number | null, enabled: boolean) =>

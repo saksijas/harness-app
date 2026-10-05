@@ -55,6 +55,7 @@ FETCH_FLAGS = (
 )
 _PULL_SRC = re.compile(r"^refs/pull/[1-9][0-9]{0,8}/head$")
 _DST_TAIL = re.compile(r"^(pull/[1-9][0-9]{0,8}|base/[1-9][0-9]{0,2})$")
+TRUSTED_TAIL = "trusted"  # M4b final fix C1
 
 
 class ReadOnlyViolation(RuntimeError):
@@ -246,14 +247,26 @@ def base_ref_name(snap_id: str, position: int) -> str:
     return f"{STACK_REF_PREFIX}{snap_id}/base/{position}"
 
 
-def refspecs(snap_id: str, metas: Sequence[PrMeta]) -> list[str]:
+def trusted_ref(snap_id: str) -> str:
+    """M4b final fix C1: where the repository's default branch (the trusted
+    base: agent config on it is the operator's own) is fetched."""
+    return f"{STACK_REF_PREFIX}{_snap(snap_id)}/{TRUSTED_TAIL}"
+
+
+def refspecs(
+    snap_id: str, metas: Sequence[PrMeta], *, trusted: str | None = None
+) -> list[str]:
     """Per PR (bottom first): its refs/pull/<n>/head and its base branch,
-    each into the snapshot's own refs. Checked before returning."""
+    each into the snapshot's own refs; then, given `trusted` (the repo's
+    default branch), that branch into `trusted_ref`. Checked before
+    returning."""
     _snap(snap_id)
     specs: list[str] = []
     for position, m in enumerate(metas, 1):
         specs.append(f"+refs/pull/{m.number}/head:{pull_ref(snap_id, m.number)}")
         specs.append(f"+refs/heads/{m.base_ref}:{base_ref_name(snap_id, position)}")
+    if trusted is not None:
+        specs.append(f"+refs/heads/{trusted}:{trusted_ref(snap_id)}")
     check_refspecs(snap_id, specs)
     return specs
 
@@ -261,16 +274,21 @@ def refspecs(snap_id: str, metas: Sequence[PrMeta]) -> list[str]:
 def check_refspecs(snap_id: str, specs: Sequence[str]) -> None:
     """Every spec is `+<src>:<dst>` with src refs/pull/<n>/head or
     refs/heads/<safe branch>, and dst refs/switchboard/stack/<ss>/pull/<n> or
-    .../base/<position>. ReadOnlyViolation otherwise."""
+    .../base/<position>; or (C1) exactly one spec from refs/heads/<safe
+    branch> to .../trusted. ReadOnlyViolation otherwise."""
     prefix = f"{STACK_REF_PREFIX}{_snap(snap_id)}/"
+    trusted = 0
     for spec in specs:
         src, sep, dst = spec.removeprefix("+").partition(":")
-        ok_src = bool(_PULL_SRC.fullmatch(src)) or (
-            src.startswith("refs/heads/") and branch_ok(src.removeprefix("refs/heads/"))
+        head_src = src.startswith("refs/heads/") and branch_ok(
+            src.removeprefix("refs/heads/")
         )
-        ok_dst = dst.startswith(prefix) and bool(
-            _DST_TAIL.fullmatch(dst.removeprefix(prefix))
-        )
+        ok_src = bool(_PULL_SRC.fullmatch(src)) or head_src
+        tail = dst.removeprefix(prefix) if dst.startswith(prefix) else None
+        ok_dst = tail is not None and bool(_DST_TAIL.fullmatch(tail))
+        if tail == TRUSTED_TAIL:
+            trusted += 1
+            ok_src, ok_dst = head_src, trusted == 1
         if not spec.startswith("+") or not sep or not ok_src or not ok_dst:
             raise ReadOnlyViolation(f"refspec {spec!r} is not a stack snapshot fetch")
 
@@ -288,10 +306,14 @@ def fetch_stack(
     (ruling S1); a plain GitHubAuth is a TypeError. Raises
     worktrees.WorktreeError (git failed, a steering repo config, a planted
     symbolic ref) or ReadOnlyViolation (a bug). Whether a fetched head equals
-    the PR's headRefOid is the caller's check (snapshot.Moved)."""
+    the PR's headRefOid is the caller's check (snapshot.Moved).
+
+    M4b final fix C1: the repo's default branch is fetched in the same
+    protected fetch, into `trusted_ref(snap_id)`: agent config is gated over
+    merge-base(trusted, top)..top and the checklist is read on it."""
     if not isinstance(auth, gitops.RemoteAuth):
         raise TypeError("fetch_stack needs the engine's RemoteAuth (remote_auth())")
-    specs = refspecs(snap_id, metas)
+    specs = refspecs(snap_id, metas, trusted=repo.default_branch)
     dsts = [spec.partition(":")[2] for spec in specs]
     for dst in dsts:
         gitops._refuse_symref(repo, dst)

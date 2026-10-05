@@ -128,6 +128,7 @@ def _scenario(w: StackWorld, a: StackAgents) -> None:
     # (2) both snapshots' refs are still in the daemon's repo.
     refs1, refs2 = daemon_stack_refs(w, ss1), daemon_stack_refs(w, ss2)
     expected = ["base/1", "base/2", "base/3", "pull/11", "pull/12", "pull/13"]
+    expected.append("trusted")  # M4b final fix C1: the default branch
     assert sorted(refs1) == sorted(refs2) == expected, (refs1, refs2)
     assert w.forbidden_gh_calls() == []  # (6)
     assert w.remote_refs_unchanged()

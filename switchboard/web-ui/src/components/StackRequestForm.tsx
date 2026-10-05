@@ -25,12 +25,25 @@ export function stackRefusalOf(error: unknown): StackRefusal | null {
  * reason and fix; a suggested order is a button that only rewrites the
  * links (never sends). The repo choice appears only when the server could
  * not tell which registered repo is meant. */
-export function StackRequestForm({ onCreated }: { onCreated?: (review: StackReview) => void }) {
+/** The `owner/repo` of a GitHub PR link, or null. */
+function slugOf(word: string | undefined): string | null {
+  const m = word ? /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\//.exec(word) : null;
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+}
+
+export function StackRequestForm({
+  onCreated,
+  initialText = "",
+}: {
+  onCreated?: (review: StackReview) => void;
+  /** M4b final fix 7: links to start from (a refused start's way out). */
+  initialText?: string;
+}) {
   const navigate = useNavigate();
   const personas = usePersonas(false);
   const repos = useRepos();
   const create = useCreateStackReview();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [picks, setPicks] = useState<{ pr: string; stack: string }>({ pr: "", stack: "" });
   const [repo, setRepo] = useState("");
   const words = splitUrls(text);
@@ -38,14 +51,29 @@ export function StackRequestForm({ onCreated }: { onCreated?: (review: StackRevi
   const refusal = stackRefusalOf(create.error);
   const [askRepo, setAskRepo] = useState(false);
   const suggested = refusal?.suggested_order ?? null;
+  // M4b final fix 13: a picked persona that is no longer available is
+  // shown and blocks Review; it is never swapped for the default. Cooling
+  // accounts do not make a persona unavailable (capacity, not config).
+  const lost = (["pr", "stack"] as const).flatMap((slot) => {
+    const id = picks[slot];
+    if (!id || personas.data === undefined) return [];
+    if (choices.some((p) => p.id === id && p.available)) return [];
+    const name = personas.data.find((p) => p.id === id)?.name ?? "The persona you picked";
+    return [{ slot, name }];
+  });
+  // M4b final fix 13: only repos registered for the links' repository.
+  const slug = slugOf(words[0]);
+  const repoChoices = (repos.data ?? []).filter(
+    (r) => slug !== null && (r.github ?? "").toLowerCase() === slug,
+  );
 
   const submit = () => {
-    if (words.length === 0 || create.isPending) return;
+    if (words.length === 0 || create.isPending || lost.length > 0) return;
     const body: NewStackReview = { prs: words, start: true };
     const chosen = Object.fromEntries(
       (["pr", "stack"] as const).flatMap((slot) => {
         const id = picks[slot];
-        return id && choices.some((p) => p.id === id && p.available) ? [[slot, id]] : [];
+        return id ? [[slot, id]] : [];
       }),
     );
     if (Object.keys(chosen).length) body.personas = chosen;
@@ -103,15 +131,26 @@ export function StackRequestForm({ onCreated }: { onCreated?: (review: StackRevi
                 {p.available ? "" : ` - unavailable: ${p.unavailable_reason ?? ""}`}
               </option>
             ))}
+            {/* Kept on screen (disabled) so the pick is not silently lost. */}
+            {lost.some((l) => l.slot === slot) && !choices.some((p) => p.id === picks[slot]) && (
+              <option value={picks[slot]} disabled>
+                {lost.find((l) => l.slot === slot)?.name} (no longer available)
+              </option>
+            )}
           </select>
         </div>
+      ))}
+      {lost.map((l) => (
+        <p key={l.slot} role="status" className="warn">
+          {l.name} is no longer available; pick another reviewer (or the default) before Review.
+        </p>
       ))}
       {askRepo && (
         <>
           <label htmlFor="stack-repo">Repository</label>
           <select id="stack-repo" value={repo} onChange={(event) => setRepo(event.target.value)}>
             <option value="">Pick the repository</option>
-            {(repos.data ?? []).map((r) => (
+            {repoChoices.map((r) => (
               <option key={r.alias} value={r.alias}>
                 {r.alias}
               </option>
@@ -123,11 +162,16 @@ export function StackRequestForm({ onCreated }: { onCreated?: (review: StackRevi
         <button
           type="submit"
           className="primary"
-          disabled={words.length === 0 || create.isPending || (askRepo && !repo)}
+          disabled={words.length === 0 || create.isPending || (askRepo && !repo) || lost.length > 0}
         >
           Review
         </button>
       </div>
+      {create.isPending && (
+        <p className="muted" role="status">
+          Reading the stack from GitHub…
+        </p>
+      )}
       {create.error && (
         <div role="alert" className="plain">
           <p>{refusal ? refusal.reason : create.error.message}</p>

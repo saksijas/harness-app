@@ -47,7 +47,7 @@ PERSONA_SLOTS: dict[str, str] = {"review_pr": "pr", "review_combined": "stack"}
 STEP_LABELS: dict[str, str] = {
     "stack_gate": "Agent-config gate",
     "review_pr": "PR review",
-    "review_combined": "Stack review",
+    "review_combined": "Whole-stack review",  # M4b final fix 14
 }
 
 

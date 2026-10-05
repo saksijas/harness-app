@@ -50,8 +50,9 @@ export function keysFor(event: ApiEvent): QueryKey[] {
       return [keys.inbox, keys.overview, keys.question(id), run];
     }
     // M4 Task 19: every M4 event is on its workflow (plan decision).
+    // M4b final fix 12: a stack review's steps move on its workflow too.
     case "workflow":
-      return [keys.overview, keys.inbox, keys.tasks, keys.workflow(id)];
+      return [keys.overview, keys.inbox, keys.tasks, keys.workflow(id), stackKeys.all];
     // end M4 Task 19
     case "task":
       return [keys.overview, keys.task(id)];

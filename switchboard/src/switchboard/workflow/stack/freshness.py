@@ -12,6 +12,7 @@ branch names GitHub reported (validated by `github_read.branch_ok`), never
 gh's stderr (it can hold token-looking text) or PR titles.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -100,6 +101,16 @@ async def refresh(engine: Any, ss_id: str, *, force: bool = False) -> SnapshotRo
         checked_at=fresh.checked_at,
     )  # fmt: skip
     return srec.get_snapshot(core, ss_id)
+
+
+def check_wait(engine: Any, snap: SnapshotRow) -> int:
+    """M4b final fix 10: whole seconds until a forced check of `snap` would
+    ask GitHub (0: now)."""
+    cfg = engine.config.settings.stack_review
+    age = _age(engine.core.now(), snap.checked_at)
+    if age is None or age >= cfg.check_min_seconds:
+        return 0
+    return max(1, math.ceil(cfg.check_min_seconds - age))
 
 
 def _age(now: str, then: str | None) -> float | None:

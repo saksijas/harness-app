@@ -216,12 +216,15 @@ async def create(w, items=None, *, start=True, **kw):
     )  # fmt: skip
 
 
-async def refused(w, coro_fn, kind: str) -> StackRefused:
+async def refused(w, coro_fn, kind: str, *, events: int = 0) -> StackRefused:
+    """`events`: M4b final fix 7, a refused draft start records exactly one
+    `stack.refused` event (spec §11); nothing else is ever written."""
     before = counts(w.core)
     with pytest.raises(StackRefused) as err:
         await coro_fn()
     assert err.value.kind == kind, err.value.to_detail()
     assert err.value.reason and err.value.fix
+    before["events"] += events
     assert counts(w.core) == before, "a refusal wrote rows"
     return err.value
 
@@ -571,6 +574,7 @@ async def test_out_of_date_start_leaves_the_draft(sw):
         lambda: si.start_stack_review(sw.engine, draft.review_id, by="operator",
                                       via="api"),
         "not_restacked",
+        events=1,  # M4b final fix 7 (deliberate): stack.refused, spec §11
     )  # fmt: skip
     assert srec.get_review(core, draft.review_id).draft_task_id == draft.task_id
     assert rec.get_workflow(core, draft.workflow_id).status == "draft"
@@ -742,3 +746,75 @@ async def test_the_task_source_holds_the_pr_list(sw):
     )
     assert src.source == "stack_review" and brief["source"] == "stack_review"
     assert all(u in brief["request"] for u in URLS)
+
+
+# --- M4b final fix 7: a refused start or rerun names the way out ----------------
+# Failure modes, written first: a draft listed in the wrong order, or whose
+# PR closed, can never be started, and the refusal says only what is wrong
+# (a dead end: start and rerun reuse the stored list); the way out names a
+# closed PR again, or loses the order; the refused draft start leaves no
+# trace (spec §11: `stack.refused`), or the event carries PR-author text; a
+# refused create or rerun records the event too.
+
+
+def _last_event(core):
+    row = core.conn.execute(
+        "SELECT subject_type, subject_id, kind, data_json FROM events"
+        " ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return row[0], row[1], row[2], json.loads(row[3])
+
+
+async def test_a_draft_in_the_wrong_order_names_the_new_review(sw):
+    draft = await create(sw, [url(12), url(11), url(13)], start=False)
+    err = await refused(
+        sw,
+        lambda: si.start_stack_review(sw.engine, draft.review_id, by="operator",
+                                      via="api"),
+        "wrong_order",
+        events=1,
+    )  # fmt: skip
+    assert err.fix == "create a new stack review with #11, #12, #13"
+    assert err.to_detail()["suggested_order"] == [11, 12, 13]
+    assert _last_event(sw.core) == (
+        "stack_review", draft.review_id, "stack.refused",
+        {"kind": "wrong_order", "suggested_order": [11, 12, 13]},
+    )  # fmt: skip
+
+
+async def test_a_draft_with_a_closed_pr_names_the_rest(sw):
+    draft = await create(sw, start=False)
+    sw.stack.set_pr(12, state="CLOSED", headRefOid=sw.stack.sha("stack-b"))
+    err = await refused(
+        sw,
+        lambda: si.start_stack_review(sw.engine, draft.review_id, by="operator",
+                                      via="api"),
+        "not_open",
+        events=1,
+    )  # fmt: skip
+    assert err.fix == "create a new stack review with #11, #13"
+    assert err.to_detail()["suggested_order"] == [11, 13]
+    assert _last_event(sw.core)[2:] == (
+        "stack.refused", {"kind": "not_open", "suggested_order": [11, 13]},
+    )  # fmt: skip
+
+
+async def test_a_rerun_with_a_merged_pr_names_the_rest_without_an_event(sw):
+    first = await create(sw)
+    finish(sw, first.workflow_id)
+    sw.stack.set_pr(11, state="MERGED", headRefOid=sw.stack.sha("stack-a"))
+    err = await refused(
+        sw,
+        lambda: si.rerun_stack_review(sw.engine, first.review_id, by="operator",
+                                      via="api"),
+        "not_open",
+    )  # fmt: skip
+    assert err.fix == "create a new stack review with #12, #13"
+    assert err.to_detail()["suggested_order"] == [12, 13]
+
+
+async def test_a_create_refusal_keeps_its_own_fix(sw):
+    sw.stack.set_pr(12, state="CLOSED", headRefOid=sw.stack.sha("stack-b"))
+    err = await refused(sw, lambda: create(sw), "not_open")
+    assert "create a new stack review" not in err.fix
+    assert err.to_detail()["suggested_order"] is None

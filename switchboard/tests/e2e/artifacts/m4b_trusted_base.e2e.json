@@ -1,0 +1,125 @@
+[
+  {
+    "checkouts": [],
+    "detail": "The base branch below PR #12 carries 1 agent-configuration file that the default branch does not. The reviewer would load them from the PR heads. Allow?",
+    "forbidden_gh_calls": [],
+    "gate": "\ud83e\udded Stack review of 1 PR on octo/app",
+    "gh_calls": [
+      "api user",
+      "pr view"
+    ],
+    "paths": [
+      "below #12 .claude/settings.json"
+    ],
+    "remote_refs_unchanged": true,
+    "review": "sr1",
+    "snapshots": [
+      {
+        "agent_config_paths": [
+          ".claude/settings.json"
+        ],
+        "changes": [],
+        "combined_base": "sha1",
+        "digest": "dig1",
+        "findings": [],
+        "freshness": "current",
+        "id": "ss1",
+        "prs": [
+          [
+            1,
+            12,
+            "stack-a",
+            "sha1",
+            "sha2",
+            "sha1",
+            [
+              "sha2"
+            ]
+          ]
+        ],
+        "seq": 1,
+        "superseded_by": null,
+        "top_head": "sha2",
+        "verdicts": []
+      }
+    ],
+    "step": "gated",
+    "steps": [
+      [
+        "stack_gate",
+        null,
+        "running"
+      ]
+    ],
+    "workflow": "waiting_operator"
+  },
+  {
+    "checklist_trusted": true,
+    "checkouts": [
+      [
+        "t1.pr12",
+        "review_pr",
+        "sha2",
+        true,
+        false
+      ]
+    ],
+    "forbidden_gh_calls": [],
+    "gh_calls": [
+      "api user",
+      "pr view"
+    ],
+    "remote_refs_unchanged": true,
+    "review": "sr1",
+    "snapshots": [
+      {
+        "agent_config_paths": [
+          ".claude/settings.json"
+        ],
+        "changes": [],
+        "combined_base": "sha1",
+        "digest": "dig1",
+        "findings": [],
+        "freshness": "current",
+        "id": "ss1",
+        "prs": [
+          [
+            1,
+            12,
+            "stack-a",
+            "sha1",
+            "sha2",
+            "sha1",
+            [
+              "sha2"
+            ]
+          ]
+        ],
+        "seq": 1,
+        "superseded_by": null,
+        "top_head": "sha2",
+        "verdicts": [
+          [
+            "pr",
+            12,
+            "approved"
+          ]
+        ]
+      }
+    ],
+    "step": "completed",
+    "steps": [
+      [
+        "stack_gate",
+        null,
+        "succeeded"
+      ],
+      [
+        "review_pr",
+        12,
+        "succeeded"
+      ]
+    ],
+    "workflow": "completed"
+  }
+]
