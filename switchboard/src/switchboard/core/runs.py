@@ -1890,6 +1890,13 @@ class RunManager:
                     task.worktree,
                 )
             else:
+                # M4R Task 11: the repo's before_remove hooks (spec §9.2),
+                # now that every run of the task stopped; they never raise
+                # and never keep the worktree.
+                before = getattr(self.workflow_guard, "before_remove", None)
+                if guarded and before is not None:
+                    await before(task, Path(task.worktree))
+                # end M4R Task 11
                 worktrees.release_worktree(repo, Path(task.worktree))
             # end M3c Task 9 fixes
         # M4 Task 8: the workflow closes with its task (and releases its

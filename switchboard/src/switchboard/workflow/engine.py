@@ -69,7 +69,9 @@ from switchboard.workflow.records import (
 from switchboard.workflow.transitions import Conflict
 
 if TYPE_CHECKING:
+    from switchboard.core.hooks import EventHookPool, HookOutcome  # M4R Task 11
     from switchboard.workflow.gitops import RemoteAuth
+    from switchboard.workflow.hook_lifecycle import HookLifecycle  # M4R Task 11
     from switchboard.workflow.validation import CheckRunner
 
 log = logging.getLogger(__name__)
@@ -282,6 +284,20 @@ class HookConfigRefused(Exception):
 # end M4R Task 8
 
 
+# M4R Task 11
+class HookFailed(Exception):
+    """A fatal workspace hook did not pass before a run start (after_create,
+    before_run; `workflow/hook_lifecycle.py`): `_start_agent_step` turns it
+    into the `hook_failed` question. No run was created."""
+
+    def __init__(self, outcome: "HookOutcome") -> None:
+        super().__init__(f"the {outcome.phase} hook {outcome.hook} did not pass")
+        self.outcome = outcome
+
+
+# end M4R Task 11
+
+
 def _resolve(path: str) -> Any | None:
     """`module:attr`, or None when the module itself does not exist. A
     missing dependency *inside* an existing module is a real error."""
@@ -468,6 +484,11 @@ class DeliveryEngine:
         self._busy_timers: dict[str, asyncio.TimerHandle] = {}
         self.busy_retry_seconds = BUSY_RETRY_SECONDS
         self._kinds: dict[str, Any] = {}  # M4b Task 2: kinds.kind_for cache
+        # M4R Task 11: the event hook pool (app.build sets it; None: no event
+        # hooks fire) and the operator hooks in the lifecycle (`hooks`).
+        self.event_hooks: EventHookPool | None = None
+        self._hooks: HookLifecycle | None = None
+        # end M4R Task 11
 
     # --- plug-ins --------------------------------------------------------
 
@@ -496,6 +517,23 @@ class DeliveryEngine:
     @verdict_acceptor.setter
     def verdict_acceptor(self, value: Callable[..., Awaitable[list[str]]]) -> None:
         self._verdict_acceptor = value
+
+    # M4R Task 11: the operator hooks in the lifecycle, resolved like the
+    # agent steps (`hook_lifecycle` imports this module).
+    @property
+    def hooks(self) -> "HookLifecycle":
+        if self._hooks is None:
+            from switchboard.workflow.hook_lifecycle import HookLifecycle
+
+            self._hooks = HookLifecycle(self)
+        return self._hooks
+
+    async def before_remove(self, task: Task, path: Path) -> None:
+        """RunManager.close_task's hook point (duck-typed on the guard): the
+        repo's before_remove hooks before the build worktree is removed."""
+        await self.hooks.before_remove(task, path)
+
+    # end M4R Task 11
 
     def runner_for(self, kind: str) -> StepRunner:
         """The Core step runner for `kind` (tests replace `runners[kind]`)."""
@@ -572,6 +610,10 @@ class DeliveryEngine:
             done: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
             done.set_result(None)
             return done
+        # M4R Task 11: the `question` event hooks (and `failed` for a failure
+        # question), once per question.
+        self.hooks.workflow_question(wf_id, q)
+        # end M4R Task 11
         return self._spawn(
             self.manager._notify("workflow_question", {"question_id": q.id})
         )
@@ -803,6 +845,10 @@ class DeliveryEngine:
         except HookConfigRefused as exc:
             await self._refuse_hooks(view, step, exc.result)
         # end M4R Task 8
+        # M4R Task 11: a fatal after_create / before_run hook (no run started).
+        except HookFailed as exc:
+            await self.hooks.hook_failed(view, step, exc.outcome)
+        # end M4R Task 11
         except RuntimeLocked as exc:
             await self.fail_step(
                 view,
@@ -863,6 +909,13 @@ class DeliveryEngine:
         # right after this block.
         await self._guard_hooks(view, step, launch)
         # end M4R Task 8
+        # M4R Task 11: the repo's before_run hooks (spec §9.2) once the guard
+        # passed; HookFailed when a fatal one did not pass. A hook runs repo
+        # code that could write an agent hook file, so once one ran the guard
+        # looks again (its restore is done once per refusal, not repeated).
+        if await self.hooks.before_run(view, step, launch):
+            await self._guard_hooks(view, step, launch)
+        # end M4R Task 11
         out = await self.manager.start_step_or_wait(view.task.id, launch)
         cols: dict[str, Any] = {}
         if workspace_id is not None:
@@ -1168,6 +1221,12 @@ class DeliveryEngine:
                 reason="publish step succeeded",
             ):
                 raise Conflict(f"workflow {view.workflow.id} is not active")
+        # M4R Task 11: the `delivered` event hooks, at the transition only
+        # (recover's finish_delivered never fires them again).
+        self.hooks.fire_event(
+            "delivered", view.task, workflow_id=view.workflow.id, step=view.last_step
+        )
+        # end M4R Task 11
         await self.finish_delivered(view.workflow.id)
 
     # --- delivered ---------------------------------------------------------
@@ -1299,6 +1358,18 @@ class DeliveryEngine:
             ) from exc
         except NotBuilt as exc:
             raise ValueError(str(exc)) from exc
+        # M4R Task 11: the operator cancelled the delivery.
+        if normalised["action"] == "cancel":
+            self.hooks.fire_event(
+                "cancelled",
+                view.task,
+                workflow_id=wf_id,
+                step=records.get_step(self.core, question.step_id)
+                if question.step_id
+                else None,
+                cause="operator",
+            )
+        # end M4R Task 11
         if normalised["action"] == "manual":
             await self._stop_step_runs(wf_id, MANUAL_STOP_REASON)
         if close_after:
@@ -1595,6 +1666,15 @@ class DeliveryEngine:
                     expect=("draft", "active", "waiting_operator"),
                     reason=f"task {status}",
                 )
+        # M4R Task 11: the task's close cancelled an open delivery.
+        if (
+            wf.status not in TERMINAL
+            and records.get_workflow(self.core, wf.id).status == "cancelled"
+        ):
+            self.hooks.fire_event(
+                "cancelled", task, workflow_id=wf.id, cause=f"task_{status}"
+            )
+        # end M4R Task 11
         await self._release_workspaces(task, status)
 
     async def _release_workspaces(self, task: Task, status: str) -> None:
@@ -1714,6 +1794,11 @@ class DeliveryEngine:
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener: never awaits `advance` (it runs inside
         RunManager._notify), never raises."""
+        # M4R Task 11: a step run's question fires the event hooks.
+        if kind == "question":
+            self.hooks.run_question(data)
+            return
+        # end M4R Task 11
         if kind not in ("run_idle", "run_stopped", "task_start_failed"):
             return
         try:
@@ -1734,6 +1819,14 @@ class DeliveryEngine:
         except Exception:
             log.exception("workflow listener could not place %s %s", kind, data)
             return
+        # M4R Task 11: a stopped build run's after_run hooks, spawned before
+        # the kick so they take the workflow's lock first.
+        if kind == "run_stopped":
+            try:
+                self.hooks.after_stop(run, wf_id)
+            except Exception:
+                log.exception("after_run hooks of %s could not be started", run.id)
+        # end M4R Task 11
         self.kick(wf_id)
 
     # --- recovery ----------------------------------------------------------
