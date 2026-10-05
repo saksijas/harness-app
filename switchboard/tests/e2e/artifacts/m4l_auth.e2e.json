@@ -89,6 +89,7 @@
           "legacy_setup",
           "model",
           "plugins",
+          "repo_alias",
           "routine_tool",
           "run_id",
           "runtime",
