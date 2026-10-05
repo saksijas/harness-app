@@ -24,6 +24,7 @@ from switchboard.core import capacity, persona_seed, worktrees  # M4S T13
 from switchboard.core.account_health import AccountProber  # M3c Task 3
 from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
+from switchboard.core.heartbeat import Verdict  # M4R Task 9
 from switchboard.core.procprobe import ProcessProbe, probe_for_host  # M4R Task 5
 from switchboard.core.repo_registry import aliases_in_use  # M3c Task 9 fixes
 from switchboard.core.runs import RunManager
@@ -204,6 +205,20 @@ def build(
     )
     manager.workflow_guard = engine
     # end M4 Task 11b
+
+    # M4R Task 9: the stall policy takes every heartbeat verdict (spec §4):
+    # a manual run's stall is Task 10's, a step run's its workflow's
+    # (restart once, then one question). Here, not in RunManager: a bare
+    # RunManager keeps M4's `stalled` failure question.
+    async def on_stall(verdict: Verdict) -> None:
+        run = core.get_run(verdict.run_id)
+        if run.step_id is None:
+            return await manager._handle_manual_stall(run, verdict)  # type: ignore[attr-defined]
+        await engine.handle_stall(run, verdict)
+
+    manager.stall_handler = on_stall
+    manager.notify_operator = telegram.post_recorded if telegram is not None else None
+    # end M4R Task 9
 
     # M4L Task 10: Linear intake (spec §2, §6). Off unless linear_config_dir
     # is set (decided here, at startup); the key is read per poll, never
