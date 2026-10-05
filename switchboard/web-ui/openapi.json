@@ -1571,6 +1571,10 @@
             "title": "Identifier",
             "type": "string"
           },
+          "intake": {
+            "title": "Intake",
+            "type": "string"
+          },
           "ops": {
             "items": {
               "$ref": "#/components/schemas/LinearOpOut"
@@ -1592,6 +1596,7 @@
         },
         "required": [
           "identifier",
+          "intake",
           "url",
           "changed_at",
           "changes",
@@ -1723,6 +1728,21 @@
             "title": "Max Open",
             "type": "integer"
           },
+          "next_poll_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Poll At"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
           "open": {
             "title": "Open",
             "type": "integer"
@@ -1764,6 +1784,11 @@
             ],
             "title": "Viewer"
           },
+          "waiting": {
+            "default": 0,
+            "title": "Waiting",
+            "type": "integer"
+          },
           "workspace": {
             "anyOf": [
               {
@@ -1777,6 +1802,7 @@
           }
         },
         "required": [
+          "on",
           "configured",
           "signed_in",
           "viewer",
@@ -3269,6 +3295,28 @@
               }
             ],
             "title": "Github"
+          },
+          "linear_project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linear Project"
+          },
+          "linear_team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linear Team"
           },
           "macos_network": {
             "default": false,

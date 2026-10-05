@@ -741,6 +741,9 @@ def api_router(
                 checklist=r.review.checklist,
                 publish_draft=r.publish.draft,
                 # end M4 Task 17
+                # M4L final fixes (8): the Linear mapping (plain text).
+                linear_team=r.linear_team,
+                linear_project=r.linear_project,
             )
             for r in manager.config.repos
         ]

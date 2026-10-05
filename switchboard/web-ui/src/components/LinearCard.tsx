@@ -1,4 +1,4 @@
-import { linearOn, useLinearStatus, usePollLinear } from "../api/queries";
+import { linearOn, useLinearStatus, usePollLinear, useRepos } from "../api/queries";
 import { ago } from "../lib/format";
 
 const at = (iso: string) => iso.slice(0, 16).replace("T", " ");
@@ -11,13 +11,49 @@ function Command({ text }: { text: string }) {
   );
 }
 
+/** M4L final fixes (8): which repository takes which team's (and
+ * project's) issues, from GET /api/repos; plain text. */
+function Mapping() {
+  const repos = useRepos();
+  const mapped = (repos.data ?? []).filter((r) => r.linear_team);
+  if (!repos.isSuccess) return null;
+  if (mapped.length === 0) {
+    return (
+      <p className="muted small">
+        No repository takes Linear issues yet: set <code>linear_team</code> (and optionally{" "}
+        <code>linear_project</code>) on a repo in repos.yaml.
+      </p>
+    );
+  }
+  return (
+    <table className="linear-mapping small" aria-label="Repositories and Linear teams">
+      <thead>
+        <tr>
+          <th scope="col">Repository</th>
+          <th scope="col">Team</th>
+          <th scope="col">Project</th>
+        </tr>
+      </thead>
+      <tbody>
+        {mapped.map((r) => (
+          <tr key={r.alias}>
+            <td>{r.alias}</td>
+            <td>{r.linear_team}</td>
+            <td>{r.linear_project ?? "any"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** M4L Task 12: Settings → Linear. On or off, whom the key signs in as, the
  * last poll, backoff and errors, the fix line and Poll now. The key never
  * reaches the browser (the API serves none of it); login is CLI-only, so
  * the fix is a command to copy, never a form. Only named fields are shown,
  * and all of them as React text (workspace names and errors come from
- * Linear). The repo mapping lives in repos.yaml; the API does not serve it
- * yet, so the card points there. */
+ * Linear). M4L final fixes: the repo -> team mapping table (8), the issues
+ * waiting for a free slot (17) and the next poll (18). */
 export function LinearCard() {
   const status = useLinearStatus();
   const poll = usePollLinear();
@@ -58,9 +94,14 @@ export function LinearCard() {
               <dt>Deliveries</dt>
               <dd>
                 {s.open} of {s.max_open} Linear deliveries open
+                {s.waiting > 0 &&
+                  ` · ${s.waiting} ${s.waiting === 1 ? "issue waits" : "issues wait"} for a free slot`}
               </dd>
             </div>
           </dl>
+          {s.next_poll_at && (
+            <p className="muted small">Next poll {at(s.next_poll_at)} (UTC)</p>
+          )}
           {s.last_error && <p className="warn small linear-error">Last error: {s.last_error}</p>}
           {s.backoff_until && (
             <p className="muted small">Backing off until {at(s.backoff_until)} (UTC)</p>
@@ -81,6 +122,7 @@ export function LinearCard() {
             Repositories take issues from the Linear team (and project) named by{" "}
             <code>linear_team</code> and <code>linear_project</code> in repos.yaml.
           </p>
+          <Mapping />
           <button type="button" disabled={poll.isPending} onClick={() => poll.mutate()}>
             Poll now
           </button>

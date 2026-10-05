@@ -34,7 +34,9 @@ function region(): HTMLElement {
   return screen.getByRole("region", { name: "From Linear" });
 }
 
-test("asks for the four states that need the operator", async () => {
+// M4L final fixes (17), deliberate: waiting_slot left Needs you (it needs
+// nothing from the operator; the Settings card counts it).
+test("asks for the three states that need the operator", async () => {
   const calls = mockApi({ [ISSUES]: () => json([linearIssue()]) });
   page();
   await screen.findByText("Fix the login redirect");
@@ -44,7 +46,6 @@ test("asks for the four states that need the operator", async () => {
     "needs_confirmation",
     "unroutable",
     "refused",
-    "waiting_slot",
   ]);
 });
 

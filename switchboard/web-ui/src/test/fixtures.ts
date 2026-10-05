@@ -304,6 +304,9 @@ import type { LinearIssue, LinearLink, LinearOp, LinearStatus } from "../api/typ
 
 export function linearStatus(overrides: Partial<LinearStatus> = {}): LinearStatus {
   return {
+    on: true, // M4L final fixes (9)
+    waiting: 0, // M4L final fixes (17)
+    next_poll_at: null, // M4L final fixes (18)
     configured: true,
     signed_in: true,
     viewer: "Mustafa",
@@ -324,6 +327,7 @@ export function linearStatus(overrides: Partial<LinearStatus> = {}): LinearStatu
 /** What GET /api/linear answers while the daemon has no Linear intake. */
 export function linearOff(): LinearStatus {
   return linearStatus({
+    on: false,
     configured: false,
     signed_in: false,
     viewer: null,
@@ -378,6 +382,7 @@ export function linearOp(overrides: Partial<LinearOp> = {}): LinearOp {
 export function linearLink(overrides: Partial<LinearLink> = {}): LinearLink {
   return {
     identifier: "ENG-1",
+    intake: "admitted", // M4L final fixes (18)
     url: "https://linear.app/acme/issue/ENG-1",
     changed_at: null,
     changes: [],

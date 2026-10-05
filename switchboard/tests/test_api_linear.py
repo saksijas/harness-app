@@ -209,7 +209,11 @@ async def test_rejected_key_status_says_so_without_the_key(api, linear_world, re
         "Linear rejected the API key",
         "switchboard linear login",
     )
+    # M4L final fixes (9, 17, 18), deliberate: + on, waiting, next_poll_at.
     assert set(st) == {
+        "on",
+        "waiting",
+        "next_poll_at",
         "configured",
         "signed_in",
         "viewer",
@@ -589,3 +593,49 @@ async def test_final_gate_card_names_the_linear_issue(api, linear_world):
     (q,) = [q for q in inbox["questions"] if q.get("task_id") == task_id]
     assert q["task_title"] == f"Linear issue {issue.identifier}"
     assert "A title from Linear" not in json.dumps(q)
+
+
+# M4L final fixes (8): the Settings card's repo -> team mapping table reads
+# the repos' linear_team and linear_project.
+async def test_final_repos_carry_the_linear_mapping(api, linear_world):
+    linear_world.w.set_repo(linear_team="ENG", linear_project="Web")
+    (repo,) = (await api.get("/api/repos")).json()
+    assert (repo["linear_team"], repo["linear_project"]) == ("ENG", "Web")
+
+
+# M4L final fixes (9, 17, 18): `on` says whether Linear is configured
+# (the dashboard no longer guesses from max_open); `waiting` counts issues
+# waiting for a slot (shown passively, not in Needs you); `next_poll_at`
+# says when the daemon polls next (None while paused or never polled).
+async def test_final_status_on_waiting_and_next_poll(api, linear_world, world):
+    w = linear_world.with_settings(max_open=1)
+    st = (await api.get("/api/linear")).json()
+    assert st["on"] is True and st["next_poll_at"] is None and st["waiting"] == 0
+    w.issue("a", labelled_by="me")
+    w.issue("b", labelled_by="me")
+    st = (await api.post("/api/linear/poll")).json()
+    assert st["waiting"] == 1 and st["open"] == 1
+    assert st["next_poll_at"] == w.iso(w.w.config.settings.linear.poll_seconds)
+    w.linear_fake.fail("SbViewer", "http500")
+    w.clock.tick(5)
+    st = (await api.post("/api/linear/poll")).json()
+    assert st["next_poll_at"] == st["backoff_until"]
+    w.linear_fake.fail("SbViewer", "http401", times=2)
+    st = (await api.post("/api/linear/poll")).json()
+    assert st["problem"] and st["next_poll_at"] is None  # paused
+    app = make_app(world, None)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://sb", headers=H
+    ) as off:
+        st = (await off.get("/api/linear")).json()
+    assert st["on"] is False and st["next_poll_at"] is None
+
+
+# M4L final fixes (18): the task's Linear block carries the row's intake.
+async def test_final_link_carries_the_intake(api, linear_world):
+    w = linear_world
+    issue = w.issue("x", labelled_by="me")
+    await w.poll()
+    task_id = w.row(issue.id).task_id
+    link = (await api.get(f"/api/tasks/{task_id}")).json()["linear"]
+    assert link["intake"] == "admitted"

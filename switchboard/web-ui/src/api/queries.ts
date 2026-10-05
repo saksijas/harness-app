@@ -312,15 +312,12 @@ export const linearKeys = {
   issues:(intake: readonly string[]) => ["linear", "issues", ...intake] as const,
 };
 
-/** The intake states that wait on the operator (the inbox's "Needs you"). */
-export const LINEAR_NEEDS_YOU = [
-  "needs_confirmation",
-  "unroutable",
-  "refused",
-  "waiting_slot",
-] as const;
+/** The intake states that wait on the operator (the inbox's "Needs you").
+ * M4L final fixes (17): not `waiting_slot` (nothing for the operator to do;
+ * the Settings card counts those). */
+export const LINEAR_NEEDS_YOU = ["needs_confirmation", "unroutable", "refused"] as const;
 
-/** Never an error: Linear off is `max_open` 0 with the problem and fix. */
+/** Never an error: Linear off is `on` false with the problem and fix. */
 export const useLinearStatus = () =>
   useQuery({
     queryKey: linearKeys.status,
@@ -328,10 +325,10 @@ export const useLinearStatus = () =>
     staleTime: 30_000,
   });
 
-/** Linear is on when the daemon has an intake: GET /api/linear then reports
- * the configured `max_open` (at least 1); off, it reports 0. */
+/** Linear is on when the daemon has an intake (M4L final fixes (9): the
+ * API's explicit `on`, no longer guessed from `max_open`). */
 export const linearOn = (status: LinearStatus | undefined): boolean =>
-  status !== undefined && status.max_open > 0;
+  status !== undefined && status.on;
 
 /** A 409 here means Linear is off: not retried, shown as nothing. */
 export const useLinearIssues = (intake: readonly string[]) =>
