@@ -350,8 +350,14 @@ def assert_inert(md: str) -> None:
 # --- 1. hostile values -------------------------------------------------------
 
 
+# M4b final fixes (deliberate): M4L's final ruling breaks Linear references
+# only for the configured team keys, so the hostile export is rendered with
+# Linear configured (team ENG); without keys "ENG-4242" stays as written.
+KEYS = ("ENG",)
+
+
 def test_hostile_values_are_inert():
-    md = ex.render_markdown(hostile_view())
+    md = ex.render_markdown(hostile_view(), linear_keys=KEYS)
     assert_inert(md)
     # The hostile text is still there for the reader, just inert.
     assert "octocat" in md and "evil.example" in md
@@ -359,13 +365,37 @@ def test_hostile_values_are_inert():
     assert "#" + ZWJ + "123" in md
     assert "GH" + ZWJ + "-77" in md
     assert "ENG" + ZWJ + "-4242" in md
-    # Raw HTML only ever appears escaped (`\<img`) or neutralised (`&lt;img`).
+    # Raw HTML only ever appears escaped (`\<img`) outside a fence; inside
+    # one it is literal (M4b final fix 15, deliberate: GitHub renders nothing
+    # in a fence, and an entity would show as `&lt;`).
+    prose = "\n".join(split_markdown(md)[0])
     for tag in ("<img", "<a href", "<details open"):
-        assert not re.search(r"(?<!\\)" + re.escape(tag), md), tag
+        assert not re.search(r"(?<!\\)" + re.escape(tag), prose), tag
 
 
 def test_hostile_values_are_inert_per_pr_export():
-    assert_inert(ex.render_markdown(hostile_view(), pr=12))
+    assert_inert(ex.render_markdown(hostile_view(), pr=12, linear_keys=KEYS))
+
+
+def test_linear_refs_break_only_for_configured_keys():
+    """Failure modes: without Linear configured, "UTF-8"-like text is
+    mangled; with it, a configured key survives in prose, a code span or a
+    fence (Linear's integration reads the pasted comment)."""
+    plain = ex.render_markdown(hostile_view())
+    assert "ENG-4242" in plain and f"ENG{ZWJ}-4242" not in plain
+    md = ex.render_markdown(hostile_view(), linear_keys=KEYS)
+    assert "ENG-4242" not in md and "linear.app/" not in md.lower()
+    assert ex.linear_keys(type("C", (), {"repos": []})()) == ()
+
+
+def test_fenced_text_is_literal_not_html_escaped():
+    """M4b final fix 15: GitHub shows a fence literally; `&lt;` would show."""
+    v = hostile_view()
+    md = ex.render_markdown(v)
+    prose, code = split_markdown(md)
+    fenced = "\n".join(code)
+    assert "<img src=x onerror=alert(1)>" in fenced
+    assert "&lt;" not in fenced and "&gt;" not in fenced
 
 
 def test_checker_catches_the_raw_payload():

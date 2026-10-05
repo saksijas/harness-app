@@ -614,7 +614,9 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
                 "export the whole stack, or pick a PR it lists",
             )
         return Response(
-            export.render_markdown(view, pr=pr),
+            export.render_markdown(
+                view, pr=pr, linear_keys=export.linear_keys(manager.config)
+            ),
             media_type="text/markdown; charset=utf-8",
             headers={
                 "Content-Disposition": (
