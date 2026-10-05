@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol  # M4 Task 8: Protocol
 
 from switchboard.activity import summarize_tool
 from switchboard.config import AccountConfig, Config, RepoConfig
@@ -66,6 +66,78 @@ class RuntimeLocked(RuntimeUnavailable):
     `.codex/config.toml` (M3b final security review S1a, S4). A subclass of
     RuntimeUnavailable, so the API (409), the orchestrator (a tool error) and
     the queue (parks the task) refuse it with this reason."""
+
+
+# M4 Task 8
+@dataclass(frozen=True)
+class StepLaunch:
+    """One agent step attempt of a delivery workflow (Task 11b builds these)."""
+
+    step_id: str
+    persona_id: str  # the workflow's persona for this step (no substitution)
+    mode: str  # "plan" | "code" | "review": narrows capability like a task mode
+    workspace: Path  # the step's checkout; never ensure_worktree
+    branch: str | None  # the build branch; None for detached workspaces
+    prompt: str  # Core-composed (workflow/prompting.py)
+    resume_session: str | None = None  # resume this session ...
+    resume_account: str | None = None  # ... only if the run lands on this account
+    handoff_prompt: str | None = None  # used instead when it lands elsewhere
+    preferred_accounts: tuple[str, ...] = ()
+    exclude_accounts: frozenset[str] = frozenset()  # independence (spec §6.8)
+
+
+class WorkflowOwned(RuntimeUnavailable):
+    """A manual start of a task its delivery workflow drives (spec §1.6): the
+    API answers 409, the orchestrator gets a tool error."""
+
+
+class PublicationInProgress(Exception):
+    """close_task while a publication operation is attempted (spec §1.6)."""
+
+
+WORKFLOW_OWNED_MESSAGE = "this task is driven by its delivery workflow"
+
+
+class WorkflowGuard(Protocol):
+    """What RunManager asks the delivery engine (Task 11a implements it)."""
+
+    def owns(self, task: Task) -> bool:
+        """The task's workflow drives it (active or waiting on the operator)."""
+        ...
+
+    def queued_runtime(self, task: Task) -> str | None:
+        """The runtime of the queued task's waiting step (FIFO per runtime)."""
+        ...
+
+    async def start_waiting_step(self, task: Task) -> "Run | _Waiting | None":
+        """Start the queued task's waiting step. A Run: started; a _Waiting:
+        no capacity (as `_start` reports it); None: nothing to start now."""
+        ...
+
+    def validate_answer(self, question: Question, answer: dict[str, Any]) -> None:
+        """Raise ValueError unless `answer` is well-formed for `question`."""
+        ...
+
+    async def answer(
+        self, question: Question, answer: dict[str, Any], *, by: str, via: str
+    ) -> Question:
+        """Answer a workflow question (compare-and-set) and act on it."""
+        ...
+
+    def before_close(self, task: Task) -> None:
+        """Raise PublicationInProgress to refuse closing the task."""
+        ...
+
+    async def after_close(self, task: Task, status: str) -> None:
+        """The task closed with `status`: close its workflow."""
+        ...
+
+    def excluded_accounts(self, run: Run) -> frozenset[str]:
+        """Accounts a step run may never move to (plan review I5)."""
+        ...
+
+
+# end M4 Task 8
 
 
 @dataclass(frozen=True)
@@ -155,6 +227,10 @@ class RunManager:
         # M3c Task 9 fixes: server mode on Linux, no start on a repo whose
         # .git/config or .git/hooks lacks chattr +i (cached lsattr).
         self.repo_guard = RepoGuard(config)
+        # M4 Task 8: the delivery engine (set by app.build, Task 11b); None:
+        # no workflows in this daemon, every task is manual.
+        self.workflow_guard: WorkflowGuard | None = None
+        # end M4 Task 8
 
     # --- helpers ---------------------------------------------------------
 
@@ -386,13 +462,69 @@ class RunManager:
         prompt: str | None = None,
     ) -> Run | None:
         """Start a run now, or queue the task and return None (no capacity)."""
+        # M4 Task 8: a task its delivery workflow drives starts only through
+        # its steps; refused before any claim, worktree or run.
+        guard = self.workflow_guard
+        if guard is not None and guard.owns(self.core.get_task(task_id)):
+            raise WorkflowOwned(WORKFLOW_OWNED_MESSAGE)
+        # end M4 Task 8
         out = await self._start(task_id, runtime=runtime, role=role, prompt=prompt)
         return out if isinstance(out, Run) else None
 
-    def check_runtime_lock(self, task_id: str, runtime: str) -> None:
+    # M4 Task 8
+    async def start_step(self, task_id: str, launch: StepLaunch) -> Run | None:
+        """Start one agent step of a delivery workflow in its own workspace,
+        with the step's persona and Core-composed prompt. None: queued for
+        capacity, exactly like `start_task` (no substitution: the excluded
+        accounts are never used)."""
+        out = await self._start(task_id, launch=launch)
+        return out if isinstance(out, Run) else None
+
+    async def start_step_or_wait(
+        self, task_id: str, launch: StepLaunch
+    ) -> "Run | _Waiting":
+        """`start_step` for `WorkflowGuard.start_waiting_step`: a no-capacity
+        wait comes back as the `_Waiting` the queue needs (FIFO per runtime,
+        a full daemon stops the pump)."""
+        return await self._start(task_id, launch=launch)
+
+    def manual_lock_path(self, task: Task) -> str | None:
+        """The worktree the runtime lock checks for a manual start: None (every
+        run of the task, as before M4) for a manual task; the build worktree
+        for a task a delivery drove (plan review I13), so the Codex review
+        checkouts never lock it."""
+        if task.workflow == "manual":
+            return None
+        if task.worktree:
+            return task.worktree
+        root = self.config.settings.worktree_root
+        return str(root / task.repo / task.id)  # where ensure_worktree puts it
+
+    async def close_session(self, run_id: str) -> None:
+        """Close the run's runtime session. Never raises (logs)."""
+        try:
+            run = self.core.get_run(run_id)
+            await self.runtimes[run.runtime].close(run_id)
+        except Exception:
+            log.exception("closing the session of run %s failed", run_id)
+
+    # end M4 Task 8
+
+    def check_runtime_lock(
+        self,
+        task_id: str,
+        runtime: str,
+        worktree: str | None = None,  # M4 Task 8
+    ) -> None:
         """Raise RuntimeLocked when the task's worktree belongs to another
-        runtime: the one of its first run (its run rows are the record)."""
-        if earlier := self.core.list_runs(task_id=task_id):
+        runtime: the one of its first run (its run rows are the record).
+
+        M4 Task 8: with `worktree`, only the task's runs in that checkout
+        count (spec §4.1: the lock is per workspace)."""
+        earlier = self.core.list_runs(task_id=task_id)
+        if worktree is not None:  # M4 Task 8
+            earlier = [r for r in earlier if r.worktree == worktree]
+        if earlier:
             first = earlier[-1]  # list_runs is newest first
             if first.runtime != runtime:
                 raise RuntimeLocked(
@@ -411,15 +543,26 @@ class RunManager:
         runtime: str | None = None,
         role: str | None = None,
         prompt: str | None = None,
+        launch: StepLaunch | None = None,  # M4 Task 8
     ) -> Run | _Waiting:
         task = self.core.get_task(task_id)
-        # PersonaMismatch here, before any claim, worktree or run.
-        snap = persona_resolve.snapshot_for(self.core, task, runtime)
+        # M4 Task 8: a step's persona and mode, not the task's; its lock is
+        # its own workspace's. PersonaMismatch here, before any claim,
+        # worktree or run.
+        if launch is not None:
+            snap = persona_resolve.snapshot_for_persona(
+                self.core, launch.persona_id, launch.mode
+            )
+            lock_path: str | None = str(launch.workspace)
+        else:
+            snap = persona_resolve.snapshot_for(self.core, task, runtime)
+            lock_path = self.manual_lock_path(task)
+        # end M4 Task 8
         runtime = snap.runtime
         role = role or snap.role
         # The worktree stays with the runtime of the task's first run (its run
         # rows are the record), refused before any claim, worktree or run.
-        self.check_runtime_lock(task_id, runtime)
+        self.check_runtime_lock(task_id, runtime, worktree=lock_path)  # M4 Task 8
         # The runtime the run will use (the persona's, not the task's
         # default_runtime), checked before any claim, worktree or run.
         if runtime not in self.runtimes:
@@ -440,12 +583,22 @@ class RunManager:
             raise WorkspaceBusy(task_id, held.run_id if held else None)
         try:
             # M3c Task 5: the choice and its refusal reasons go to events.
+            # M4 Task 8: persona preferred accounts first, then the step's own
+            # (the previous build run's account, spec §7.2); the step's
+            # excluded accounts (reviewer independence) are never picked.
+            preferred = (
+                (*snap.preferred_accounts, *launch.preferred_accounts)
+                if launch is not None
+                else snap.preferred_accounts
+            )
             selection = capacity.select_account(
                 self.core,
                 runtime,
-                snap.preferred_accounts,
+                preferred,
                 skip_percent=self.config.settings.usage_skip_percent,
+                exclude=launch.exclude_accounts if launch is not None else (),
             )
+            # end M4 Task 8
             account = selection.alias
             full = not capacity.has_global_slot(
                 self.core, self.config.settings.max_concurrent_runs
@@ -458,10 +611,16 @@ class RunManager:
                 # A full daemon outranks a missing account: nothing can start.
                 return _Waiting(runtime, "slot" if full else "account")
             repo = self.config.repo(task.repo)
-            path, branch = worktrees.ensure_worktree(
-                repo, self.config.settings.worktree_root, task.id
-            )
-            self.core.set_task_worktree(task.id, str(path), branch)
+            # M4 Task 8: a step runs in its own checkout (never
+            # ensure_worktree, never repointing the task's worktree).
+            if launch is not None:
+                path, branch = launch.workspace, launch.branch or ""
+            else:
+                path, branch = worktrees.ensure_worktree(
+                    repo, self.config.settings.worktree_root, task.id
+                )
+                self.core.set_task_worktree(task.id, str(path), branch)
+            # end M4 Task 8
             eff = await self._effective_setup_bounded(snap, path, repo)
             run = self.core.create_run(
                 task.id,
@@ -473,6 +632,7 @@ class RunManager:
                 bind_reservation=True,
                 persona_json=snap.to_json(),
                 setup_json=eff.to_json(),
+                step_id=launch.step_id if launch is not None else None,  # M4 Task 8
             )
         except BaseException:
             # Unbound claims only: a bound reservation belongs to its run.
@@ -487,13 +647,27 @@ class RunManager:
             over_limit=_reason_rows(selection.over_limit),
         )
         self.core.set_run_status(run.id, "running")
+        # M4 Task 8: a step resumes the previous session only when it landed
+        # on the account that holds it; elsewhere it starts fresh with the
+        # handoff prompt (never --resume of a session the account lacks).
+        resume: str | None = None
+        text = prompt or build_prompt(task, snap.capability)
+        if launch is not None:
+            text = launch.prompt
+            if launch.resume_session and account == launch.resume_account:
+                resume = launch.resume_session
+                self.core.set_session(run.id, resume)
+            elif launch.resume_session and launch.handoff_prompt:
+                text = launch.handoff_prompt
         run = self.core.get_run(run.id)
         try:
-            await self.runtimes[runtime].start(
-                self._spec(run), prompt or build_prompt(task, snap.capability)
-            )
+            if resume:
+                await self.runtimes[runtime].resume(self._spec(run), text)
+            else:
+                await self.runtimes[runtime].start(self._spec(run), text)
         except Exception as exc:  # runtime could not open a session
             await self.failed(run.id, "crash", str(exc))
+        # end M4 Task 8
         return self.core.get_run(run.id)
 
     def _record_no_capacity(
@@ -546,14 +720,27 @@ class RunManager:
     def _queue_runtime(self, task: Task) -> str | None:
         """The runtime a queued task's persona resolves to; None when it
         cannot resolve (start_task then parks the task)."""
+        # M4 Task 8: a guarded task waits for its step's runtime (a review
+        # waits on Codex), not the task persona's (spec §13.2).
+        if self.workflow_guard is not None and self.workflow_guard.owns(task):
+            return self.workflow_guard.queued_runtime(task)
+        # end M4 Task 8
         try:
             return persona_resolve.snapshot_for(self.core, task).runtime
         except persona_resolve.PersonaMismatch:
             return None
 
-    def _next_in_turn(self, waiting: set[str]) -> Task | None:
-        """The first queued task whose runtime is not waiting for an account."""
+    def _next_in_turn(
+        self,
+        waiting: set[str],
+        skipped: set[str] | None = None,  # M4 Task 8
+    ) -> Task | None:
+        """The first queued task whose runtime is not waiting for an account.
+        M4 Task 8: tasks in `skipped` (a guarded task with nothing to start
+        this tick) are passed over."""
         for task in self.core.list_tasks(("queued",)):
+            if skipped and task.id in skipped:  # M4 Task 8
+                continue
             if not waiting or self._queue_runtime(task) not in waiting:
                 return task
         return None
@@ -565,8 +752,28 @@ class RunManager:
         daemon (the global slot limit) holds back the whole queue."""
         started: list[Run] = []
         waiting: set[str] = set()  # runtimes with no pickable account
+        skipped: set[str] = set()  # M4 Task 8: guarded, nothing to start now
         async with self._pump_lock:
-            while (task := self._next_in_turn(waiting)) is not None:
+            while (task := self._next_in_turn(waiting, skipped)) is not None:
+                # M4 Task 8: a task its delivery workflow drives starts its
+                # waiting step through the guard (never the default start
+                # path, never parked here). Tried once per pump whatever the
+                # outcome, so a guard that leaves the task queued cannot spin.
+                if self.workflow_guard is not None and self.workflow_guard.owns(task):
+                    skipped.add(task.id)
+                    try:
+                        step = await self.workflow_guard.start_waiting_step(task)
+                    except Exception:
+                        log.exception("workflow step start for %s failed", task.id)
+                        step = None
+                    if isinstance(step, _Waiting):
+                        if step.cause == "slot":  # the daemon is full: keep order
+                            break
+                        waiting.add(step.runtime)  # this runtime waits
+                    elif step is not None:
+                        started.append(step)
+                    continue
+                # end M4 Task 8
                 # _start checks the runtime the persona resolves to and
                 # raises RuntimeUnavailable (parked below) when it can never
                 # run (no configured account, locked to another runtime).
@@ -723,6 +930,11 @@ class RunManager:
             "detail": detail[:2000],
             "actions": ["retry", "requeue", "stop"],
         }
+        # M4 Task 8: a step run is retried or stopped (its workflow decides
+        # what comes next); requeue would hand the task to the default start.
+        if run.step_id is not None:
+            body["actions"] = ["retry", "stop"]
+        # end M4 Task 8
         if kind is not None and until is not None:
             # The effective cooldown: a longer standing one keeps its kind.
             body["limit"] = {"kind": kind, "until": st.utc_iso(until)}
@@ -809,7 +1021,16 @@ class RunManager:
     async def answer(
         self, question_id: str, answer: dict[str, Any], *, by: str = "user", via: str
     ) -> Question:
-        self.validate_answer(self.core.get_question(question_id), answer)
+        # M4 Task 8: a workflow question (no run) is the delivery engine's to
+        # validate and answer; Core.answer_question knows only the run table.
+        found = self.core.get_question(question_id)
+        if found.run_id is None:
+            if self.workflow_guard is None:
+                raise ValueError("delivery workflows are not running in this daemon")
+            self.workflow_guard.validate_answer(found, answer)
+            return await self.workflow_guard.answer(found, answer, by=by, via=via)
+        self.validate_answer(found, answer)
+        # end M4 Task 8
         q = self.core.answer_question(question_id, answer, by=by, via=via)
         if self._closed(q.run_id):
             # Defensive: a stopped or done run is never resumed by an answer.
@@ -885,7 +1106,29 @@ class RunManager:
         configured = {
             a.alias for a in self.config.accounts if a.provider == run.runtime
         }
+        # M4 Task 8: a step run never moves onto an account its workflow
+        # excludes (a review run: every account a build run used; plan
+        # review I5). Nothing left: the action is not offered.
+        configured -= self._step_excluded(run)
+        # end M4 Task 8
         return [a for a in selection.eligible if a in configured]
+
+    # M4 Task 8
+    def _step_excluded(self, run: Run) -> frozenset[str]:
+        """The accounts the workflow guard excludes for a step run; empty for
+        a manual run or without a guard. A guard error excludes every account
+        of the run's provider (fail closed: no move is offered)."""
+        if run.step_id is None or self.workflow_guard is None:
+            return frozenset()
+        try:
+            return frozenset(self.workflow_guard.excluded_accounts(run))
+        except Exception:
+            log.exception("excluded accounts for run %s failed", run.id)
+            return frozenset(
+                a.alias for a in self.config.accounts if a.provider == run.runtime
+            )
+
+    # end M4 Task 8
 
     async def _default_move(
         self, run: Run, old: AccountConfig, new: AccountConfig
@@ -1024,6 +1267,7 @@ class RunManager:
             if chosen
             else {run.account}
         )
+        exclude |= self._step_excluded(run)  # M4 Task 8 (plan review I5)
         selection = capacity.select_account(
             self.core,
             run.runtime,
@@ -1144,12 +1388,22 @@ class RunManager:
         # the per-run lock sees a closed run instead of raising an orphan.
         stopped = self.core.set_run_status(run_id, "stopped")
         await self.runtimes[run.runtime].close(run_id)
+        # M4 Task 8: the delivery engine fails the step of a stopped step run.
+        await self._notify("run_stopped", {"run_id": run_id})
+        # end M4 Task 8
         return stopped
 
     async def close_task(
         self, task_id: str, status: Literal["done", "cancelled"]
     ) -> Task:
         task = self.core.get_task(task_id)
+        # M4 Task 8: the workflow may refuse (PublicationInProgress) before
+        # anything changes: no run stopped, no worktree released.
+        guarded = self.workflow_guard is not None and task.workflow != "manual"
+        if guarded:
+            assert self.workflow_guard is not None
+            self.workflow_guard.before_close(task)
+        # end M4 Task 8
         for run in self.core.list_runs(task_id=task_id):
             if run.status not in ("done", "stopped", "failed"):
                 await self.stop(run.id)
@@ -1168,7 +1422,17 @@ class RunManager:
             else:
                 worktrees.release_worktree(repo, Path(task.worktree))
             # end M3c Task 9 fixes
-        return self.core.set_task_status(task_id, status)
+        # M4 Task 8: the workflow closes with its task (and releases its
+        # workspaces); a failure there never undoes the close.
+        closed = self.core.set_task_status(task_id, status)
+        if guarded:
+            assert self.workflow_guard is not None
+            try:
+                await self.workflow_guard.after_close(closed, status)
+            except Exception:
+                log.exception("closing the workflow of task %s failed", task_id)
+        return closed
+        # end M4 Task 8
 
     async def check_stalls(self) -> list[str]:
         limit = self.core.clock() - timedelta(
