@@ -28,6 +28,7 @@ import contextlib
 import json
 import logging
 import os
+import re  # M4L Task 6
 import stat
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ from typing import Any
 from switchboard.config import RepoConfig
 from switchboard.core import persona_store, worktrees
 from switchboard.core.github import GitHubError
-from switchboard.core.models import Question
+from switchboard.core.models import LINEAR_IDENTIFIER_RE, Question  # M4L Task 6
 from switchboard.core.runs import WorkspaceBusy
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
@@ -307,6 +308,34 @@ def _packet(raw: Any) -> body.OpenPacket | None:
     )
 
 
+# M4L Task 6: the PR body's identity line for a Linear delivery,
+# `linear ENG-1 (https://linear.app/<workspace>/issue/ENG-1)`. The URL is
+# rebuilt from its workspace and identifier only: Linear's URL ends with a
+# slug of the issue title, which could carry a closing magic word ("fixes
+# ENG-2"). A URL that is not linear.app's, or names another issue, is left
+# out; no `linear_issues` row leaves just the identifier.
+_LINEAR_URL = re.compile(
+    r"^https://linear\.app/([A-Za-z0-9-]{1,64})/issue/"
+    r"([A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9})(?:/[^\s]*)?$"
+)
+
+
+def linear_identity(core: Core, task: Any) -> str:
+    ident = task.linear_id or ""
+    if not LINEAR_IDENTIFIER_RE.fullmatch(ident):
+        return "linear"
+    row = core.conn.execute(
+        "SELECT url FROM linear_issues WHERE task_id = ?", (task.id,)
+    ).fetchone()
+    m = _LINEAR_URL.fullmatch(str(row["url"])) if row else None
+    if m is None or m.group(2).upper() != ident.upper():
+        return f"linear {ident}"
+    return f"linear {ident} (https://linear.app/{m.group(1)}/issue/{ident})"
+
+
+# end M4L Task 6
+
+
 def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> dict:
     """Every SQLite read the PR body needs (on the event loop)."""
     wf, task = view.workflow, view.task
@@ -348,6 +377,10 @@ def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> di
     if plan is not None:
         identity["plan"] = f"{plan.id} (sha256 {plan.sha256[:16]})"
     identity["brief source"] = source.source if source else "none"
+    # M4L Task 6: a Linear delivery names its issue (spec §6.4, U19).
+    if source is not None and source.source == "linear":
+        identity["brief source"] = linear_identity(core, task)
+    # end M4L Task 6
     not_approved = None
     if step.input.get("not_approved"):
         allowed = agent_config_allowed(

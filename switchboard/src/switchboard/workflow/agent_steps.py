@@ -26,7 +26,7 @@ from typing import Any
 
 from switchboard.config import RepoConfig
 from switchboard.core import persona_store, session_move, worktrees
-from switchboard.core.models import Run
+from switchboard.core.models import Run, agent_title  # M4L Task 6
 from switchboard.core.runs import StepLaunch
 from switchboard.workflow import (
     gitops,
@@ -123,6 +123,19 @@ class AgentSteps:
 
     def _brief(self, view: WorkflowView) -> str:
         return view.task.body or view.task.title
+
+    # M4L Task 6: the brief's source labels its fence; a Linear task's
+    # prompts get Switchboard's own title (ruling D2: the issue's title is
+    # inside the brief only). No task_sources row (an M4 test delivery) is
+    # M4's "conversation".
+    def _brief_source(self, view: WorkflowView) -> str:
+        source = records.task_source(self.core, view.task.id)
+        return source.source if source is not None else "conversation"
+
+    def _title(self, view: WorkflowView) -> str:
+        return agent_title(view.task, self._brief_source(view))
+
+    # end M4L Task 6
 
     def _plan_output(self, view: WorkflowView, step: Step) -> Any:
         plan_id = step.input.get("plan_output_id") or view.workflow.approved_plan_id
@@ -356,13 +369,14 @@ class AgentSteps:
                 prev = self._last_run(wf.id, "plan")
             else:
                 composed = prompting.plan_prompt(
-                    title=task.title,
+                    title=self._title(view),  # M4L Task 6
                     repo=task.repo,
                     task_id=task.id,
                     step_id=step.id,
                     brief_md=self._brief(view),
                     routine=routine,
                     operator_note=note,
+                    brief_source=self._brief_source(view),  # M4L Task 6
                 )
         elif step.kind == "build":
             branch = wf.branch
@@ -378,7 +392,7 @@ class AgentSteps:
         if prev is not None:
             handoff = (
                 session_move.handoff_prompt(
-                    task.title,
+                    self._title(view),  # M4L Task 6
                     self._last_summary(prev),
                     str(prev.account),
                     "the account this run landed on",
@@ -408,13 +422,14 @@ class AgentSteps:
         prev_id = step.input.get("previous_plan_id")
         prev = records.get_output(self.core, prev_id) if prev_id else None
         return prompting.revision_prompt(
-            title=view.task.title,
+            title=self._title(view),  # M4L Task 6
             step_id=step.id,
             feedback=str(step.input.get("feedback") or ""),
             previous_plan_md=(prev.text or "") if prev else "",
             brief_md=self._brief(view),
             routine=routine,
             operator_note=note,
+            brief_source=self._brief_source(view),  # M4L Task 6
         )
 
     def _build_prompt(
@@ -425,11 +440,11 @@ class AgentSteps:
         routine: bool,
         note: str | None,
     ) -> Composed:
-        wf, task = view.workflow, view.task
+        wf = view.workflow  # M4L Task 6: the title comes from self._title(view)
         if purpose == "correction":
             cs = step.input["correction_set"]
             return prompting.correction_prompt(
-                title=task.title,
+                title=self._title(view),  # M4L Task 6
                 branch=wf.branch,
                 step_id=step.id,
                 packets=list(cs["packets"]),
@@ -456,7 +471,7 @@ class AgentSteps:
             )
         plan = self._plan_output(view, step)
         return prompting.build_prompt(
-            title=task.title,
+            title=self._title(view),  # M4L Task 6
             branch=wf.branch,
             step_id=step.id,
             plan_md=plan.text or "",
@@ -465,6 +480,7 @@ class AgentSteps:
             qa_skill=self.repo(view).roles.get("qa"),
             routine=routine,
             operator_note=note,
+            brief_source=self._brief_source(view),  # M4L Task 6
         )
 
     def _review_prompt(
@@ -513,6 +529,7 @@ class AgentSteps:
             checklist=checklist,
             routine=routine,
             operator_note=note,
+            brief_source=self._brief_source(view),  # M4L Task 6
         )
 
     def _answered_set(
