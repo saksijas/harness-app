@@ -64,6 +64,7 @@ from switchboard.web.models import (
 )
 from switchboard.web.personas_api import error_item, persona_router, setup_out
 from switchboard.web.stream import EventStreams
+from switchboard.workflow import questions as wq  # M4 Task 9
 
 PAGE_MAX = 200
 
@@ -223,10 +224,21 @@ def api_router(
             )
         return response
 
+    # M4 Task 9: a workflow question has no run; it names its task instead.
+    def question_out(q: Any) -> QuestionOut:
+        extra: dict[str, Any] = {}
+        if q.run_id is None and q.workflow_id is not None:
+            task = wq.task_of(core, q)
+            extra = {"task_id": task.id, "task_title": task.title}
+        return QuestionOut(**asdict(q), **extra)
+
+    # end M4 Task 9
+
     @router.get("/inbox")
     async def inbox() -> InboxOut:
         return InboxOut(
-            questions=[QuestionOut(**asdict(q)) for q in core.pending_questions()],
+            # M4 Task 9: run and workflow questions.
+            questions=[question_out(q) for q in core.all_pending_questions()],
             runs=[RunOut(**asdict(r)) for r in core.list_runs()[:50]],
         )
 
@@ -368,7 +380,7 @@ def api_router(
 
     @router.get("/questions/{question_id}")
     async def question(question_id: str) -> QuestionOut:
-        return QuestionOut(**asdict(found(core.get_question, question_id)))
+        return question_out(found(core.get_question, question_id))  # M4 Task 9
 
     @router.post("/questions/{question_id}/answer")
     async def answer(question_id: str, body: AnswerBody) -> QuestionOut:
@@ -384,9 +396,23 @@ def api_router(
                     "status": exc.question.status,
                 },
             ) from exc
+        # M4 Task 9: an approve naming a replaced plan version (before the
+        # generic ValueError -> 422).
+        except wq.StaleAnswer as exc:
+            raise HTTPException(
+                409,
+                {
+                    "stale": True,
+                    "message": "this plan was replaced by a newer version",
+                    "latest_plan_output_id": exc.latest,
+                },
+            ) from exc
+        # end M4 Task 9
+        except NotFound as exc:  # M4 Task 9: gone between the read and here
+            raise HTTPException(404, "not found") from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        return QuestionOut(**asdict(q))
+        return question_out(q)  # M4 Task 9
 
     @router.get("/runs/{run_id}")
     async def run(run_id: str) -> RunDetailOut:

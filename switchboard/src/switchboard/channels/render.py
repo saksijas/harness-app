@@ -70,10 +70,165 @@ def _choice_question(q: Question) -> dict[str, Any] | None:
 _ACTION_LABELS = {"retry_other_account": "Retry on another account"}
 # Failure actions shown on a keyboard row of their own (Task 12 review).
 _OWN_ROW = frozenset({"retry_other_account"})
+# M4 Task 9: workflow question actions (spec §14.3).
+_ACTION_LABELS.update(
+    {
+        "one_more_cycle": "One more cycle",
+        "publish_draft": "Publish draft (not approved)",
+        "manual": "Take over (manual)",
+        "cancel": "Cancel delivery",
+        "retry_step": "Retry step",
+        "retry_validation": "Retry validation",
+        "rebuild": "Rebuild on new base",
+        "publish_anyway": "Publish anyway",
+        "allow": "Allow",
+        "deny": "Deny",
+    }
+)
+_OWN_ROW = _OWN_ROW | {"publish_draft"}
+# end M4 Task 9
 
 
 def _button(label: str, question_id: str, token: str) -> dict[str, str]:
     return {"text": label, "callback_data": callback_data(question_id, token)}
+
+
+# M4 Task 9: workflow questions (no run; spec §9, §14.3).
+class NeedsText(ValueError):
+    """The button asks for text: the operator replies to the message."""
+
+
+class DashboardOnly(ValueError):
+    """The button's action happens on the dashboard only (plan editing)."""
+
+
+GATE_TOKENS = {"a": "approve", "r": "request_changes", "e": "edit", "c": "cancel"}
+MAX_SUMMARY = 800
+MAX_PACKETS = 5
+MAX_PATHS = 10
+
+
+def task_link(base_url: str, task_id: str) -> str:
+    return f"{base_url.rstrip('/')}/app/tasks/{task_id}"
+
+
+def operator_facing(q: Question) -> bool:
+    """Telegram carries only what needs the operator (D15): a routine
+    question only once escalated (plan review I10)."""
+    return q.kind != "routine" or q.body.get("escalated") is True
+
+
+def _action_buttons(q: Question) -> Buttons:
+    row: list[dict[str, str]] = []
+    own_rows: Buttons = []
+    for i, a in enumerate(q.body.get("actions", [])):
+        b = _button(_ACTION_LABELS.get(str(a), str(a).capitalize()), q.id, str(i))
+        if str(a) in _OWN_ROW:
+            own_rows.append([b])
+        else:
+            row.append(b)
+    return ([row] if row else []) + own_rows
+
+
+def _packet_lines(packets: Any) -> list[str]:
+    lines: list[str] = []
+    for p in (packets if isinstance(packets, list) else [])[:MAX_PACKETS]:
+        if not isinstance(p, dict):
+            continue
+        where = str(p.get("file") or "")
+        line = p.get("line_start") or p.get("line")
+        if where and line:
+            where = f"{where}:{line}"
+        text = truncate(str(p.get("summary_plain", "")), "", limit=300)
+        lines.append(" ".join(x for x in ("•", where, text) if x))
+    return lines
+
+
+def _path_lines(paths: Any) -> list[str]:
+    return [f"• {p}" for p in (paths if isinstance(paths, list) else [])[:MAX_PATHS]]
+
+
+def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered:
+    """Plain text (never a parse_mode) within Telegram's limit; the `plan`
+    entries of a failure body are never shown."""
+    link = task_link(base_url, task.id)
+    head = f"🧭 {task.title} · delivery"
+    buttons: Buttons | None
+    hint = ""
+    if q.kind == "approval" and q.body.get("gate") == "plan":
+        plan_url = str(q.body.get("plan_url") or f"{link}/plan")
+        summary = truncate(str(q.body.get("summary_plain", "")), "", limit=MAX_SUMMARY)
+        criteria = q.body.get("acceptance_criteria")
+        risks = q.body.get("risks")
+        n = len(criteria) if isinstance(criteria, list) else 0
+        m = len(risks) if isinstance(risks, list) else 0
+        body = (
+            f"Plan v{q.body.get('version', '?')} ready for approval\n\n{summary}"
+            f"\n\n{n} acceptance criteria · {m} risks"
+        )
+        hint = (
+            "Reply to this message to request changes. "
+            "Editing is in the dashboard only."
+        )
+        buttons = [
+            [
+                _button("Approve", q.id, "a"),
+                _button("Request changes", q.id, "r"),
+                _button("Edit", q.id, "e"),
+            ],
+            [
+                {"text": "Open plan", "url": plan_url},
+                _button("Cancel delivery", q.id, "c"),
+            ],
+        ]
+        link = plan_url
+    elif q.kind == "approval" and q.body.get("gate") == "agent_config":
+        lines = [
+            "This change edits agent configuration:",
+            *_path_lines(q.body.get("paths")),
+            "The reviewer will load them.",
+        ]
+        if q.body.get("detail"):
+            lines.append(str(q.body["detail"]))
+        body = "\n".join(lines)
+        buttons = _action_buttons(q)
+    elif q.kind == "failure":
+        lines = [
+            f"Delivery stopped ({q.body.get('error_kind', 'error')}): "
+            f"{q.body.get('detail', '')}",
+            *_packet_lines(q.body.get("packets")),
+            *_path_lines(q.body.get("paths")),
+        ]
+        if q.body.get("summary_plain"):
+            lines.insert(1, str(q.body["summary_plain"]))
+        body = "\n".join(lines)
+        buttons = _action_buttons(q)
+    else:
+        body = f"A {q.kind} question about this delivery."
+        hint = "Answer it in the dashboard."
+        buttons = None
+    parts = (head, body, hint, f"Details: {link}")
+    return Rendered(truncate("\n\n".join(p for p in parts if p), link), buttons or None)
+
+
+def _workflow_callback(q: Question, token: str) -> tuple[dict[str, Any], str]:
+    if q.kind == "approval" and q.body.get("gate") == "plan":
+        action = GATE_TOKENS.get(token)
+        if action == "approve":  # the latest version at answer time
+            return {"action": "approve"}, "Approve"
+        if action == "cancel":
+            return {"action": "cancel"}, "Cancel delivery"
+        if action == "request_changes":
+            raise NeedsText("reply to this message with what to change")
+        if action == "edit":
+            raise DashboardOnly("plans are edited in the dashboard only")
+        raise ValueError(f"bad button token {token!r}")
+    actions = q.body.get("actions", [])
+    action = actions[_index(token, len(actions))]
+    return {"action": action}, _ACTION_LABELS.get(str(action), str(action))
+
+
+# end M4 Task 9
 
 
 def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendered:
@@ -149,6 +304,8 @@ def _index(token: str, size: int) -> int:
 
 def callback_to_answer(q: Question, token: str) -> tuple[dict[str, Any], str]:
     """Map a button token to (answer for RunManager.answer, label to show)."""
+    if q.run_id is None:  # M4 Task 9: a workflow question
+        return _workflow_callback(q, token)
     if q.kind in ("permission", "approval"):
         if token not in ("y", "n"):
             raise ValueError(f"bad button token {token!r}")
@@ -168,6 +325,13 @@ def callback_to_answer(q: Question, token: str) -> tuple[dict[str, Any], str]:
 
 def text_reply_to_answer(q: Question, text: str) -> dict[str, Any] | None:
     """A free-text reply answers a single-question decision ("other")."""
+    # M4 Task 9: a reply to the plan gate is "request changes"; other
+    # workflow questions are answered with their buttons.
+    if q.run_id is None:
+        if q.kind == "approval" and q.body.get("gate") == "plan" and text.strip():
+            return {"action": "request_changes", "feedback": text.strip()}
+        return None
+    # end M4 Task 9
     if q.kind == "decision" and _items(q) is None:
         raise ValueError("malformed decision body")
     item = _single_question(q)

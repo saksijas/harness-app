@@ -48,7 +48,8 @@ class RunOut(BaseModel):
 
 class QuestionOut(BaseModel):
     id: str
-    run_id: str
+    # M4 Task 9: None for a workflow question (plan gate, workflow failures).
+    run_id: str | None
     kind: str
     body: dict[str, Any]
     status: str
@@ -57,6 +58,12 @@ class QuestionOut(BaseModel):
     answered_via: str | None
     answered_at: str | None
     created_at: str
+    # M4 Task 9: set for workflow questions.
+    workflow_id: str | None = None
+    step_id: str | None = None
+    task_id: str | None = None
+    task_title: str | None = None
+    # end M4 Task 9
 
 
 class EventOut(BaseModel):
