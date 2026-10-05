@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from switchboard.runtimes.tool_profiles import WEB_TOOLS  # M4S Task 5
+
 # M4 Task 13a: spelled out here (runtimes/worker_tools.TOOL_ID, checked by
 # tests/test_routine.py) so the policy never imports the Claude SDK.
 WORKER_TOOL_ID = "mcp__switchboard_worker__ask_orchestrator"
@@ -203,6 +205,7 @@ _GLOB = set("*?[{")  # unquoted, these can expand to `..` (`cat .*/x`)
 # but what can still expand or end up in a subshell/qualifier.
 _PLAIN = set(string.ascii_letters + string.digits + "._/:@%+,=- ")
 _UNSAFE_QUOTED = set("$`()!\\")
+DENY_WEB = "web tools are off for Switchboard workers (M4S)"  # M4S Task 5
 DENY_EDIT = (
     "this is a read-only role: it may only write files under "
     f"{ARTIFACTS_DIR}/ in the worktree"
@@ -391,6 +394,11 @@ def decide(
     """
     if tool_name == "AskUserQuestion":
         return Decision("allow")  # routed to the operator by the runtime itself
+    # M4S Task 5: the web tools are off for every role (spec §4), before any
+    # rule that could allow or ask: never the operator's per-call choice.
+    if tool_name in WEB_TOOLS:
+        return Decision("deny", DENY_WEB)
+    # end M4S Task 5
     # M4 Task 13a: the worker tool only raises a routine question (spec
     # §10.2); both capabilities, so asking never needs a permission. Only
     # when Switchboard passed the server itself: a repo MCP server (allow_mcp)

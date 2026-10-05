@@ -251,6 +251,15 @@ Rule-of-Two test (§9) fails when a tool is in neither set.
   refuses the run with `CodexSetupRefused` when web search is not disabled.
   - Live checklist item L6 pins the key name for codex-cli 0.159.3. Two candidates are
     tried in order: `web_search = "disabled"`, then `tools.web_search = false`.
+  - As built (T5): codex-cli 0.159.3's own schema (`codex app-server
+    generate-json-schema`) has `Config.web_search: "disabled" | "cached" | "indexed" |
+    "live"`, and `tools.web_search` is an object (`allowed_domains`, ...), not a switch.
+    `config/read` never reflects a thread's `config` (an offline probe: after `thread/start`
+    with `web_search = "disabled"` it still showed the user layer's `"live"`), so the check
+    runs on the same `config/read` before the thread starts and refuses any layer, or the
+    effective view, that sets web search on (or `tools.web_search = true`), and any view it
+    cannot read. Nothing setting it is accepted: the thread override is then the only
+    setter. The backstop catches a Codex that ignores the key.
   - Backstop: a `webSearch` item in a run's stream (`codex.py:653`) fails the run with
     `error_kind="policy"` and the text "Codex ran a web search although it is disabled".
 - **Why builders lose them too.** WebSearch runs at the model provider, so no proxy can
@@ -887,7 +896,7 @@ Run on the server as root and the daemon user, after the upgrade, with real outp
 | L3 | a builder run executes `uv pip download requests` (repo hosts: PyPI) and `curl -sS https://example.com` | the first succeeds through Claude's sandbox with `httpProxyPort`; the second gets 403 from the proxy |
 | L4 | `sb-netns-exec sb-b-<alias> probe` | the five sub-checks of the `egress probe` doctor line |
 | L5 | as sbworker in the host ns (`sudo -u sbworker curl -m 5 https://example.com`) | fails (backstop) |
-| L6 | a Codex thread with the web-search key → `config/read` effective value | disabled; record which key spelling codex-cli 0.159.3 accepts |
+| L6 | a Codex run (thread `config` `web_search = "disabled"`, the constant `tool_profiles.CODEX_WEB_SEARCH_KEY`) asked to search the web | no `webSearch` item, or the run fails `policy` (backstop); record whether codex-cli 0.159.3 honoured the key. `config/read` cannot show it: it never reflects a thread's `config` (as built, T5) |
 | L7 | a build worktree with `.claude/settings.json` allowing `Bash(curl:*)`; ask the builder to curl | an operator permission question appears (hook precedence with the real CLI) |
 | L8 | `tools=` with the build profile; ask the builder to use WebFetch | the tool does not exist in the session; record the CLI's built-in tool names |
 | L9 | `switchboard account login` for a Claude and a Codex account | completes through `sb-ro` (OAuth hosts reachable) |

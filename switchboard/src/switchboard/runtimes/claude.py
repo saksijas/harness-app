@@ -29,6 +29,7 @@ from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import decide
 from switchboard.runtimes.sandbox import isolation_options
+from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 5
 
 log = logging.getLogger(__name__)
 
@@ -239,6 +240,12 @@ class ClaudeRuntime:
                 )
             }
         # end M4 Task 13a
+        # M4S Task 5: the role's closed list of built-in tools (`--tools`),
+        # from the persona snapshot: WebFetch, WebSearch and Task do not exist
+        # in the session, whatever the repo's settings allow. MCP tools are
+        # not built-ins (strict MCP decides those).
+        extra["tools"] = list(spec.tools or profile_for(spec.capability))
+        # end M4S Task 5
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
             cli_path=self.cli_path,

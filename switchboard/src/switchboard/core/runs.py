@@ -381,6 +381,7 @@ class RunManager:
             skills=eff.listed_skills if eff else snap.skills,
             plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
             capability=snap.capability,
+            tools=snap.tools,  # M4S Task 5
             allow_mcp=eff.allow_mcp if eff else True,
             disable_mcp=eff.disable_mcp if eff else (),
             legacy_setup=eff is None,

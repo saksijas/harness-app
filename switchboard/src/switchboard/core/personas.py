@@ -1,9 +1,14 @@
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# M4S Task 5
+from switchboard.runtimes.tool_profiles import CODEX_SETTINGS, profile_for
+
+# end M4S Task 5
 
 ROLES = ("plan", "build", "review", "review_stack", "qa")
 MODES = ("deliver", "plan", "code", "review", "review_stack")
@@ -173,6 +178,12 @@ class PersonaSnapshot:
     capability: str
     preferred_accounts: tuple[str, ...]
     mode: str
+    # M4S Task 5: the run's Claude tool profile and Codex settings, frozen
+    # with the rest (runtimes/tool_profiles). persona_resolve fills both; a
+    # snapshot stored before M4S gets its capability's profile on load.
+    tools: tuple[str, ...] = ()
+    codex: dict[str, Any] = field(default_factory=dict)
+    # end M4S Task 5
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
@@ -182,4 +193,11 @@ class PersonaSnapshot:
         d: dict[str, Any] = json.loads(text)
         for key in ("skills", "plugins", "preferred_accounts"):
             d[key] = tuple(d[key])
+        # M4S Task 5: a pre-M4S snapshot has neither key.
+        if "tools" not in d:
+            d["tools"] = profile_for(d.get("capability", ""))
+        d["tools"] = tuple(d["tools"])
+        if "codex" not in d:
+            d["codex"] = dict(CODEX_SETTINGS)
+        # end M4S Task 5
         return cls(**d)

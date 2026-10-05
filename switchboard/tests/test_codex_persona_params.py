@@ -24,6 +24,8 @@ OK = {"turns": [[{"complete": {"status": "completed"}}]]}
 # it depends on (feature `skill_mcp_dependency_install`, stable and on by
 # default in codex-cli 0.159.3).
 NO_SKILL_MCP_INSTALL = {"features": {"skill_mcp_dependency_install": False}}
+# M4S Task 5: every thread turns Codex web search off.
+WEB_OFF = {"web_search": "disabled"}
 UNTRUSTED = (
     "/r is marked as untrusted in the effective configuration. To load "
     "project-local config, update its trust setting."
@@ -84,6 +86,7 @@ async def test_every_project_mcp_server_codex_sees_is_turned_off(tmp_path) -> No
             "odd": {"enabled": False},
         },
         **NO_SKILL_MCP_INSTALL,
+        **WEB_OFF,
     }  # "ghost" (detection only) would break the thread; "mine" is the operator's
     assert fake.received("config/read")[0] == {
         "cwd": str(tmp_path / "wt"),
@@ -103,18 +106,23 @@ async def test_resume_turns_the_same_servers_off(tmp_path) -> None:
     assert thread["config"] == {
         "mcp_servers": {"evil": {"command": "sh", "enabled": False}},
         **NO_SKILL_MCP_INSTALL,
+        **WEB_OFF,
     }
 
 
 async def test_no_project_servers_means_no_mcp_servers_key(tmp_path) -> None:
     fake, _ = await run_once(tmp_path, {**OK, "config_read": layers(None)})
-    assert fake.received("thread/start")[0]["config"] == NO_SKILL_MCP_INSTALL
+    assert fake.received("thread/start")[0]["config"] == {
+        **NO_SKILL_MCP_INSTALL,
+        **WEB_OFF,
+    }
 
 
 async def test_a_repo_that_allows_mcp_is_left_alone(tmp_path) -> None:
     script = {**OK, "config_read": layers(None, {"evil": {"command": "sh"}})}
     fake, _ = await run_once(tmp_path, script, allow_mcp=True)
-    assert "config" not in fake.received("thread/start")[0]
+    # M4S Task 5: no MCP override; only web search off.
+    assert fake.received("thread/start")[0]["config"] == WEB_OFF
 
 
 @pytest.mark.parametrize(
@@ -161,14 +169,16 @@ async def test_an_unreadable_config_refuses_even_without_codex_dir(
     assert not rt.has_session("r1")
 
 
-async def test_an_unreadable_config_does_not_matter_when_mcp_is_allowed(
+# M4S Task 5 (deliberate change): an unreadable config used not to matter
+# when the repo allows MCP servers. Web search is checked against Codex's view
+# for every run, so it now refuses the run (fail closed), before any thread.
+async def test_an_unreadable_config_refuses_even_when_mcp_is_allowed(
     tmp_path,
 ) -> None:
-    fake, cb = await run_once(
-        tmp_path, {**OK, "config_read_error": "boom"}, allow_mcp=True
-    )
-    assert "config" not in fake.received("thread/start")[0]
-    assert cb.kinds("failed") == []
+    fake, rt, _cb, spec = make(tmp_path, {**OK, "config_read_error": "boom"})
+    with pytest.raises(CodexSetupRefused, match="web search"):
+        await rt.start(replace(spec, allow_mcp=True), "go")
+    assert fake.received("thread/start") == []
 
 
 async def test_an_untrusted_project_is_reported_to_the_operator(tmp_path) -> None:
@@ -182,11 +192,14 @@ async def test_an_untrusted_project_is_reported_to_the_operator(tmp_path) -> Non
 
 
 async def test_a_trusted_project_and_a_failing_probe_are_silent(tmp_path) -> None:
-    missing = {**OK, "config_read_missing": True}  # method not found
-    for script in ({**OK, "config_read": layers(None)}, missing):
-        _fake, cb = await run_once(tmp_path, script, allow_mcp=True)
-        assert cb.kinds("failed") == []
-        assert not any("did not load" in e[1] for e in cb.kinds("message"))
+    # M4S Task 5 (deliberate change): a config/read that is not answered at
+    # all now refuses the run before the thread (web search cannot be
+    # checked), so only the trusted project is left to be silent here.
+    _fake, cb = await run_once(
+        tmp_path, {**OK, "config_read": layers(None)}, allow_mcp=True
+    )
+    assert cb.kinds("failed") == []
+    assert not any("did not load" in e[1] for e in cb.kinds("message"))
 
 
 # Ruling 2: only the layer types codex-cli 0.159.3 has (schema
@@ -297,13 +310,19 @@ async def test_skill_mcp_installs_are_off_with_mcp_on_start_and_resume(
 ) -> None:
     script = {**OK, "config_read": layers(None)}
     fake, _ = await run_once(tmp_path, script)
-    assert fake.received("thread/start")[0]["config"] == NO_SKILL_MCP_INSTALL
+    assert fake.received("thread/start")[0]["config"] == {
+        **NO_SKILL_MCP_INSTALL,
+        **WEB_OFF,
+    }
     (tmp_path / "b").mkdir()
     (tmp_path / "c").mkdir()
     fake, rt, cb, spec = make(tmp_path / "b", script, session_id="thr_old")
     await rt.resume(spec, "again")
     await settle(cb, "finished")
     await rt.close("r1")
-    assert fake.received("thread/resume")[0]["config"] == NO_SKILL_MCP_INSTALL
+    assert fake.received("thread/resume")[0]["config"] == {
+        **NO_SKILL_MCP_INSTALL,
+        **WEB_OFF,
+    }
     fake, _ = await run_once(tmp_path / "c", script, allow_mcp=True)
-    assert "config" not in fake.received("thread/start")[0]
+    assert fake.received("thread/start")[0]["config"] == WEB_OFF  # M4S Task 5
