@@ -25,6 +25,7 @@ from tests.e2e.m4b_harness import (
     DEFAULT_STACK,
     StackAgents,
     StackWorld,
+    post_stack,
     with_files,
 )
 
@@ -49,7 +50,7 @@ def test_m4b_trusted_base(tmp_path, monkeypatch):
     w.start()
     a = StackAgents(w)
     try:
-        resp = w.request([12])
+        resp = post_stack(w, [12])
         assert resp.status_code == 201, resp.text
         gate = w.wait(w.question, "the stack gate")  # (1)
         body = gate["body"]

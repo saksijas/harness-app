@@ -757,39 +757,6 @@ def inert_problems(md: str) -> list[str]:
     return out
 
 
-def _sb_world_request(
-    self: StackWorld, numbers: Any = (11, 12, 13), **body: Any
-) -> Any:
-    """POST /api/stack-reviews (the dashboard's request); on 201 the review
-    becomes the world's current one."""
-    payload = {"prs": [self.remote.url(n) for n in numbers], **body}
-    r = self.api("POST", "/api/stack-reviews", json=payload)
-    if r.status_code == 201:
-        out = r.json()
-        self.current_review = out["id"]
-        if out["snapshot"] is not None:
-            self.wf_id = out["snapshot"]["workflow_id"]
-        self.settle()
-    return r
-
-
-def _sb_world_review(self: StackWorld, snapshot: str | None = None) -> dict:
-    """GET /api/stack-reviews/{id} (freshness refreshed, cached)."""
-    path = f"/api/stack-reviews/{self.review_id()}"
-    r = self.api("GET", path + (f"?snapshot={snapshot}" if snapshot else ""))
-    assert r.status_code == 200, r.text
-    return r.json()
-
-
-def _sb_world_export_md(self: StackWorld, pr: int | None = None) -> str:
-    """GET /api/stack-reviews/{id}/export.md (`?pr=`)."""
-    path = f"/api/stack-reviews/{self.review_id()}/export.md"
-    r = self.api("GET", path + (f"?pr={pr}" if pr is not None else ""))
-    assert r.status_code == 200, r.text
-    assert r.headers["content-type"].startswith("text/markdown"), r.headers
-    return r.text
-
-
 def _sb_world_git_head(self: StackWorld, path: str | Path) -> str:
     return git("rev-parse", "HEAD", cwd=Path(path))
 
@@ -810,34 +777,13 @@ def _sb_world_run_prompts(self: StackWorld) -> list[str]:
     return out
 
 
-StackWorld.request = _sb_world_request  # type: ignore[attr-defined]
-StackWorld.review = _sb_world_review  # type: ignore[attr-defined]
-StackWorld.export_md = _sb_world_export_md  # type: ignore[attr-defined]
 StackWorld.git_head = _sb_world_git_head  # type: ignore[attr-defined]
 StackWorld.path_exists = _sb_world_path_exists  # type: ignore[attr-defined]
 StackWorld.run_prompts = _sb_world_run_prompts  # type: ignore[attr-defined]
 # end M4b Task 17
 
+
 # M4b Task 19
-def request_review(w: StackWorld, numbers: Any = (11, 12, 13)) -> dict[str, Any]:
-    """`POST /api/stack-reviews` (Task 12) for PRs `numbers`, started; the
-    201 body. The review becomes the world's current one."""
-    urls = [w.remote.url(n) for n in numbers]
-    r = w.api("POST", "/api/stack-reviews", json={"prs": urls})
-    assert r.status_code == 201, r.text
-    body = r.json()
-    w.current_review, w.wf_id = body["id"], body["snapshot"]["workflow_id"]
-    w.settle()
-    return body
-
-
-def review_page(w: StackWorld) -> dict[str, Any]:
-    """`GET /api/stack-reviews/{id}`: what the review page shows."""
-    r = w.api("GET", f"/api/stack-reviews/{w.review_id()}")
-    assert r.status_code == 200, r.text
-    return r.json()
-
-
 def button_rows(message: dict[str, Any]) -> list[list[str]]:
     """The labels of a sent Telegram message's buttons, row by row."""
     return [[b["text"] for b in row] for row in message.get("buttons") or []]
@@ -963,7 +909,15 @@ def get_stack(w: StackWorld, snapshot: str | None = None) -> dict[str, Any]:
 def export_md(w: StackWorld, query: str = "") -> str:
     r = w.api("GET", f"/api/stack-reviews/{w.review_id()}/export.md{query}")
     assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/markdown"), r.headers
     return r.text
+
+
+# M4b final fix 16: the one set of stack HTTP helpers is `post_stack`,
+# `stack_call`, `get_stack` and `export_md` (above); `restack` is the one
+# restack (m4b_server.py uses it too). The duplicates Tasks 17 and 19 added
+# (`w.request`, `w.review`, `w.export_md`, `request_review`, `review_page`)
+# were folded into them.
 
 
 def refusal(
