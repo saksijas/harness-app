@@ -170,13 +170,16 @@ def test_the_execution_record_index_and_roadmap() -> None:
         "## Live checklist",
         "## Open items",
         "## Final review and fix round",
-        "PLACEHOLDER",
+        # controller filled the final review (deliberate change: it was a
+        # PLACEHOLDER until then; now none may remain)
+        "Final counts at",
         "no separate review; final review",
         "headRefOid",
         "## Final fix round",  # M4b final fix 17: the open items are fixed
         "**Fixed**",
     ):
         assert needle in text, needle
+    assert "PLACEHOLDER" not in text
     for ruling in ("S1", "S2", "S3", "S4", "S5", "S6", "S7"):
         assert f"**{ruling}," in text, ruling
     for sha in ("630452e", "a510d87", "ca7b881", "abbfecd", "22b3843"):
