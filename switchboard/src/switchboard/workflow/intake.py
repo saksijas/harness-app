@@ -102,15 +102,21 @@ class BriefMessage:
     channel: str
     at: str
     text: str
+    # M4L Task 1: who wrote a Linear description or comment ("Ana",
+    # "Mustafa (you)"); None for every other source.
+    author: str | None = None
 
-    def to_json(self) -> dict[str, str]:
+    def to_json(self) -> dict[str, str | None]:
         return {
             "id": self.id,
             "direction": self.direction,
             "channel": self.channel,
             "at": self.at,
             "text": self.text,
+            "author": self.author,  # M4L Task 1: always written (one shape)
         }
+
+    # end M4L Task 1
 
 
 def _clock(at: str) -> str:
@@ -129,13 +135,19 @@ class Brief:
     transcript: tuple[BriefMessage, ...]
     repo: str
     captured_at: str
+    # M4L Task 1: the issue's display id ("ENG-123") for a Linear brief
+    # (external_ref is its UUID); None for every other source.
+    external_label: str | None = None
 
     def to_json(self) -> dict[str, Any]:
-        """Spec §11.2; user text is data (JSON strings), never markup."""
+        """Spec §11.2; user text is data (JSON strings), never markup.
+        M4L: `external_label` and each message's `author` are always written
+        (null outside Linear), so every brief has one JSON shape."""
         return {
             "schema": BRIEF_SCHEMA,
             "source": self.source,
             "external_ref": self.external_ref,
+            "external_label": self.external_label,
             "title": self.title,
             "request": self.request,
             "transcript": [m.to_json() for m in self.transcript],
@@ -143,11 +155,45 @@ class Brief:
             "captured_at": self.captured_at,
         }
 
+    def _linear_markdown(self) -> list[str]:
+        """The Linear issue as `tasks.body` lines: the issue line, then the
+        description and comments (oldest first) with their authors. The
+        `omitted` pseudo-message is a note in italics. Issue text is
+        untrusted; agents see it only inside the brief fence (M4L Task 6)."""
+        parts = [
+            f"# Linear issue {self.external_label} — {self.title}",
+            "",
+            "## Issue",
+            "",
+            self.request,
+            "",
+        ]
+        for m in self.transcript:
+            if m.id in ("omitted", ""):
+                parts += [f"_{m.text}_", ""]
+            elif m.direction == "linear_description":
+                by = f" (by {m.author})" if m.author else ""
+                parts += [f"### Description{by}", "", m.text, ""]
+            else:
+                when = m.at[:16].replace("T", " ")
+                parts += [f"### Comment by {m.author or 'someone'}, {when}", ""]
+                parts += [m.text, ""]
+        return parts
+
+    # end M4L Task 1
+
     def markdown(self) -> str:
         """`tasks.body`: the request (for a conversation labelled as the
         orchestrator's summary), then the transcript with the operator's
         lines first-class. At most BODY_BUDGET characters; the full brief
         stays in `task_sources`."""
+        # M4L Task 1: a Linear brief has its own layout, the same cap.
+        if self.source == "linear":
+            text = "\n".join(self._linear_markdown()).rstrip() + "\n"
+            if len(text) > BODY_BUDGET:
+                text = text[: BODY_BUDGET - len(CUT)] + CUT
+            return text
+        # end M4L Task 1
         parts = [f"# {self.title}", ""]
         if self.source == "conversation":
             parts += [
@@ -199,7 +245,9 @@ def _bounded(messages: list[BriefMessage]) -> tuple[BriefMessage, ...]:
 
 
 def _with_text(m: BriefMessage, text: str) -> BriefMessage:
-    return BriefMessage(m.id, m.direction, m.channel, m.at, text)
+    # M4L Task 1: keep the author.
+    return BriefMessage(m.id, m.direction, m.channel, m.at, text, m.author)
+    # end M4L Task 1
 
 
 def _of(msg: Message) -> BriefMessage:
@@ -316,6 +364,28 @@ SOURCES: dict[str, IntakeSource] = {
     "conversation": ConversationSource(),
     "form": FormSource(),
 }
+
+
+# M4L Task 1
+def register_source(source: IntakeSource) -> None:
+    """M4L: the app registers LinearSource at build time (SOURCES is M4's
+    module dict; replacing by name keeps one source per name). The engine
+    resolves SOURCES lazily, so a source registered after it is built is
+    still the one `on_delivered` reaches."""
+    SOURCES[source.name] = source
+
+
+def unregister_source(source: IntakeSource) -> None:
+    """M4L: SOURCES is process-global, so an app that registered `source`
+    takes it out when it stops (lifespan `finally`); otherwise it would
+    outlive its app (E2E restarts, test order) and kick a dead loop. Only
+    that same object is removed: a newer app's registration stays, and
+    M4's built-in sources are never removed this way by another object."""
+    if SOURCES.get(source.name) is source:
+        del SOURCES[source.name]
+
+
+# end M4L Task 1
 
 
 # --- admission -----------------------------------------------------------------
@@ -604,7 +674,9 @@ async def admit_delivery(
             brief.title[:TITLE_LIMIT],
             brief.repo,
             body=brief.markdown()[:BODY_BUDGET],
-            linear_id=None,
+            # M4L Task 1: a Linear delivery records its issue's identifier.
+            linear_id=brief.external_label if brief.source == "linear" else None,
+            # end M4L Task 1
             runtime=adm.runtimes["build"],
             queued=False,
             mode="deliver",

@@ -21,8 +21,13 @@ GITHUB_ENVS = (
     "GITHUB_ENTERPRISE_TOKEN",
     "GH_CONFIG_DIR",
 )
-SCRUB_ENVS: tuple[str, ...] = (*SECRET_ENVS, *GITHUB_ENVS)
-SCRUB_PREFIXES: tuple[str, ...] = ("GH_", "GITHUB_")
+# M4L Task 1: the Linear key is the gh token's twin (M4L spec §3.2). Core
+# reads it from a file and never sets either name; any inherited one, and
+# every other LINEAR_* / SWITCHBOARD_LINEAR_* by prefix, is scrubbed.
+LINEAR_ENVS = ("LINEAR_API_KEY", "SWITCHBOARD_LINEAR_API_KEY")
+SCRUB_ENVS: tuple[str, ...] = (*SECRET_ENVS, *GITHUB_ENVS, *LINEAR_ENVS)
+SCRUB_PREFIXES: tuple[str, ...] = ("GH_", "GITHUB_", "LINEAR_", "SWITCHBOARD_LINEAR_")
+# end M4L Task 1
 CODEX_PASS_THROUGH = (
     "PATH",
     "HOME",

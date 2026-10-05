@@ -73,11 +73,21 @@ def test_pre_m4_database_keeps_every_row_and_reads_manual(tmp_path):
 
 
 def test_migrating_twice_is_a_no_op(tmp_path):
-    conn = connect(tmp_path / "db.sqlite")
-    assert migrate(conn) == MIGRATIONS[-1][0] == 4
+    # M4L Task 1: migration 5 exists now; this pins M4's build (versions up
+    # to 4) on a raw connection, since `connect` migrates to the latest.
+    m4 = [m for m in MIGRATIONS if m[0] <= 4]
+
+    def raw():
+        conn = sqlite3.connect(tmp_path / "db.sqlite", isolation_level=None)
+        conn.executescript(SCHEMA)
+        return conn
+
+    conn = raw()
+    assert migrate(conn, m4) == m4[-1][0] == 4
     conn.close()
-    conn = connect(tmp_path / "db.sqlite")  # a second process: already at 4
-    assert migrate(conn) == 4
+    conn = raw()  # a second process: already at 4
+    assert migrate(conn, m4) == 4
+    # end M4L Task 1
 
 
 def test_kind_constants():

@@ -219,6 +219,10 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "GH_ENTERPRISE_TOKEN": "",
         "GITHUB_ENTERPRISE_TOKEN": "",
         "GH_CONFIG_DIR": "",
+        # M4L Task 1: and the Linear names.
+        "LINEAR_API_KEY": "",
+        "SWITCHBOARD_LINEAR_API_KEY": "",
+        # end M4L Task 1
     }
     expected = isolation_options(tmp_path / "acct", SandboxConfig())
     assert options.env == expected["env"] and options.sandbox == expected["sandbox"]

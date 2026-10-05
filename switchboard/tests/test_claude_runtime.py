@@ -475,7 +475,7 @@ async def test_runtime_never_hands_switchboard_secrets_to_the_cli(
     # Every daemon secret is blanked; nothing else from SWITCHBOARD_* is copied.
     assert {k: v for k, v in env.items() if k.startswith("SWITCHBOARD_")} == {
         name: "" for name in SECRET_ENVS
-    }
+    } | {"SWITCHBOARD_LINEAR_API_KEY": ""}  # M4L Task 1: blanked, never copied
     assert not {"123:secret", "hunter2"} & set(env.values())
     merged = {**os.environ, **env}  # what the SDK hands the CLI process
     assert merged[TELEGRAM_TOKEN_ENV] == ""

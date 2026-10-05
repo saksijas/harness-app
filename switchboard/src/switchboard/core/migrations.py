@@ -185,6 +185,40 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end M4 Task 1
+    # M4L Task 1: Linear intake (M4L spec §8). Additive only: the issues
+    # Switchboard has seen (one row per issue, at most one per task) and the
+    # write-back journal (one row per Linear mutation, unique op_key).
+    (
+        5,
+        (
+            "CREATE TABLE linear_issues ("
+            " issue_id TEXT PRIMARY KEY, identifier TEXT NOT NULL, url TEXT NOT NULL,"
+            " title TEXT NOT NULL, team_key TEXT NOT NULL, project_id TEXT,"
+            " project_name TEXT, state_type TEXT NOT NULL, state_name TEXT NOT NULL,"
+            " assigned_to_me INTEGER NOT NULL, labelled INTEGER NOT NULL,"
+            " label_added_by_me INTEGER, repo TEXT, intake TEXT NOT NULL,"
+            " reason TEXT, fix TEXT, task_id TEXT REFERENCES tasks(id),"
+            " linear_updated_at TEXT NOT NULL, captured_json TEXT,"
+            " content_sha256 TEXT, changed_at TEXT,"
+            " changes_json TEXT NOT NULL DEFAULT '[]', detached TEXT,"
+            " notified_json TEXT NOT NULL DEFAULT '[]',"
+            " first_seen_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX linear_issue_task ON linear_issues(task_id)"
+            " WHERE task_id IS NOT NULL",
+            "CREATE INDEX linear_issues_intake ON linear_issues(intake, first_seen_at)",
+            "CREATE TABLE linear_ops ("
+            " id TEXT PRIMARY KEY,"
+            " issue_id TEXT NOT NULL REFERENCES linear_issues(issue_id),"
+            " task_id TEXT NOT NULL REFERENCES tasks(id), kind TEXT NOT NULL,"
+            " milestone TEXT NOT NULL, op_key TEXT NOT NULL UNIQUE,"
+            " state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,"
+            " next_attempt_at TEXT, request_json TEXT NOT NULL, receipt_json TEXT,"
+            " error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX linear_ops_due ON linear_ops(state, next_attempt_at)",
+            "CREATE INDEX linear_ops_task ON linear_ops(task_id)",
+        ),
+    ),
+    # end M4L Task 1
 ]
 
 
