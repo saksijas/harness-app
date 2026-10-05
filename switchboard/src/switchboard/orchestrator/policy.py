@@ -25,6 +25,9 @@ TOOL_NAMES = (
     "answer_question",
     "escalate_question",
     # end M4 Task 16
+    # M4L Task 10: a Linear issue as a delivery (M4's wake rules apply).
+    "deliver_linear_issue",
+    # end M4L Task 10
 )
 _MCP_TOOLS = frozenset(f"{MCP_PREFIX}{name}" for name in TOOL_NAMES)
 _PATH_KEY = {"Read": "file_path", "Glob": "path", "Grep": "path"}

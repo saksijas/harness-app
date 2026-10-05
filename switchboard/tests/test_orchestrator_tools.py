@@ -50,6 +50,8 @@ TOOL_NAMES = [
     "interrupt_run", "stop_run", "close_task", "reply_to_user",
     # M4 Task 16: the delivery tools (spec §10.4, §11.4).
     "create_delivery", "answer_question", "escalate_question",
+    # M4L Task 10, a deliberate change: a Linear issue as a delivery.
+    "deliver_linear_issue",
 ]  # fmt: skip
 
 
