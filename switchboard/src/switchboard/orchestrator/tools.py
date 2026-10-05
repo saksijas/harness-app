@@ -34,6 +34,7 @@ import contextlib  # M4 Task 16
 import functools
 import json
 import logging
+import os  # M4S Task 21
 from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
@@ -179,6 +180,21 @@ def _error(message: str) -> ToolResult:
     return {"content": [{"type": "text", "text": message}], "is_error": True}
 
 
+# M4S Task 21
+def _worktree_on_disk(task: Task) -> bool:
+    """The task's worktree path exists (a symlink counts, even a dangling
+    one: fail closed). Never raises: an unreadable path counts as there."""
+    if not task.worktree:
+        return False
+    try:
+        return os.path.lexists(task.worktree)
+    except (OSError, ValueError):
+        return True
+
+
+# end M4S Task 21
+
+
 def _merge_payload(result: ToolResult, extra: dict[str, Any]) -> ToolResult:
     """Add `extra` to a successful JSON result; an error passes through."""
     if result.get("is_error"):
@@ -261,10 +277,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "Snapshot of the queue, drafts, runs and pending questions.",
         _schema({}, []),
     ),
+    # M4S Task 21: queue and start only from a user message (description).
     (
         "create_task",
         "Create a task in a configured repo (alias). It stays a draft unless "
-        "queue or start is true; start runs it now if capacity allows. mode "
+        "queue or start is true; start runs it now if capacity allows. queue "
+        "and start work only while you handle a user message. mode "
         "(default code) picks the role; persona is a name from the status "
         "snapshot (default: the mode's persona); runtime follows the persona. "
         "Work to be delivered as a pull request is create_delivery instead.",
@@ -312,9 +330,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"run_id": _STR}, ["run_id"]),
     ),
     ("stop_run", "End a run for good.", _schema({"run_id": _STR}, ["run_id"])),
+    # M4S Task 21: when a non-user wake may close (description).
     (
         "close_task",
-        "Close a task as done or cancelled: stops its runs, releases its worktree.",
+        "Close a task as done or cancelled: stops its runs, releases its "
+        "worktree. Outside a user message only a task with no live run and "
+        "no worktree closes.",
         _schema(
             {
                 "task_id": _STR,
@@ -575,6 +596,15 @@ class OrchestratorTools:
             refused := self._needs_user_message("create_task start=true runs")
         ):
             return refused
+        # M4S Task 21: a queued task is started by the daemon's tick
+        # (pump_queue) with the body written here, so queueing is starting
+        # later: refused the same way, before anything is created. A plain
+        # draft starts nothing and stays allowed from any wake.
+        if queue and (
+            refused := self._needs_user_message("create_task queue=true runs")
+        ):
+            return refused
+        # end M4S Task 21
         try:
             self.manager.config.repo(repo)
         except KeyError:
@@ -898,6 +928,16 @@ class OrchestratorTools:
                 f"by a user message (this wake: {self.wake.kind or 'none'}); tell "
                 "the user, who can cancel it"
             )
+        # M4S Task 21: no await from this check to the close, so nothing can
+        # start a run or make a worktree in between (RunManager.close_task
+        # reaches its first await only in a stop, and there is none to make).
+        try:
+            refused = self._close_refusal(self.core.get_task(task_id))
+        except NotFound:
+            return _error(f"no task {task_id}")
+        if refused is not None:
+            return refused
+        # end M4S Task 21
         try:
             task = await self.manager.close_task(task_id, status)
         except NotFound:
@@ -905,6 +945,38 @@ class OrchestratorTools:
         except WorktreeError as exc:
             return _error(f"task {task_id} could not release its worktree: {exc}")
         return _ok({"task_id": task.id, "status": task.status})
+
+    # M4S Task 21
+    def _close_refusal(self, task: Task) -> ToolResult | None:
+        """Outside a user-message wake (one with a known message id), a task
+        closes only when the close stops nothing and deletes nothing: every
+        run is done or stopped, and no worktree is on disk. Closing stops
+        the other runs and removes the worktree with `--force`, uncommitted
+        work included; whether a worktree is clean is not asked (that would
+        run git over files the worker wrote): any worktree on disk refuses.
+        A draft, a queued task, or one whose worktree is gone still closes.
+        A workflow task reaches this only in a user wake whose message id is
+        unknown (every other non-user wake refuses it above)."""
+        if self._user_wake():
+            return None
+        runs = self.core.list_runs(task_id=task.id)
+        live = [r for r in runs if r.status not in CLOSED_RUN_STATUSES]
+        if live:
+            what = f"has open run {live[0].id} ({live[0].status})"
+        elif _worktree_on_disk(task):
+            what = (
+                "has a worktree, which it would delete with any uncommitted work in it"
+            )
+        else:
+            return None
+        return _error(
+            f"close_task on task {task.id} runs only during a wake caused by a "
+            f"user message while the task {what} (this wake: "
+            f"{self.wake.kind or 'none'}); leave it open and tell the user, who "
+            "can close it"
+        )
+
+    # end M4S Task 21
 
     @_guarded
     async def reply_to_user(self, args: dict[str, Any]) -> ToolResult:
@@ -1012,6 +1084,10 @@ class OrchestratorTools:
             return self._delivery_state(self._delivered[key], ALREADY_CREATED)
         args5 = (title, repo, request, from_id, start, personas)
         if not wake_msg:  # not a user wake, or its message id is unknown
+            # M4S Task 21: here only an unqueued draft, as create_task: _admit
+            # passes start on only with a known user message id, and
+            # admit_delivery always writes queued=False (pinned in
+            # test_orchestrator_delivery, the daemon's tick included).
             result, _ = await self._admit(*args5, wake_msg=wake_msg)
             return result
         # M4 Wave 3 review B (I3): Core's record decides, under the lock.
