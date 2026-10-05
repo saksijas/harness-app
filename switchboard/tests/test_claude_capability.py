@@ -5,7 +5,8 @@ Failure modes pinned here: a repo's `.claude/settings.json` `permissions.allow`
 (evaluated by the CLI BEFORE `can_use_tool`) lets a read-only role edit source
 or run `Bash(*)`, because no PreToolUse hook answers first; the hook returns
 `allow` (which would skip the operator for things the CLI would otherwise ask)
-instead of passing; a build run gets the hook (changing M2 behaviour);
+instead of passing; (M4S Task 6: build runs now get the hook too, see
+test_claude_build_hook.py);
 `can_use_tool` turns a denied edit into an operator question; a read-only Bash
 command that may write is auto-allowed instead of asked; the hook matches only
 some tools.
@@ -81,10 +82,18 @@ async def run_hook(client, tool: str, tool_input: dict) -> dict:
     )
 
 
-async def test_build_runs_have_no_capability_hook(tmp_path) -> None:
+# M4S Task 6: flipped deliberately. This test pinned "a build run gets no
+# hook", which is the gap audit 3c reports: a repo's `permissions.allow`
+# approved build calls before `decide`. Build runs now get the same hook
+# (tests/test_claude_build_hook.py pins its decisions).
+async def test_build_runs_have_the_capability_hook(tmp_path) -> None:
     _, client, _ = await open_run(tmp_path, "build")
-    assert not client.options.hooks
+    [matcher] = client.options.hooks["PreToolUse"]
+    assert matcher.matcher is None
     assert client.options.setting_sources == ["project"]
+
+
+# end M4S Task 6
 
 
 async def test_read_only_hook_denies_edits_and_asks_for_the_unknown(tmp_path) -> None:
