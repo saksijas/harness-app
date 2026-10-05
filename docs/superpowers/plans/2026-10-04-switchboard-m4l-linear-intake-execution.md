@@ -469,7 +469,7 @@ review's, 8-11 and 24 the controller's, 12-23 the product review's.
 | 22 | `7d11c3e` | a Linear delivery's workflow question carries `task_title` "Linear issue ENG-1" (inbox and workflow API: the gate card matches the Telegram head, D3); "PR opened for ENG-1: …". |
 | 24 | `3c44497` | `tests/conftest.py` restores `workflow.intake.SOURCES` after every test (block identical to M4b's). |
 | 8, 9, 17, 18 | `05be2e5` | `RepoOut.linear_team` / `linear_project` and the Settings mapping table; `LinearStatusOut.on` (the dashboard's `linearOn`), `waiting`, `next_poll_at`; `LinearLinkOut.intake`; *Needs you* without `waiting_slot` (counted on the Linear card). OpenAPI and `schema.d.ts` regenerated. |
-| 23 | this commit | this section; README and deploy README updated for the new behaviour. |
+| 23 | `272087a` | this section; README and deploy README updated for the new behaviour. |
 
 Notes the product review asked to record (item 23):
 
@@ -503,7 +503,9 @@ follows a ruling):
 - `test_validation`: the control's wait is a deadline (longer, not weaker).
 - `web-ui`: the Needs-you query asks for three states; fixtures gain `on`, `waiting`,
   `next_poll_at`, `intake`.
-- Artifacts: `m4l_auth` (the confirming SbViewer), `m4l_intake` (the extra SbTracked
+- Artifacts (regenerated in their fix commits and `0bbeaaf`): `m4l_auth` (the
+  confirming SbViewer, the status's `on` / `waiting` / `next_poll_at`, "PR opened for
+  ENG-1"), `m4l_resilience` (the same status fields and notices), `m4l_intake` (the extra SbTracked
   read, no row for the refused pick, the run_idle call refused), `m4l_harness_smoke`
   (run_idle refused), `m4l_writeback` (world A: the plan-summary fence kept as written,
   "PR opened for ENG-1"; world B: the draft notice; world C: no stopped comment),
