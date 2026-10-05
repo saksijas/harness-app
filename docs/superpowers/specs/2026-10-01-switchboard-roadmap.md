@@ -330,6 +330,39 @@ Introduce `langgraph` and its SQLite checkpointer inside the existing daemon.
 - Keep checkpoints in a separate SQLite file and include it with Core state in
   backup/recovery procedures.
 
+Design: [M5 LangGraph design](2026-10-04-switchboard-m5-langgraph-design.md) (2026-10-04,
+written unattended; decisions E1-E24 listed for review; it wins over this section where they
+differ) and its [plan](../plans/2026-10-04-switchboard-m5-langgraph.md) (18 tasks in seven
+waves; executed after M4, M4L and M4b are merged). In short:
+
+- **One engine, pluggable executors.** `DeliveryEngine` keeps the guard, answers, failure
+  questions and every M4 performer; `advance` delegates per workflow to `PythonExecutor`
+  (M4's loop, moved verbatim) or `LangGraphExecutor`. Graph nodes call the same
+  `decide_for`/`perform`, so both executors write identical Core rows.
+- **Row-routed phase graphs** `deliver/1` and `review_stack/1`: one node per recipe phase,
+  one Core action per node, a router that reads Core after every node; the recipe's edges
+  are a divergence alarm, never a gate. Every wait goes to one `await_outcome` interrupt
+  node with an ids-only payload; a kick resumes only when Core's wait key changed.
+- **Checkpoints never authoritative**: `AsyncSqliteSaver` on
+  `<state dir>/graph-checkpoints.sqlite` (strict msgpack serializer, `durability="sync"`,
+  thread id = workflow id). M4's operation identities make every replayed node a no-op or an
+  adoption; E2E crash points R1-R9 (after dispatch, after push, after PR, after an answer,
+  before the checkpoint) prove no duplicate run, push, PR or notice.
+- **Pinned at admission**: `workflows.executor` + `executor_version` written in `admit_tx`;
+  **default `python`**; `delivery.executor: langgraph` takes effect for new admissions only
+  after the startup acceptance checks pass (imports, exact pins, MIT licences, no server
+  distributions, tracing off, checkpoint integrity, an interrupt/resume self-test); a
+  one-way `switchboard workflow executor <wf> python` repair.
+- **Dependencies**: `langgraph==1.0.10`, `langgraph-checkpoint==4.0.1`,
+  `langgraph-checkpoint-sqlite` (newest compatible 3.x, pinned by Task 1); a licence guard;
+  no LangChain imports; offline install through a wheelhouse.
+- **Operations**: `switchboard backup` (online SQLite backup of checkpoints then Core, with a
+  manifest), restore by moving the live pair aside; doctor lines `langgraph`,
+  `langgraph tracing`, `graph checkpoints`, `executor`, `graph threads`; an executor chip and
+  graph panel on the task page; nothing new on Telegram.
+- **Parity**: every M4, M4L and M4b scenario also runs under LangGraph against the same
+  committed artifact, byte for byte.
+
 ## Interfaces, verification, and defaults
 
 Extend task creation with mode and persona selections; expose persona CRUD, task outputs,
