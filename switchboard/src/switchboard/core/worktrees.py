@@ -552,12 +552,17 @@ def nested_repo_problem(git_dir: Path, worktree: Path) -> str | None:
     No config can stop it there (.gitmodules `ignore = none` beats
     diff.ignoreSubmodules), so the session is refused. A fresh checkout
     (plan, check, review) has empty gitlink directories and passes. Reads
-    the index only (`ls-files --stage`), pinned. Blocking."""
+    the index only (`ls-files --stage`), pinned. No index file holds no
+    gitlink (git status then enters nothing): None without running git.
+    Blocking."""
+    admin = _admin_for(git_dir, worktree)
+    if not os.path.lexists((admin or git_dir) / "index"):
+        return None
     try:
         out = _run_git(
             git_dir.parent,
             ["ls-files", "--stage", "-z"],
-            admin_dir=_admin_for(git_dir, worktree),
+            admin_dir=admin,
             work_tree=worktree,
             extra_env=NO_GLOBAL_GIT_CONFIG,
             timeout=GIT_TIMEOUT_SECONDS,

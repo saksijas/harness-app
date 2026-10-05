@@ -340,6 +340,19 @@ def test_agent_pins_refuse_a_nested_repository(world, tmp_path):
     assert worktrees.nested_repo_problem(git_dir, path) is not None
     assert worktrees.nested_repo_problem(git_dir, fresh) is None
     assert written(marks) == []
+    # An index that exists but cannot be read fails closed; no index at
+    # all holds no gitlink (and git status then enters nothing).
+    admin = git_dir / "worktrees" / fresh.name
+    (admin / "index").write_bytes(b"not an index")
+    assert "cannot be read" in str(worktrees.nested_repo_problem(git_dir, fresh))
+    (admin / "index").rename(admin / "index.aside")
+    assert worktrees.nested_repo_problem(git_dir, fresh) is None
+    # Nor in a git dir git does not recognise (tests' and fakes' stand-ins).
+    fake = tmp_path / "fake" / ".git"
+    (fake / "worktrees" / "t9").mkdir(parents=True)
+    (fake / "config").write_text("[core]\n\tbare = false\n")
+    (tmp_path / "fake-wt" / "t9").mkdir(parents=True)
+    assert worktrees.nested_repo_problem(fake, tmp_path / "fake-wt" / "t9") is None
 
 
 # --- (7): the stack snapshot ----------------------------------------------------
