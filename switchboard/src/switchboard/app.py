@@ -221,6 +221,22 @@ def build(
     workflow_intake.register_source(stack_source)
     # end M4b Task 11
 
+    # M4R Task 7: operator event hooks (spec §9.5, R19). Each command is
+    # checked here (a refusal is logged and the daemon still starts) and
+    # again before every run; the pool's workers start with the lifespan and
+    # are drained when it ends. Task 11 hands the pool to the engine and sets
+    # its on_fatal.
+    from switchboard.core import hooks as operator_hooks
+
+    for hook_name, problem in operator_hooks.event_hook_problems(config):
+        log.warning(
+            "event hook %s is refused until fixed (switchboard.yaml hooks.events): %s",
+            hook_name,
+            problem,
+        )
+    event_hooks = operator_hooks.EventHookPool(core, config)
+    # end M4R Task 7
+
     async def send_to_user(text: str) -> None:
         if telegram is not None:
             await telegram.send_to_user(text)
@@ -379,6 +395,7 @@ def build(
         if linear is not None and linear_autopoll:
             background.append(asyncio.create_task(linear.forever()))
         # end M4L Task 10
+        event_hooks.start()  # M4R Task 7
         try:
             yield
         finally:
@@ -401,6 +418,9 @@ def build(
             # M4 Task 11b: kicked workflow work stops before sessions close.
             await engine.stop()
             # end M4 Task 11b
+            # M4R Task 7: hooks the engine fired get a moment, then are killed.
+            await event_hooks.drain(operator_hooks.DRAIN_SECONDS)
+            # end M4R Task 7
             await close_live_sessions()
             if telegram_api is not None:
                 try:
@@ -449,4 +469,5 @@ def build(
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)
+    app.state.event_hooks = event_hooks  # M4R Task 7
     return app, manager
