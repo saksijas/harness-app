@@ -27,7 +27,7 @@ from switchboard.core.runs import (
     RuntimeUnavailable,
     WorkspaceBusy,
 )
-from switchboard.core.service import NotFound
+from switchboard.core.service import NotFound, TaskClosedError  # M4 Task 11b fixes
 from switchboard.core.snapshot import status_snapshot
 from switchboard.core.worktrees import WorktreeError
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
@@ -348,6 +348,10 @@ class OrchestratorTools:
             return _error(str(exc))
         except (WorktreeError, PersonaMismatch) as exc:
             return _error(f"task {task_id} could not start: {exc}")
+        # M4 Task 11b fixes (I2): the task closed while it was starting.
+        except TaskClosedError as exc:
+            return _error(f"task {task_id} could not start: {exc}")
+        # end M4 Task 11b fixes
         task = self.core.get_task(task_id)
         if run is None:
             # Queued instead (a full queue, or every account of the runtime

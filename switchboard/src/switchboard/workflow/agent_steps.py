@@ -42,6 +42,7 @@ from switchboard.workflow.engine import (
     PERSONA_SLOT,
     STEP_MODE,
     DeliveryEngine,
+    InvariantBroken,
     failure_body,
 )
 from switchboard.workflow.prompting import Composed
@@ -126,7 +127,7 @@ class AgentSteps:
     def _plan_output(self, view: WorkflowView, step: Step) -> Any:
         plan_id = step.input.get("plan_output_id") or view.workflow.approved_plan_id
         if plan_id is None:
-            raise Conflict("the build has no approved plan")
+            raise InvariantBroken(f"step {step.id} has no approved plan to work from")
         return records.get_output(self.core, plan_id)
 
     def _last_run(self, wf_id: str, kind: str) -> Run | None:
@@ -145,11 +146,17 @@ class AgentSteps:
                 return str(event["summary"])
         return None
 
-    def _pushed(self, wf_id: str) -> bool:
+    def _pushed(self, wf_id: str, fixup: dict[str, Any]) -> bool:
         """Core's decision for a conflicts fix-up: the task branch is on
-        GitHub already (a push op of this workflow succeeded)."""
+        GitHub already. Task 11b review M6: the raiser's `pushed` flag in the
+        fix-up input wins (Task 15 sets it, reconciling an uncertain push
+        with ls-remote); without it, any push op that may have landed
+        (succeeded, attempted or uncertain) counts: the safe direction is
+        merge, never rebase."""
+        if isinstance(fixup.get("pushed"), bool):
+            return bool(fixup["pushed"])
         return any(
-            op.kind == "push" and op.state == "succeeded"
+            op.kind == "push" and op.state in ("succeeded", "attempted", "uncertain")
             for op in records.ops_of(self.core, wf_id)
         )
 
@@ -158,7 +165,7 @@ class AgentSteps:
             "SELECT * FROM verdicts WHERE id = ?", (verdict_id,)
         ).fetchone()
         if row is None:
-            raise Conflict(f"verdict {verdict_id} does not exist")
+            raise InvariantBroken(f"verdict {verdict_id} does not exist")
         return Verdict.from_row(row)
 
     def routine(self, view: WorkflowView, step: Step, runtime: str) -> bool:
@@ -207,6 +214,17 @@ class AgentSteps:
                 task.id,
                 sha,
             )
+            # Task 11b review M7: the build commits on the workflow's branch
+            # only (an existing checkout is reused as is: read its HEAD).
+            head = await asyncio.to_thread(gitops.head_branch, repo, path)
+            want = f"refs/heads/{view.workflow.branch}"
+            if branch != view.workflow.branch or head != want:
+                got = head.removeprefix("refs/heads/") if head else "a detached HEAD"
+                raise worktrees.WorktreeError(
+                    f"the build worktree {path} is on {got}, not the delivery's"
+                    f" branch {view.workflow.branch}: check it out there (or"
+                    " remove the checkout), then retry"
+                )
             if task.worktree != str(path) or task.branch != branch:
                 core.set_task_worktree(task.id, str(path), branch)
             found = next(
@@ -243,7 +261,7 @@ class AgentSteps:
     @staticmethod
     def _start_sha(view: WorkflowView) -> str:
         if view.workflow.start_sha is None:
-            raise Conflict(f"workflow {view.workflow.id} has no start SHA")
+            raise InvariantBroken(f"workflow {view.workflow.id} has no start SHA")
         return view.workflow.start_sha
 
     def _register(
@@ -382,7 +400,7 @@ class AgentSteps:
                 target_sha=fx["target_sha"],
                 routine=routine,
                 operator_note=note,
-                pushed=self._pushed(wf.id) if fx["kind"] == "conflicts" else None,
+                pushed=self._pushed(wf.id, fx) if fx["kind"] == "conflicts" else None,
             )
         plan = self._plan_output(view, step)
         return prompting.build_prompt(
@@ -472,12 +490,25 @@ class AgentSteps:
         if run is not None and run.status not in ("done", "stopped"):
             # A run carrying the step id exists (a crash between its creation
             # and the step's CAS): adopt it, never start a second one.
+            # Task 11b review C1: with the workspace it runs in and the
+            # template keys, in the same CAS, so its output can be read.
+            ws = self._workspace_of(view, run)
+            checklist, delta = await self._git_facts(view, step)
+            _, composed = self.launch_for(
+                view, step, Path(ws.path), checklist=checklist, delta=delta
+            )
             transitions.cas_step(
                 core,
                 step.id,
                 ("pending", "waiting_capacity", "running"),
                 "running",
                 run_id=run.id,
+                workspace_id=ws.id,
+                input={
+                    **step.input,
+                    "template": composed.template,
+                    "template_sha256": composed.template_sha256,
+                },
             )
             core.record_event(
                 "workflow",
@@ -513,6 +544,19 @@ class AgentSteps:
                 account=run.account,
             )
 
+    def _workspace_of(self, view: WorkflowView, run: Run) -> Any:
+        """The live workspace of the task an adopted run runs in (resolved
+        paths compared). None: InvariantBroken (asked; the run is stopped)."""
+        if run.worktree:
+            want = Path(run.worktree).resolve()
+            for ws in records.live_workspaces(self.core, view.task.id):
+                if Path(ws.path).resolve() == want:
+                    return ws
+        raise InvariantBroken(
+            f"run {run.id} of step {run.step_id} runs in {run.worktree}, which is"
+            " not a live workspace of the task: its output cannot be read"
+        )
+
     async def _git_facts(
         self, view: WorkflowView, step: Step
     ) -> tuple[str | None, list[str] | None]:
@@ -544,7 +588,7 @@ class AgentSteps:
     async def read(self, view: WorkflowView, step: Step) -> None:
         run = view.run
         if run is None or step.workspace_id is None:
-            raise Conflict(f"step {step.id} has no run or workspace to read")
+            raise InvariantBroken(f"step {step.id} has no run or workspace to read")
         ws = records.get_workspace(self.core, step.workspace_id)
         kind = OUTPUT_KIND[step.kind]
         got = await asyncio.to_thread(
@@ -567,7 +611,9 @@ class AgentSteps:
         assert got.body is not None
         with core.tx():
             if step.kind == "plan":
-                version = len(records.accepted_plans(core, wf.id)) + 1
+                # Task 11b review M5: after the highest version, read in
+                # this transaction (a count repeats a version after a gap).
+                version = self._next_plan_version(wf.id)
                 out = transitions.record_output_tx(
                     core,
                     wf_id=wf.id,
@@ -638,6 +684,14 @@ class AgentSteps:
                         input={"build_output_id": out},
                     )
         await self._after_release(wf.id)
+
+    def _next_plan_version(self, wf_id: str) -> int:
+        row = self.core.conn.execute(
+            "SELECT MAX(o.version) FROM step_outputs o JOIN workflow_steps s"
+            " ON s.id = o.step_id WHERE s.workflow_id = ? AND o.kind = 'plan'",
+            (wf_id,),
+        ).fetchone()
+        return int(row[0] or 0) + 1
 
     def complete_tx(
         self,
@@ -745,7 +799,7 @@ class AgentSteps:
         core, wf, task = self.core, view.workflow, view.task
         plan = records.latest_plan(core, wf.id)
         if plan is None:
-            raise Conflict("the plan gate has no plan")
+            raise InvariantBroken("the plan gate has no accepted plan to show")
         body = plan.body or {}
         gate = {
             "gate": "plan",

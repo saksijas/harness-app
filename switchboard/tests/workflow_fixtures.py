@@ -31,8 +31,13 @@ the external boundaries:
 - an injected clock (`world.clock.now`, `world.clock.tick(seconds)`) used by
   Core, and an injected monotonic (`world.monotonic`) used by the engine;
 - a Telegram stand-in: a RunManager listener recording `(kind, data)` in
-  `world.notified` (`world.kinds()` lists the kinds); `world.notices`
-  records the message ids the engine posted through `notify_operator`.
+  `world.notified` (`world.kinds()` lists the kinds), registered BEFORE the
+  engine's listener, as `app.py` does (Task 11b review M9); `world.notices`
+  records the message ids the engine posted through `notify_operator`;
+- busy-workspace re-kicks never fire on their own: `engine.busy_retry_seconds`
+  is a day (Task 11b review M9). `await world.fire_busy_timers()` fires
+  every pending one now and settles (a test that meets WorkspaceBusy frees
+  the holder, then calls it).
 
 Driving a delivery:
 
@@ -324,14 +329,18 @@ class World:
             monotonic=clock.monotonic,
             notify_operator=self.notices.append,
         )
+        # Task 11b review M9: no busy re-kick fires on a real timer in a
+        # test; `fire_busy_timers()` fires them on demand.
+        self.engine.busy_retry_seconds = 86_400.0
         self.manager.workflow_guard = self.engine
-        self.manager.listeners.append(self.engine.listener)
         self.notified: list[tuple[str, dict]] = []
 
         async def telegram(kind: str, data: dict) -> None:
             self.notified.append((kind, data))
 
+        # Task 11b review M9: Telegram first, then the engine (as app.py).
         self.manager.listeners.append(telegram)
+        self.manager.listeners.append(self.engine.listener)
         by_name = {p.name: p.id for p in persona_store.list_personas(self.core)}
         self.personas = {
             "plan": by_name["Planner"],
@@ -446,6 +455,15 @@ class World:
 
     async def advance(self, wf_id: str) -> None:
         await self.engine.advance(wf_id)
+        await self.settle()
+
+    async def fire_busy_timers(self) -> None:
+        """Fire every pending busy-workspace re-kick now, then settle."""
+        timers = self.engine._busy_timers
+        for wf_id, timer in list(timers.items()):
+            timer.cancel()
+            timers.pop(wf_id, None)
+            self.engine.kick(wf_id)
         await self.settle()
 
     async def answer(self, question_id: str, body: dict, *, by: str = "user") -> Any:

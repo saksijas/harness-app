@@ -29,7 +29,11 @@ from switchboard.core.runs import (
     RuntimeUnavailable,
     WorkspaceBusy,
 )
-from switchboard.core.service import AlreadyAnswered, NotFound
+from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
+    AlreadyAnswered,
+    NotFound,
+    TaskClosedError,
+)
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.web.auth import (
     check_same_origin,
@@ -150,6 +154,10 @@ async def start_or_409(manager: RunManager, task_id: str) -> Run | None:
         return await manager.start_task(task_id)
     except (WorkspaceBusy, RuntimeUnavailable, PersonaMismatch) as exc:
         raise HTTPException(409, str(exc)) from exc
+    # M4 Task 11b fixes (I2): the task closed while it was starting.
+    except TaskClosedError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    # end M4 Task 11b fixes
 
 
 def event_out(event: Event) -> EventOut:

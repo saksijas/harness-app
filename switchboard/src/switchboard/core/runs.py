@@ -23,7 +23,11 @@ from switchboard.core.models import Question, Run, Task
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.plugins import scan_plugins
 from switchboard.core.repo_guard import RepoGuard  # M3c Task 9 fixes
-from switchboard.core.service import AccountUnavailable, Core
+from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
+    AccountUnavailable,
+    Core,
+    TaskClosedError,
+)
 from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
 
 if TYPE_CHECKING:
@@ -157,6 +161,9 @@ class _Waiting:
 # M4 Task 8 (Task 11a review M6): the wait's public name for the engine.
 StartWaiting = _Waiting
 # end M4 Task 8
+# M4 Task 11b fixes (M1): failure answers that would run a task again.
+_REOPENING = ("retry", "requeue", "retry_other_account")
+# end M4 Task 11b fixes
 
 
 # M3c Task 5 fixes: the id of the task's latest `run.account_chosen` event
@@ -859,6 +866,12 @@ class RunManager:
                     await self._park(task.id, why)
                     continue
                 # end M3c Task 9 fixes
+                # M4 Task 11b fixes (I2): the task closed while its start
+                # awaited (a racing close); nothing was written: go on.
+                except TaskClosedError:
+                    skipped.add(task.id)
+                    continue
+                # end M4 Task 11b fixes
                 except WorkspaceBusy:
                     # Started elsewhere between our read and our claim. Still
                     # queued and held: leave it for the next tick, no spin.
@@ -1090,6 +1103,21 @@ class RunManager:
             return await self.workflow_guard.answer(found, answer, by=by, via=via)
         self.validate_answer(found, answer)
         # end M4 Task 8
+        # M4 Task 11b fixes (M1): a closed task's live run is never retried
+        # or requeued (refused readably, before the answer is stored). A run
+        # already done/stopped keeps the M3 contract: the answer is recorded
+        # and does nothing.
+        if found.kind == "failure" and answer.get("action") in _REOPENING:
+            run = self.core.get_run(found.run_id)
+            task = self.core.get_task(run.task_id)
+            closed = run.status in ("done", "stopped")
+            if task.status in ("done", "cancelled") and not closed:
+                raise ValueError(
+                    f"task {task.id} is {task.status}: its run cannot be"
+                    f" {'requeued' if answer['action'] == 'requeue' else 'retried'};"
+                    " answer stop, or create a new task"
+                )
+        # end M4 Task 11b fixes
         q = self.core.answer_question(question_id, answer, by=by, via=via)
         if self._closed(q.run_id):
             # Defensive: a stopped or done run is never resumed by an answer.

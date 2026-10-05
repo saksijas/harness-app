@@ -244,22 +244,30 @@ async def test_duplicate_idle_does_not_double_advance(world):
 
 
 async def test_adopts_a_run_started_before_a_crash(world, tmp_path):
+    # Task 11b review C1: the real order (workspace_for registered the plan
+    # checkout, the run started in it, the crash came before the step's
+    # CAS); the adopted run must then hand over its output. An adopted run
+    # in a checkout that is no live workspace is pinned in
+    # test_agent_steps_review_fixes.
     d = world.deliver()
-    ws = tmp_path / "crashed"
-    ws.mkdir()
-    launch = StepLaunch(
-        step_id=d.first_step_id,
-        persona_id=world.personas["plan"],
-        mode="plan",
-        workspace=ws,
-        branch=None,
-        prompt="plan it",
-    )
+    view = world.view(d.wf_id)
+    step = world.step(d.first_step_id)
+    steps = world.engine.agent_steps
+    ws_id, path = await steps.workspace_for(view, step)
+    launch, _composed = steps.launch_for(view, step, path)
+    assert isinstance(launch, StepLaunch)
     run = await world.manager.start_step(d.task_id, launch)  # no CAS: "crash"
     await world.advance(d.wf_id)
     step = world.step(d.first_step_id)
     assert (step.state, step.run_id) == ("running", run.id)
+    assert step.workspace_id == ws_id
+    assert step.input["template"] and step.input["template_sha256"]
     assert len(world.claude.started) == 1
+    world.agent.write_plan(d.first_step_id)
+    await world.agent.finish(d.first_step_id)
+    assert world.step(d.first_step_id).state == "succeeded"
+    assert world.open_step(d.wf_id).kind == "plan_gate"
+    assert world.question(d.wf_id).kind == "approval"
 
 
 # --- (4)/(5) build outputs -----------------------------------------------------

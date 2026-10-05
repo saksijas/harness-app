@@ -5,7 +5,9 @@ failure questions with an answerable `retry_step`, answers and recovery.
 Rules this module keeps:
 - A step advances only in the transaction that records its result; `decide`
   re-reads the rows every time, so a lost race (`transitions.Conflict`) is
-  just decided again.
+  just decided again (once: a second Conflict with nothing moved is asked
+  about). Rows that should exist and do not are `InvariantBroken`: asked
+  about at once, never retried.
 - SQLite never leaves the event-loop thread: git, sandbox and file IO run in
   `asyncio.to_thread` (here: worktree release and the remote gitconfig);
   every read and write of `core.conn` stays on the loop.
@@ -241,6 +243,15 @@ class NotBuilt(RuntimeError):
     """A plug-in this step needs is not in this daemon (yet)."""
 
 
+class InvariantBroken(RuntimeError):
+    """Task 11b review I1: rows that should exist do not (a build with no
+    approved plan, a gate with no accepted plan, a workflow with no start
+    SHA, an adopted run outside every live workspace). Not a lost race:
+    deciding again cannot fix it, so `advance` fails the open step with an
+    `internal` failure question (answerable `retry_step`) at once. Keep
+    `transitions.Conflict` for lost compare-and-set races only."""
+
+
 def _resolve(path: str) -> Any | None:
     """`module:attr`, or None when the module itself does not exist. A
     missing dependency *inside* an existing module is a real error."""
@@ -402,6 +413,11 @@ class DeliveryEngine:
         self._verdict_acceptor: Callable[..., Awaitable[list[str]]] | None = None
         self._remote: RemoteAuth | None = None
         self._locks: dict[str, asyncio.Lock] = {}
+        # Task 11b review M2: tasks holding or waiting for each lock; a lock
+        # is dropped only when nobody does.
+        self._lock_users: dict[str, int] = {}
+        # Task 11b review M8: workflows whose intake write-back is running.
+        self._delivering: set[str] = set()
         self._waiting: dict[str, str] = {}
         # The StartWaiting the last start of a workflow's step returned (the queue
         # needs it: "slot" stops the pump, "account" holds back the runtime).
@@ -534,18 +550,30 @@ class DeliveryEngine:
             yield
             return
         lock = self._locks.setdefault(wf_id, asyncio.Lock())
-        async with lock:
-            self._owners[wf_id] = me
-            try:
-                yield
-            finally:
-                self._owners.pop(wf_id, None)
+        self._lock_users[wf_id] = self._lock_users.get(wf_id, 0) + 1
+        try:
+            async with lock:
+                self._owners[wf_id] = me
+                try:
+                    yield
+                finally:
+                    self._owners.pop(wf_id, None)
+        finally:
+            left = self._lock_users.get(wf_id, 1) - 1
+            if left > 0:
+                self._lock_users[wf_id] = left
+            else:
+                self._lock_users.pop(wf_id, None)
 
     def _forget_lock(self, wf_id: str) -> None:
         """Task 11a review M9: a finished workflow keeps no lock (a later
-        advance only reads it and makes a new one)."""
+        advance only reads it and makes a new one). Task 11b review M2: never
+        while a task holds or waits for it (a waiter woken by the release has
+        not taken it yet; a new lock would let a later advance run beside
+        it)."""
         lock = self._locks.get(wf_id)
-        if lock is not None and not lock.locked():
+        busy = self._lock_users.get(wf_id, 0) > 0
+        if lock is not None and not lock.locked() and not busy:
             try:
                 done = records.get_workflow(self.core, wf_id).status in TERMINAL
             except NotFound:
@@ -565,6 +593,7 @@ class DeliveryEngine:
 
     async def _advance(self, wf_id: str) -> None:
         before: tuple | None = None
+        conflicted: tuple | None = None  # Task 11b review I1
         for _ in range(self.MAX_STEPS_PER_ADVANCE):
             try:
                 view = records.load_view(self.core, wf_id)  # on the loop
@@ -587,7 +616,14 @@ class DeliveryEngine:
             self._waiting.pop(wf_id, None)
             try:
                 await self._perform(view, action)
-            except Conflict:
+            except Conflict as exc:
+                # Task 11b review I1: a lost race moved the rows, so a second
+                # Conflict on the very same rows is no race: a bug, asked.
+                if mark == conflicted:
+                    log.error("workflow %s: %s, and nothing moved", wf_id, exc)
+                    await self._fail_unexpected(wf_id, action, exc)
+                    return
+                conflicted = mark
                 before = None  # someone else moved it: decide again
                 continue
             except Exception as exc:
@@ -771,11 +807,13 @@ class DeliveryEngine:
             if wanted is not None and step.id != wanted:
                 return
             not_built = isinstance(exc, NotBuilt)
+            # Task 11b review I1: a broken invariant says what is missing.
+            plain = not_built or isinstance(exc, InvariantBroken | Conflict)
             await self.fail_step(
                 view,
                 step,
                 error_kind="not_built" if not_built else "internal",
-                detail=str(exc) if not_built else repr(exc)[:500],
+                detail=str(exc) if plain else repr(exc)[:500],
                 actions=list(DEFAULT_FAILURE_ACTIONS),
             )
         except Exception:
@@ -906,6 +944,19 @@ class DeliveryEngine:
     async def _on_delivered(
         self, wf_id: str, task: Task, delivered: dict[str, Any]
     ) -> None:
+        # Task 11b review M8: one write-back at a time per workflow (the
+        # event below is written only after the source's await).
+        if wf_id in self._delivering:
+            return
+        self._delivering.add(wf_id)
+        try:
+            await self._on_delivered_once(wf_id, task, delivered)
+        finally:
+            self._delivering.discard(wf_id)
+
+    async def _on_delivered_once(
+        self, wf_id: str, task: Task, delivered: dict[str, Any]
+    ) -> None:
         if any(
             e["kind"] == "intake.delivered"
             for e in self.core.events_for("workflow", wf_id)
@@ -938,7 +989,19 @@ class DeliveryEngine:
             return
         if questions.is_plan_gate(q):
             return
-        _check_entry(action, q.body.get("plan", {}).get(action))
+        entry = q.body.get("plan", {}).get(action)
+        _check_entry(action, entry)
+        # Task 11a review M3, moved here by Task 11b review M4 (so
+        # `validate_answer` refuses it too): a cycle past the cap needs an
+        # extension (the cap question's one_more_cycle).
+        if entry.get("cycle") and not entry.get("extend_cap") and q.workflow_id:
+            wf = records.get_workflow(self.core, q.workflow_id)
+            if wf.cycles_used >= wf.cycle_cap:
+                raise ValueError(
+                    f"this delivery has used {wf.cycles_used} of {wf.cycle_cap}"
+                    " correction cycles; another needs the cap question's"
+                    " one more cycle"
+                )
 
     def validate_answer(self, question: Question, answer: dict[str, Any]) -> None:
         """WorkflowGuard: refuse a malformed answer before anything changes
@@ -1061,15 +1124,8 @@ class DeliveryEngine:
                 outcome=spec.get("outcome", action),
             )
             return None
-        if entry.get("cycle") and not entry.get("extend_cap"):
-            # Task 11a review M3: a cycle past the cap needs an extension
-            # (the cap question's one_more_cycle); nothing is written.
-            current = records.get_workflow(core, wf_id)
-            if current.cycles_used >= current.cycle_cap:
-                raise Conflict(
-                    f"workflow {wf_id} used {current.cycles_used} of "
-                    f"{current.cycle_cap} correction cycles"
-                )
+        # Task 11b review M4: the cycle cap is checked by _check_answerable
+        # (in `validate_answer` and again in this transaction).
         if entry.get("extend_cap"):
             transitions.extend_cap_tx(core, wf_id, by_whom="operator")
         if entry.get("cycle"):
@@ -1202,6 +1258,9 @@ class DeliveryEngine:
 
     async def _close_workflow_locked(self, task: Task, wf_id: str, status: str) -> None:
         wf = records.get_workflow(self.core, wf_id)
+        # Task 11b review M3: a close the engine makes (TaskClosed, a replay)
+        # did not go through close_task's stops: no step run lives on.
+        await self._stop_step_runs(wf.id, STOP_REASON_CLOSE)
         with self.core.tx():
             # Re-read inside the transaction: a concurrent close (a replay
             # beside a TaskClosed kick) finds it terminal and does nothing.
