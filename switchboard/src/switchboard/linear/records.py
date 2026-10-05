@@ -42,10 +42,15 @@ class LinearPickRefused(Exception):
     """A manual pick or Start that cannot go ahead (a 4xx with reason and
     fix). Defined here so the API can import it without the poller."""
 
-    def __init__(self, reason: str, fix: str) -> None:
+    def __init__(
+        self, reason: str, fix: str, *, agent_reason: str | None = None
+    ) -> None:
         super().__init__(f"{reason}; fix: {fix}")
         self.reason = reason
         self.fix = fix
+        # M4L final fixes (4): what the orchestrator may read (Switchboard's
+        # words only); `reason` itself is for the operator (plain text).
+        self.agent_reason = agent_reason or reason
 
 
 @dataclass(frozen=True)

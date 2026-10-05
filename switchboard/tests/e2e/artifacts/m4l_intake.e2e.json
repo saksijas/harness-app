@@ -544,11 +544,6 @@
         "SbDiscover",
         "SbTracked",
         "SbViewer",
-        "SbIssue",
-        "SbViewer",
-        "SbDiscover",
-        "SbTracked",
-        "SbViewer",
         "SbDiscover",
         "SbTracked"
       ],
@@ -608,20 +603,11 @@
           null
         ],
         [
-          "ENG-7",
-          "admitted",
-          null,
-          "app",
-          "t7",
-          [],
-          null
-        ],
-        [
           "ENG-8",
           "admitted",
           null,
           "app",
-          "t8",
+          "t7",
           [],
           "unassigned in Linear"
         ]
@@ -660,11 +646,6 @@
         "cancelled"
       ],
       [
-        "Drafted by the orchestrator",
-        "draft",
-        "draft"
-      ],
-      [
         "Started by the orchestrator",
         "active",
         "active"
@@ -680,8 +661,8 @@
           "issue": "ENG-7",
           "start": true
         },
-        "is_error": false,
-        "result": "{\"issue\": \"ENG-7\", \"note\": \"created as a draft: deliveries start only from a user message; the operator can press Start delivery\", \"started\": false, \"status\": \"draft\", \"task_id\": \"t7\", \"workflow_id\": \"wf1\"}",
+        "is_error": true,
+        "result": "a Linear issue is delivered only during a wake caused by a user message (this wake: run_idle); leave it as it is and tell the user, who can start it from chat or the dashboard",
         "tool": "deliver_linear_issue"
       },
       {
@@ -690,7 +671,7 @@
           "start": true
         },
         "is_error": false,
-        "result": "{\"issue\": \"ENG-8\", \"started\": true, \"status\": \"active\", \"task_id\": \"t8\", \"workflow_id\": \"wf2\"}",
+        "result": "{\"issue\": \"ENG-8\", \"started\": true, \"status\": \"active\", \"task_id\": \"t7\", \"workflow_id\": \"wf1\"}",
         "tool": "deliver_linear_issue"
       }
     ]

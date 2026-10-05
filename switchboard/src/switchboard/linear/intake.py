@@ -824,7 +824,9 @@ class LinearIntake:
     ) -> None:
         assert routed.reason is not None and routed.fix is not None
         if not auto:
-            raise LinearPickRefused(routed.reason, routed.fix)
+            raise LinearPickRefused(
+                routed.reason, routed.fix, agent_reason=routed.agent_reason
+            )
         assert row is not None
         self._intake(row, "unroutable", reason=routed.reason, fix=routed.fix)
         self._notify_once(

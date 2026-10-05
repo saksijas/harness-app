@@ -41,8 +41,8 @@ def test_m4l_harness_smoke(tmp_path, monkeypatch):
         w.wait(lambda: w.telegram.sent, "the plan gate on Telegram")
         assert w.telegram_texts() == [head]
 
-        # (4) The orchestrator: a draft outside a user wake, and no second
-        # delivery of an issue that has one.
+        # (4) The orchestrator: refused outside a user wake (M4L final fixes
+        # (5): not even a draft), and no second delivery of an issue.
         other = w.issue("Second issue", labelled_by=None)
         assert w.brain is not None
         draft = w.call(
@@ -57,7 +57,7 @@ def test_m4l_harness_smoke(tmp_path, monkeypatch):
             "deliver_linear_issue",
             {"issue": issue.identifier},
         )
-        assert draft.get("is_error") is not True
+        assert draft.get("is_error") is True
         assert again.get("is_error") is True
         w.checkpoint("at the plan gate", tool_calls=w.brain_calls)
         w.write_artifact("m4l_harness_smoke")

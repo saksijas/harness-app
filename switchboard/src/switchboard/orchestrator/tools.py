@@ -1037,7 +1037,13 @@ class OrchestratorTools:
         if self.linear is None:
             return _error(LINEAR_OFF)
         wake_msg = self._user_wake()
-        if not wake_msg:  # not a user wake, or its message id is unknown
+        # M4L final fixes (5): outside a user-message wake nothing at all
+        # (no draft either): such a wake is about worker-written text.
+        if wake_msg is None:
+            refused = self._needs_user_message("a Linear issue is delivered")
+            assert refused is not None
+            return refused
+        if not wake_msg:  # a user wake whose message id is unknown: a draft
             return await self._deliver_linear(ref, start, wake_msg)
         # M4's guard (Wave 3 review B, I3): one delivery per user message,
         # decided by Core's events under the message's lock, so a replayed
@@ -1081,7 +1087,11 @@ class OrchestratorTools:
                 message_id=wake_msg or None,
             )
         except LinearPickRefused as exc:
-            return _error(f"Linear issue not delivered: {exc.reason}. Fix: {exc.fix}")
+            # M4L final fixes (4): Switchboard's words only (never a name
+            # Linear supplied, such as the issue's project).
+            return _error(
+                f"Linear issue not delivered: {exc.agent_reason}. Fix: {exc.fix}"
+            )
         except LinearConflict as exc:
             return _error(
                 f"Linear issue not delivered: {exc}. Follow the existing delivery "
