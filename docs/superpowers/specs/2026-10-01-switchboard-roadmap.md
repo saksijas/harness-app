@@ -353,6 +353,44 @@ cross-stack findings with file locations and commit references.
 Use isolated review workspaces. Do not push changes, post GitHub comments, or merge. Changed
 PR heads mark results stale; rerunning creates a new review snapshot.
 
+Design: [M4b stack review design](2026-10-04-switchboard-m4b-stack-review-design.md)
+(2026-10-04, written unattended; it wins over this section where they differ) and its
+[plan](../plans/2026-10-04-switchboard-m4b-stack-review.md) (21 tasks in six waves). It
+stacks after M4L but depends only on M4. In short:
+
+- **A second workflow kind on M4's engine** (`review_stack`) through a small kind seam;
+  new tables only for snapshots, snapshot PRs and findings (one migration, the next number
+  after M4L's).
+- **Intake** from the dashboard ("Review stack"), the orchestrator chat ("review this
+  stack: <urls>", starting only from a user message), the API, and the CLI (drafts only).
+  Full `https://github.com/<owner>/<repo>/pull/<n>` URLs, bottom first, 1-8 PRs, one
+  registered repo.
+- **Synchronous snapshot before any row is written**: `gh pr view` per PR and one fetch of
+  `refs/pull/<n>/head` and the base branches into `refs/switchboard/stack/<ss>/` (never
+  deleted). The order is verified (each base is the previous PR's head branch and the
+  previous head is an ancestor); a wrong order is refused with the suggested order; a stack
+  that was not restacked is refused with the fix.
+- **Diff boundaries**: the previous PR's head for each PR (the merge base with its base
+  branch for the bottom PR); the combined range from the bottom's diff base to the top head.
+- **One reviewer run per PR, then one combined run**, sequentially, each in its own
+  detached read-only checkout (`<task>.pr<n>`, `<task>.stack`). Default persona: the M3b
+  Stack Reviewer (Claude, read-only) for every run, overridable, never substituted; M4's
+  Codex-reviews default does not apply because there is no Switchboard builder to stay
+  independent of. A stack that changes agent configuration asks the operator first.
+- **Output**: `switchboard.stack_verdict/1` = M4's verdict plus `scope`, `pr_number`,
+  `commit`, `prs`, `snapshot_id`, `snapshot_digest`; Core checks the binding, that each file
+  and line exist at the right head, and that each commit is in the right range. Findings are
+  stored per snapshot.
+- **Staleness**: checked when the review finishes and when the operator reads or exports it
+  (at most once a minute); stale is sticky; a rerun is a new snapshot, task and workflow
+  under the same review, and the old snapshot is kept.
+- **Read-only in code**: allowlisted `gh pr view` and snapshot-only fetch refspecs, an AST
+  guard against publication imports, M4's publish step refusing other kinds, and every E2E
+  artifact proving no forbidden `gh` call and unchanged remote refs.
+- **Results**: a phone-first page per review (per PR, cross-stack, notes, history), one
+  Telegram notice ("ready" or "stale" + link) plus questions that block it, and a Markdown
+  export to paste into GitHub by hand.
+
 ### M5 — LangGraph workflow execution
 
 Introduce `langgraph` and its SQLite checkpointer inside the existing daemon.
