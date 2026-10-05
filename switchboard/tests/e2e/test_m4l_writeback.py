@@ -8,9 +8,9 @@ Four worlds, one test each, one artifact (`m4l_writeback`, `worlds.A..D`):
   another issue is a `linear_refs` fix-up; the PR comment's answer is lost
   and the daemon restarts -> the op is reconciled (adopted), never posted
   twice; attachment, PR comment, In Review. The issue title and the plan say
-  "fixes ENG-99": neither the PR title nor its rendered Markdown keeps a
-  closing reference to ENG-99 (M4L final fixes (12): code spans and fences
-  are left as written), while the identity line names ENG-1.
+  "fixes ENG-99": neither the PR title nor its body keeps a closing
+  reference to ENG-99, not even inside the plan summary's fence (M4L fence
+  refs), while the identity line names ENG-1.
 - B: the cap -> `publish_draft` -> a draft attachment and comment that say
   "not approved by review"; the issue stays In Progress (no review op).
 - C: approved, then cancelled during the build while the plan ops were
@@ -143,17 +143,15 @@ def test_m4l_writeback_a(tmp_path, monkeypatch):
         ]
         # The identity line names (and links) the delivery's own issue; the
         # title and every single-line agent field break ENG-99 (wave-1 7a).
-        # M4L final fixes (12), deliberate: a fence (the plan summary) and a
-        # code span are never rewritten, so only the rendered text is checked.
+        # M4L fence refs, deliberate: Linear may scan code blocks, so the
+        # plan summary's fence breaks ENG-99 too; the whole body is checked.
         assert (
             f"brief source linear {issue.identifier} "
             f"(https://linear.app/acme/issue/{issue.identifier})" in pr["body"]
         )
         assert not CLOSES_ENG99.search(pr["title"])
-        rendered = re.sub(r"(?s)```text\n.*?\n```", "", pr["body"])
-        rendered = re.sub(r"`[^`\n]*`", "", rendered)
-        assert not CLOSES_ENG99.search(rendered)
-        assert "Fixes ENG-99 as well." in pr["body"]  # inside the fence
+        assert not CLOSES_ENG99.search(pr["body"])
+        assert "Fixes ENG\u200d-99 as well." in pr["body"]  # inside the fence
         assert "ENG\u200d-99" in pr["title"]
         w.checkpoint(
             "5 restarted: reconciled, attachment, PR comment, In Review",
