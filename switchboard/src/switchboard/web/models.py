@@ -69,6 +69,9 @@ class QuestionOut(BaseModel):
     task_id: str | None = None
     task_title: str | None = None
     # end M4 Task 9
+    # M4b final fix 6: the workflow's kind (`deliver`, `review_stack`) for a
+    # workflow question; None for a run question.
+    workflow_kind: str | None = None
 
 
 class EventOut(BaseModel):

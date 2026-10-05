@@ -11,6 +11,7 @@ from switchboard.core.models import Question, Run, Task, agent_title  # M4L Task
 from switchboard.text import MAX_UNITS as MAX_UNITS  # re-exported
 from switchboard.text import truncate as truncate
 from switchboard.text import utf16_len as utf16_len
+from switchboard.workflow.body import _CONTROL  # M4b final fix M3
 
 
 @dataclass(frozen=True)
@@ -107,11 +108,21 @@ def operator_facing(q: Question) -> bool:
     return q.kind != "routine" or q.body.get("escalated") is True
 
 
-def _action_buttons(q: Question) -> Buttons:
+def action_label(action: Any, workflow: str | None = None) -> str:
+    """M4b final fix 6: a workflow kind's own label (`<kind>.<action>` in
+    the shared table, e.g. `review_stack.cancel` "Cancel review") before
+    the shared one."""
+    a = str(action)
+    if workflow and (own := _ACTION_LABELS.get(f"{workflow}.{a}")):
+        return own
+    return _ACTION_LABELS.get(a, a.capitalize())
+
+
+def _action_buttons(q: Question, workflow: str | None = None) -> Buttons:
     row: list[dict[str, str]] = []
     own_rows: Buttons = []
     for i, a in enumerate(q.body.get("actions", [])):
-        b = _button(_ACTION_LABELS.get(str(a), str(a).capitalize()), q.id, str(i))
+        b = _button(action_label(a, workflow), q.id, str(i))
         if str(a) in _OWN_ROW:
             own_rows.append([b])
         else:
@@ -222,21 +233,56 @@ def _stack_head(q: Question, task: Task) -> str:
         and prs
         and all(type(n) is int for n in prs)
     ):
-        return (
-            f"🧭 Stack review of {len(prs)} PR{'s' if len(prs) != 1 else ''} on {slug}"
-        )
+        return _stack_heading(slug, len(prs))
+    # M4b final fix 14: a failure body has no slug or PRs; the task title
+    # Switchboard wrote ("Stack review: owner/repo #11, #12") gives them.
+    if m := _STACK_TITLE.fullmatch(task.title):
+        return _stack_heading(m[1], m[2].count("#"))
     return f"🧭 {agent_title(task)} · stack review"
 
 
+_STACK_TITLE = re.compile(
+    r"Stack review: ([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}) (#[0-9]+(?:, #[0-9]+)*)"
+)
+
+
+def _stack_heading(slug: str, n: int) -> str:
+    return f"🧭 Stack review of {n} PR{'s' if n != 1 else ''} on {slug}"
+
+
 def _flat_paths(paths: Any) -> list[str]:
+    # M4b final fix M3: control and bidi characters (stack_cli._CONTROL's
+    # set, which is body._CONTROL's) go before the line is flattened.
     items = paths if isinstance(paths, list) else []
-    return ["• " + " ".join(str(p).split())[:MAX_PATH_TEXT] for p in items[:MAX_PATHS]]
+    return [
+        "• " + " ".join(_CONTROL.sub("", str(p)).split())[:MAX_PATH_TEXT]
+        for p in items[:MAX_PATHS]
+    ]
+
+
+def _problem_line(body: dict[str, Any]) -> str:
+    """M4b final fix M4: a rejected verdict, by count and kinds only (the
+    detail quotes reviewer-written values; the dashboard shows it)."""
+    kinds = body.get("problem_kinds")
+    n = body.get("problem_count")
+    if not isinstance(kinds, dict) or type(n) is not int or n < 1:
+        return "The reviewer's verdict was rejected. The problems are in the dashboard."
+    parts = ", ".join(
+        f"{k} {v}"
+        for k, v in sorted(kinds.items())
+        if isinstance(k, str) and k.isalpha() and k.isascii() and type(v) is int
+    )
+    return (
+        f"The reviewer's verdict was rejected: {n} problem{'s' if n != 1 else ''}"
+        f" ({parts}). The problems are in the dashboard."
+    )
 
 
 def _render_stack_question(q: Question, task: Task, link: str) -> Rendered:
     head = _stack_head(q, task)
     buttons: Buttons | None
     hint = ""
+    kind = "review_stack"  # M4b final fix 6: "Cancel review"
     if q.kind == "approval" and q.body.get("gate") == "stack_config":
         lines = [
             "A PR in this stack changes files that configure the reviewing agent"
@@ -245,13 +291,16 @@ def _render_stack_question(q: Question, task: Task, link: str) -> Rendered:
             "The reviewer would load them from the PR heads. Allow?",
         ]
         body = "\n".join(lines)
-        buttons = _action_buttons(q)
+        buttons = _action_buttons(q, kind)
     elif q.kind == "failure":
-        body = (
-            f"Stack review stopped ({q.body.get('error_kind', 'error')}): "
-            f"{q.body.get('detail', '')}"
+        error_kind = q.body.get("error_kind", "error")
+        detail = (
+            _problem_line(q.body)
+            if error_kind == "invalid_output"
+            else q.body.get("detail", "")
         )
-        buttons = _action_buttons(q)
+        body = f"Stack review stopped ({error_kind}): {detail}"
+        buttons = _action_buttons(q, kind)
     else:
         body = f"A {q.kind} question about this stack review."
         hint = "Answer it in the dashboard."
@@ -263,7 +312,9 @@ def _render_stack_question(q: Question, task: Task, link: str) -> Rendered:
 # end M4b Task 10
 
 
-def _workflow_callback(q: Question, token: str) -> tuple[dict[str, Any], str]:
+def _workflow_callback(
+    q: Question, token: str, workflow: str | None = None
+) -> tuple[dict[str, Any], str]:
     if q.kind == "approval" and q.body.get("gate") == "plan":
         action = GATE_TOKENS.get(token)
         if action == "approve":  # the latest version at answer time
@@ -277,6 +328,8 @@ def _workflow_callback(q: Question, token: str) -> tuple[dict[str, Any], str]:
         raise ValueError(f"bad button token {token!r}")
     actions = q.body.get("actions", [])
     action = actions[_index(token, len(actions))]
+    if workflow:  # M4b final fix 6
+        return {"action": action}, action_label(action, workflow)
     return {"action": action}, _ACTION_LABELS.get(str(action), str(action))
 
 
@@ -389,10 +442,13 @@ def _index(token: str, size: int) -> int:
     return int(token)
 
 
-def callback_to_answer(q: Question, token: str) -> tuple[dict[str, Any], str]:
-    """Map a button token to (answer for RunManager.answer, label to show)."""
+def callback_to_answer(
+    q: Question, token: str, workflow: str | None = None
+) -> tuple[dict[str, Any], str]:
+    """Map a button token to (answer for RunManager.answer, label to show).
+    `workflow`: a workflow question's workflow kind (its own labels)."""
     if q.run_id is None:  # M4 Task 9: a workflow question
-        return _workflow_callback(q, token)
+        return _workflow_callback(q, token, workflow)
     if q.kind in ("permission", "approval"):
         if token not in ("y", "n"):
             raise ValueError(f"bad button token {token!r}")

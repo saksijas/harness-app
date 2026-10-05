@@ -1773,6 +1773,8 @@ export interface components {
             task_title?: string | null;
             /** Workflow Id */
             workflow_id?: string | null;
+            /** Workflow Kind */
+            workflow_kind?: string | null;
         };
         /** QueueOut */
         QueueOut: {

@@ -666,7 +666,8 @@ async def test_telegram_renders_the_stack_gate_with_buttons(stack_world):
     assert "delivery" not in out.text.split("\n\n")[0]
     assert "#13 .claude/settings.json" in out.text
     labels = [b["text"] for row in out.buttons for b in row]
-    assert labels == ["Allow these changes", "Cancel delivery"]
+    # M4b final fix 6 (deliberate): a stack review's cancel reads as one.
+    assert labels == ["Allow these changes", "Cancel review"]
     answer, label = render.callback_to_answer(q, "0")
     assert answer == {"action": "allow"} and label == "Allow these changes"
     assert render.callback_to_answer(q, "1")[0] == {"action": "cancel"}
@@ -682,7 +683,10 @@ async def test_telegram_renders_a_stack_failure_as_a_stack_review(stack_world):
     out = render.render_workflow_question(q, task, "https://sb.test")
     assert "Stack review stopped (agent_config_not_allowed)" in out.text
     assert "Delivery" not in out.text
-    assert [b["text"] for row in out.buttons for b in row] == ["Cancel delivery"]
+    # M4b final fix 6 and 14 (deliberate): "Cancel review", and the S7
+    # failure's heading is the stack form, not the task title's.
+    assert [b["text"] for row in out.buttons for b in row] == ["Cancel review"]
+    assert out.text.startswith("🧭 Stack review of 3 PRs on octo/app\n")
 
 
 # --- notice text ---------------------------------------------------------------------
@@ -695,3 +699,63 @@ async def test_notice_text_counts_without_findings(stack_world):
     text = sw.w.core.get_message(sw.w.notices[0]).text
     assert text.startswith("Stack review ready: octo/app #11 — no blocking findings.")
     assert stack_kind.notice_text  # the module's notice builder
+
+
+# --- M4b final fixes M3, M4 (Telegram) ------------------------------------------
+# Failure modes, written first: a path in the gate list carries a bidi
+# override or a terminal escape that makes it read as another path (M3);
+# a failure for invalid_output relays reviewer-written text (a file name,
+# a packet id, a step id the reviewer echoed) to the operator's phone (M4);
+# the count or the kinds of problems are lost; delivery failures change.
+
+
+def test_telegram_gate_paths_drop_control_and_bidi(stack_world):
+    from switchboard import stack_cli
+    from switchboard.core.models import Question
+
+    sw = stack_world
+    task = sw.w.core.create_task(
+        "Stack review: octo/app #11", "app", mode="review_stack",
+        workflow="review_stack",
+    )  # fmt: skip
+    evil = "#11 .claude/‮gnp.sh\x1b[31m⁦x⁩‏\x07"
+    q = Question(
+        id="q_1", run_id=None, kind="approval",
+        body={"gate": "stack_config", "repo_slug": "octo/app", "prs": [11],
+              "paths": [evil], "actions": ["allow", "cancel"]},
+        status="pending", answer=None, answered_by=None, answered_via=None,
+        answered_at=None, created_at="n", workflow_id="wf_1", step_id="st_1",
+    )  # fmt: skip
+    out = render.render_workflow_question(q, task, "https://sb.test")
+    assert "• #11 .claude/gnp.sh[31mx" in out.text
+    assert not stack_cli._CONTROL.search(out.text.replace("\n", ""))
+
+
+async def test_telegram_invalid_output_shows_count_and_kinds_only(stack_world):
+    sw = stack_world
+    w = sw.w
+    a = sw.admit(prs=(11, 12), first_step="review_pr")
+    await w.advance(a.wf_id)
+    s1 = a.first_step_id
+    secret = "SECRET-reviewer-text <b>x</b>"
+    bad = sw.verdict(
+        s1,
+        packets=[pr_packet(sw, 11, file=f"{secret}.py", id="p-evil")],
+        pr_number=12,  # also a binding problem... which stops at the binding
+    )
+    bad2 = sw.verdict(s1, packets=[pr_packet(sw, 11, file=f"{secret}.py")])
+    for _ in range(w.config.settings.delivery.output_retries):
+        await sw.review(s1, bad)
+    await sw.review(s1, bad2)
+    q = w.question(a.wf_id)
+    assert q is not None and q.body["error_kind"] == "invalid_output"
+    assert secret in q.body["detail"]  # the dashboard still has it all
+    assert q.body["problem_count"] == 1
+    assert q.body["problem_kinds"] == {"location": 1}
+    task = w.core.get_task(a.task_id)
+    out = render.render_workflow_question(q, task, "https://sb.test")
+    assert "SECRET" not in out.text and "p-evil" not in out.text
+    assert "1 problem (location 1)" in out.text
+    assert [b["text"] for row in out.buttons for b in row] == [
+        "Retry this step", "Cancel review",
+    ]  # fmt: skip

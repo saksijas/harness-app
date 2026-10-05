@@ -69,6 +69,31 @@ def config_prs(core: Any, snap: SnapshotRow) -> list[int]:
     return [p.number for p in srec.snapshot_prs(core, snap.id) if p.agent_config_paths]
 
 
+# M4b final fix M4: the kind of each problem a verdict check reports, from
+# Switchboard's own fixed wording (first match wins). The kinds, never the
+# problems (which quote reviewer-written values), reach Telegram.
+_PROBLEM_KINDS = (
+    ("binding", ("copy it from the Binding block",)),
+    ("location", ("does not exist at", "is past the end", "must cite a path")),
+    ("commit", ("commit is required", "is not in ")),
+    ("scope", ("scope", "prs", "pr_number")),
+    ("verdict", ("corrections_required needs", "no verdict was read")),
+)
+
+
+def problem_kinds(problems: list[str]) -> dict[str, int]:
+    """{kind: count} over `problems`; anything else (a schema problem, an
+    unreadable file) is `output`."""
+    out: dict[str, int] = {}
+    for text in problems:
+        kind = next(
+            (k for k, marks in _PROBLEM_KINDS if any(m in text for m in marks)),
+            "output",
+        )
+        out[kind] = out.get(kind, 0) + 1
+    return out
+
+
 def combined_files(repo: Any, base: str, top: str) -> list[dict[str, Any]]:
     """Every file changed in `base..top` (the whole stack), through M4's
     pinned reader. Blocking."""
@@ -84,6 +109,17 @@ class StackSteps(AgentSteps):
     def __init__(self, engine: Any, kind: Any) -> None:
         super().__init__(engine)
         self.kind = kind
+        self._rejected: dict[str, dict[str, int]] = {}  # step id -> kinds (M4)
+
+    def _failure(self, step: Step, error_kind: str, detail: str) -> dict:
+        """M4's failure body, plus (M4b final fix M4) `problem_count` and
+        `problem_kinds` for a rejected verdict: Telegram shows those, never
+        the detail, which quotes the reviewer's own values."""
+        body = super()._failure(step, error_kind, detail)
+        if error_kind == "invalid_output" and (k := self._rejected.get(step.id)):
+            body["problem_count"] = sum(k.values())
+            body["problem_kinds"] = dict(k)
+        return body
 
     def _snapshot(self, step: Step) -> SnapshotRow:
         ss = step.input.get("snapshot_id")
@@ -253,7 +289,14 @@ class StackSteps(AgentSteps):
                 )
             )
         if problems:
-            await self.reject(view, step, run, got, problems)  # M4's follow-ups
+            # M4b final fix M4: the failure question (when retries run out)
+            # also carries the problems' count and kinds (Switchboard's
+            # words), which is all Telegram shows of them.
+            self._rejected[step.id] = problem_kinds(problems)
+            try:
+                await self.reject(view, step, run, got, problems)  # M4's follow-ups
+            finally:
+                self._rejected.pop(step.id, None)
             return
         assert got.body is not None
         nxt = next_step(step.kind, step.input)

@@ -3050,6 +3050,17 @@
               }
             ],
             "title": "Workflow Id"
+          },
+          "workflow_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Kind"
           }
         },
         "required": [

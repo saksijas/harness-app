@@ -9,5 +9,6 @@
   "rebuild": "Rebuild on new base",
   "retry_other_account": "Retry on another account",
   "retry_step": "Retry this step",
-  "retry_validation": "Retry validation"
+  "retry_validation": "Retry validation",
+  "review_stack.cancel": "Cancel review"
 }

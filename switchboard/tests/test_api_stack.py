@@ -230,6 +230,11 @@ async def test_create_started_serves_the_snapshot_and_the_gate(api, stack_world)
     inbox = (await api.get("/api/inbox")).json()
     gate = [x for x in inbox["questions"] if x["id"] == q.id]
     assert gate and gate[0]["task_title"].startswith("Stack review: octo/app")
+    # M4b final fix 6: the question names its workflow kind (the dashboard
+    # titles and labels a stack review's questions by it), on every route.
+    assert gate[0]["workflow_kind"] == "review_stack"
+    one = (await api.get(f"/api/questions/{q.id}")).json()
+    assert one["workflow_kind"] == "review_stack"
     d = (await api.get(f"/api/tasks/{snap['task_id']}")).json()
     assert d["stack_review_id"] == rv["id"] and d["delivery"] is None
     assert_read_only(sw)
