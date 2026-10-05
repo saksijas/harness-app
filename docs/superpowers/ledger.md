@@ -35,9 +35,10 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M4L Linear intake | 16 | 16 | shipped (PR #12) |
 | M4b PR-stack review | 21 | 21 | final fix round (PR #13) |
 | M4S security hardening | 18 | 0 | planned (spec and plan written) |
+| M4R stall recovery | 17 | 0 | planned (spec and plan written) |
 | M5 LangGraph | 18 | 0 | planned |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
-| **total** | **~184** | **143** | **≈ 78%** (2026-10-05, M4b done; M4S added; M4R not sized yet) |
+| **total** | **~201** | **143** | **≈ 71%** (2026-10-05, M4b done; M4S and M4R added) |
 
 ## Milestones
 
@@ -115,6 +116,17 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | basis | waves: 0 ~25m (3 quick fixes), 1 ~50m (5 small or medium tasks), 2 ~1h (proxy, MCP pinning), 3 ~1h (root deploy scripts, M4-sized), 4 ~1h (doctor, 2 E2E), 5 ~25m (docs); starting tasks on their own dependencies (lesson 4) takes ~6.7h down to the band |
 | not included | the live checklist on the server (needs the operator: root, real accounts); stalls |
 | weight | 18 of ~184 tasks (≈ 10%) |
+| actual | |
+| gap and cause | |
+
+### M4R stall recovery
+
+| | |
+| --- | --- |
+| **estimate** (2026-10-05, before any work; plan `plans/2026-10-05-switchboard-m4r-stall-recovery.md`) | 17 tasks, 6 waves (0–5), **5.5–6.5h** wall-clock including the final review (security and product) and one fix round (~1.75h), no stalls |
+| basis | waves: 0 ~35m (migration, settings, protocol), 1 ~1h (7 parallel tasks: runtime signals, usage, heartbeat, checkpoint, hook runner with a root-script mode, hook guard), 2 ~1h (step stall policy, M4-sized engine work; manual stalls; hook lifecycle), 3 ~1h (caps, doctor, first E2E batch), 4 ~1h (Telegram and dashboard surfaces with a phone flow, second E2E batch), 5 ~25m (docs); starting tasks on their own dependencies (lesson 4) takes ~6.9h down to the band |
+| not included | the live checklist (real accounts, the server, a 25-minute test run); waiting for M4S to land if it has not; stalls |
+| weight | 17 of ~201 tasks (≈ 8.5%) |
 | actual | |
 | gap and cause | |
 
