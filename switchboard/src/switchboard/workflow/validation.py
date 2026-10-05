@@ -253,6 +253,9 @@ def macos_deny_read(config: Config) -> list[Path]:
         config.settings.db_path.parent,
         *(home / rel for rel in CREDENTIAL_PATHS),
     ]
+    # M4 final security review (I4): the bot token file, wherever it is.
+    if config.settings.telegram_token_file is not None:
+        paths.append(config.settings.telegram_token_file)
     return _deny_forms(paths)
 
 

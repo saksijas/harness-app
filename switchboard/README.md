@@ -437,8 +437,13 @@ a message or button press is accepted only when the chat is private, its id is
 `telegram_chat_id` and the sender is you. Groups are ignored (any member could press
 Allow), and ignored updates are logged by chat id only, never their text.
 
-The bot token comes only from `SWITCHBOARD_TELEGRAM_TOKEN`, never from YAML, and is
-removed from the process environment at startup so no agent inherits it. Without
+The bot token comes from `SWITCHBOARD_TELEGRAM_TOKEN`, never from YAML, and is
+removed from the process environment at startup so no agent inherits it. Or (M4 final
+security review) set `telegram_token_file` to a file only you can read (`chmod 600`;
+a symlink, a directory or a group/world-readable file is refused at startup and by
+doctor): removing the variable does not erase the daemon's launch environment, which a
+process running as you can still read (on a macOS laptop, a validation command too),
+so on a laptop the file is the safer choice. Validation sandboxes deny reading it. Without
 `telegram_chat_id` Telegram is off, and the orchestrator is off too unless
 `orchestrator_enabled: true`. Then you talk to it on the dashboard's Chat page
 (`POST /api/chat`), where its replies and its "reset"/"unavailable" notes appear too.

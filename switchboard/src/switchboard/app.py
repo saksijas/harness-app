@@ -17,7 +17,7 @@ from switchboard.config import (
     VAPID_PRIVATE_KEY_ENV,
     Config,
     pop_secret,
-    pop_telegram_token,
+    telegram_token,
 )
 from switchboard.core import capacity, persona_seed
 from switchboard.core.account_health import AccountProber  # M3c Task 3
@@ -104,7 +104,11 @@ def build(
     env = os.environ if environ is None else environ
     # Taken out of the environment before any runtime or orchestrator brain
     # exists, so no agent CLI subprocess can inherit them.
-    token = pop_telegram_token(env)
+    # M4 final security review (I4): or from telegram_token_file.
+    try:
+        token = telegram_token(settings, env)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
     google_secret = pop_secret(env, GOOGLE_CLIENT_SECRET_ENV)
     vapid_key = pop_secret(env, VAPID_PRIVATE_KEY_ENV)
     if settings.push is not None and vapid_key is None:
@@ -116,7 +120,8 @@ def build(
     if settings.telegram_chat_id is not None and telegram_api is None:
         if token is None:
             raise RuntimeError(
-                f"telegram_chat_id is set but {TELEGRAM_TOKEN_ENV} is empty"
+                f"telegram_chat_id is set but {TELEGRAM_TOKEN_ENV} is empty "
+                "and telegram_token_file is not set"
             )
         telegram_api = TelegramApi(token)
 

@@ -522,3 +522,78 @@ def test_the_run_manager_probes_through_the_health_monitor(config):
     assert manager.health is app.state.health is not None
     _, manager = build(config, runtimes={"claude": FakeRuntime()})
     assert manager.health is None
+
+
+# --- M4 final security review (I4) -------------------------------------------
+# Failure modes (written before the code): popping the token from os.environ
+# does not erase the daemon's launch environment, which a same-user process
+# can read (macOS sysctl KERN_PROCARGS2; `process-info*` denial does not stop
+# it, probed on macOS 27), so a validation command could read the token.
+# `telegram_token_file` keeps it out of the environment; a file anyone else
+# can read, a symlink or a directory is refused; the sandbox denies the file;
+# doctor accepts the file instead of the variable.
+
+
+def _token_file(tmp_path, mode=0o600, text="1:fromfile\n"):
+    path = tmp_path / "telegram.token"
+    path.write_text(text)
+    path.chmod(mode)
+    return path
+
+
+def test_the_token_can_come_from_a_file(config, tmp_path, monkeypatch):
+    import switchboard.app as app_module
+
+    seen = []
+
+    class Api(FakeApi):
+        def __init__(self, token, **kw):
+            seen.append(token)
+            super().__init__()
+
+    monkeypatch.setattr(app_module, "TelegramApi", Api)
+    cfg = with_telegram(config)
+    cfg.settings.telegram_token_file = _token_file(tmp_path)
+    environ = {"HOME": "/h"}
+    _, manager = build(
+        cfg, runtimes={"claude": FakeRuntime()},
+        brain_factory=lambda tools: IdleBrain(), environ=environ,
+    )  # fmt: skip
+    assert seen == ["1:fromfile"] and environ == {"HOME": "/h"}
+    manager.core.conn.close()
+
+
+@pytest.mark.parametrize("how", ["group-readable", "symlink", "directory", "empty"])
+def test_an_unsafe_token_file_is_refused(config, tmp_path, how):
+    cfg = with_telegram(config)
+    if how == "group-readable":
+        path = _token_file(tmp_path, 0o640)
+    elif how == "symlink":
+        path = tmp_path / "link.token"
+        path.symlink_to(_token_file(tmp_path))
+    elif how == "directory":
+        path = tmp_path / "dir.token"
+        path.mkdir()
+    else:
+        path = _token_file(tmp_path, text="\n")
+    cfg.settings.telegram_token_file = path
+    with pytest.raises(RuntimeError, match="telegram_token_file"):
+        build(cfg, runtimes={"claude": FakeRuntime()}, environ={})
+    assert not config.settings.db_path.exists()
+
+
+def test_the_token_file_is_denied_to_validation_and_ok_for_doctor(config, tmp_path):
+    from switchboard import doctor
+    from switchboard.workflow import validation
+
+    cfg = with_telegram(config)
+    cfg.settings.telegram_token_file = _token_file(tmp_path)
+    assert cfg.settings.telegram_token_file in validation.macos_deny_read(cfg)
+    ok = doctor._telegram(cfg, {})
+    assert ok.ok and "telegram_token_file" in ok.detail
+    cfg.settings.telegram_token_file = tmp_path / "missing.token"
+    bad = doctor._telegram(cfg, {})
+    assert not bad.ok and "telegram_token_file" in bad.detail
+
+
+# end M4 final security review (I4)

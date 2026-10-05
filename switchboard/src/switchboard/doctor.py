@@ -237,6 +237,15 @@ def _isolation(name: str, control: str, outcome: str, what: str) -> Check:
 def _telegram(config: Config, environ: Mapping[str, str]) -> Check:
     if config.settings.telegram_chat_id is None:
         return Check("telegram", True, "disabled (no telegram_chat_id)")
+    # M4 final security review (I4): a token file keeps it out of the env.
+    if (path := config.settings.telegram_token_file) is not None:
+        from switchboard.config import read_secret_file
+
+        try:
+            read_secret_file(path, "telegram_token_file")
+        except ValueError as exc:
+            return Check("telegram", False, str(exc))
+        return Check("telegram", True, f"telegram_token_file {path} is set")
     if environ.get(TELEGRAM_TOKEN_ENV):
         return Check("telegram", True, f"{TELEGRAM_TOKEN_ENV} is set")
     missing = (

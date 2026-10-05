@@ -4,6 +4,7 @@ import binascii
 import logging
 import os  # M3c Task 6 fixes
 import re  # M4 Task 1
+import stat  # M4 final security review (I4)
 from collections.abc import Collection, Mapping, MutableMapping
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Self
@@ -320,6 +321,12 @@ class Settings(BaseModel):
     bind_socket: Path | None = None
     web_base_url: str = "http://localhost:8700"
     telegram_chat_id: int | None = None
+    # M4 final security review (I4): the bot token from a file (0600, owned
+    # by the daemon user) instead of SWITCHBOARD_TELEGRAM_TOKEN. Popping the
+    # variable does not erase the daemon's launch environment, which a
+    # same-user process can read (on macOS a validation command too). The
+    # variable still wins when both are set.
+    telegram_token_file: Path | None = None
     orchestrator_enabled: bool | None = None
     orchestrator_model: str = "claude-opus-5-5"
     orchestrator_account: str | None = None
@@ -741,6 +748,46 @@ def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
 def pop_telegram_token(environ: MutableMapping[str, str]) -> str | None:
     """Take the bot token out of the environment so no child process inherits it."""
     return pop_secret(environ, TELEGRAM_TOKEN_ENV)
+
+
+# M4 final security review (I4)
+def read_secret_file(path: Path, setting: str) -> str:
+    """The stripped text of a secret file: a regular file (no symlink) that
+    only its owner can read or write. ValueError names `setting` and the
+    fix otherwise."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise ValueError(f"{setting} {path} cannot be opened: {exc.strerror}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"{setting} {path} is not a regular file")
+        if st.st_mode & 0o077:
+            raise ValueError(
+                f"{setting} {path} is readable by others; fix: chmod 600 {path}"
+            )
+        with os.fdopen(fd, closefd=False) as fh:
+            text = fh.read(4096).strip()
+    finally:
+        os.close(fd)
+    if not text:
+        raise ValueError(f"{setting} {path} is empty")
+    return text
+
+
+def telegram_token(
+    settings: "Settings", environ: MutableMapping[str, str]
+) -> str | None:
+    """The bot token: SWITCHBOARD_TELEGRAM_TOKEN (always popped from
+    `environ`), else `telegram_token_file`. ValueError for an unsafe file."""
+    token = pop_telegram_token(environ)
+    if token is None and settings.telegram_token_file is not None:
+        token = read_secret_file(settings.telegram_token_file, "telegram_token_file")
+    return token
+
+
+# end M4 final security review (I4)
 
 
 def _read(path: Path) -> dict[str, Any]:
