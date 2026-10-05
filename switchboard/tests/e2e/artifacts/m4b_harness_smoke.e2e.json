@@ -1,0 +1,231 @@
+[
+  {
+    "checkouts": [],
+    "forbidden_gh_calls": [],
+    "gate": "\ud83e\udded Stack review of 3 PRs on octo/app",
+    "gh_calls": [
+      "api user",
+      "pr view"
+    ],
+    "remote_refs_unchanged": true,
+    "review": "sr1",
+    "snapshots": [
+      {
+        "agent_config_paths": [
+          ".claude/settings.json"
+        ],
+        "changes": [],
+        "combined_base": "sha1",
+        "digest": "dig1",
+        "findings": [],
+        "freshness": "current",
+        "id": "ss1",
+        "prs": [
+          [
+            1,
+            11,
+            "main",
+            "sha1",
+            "sha3",
+            "sha1",
+            [
+              "sha3"
+            ]
+          ],
+          [
+            2,
+            12,
+            "stack-a",
+            "sha3",
+            "sha4",
+            "sha3",
+            [
+              "sha4"
+            ]
+          ],
+          [
+            3,
+            13,
+            "stack-b",
+            "sha4",
+            "sha2",
+            "sha4",
+            [
+              "sha2"
+            ]
+          ]
+        ],
+        "seq": 1,
+        "superseded_by": null,
+        "top_head": "sha2",
+        "verdicts": []
+      }
+    ],
+    "step": "created",
+    "steps": [
+      [
+        "stack_gate",
+        null,
+        "running"
+      ]
+    ],
+    "workflow": "waiting_operator"
+  },
+  {
+    "checkouts": [
+      [
+        "t1.pr11",
+        "review_pr",
+        "sha3",
+        true,
+        false
+      ],
+      [
+        "t1.pr12",
+        "review_pr",
+        "sha4",
+        true,
+        false
+      ],
+      [
+        "t1.pr13",
+        "review_pr",
+        "sha2",
+        true,
+        false
+      ],
+      [
+        "t1.stack",
+        "review_stack",
+        "sha2",
+        true,
+        false
+      ]
+    ],
+    "forbidden_gh_calls": [],
+    "gh_calls": [
+      "api user",
+      "pr view"
+    ],
+    "remote_refs_unchanged": true,
+    "review": "sr1",
+    "snapshots": [
+      {
+        "agent_config_paths": [
+          ".claude/settings.json"
+        ],
+        "changes": [],
+        "combined_base": "sha1",
+        "digest": "dig1",
+        "findings": [
+          [
+            "so1/p1",
+            "packet",
+            "pr",
+            12,
+            [],
+            "sha4",
+            "sha4",
+            "core/lock.py:3-5",
+            "Important"
+          ]
+        ],
+        "freshness": "current",
+        "id": "ss1",
+        "prs": [
+          [
+            1,
+            11,
+            "main",
+            "sha1",
+            "sha3",
+            "sha1",
+            [
+              "sha3"
+            ]
+          ],
+          [
+            2,
+            12,
+            "stack-a",
+            "sha3",
+            "sha4",
+            "sha3",
+            [
+              "sha4"
+            ]
+          ],
+          [
+            3,
+            13,
+            "stack-b",
+            "sha4",
+            "sha2",
+            "sha4",
+            [
+              "sha2"
+            ]
+          ]
+        ],
+        "seq": 1,
+        "superseded_by": null,
+        "top_head": "sha2",
+        "verdicts": [
+          [
+            "pr",
+            11,
+            "approved"
+          ],
+          [
+            "pr",
+            12,
+            "corrections_required"
+          ],
+          [
+            "pr",
+            13,
+            "approved"
+          ],
+          [
+            "stack",
+            null,
+            "approved"
+          ]
+        ]
+      }
+    ],
+    "step": "completed",
+    "steps": [
+      [
+        "stack_gate",
+        null,
+        "succeeded"
+      ],
+      [
+        "review_pr",
+        11,
+        "succeeded"
+      ],
+      [
+        "review_pr",
+        12,
+        "succeeded"
+      ],
+      [
+        "review_pr",
+        13,
+        "succeeded"
+      ],
+      [
+        "review_combined",
+        null,
+        "succeeded"
+      ]
+    ],
+    "telegram": [
+      "\ud83e\udded Stack review of 3 PRs on octo/app",
+      "Stack review ready: octo/app #11, #12, #13 \u2014 0 critical, 1 important, 0 cross-stack. https://box.ts.net/app/stack-reviews/sr1"
+    ],
+    "workflow": "completed"
+  }
+]
