@@ -57,3 +57,21 @@ def harness(tmp_path: Path, config: Config) -> SimpleNamespace:
     manager = RunManager(core, config, {"claude": fake})
     fake.callbacks = manager
     return SimpleNamespace(core=core, manager=manager, fake=fake)
+
+
+# M4b controller fix: `workflow.intake.SOURCES` is process-global and app
+# `build()` registers sources (Linear, stack review) that only the lifespan
+# shutdown removes. A test that builds the app without shutting it down
+# leaked a source into later tests (order-dependent failures in
+# test_intake). Restore the registry after every test.
+@pytest.fixture(autouse=True)
+def _restore_intake_sources():
+    from switchboard.workflow import intake
+
+    saved = dict(intake.SOURCES)
+    yield
+    intake.SOURCES.clear()
+    intake.SOURCES.update(saved)
+
+
+# end M4b controller fix
