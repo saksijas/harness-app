@@ -24,7 +24,8 @@ export default defineConfig({
   testDir: "e2e",
   // M4 Task 24: the M4 browser flow has its own server (playwright.m4.config.ts).
   // M4L Task 15: so does the M4L flow (playwright.m4l.config.ts).
-  testIgnore: ["m4.spec.ts", "m4l.spec.ts"],
+  // M4b Task 20: and the M4b flow (playwright.m4b.config.ts).
+  testIgnore: ["m4.spec.ts", "m4l.spec.ts", "m4b.spec.ts"],
   outputDir: "test-results",
   timeout: 90_000,
   workers: 1,
