@@ -15,7 +15,8 @@
     "gen:api": "openapi-typescript openapi.json -o src/api/schema.d.ts",
     "icons": "node scripts/make-icons.mjs",
     "e2e": "npm run build && playwright test",
-    "e2e:m4": "npm run build && playwright test -c playwright.m4.config.ts"
+    "e2e:m4": "npm run build && playwright test -c playwright.m4.config.ts",
+    "e2e:m4l": "npm run build && playwright test -c playwright.m4l.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.104.0",

@@ -12,6 +12,11 @@ planning only during a wake caused by a user message (`WakeContext`, set by
 the Orchestrator around each turn); otherwise it is a draft the operator
 starts. Building always waits for the operator's plan approval.
 
+Linear (M4L Task 10): `deliver_linear_issue` is `create_delivery` for a
+Linear issue (`LinearIntake.deliver`: routing, the slot and M4's admission),
+under the same wake rules and per-message duplicate guard; its result names
+the issue by identifier only, never its title.
+
 Every tool returns a result and never raises (`_guarded`): a missing argument,
 a wrong type, an unknown id or a closed run comes back as an `is_error` result
 the model can read, instead of a protocol error it would retry blindly.
@@ -41,6 +46,9 @@ from switchboard.core.runs import (
 from switchboard.core.service import NotFound, TaskClosedError  # M4 Task 11b fixes
 from switchboard.core.snapshot import status_snapshot
 from switchboard.core.worktrees import WorktreeError
+from switchboard.linear.brief import ISSUE_URL_RE  # M4L Task 10
+from switchboard.linear.outbox import LinearConflict  # M4L Task 10
+from switchboard.linear.records import LinearPickRefused  # M4L Task 10
 from switchboard.orchestrator.agent import WakeContext  # M4 Task 16
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
@@ -87,6 +95,13 @@ NOT_ROUTINE = (
     "this one goes to the operator"
 )
 # end M4 Task 16
+# M4L Task 10
+ISSUE_REF_MAX = 2000  # linear.brief.MAX_REF: an identifier, UUID or issue URL
+LINEAR_OFF = (
+    "Linear is off in this daemon (linear_config_dir is not set). Fix: "
+    "switchboard linear login, then restart Switchboard"
+)
+# end M4L Task 10
 
 
 class ToolInputError(ValueError):
@@ -307,6 +322,24 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end M4 Task 16
+    # M4L Task 10
+    (
+        "deliver_linear_issue",
+        "Deliver a Linear issue as a reviewed pull request: issue is its "
+        "identifier (ENG-123), UUID or linear.app URL. Switchboard reads the "
+        "issue as the brief, routes it to its repo and plans; the user "
+        "approves the plan before anything is built. start (default false) "
+        "starts planning only when this wake is a user message; otherwise it "
+        "stays a draft.",
+        _schema(
+            {
+                "issue": {"type": "string", "maxLength": ISSUE_REF_MAX},
+                "start": {"type": "boolean"},
+            },
+            ["issue"],
+        ),
+    ),
+    # end M4L Task 10
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -322,6 +355,8 @@ class OrchestratorTools:
         *,
         engine: Any | None = None,
         wake: WakeContext | None = None,
+        # M4L Task 10: the Linear intake (None: Linear is off).
+        linear: Any | None = None,
     ) -> None:
         self.manager = manager
         self.core = manager.core
@@ -339,6 +374,7 @@ class OrchestratorTools:
         # turn cannot both pass the check.
         self._admit_locks: dict[str, asyncio.Lock] = {}
         # end M4 Task 16
+        self.linear = linear  # M4L Task 10
 
     def record_tool(
         self, tool_name: str, summary: str | dict[str, Any], ok: bool
@@ -991,6 +1027,88 @@ class OrchestratorTools:
         return _ok({"question_id": q.id, "escalated": q.body.get("escalated") is True})
 
     # end M4 Task 16
+
+    # M4L Task 10 -------------------------------------------------------------
+
+    def _linear_state(self, task_id: str, note: str | None = None) -> ToolResult:
+        """`_delivery_state` plus the issue's identifier (never its title)."""
+        ident = self.core.get_task(task_id).linear_id
+        return _merge_payload(self._delivery_state(task_id, note), {"issue": ident})
+
+    @_guarded
+    async def deliver_linear_issue(self, args: dict[str, Any]) -> ToolResult:
+        ref = _str_arg(args, "issue", max_length=ISSUE_REF_MAX).strip()
+        if not ref:
+            raise ToolInputError("issue is empty")
+        start = _bool_arg(args, "start")
+        if self.linear is None:
+            return _error(LINEAR_OFF)
+        wake_msg = self._user_wake()
+        if not wake_msg:  # not a user wake, or its message id is unknown
+            return await self._deliver_linear(ref, start, wake_msg)
+        # M4's guard (Wave 3 review B, I3): one delivery per user message,
+        # decided by Core's events under the message's lock, so a replayed
+        # message or a parallel call in the turn is never a second one.
+        lock = self._admit_locks.setdefault(wake_msg, asyncio.Lock())
+        async with lock:
+            done = intake.delivery_for_message(self.core, wake_msg)
+            if done is None:
+                return await self._deliver_linear(ref, start, wake_msg)
+        if self._names_issue_of(done, ref):
+            return self._linear_state(done, ALREADY_CREATED)
+        ident = self.core.get_task(done).linear_id or "from the conversation"
+        return _error(
+            f"one delivery per user message: this message already created "
+            f"delivery {done} ({ident}). Ask the user to send the other issue "
+            "in a new message"
+        )
+
+    def _names_issue_of(self, task_id: str, ref: str) -> bool:
+        """`ref` names the Linear issue of `task_id`: its identifier, its
+        UUID, or a linear.app URL of it (any slug)."""
+        src = records.task_source(self.core, task_id)
+        ident = self.core.get_task(task_id).linear_id
+        if src is None or src.source != "linear" or ident is None:
+            return False
+        if (m := ISSUE_URL_RE.fullmatch(ref)) is not None:
+            ref = m.group(2)
+        names = (ident.casefold(), (src.external_ref or "").casefold())
+        return ref.casefold() in names
+
+    async def _deliver_linear(
+        self, ref: str, start: bool, wake_msg: str | None
+    ) -> ToolResult:
+        try:
+            got = await self.linear.deliver(
+                ref,
+                # M4 final security review (M4): an unknown id ("") is no start.
+                start=start and bool(wake_msg),
+                by="orchestrator",
+                via="orchestrator",
+                message_id=wake_msg or None,
+            )
+        except LinearPickRefused as exc:
+            return _error(f"Linear issue not delivered: {exc.reason}. Fix: {exc.fix}")
+        except LinearConflict as exc:
+            return _error(
+                f"Linear issue not delivered: {exc}. Follow the existing delivery "
+                "in the status snapshot"
+            )
+        except AdmissionRefused as exc:
+            return _error(f"delivery not created: {exc.reason}. Fix: {exc.fix}")
+        if (refused := got.refused_reply()) is not None:
+            return _ok(
+                {
+                    **refused,
+                    "workflow_id": got.workflow_id,
+                    "started": False,
+                    "issue": got.task.linear_id,
+                }
+            )
+        draft_only = start and not wake_msg
+        return self._linear_state(got.task.id, DRAFT_NOTE if draft_only else None)
+
+    # end M4L Task 10
 
 
 def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:

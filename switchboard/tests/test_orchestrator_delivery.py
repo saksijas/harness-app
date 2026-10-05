@@ -657,6 +657,8 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "interrupt_run": {"run_id": run_id},
         "stop_run": {"run_id": run_id},
         "close_task": {"task_id": task_id, "status": "cancelled"},
+        # M4L Task 10, a deliberate change: the new tool is refused too.
+        "deliver_linear_issue": {"issue": "ENG-1", "start": True},
     }
 
 

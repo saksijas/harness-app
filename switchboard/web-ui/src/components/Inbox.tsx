@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useInbox } from "../api/queries";
 import type { ActiveRun, Overview, Question } from "../api/types";
 import { ago } from "../lib/format";
+import { LinearIssues, useLinearNeedsYou } from "./LinearIssues"; // M4L Task 12
 import { PrLink } from "./PrLink";
 import { questionLabel } from "./QuestionCard";
 
@@ -29,6 +30,7 @@ export function Inbox({ overview }: { overview: Overview }) {
   const ready = overview.runs.filter((r) => r.status === "idle" && !r.pending_question_id);
   const loading = inbox.isPending && <p className="muted">Loading…</p>;
   const delivered = inbox.data?.delivered ?? []; // M4 Task 19 (older payloads: none)
+  const linearWaiting = useLinearNeedsYou().length; // M4L Task 12
 
   return (
     <section className="inbox" aria-labelledby="inbox-heading">
@@ -38,7 +40,7 @@ export function Inbox({ overview }: { overview: Overview }) {
       <section aria-labelledby="needs-heading">
         <h3 id="needs-heading">Needs you</h3>
         {loading}
-        {inbox.isSuccess && needs.length === 0 && (
+        {inbox.isSuccess && needs.length === 0 && linearWaiting === 0 && (
           <p className="muted">Nothing waits on you.</p>
         )}
         <ul>
@@ -46,6 +48,9 @@ export function Inbox({ overview }: { overview: Overview }) {
             <QuestionItem key={q.id} question={q} title={questionTitle(q, titles)} />
           ))}
         </ul>
+        {/* M4L Task 12 */}
+        <LinearIssues filter="needs_you" />
+        {/* end M4L Task 12 */}
       </section>
 
       <section aria-labelledby="ready-heading">

@@ -81,7 +81,38 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
         ],
         "personas_total": len(active),
         **_deliveries(core, pending),  # M4 Task 16
+        "linear": _linear(core),  # M4L Task 10
     }
+
+
+# M4L Task 10
+def _linear(core: Core) -> dict[str, Any]:
+    """Linear intake for the orchestrator (ruling D5): `on`/`max_open` from
+    the poller's `kv['linear.poll']`, the open count, and the identifiers of
+    issues waiting for a slot or for the operator. Identifiers only: issue
+    titles and text never reach the orchestrator this way (spec §7.1)."""
+    from switchboard.linear import records as lrecords
+    from switchboard.linear.intake import POLL_KEY, PollStatus, open_count
+
+    st = PollStatus.from_json(core.get_kv(POLL_KEY))
+
+    def idents(state: str) -> list[str]:
+        rows = lrecords.list_issues(core, intake=(state,))
+        return [r.identifier for r in rows if r.task_id is None]
+
+    waiting, needs_you = idents("waiting_slot"), idents("needs_confirmation")
+    return {
+        "on": st.on,
+        "open": open_count(core),
+        "max_open": st.max_open,
+        "waiting": waiting[:LIST_CAP],
+        "waiting_total": len(waiting),
+        "needs_you": needs_you[:LIST_CAP],
+        "needs_you_total": len(needs_you),
+    }
+
+
+# end M4L Task 10
 
 
 # M4 Task 16

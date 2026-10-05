@@ -60,3 +60,10 @@ export type Delivered = Schemas["DeliveredOut"];
 export type ValidationCommand = Schemas["ValidationCommandOut"];
 export type CreatedTask = Schemas["CreatedTaskOut"];
 // end M4 Task 19
+
+// M4L Task 12: Linear status, inbox rows and a task's Linear block.
+export type LinearStatus = Schemas["LinearStatusOut"];
+export type LinearIssue = Schemas["LinearIssueOut"];
+export type LinearLink = Schemas["LinearLinkOut"];
+export type LinearOp = Schemas["LinearOpOut"];
+// end M4L Task 12

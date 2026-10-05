@@ -864,3 +864,44 @@ button.warn {
   font-size: 0.95rem;
 }
 /* end M4 Task 19 */
+
+/* M4L Task 12: Linear text (titles, reasons, errors, workspace names) and
+   the login command have no break opportunity of their own: they wrap
+   instead of widening the page (phone first). */
+.linear-card pre.command {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 8px;
+  border-radius: 8px;
+  max-width: 100%;
+}
+
+.linear-card,
+.linear-badge,
+.linear-issues,
+.from-linear {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.linear-issues h4 {
+  margin: 12px 0 4px;
+}
+
+.linear-issues li > button,
+.linear-ops li > button {
+  margin-top: 4px;
+}
+
+.linear-ops li {
+  margin: 6px 0;
+}
+
+.linear-error {
+  color: var(--warn);
+}
+/* end M4L Task 12 */

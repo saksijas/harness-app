@@ -147,6 +147,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/linear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Linear Status */
+        get: operations["linear_status_api_linear_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/linear/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Linear Deliver
+         * @description The manual pick: an identifier, UUID or issue URL of the key's
+         *     workspace (label and assignee not required).
+         */
+        post: operations["linear_deliver_api_linear_deliver_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/linear/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Linear Issues */
+        get: operations["linear_issues_api_linear_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/linear/issues/{issue_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Linear Start
+         * @description Start a `needs_confirmation` issue (the operator confirms).
+         */
+        post: operations["linear_start_api_linear_issues__issue_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/linear/ops/{op_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Linear Retry
+         * @description A `failed` write-back op goes back to `pending` with a fresh
+         *     budget; the Linear loop is kicked to send it.
+         */
+        post: operations["linear_retry_api_linear_ops__op_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/linear/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Linear Poll
+         * @description Poll now (through a backoff, not a rejected key's pause). 409 while
+         *     a poll, pump, Start or pick holds the lock: never two at once.
+         */
+        post: operations["linear_poll_api_linear_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -1016,6 +1133,123 @@ export interface components {
             /** Runs */
             runs: components["schemas"]["RunOut"][];
         };
+        /** LinearDeliverIn */
+        LinearDeliverIn: {
+            /** Issue */
+            issue: string;
+            /**
+             * Start
+             * @default true
+             */
+            start: boolean;
+        };
+        /** LinearIssueOut */
+        LinearIssueOut: {
+            /** Changed At */
+            changed_at: string | null;
+            /** Changes */
+            changes: string[];
+            /** Detached */
+            detached: string | null;
+            /** First Seen At */
+            first_seen_at: string;
+            /** Fix */
+            fix: string | null;
+            /** Identifier */
+            identifier: string;
+            /** Intake */
+            intake: string;
+            /** Issue Id */
+            issue_id: string;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Project Name */
+            project_name: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Repo */
+            repo: string | null;
+            /** State Name */
+            state_name: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Team Key */
+            team_key: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+            /** Workflow Status */
+            workflow_status: string | null;
+        };
+        /** LinearLinkOut */
+        LinearLinkOut: {
+            /** Changed At */
+            changed_at: string | null;
+            /** Changes */
+            changes: string[];
+            /** Detached */
+            detached: string | null;
+            /** Identifier */
+            identifier: string;
+            /** Ops */
+            ops: components["schemas"]["LinearOpOut"][];
+            /** Url */
+            url: string | null;
+        };
+        /**
+         * LinearOpOut
+         * @description A write-back op; never its request or receipt.
+         */
+        LinearOpOut: {
+            /** Adopted */
+            adopted: boolean;
+            /** Attempts */
+            attempts: number;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Milestone */
+            milestone: string;
+            /** Next Attempt At */
+            next_attempt_at: string | null;
+            /** State */
+            state: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** LinearStatusOut */
+        LinearStatusOut: {
+            /** Backoff Until */
+            backoff_until: string | null;
+            /** Configured */
+            configured: boolean;
+            /** Fix */
+            fix: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Poll At */
+            last_poll_at: string | null;
+            /** Max Open */
+            max_open: number;
+            /** Open */
+            open: number;
+            /** Problem */
+            problem: string | null;
+            /** Signed In */
+            signed_in: boolean;
+            /** Skipped */
+            skipped: string[];
+            /** Truncated */
+            truncated: boolean;
+            /** Viewer */
+            viewer: string | null;
+            /** Workspace */
+            workspace: string | null;
+        };
         /** MeOut */
         MeOut: {
             /** Auth Enabled */
@@ -1685,6 +1919,7 @@ export interface components {
             }[];
             /** Id */
             id: string;
+            linear?: components["schemas"]["LinearLinkOut"] | null;
             /** Linear Id */
             linear_id: string | null;
             /** Mode */
@@ -2121,6 +2356,247 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InboxOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    linear_status_api_linear_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinearStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    linear_deliver_api_linear_deliver_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinearDeliverIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedTaskOut"];
+                };
+            };
+            /** @description Linear is off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    linear_issues_api_linear_issues_get: {
+        parameters: {
+            query?: {
+                intake?: string[] | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinearIssueOut"][];
+                };
+            };
+            /** @description Linear is off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    linear_start_api_linear_issues__issue_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                issue_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedTaskOut"];
+                };
+            };
+            /** @description no such Linear issue row */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Linear is off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused: reason and fix */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    linear_retry_api_linear_ops__op_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                op_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinearOpOut"];
+                };
+            };
+            /** @description no such Linear op */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Linear is off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    linear_poll_api_linear_poll_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinearStatusOut"];
+                };
+            };
+            /** @description Linear is off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
 from datetime import timedelta
 from typing import Any
 
+import httpx  # M4L Task 10
 from fastapi import FastAPI
 
 from switchboard.channels.telegram import TelegramChannel
@@ -99,6 +100,11 @@ def build(
     gh_runner: Any | None = None,
     monotonic: Callable[[], float] | None = None,
     # end M4 Task 11b
+    # M4L Task 10: the Linear API's transport (tests: FakeLinear's) and
+    # whether the Linear loop runs (tests drive polls themselves).
+    linear_transport: httpx.AsyncBaseTransport | None = None,
+    linear_autopoll: bool = True,
+    # end M4L Task 10
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -181,6 +187,32 @@ def build(
     manager.workflow_guard = engine
     # end M4 Task 11b
 
+    # M4L Task 10: Linear intake (spec §2, §6). Off unless linear_config_dir
+    # is set (decided here, at startup); the key is read per poll, never
+    # here. SOURCES is process-global: this app's LinearSource replaces any
+    # earlier one and is taken out again when the lifespan ends.
+    from dataclasses import replace
+
+    from switchboard.linear import intake as linear_intake
+    from switchboard.linear.outbox import LinearOutbox
+    from switchboard.workflow import intake as workflow_intake
+
+    linear: linear_intake.LinearIntake | None = None
+    linear_source: linear_intake.LinearSource | None = None
+    if settings.linear_config_dir is not None:
+        linear = linear_intake.LinearIntake(
+            engine, transport=linear_transport, outbox=LinearOutbox(core, config)
+        )
+        linear_source = linear_intake.LinearSource(linear.kick)
+        workflow_intake.register_source(linear_source)
+    else:
+        # A record from when Linear was on must not tell the orchestrator
+        # it still is (the snapshot reads `on` from it).
+        st = linear_intake.PollStatus.from_json(core.get_kv(linear_intake.POLL_KEY))
+        if st.on:
+            core.set_kv(linear_intake.POLL_KEY, replace(st, on=False).to_json())
+    # end M4L Task 10
+
     async def send_to_user(text: str) -> None:
         if telegram is not None:
             await telegram.send_to_user(text)
@@ -229,7 +261,13 @@ def build(
 
         wake = WakeContext()
         brain = factory(
-            OrchestratorTools(manager, send_to_user, engine=engine, wake=wake)
+            OrchestratorTools(
+                manager,
+                send_to_user,
+                engine=engine,
+                wake=wake,
+                linear=linear,  # M4L Task 10
+            )
         )
         # Default close timeout: it must cover ClaudeBrain's close budget.
         orch = orchestrator = Orchestrator(
@@ -329,12 +367,20 @@ def build(
             background.append(asyncio.create_task(telegram.poll_loop()))
         if orchestrator is not None:
             background.append(asyncio.create_task(orchestrator.run_forever()))
+        # M4L Task 10: poll, then pump the outbox; a kick pumps sooner.
+        if linear is not None and linear_autopoll:
+            background.append(asyncio.create_task(linear.forever()))
+        # end M4L Task 10
         try:
             yield
         finally:
             live.stop()
             for task in background:
                 await _stop(task)
+            # M4L Task 10: no kick may reach this app's loop after it stops.
+            if linear_source is not None:
+                workflow_intake.unregister_source(linear_source)
+            # end M4L Task 10
             # M3c Task 10: a clone in flight is cancelled (moved aside, and
             # recorded as failed), not left running past shutdown; M3c Task 10
             # fixes: "Check now" probes and the picker's listing too.
@@ -373,6 +419,7 @@ def build(
             repo_adds=repo_adds,
             config_hint=config_hint,  # M3c Task 10 fixes
             engine=engine,  # M4 Task 17
+            linear=lambda: getattr(app.state, "linear", None),  # M4L Task 11
         ),
         prefix="/api",
     )
@@ -390,4 +437,5 @@ def build(
     app.state.health = monitor  # M3c Task 3
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
+    app.state.linear = linear  # M4L Task 10 (None: Linear is off)
     return app, manager
