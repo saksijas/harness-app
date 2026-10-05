@@ -220,6 +220,15 @@ DOCUMENTED_CHECKS = (
     "home read confinement",
     "home canary",
     "claude keychain",
+    # M4L Task 16: the Linear lines (M4L Task 9), produced with Linear on.
+    "linear",
+    "linear env",
+    "linear key",
+    "linear auth",
+    "linear mapping",
+    "linear config isolation",
+    "sbcodex linear config isolation",
+    # end M4L Task 16
 )
 
 
@@ -232,9 +241,30 @@ def test_documented_doctor_checks_are_ones_doctor_produces(
     just a string somewhere in doctor.py."""
     codex_host.settings.gh_config_dir = tmp_path / "gh"
     codex_host.settings.repos_file = tmp_path / "repos.yaml"
+    # M4L Task 16: Linear on (a 0700 dir with a 0600 key); every run_checks
+    # gets a fake linear_query, so nothing reaches the network.
+    from switchboard.linear import auth as linear_auth
+    from tests.test_doctor import GOOD_WS, LINEAR_KEY, LV
+
+    linear_dir = tmp_path / "linear"
+    linear_dir.mkdir(mode=0o700)
+    linear_dir.chmod(0o700)
+    linear_auth.write_key(linear_dir, LINEAR_KEY, stamp="t")
+    codex_host.settings.linear_config_dir = linear_dir
+
+    def linear_query(key):
+        return LV, GOOD_WS
+
+    # end M4L Task 16
     env = {**TOKEN, "GH_TOKEN": "x"}
     uids = {"sbworker": 1001, "sbcodex": 1002, "switchboard": 999}
-    server = doctor.run_checks(codex_host, env, CrossRunner(), uid_of=uids.__getitem__)
+    server = doctor.run_checks(
+        codex_host,
+        env,
+        CrossRunner(),
+        uid_of=uids.__getitem__,
+        linear_query=linear_query,
+    )
     names = {c.name for c in server}
     codex_host.settings.worker_user = None
     codex_host.settings.worker_cli = None
@@ -243,7 +273,12 @@ def test_documented_doctor_checks_are_ones_doctor_produces(
     )
     canary = doctor.Check("home canary", True, "ran")
     laptop = doctor.run_checks(
-        codex_host, TOKEN, FakeRunner(), platform="darwin", canary=canary
+        codex_host,
+        {**TOKEN, "LINEAR_API_KEY": "x"},  # M4L Task 16: `linear env`
+        FakeRunner(),
+        platform="darwin",
+        canary=canary,
+        linear_query=linear_query,
     )
     names |= {c.name for c in laptop}
     deploy, readme = DEPLOY.read_text(), (ROOT / "README.md").read_text()
