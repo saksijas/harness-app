@@ -1,0 +1,10 @@
+#!/bin/bash
+# Installed as /usr/local/libexec/switchboard/check-worker-cli (root:root 0755)
+# and set as delivery.check_worker_cli in switchboard.yaml. The daemon (user
+# switchboard) runs every validation command of a delivery candidate through it: this
+# re-executes deploy/check-worker as the worker user, which sandboxes the
+# command in bubblewrap. sudo's env_reset drops the whole environment (no
+# env_keep for check-worker in deploy/sudoers). exec, so sudo is the daemon's
+# direct child and signals reach the command without a shell in between.
+set -euo pipefail
+exec /usr/bin/sudo -n -u sbworker -- /usr/local/libexec/switchboard/check-worker "$@"

@@ -21,9 +21,11 @@ Failure modes pinned here:
    server its `git status` would follow a planted commondir again.
 """
 
+import grp  # M4 Task 5
 import os
 import shutil
 import subprocess
+import sys  # M4 Task 5
 from pathlib import Path
 
 import pytest
@@ -33,6 +35,9 @@ WORKER = "/usr/local/libexec/switchboard/claude-worker"
 CODEX_WORKER = "/usr/local/libexec/switchboard/codex-worker"
 CHECK_WORKER = "/usr/local/libexec/switchboard/check-worker"  # M4 Task 10
 SCRIPTS = ("worker-cli", "claude-worker", "codex-worker-cli", "codex-worker")
+# M4 Task 5
+SCRIPTS += ("check-worker", "check-worker-cli")
+# end M4 Task 5
 # Set by the SDK's SubprocessCLITransport.connect (claude-agent-sdk 0.2.162)
 # or by isolation_options (CLAUDE_CONFIG_DIR).
 SDK_ENV = (
@@ -1178,3 +1183,197 @@ def test_codex_worker_accepts_workspace_tmpdirs(tmp_path: Path) -> None:
         assert proc.returncode != 64, (path, proc.stderr)
     proc = run(nested)
     assert proc.returncode == 64 and "TMPDIR" in proc.stderr
+
+
+# M4 Task 5: the check-worker wrapper. Failure modes: (1) a checkout outside
+# <worktrees>/<repo>/<task>.c<N>.check(-k), or a symlink that resolves
+# elsewhere, is sandboxed with the worker's rights; (2) a checkout whose group
+# is not the worker group BY NAME passes (the old -O/-G test passed for any
+# group sbworker is in; plan review I2); (3) an absolute or `..` cwd, a
+# timeout of 0 or 7201, a network flag other than 0/1 or a missing `--` gets
+# through; (4) a refusal for an earlier reason passes a test meant for a
+# later one (every refusal test asserts its own message); (5) a worktrees
+# root given through a symlink (macOS /var -> /private/var) never matches;
+# (6) the sandbox keeps the network, the environment, or the accounts / gh /
+# state dirs visible; (7) the hop runs anything but the fixed wrapper path.
+CHECK = DEPLOY / "check-worker"
+# Plan review I2: the wrapper is a Linux host script (GNU `stat -c`, `timeout`,
+# bubblewrap). Refusals decided before the group check run everywhere; the
+# ones after it, and the run path, are Linux-only.
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="GNU stat/timeout")
+
+
+def _check(tmp_path, *args, root=None):
+    wt = root or tmp_path / "worktrees"
+    masks = " ".join(str(tmp_path / m) for m in ("accounts", "gh", "state"))
+    group = grp.getgrgid(os.stat(tmp_path).st_gid).gr_name
+    env = {
+        **os.environ,
+        "SB_WORKTREES_ROOT": str(wt),
+        "SB_MASK_DIRS": masks,
+        "SB_WORK_GROUP": group,
+        "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+    }
+    return subprocess.run(
+        ["bash", str(CHECK), *args], env=env, capture_output=True, text=True
+    )
+
+
+@pytest.fixture
+def wrapper_env(tmp_path):
+    (tmp_path / "bin").mkdir()
+    for m in ("accounts", "gh", "state"):
+        (tmp_path / m).mkdir()
+    fake = tmp_path / "bin" / "bwrap"
+    fake.write_text(f'#!/bin/sh\necho "$@" > {tmp_path}/bwrap.argv\nexit 0\n')
+    fake.chmod(0o755)
+    good = tmp_path / "worktrees" / "app" / "t_0123456789ab.c1.check"
+    good.mkdir(parents=True)
+    return good
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        (["run", "/etc", ".", "10", "0", "--", "true"], "checkout must be"),
+        (["run", "{good}/../../x", ".", "10", "0", "--", "true"], "checkout"),
+        (
+            [
+                "run",
+                "{tmp}/worktrees/app/t_0123456789ab.c1.review",
+                ".",
+                "10",
+                "0",
+                "--",
+                "true",
+            ],
+            "checkout must be",
+        ),
+        (
+            ["run", "{tmp}/worktrees/escape", ".", "10", "0", "--", "true"],
+            "checkout must be",
+        ),
+        (["run", "{good}", ".", "10", "0", "true", "x"], "missing --"),
+        (["exec", "{good}", ".", "10", "0", "--", "true"], "mode must be"),
+        (["run", "{good}", ".", "10", "0", "--"], "usage"),
+        pytest.param(
+            ["run", "{good}", "../x", "10", "0", "--", "true"],
+            "cwd must be",
+            marks=linux_only,
+        ),
+        pytest.param(
+            ["run", "{good}", "/etc", "10", "0", "--", "true"],
+            "cwd must be",
+            marks=linux_only,
+        ),
+        pytest.param(
+            ["run", "{good}", ".", "0", "0", "--", "true"],
+            "timeout must be",
+            marks=linux_only,
+        ),
+        pytest.param(
+            ["run", "{good}", ".", "7201", "0", "--", "true"],
+            "timeout must be",
+            marks=linux_only,
+        ),
+        pytest.param(
+            ["run", "{good}", ".", "10", "2", "--", "true"],
+            "network must be",
+            marks=linux_only,
+        ),
+    ],
+)
+def test_check_worker_refuses(tmp_path, wrapper_env, bad, message):
+    (tmp_path / "worktrees" / "app" / "t_0123456789ab.c1.review").mkdir()
+    # A symlink inside the root whose target is outside it.
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "worktrees" / "escape").symlink_to(tmp_path / "outside")
+    args = [
+        a.replace("{good}", str(wrapper_env)).replace("{tmp}", str(tmp_path))
+        for a in bad
+    ]
+    res = _check(tmp_path, *args)
+    assert res.returncode == 64 and not (tmp_path / "bwrap.argv").exists()
+    assert message in res.stderr, res.stderr  # this reason, not an earlier one
+
+
+def test_check_worker_refuses_a_checkout_symlinked_out_of_the_root(
+    tmp_path, wrapper_env
+):
+    # The link sits where a checkout would, but resolves outside the root.
+    elsewhere = tmp_path / "elsewhere" / "app" / "t_0123456789ab.c2.check"
+    elsewhere.mkdir(parents=True)
+    link = tmp_path / "worktrees" / "app" / "t_0123456789ab.c2.check"
+    link.symlink_to(elsewhere)
+    res = _check(tmp_path, "run", str(link), ".", "10", "0", "--", "true")
+    assert res.returncode == 64 and "checkout must be" in res.stderr
+
+
+@linux_only
+def test_check_worker_refuses_another_group(tmp_path, wrapper_env):
+    res = subprocess.run(
+        ["bash", str(CHECK), "run", str(wrapper_env), ".", "10", "0", "--", "true"],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "SB_WORKTREES_ROOT": str(tmp_path / "worktrees"),
+            "SB_WORK_GROUP": "definitely-not-this-group",
+        },
+    )
+    assert res.returncode == 64 and "group" in res.stderr
+
+
+@linux_only
+def test_check_worker_masks_secrets_and_net(tmp_path, wrapper_env):
+    res = _check(
+        tmp_path, "run", str(wrapper_env), ".", "10", "0", "--", "uv", "run", "pytest"
+    )
+    assert res.returncode == 0, res.stderr
+    argv = (tmp_path / "bwrap.argv").read_text()
+    for needle in (
+        "--unshare-net",
+        "--clearenv",
+        "--die-with-parent",
+        f"--tmpfs {tmp_path}/accounts",
+        f"--tmpfs {tmp_path}/gh",
+        f"--tmpfs {tmp_path}/state",
+        "-- uv run pytest",
+    ):
+        assert needle in argv, needle
+    assert argv.index(f"--tmpfs {tmp_path}/state") < argv.index("--bind ")
+    _check(tmp_path, "preflight", str(wrapper_env), ".", "10", "1", "--", "x")
+    argv = (tmp_path / "bwrap.argv").read_text()
+    assert "--unshare-net" not in argv and argv.rstrip().endswith("-- /bin/true")
+
+
+@linux_only
+def test_check_worker_resolves_a_symlinked_root(tmp_path, wrapper_env):
+    (tmp_path / "root-link").symlink_to(tmp_path / "worktrees")
+    via_link = tmp_path / "root-link" / "app" / "t_0123456789ab.c1.check"
+    res = _check(
+        tmp_path,
+        "run",
+        str(via_link),
+        ".",
+        "10",
+        "0",
+        "--",
+        "true",
+        root=tmp_path / "root-link",
+    )
+    assert res.returncode == 0, res.stderr
+
+
+def test_check_worker_cli_execs_the_fixed_wrapper() -> None:
+    lines = keys(DEPLOY / "check-worker-cli")
+    assert f'exec /usr/bin/sudo -n -u sbworker -- {CHECK_WORKER} "$@"' in lines
+
+
+def test_packaged_macos_profile_matches_deploy_copy() -> None:
+    from switchboard.workflow.validation import MACOS_PROFILE
+
+    assert (DEPLOY / "check-worker.sb").read_text() == MACOS_PROFILE
+
+
+# end M4 Task 5

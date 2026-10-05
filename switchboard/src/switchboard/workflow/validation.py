@@ -1,0 +1,825 @@
+"""Core validation (M4 Task 5): run a candidate's validation commands in a
+sandbox and record receipts Core measured itself.
+
+Two phases per command: `preflight` proves the sandbox works (its failure,
+or a launch that cannot start, or a refusal before anything runs, is the only
+`infra_error`, which stops at once and never consumes a correction cycle);
+`run` runs the command, whose exit code (64 included) is the candidate's.
+Every command runs even after a required failure, so one correction set
+lists every failure.
+
+Sandboxes (there is no unsandboxed mode):
+- server (`delivery.check_worker_cli`): the sudo hop deploy/check-worker-cli
+  runs deploy/check-worker as the worker user inside bubblewrap;
+- Linux laptop: bubblewrap started by the daemon with the wrapper's
+  arguments, plus masks over the operator's credential locations;
+- macOS laptop: `sandbox-exec` with the profile deploy/check-worker.sb
+  (MACOS_PROFILE below; a test keeps the two equal). Best effort, see
+  deploy/README.md: `(allow default)` with denials for the network, writes
+  outside the checkout and per-user temp, reads of the account dirs, the gh
+  dir, the state dir and every M3c credential location, and the security
+  daemon (Keychain). `network: true` needs `validation.macos_network: true`.
+A server (worker_user) without the hop never falls back to a laptop sandbox
+started as the daemon user: `sandbox_problem` names the fix and the
+validation ends as `infra_error`.
+
+Receipts are built only from facts Core measured (exit status, timing,
+output hash and size, the runner's own description); nothing a command
+prints is ever parsed into one. Database work stays on the event loop; the
+sandboxed processes are asyncio subprocesses.
+"""
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import os
+import platform as platform_mod
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal, Protocol
+
+from switchboard.activity import redact
+from switchboard.config import Config, ValidationCommand, ValidationConfig
+from switchboard.core.service import Core
+from switchboard.core.store import new_id
+
+OUTPUT_LOG_CAP = 5 * 1024 * 1024
+TAIL_LINES = 200
+TAIL_BUFFER = 64 * 1024
+KILL_GRACE = 10.0
+PREFLIGHT_TIMEOUT = 60
+REASON_MAX = 2000
+
+CHECK_WORKER = "/usr/local/libexec/switchboard/check-worker"
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+DELIVERY_DOC = "deploy/README.md"
+SERVER_PATH = "/usr/bin:/bin"  # the sudo hop; sudo's env_reset drops the rest
+LINUX_PATH = "/usr/local/bin:/usr/bin:/bin"
+MACOS_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Creates HOME and TMPDIR from inside the sandbox, so a committed
+# `.switchboard` symlink is followed with the sandbox's rights, never the
+# daemon's.
+SCRATCH_SH = 'mkdir -p -- "$HOME" "$TMPDIR" && exec "$@"'
+
+# deploy/check-worker.sb, packaged (test_deploy keeps the two equal).
+MACOS_PROFILE = """\
+(version 1)
+(allow default)
+(deny network*)
+@NETWORK@
+(deny file-write*)
+(allow file-write* (subpath "@CHECKOUT@") (literal "/dev/null") (literal "/dev/tty")
+       (regex #"^/private/var/folders/"))
+@DENY_READ_RULE@
+(allow file-read* (subpath "@CHECKOUT@"))
+(deny mach-lookup (global-name "com.apple.SecurityServer")
+       (global-name "com.apple.securityd"))
+"""
+
+MACOS_NETWORK_REFUSAL = (
+    "network: true needs `validation.macos_network: true` on a macOS laptop "
+    "(sandbox-exec cannot confine an open network the way bubblewrap's "
+    "namespace does)"
+)
+
+
+# --- digests -----------------------------------------------------------------
+
+
+def canonical(obj: Any) -> bytes:
+    return json.dumps(
+        obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def config_digest(validation: ValidationConfig) -> str:
+    return "sha256:" + sha256_hex(canonical(validation.model_dump(mode="json")))
+
+
+def receipt_sha256(receipt: dict) -> str:
+    return sha256_hex(canonical(receipt))
+
+
+def evidence_digest(receipt_shas: list[str]) -> str:
+    return "sha256:" + sha256_hex(canonical(list(receipt_shas)))
+
+
+# --- commands and runners ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    name: str
+    argv: tuple[str, ...]
+    cwd: str
+    timeout: int
+    required: bool
+    network: bool
+    macos_network: bool = False  # the repo's opt-in (plan review I3)
+
+    @classmethod
+    def from_config(
+        cls, cmd: ValidationCommand, validation: ValidationConfig
+    ) -> "CommandSpec":
+        return cls(
+            cmd.name,
+            tuple(cmd.run),
+            cmd.cwd,
+            cmd.timeout_seconds,
+            cmd.required,
+            cmd.network,
+            validation.macos_network,
+        )
+
+
+@dataclass(frozen=True)
+class Launch:
+    argv: list[str]
+    env: dict[str, str]
+    cwd: Path
+
+
+class SandboxRefusal(Exception):
+    """The runner refuses this command before anything runs (infra_error)."""
+
+
+class CheckRunner(Protocol):
+    def describe(self) -> dict: ...
+
+    def preflight(self, checkout: Path, cmd: CommandSpec) -> Launch: ...
+
+    def launch(self, checkout: Path, cmd: CommandSpec) -> Launch: ...
+
+
+def _deny_forms(paths: list[Path]) -> list[Path]:
+    out: list[Path] = []
+    for p in paths:
+        p = Path(os.path.abspath(p))
+        real = Path(os.path.realpath(p))
+        out += [p] if real == p else [p, real]
+    return list(dict.fromkeys(out))
+
+
+def macos_deny_read(config: Config) -> list[Path]:
+    """What a sandboxed check may never read: every account dir and the gh
+    dir (`Config.sandbox_deny_read`), the state dir, and every M3c credential
+    location under the operator's home; each followed by its real path when
+    that differs (`/var` -> `/private/var`), duplicates dropped, order kept.
+    Also the Linux laptop's mask list."""
+    from switchboard.runtimes.home_confine import CREDENTIAL_PATHS
+
+    home = Path.home()
+    paths = [
+        *config.sandbox_deny_read(),
+        config.settings.db_path.parent,
+        *(home / rel for rel in CREDENTIAL_PATHS),
+    ]
+    return _deny_forms(paths)
+
+
+def _profile_str(path: Path | str) -> str:
+    text = str(path)
+    if "\0" in text or "\n" in text or "\r" in text:
+        raise ValueError(f"path cannot go into a sandbox profile: {text!r}")
+    return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def render_macos_profile(checkout: Path, deny_read: list[Path], network: bool) -> str:
+    real = _profile_str(os.path.realpath(checkout))
+    if deny_read:
+        subpaths = " ".join(f'(subpath "{_profile_str(p)}")' for p in deny_read)
+        rule = f"(deny file-read* {subpaths})"
+    else:
+        rule = ""  # a bare (deny file-read*) would deny every read
+    return (
+        MACOS_PROFILE.replace("@CHECKOUT@", real)
+        .replace("@NETWORK@", "(allow network*)" if network else "")
+        .replace("@DENY_READ_RULE@", rule)
+    )
+
+
+def _host() -> str:
+    return f"{platform_mod.system().lower()} {platform_mod.machine()}"
+
+
+def _file_sha(path: str) -> str:
+    try:
+        return sha256_hex(Path(path).read_bytes())
+    except OSError:
+        return "unknown"
+
+
+def _bwrap_version() -> str:
+    try:
+        res = subprocess.run(
+            ["bwrap", "--version"], capture_output=True, text=True, timeout=5
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "bwrap (version unknown)"
+    out = res.stdout.strip().splitlines()
+    return out[0][:80] if res.returncode == 0 and out else "bwrap (version unknown)"
+
+
+class SandboxCheckRunner:
+    """The daemon's check runner. The mode is explicit so every mode's Launch
+    can be built (and asserted on) on any host; `for_config` picks it."""
+
+    def __init__(
+        self, config: Config, mode: Literal["server", "linux", "macos"]
+    ) -> None:
+        s = config.settings
+        if mode == "server":
+            if s.delivery.check_worker_cli is None:
+                raise ValueError("server mode needs delivery.check_worker_cli")
+        elif mode in ("linux", "macos"):
+            if s.worker_user:
+                raise ValueError(
+                    "worker_user is set: validation runs only through "
+                    "delivery.check_worker_cli, never a laptop sandbox started "
+                    "as the daemon user"
+                )
+        else:
+            raise ValueError(f"unknown sandbox mode {mode!r}")
+        self.config = config
+        self.mode = mode
+        if mode == "server":
+            sandbox, wrapper = "check-worker (bwrap)", _file_sha(CHECK_WORKER)
+        elif mode == "linux":
+            sandbox, wrapper = _bwrap_version(), "unknown"
+        else:
+            sandbox, wrapper = "sandbox-exec", sha256_hex(MACOS_PROFILE.encode())
+        self._describe = {
+            "sandbox": sandbox,
+            "wrapper_sha256": wrapper,
+            "host": _host(),
+        }
+
+    @classmethod
+    def for_config(
+        cls, config: Config, *, platform: str = sys.platform
+    ) -> "SandboxCheckRunner | None":
+        """The runner for this host, or None (`sandbox_problem` says why)."""
+        if sandbox_problem(config, platform=platform) is not None:
+            return None
+        if config.settings.delivery.check_worker_cli is not None:
+            return cls(config, "server")
+        return cls(config, "linux" if platform.startswith("linux") else "macos")
+
+    def describe(self) -> dict:
+        return dict(self._describe)
+
+    def preflight(self, checkout: Path, cmd: CommandSpec) -> Launch:
+        return self._build(checkout, cmd, preflight=True)
+
+    def launch(self, checkout: Path, cmd: CommandSpec) -> Launch:
+        return self._build(checkout, cmd, preflight=False)
+
+    # -- building --------------------------------------------------------------
+
+    def _build(self, checkout: Path, cmd: CommandSpec, *, preflight: bool) -> Launch:
+        if self.mode == "server":
+            hop = self.config.settings.delivery.check_worker_cli
+            argv = [
+                str(hop),
+                "preflight" if preflight else "run",
+                str(checkout),
+                cmd.cwd,
+                str(cmd.timeout),
+                "1" if cmd.network else "0",
+                "--",
+                *(("/bin/true",) if preflight else cmd.argv),
+            ]
+            return Launch(argv, {"PATH": SERVER_PATH, "LANG": "C.UTF-8"}, checkout)
+        if self.mode == "macos" and cmd.network and not cmd.macos_network:
+            raise SandboxRefusal(MACOS_NETWORK_REFUSAL)
+        real, workdir = _checkout_paths(checkout, cmd.cwd)
+        env = {
+            "PATH": LINUX_PATH if self.mode == "linux" else MACOS_PATH,
+            "LANG": "C.UTF-8",
+            "CI": "1",
+            "HOME": str(real / ".switchboard" / "home"),
+            "TMPDIR": str(real / ".switchboard" / "tmp"),
+        }
+        true = "/bin/true" if self.mode == "linux" else "/usr/bin/true"  # macOS
+        inner = [true] if preflight else ["/bin/sh", "-c", SCRATCH_SH, "sh", *cmd.argv]
+        deny = macos_deny_read(self.config)
+        if self.mode == "linux":
+            return Launch(
+                _bwrap_argv(real, workdir, deny, cmd.network, env, inner), env, real
+            )
+        try:
+            profile = render_macos_profile(real, deny, network=cmd.network)
+        except ValueError as exc:
+            raise SandboxRefusal(str(exc)) from exc
+        return Launch([SANDBOX_EXEC, "-p", profile, "--", *inner], env, workdir)
+
+
+def _checkout_paths(checkout: Path, cwd: str) -> tuple[Path, Path]:
+    """(real checkout, real working dir), refusing a missing checkout and a
+    cwd that resolves outside it (a committed symlink)."""
+    real = Path(os.path.realpath(checkout))
+    if not real.is_dir():
+        raise SandboxRefusal(f"check checkout {checkout} is not a directory")
+    workdir = Path(os.path.realpath(real / cwd))
+    if workdir != real and real not in workdir.parents:
+        raise SandboxRefusal(f"cwd {cwd!r} resolves outside the check checkout")
+    if not workdir.is_dir():
+        raise SandboxRefusal(f"cwd {cwd!r} is not a directory in the checkout")
+    return real, workdir
+
+
+def _bwrap_argv(
+    real: Path,
+    workdir: Path,
+    deny: list[Path],
+    network: bool,
+    env: dict[str, str],
+    inner: list[str],
+) -> list[str]:
+    """deploy/check-worker's bubblewrap arguments, plus masks over the
+    operator's credential locations (a laptop runs as the operator). Masks
+    come before the checkout bind, so a checkout under a masked dir stays
+    visible and nothing masked is re-exposed."""
+    args = [
+        "bwrap",
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-pid",
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--tmpfs",
+        "/tmp",
+    ]
+    for p in deny:
+        if p.is_symlink():
+            continue  # its real path is in the list too
+        if p.is_dir():
+            args += ["--tmpfs", str(p)]
+        elif p.exists():
+            args += ["--ro-bind", "/dev/null", str(p)]
+    args += ["--bind", str(real), str(real)]
+    if not network:
+        args.append("--unshare-net")
+    args += ["--chdir", str(workdir), "--clearenv"]
+    for key, value in env.items():
+        args += ["--setenv", key, value]
+    return [*args, "--", *inner]
+
+
+class RefusingCheckRunner:
+    """No sandbox on this host: every command is refused before it runs, so
+    the validation ends as `infra_error` with the fix line."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+
+    def describe(self) -> dict:
+        return {
+            "sandbox": "none (refused)",
+            "wrapper_sha256": "unknown",
+            "host": _host(),
+        }
+
+    def preflight(self, checkout: Path, cmd: CommandSpec) -> Launch:
+        raise SandboxRefusal(self.reason)
+
+    def launch(self, checkout: Path, cmd: CommandSpec) -> Launch:
+        raise SandboxRefusal(self.reason)
+
+
+def runner_for(config: Config, *, platform: str = sys.platform) -> CheckRunner:
+    """The runner the daemon uses: a sandbox, or one that refuses with
+    `sandbox_problem`'s reason. Never an unsandboxed one."""
+    runner = SandboxCheckRunner.for_config(config, platform=platform)
+    if runner is not None:
+        return runner
+    reason = sandbox_problem(config, platform=platform) or "no validation sandbox"
+    return RefusingCheckRunner(reason)
+
+
+def sandbox_problem(config: Config, platform: str = sys.platform) -> str | None:
+    """Why this host cannot sandbox validation commands (with a fix), or
+    None. Doctor and admission use it."""
+    s = config.settings
+    hop = s.delivery.check_worker_cli
+    if s.worker_user and hop is None:
+        return (
+            "worker_user is set but delivery.check_worker_cli is not: validation "
+            "never runs as the daemon user; fix: install deploy/check-worker and "
+            "deploy/check-worker-cli and set delivery.check_worker_cli in "
+            f"switchboard.yaml ({DELIVERY_DOC}, step 4), then restart"
+        )
+    if hop is not None:
+        if not (os.path.isfile(hop) and os.access(hop, os.X_OK)):
+            return (
+                f"{hop} (delivery.check_worker_cli) is missing or not executable; "
+                "fix: install deploy/check-worker and deploy/check-worker-cli "
+                f"({DELIVERY_DOC} step 4)"
+            )
+        return None
+    if platform.startswith("linux"):
+        if shutil.which("bwrap") is None:
+            return (
+                "bubblewrap (bwrap) is not installed, so validation commands "
+                "cannot be sandboxed; fix: install bubblewrap (apt install "
+                "bubblewrap)"
+            )
+        return None
+    if platform == "darwin":
+        if not os.access(SANDBOX_EXEC, os.X_OK):
+            return (
+                f"sandbox-exec is missing ({SANDBOX_EXEC}), so validation "
+                "commands cannot be sandboxed on this Mac; fix: run Switchboard "
+                "on a Mac with sandbox-exec or on Linux with bubblewrap"
+            )
+        return None
+    return (
+        f"no sandbox for validation on {platform}; fix: run Switchboard on "
+        "Linux (bubblewrap) or macOS (sandbox-exec)"
+    )
+
+
+# --- execution ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Ran:
+    exit_code: int | None
+    timed_out: bool
+    duration_ms: int
+    output_sha256: str
+    output_bytes: int
+    tail: str
+
+
+def _killpg(pid: int, sig: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pid, sig)
+
+
+def _open_log(log_path: Path) -> int:
+    log_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+    return os.open(log_path, flags, 0o600)
+
+
+def _tail_text(tail: bytes, truncated: bool) -> str:
+    if truncated:
+        # The buffer starts mid-line: drop that partial line, so a token cut
+        # at the boundary never escapes redaction as a fragment.
+        cut = tail.find(b"\n")
+        tail = tail[cut + 1 :] if cut >= 0 else b""
+    lines = tail.decode("utf-8", errors="replace").splitlines()[-TAIL_LINES:]
+    return redact("\n".join(lines))
+
+
+async def execute(
+    launch: Launch,
+    timeout: int,
+    log_path: Path,
+    *,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> Ran:
+    """Run one launch in its own process group; stdout and stderr merged,
+    the whole stream hashed and counted, the first 5 MB logged, the last
+    200 lines (64 KB at most) kept redacted. On timeout the group gets
+    SIGTERM, then SIGKILL after KILL_GRACE; when the command ends the group
+    is killed too (no background child outlives its check). Raises OSError
+    when the process cannot start."""
+    fd = _open_log(log_path)
+    started = monotonic()
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *launch.argv,
+            cwd=launch.cwd,
+            env=launch.env,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+    except BaseException:
+        os.close(fd)
+        raise
+    digest, total, tail = hashlib.sha256(), 0, bytearray()
+    timed_out = False
+
+    async def pump() -> None:
+        nonlocal total
+        with os.fdopen(fd, "wb") as log:
+            assert proc.stdout is not None
+            while chunk := await proc.stdout.read(65536):
+                digest.update(chunk)
+                if total < OUTPUT_LOG_CAP:
+                    log.write(chunk[: OUTPUT_LOG_CAP - total])
+                total += len(chunk)
+                tail.extend(chunk)
+                del tail[:-TAIL_BUFFER]
+
+    reader = asyncio.create_task(pump())
+    try:
+        try:
+            await asyncio.wait_for(proc.wait(), timeout)
+        except TimeoutError:
+            timed_out = True
+            _killpg(proc.pid, signal.SIGTERM)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(proc.wait(), KILL_GRACE)
+        _killpg(proc.pid, signal.SIGKILL)  # children outlive SIGTERM and exit
+        await proc.wait()
+    except BaseException:
+        _killpg(proc.pid, signal.SIGKILL)
+        raise
+    finally:
+        await asyncio.wait({reader}, timeout=5)
+        reader.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await reader
+    duration = round((monotonic() - started) * 1000)
+    return Ran(
+        None if timed_out else proc.returncode,
+        timed_out,
+        duration,
+        digest.hexdigest(),
+        total,
+        _tail_text(bytes(tail), total > len(tail)),
+    )
+
+
+# --- run_validation ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Outcome:
+    validation_id: str
+    status: Literal["passed", "failed", "infra_error", "interrupted"]
+    evidence_digest: str | None
+    failed: tuple[str, ...]
+    advisory_failed: tuple[str, ...]
+    infra_reason: str | None
+
+
+def _reason(text: str) -> str:
+    text = text.strip()
+    return text if len(text) <= REASON_MAX else "…" + text[-(REASON_MAX - 1) :]
+
+
+async def run_validation(
+    core: Core,
+    *,
+    wf_id: str,
+    candidate_id: str,
+    candidate_sha: str,
+    tree_sha: str,
+    checkout: Path,
+    workspace_id: str | None,
+    validation: ValidationConfig,
+    runner: CheckRunner,
+    attempt: int,
+    log_dir: Path,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> Outcome:
+    """Run every command of `validation` against the checkout and record the
+    validation, its receipts and their events. Logs go to
+    `<log_dir>/<validation id>/<seq>.log`."""
+    cfg_digest = config_digest(validation)
+    specs = [CommandSpec.from_config(c, validation) for c in validation.commands]
+    described = runner.describe()
+    va_id = new_id("va")
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO validations (id, candidate_id, attempt, workspace_id,"
+            " status, config_digest, started_at) VALUES (?, ?, ?, ?, 'running', ?, ?)",
+            (va_id, candidate_id, attempt, workspace_id, cfg_digest, core.now()),
+        )
+        core._event(
+            "workflow",
+            wf_id,
+            "validation.started",
+            validation_id=va_id,
+            candidate_id=candidate_id,
+            attempt=attempt,
+            config_digest=cfg_digest,
+            commands=len(specs),
+        )
+    shas: list[str] = []
+    failed: list[str] = []
+    advisory: list[str] = []
+    for seq, cmd in enumerate(specs, start=1):
+        rid = new_id("vr")
+        started_at = core.now()
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO validation_receipts (id, validation_id, seq, name,"
+                " argv_json, cwd, required, network, status, runner_json,"
+                " started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)",
+                (
+                    rid,
+                    va_id,
+                    seq,
+                    cmd.name,
+                    json.dumps(list(cmd.argv)),
+                    cmd.cwd,
+                    int(cmd.required),
+                    int(cmd.network),
+                    json.dumps(described, sort_keys=True),
+                    started_at,
+                ),
+            )
+        reason = await _preflight(runner, checkout, cmd, log_dir / va_id, seq)
+        ran: Ran | None = None
+        if reason is None:
+            try:
+                launch = runner.launch(checkout, cmd)
+                ran = await execute(
+                    launch,
+                    cmd.timeout,
+                    log_dir / va_id / f"{seq}.log",
+                    monotonic=monotonic,
+                )
+            except SandboxRefusal as exc:
+                reason = _reason(str(exc))
+            except OSError as exc:
+                reason = _reason(f"the sandbox could not start: {exc}")
+        if ran is None:
+            return _infra(core, wf_id, va_id, rid, seq, cmd, reason or "infra error")
+        status = "passed" if ran.exit_code == 0 else "failed"
+        finished_at = core.now()
+        receipt = {
+            "candidate_sha": candidate_sha,
+            "tree_sha": tree_sha,
+            "name": cmd.name,
+            "argv": list(cmd.argv),
+            "cwd": cmd.cwd,
+            "required": cmd.required,
+            "network": cmd.network,
+            "config_digest": cfg_digest,
+            "exit_code": ran.exit_code,
+            "timed_out": ran.timed_out,
+            "duration_ms": ran.duration_ms,
+            "output_sha256": "sha256:" + ran.output_sha256,
+            "output_bytes": ran.output_bytes,
+            "runner": described,
+            "started_at": started_at,
+            "finished_at": finished_at,
+        }
+        rsha = receipt_sha256(receipt)
+        with core.tx():
+            core.conn.execute(
+                "UPDATE validation_receipts SET status = ?, exit_code = ?,"
+                " timed_out = ?, duration_ms = ?, output_sha256 = ?, output_bytes = ?,"
+                " output_tail = ?, receipt_sha256 = ?, finished_at = ?"
+                " WHERE id = ? AND status = 'running'",
+                (
+                    status,
+                    ran.exit_code,
+                    int(ran.timed_out),
+                    ran.duration_ms,
+                    receipt["output_sha256"],
+                    ran.output_bytes,
+                    ran.tail,
+                    rsha,
+                    finished_at,
+                    rid,
+                ),
+            )
+            core._event(
+                "workflow",
+                wf_id,
+                "validation.receipt",
+                validation_id=va_id,
+                seq=seq,
+                name=cmd.name,
+                status=status,
+                required=cmd.required,
+            )
+        shas.append(rsha)
+        if status == "failed":
+            (failed if cmd.required else advisory).append(cmd.name)
+    digest = evidence_digest(shas)
+    final = "failed" if failed else "passed"
+    with core.tx():
+        core.conn.execute(
+            "UPDATE validations SET status = ?, evidence_digest = ?, finished_at = ?"
+            " WHERE id = ? AND status = 'running'",
+            (final, digest, core.now(), va_id),
+        )
+        core._event(
+            "workflow",
+            wf_id,
+            "validation.finished",
+            validation_id=va_id,
+            status=final,
+            evidence_digest=digest,
+            failed=failed,
+            advisory_failed=advisory,
+        )
+    return Outcome(va_id, final, digest, tuple(failed), tuple(advisory), None)
+
+
+async def _preflight(
+    runner: CheckRunner, checkout: Path, cmd: CommandSpec, log_dir: Path, seq: int
+) -> str | None:
+    """None when the sandbox works for this command, else the reason."""
+    try:
+        launch = runner.preflight(checkout, cmd)
+        pre = await execute(launch, PREFLIGHT_TIMEOUT, log_dir / f"{seq}.preflight")
+    except SandboxRefusal as exc:
+        return _reason(str(exc))
+    except OSError as exc:
+        return _reason(f"the sandbox could not start: {exc}")
+    if pre.timed_out:
+        return f"sandbox preflight timed out after {PREFLIGHT_TIMEOUT} s"
+    if pre.exit_code != 0:
+        return _reason(pre.tail) or f"sandbox preflight exited {pre.exit_code}"
+    return None
+
+
+def _infra(
+    core: Core,
+    wf_id: str,
+    va_id: str,
+    rid: str,
+    seq: int,
+    cmd: CommandSpec,
+    reason: str,
+) -> Outcome:
+    now = core.now()
+    with core.tx():
+        core.conn.execute(
+            "UPDATE validation_receipts SET status = 'infra_error', output_tail = ?,"
+            " finished_at = ? WHERE id = ? AND status = 'running'",
+            (reason, now, rid),
+        )
+        core.conn.execute(
+            "UPDATE validations SET status = 'infra_error', finished_at = ?"
+            " WHERE id = ? AND status = 'running'",
+            (now, va_id),
+        )
+        core._event(
+            "workflow",
+            wf_id,
+            "validation.receipt",
+            validation_id=va_id,
+            seq=seq,
+            name=cmd.name,
+            status="infra_error",
+            required=cmd.required,
+        )
+        core._event(
+            "workflow",
+            wf_id,
+            "validation.finished",
+            validation_id=va_id,
+            status="infra_error",
+            evidence_digest=None,
+            reason=reason,
+        )
+    return Outcome(va_id, "infra_error", None, (), (), reason)
+
+
+def mark_interrupted(core: Core, wf_id: str) -> list[str]:
+    """Recovery: every `running` validation of the workflow (and its open
+    receipts) becomes `interrupted`, with no digest. Returns their ids."""
+    with core.tx():
+        ids = [
+            r[0]
+            for r in core.conn.execute(
+                "SELECT v.id FROM validations v JOIN candidates c"
+                " ON c.id = v.candidate_id WHERE c.workflow_id = ?"
+                " AND v.status = 'running' ORDER BY v.started_at, v.id",
+                (wf_id,),
+            )
+        ]
+        now = core.now()
+        for va_id in ids:
+            core.conn.execute(
+                "UPDATE validation_receipts SET status = 'interrupted',"
+                " finished_at = ? WHERE validation_id = ? AND status = 'running'",
+                (now, va_id),
+            )
+            core.conn.execute(
+                "UPDATE validations SET status = 'interrupted', evidence_digest = NULL,"
+                " finished_at = ? WHERE id = ? AND status = 'running'",
+                (now, va_id),
+            )
+            core._event(
+                "workflow", wf_id, "validation.interrupted", validation_id=va_id
+            )
+    return ids
