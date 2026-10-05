@@ -30,6 +30,7 @@ drops ideas here, and each one waits until it is picked into a milestone.
 | [010](010-github-issues-intake.md) | GitHub Issues intake, the same path as Linear | idea | operator, 2026-10-05 |
 | [011](011-symphony-lifecycle.md) | Match the Symphony-style lifecycle (folded into 005, 006, 010) | idea | operator, 2026-10-05 |
 | [012](012-tool-gateway.md) | Tool gateway: one host-side, CLI-first door for every external tool (per-role policy, audit, discovery on demand); sized for a solo operator, with a "use it today" section | ready | operator, 2026-10-05 (Uber MCP Gateway; MCP→CLI thread) |
+| [013](013-parallel-plan-execution.md) | Parallel plan execution: tasks with dependencies run in parallel waves, light checks per task, a full gate per wave, Core merges, overlapping reviews, one PR | ready | operator, 2026-10-05 |
 
 ## Order (operator, 2026-10-05)
 
