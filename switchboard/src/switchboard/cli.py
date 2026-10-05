@@ -143,6 +143,11 @@ def main(argv: list[str] | None = None) -> int:
 
     linear_cli.add_parsers(sub)
     # end M4L Task 3
+    # M4S Task 10: egress render|status|proxy (egress_cli.py).
+    from switchboard import egress_cli
+
+    egress_cli.add_parsers(sub)
+    # end M4S Task 10
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -167,6 +172,12 @@ def main(argv: list[str] | None = None) -> int:
         else:
             args.out.write_text(text)
         return 0
+
+    # M4S Task 10: the proxy runs as sbproxy, which cannot read the config
+    # and needs none: dispatched before it is loaded, like `openapi`.
+    if args.command == "egress" and args.egress_command == "proxy":
+        return egress_cli.run_proxy(args)
+    # end M4S Task 10
 
     config = load_config(args.config)
 
@@ -280,6 +291,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "stack-review":
         return stack_cli.run(args, config)
     # end M4b Task 14
+
+    # M4S Task 10
+    if args.command == "egress":
+        return egress_cli.run(args, config)
+    # end M4S Task 10
 
     # M4 final product: a deliver-mode task made here was a plain task (a
     # manual builder), never a delivery; refused before anything is written.
