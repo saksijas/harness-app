@@ -25,9 +25,11 @@ const PERSONAS = [
   persona({ id: "p_old", name: "Old Stack", role: "review_stack", archived: true }),
   persona({ id: "p_rev", name: "Reviewer", role: "review" }),
 ];
+// M4b final fix 13 (deliberate): the picker lists only repos registered
+// for the links' slug, so these carry their `github`.
 const REPOS = [
-  { alias: "app", default_branch: "main", roles: {}, allow_mcp: false },
-  { alias: "app-fork", default_branch: "main", roles: {}, allow_mcp: false },
+  { alias: "app", default_branch: "main", roles: {}, allow_mcp: false, github: "octo/app" },
+  { alias: "app-fork", default_branch: "main", roles: {}, allow_mcp: false, github: "octo/app" },
 ];
 
 function setup(create: (body: unknown) => Response) {

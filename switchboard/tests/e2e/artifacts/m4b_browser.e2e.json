@@ -261,7 +261,8 @@
     ],
     "progress": [
       "Reviewing PR #11.",
-      "reviewer working"
+      "reviewer working",
+      "Open the running review's activity"
     ],
     "refused": [
       "PR #13 is not based on the current head of PR #12 (`sha4:7`)",

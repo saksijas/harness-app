@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import { keys } from "../api/queries";
+import { keys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 import { event } from "../test/fixtures";
 import { FakeEventSource, latestSource } from "../test/utils";
@@ -43,6 +43,7 @@ describe("keysFor", () => {
       keys.inbox,
       keys.tasks,
       keys.workflow("wf_1"),
+      stackKeys.all, // M4b final fix 12 (deliberate): stack steps move on it
     ]);
     expect(
       keysFor(
