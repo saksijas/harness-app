@@ -155,3 +155,46 @@ sandbox:
 #   # Validation logs (first 5 MB of each command's output, kept). Absolute;
 #   # unset: <directory of db_path>/validation.
 #   validation_log_dir: /var/lib/switchboard/validation
+#
+# --- Linear intake (M4L) ------------------------------------------------------
+# Linear issues become deliveries (the M4 pipeline above). Off unless
+# linear_config_dir is set; turning it on or off needs a daemon restart, a
+# new key does not (it is read on every poll). The dir holds the daemon's
+# personal API key in `api_key` (dir 0700, file 0600, both owned by the
+# daemon user), written by `switchboard linear login`, which also adds this
+# line when the file is writable (on a server, add the line it prints, as
+# root). Server: /srv/switchboard/linear (deploy/README.md, step 6c); laptop:
+# <state dir>/linear. Never put the key in LINEAR_API_KEY or any LINEAR_* /
+# SWITCHBOARD_LINEAR_* variable (doctor FAILs `linear env`).
+# linear_config_dir: /srv/switchboard/linear
+# Every key below has a working default: uncomment `linear:` and the keys you
+# change. A repo takes Linear issues only with `linear_team` (repos.yaml).
+# linear:
+#   # The opt-in label (case-insensitive): Switchboard picks up open issues
+#   # assigned to the key's user that carry it. 1..80 characters.
+#   label: switchboard
+#   # Seconds between polls (no webhooks: they need a public endpoint).
+#   # Errors back off, doubling up to 30 minutes. 15..3600.
+#   poll_seconds: 60
+#   # Start planning by itself (planning is read-only; the plan gate always
+#   # asks). false: every labelled issue waits for Start on the dashboard.
+#   auto_start: true
+#   # Auto-start only when the key's own user added the label (read from the
+#   # issue history; unclear history waits for Start). false is weaker: any
+#   # labelled, assigned issue starts planning, whoever labelled it.
+#   require_own_label: true
+#   # Open Linear deliveries at a time (draft, active or waiting for you);
+#   # further issues wait for a slot, with no task created. 1..20.
+#   max_open: 3
+#   # Newest comments copied into the brief (the description always is). 0..100.
+#   max_comments: 30
+#   # Comments and the PR attachment on the issue at plan approved, PR opened
+#   # and stopped. false: Switchboard writes nothing to Linear.
+#   write_back: true
+#   # Move the issue forward: started_state at plan approved, review_state at
+#   # PR opened (not for a not-approved draft; never backwards, never Done).
+#   write_state: true
+#   # State names, resolved per team (any case); a team without one skips
+#   # that move with a reason (doctor's `linear mapping` names it).
+#   started_state: In Progress
+#   review_state: In Review

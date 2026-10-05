@@ -1017,6 +1017,69 @@ plugin that cannot load is dropped from the run with a reason in the run's Setup
 run still starts. A repo can turn a plugin off with `enabledPlugins: {"<name>": false}`
 in its `.claude/settings.json`.
 
+## 6c. Linear (M4L, optional)
+
+Linear issues become deliveries (README, "Linear intake (M4L)"). The daemon's personal
+API key lives in the Linear dir from step 2 (`/srv/switchboard/linear`,
+`switchboard:switchboard` 0700; create it now if it is missing):
+
+```bash
+install -d -m 0700 -o switchboard -g switchboard /srv/switchboard/linear
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard linear login --config /etc/switchboard
+# or, for a script (one line on stdin; never pass the key as an argument):
+# sudo -u switchboard .../switchboard linear login --key-stdin --config /etc/switchboard < keyfile
+```
+
+Create the key at linear.app → Settings → Security & access → Personal API keys, as the
+Linear user whose issues Switchboard should pick up (it picks up issues assigned to
+that user). `linear login` asks for it without echo, asks Linear who it belongs to
+(`viewer`), and only then writes `api_key` (0600) in the dir; it prints the Linear user
+and workspace, never the key. It refuses root and every user but the daemon user
+(`--daemon-user`, default `switchboard`) with the exact `sudo -u` line, and a missing
+directory the daemon user cannot create gets the `install -d` line for root. Because
+root owns `/etc/switchboard`, it prints the line to add instead of writing it:
+`linear_config_dir: "/srv/switchboard/linear"`; add it as root and **restart the
+daemon once** (Linear is decided at startup; the key itself is read on every poll). Exit
+codes are in `switchboard linear login --help`.
+
+Then map repos in the repo list (`/var/lib/switchboard/repos.yaml`, as `switchboard`):
+`linear_team: ENG` (the team key, case-sensitive) on each repo that should take that
+team's issues, plus `linear_project: <name or id>` where two repos share a team. A repo
+without `linear_team` never gets Linear work. The repo must also be a delivery repo
+(step 6, "Delivery repos"). The `linear:` settings (label, polling, auto-start, the
+open-delivery cap, write-back and the state names) are in step 7 and the example file.
+`switchboard linear status --config /etc/switchboard` (as `switchboard`) shows who the
+key is, each repo's mapping and whether the team, label and state names exist, and the
+last poll.
+
+Rules, the same as the gh token's: never set `LINEAR_API_KEY` or any `LINEAR_*` /
+`SWITCHBOARD_LINEAR_*` name in the unit or `/etc/switchboard/env` (doctor FAILs `linear
+env`; workers have them scrubbed anyway); the dir is denied to the Claude sandbox, masked
+in `check-worker`, and neither worker user can open it (doctor's `linear config
+isolation`). Verification: checklist item 17.
+
+Rotating the key: run `linear login` again with the new key (the old file is moved
+aside to `api_key.replaced-<stamp>`, never deleted; the daemon picks the new key up at
+its next poll, no restart), then revoke the old key in Linear.
+`switchboard linear logout --yes` moves the key to `api_key.disabled-<stamp>` and
+prints where to revoke it; the daemon stops reading Linear at its next poll. A key Linear rejects pauses polling and
+write-back (one Telegram notice) until the key file changes.
+
+Accepted risks:
+
+- **Comments are authored by the key's user** (you): Switchboard writes only at plan
+  approved, PR opened and stopped, every comment starts with **Switchboard**, and
+  `linear.write_back: false` turns writing off.
+- **The key grants your Linear write access**, not just read: Switchboard's code sends
+  exactly three mutations (`commentCreate`, `issueUpdate` of the state,
+  `attachmentCreate`), each journaled before it is sent; the key itself can do more.
+- **A laptop Codex worker can read the Linear dir**, as it can the gh dir (Codex has no
+  read-deny list; doctor's `codex read isolation` names it). In server mode the dir is
+  0700, owned by `switchboard`.
+- **Issue text is anyone-in-the-workspace text.** It reaches agents only inside an
+  untrusted-data fence, the Planner is read-only and the plan gate always asks; an issue
+  labelled by someone else waits for your Start (`linear.require_own_label`).
+
 ## 7. Configuration
 
 ```bash
@@ -1096,6 +1159,12 @@ The other `delivery:` keys (`max_correction_cycles` 5, `output_retries`, `fixup_
 checklist" (step 11) passed on this host: it turns on Codex's `experimentalApi` and a
 dynamic tool. Off, a Codex worker's questions reach you as decision questions; Claude
 workers ask the orchestrator either way.
+
+Linear (M4L, step 6c). `linear_config_dir: /srv/switchboard/linear` turns it on (a
+restart is needed); every key of the `linear:` block has a working default (label
+`switchboard`, `poll_seconds` 60, `auto_start` true with `require_own_label` true,
+`max_open` 3, `max_comments` 30, `write_back` and `write_state` true, `started_state`
+"In Progress", `review_state` "In Review"); the example file explains each.
 
 ## 8. Telegram bot
 
@@ -1304,6 +1373,18 @@ Run after the first deploy and after every update.
     read-only Linear queries (`SbViewer`, `SbWorkspace`) and writes nothing. `sudo -u
     sbworker ls /srv/switchboard/linear` → permission denied. Without
     `linear_config_dir`, doctor prints one PASS `linear` line ("off") and reads nothing.
+    `sudo -u switchboard .../switchboard linear status --config /etc/switchboard` exits
+    0 and names the key's user and workspace; Settings on the dashboard says "Linear:
+    signed in as …". Then one real round trip on a scratch issue of a mapped team:
+    assign it to the key's user and add the `switchboard` label yourself. Within a poll
+    (60 s; **Poll now** on Settings is quicker) a delivery appears and planning starts;
+    the Telegram plan gate is headed "🧭 Linear issue <ENG-n> · delivery". Nothing is
+    written to the issue until you approve; then one comment starting with
+    **Switchboard** and the state "In Progress" (the task page's Linear rows say
+    `succeeded`); after the PR, the PR attached, one comment and "In Review". A second
+    issue labelled by a teammate waits under *Needs you* with a Start button and one
+    Telegram notice. Then run the "M4L live checklist" below once and record each
+    result in the M4L execution record ("Live checklist").
 
 ### M4 live checklist (unverified until run here)
 
@@ -1350,6 +1431,43 @@ adjusting a fake.
 
 (The letters follow the M4 plan's live list; (b), the gh reply shapes, is folded into
 (a).)
+
+### M4L live checklist (unverified until run here)
+
+The Linear GraphQL shapes Switchboard relies on come from Linear's public schema, not
+from a live call: every one is faked in the tests (`tests/fakes/fake_linear.py`), and
+the strict parser fails closed with a reason when an answer differs. Run each once
+against a scratch Linear workspace (or team) with a personal key, as the daemon user,
+and record the real output in the M4L execution record. A mismatch is a fix in
+`linear/queries.py` / `linear/client.py` with the fake changed to match, never a fake
+adjusted on its own.
+
+- (a) **Discovery.** `SbViewer` (`viewer`, `organization.urlKey`), then `SbDiscover`
+  with `assignee.isMe`, the label filter (`labels.some.name.eqIgnoreCase`), the state
+  type filter and `updatedAt`: an assigned, labelled issue is listed; an unassigned or
+  unlabelled one, or one in a completed/canceled state, is not.
+- **Sort direction.** `issues(orderBy: updatedAt)` pages: record whether Linear returns
+  them newest or oldest first. The cursor advances only after a poll read every page
+  (up to 4 × 50), so either order is safe, but a backlog of more than 200 matching
+  issues behaves differently: record it.
+- (b) **Comments and history.** `comments(last: 100, orderBy: createdAt)` and
+  `history(last: 50, orderBy: createdAt)` with `addedLabelIds` and `actor`.
+  (b1) The wire order of both lists, and whether `last: N` returns the newest N (the
+  client sorts by `(createdAt, id)`, and the fake serves either order); if `last:`
+  returns the oldest N, switch both to `first:` and record it. (b2) A label's
+  `updatedAt` moves when the label is renamed and not when it is added to or removed from
+  an issue; the issue's `createdAt` is read too (label provenance relies on both).
+- (c) **Comments by id.** `commentCreate` with a client-chosen UUID v4 id, a second
+  create with the same id refused, `comment(id:)` found. (c1) `comment(id:) { user { id }
+  } viewer { id }` returns the author for the key's own comment and `user: null` for a
+  bot's; `commentCreate` with a non-v4 UUID is refused (the fake refuses it).
+- (d) **Attachments.** `attachmentCreate` twice with one URL gives one attachment.
+- (e) **State.** `issueUpdate` with a `stateId` moves the issue and answers its new
+  state (`id`, `name`, `type`, `position`); `SbTeamStates` lists the team's states.
+- (f) **Errors.** A revoked key's answer (HTTP status and `extensions.code`), and the
+  rate-limit header names (`X-RateLimit-Requests-Remaining`,
+  `X-RateLimit-Requests-Reset`, epoch ms).
+- (g) **Doctor on the host** as root: the item 17 lines with the real key.
 
 ## Updating
 
@@ -1457,8 +1575,15 @@ other wrappers are unchanged.
    `linear_config_dir` is set and the daemon restarts: to turn it on, run `sudo -u
    switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard linear login
    --config /etc/switchboard`, add the `linear_config_dir: /srv/switchboard/linear`
-   line it prints to `switchboard.yaml` as root, and restart.
-5. Checklist items 1 and 17.
+   line it prints to `switchboard.yaml` as root, and restart (step 6c). The database
+   migrates itself (migration 5: the `linear_issues` and `linear_ops` tables, additive;
+   every existing task and delivery runs as before) and, on first start, records a
+   random per-install secret in the database that Linear comment ids are derived from.
+5. Map repos: `linear_team` (and `linear_project` where two repos share a team) on each
+   delivery repo that should take Linear issues (step 6c). Until then every labelled
+   issue is listed as unroutable, with that fix.
+6. Checklist items 1 and 17, then the "M4L live checklist" (step 11) once, before you
+   rely on it.
 
 ## Appendix: laptop mode
 
