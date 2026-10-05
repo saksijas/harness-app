@@ -517,7 +517,8 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         "fsmonitor command": {**build, "GIT_CONFIG_VALUE_0": "touch /tmp/x"},
         "other key": {**build, "GIT_CONFIG_KEY_1": "core.sshCommand"},
         "pager command": {**ro, "GIT_CONFIG_VALUE_2": "sh -c x"},
-        "count too high": {**build, "GIT_CONFIG_COUNT": "4"},
+        # one pair beyond the build pin (4 pairs since core.commitGraph)
+        "count too high": {**build, "GIT_CONFIG_COUNT": "5"},
         "count not a number": {**build, "GIT_CONFIG_COUNT": "x"},
         "common dir elsewhere": {**build, "GIT_COMMON_DIR": str(other)},
         "git dir elsewhere": {**build, "GIT_DIR": str(other / "worktrees" / "t1")},
@@ -1068,15 +1069,17 @@ def test_claude_worker_helpers_share_one_root_and_one_check():
 # refused as a TMPDIR, so read-only Codex steps cannot start.
 def test_sudoers_m4_lines() -> None:
     text = (DEPLOY / "sudoers").read_text()
-    for n in (3, 4, 5):  # M4 security review: pair 5 (useReplaceRefs)
+    # M4 security review: pair 5 (useReplaceRefs); final review: pair 6
+    for n in (3, 4, 5, 6):
         assert text.count(f"GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}") == 2
     assert f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}" in text
     assert f"Defaults!{CHECK_WORKER}" not in text
     assert "!env_reset" not in text and "setenv" not in text.lower()
     for name in ("SB_MASK_DIRS", "SB_WORK_GROUP", "SB_WORKTREES_ROOT"):
         assert name not in text, name
-    # the comment says what a read-only run sets (M4 security review: 0..5)
-    assert "n = 0..5" in text
+    # the comment says what a read-only run sets (M4 final security review:
+    # 0..6, core.commitGraph=false)
+    assert "n = 0..6" in text
 
 
 def test_codex_worker_safe_directory_only_for_its_own_run(tmp_path: Path) -> None:
@@ -1130,11 +1133,11 @@ def test_codex_worker_safe_directory_only_for_its_own_run(tmp_path: Path) -> Non
     assert run_git_copy(copy, home, widened).returncode != 64
     widened["GIT_CONFIG_VALUE_2"] = "/etc"
     assert run_git_copy(copy, home, widened).returncode == 64
-    # A seventh pair is still refused by the count (M4 security review: the
-    # read-only pin has six since core.useReplaceRefs=false).
-    seven = {**ro, "GIT_CONFIG_COUNT": "7", "GIT_CONFIG_KEY_6": "core.pager",
-             "GIT_CONFIG_VALUE_6": "cat"}  # fmt: skip
-    proc = run_git_copy(copy, home, seven)
+    # An eighth pair is still refused by the count (M4 final security review:
+    # the read-only pin has seven since core.commitGraph=false).
+    eight = {**ro, "GIT_CONFIG_COUNT": "8", "GIT_CONFIG_KEY_7": "core.pager",
+             "GIT_CONFIG_VALUE_7": "cat"}  # fmt: skip
+    proc = run_git_copy(copy, home, eight)
     assert proc.returncode == 64 and "GIT_CONFIG_COUNT" in proc.stderr
 
 
@@ -1155,18 +1158,21 @@ def test_codex_worker_hands_codex_the_resolved_safe_directory(tmp_path: Path) ->
     copy.write_text(text.replace(line, f"CODEX_BIN={fake}"))
     (tmp_path / "wt-link").symlink_to(wt)
     ro, _ = readonly_git_env(git_dir, wt)
-    # M4 security review: core.useReplaceRefs=false is pair 3, so the two
-    # safe.directory pairs moved to 4 and 5 (count 6).
-    ro["GIT_CONFIG_VALUE_4"] = str(tmp_path / "wt-link")
+    # M4 security review: core.useReplaceRefs=false is pair 3; final security
+    # review: core.commitGraph=false is pair 4, so the two safe.directory
+    # pairs moved to 5 and 6 (count 7).
+    ro["GIT_CONFIG_VALUE_5"] = str(tmp_path / "wt-link")
     proc = run_git_copy(copy, home, ro)
     assert proc.returncode == 0, proc.stderr
     seen = dict(ln.split("=", 1) for ln in proc.stdout.splitlines() if "=" in ln)
-    assert seen["GIT_CONFIG_COUNT"] == "6"
+    assert seen["GIT_CONFIG_COUNT"] == "7"
     assert seen["GIT_CONFIG_KEY_3"] == "core.useReplaceRefs"
     assert seen["GIT_CONFIG_VALUE_3"] == "false"
-    assert seen["GIT_CONFIG_KEY_4"] == seen["GIT_CONFIG_KEY_5"] == "safe.directory"
-    assert seen["GIT_CONFIG_VALUE_4"] == str(wt)
-    assert seen["GIT_CONFIG_VALUE_5"] == str(git_dir.parent)
+    assert seen["GIT_CONFIG_KEY_4"] == "core.commitGraph"
+    assert seen["GIT_CONFIG_VALUE_4"] == "false"
+    assert seen["GIT_CONFIG_KEY_5"] == seen["GIT_CONFIG_KEY_6"] == "safe.directory"
+    assert seen["GIT_CONFIG_VALUE_5"] == str(wt)
+    assert seen["GIT_CONFIG_VALUE_6"] == str(git_dir.parent)
     assert seen["GIT_NO_REPLACE_OBJECTS"] == "1"
     assert seen["GIT_GRAFT_FILE"] == "/dev/null"
 

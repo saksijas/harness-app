@@ -513,20 +513,23 @@ def test_readonly_env_trusts_exactly_this_worktree_and_repo(tmp_path, monkeypatc
     env, pinned = worktrees.readonly_git_env(
         Path("repo") / ".git", Path("wt") / wt.name
     )
-    # M4 security review: READONLY_GIT_CONFIG gained core.useReplaceRefs=false.
-    assert pinned and env["GIT_CONFIG_COUNT"] == "6"
+    # M4 security review: READONLY_GIT_CONFIG gained core.useReplaceRefs=false;
+    # M4 final security review (I1): and core.commitGraph=false.
+    assert pinned and env["GIT_CONFIG_COUNT"] == "7"
     pairs = [
-        (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(6)
+        (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(7)
     ]
-    assert pairs[:4] == list(worktrees.READONLY_GIT_CONFIG)
-    assert pairs[4:] == [
+    assert pairs[:5] == list(worktrees.READONLY_GIT_CONFIG)
+    assert pairs[5:] == [
         ("safe.directory", str(wt.absolute())),
         ("safe.directory", str(repo.path.absolute())),
     ]
     assert ("safe.directory", "*") not in pairs
-    # the constant changed only by the M4 security review's fourth pair
-    assert len(worktrees.READONLY_GIT_CONFIG) == 4
+    # the constant changed only by the M4 security review's fourth pair and
+    # the final security review's fifth
+    assert len(worktrees.READONLY_GIT_CONFIG) == 5
     assert worktrees.READONLY_GIT_CONFIG[3] == ("core.useReplaceRefs", "false")
+    assert worktrees.READONLY_GIT_CONFIG[4] == ("core.commitGraph", "false")
     proc = subprocess.run(
         ["git", "status", "--porcelain"],
         cwd=wt,

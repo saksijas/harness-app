@@ -97,8 +97,8 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
   `GIT_PAGER=cat` and `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` forcing
   `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `core.pager=cat` and (M4)
-  `core.useReplaceRefs=false`, plus `GIT_NO_REPLACE_OBJECTS=1` and
-  `GIT_GRAFT_FILE=/dev/null`. A build run of
+  `core.useReplaceRefs=false` and `core.commitGraph=false`, plus
+  `GIT_NO_REPLACE_OBJECTS=1` and `GIT_GRAFT_FILE=/dev/null`. A build run of
   the same task could otherwise plant a git dir (a `core.fsmonitor` command) and point
   the task's `commondir` at it. The sudoers rule keeps these variables (section 4). If
   the pin cannot hold (a planted `.git/commondir`, or the repo enables
@@ -109,8 +109,9 @@ risk to your repo, accepted. What keeps it from becoming code execution as the d
   repointed one would make the task branch resolve to another commit. The dashboard's
   "files changed" query refuses (with a `commondir` error) in that case too.
 - A build run gets a narrower pin (`GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE` and
-  `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` forcing `core.fsmonitor=false` and
-  `core.hooksPath=/dev/null`; the worker's global config stays, commits need `user.*`).
+  `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n` forcing `core.fsmonitor=false`,
+  `core.hooksPath=/dev/null` and (M4) `core.useReplaceRefs=false` and
+  `core.commitGraph=false`; the worker's global config stays, commits need `user.*`).
   The Claude CLI and the Codex app-server run `git status`/`git log` themselves at
   session start, outside the sandbox: without the pin a build command could repoint
   the worktree's `.git` file or the task's `commondir` at a planted `core.fsmonitor`
@@ -473,14 +474,21 @@ sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
 `GIT_PAGER`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`,
 `GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GIT_CONFIG_KEY_2`, `GIT_CONFIG_VALUE_2`,
 and (M4) `GIT_CONFIG_KEY_3`, `GIT_CONFIG_VALUE_3`, `GIT_CONFIG_KEY_4`,
-`GIT_CONFIG_VALUE_4`, `GIT_CONFIG_KEY_5`, `GIT_CONFIG_VALUE_5`, `GIT_NO_REPLACE_OBJECTS`
-and `GIT_GRAFT_FILE`, 22 names (see "Accepted risk: workers can write the repo's `.git`"
+`GIT_CONFIG_VALUE_4`, `GIT_CONFIG_KEY_5`, `GIT_CONFIG_VALUE_5`, `GIT_CONFIG_KEY_6`,
+`GIT_CONFIG_VALUE_6`, `GIT_NO_REPLACE_OBJECTS`
+and `GIT_GRAFT_FILE`, 24 names (see "Accepted risk: workers can write the repo's `.git`"
 above). M4 runs force `core.useReplaceRefs=false` (pair 3 of a read-only run, pair 2 of
-a build run) and read-only runs also set `GIT_NO_REPLACE_OBJECTS=1` and
+a build run) and, since the M4 final security review, `core.commitGraph=false` (pair 4
+of a read-only run, pair 3 of a build run: a worker can plant
+`.git/objects/info/commit-graph`, which names a commit's root tree and parents in place
+of the commit object; every daemon git call sets it too, through `_SAFE`, and freeze
+runs `git rev-list --objects --verify-objects` over the candidate so a loose object
+whose content does not match its name is refused), and read-only runs also set
+`GIT_NO_REPLACE_OBJECTS=1` and
 `GIT_GRAFT_FILE=/dev/null`: a worker can write `.git/refs/replace/` and
 `.git/info/grafts`, which would make the reviewer's git show a benign commit in place
 of the one Switchboard pushes. M4 read-only runs set `safe.directory` for their own
-checkout and repo in pairs 4 and 5. This is a precaution, not a fix: git skips its
+checkout and repo in pairs 5 and 6. This is a precaution, not a fix: git skips its
 "dubious ownership" check when `GIT_DIR` is set, and every run pins `GIT_DIR`, so the
 pinned runs never hit that check even though `GIT_CONFIG_GLOBAL=/dev/null` hides the
 worker's own `safe.directory` entries. The pairs only matter if a git command runs
@@ -488,7 +496,7 @@ without the pin. M3b checklist item 13 (`git status` in a plan task on this host
 live-only check: only a run on the real host shows whether its git works. `codex-worker`
 admits a `safe.directory` pair only when it resolves to that run's own work tree or
 repository. Update the sudoers file before the M4 daemon: an M3 sudoers drops pairs 3 to
-5 and the two replace/graft variables, and `codex-worker` then refuses every read-only
+6 and the two replace/graft variables, and `codex-worker` then refuses every read-only
 Codex run.
 M4 adds a third rule, `check-worker` as `sbworker`, with no `env_keep` at all. The Codex rule keeps
 the same git names; `codex-worker` validates them: the three paths must name one task
@@ -497,8 +505,8 @@ the same git names; `codex-worker` validates them: the three paths must name one
 `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_OPTIONAL_LOCKS=0`,
 `GIT_PAGER=cat`, `GIT_NO_REPLACE_OBJECTS=1`, `GIT_GRAFT_FILE=/dev/null`, and each
 `GIT_CONFIG_KEY_n`/`VALUE_n` pair only `core.fsmonitor=false`,
-`core.hooksPath=/dev/null`, `core.pager=cat`, `core.useReplaceRefs=false` or (M4) the
-run's own `safe.directory`, so the daemon cannot use them to run a
+`core.hooksPath=/dev/null`, `core.pager=cat`, `core.useReplaceRefs=false`,
+`core.commitGraph=false` or (M4) the run's own `safe.directory`, so the daemon cannot use them to run a
 program as `sbcodex`. Codex runs therefore need their repos under
 `/srv/switchboard/repos`. `claude-worker` refuses every call but `--version` without
 `CLAUDE_CONFIG_DIR`, so a missing `env_keep` fails loudly instead of using `sbworker`'s
@@ -1307,7 +1315,7 @@ adjusting a fake.
   fails and the bundle never runs (the darwin test does this on every run).
 - (g) **`safe.directory` with the git pin.** `git status` as `sbcodex` (and `sbworker`)
   in a plan and a review checkout: the pinned read-only env (with
-  `GIT_CONFIG_GLOBAL=/dev/null`) must not hit "dubious ownership"; the pairs 4 and 5
+  `GIT_CONFIG_GLOBAL=/dev/null`) must not hit "dubious ownership"; the pairs 5 and 6
   are a precaution, git skips the check when `GIT_DIR` is set (section 4).
 - (h) **A Codex read-only `apply_patch`.** A Codex reviewer in the `read-only` sandbox
   writes its verdict under `.switchboard/out/<step>/` through a file-change approval
@@ -1366,10 +1374,12 @@ Upgrading to M3c:
 ### Upgrading to M4
 
 **Reinstall `deploy/sudoers` BEFORE upgrading the daemon.** The M4 daemon hands
-read-only runs six git config pairs (`GIT_CONFIG_KEY_0` to `_5`: pair 3 is
-`core.useReplaceRefs=false`, pairs 4 and 5 the run's own `safe.directory`) plus
-`GIT_NO_REPLACE_OBJECTS` and `GIT_GRAFT_FILE`, 22 `GIT_*` names in each worker's
-`env_keep` (section 4). An M3 sudoers drops pairs 3 to 5 and the two variables, and
+read-only runs seven git config pairs (`GIT_CONFIG_KEY_0` to `_6`: pair 3 is
+`core.useReplaceRefs=false`, pair 4 `core.commitGraph=false`, pairs 5 and 6 the run's
+own `safe.directory`) plus `GIT_NO_REPLACE_OBJECTS` and `GIT_GRAFT_FILE`, 24 `GIT_*`
+names in each worker's `env_keep` (section 4). An M3 sudoers (or one from before the M4
+final security review, which kept only pairs 0 to 5) drops pairs it does not name and
+the two variables, and
 `codex-worker`'s count check then refuses every read-only Codex run (every review). The
 new sudoers and the new `codex-worker` also work with the M3c daemon, so install them
 first:

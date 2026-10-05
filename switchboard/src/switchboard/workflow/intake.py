@@ -351,6 +351,7 @@ def _origin_url(repo: RepoConfig) -> str | None:
         proc = subprocess.run(
             [
                 "git",
+                *worktrees._SAFE,  # M4 final security review (I1)
                 "config",
                 "--file",
                 str(repo.path / ".git" / "config"),

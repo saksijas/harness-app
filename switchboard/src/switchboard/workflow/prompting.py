@@ -92,6 +92,15 @@ FIXUP_KINDS["status_timeout"] = (
     "`git status` is clean and quick."
 )
 # end M4 Task 14
+# M4 final security review (I1): gitops.verify_objects found an object whose
+# content does not match its id (or a missing one) on the task branch.
+FIXUP_KINDS["objects"] = (
+    "Core could not verify the objects of the task branch: an object's content "
+    "does not match its id, or one is missing. Never write inside .git "
+    "yourself. Recreate the task's commits from the files: save your changes "
+    "outside .git, reset the task branch to the target commit named above, "
+    "re-apply the changes and commit them with git."
+)
 CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",

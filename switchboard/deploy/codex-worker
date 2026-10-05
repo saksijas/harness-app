@@ -139,9 +139,10 @@ fsmonitor_off=0
 hooks_off=0
 if [[ -n "${GIT_CONFIG_COUNT+x}" ]]; then
   # M4 Task 10: up to 5 (a read-only run adds two safe.directory pairs);
-  # M4 security: 6 (core.useReplaceRefs=false).
-  if [[ ! "$GIT_CONFIG_COUNT" =~ ^[1-6]$ ]]; then
-    git_refuse "GIT_CONFIG_COUNT must be 1 to 6, got $GIT_CONFIG_COUNT"
+  # M4 security: 6 (core.useReplaceRefs=false); M4 final security review:
+  # 7 (core.commitGraph=false).
+  if [[ ! "$GIT_CONFIG_COUNT" =~ ^[1-7]$ ]]; then
+    git_refuse "GIT_CONFIG_COUNT must be 1 to 7, got $GIT_CONFIG_COUNT"
   fi
   for ((i = 0; i < GIT_CONFIG_COUNT; i++)); do
     key_var="GIT_CONFIG_KEY_$i"
@@ -151,6 +152,7 @@ if [[ -n "${GIT_CONFIG_COUNT+x}" ]]; then
       core.hooksPath=/dev/null) hooks_off=1 ;;
       core.pager=cat) ;;
       core.useReplaceRefs=false) ;;  # M4 security
+      core.commitGraph=false) ;;  # M4 final security review (I1)
       # M4 Task 10: safe.directory may only name this run's own work tree
       # or its repository (both resolved by the pin checks above), never
       # `*` or another path: a daemon bug must not widen what sbcodex's git
@@ -164,7 +166,7 @@ if [[ -n "${GIT_CONFIG_COUNT+x}" ]]; then
         fi
         export "$value_var=$safe_real" ;;
       # end M4 Task 10
-      *) git_refuse "GIT_CONFIG_KEY_$i/GIT_CONFIG_VALUE_$i may only set core.fsmonitor=false, core.hooksPath=/dev/null, core.pager=cat, core.useReplaceRefs=false or safe.directory" ;;
+      *) git_refuse "GIT_CONFIG_KEY_$i/GIT_CONFIG_VALUE_$i may only set core.fsmonitor=false, core.hooksPath=/dev/null, core.pager=cat, core.useReplaceRefs=false, core.commitGraph=false or safe.directory" ;;
     esac
   done
 fi

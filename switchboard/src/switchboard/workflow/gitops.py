@@ -317,7 +317,8 @@ def dirty_paths(repo: RepoConfig, worktree: Path) -> list[str]:
 
 
 class FreezeRefusal(Exception):
-    """kind: dirty | detached | wrong_branch | empty | conflicts |
+    """kind: dirty | detached | wrong_branch | empty | conflicts | objects
+    (M4 final security review: `verify_objects`) |
     status_timeout (M4 security review: `git status` in the build worktree did
     not finish within GIT_TIMEOUT_SECONDS, e.g. a worker left millions of
     files; Task 14 reports it to the builder like `dirty`)."""
@@ -362,9 +363,12 @@ def measure(repo: RepoConfig, worktree: Path, branch: str, target_sha: str) -> M
         ) from exc
     if dirty:
         raise FreezeRefusal("dirty", "uncommitted or untracked files", dirty)
+    # M4 final security review (I1): before anything reads the branch.
+    verify_objects(repo, f"refs/heads/{branch}", "--not", target_sha)
     head = _sha(_read(repo, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}"))
     tree = _sha(_read(repo, "rev-parse", "--verify", f"{head}^{{tree}}"))
     base = _sha(_read(repo, "merge-base", head, target_sha))
+    verify_objects(repo, f"{base}..{head}")  # exactly what is measured
     diff = _numstat(_read(repo, "diff", *_DIFF, base, head, "--"))
     if base == head or not diff:
         raise FreezeRefusal("empty", f"no change on {branch} since {base[:12]}")
@@ -386,6 +390,37 @@ def measure(repo: RepoConfig, worktree: Path, branch: str, target_sha: str) -> M
             symlinks_into_agent_config(repo, base, head),
         ),
     )
+
+
+# M4 final security review (I1)
+def verify_objects(repo: RepoConfig, *revs: str) -> None:
+    """`git rev-list --objects --verify-objects <revs>`: every commit, tree
+    and blob in the range is read and its content hashed against its name.
+    A builder can write .git/objects: a loose object stored under the name
+    of an evil commit already on GitHub (a fork's PR) but holding a benign
+    one makes every local read see the benign commit while the push of that
+    name sends the evil one. A mismatch (or a missing object) is a
+    FreezeRefusal("objects"): a fix-up build, never a measurement."""
+    try:
+        code, _out, err = _git_raw(
+            repo,
+            ["rev-list", "--objects", "--verify-objects", *revs],
+            timeout=T * 6,
+        )
+    except GitTimeout as exc:
+        raise FreezeRefusal(
+            "objects", f"git could not verify the task branch's objects: {exc}"
+        ) from exc
+    if code != 0:
+        detail = " ".join(err.split())[:300] or f"exit {code}"
+        raise FreezeRefusal(
+            "objects",
+            f"the task branch's objects do not verify ({detail}): an object's "
+            "content does not match its id, or one is missing",
+        )
+
+
+# end M4 final security review (I1)
 
 
 def _config_union(paths: list[str], links: list[str]) -> list[str]:

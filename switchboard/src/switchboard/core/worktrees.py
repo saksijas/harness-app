@@ -22,7 +22,15 @@ class WorktreeError(Exception):
 # Workers can write inside the repo's .git (sandboxed commits); the daemon must
 # never execute anything from there as its own user: command-line -c beats the
 # repo's .git/config, so a planted core.hooksPath / core.fsmonitor is ignored.
-_SAFE = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+_SAFE = (
+    *("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"),
+    # M4 final security review (I1): a worker-planted
+    # .git/objects/info/commit-graph can name another root tree (or parents)
+    # for a commit; git then reads that instead of the commit object. Every
+    # daemon git call reads the commit objects themselves. (M11: the graft
+    # advice GIT_GRAFT_FILE=/dev/null would print is noise.)
+    *("-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false"),
+)
 
 
 GIT_TIMEOUT_SECONDS = 10.0
@@ -260,6 +268,8 @@ READONLY_GIT_CONFIG = (
     # M4 security: the reviewer's own git reads the real objects, never a
     # worker-planted replace ref (grafts: GIT_GRAFT_FILE in _pinned_env).
     ("core.useReplaceRefs", "false"),
+    # M4 final security review (I1): nor a planted commit-graph (see _SAFE).
+    ("core.commitGraph", "false"),
 )
 
 
@@ -311,6 +321,7 @@ BUILD_GIT_CONFIG = (
     ("core.fsmonitor", "false"),
     ("core.hooksPath", os.devnull),
     ("core.useReplaceRefs", "false"),  # M4 security (see READONLY_GIT_CONFIG)
+    ("core.commitGraph", "false"),  # M4 final security review (I1)
 )
 
 
@@ -373,7 +384,9 @@ def worktree_config_enabled(git_dir: Path) -> bool:
     try:
         proc = subprocess.run(
             [
-                *("git", "config", "--file", str(git_dir / "config")),
+                "git",
+                *_SAFE,
+                *("config", "--file", str(git_dir / "config")),
                 *("--type=bool", "--get", "extensions.worktreeConfig"),
             ],
             capture_output=True,
@@ -403,7 +416,9 @@ def config_includes(git_dir: Path) -> list[str] | None:
     try:
         proc = subprocess.run(
             [
-                *("git", "config", "--file", str(git_dir / "config")),
+                "git",
+                *_SAFE,
+                *("config", "--file", str(git_dir / "config")),
                 *("--no-includes", "--name-only", "--list"),
             ],
             capture_output=True,
@@ -559,6 +574,18 @@ _HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _TASK_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
 
 
+def _quiet(repo: RepoConfig, *args: str) -> str:
+    """M4 final security review (M11): a pinned call with no global or system
+    config and the usual timeout (gitops._read's twin, which cannot be
+    imported here)."""
+    return _run_git(
+        repo.path,
+        list(args),
+        extra_env=NO_GLOBAL_GIT_CONFIG,
+        timeout=GIT_TIMEOUT_SECONDS,
+    )
+
+
 def ensure_worktree_at(
     repo: RepoConfig, root: Path, task_id: str, start_sha: str
 ) -> tuple[Path, str]:
@@ -575,10 +602,10 @@ def ensure_worktree_at(
         exclude_artifacts(repo)
         return path, branch
     path.parent.mkdir(parents=True, exist_ok=True)
-    _git(repo.path, "worktree", "prune")
+    _quiet(repo, "worktree", "prune")  # M4 final security review (M11)
     # A reused branch holds worker commits: check them out without the daemon
     # user's global/system config (I1). --no-track: nothing into .git/config.
-    if _git(repo.path, "branch", "--list", branch):
+    if _quiet(repo, "branch", "--list", branch):
         args = ["worktree", "add", str(path), branch]
     else:
         args = ["worktree", "add", "--no-track", "-b", branch, str(path), start_sha]
@@ -598,7 +625,7 @@ def add_detached(repo: RepoConfig, path: Path, sha: str) -> Path:
     if os.path.lexists(path):
         raise WorktreeError(f"{path} already exists")
     path.parent.mkdir(parents=True, exist_ok=True)
-    _git(repo.path, "worktree", "prune")
+    _quiet(repo, "worktree", "prune")  # M4 final security review (M11)
     _run_git(
         repo.path,
         ["worktree", "add", "--detach", str(path), sha],

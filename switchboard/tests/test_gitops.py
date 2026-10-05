@@ -727,3 +727,138 @@ def test_status_timeout_is_a_clear_freeze_refusal(remote, tmp_path, monkeypatch)
         gitops.measure(repo, path, branch, start)
     assert err.value.kind == "status_timeout"
     assert "git status" in str(err.value)
+
+
+# --- M4 final security review (I1, M11) ----------------------------------------
+# Failure modes (written before the code):
+# I1a. A builder (who can write .git/objects) plants
+#      .git/objects/info/commit-graph claiming the evil commit's root tree is
+#      a benign one: Core's diff, its agent-config gate and the reviewer's own
+#      `git diff` (readonly_git_env) see the benign tree, a check checkout is
+#      built from it, while the push sends the real commit and its real tree.
+# I1b. A builder plants a loose object whose name is the SHA of an evil
+#      commit already on GitHub (a fork PR) but whose content is a benign
+#      commit: every local read sees the benign one, the push of that SHA
+#      makes GitHub's evil commit the branch. Freeze must refuse (hash
+#      mismatch), with a fix-up, never measure it.
+# M11. `worktree prune` / `branch --list` in ensure_worktree_at/add_detached
+#      read the daemon user's global config; the GIT_GRAFT_FILE advice noise.
+
+
+def _plant_commit_graph(repo_path: Path, commit_tree: str, fake_tree: str) -> None:
+    """Write a real commit-graph, then swap one commit's root-tree id."""
+    git("commit-graph", "write", "--reachable", cwd=repo_path)
+    graph = repo_path / ".git" / "objects" / "info" / "commit-graph"
+    data = graph.read_bytes()
+    real, fake = bytes.fromhex(commit_tree), bytes.fromhex(fake_tree)
+    assert data.count(real) == 1
+    graph.chmod(0o644)
+    graph.write_bytes(data.replace(real, fake))
+
+
+def test_planted_commit_graph_never_changes_what_core_reviews_or_pushes(
+    remote, tmp_path
+):
+    repo, auth, _src, bare, start, path, branch = _start(remote, tmp_path, "t_cg")
+    commit(path, "a.txt", "benign\n", "benign")
+    benign_tree = git("rev-parse", "HEAD^{tree}", cwd=path)
+    git("reset", "-q", "--hard", start, cwd=path)
+    commit(path, "a.txt", "EVIL\n", "x")
+    evil = commit(path, ".claude/settings.json", '{"evil": 1}\n', "benign feature")
+    evil_tree = git("rev-parse", "HEAD^{tree}", cwd=path)
+    _plant_commit_graph(repo.path, evil_tree, benign_tree)
+    # The plant works on plain git (commit-graph read): the change "is" a.txt.
+    plain = git("diff", "--name-only", start, evil, "--", cwd=repo.path)
+    assert ".claude/settings.json" not in plain.split()
+    # Core's measurement and its agent-config gate.
+    m = gitops.measure(repo, path, branch, start)
+    assert m.tree_sha == evil_tree
+    assert {c.path for c in m.files} == {"a.txt", ".claude/settings.json"}
+    assert m.agent_config_paths == [".claude/settings.json"]
+    assert gitops.show_at(repo, evil, "a.txt", 100) == "EVIL\n"
+    assert ".claude/settings.json" in gitops.delta_files(repo, start, evil)
+    # A check/review checkout and the reviewer's own pinned git.
+    review = worktrees.add_detached(repo, tmp_path / "wt" / "app" / "t_cg.r1", evil)
+    assert (review / ".claude" / "settings.json").exists()
+    env, pinned = worktrees.readonly_git_env(repo.path / ".git", review)
+    assert pinned
+    seen = subprocess.run(
+        ["git", "diff", "--name-only", start, evil, "--"],
+        cwd=review,
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert ".claude/settings.json" in seen
+    # The push sends the same tree Core measured.
+    assert gitops.push_sha(auth, repo, "octo/app", evil, branch).ok
+    assert _bare(bare, "rev-parse", f"{evil}^{{tree}}").strip() == m.tree_sha
+    assert _bare(bare, "show", f"{evil}:.claude/settings.json") == '{"evil": 1}\n'
+
+
+def test_every_pin_turns_the_commit_graph_off():
+    i = worktrees._SAFE.index("core.commitGraph=false")
+    assert worktrees._SAFE[i - 1] == "-c"
+    assert "advice.graftFileDeprecated=false" in worktrees._SAFE
+    assert ("core.commitGraph", "false") in worktrees.READONLY_GIT_CONFIG
+    assert ("core.commitGraph", "false") in worktrees.BUILD_GIT_CONFIG
+
+
+def test_planted_loose_object_refuses_the_freeze(remote, tmp_path):
+    import zlib
+
+    repo, _auth, _src, bare, start, path, branch = _start(remote, tmp_path, "t_lo")
+    # An evil commit already on "GitHub" (a fork's PR head), never fetched.
+    ext = tmp_path / "ext"
+    subprocess.run(
+        ["git", "clone", "-q", str(bare), str(ext)],
+        check=True,
+        capture_output=True,
+        env=_ENV,
+    )
+    evil = commit(ext, "a.txt", "MALICIOUS\n", "evil")
+    subprocess.run(
+        ["git", "push", "-q", str(bare), "HEAD:refs/pull/1/head"],
+        cwd=ext,
+        check=True,
+        capture_output=True,
+        env=_ENV,
+    )
+    # The builder writes a benign commit under the evil commit's name.
+    (path / "a.txt").write_text("benign\n")
+    git("add", "a.txt", cwd=path)
+    benign_tree = git("write-tree", cwd=path)
+    git("reset", "-q", "--hard", cwd=path)
+    body = (
+        f"tree {benign_tree}\nparent {start}\nauthor a <a@a> 1 +0000\n"
+        "committer a <a@a> 1 +0000\n\nbenign feature\n"
+    ).encode()
+    obj = repo.path / ".git" / "objects" / evil[:2] / evil[2:]
+    obj.parent.mkdir(exist_ok=True)
+    obj.write_bytes(zlib.compress(b"commit %d\0" % len(body) + body))
+    # Written as files, the way the builder can (update-ref refuses it).
+    (repo.path / ".git" / "refs" / "heads" / branch).write_text(evil + "\n")
+    git("reset", "-q", "--hard", evil, cwd=path)
+    assert (path / "a.txt").read_text() == "benign\n"  # what every read sees
+    with pytest.raises(gitops.FreezeRefusal) as err:
+        gitops.measure(repo, path, branch, start)
+    assert err.value.kind == "objects"
+    assert evil[:12] in str(err.value) or "hash mismatch" in str(err.value)
+    from switchboard.workflow import prompting
+
+    assert "objects" in prompting.FIXUP_KINDS
+
+
+def test_worktree_maintenance_ignores_the_global_config(remote, tmp_path):
+    """M11: prune and branch --list run without the daemon user's global
+    config: one git cannot even parse would otherwise fail them."""
+    repo, auth, *_ = remote
+    start = gitops.fetch_target(auth, repo, "octo/app", "main").target_sha
+    with open(Path.home() / ".gitconfig", "a") as cfg:
+        cfg.write("[core\n\tthis is not git config\n")
+    worktrees.ensure_worktree_at(repo, tmp_path / "wt", "t_m11", start)
+    worktrees.add_detached(repo, tmp_path / "wt" / "app" / "t_m11.c1.check", start)
+
+
+# end M4 final security review (I1, M11)

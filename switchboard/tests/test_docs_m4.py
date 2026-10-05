@@ -102,14 +102,15 @@ def test_deploy_readme_names_every_git_name_the_sudoers_keeps() -> None:
     sudoers = (ROOT / "deploy" / "sudoers").read_text()
     line = next(ln for ln in sudoers.splitlines() if "claude-worker env_keep" in ln)
     names = [n for n in line.split('"')[1].split() if n.startswith("GIT_")]
-    assert len(names) == 22
-    assert {"GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE", "GIT_CONFIG_VALUE_5"} <= set(
+    # M4 final security review (I1): + GIT_CONFIG_KEY_6/VALUE_6 (commitGraph)
+    assert len(names) == 24
+    assert {"GIT_NO_REPLACE_OBJECTS", "GIT_GRAFT_FILE", "GIT_CONFIG_VALUE_6"} <= set(
         names
     )
     text = DEPLOY.read_text()
     for name in names:
         assert f"`{name}`" in text, name
-    assert "22 `GIT_*` names" in text or "22 names" in text
+    assert "24 `GIT_*` names" in text or "24 names" in text
 
 
 def test_upgrading_to_m4_puts_sudoers_before_the_daemon() -> None:
