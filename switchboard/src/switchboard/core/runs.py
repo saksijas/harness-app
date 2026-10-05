@@ -15,6 +15,7 @@ from switchboard.core import (
     agent_setup,
     capacity,
     cooldowns,
+    mcp_pins,  # M4S Task 12
     persona_resolve,
     session_move,
     worktrees,
@@ -416,6 +417,12 @@ class RunManager:
             capability=snap.capability,
             tools=snap.tools,  # M4S Task 5
             repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
+            # M4S Task 12: the live pins, read at every open (a re-pin applies
+            # to the next start or resume); none while MCP is off.
+            mcp_pins=mcp_pins.pin_set(self.core, self.config, repo.alias, run.runtime)
+            if (eff.allow_mcp if eff else True)
+            else None,
+            # end M4S Task 12
             allow_mcp=eff.allow_mcp if eff else True,
             disable_mcp=eff.disable_mcp if eff else (),
             legacy_setup=eff is None,

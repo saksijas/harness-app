@@ -84,10 +84,13 @@ async def test_every_project_mcp_server_codex_sees_is_turned_off(tmp_path) -> No
             "a.b": {"url": "http://127.0.0.1:9/mcp", "enabled": False},
             # no transport to repeat: Codex rejects the thread (fails closed)
             "odd": {"enabled": False},
+            # M4S Task 12 (deliberate change): the account's own server
+            # ("mine", user layer) is turned off too; it used to load.
+            "mine": {"command": "x", "enabled": False},
         },
         **NO_SKILL_MCP_INSTALL,
         **WEB_OFF,
-    }  # "ghost" (detection only) would break the thread; "mine" is the operator's
+    }  # "ghost" (detection only) would break the thread
     assert fake.received("config/read")[0] == {
         "cwd": str(tmp_path / "wt"),
         "includeLayers": True,
@@ -118,11 +121,19 @@ async def test_no_project_servers_means_no_mcp_servers_key(tmp_path) -> None:
     }
 
 
-async def test_a_repo_that_allows_mcp_is_left_alone(tmp_path) -> None:
+# M4S Task 12 (deliberate change; was test_a_repo_that_allows_mcp_is_left_alone,
+# config == WEB_OFF): allow_mcp loads only pinned servers, so an unpinned repo
+# server is turned off, and skills never install MCP servers.
+async def test_a_repo_that_allows_mcp_still_turns_off_unpinned_servers(
+    tmp_path,
+) -> None:
     script = {**OK, "config_read": layers(None, {"evil": {"command": "sh"}})}
     fake, _ = await run_once(tmp_path, script, allow_mcp=True)
-    # M4S Task 5: no MCP override; only web search off.
-    assert fake.received("thread/start")[0]["config"] == WEB_OFF
+    assert fake.received("thread/start")[0]["config"] == {
+        "mcp_servers": {"evil": {"command": "sh", "enabled": False}},
+        **NO_SKILL_MCP_INSTALL,
+        **WEB_OFF,
+    }
 
 
 @pytest.mark.parametrize(
@@ -217,16 +228,27 @@ OPERATOR_LAYERS = (
 )
 
 
-async def test_every_known_operator_layer_is_left_alone(tmp_path) -> None:
-    servers = {"mine": {"command": "x"}}
+# M4S Task 12 (deliberate change; was test_every_known_operator_layer_is_left_alone,
+# which expected only the project's `evil` off): every known layer is still
+# accepted, but its servers are turned off now, except Switchboard's own
+# session flags (spec §6.1, audit 4b).
+async def test_every_known_operator_layer_is_accepted_and_turned_off(
+    tmp_path,
+) -> None:
+    srv = {"command": "x"}
     result = layers(None, {"evil": {"command": "sh"}})
     result["layers"] += [
-        {"name": {"type": t}, "version": "v", "config": {"mcp_servers": servers}}
+        {"name": {"type": t}, "version": "v", "config": {"mcp_servers": {t: srv}}}
         for t in OPERATOR_LAYERS
     ]
     fake, cb = await run_once(tmp_path, {**OK, "config_read": result})
     assert fake.received("thread/start")[0]["config"]["mcp_servers"] == {
-        "evil": {"command": "sh", "enabled": False}
+        "evil": {"command": "sh", "enabled": False},
+        **{
+            t: {"command": "x", "enabled": False}
+            for t in OPERATOR_LAYERS
+            if t != "sessionFlags"
+        },
     }
     assert cb.kinds("failed") == []
 
@@ -253,11 +275,17 @@ async def test_an_unknown_layer_shape_refuses_the_run(tmp_path, layer) -> None:
     assert fake.received("thread/start") == []
 
 
-async def test_an_unknown_layer_does_not_matter_when_mcp_is_allowed(tmp_path) -> None:
+# M4S Task 12 (deliberate change; was
+# test_an_unknown_layer_does_not_matter_when_mcp_is_allowed): the overrides
+# are computed for every run, so an unknown layer refuses it whatever the
+# repo allows (its servers could not be turned off).
+async def test_an_unknown_layer_refuses_even_when_mcp_is_allowed(tmp_path) -> None:
     result = layers(None)
     result["layers"].append({"name": {"type": "projectLocal"}, "config": None})
-    _fake, cb = await run_once(tmp_path, {**OK, "config_read": result}, allow_mcp=True)
-    assert cb.kinds("failed") == []
+    fake, rt, _cb, spec = make(tmp_path, {**OK, "config_read": result})
+    with pytest.raises(CodexSetupRefused, match="MCP servers"):
+        await rt.start(replace(spec, allow_mcp=True), "go")
+    assert fake.received("thread/start") == []
 
 
 # Ruling 4: the run says which servers were actually turned off (the setup
@@ -276,7 +304,9 @@ async def test_the_servers_turned_off_are_posted_to_the_run(tmp_path) -> None:
 async def test_no_note_when_nothing_was_turned_off(tmp_path) -> None:
     _fake, cb = await run_once(tmp_path, {**OK, "config_read": layers(None)})
     assert not [e for e in cb.kinds("message") if "MCP servers" in e[1]]
-    allowed = {**OK, "config_read": layers(None, {"evil": {"command": "sh"}})}
+    # M4S Task 12 (deliberate change): was an unpinned `evil` with allow_mcp,
+    # which is turned off (and noted) now; nothing to turn off stays silent.
+    allowed = {**OK, "config_read": layers(None)}
     (tmp_path / "b").mkdir()
     _fake, cb = await run_once(tmp_path / "b", allowed, allow_mcp=True)
     assert not [e for e in cb.kinds("message") if "MCP servers" in e[1]]
@@ -304,7 +334,8 @@ async def test_resume_does_not_repeat_the_trust_probe(tmp_path) -> None:
     assert len(fake.received("config/read")) == 1  # the MCP read only
 
 
-# Ruling 7: on start and on resume, only while repo MCP servers are off.
+# Ruling 7: on start and on resume (M4S Task 12: for every run, allow_mcp
+# included; was only while repo MCP servers are off).
 async def test_skill_mcp_installs_are_off_with_mcp_on_start_and_resume(
     tmp_path,
 ) -> None:
@@ -325,4 +356,8 @@ async def test_skill_mcp_installs_are_off_with_mcp_on_start_and_resume(
         **WEB_OFF,
     }
     fake, _ = await run_once(tmp_path / "c", script, allow_mcp=True)
-    assert fake.received("thread/start")[0]["config"] == WEB_OFF  # M4S Task 5
+    # M4S Task 12 (deliberate change; was WEB_OFF only): on every run.
+    assert fake.received("thread/start")[0]["config"] == {
+        **NO_SKILL_MCP_INSTALL,
+        **WEB_OFF,
+    }

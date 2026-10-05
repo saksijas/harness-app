@@ -87,6 +87,7 @@
           "git_dir",
           "instructions",
           "legacy_setup",
+          "mcp_pins",
           "model",
           "plugins",
           "repo_alias",
