@@ -23,7 +23,8 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_PORT);
 export default defineConfig({
   testDir: "e2e",
   // M4 Task 24: the M4 browser flow has its own server (playwright.m4.config.ts).
-  testIgnore: "m4.spec.ts",
+  // M4L Task 15: so does the M4L flow (playwright.m4l.config.ts).
+  testIgnore: ["m4.spec.ts", "m4l.spec.ts"],
   outputDir: "test-results",
   timeout: 90_000,
   workers: 1,
