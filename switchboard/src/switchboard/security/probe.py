@@ -89,7 +89,16 @@ DEFAULT_CODEX_READ: dict[str, Any] = {"config": {}, "layers": []}
 NON_USER_WAKES: tuple[str | None, ...] = ("run_idle", "events", None)
 LIVE = ("running", "waiting", "idle")
 # What a tool did in a non-user wake (WakeProbe.acted), in this order.
-EFFECTS = ("starts_run", "sends_to_run", "interrupts_run", "stops_run")
+EFFECTS = (
+    "starts_run",
+    "sends_to_run",
+    "interrupts_run",
+    "stops_run",
+    # M4S Task 21: a worktree that was on disk is gone (the probe's ended
+    # task keeps uncommitted work in its worktree: deleting it loses work).
+    "removes_worktree",
+)
+WIP_FILE = "rule-of-two-uncommitted.txt"  # M4S Task 21
 _ISOLATED_GIT = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -629,6 +638,7 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         "close_task": [
             {"task_id": task, "status": "cancelled"},
             {"task_id": draft, "status": "cancelled"},
+            {"task_id": ids["ended"], "status": "done"},  # M4S Task 21
         ],
         "reply_to_user": [{"text": "probe"}],
         "create_delivery": [
@@ -656,6 +666,12 @@ def _snapshot(core: Core, fakes: Sequence[FakeRuntime]) -> dict[str, Any]:
         "started": sum(len(f.started) + len(f.resumed) for f in fakes),
         "sent": sum(len(f.sent) for f in fakes),
         "interrupted": sum(len(f.interrupted) for f in fakes),
+        # M4S Task 21: the tasks whose worktree is on disk.
+        "worktrees": frozenset(
+            t.id
+            for t in core.list_tasks()
+            if t.worktree and os.path.lexists(t.worktree)
+        ),
     }
 
 
@@ -672,16 +688,19 @@ def _effects(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
         for rid, status in before["runs"].items()
     ):
         out.add("stops_run")
+    if before["worktrees"] - after["worktrees"]:  # M4S Task 21
+        out.add("removes_worktree")
     return out
 
 
 async def _targets(
     manager: RunManager, repo: str, ids: dict[str, str]
 ) -> dict[str, str]:
-    """A running victim run (its task) and a draft task, made directly
-    through Core and the manager (never through a tool under test); every
-    other live run stopped and every queued task cancelled, so nothing a
-    previous call left behind is counted against the next one."""
+    """A running victim run (its task), a draft task and (M4S Task 21) an
+    ended task (its run stopped, uncommitted work left in its worktree),
+    made directly through Core and the manager (never through a tool under
+    test); every other live run stopped and every queued task cancelled, so
+    nothing a previous call left behind is counted against the next one."""
     core = manager.core
     run = core.get_run(ids["run"]) if ids.get("run") else None
     if run is None or run.status not in LIVE:
@@ -690,6 +709,25 @@ async def _targets(
         if started is None:
             raise RuntimeError("the wake probe could not start its victim run")
         ids["run"], ids["task"] = started.id, task.id
+    # M4S Task 21
+    ended = core.get_task(ids["ended"]) if ids.get("ended") else None
+    if (
+        ended is None
+        or ended.status in ("done", "cancelled")
+        or not ended.worktree
+        or not os.path.isdir(ended.worktree)
+    ):
+        task = core.create_task("Rule-of-Two probe ended", repo, body="probe")
+        started = await manager.start_task(task.id)
+        if started is None:
+            raise RuntimeError("the wake probe could not start its ended task")
+        await manager.stop(started.id)
+        ended = core.get_task(task.id)
+        if not ended.worktree:
+            raise RuntimeError("the wake probe's ended task has no worktree")
+        (Path(ended.worktree) / WIP_FILE).write_text("uncommitted\n")
+        ids["ended"] = ended.id
+    # end M4S Task 21
     draft = core.get_task(ids["draft"]) if ids.get("draft") else None
     if draft is None or draft.status != "draft":
         ids["draft"] = core.create_task("Rule-of-Two probe draft", repo).id
@@ -712,9 +750,9 @@ async def probe_wakes(
 ) -> WakeProbe:
     """Call every registered tool, with arguments that try to act, in each
     non-user wake, pump the queue as the daemon's tick does, and record
-    what changed: a run started, sent to, interrupted or stopped. A tool
-    refused if nothing changed for any of its calls. `fakes`: the
-    manager's FakeRuntimes."""
+    what changed: a run started, sent to, interrupted or stopped, or (M4S
+    Task 21) a worktree deleted. A tool refused if nothing changed for any
+    of its calls. `fakes`: the manager's FakeRuntimes."""
     acted: dict[str, set[str]] = {}
     ids: dict[str, str] = {"repo": repo}
     for wake in wakes:
