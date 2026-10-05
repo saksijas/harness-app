@@ -33,11 +33,14 @@ from typing import TYPE_CHECKING, Any, Protocol
 from switchboard.config import Config
 from switchboard.core import (  # M4R Task 8: hook_guard
     capacity,
+    cooldowns,  # M4R Task 9
     hook_guard,
     persona_store,
+    stalls,  # M4R Task 9
     worktrees,
 )
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
+from switchboard.core.heartbeat import JUDGED, Verdict  # M4R Task 9
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.persona_resolve import PersonaMismatch
 from switchboard.core.runs import (
@@ -1011,6 +1014,10 @@ class DeliveryEngine:
                 fingerprint=result.fingerprint,
                 problem=result.problem,
             )
+            # M4R Task 9: a refused automatic restart says so on its stall
+            # row, in this question's transaction (spec §5.2).
+            stalls.mark_refused_tx(self.core, step)
+            # end M4R Task 9
 
         await self.fail_step(
             view,
@@ -1536,6 +1543,9 @@ class DeliveryEngine:
         excluded = (
             self.builder_accounts(wf_id) if step.kind == "review" else frozenset()
         )
+        # M4R Task 9: a restart's own exclusions (usage_limit's Continue).
+        excluded = excluded | stalls.restart_excluded(step)
+        # end M4R Task 9
         settings = self.config.settings
         if not capacity.has_global_slot(self.core, settings.max_concurrent_runs):
             return StartWaiting(runtime, "slot")
@@ -1646,6 +1656,280 @@ class DeliveryEngine:
         if step.kind != "review":
             return frozenset()
         return self.builder_accounts(step.workflow_id)
+
+    # M4R Task 9: the stall policy for step runs (spec §4, §5, §6; R5-R11).
+    async def handle_stall(self, run: Run, verdict: Verdict) -> None:
+        """WorkflowGuard: the heartbeat judged a step run stalled. Under the
+        workflow's lock: the first stall of the step's lineage closes the
+        step `failed` and opens a `restart` step of the same kind (a fresh
+        session from a checkpoint), with no question and one notice; a
+        later stall (or `auto_restart: false`, or a usage limit) fails the
+        step with ONE workflow question (Continue / Take over / Scrap).
+        The run is stopped first, with no run question; the stall row is
+        written in the step's transaction. A step that is closed, not this
+        run's, or whose workflow already asks is left alone."""
+        if run.step_id is None:
+            return
+        wf_id = records.get_step(self.core, run.step_id).workflow_id
+        try:
+            async with self._wf_lock(wf_id):
+                await self._handle_stall(wf_id, run.id, verdict)
+        finally:
+            self._forget_lock(wf_id)
+
+    async def _handle_stall(self, wf_id: str, run_id: str, verdict: Verdict) -> None:
+        core, hb = self.core, self.config.settings.heartbeat
+        view = records.load_view(core, wf_id)
+        step, run = view.open_step, core.get_run(run_id)
+        if (
+            step is None
+            or step.id != run.step_id
+            or step.run_id != run.id
+            or view.question is not None
+            or view.workflow.status != "active"
+            or run.status not in JUDGED
+        ):
+            log.info("stall of run %s left alone: its step is not open here", run_id)
+            return
+        cause, underlying = stalls.label(core, run, verdict)
+        limit = stalls.rate_limit(core, run) if cause == "usage_limit" else None
+        lineage = stalls.lineage_of(step)
+        seq = stalls.count(core, lineage) + 1
+        if not await self.manager.stall_stop(run.id, cause=cause):
+            return  # stopped meanwhile: another path owns it
+        if limit is not None and run.account:
+            # The account's own limit (M3c's cooldown): capacity skips it
+            # until the reset, so Continue lands elsewhere or waits.
+            cooldowns.apply_limit(
+                core,
+                run.account,
+                cooldowns.Limit(
+                    "other",
+                    limit.resets_at,
+                    "usage limit reached: the provider rejected the run's requests",
+                ),
+            )
+        if seq == 1 and hb.auto_restart and cause != "usage_limit":
+            next_id = await self._restart_stalled(view, step, run, verdict, cause)
+        else:
+            await self._ask_stalled(
+                view, step, run, verdict, cause, underlying, lineage, seq, limit
+            )
+            next_id = step.id
+        self._fire_stalled(view, step.kind, next_id, run.id, cause)
+
+    async def _restart_stalled(
+        self, view: WorkflowView, step: Step, run: Run, verdict: Verdict, cause: str
+    ) -> str:
+        """The first stall (R7, R8): step failed + the restart step + the
+        stall row (+ the notice row) in one transaction; then the notice and
+        a kick. Returns the restart step's id."""
+        from switchboard.core.store import new_id
+
+        core, wf_id = self.core, view.workflow.id
+        stall_id, lineage = new_id("stl"), stalls.lineage_of(step)
+        notify = bool(
+            self.config.settings.heartbeat.notify_first_stall and self.notify_operator
+        )
+        notice: dict[str, Any] | None = None
+        message_id: str | None = None
+        with core.tx():
+            restart_id = transitions.close_and_next_tx(
+                core,
+                step.id,
+                "failed",
+                step.kind,
+                purpose="restart",
+                input=stalls.restart_input(
+                    step,
+                    stall_id=stall_id,
+                    lineage=lineage,
+                    cause=cause,
+                    account=run.account,
+                ),
+                error=f"stalled: {cause}",
+            )
+            if restart_id is None:  # pragma: no cover - a next kind is given
+                raise Conflict(f"no restart step for {step.id}")
+            if notify:
+                notice, message_id = stalls.notice_tx(
+                    core,
+                    view.task,
+                    base_url=self.config.settings.base_url,
+                    stall_id=stall_id,
+                    kind=step.kind,
+                    cause=cause,
+                    detail=verdict.detail,
+                )
+            stalls.record_tx(
+                core,
+                stall_id=stall_id,
+                run=run,
+                step=step,
+                lineage=lineage,
+                seq=1,
+                cause=cause,
+                underlying=None,
+                detail=verdict.detail,
+                recommended=stalls.unblock(cause).action,
+                evidence=dict(verdict.evidence),
+                outcome="restarted",
+                restart_step_id=restart_id,
+                notice=notice,
+                notice_message_id=message_id,
+            )
+        if message_id is not None and self.notify_operator is not None:
+            try:
+                self.notify_operator(message_id)
+            except Exception:
+                log.exception("posting the stall notice %s failed", message_id)
+        self.kick(wf_id)
+        return restart_id
+
+    async def _ask_stalled(
+        self,
+        view: WorkflowView,
+        step: Step,
+        run: Run,
+        verdict: Verdict,
+        cause: str,
+        underlying: str | None,
+        lineage: str,
+        seq: int,
+        limit: stalls.RateLimit | None,
+    ) -> None:
+        """A later stall, a usage limit, or `auto_restart: false` (R9-R11):
+        step failed + ONE workflow failure question + the stall row, in one
+        transaction (`fail_step`). Continue (`retry_step`) is a `restart`
+        step in the same lineage; a stack review offers no Take over."""
+        from switchboard.core.store import new_id
+
+        core = self.core
+        resets = limit.resets_at if limit is not None else None
+        free = self._free_account(run) if cause == "usage_limit" else None
+        unblock = stalls.unblock(
+            cause, account=run.account, free_account=free, resets_at=resets
+        )
+        actions, _ = kinds.filter_failure(
+            step.kind, stalls.ordered_actions(unblock.answer), None
+        )
+        recommended = unblock.answer if unblock.answer in actions else actions[0]
+        stall_id = new_id("stl")
+        avoid = unblock.exclude_account
+        restart = stalls.restart_input(
+            step,
+            stall_id=stall_id,
+            lineage=lineage,
+            cause=cause,
+            account=run.account,
+            exclude_accounts=[avoid] if avoid else [],
+        )
+        entry = {"next": step.kind, "purpose": "restart", "input": restart}
+        extra = {
+            "stall": stalls.stall_facts(
+                stall_id=stall_id,
+                seq=seq,
+                lineage=lineage,
+                cause=cause,
+                underlying=underlying,
+                detail=verdict.detail,
+                evidence=dict(verdict.evidence),
+                earlier=stalls.previous(core, lineage),
+            ),
+            "recommended": recommended,
+            "unblock": {
+                "action": unblock.action,
+                "sentence": unblock.sentence,
+                "free_account": free,
+                "resets_at": resets.isoformat() if resets is not None else None,
+            },
+            "labels": stalls.LABELS,
+        }
+        detail = stalls.question_detail(
+            kind=step.kind,
+            seq=seq,
+            cause=cause,
+            underlying=underlying,
+            detail=verdict.detail,
+            account=run.account,
+            resets_at=resets,
+            sentence=unblock.sentence,
+        )
+        wf_id = view.workflow.id
+
+        def record() -> None:
+            q = records.pending_question(core, wf_id)
+            stalls.record_tx(
+                core,
+                stall_id=stall_id,
+                run=run,
+                step=step,
+                lineage=lineage,
+                seq=seq,
+                cause=cause,
+                underlying=underlying,
+                detail=verdict.detail,
+                recommended=unblock.action,
+                evidence=dict(verdict.evidence),
+                outcome="asked",
+                question_id=q.id if q is not None else None,
+            )
+
+        await self.fail_step(
+            view,
+            step,
+            error_kind="stalled",
+            detail=detail,
+            actions=actions,
+            plan={"retry_step": entry},
+            extra=extra,
+            also=record,
+        )
+
+    def _free_account(self, run: Run) -> str | None:
+        """An account of the run's provider that could take its step now
+        (not the limited one, not one the step excludes), or None."""
+        try:
+            sel = capacity.select_account(
+                self.core,
+                run.runtime,
+                (),
+                skip_percent=self.config.settings.usage_skip_percent,
+                exclude={str(run.account), *self.excluded_accounts(run)},
+            )
+        except Exception:
+            log.exception("looking for a free account for run %s failed", run.id)
+            return None
+        return sel.alias
+
+    def _fire_stalled(
+        self, view: WorkflowView, kind: str, step_id: str, run_id: str, cause: str
+    ) -> None:
+        """The `stalled` event hooks (Task 7's pool, which Task 11 hands to
+        the engine as `event_hooks`); never raises."""
+        pool = getattr(self, "event_hooks", None)
+        if pool is None:
+            return
+        try:
+            from switchboard.core.hooks import EventFacts
+
+            source = records.task_source(self.core, view.task.id)
+            facts = EventFacts.for_task(
+                self.core,
+                self.config,
+                view.task,
+                workflow_id=view.workflow.id,
+                step=kind,
+                step_id=step_id,
+                run_id=run_id,
+                cause=cause,
+                source=source.source if source else None,
+            )
+            pool.fire("stalled", facts)
+        except Exception:
+            log.exception("firing the stalled event hooks for %s failed", run_id)
+
+    # end M4R Task 9
 
     # --- reading -----------------------------------------------------------
 

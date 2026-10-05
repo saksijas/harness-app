@@ -207,7 +207,11 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
         if q.body.get("summary_plain"):
             lines.insert(1, str(q.body["summary_plain"]))
         body = "\n".join(lines)
-        buttons = _action_buttons(q)
+        # M4R Task 9: a body's own label set (`labels: "stall"` reads
+        # `stall.<action>` in the shared table: Continue / Take over / Scrap).
+        labels = q.body.get("labels")
+        buttons = _action_buttons(q, labels if isinstance(labels, str) else None)
+        # end M4R Task 9
     else:
         body = f"A {q.kind} question about this delivery."
         hint = "Answer it in the dashboard."

@@ -177,6 +177,16 @@ class WorkflowGuard(Protocol):
 
     # end M4R Task 8
 
+    # M4R Task 9
+    async def handle_stall(self, run: Run, verdict: Verdict) -> None:
+        """A step run stopped making progress (the heartbeat's verdict):
+        restart its step once from a checkpoint, else ask one question
+        (spec §4). It must stop the run, or leave it alone when another
+        path owns the step (closed, or its workflow already asks)."""
+        ...
+
+    # end M4R Task 9
+
 
 # end M4 Task 8
 
@@ -320,6 +330,14 @@ class RunManager:
         )
         self.stall_handler: Callable[[Verdict], Awaitable[None]] | None = None
         # end M4R Task 5
+        # M4R Task 9: the runs `stall_stop` is closing right now (a late
+        # runtime failure for one of them never raises a run question), and
+        # how a recorded operator notice is posted (app.build sets it: the
+        # Telegram channel's `post_recorded`; None: recorded only). The stall
+        # policy itself is installed as `stall_handler` by app.build.
+        self._stalling: set[str] = set()
+        self.notify_operator: Callable[[str], None] | None = None
+        # end M4R Task 9
 
     # --- helpers ---------------------------------------------------------
 
@@ -1283,6 +1301,12 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return
+        # M4R Task 9: the stall policy is closing this session (it decides
+        # what comes next); a failure the closing reports is not a new one.
+        if run_id in self._stalling:
+            log.info("run %s failed (%s) while its stall stop ran", run_id, error_kind)
+            return
+        # end M4R Task 9
         limit: cooldowns.Limit | None = None
         until: datetime | None = None
         kind: str | None = None
@@ -1946,3 +1970,48 @@ class RunManager:
         return run_id in self._moving or run_id in self._opening
 
     # end M4R Task 5
+
+    # M4R Task 9: stopping a stalled run (spec §4). The policy is app.build's
+    # `stall_handler`: a step run's stall goes to its workflow
+    # (`WorkflowGuard.handle_stall`: restart once, then one question; never
+    # a run question), a manual run's to Task 10's `_handle_manual_stall`.
+    async def stall_stop(
+        self,
+        run_id: str,
+        *,
+        cause: str,
+        status: Literal["stopped", "failed"] = "stopped",
+    ) -> bool:
+        """Stop a stalled run with no run question (spec §4): a pending one
+        is cancelled, the status is written first (`run.status` with
+        `error_kind="stalled"` and the cause), then the session is closed,
+        so a late callback of the closing session sees a closed run.
+
+        `stopped` (a step run: its step is closed next, in the engine's
+        transaction; the reservation is released here, so the restart can
+        claim the workspace; nothing is notified: the engine kicks its own
+        workflow). `failed` (Task 10's manual run, resumed or asked about
+        next; it keeps its reservation). False: the run was already done or
+        stopped (nothing changed). Never raises for the close (logged)."""
+        run = self.core.get_run(run_id)
+        if run.status in ("done", "stopped"):
+            return False
+        if (pending := self.core.pending_question_for(run_id)) is not None:
+            self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+        self._stalling.add(run_id)
+        try:
+            self.core.set_run_status(
+                run_id, status, error_kind="stalled", reason="stalled", cause=cause
+            )
+            try:
+                await self.runtimes[run.runtime].close(run_id)
+            except Exception:
+                log.exception("closing the stalled session of run %s failed", run_id)
+        finally:
+            self._stalling.discard(run_id)
+        return True
+
+    # end M4R Task 9
