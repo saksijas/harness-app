@@ -149,6 +149,10 @@ def test_m4_admission(tmp_path, monkeypatch):
             ),
         }
         assert "review persona" in refusals["no_codex_account"]["reason"]
+        # M4 final product: the fix names a command that exists (there is
+        # no `switchboard account add`).
+        fix = refusals["no_codex_account"]["fix"]
+        assert "account add" not in fix and "`switchboard account login" in fix
         w.record("1 refused admissions write nothing", refusals=refusals)
 
         # A pre-M4 task in mode deliver (workflow defaulted to manual) still

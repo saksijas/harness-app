@@ -433,7 +433,8 @@ def resolve_personas(
         if reason := manager.unavailable_reason(p.runtime):
             raise AdmissionRefused(
                 f"{role} persona {p.name}: {reason}",
-                f"add a {p.runtime} account (`switchboard account add`), or pick a "
+                f"add a {p.runtime} account to accounts.yaml and log it in "
+                "(`switchboard account login ALIAS`), or pick a "
                 f"{role} persona on another runtime",
             )
         personas[role] = p.id
