@@ -512,6 +512,20 @@ admits a `safe.directory` pair only when it resolves to that run's own work tree
 repository. Update the sudoers file before the M4 daemon: an M3 sudoers drops pairs 3 to
 6 and the two replace/graft variables, and `codex-worker` then refuses every read-only
 Codex run.
+<!-- M4S Task 8 -->
+M4S build runs add pair 4, `credential.helper=` (an empty value), which clears every
+credential helper the worker's git collects from the system, global (osxkeychain,
+`store`, the URL-scoped helper `gh auth setup-git` writes) and repo config, so a build
+command's `git push` never answers with the operator's credential. It is the last pair
+because command-line config is read after every file. Pair 4 is already in both
+`env_keep` lists, so the count stays at 24 names. `codex-worker` admits
+`credential.helper` only with the empty value. Read-only runs keep their seven pairs:
+they already drop system and global config. Workers also lose `SSH_AUTH_SOCK`,
+`SSH_AGENT_PID`, `SSH_ASKPASS`, `GIT_ASKPASS` and `GPG_AGENT_INFO` (blanked for Claude,
+dropped for Codex; sudo's `env_reset` drops them on a server too). Live check: as
+`sbworker` in a build checkout, `git config --get-all credential.helper` ends with an
+empty line, which shows that sudo kept the empty `GIT_CONFIG_VALUE_4`.
+<!-- end M4S Task 8 -->
 M4 adds a third rule, `check-worker` as `sbworker`, with no `env_keep` at all. The Codex rule keeps
 the same git names; `codex-worker` validates them: the three paths must name one task
 (`/srv/switchboard/repos/<alias>/.git`, its `worktrees/<task>`, and
@@ -520,7 +534,7 @@ the same git names; `codex-worker` validates them: the three paths must name one
 `GIT_PAGER=cat`, `GIT_NO_REPLACE_OBJECTS=1`, `GIT_GRAFT_FILE=/dev/null`, and each
 `GIT_CONFIG_KEY_n`/`VALUE_n` pair only `core.fsmonitor=false`,
 `core.hooksPath=/dev/null`, `core.pager=cat`, `core.useReplaceRefs=false`,
-`core.commitGraph=false` or (M4) the run's own `safe.directory`, so the daemon cannot use them to run a
+`core.commitGraph=false`, (M4S) an empty `credential.helper=` or (M4) the run's own `safe.directory`, so the daemon cannot use them to run a
 program as `sbcodex`. Codex runs therefore need their repos under
 `/srv/switchboard/repos`. `claude-worker` refuses every call but `--version` without
 `CLAUDE_CONFIG_DIR`, so a missing `env_keep` fails loudly instead of using `sbworker`'s

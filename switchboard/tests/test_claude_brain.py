@@ -225,6 +225,13 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "LINEAR_API_KEY": "",
         "SWITCHBOARD_LINEAR_API_KEY": "",
         # end M4L Task 1
+        # M4S Task 8: and the agent sockets and askpass programs.
+        "SSH_AUTH_SOCK": "",
+        "SSH_AGENT_PID": "",
+        "SSH_ASKPASS": "",
+        "GIT_ASKPASS": "",
+        "GPG_AGENT_INFO": "",
+        # end M4S Task 8
     }
     expected = isolation_options(tmp_path / "acct", SandboxConfig())
     assert options.env == expected["env"] and options.sandbox == expected["sandbox"]

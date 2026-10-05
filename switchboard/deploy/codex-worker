@@ -153,6 +153,11 @@ if [[ -n "${GIT_CONFIG_COUNT+x}" ]]; then
       core.pager=cat) ;;
       core.useReplaceRefs=false) ;;  # M4 security
       core.commitGraph=false) ;;  # M4 final security review (I1)
+      # M4S Task 8: the build pin's credential-helper reset (pair 4, so a
+      # build run sends 5 pairs, within the bound above), only with an empty
+      # value: any other value would add a helper rather than clear them.
+      credential.helper=) ;;
+      # end M4S Task 8
       # M4 Task 10: safe.directory may only name this run's own work tree
       # or its repository (both resolved by the pin checks above), never
       # `*` or another path: a daemon bug must not widen what sbcodex's git
@@ -166,7 +171,7 @@ if [[ -n "${GIT_CONFIG_COUNT+x}" ]]; then
         fi
         export "$value_var=$safe_real" ;;
       # end M4 Task 10
-      *) git_refuse "GIT_CONFIG_KEY_$i/GIT_CONFIG_VALUE_$i may only set core.fsmonitor=false, core.hooksPath=/dev/null, core.pager=cat, core.useReplaceRefs=false, core.commitGraph=false or safe.directory" ;;
+      *) git_refuse "GIT_CONFIG_KEY_$i/GIT_CONFIG_VALUE_$i may only set core.fsmonitor=false, core.hooksPath=/dev/null, core.pager=cat, core.useReplaceRefs=false, core.commitGraph=false, an empty credential.helper or safe.directory" ;;
     esac
   done
 fi

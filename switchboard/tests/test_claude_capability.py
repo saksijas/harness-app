@@ -251,7 +251,12 @@ async def test_build_runs_get_the_build_git_pin(tmp_path) -> None:
         "GIT_DIR": str(s.git_dir / "worktrees" / s.cwd.name),
         "GIT_COMMON_DIR": str(s.git_dir),
         "GIT_WORK_TREE": str(s.cwd),
-        "GIT_CONFIG_COUNT": "4",  # M4 security review: + useReplaceRefs, commitGraph
+        # M4S Task 8: 5 (was 4), + the credential.helper reset as pair 4.
+        "GIT_CONFIG_COUNT": "5",  # M4 security review: + useReplaceRefs, commitGraph
+        "GIT_CONFIG_KEY_4": "credential.helper",
+        "GIT_CONFIG_VALUE_4": "",
+        "GIT_ASKPASS": "",  # blanked by the env scrub, not part of the pin
+        # end M4S Task 8
         "GIT_CONFIG_KEY_0": "core.fsmonitor",
         "GIT_CONFIG_VALUE_0": "false",
         "GIT_CONFIG_KEY_1": "core.hooksPath",

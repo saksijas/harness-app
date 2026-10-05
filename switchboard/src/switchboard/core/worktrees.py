@@ -322,6 +322,16 @@ BUILD_GIT_CONFIG = (
     ("core.hooksPath", os.devnull),
     ("core.useReplaceRefs", "false"),  # M4 security (see READONLY_GIT_CONFIG)
     ("core.commitGraph", "false"),  # M4 final security review (I1)
+    # M4S Task 8: an empty `credential.helper` clears every helper git
+    # collected before it: system, global (osxkeychain, `store`, gh's
+    # URL-scoped `credential.https://github.com.helper`) and the repo's own,
+    # so a builder's git never answers with the operator's credential.
+    # Command-line config is read after every file, so it must stay a
+    # GIT_CONFIG pair (and last). deploy/codex-worker admits only this empty
+    # value. readonly_git_env needs none: it already drops system and global
+    # config, and a server's .git/config is immutable.
+    ("credential.helper", ""),
+    # end M4S Task 8
 )
 
 

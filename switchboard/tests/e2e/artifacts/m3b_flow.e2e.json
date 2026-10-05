@@ -80,6 +80,7 @@
       "capability_hook": true,
       "effort": "xhigh",
       "git_pin": [
+        "GIT_ASKPASS",
         "GIT_COMMON_DIR",
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_GLOBAL",
