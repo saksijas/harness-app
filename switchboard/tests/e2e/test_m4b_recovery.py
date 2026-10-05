@@ -50,7 +50,7 @@ from tests.e2e.m4b_harness import (
 )
 
 ARTIFACT = "m4b_recovery"
-GATE_BUTTONS = [["Allow these changes", "Cancel delivery"]]  # as built (Task 10)
+GATE_BUTTONS = [["Allow these changes", "Cancel review"]]  # M4b final fix 6
 
 
 def route_packet() -> dict:
@@ -295,7 +295,7 @@ def test_m4b_cancel_at_the_gate(tmp_path, monkeypatch):
         w.telegram_settled()
         (msg,) = w.telegram.sent
         assert button_rows(msg) == GATE_BUTTONS
-        tap_button(w, msg, "Cancel delivery")
+        tap_button(w, msg, "Cancel review")
         w.wait_status("cancelled")
         tid = w.workflow()["task_id"]
         w.wait(lambda: w.task(tid)["status"] == "cancelled", "the task cancelled")
@@ -344,14 +344,12 @@ def test_m4b_s7_refuses_an_ungated_review(tmp_path, monkeypatch):
         assert w.fake("claude").started == [] and w.checkouts() == []
         w.telegram_settled()
         (msg,) = w.telegram.sent
-        # As built: a failure body carries no repo_slug/prs, so the heading
-        # falls back to the task's (Switchboard-made) title.
-        assert msg["text"].splitlines()[0] == (
-            "🧭 Stack review: octo/app #11, #12, #13 · stack review"
-        )
+        # M4b final fix 14: a failure body carries no repo_slug/prs; the
+        # heading reads them from the task's (Switchboard-made) title.
+        assert msg["text"].splitlines()[0] == "🧭 Stack review of 3 PRs on octo/app"
         assert "Stack review stopped (agent_config_not_allowed)" in msg["text"]
-        assert button_rows(msg) == [["Cancel delivery"]]
-        tap_button(w, msg, "Cancel delivery")
+        assert button_rows(msg) == [["Cancel review"]]
+        tap_button(w, msg, "Cancel review")
         w.wait_status("cancelled")
         tid = w.workflow()["task_id"]
         w.wait(lambda: w.task(tid)["status"] == "cancelled", "the task cancelled")

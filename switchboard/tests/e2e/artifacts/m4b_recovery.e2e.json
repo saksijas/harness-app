@@ -87,7 +87,7 @@
         "buttons": [
           [
             "Allow these changes",
-            "Cancel delivery"
+            "Cancel review"
           ]
         ],
         "gate": "\ud83e\udded Stack review of 3 PRs on octo/app",
@@ -345,7 +345,7 @@
       {
         "buttons": [
           [
-            "Cancel delivery"
+            "Cancel review"
           ]
         ],
         "checkouts": [],
@@ -423,7 +423,7 @@
           ]
         ],
         "telegram": [
-          "\ud83e\udded Stack review: octo/app #11, #12, #13 \u00b7 stack review"
+          "\ud83e\udded Stack review of 3 PRs on octo/app"
         ],
         "workflow": "cancelled"
       }
