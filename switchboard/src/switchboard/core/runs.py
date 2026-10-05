@@ -559,6 +559,15 @@ class RunManager:
             # M3c Task 7 fixes: counted from before the first await.
             self._opening[run.id] = self._opening.get(run.id, 0) + 1
             try:
+                # M4S Task 13: a reopened session is a new CLI process whose
+                # own git reads the repo's .git/config outside the sandbox
+                # (laptop). Inside `_opening`: a move waits for it.
+                await worktrees.guard_git_config(
+                    self.core,
+                    self.config.repo(self.core.get_task(run.task_id).repo),
+                    self.config,
+                )
+                # end M4S Task 13
                 await runtime.resume(self._spec(run, resuming=True), text)
             finally:
                 if (left := self._opening.pop(run.id) - 1) > 0:
@@ -567,6 +576,19 @@ class RunManager:
         except WorkspaceBusy as exc:
             log.warning("delivering to run %s refused: %s", run.id, exc)
             await self.failed(run.id, "crash", f"{failure_prefix}workspace busy: {exc}")
+        # M4S Task 13: the run fails `policy` with the guard's reason and fix
+        # (retry after `switchboard repo trust-git-config`).
+        except worktrees.GitConfigRefused as exc:
+            log.warning("reopening run %s refused: %s", run.id, exc)
+            self.core.record_event(
+                "run",
+                run.id,
+                "run.policy_refused",
+                policy="git_config",
+                reason=str(exc),
+            )
+            await self.failed(run.id, "policy", f"{failure_prefix}{exc}")
+        # end M4S Task 13
         # M4S Task 11: a runtime's refusal (egress; Task 12's mcp) fails the
         # run with its own kind and fix, never as a crash.
         except RunRefused as exc:
@@ -802,13 +824,30 @@ class RunManager:
                 # A full daemon outranks a missing account: nothing can start.
                 return _Waiting(runtime, "slot" if full else "account")
             repo = self.config.repo(task.repo)
+            # M4S Task 13: on a laptop, no agent starts (and no worktree is
+            # added) once the repo's .git/config changed since Core recorded
+            # it: the CLI's own git reads it outside the sandbox. Refused
+            # before any worktree or run, with the trust fix (the API's 409);
+            # the handler below releases the claim. Here, not before the
+            # claim (which orders concurrent starts) nor before the capacity
+            # decision (which stays synchronous after it).
+            try:
+                git_config = await worktrees.guard_git_config(
+                    self.core, repo, self.config
+                )
+            except worktrees.GitConfigRefused as exc:
+                raise RuntimeUnavailable(str(exc)) from exc
+            # end M4S Task 13
             # M4 Task 8: a step runs in its own checkout (never
             # ensure_worktree, never repointing the task's worktree).
             if launch is not None:
                 path, branch = launch.workspace, launch.branch or ""
             else:
                 path, branch = worktrees.ensure_worktree(
-                    repo, self.config.settings.worktree_root, task.id
+                    repo,
+                    self.config.settings.worktree_root,
+                    task.id,
+                    git_config=git_config,  # M4S Task 13
                 )
                 self.core.set_task_worktree(task.id, str(path), branch)
             # end M4 Task 8

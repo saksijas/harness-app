@@ -584,6 +584,10 @@ def api_router(
         try:
             repo = manager.config.repo(task.repo)
             worktree = Path(r.worktree) if r.worktree else None
+            # M4S Task 13: `git diff` against the worktree runs clean filters
+            # from .git/config: the laptop guard first (its reason as error).
+            await worktrees.guard_git_config(core, repo, manager.config)
+            # end M4S Task 13
             # git runs in a worker thread: it touches no database.
             changed = await asyncio.to_thread(
                 worktrees.changed_files, repo, worktree, r.branch
