@@ -570,3 +570,22 @@ def test_every_linear_route_is_async(world):
         "/linear/ops/{op_id}/retry",
     }
     assert all(inspect.iscoroutinefunction(r.endpoint) for r in linear)
+
+
+# M4L final fixes (22): the Needs-you gate card of a Linear delivery names
+# the issue ("Linear issue ENG-1", as the Telegram head does: ruling D3),
+# never the Linear title; other deliveries keep the task title.
+async def test_final_gate_card_names_the_linear_issue(api, linear_world):
+    w = linear_world
+    issue = w.issue("A title from Linear", labelled_by="me")
+    await w.poll()
+    task_id = w.row(issue.id).task_id
+    wf_id = w.workflow(task_id)["id"]
+    step = w.w.open_step(wf_id)
+    w.w.agent.write_plan(step.id)
+    await w.w.agent.finish(step.id)
+    assert w.w.question(wf_id) is not None
+    inbox = (await api.get("/api/inbox")).json()
+    (q,) = [q for q in inbox["questions"] if q.get("task_id") == task_id]
+    assert q["task_title"] == f"Linear issue {issue.identifier}"
+    assert "A title from Linear" not in json.dumps(q)

@@ -532,6 +532,9 @@ class PublishStep:
         if not draft and receipt.get("draft") is True:
             draft = " (draft)"
         # end M4 final product
+        # M4L final fixes (22): a Linear delivery's notice names its issue.
+        ident = view.task.linear_id
+        issue = f" for {ident}" if ident else ""
         with core.tx():  # plan review I10: the notice row is part of delivering
             notice_id = transitions.deliver_tx(
                 core,
@@ -540,7 +543,8 @@ class PublishStep:
                 step_id=step.id,
                 receipt=receipt,
                 notice_channel="telegram" if e.notify_operator is not None else None,
-                notice=f"PR opened{draft}: {view.task.title[:120]} {receipt['url']}",
+                notice=f"PR opened{issue}{draft}: {view.task.title[:120]} "
+                f"{receipt['url']}",
             )
         # Close, post the recorded notice, run on_delivered: the helper the
         # engine's recover() also uses for a delivered workflow left open.

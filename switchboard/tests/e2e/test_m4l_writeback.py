@@ -138,7 +138,8 @@ def test_m4l_writeback_a(tmp_path, monkeypatch):
         assert adopted == [False, False, False, True, False]  # reconciled
         assert w.telegram_texts() == [
             f"🧭 Linear issue {issue.identifier} · delivery",
-            f"PR opened: {TITLE} {pr['url']}",
+            # M4L final fixes (22), deliberate: the notice names the issue.
+            f"PR opened for {issue.identifier}: {TITLE} {pr['url']}",
         ]
         # The identity line names (and links) the delivery's own issue; the
         # title and every single-line agent field break ENG-99 (wave-1 7a).
@@ -219,7 +220,9 @@ def test_m4l_writeback_b_draft(tmp_path, monkeypatch):
             ["attachment", "pr_opened", "succeeded"],
             ["comment", "pr_opened", "succeeded"],
         ]
-        assert w.telegram_texts()[-1].startswith("PR opened (draft, not approved): ")
+        assert w.telegram_texts()[-1].startswith(  # M4L final fixes (22)
+            "PR opened for ENG-1 (draft, not approved): "
+        )
         w.checkpoint("2 publish_draft: a draft that says not approved")
         assert_no_key(recorded_texts(w), KEY)
         write_world_artifact(w, ART, "B")

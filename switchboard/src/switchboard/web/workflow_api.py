@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException
 
 from switchboard.activity import redact
 from switchboard.core import persona_store
-from switchboard.core.models import Question, Task
+from switchboard.core.models import Question, Task, agent_title
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core, NotFound
 from switchboard.web.models import (
@@ -218,7 +218,8 @@ def question_out(core: Core, q: Question, task: Task | None = None) -> QuestionO
     extra: dict[str, Any] = {}
     if q.run_id is None and q.workflow_id is not None:
         task = task if task is not None else wq.task_of(core, q)
-        extra = {"task_id": task.id, "task_title": task.title}
+        # M4L final fixes (22): "Linear issue ENG-1" for a Linear task (D3).
+        extra = {"task_id": task.id, "task_title": agent_title(task)}
     return QuestionOut(**asdict(q), **extra)
 
 
