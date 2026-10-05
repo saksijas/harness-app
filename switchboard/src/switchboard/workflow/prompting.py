@@ -83,6 +83,15 @@ FIXUP_CONFLICTS_PUSHED = (
     "named above into the task branch: the branch is already on GitHub: merge "
     "the target in, never rewrite pushed commits, and resolve every conflict."
 )
+# M4 Task 14: `git status` in the build worktree did not finish in time
+# (gitops.FreezeRefusal "status_timeout"); the reason names the timeout.
+FIXUP_KINDS["status_timeout"] = (
+    "Core could not check the worktree because `git status` did not finish in "
+    "time: the worktree holds too many files. Delete generated files (or add "
+    "them to .gitignore), commit the work on the task branch, and make sure "
+    "`git status` is clean and quick."
+)
+# end M4 Task 14
 CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",

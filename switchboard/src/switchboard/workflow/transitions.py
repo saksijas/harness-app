@@ -575,3 +575,230 @@ bump_output_retries = _wrap(bump_output_retries_tx)
 add_workspace = _wrap(add_workspace_tx)
 release_workspace = _wrap(release_workspace_tx)
 link_run = _wrap(link_run_tx)
+
+
+# M4 Task 14: candidates and verdicts. A candidate is a SHA Core measured
+# (gitops.measure); freezing one supersedes every earlier live candidate of
+# the workflow in the same transaction, and an approval of a superseded
+# candidate goes stale (it binds a SHA that will not be published). A
+# corrections_required verdict stays `accepted`: it is the record the next
+# candidate's re-review answers.
+
+CANDIDATE_STATUSES = (
+    "frozen",
+    "validating",
+    "validated",
+    "validation_failed",
+    "reviewing",
+    "approved",
+    "corrections_required",
+    "published",
+    "superseded",
+)
+VERDICT_STATUSES = ("accepted", "stale")
+
+
+def insert_candidate_tx(
+    core: Core,
+    *,
+    wf_id: str,
+    step_id: str,
+    measured: Any,
+    target_ref: str,
+    branch: str,
+    correction_of: str | None,
+) -> str:
+    """The `frozen` candidate row for `measured` (a gitops.Measured), its
+    event, and the supersession of earlier candidates (and their approvals).
+    `candidates.step_id` is unique: one candidate per freeze step."""
+    _in_tx(core)
+    _require_step_of(core, step_id, wf_id)
+    seq = core.conn.execute(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM candidates WHERE workflow_id = ?",
+        (wf_id,),
+    ).fetchone()[0]
+    older = core.conn.execute(
+        "SELECT id, status FROM candidates WHERE workflow_id = ?"
+        " AND status NOT IN ('superseded', 'published') ORDER BY seq",
+        (wf_id,),
+    ).fetchall()
+    cand_id = new_id("cd")
+    now = core.now()
+    changed = [
+        {"path": c.path, "added": c.added, "deleted": c.deleted} for c in measured.files
+    ]
+    core.conn.execute(
+        "INSERT INTO candidates (id, workflow_id, step_id, seq, branch, head_sha,"
+        " tree_sha, base_sha, target_ref, target_sha, changed_json, files_changed,"
+        " insertions, deletions, agent_config_paths_json, correction_of, status,"
+        " created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'frozen', ?, ?)",
+        (
+            cand_id,
+            wf_id,
+            step_id,
+            seq,
+            branch,
+            measured.head_sha,
+            measured.tree_sha,
+            measured.base_sha,
+            target_ref,
+            measured.target_sha,
+            json.dumps(changed),
+            measured.total,
+            measured.insertions,
+            measured.deletions,
+            json.dumps(list(measured.agent_config_paths)),
+            correction_of,
+            now,
+            now,
+        ),
+    )
+    _touch(core, wf_id)
+    core._event(
+        "workflow",
+        wf_id,
+        "candidate.frozen",
+        candidate_id=cand_id,
+        step_id=step_id,
+        seq=seq,
+        head_sha=measured.head_sha,
+        base_sha=measured.base_sha,
+        target_sha=measured.target_sha,
+        files_changed=measured.total,
+        agent_config_paths=list(measured.agent_config_paths),
+        correction_of=correction_of,
+    )
+    for row in older:
+        set_candidate_status_tx(
+            core, row["id"], "superseded", expect=(row["status"],), by=cand_id
+        )
+        stale = core.conn.execute(
+            "SELECT id FROM verdicts WHERE candidate_id = ? AND status = 'accepted'"
+            " AND verdict = 'approved'",
+            (row["id"],),
+        ).fetchall()
+        for v in stale:
+            core.conn.execute(
+                "UPDATE verdicts SET status = 'stale' WHERE id = ? AND status = ?",
+                (v["id"], "accepted"),
+            )
+            core._event(
+                "workflow",
+                wf_id,
+                "verdict.stale",
+                verdict_id=v["id"],
+                candidate_id=row["id"],
+                reason=f"candidate superseded by {cand_id}",
+            )
+    return cand_id
+
+
+def set_candidate_status_tx(
+    core: Core,
+    cand_id: str,
+    status: str,
+    *,
+    expect: tuple[str, ...] | None = None,
+    **data: Any,
+) -> bool:
+    """Compare-and-set a candidate's status (from one of `expect` when
+    given), with a `candidate.status` event (`candidate.superseded` for a
+    supersession). False (no event) when it lost or is already there;
+    NotFound when the candidate does not exist."""
+    _in_tx(core)
+    if status not in CANDIDATE_STATUSES:
+        raise ValueError(f"unknown candidate status {status!r}")
+    if clash := {"from", "to"} & set(data):
+        raise ValueError(f"event data may not set {sorted(clash)}")
+    row = core.conn.execute(
+        "SELECT workflow_id, status FROM candidates WHERE id = ?", (cand_id,)
+    ).fetchone()
+    if row is None:
+        raise NotFound(f"candidate {cand_id} not found")
+    if row["status"] == status:
+        return False
+    if expect is not None and row["status"] not in expect:
+        return False
+    cur = core.conn.execute(
+        "UPDATE candidates SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
+        (status, core.now(), cand_id, row["status"]),
+    )
+    if cur.rowcount != 1:
+        return False
+    kind = "candidate.superseded" if status == "superseded" else "candidate.status"
+    core._event(
+        "workflow",
+        row["workflow_id"],
+        kind,
+        candidate_id=cand_id,
+        **data,
+        **{"from": row["status"]},
+        to=status,
+    )
+    return True
+
+
+def insert_verdict_tx(
+    core: Core,
+    *,
+    step: Any,
+    run: Any,
+    output_id: str,
+    body: dict[str, Any],
+    candidate_id: str,
+    status: str,
+    persona_id: str | None,
+) -> str:
+    """Store a checked verdict (`accepted`, or `stale` when its candidate
+    moved on), bound to the step, run and output it came from."""
+    _in_tx(core)
+    if status not in VERDICT_STATUSES:
+        raise ValueError(f"unknown verdict status {status!r}")
+    vd_id = new_id("vd")
+    core.conn.execute(
+        "INSERT INTO verdicts (id, candidate_id, step_id, run_id, output_id, runtime,"
+        " account, persona_id, verdict, reviewed_sha, base_sha, evidence_digest,"
+        " status, packets_json, resolved_json, notes_json, summary_plain, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            vd_id,
+            candidate_id,
+            step.id,
+            run.id if run is not None else None,
+            output_id,
+            run.runtime if run is not None else "unknown",
+            run.account if run is not None else None,
+            persona_id,
+            body["verdict"],
+            body["reviewed_sha"],
+            body["base_sha"],
+            body["evidence_digest"],
+            status,
+            json.dumps(body.get("packets") or []),
+            json.dumps(body.get("resolved") or []),
+            json.dumps(body.get("notes") or []),
+            body["summary_plain"],
+            core.now(),
+        ),
+    )
+    wf_id = _wf_of_step(core, step.id)
+    _touch(core, wf_id)
+    core._event(
+        "workflow",
+        wf_id,
+        "verdict.recorded",
+        verdict_id=vd_id,
+        candidate_id=candidate_id,
+        step_id=step.id,
+        verdict=body["verdict"],
+        status=status,
+        packets=len(body.get("packets") or []),
+    )
+    return vd_id
+
+
+insert_candidate = _wrap(insert_candidate_tx)
+set_candidate_status = _wrap(set_candidate_status_tx)
+
+# end M4 Task 14

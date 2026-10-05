@@ -549,3 +549,30 @@ def load_view(core: Core, wf_id: str) -> WorkflowView:
         if core.conn.in_transaction:
             core.conn.execute("ROLLBACK")
         raise
+
+
+# M4 Task 14: readers the Core steps need.
+
+
+def live_workspace(core: Core, task_id: str, kind: str) -> Workspace | None:
+    """The task's newest live workspace of `kind` (None: there is none)."""
+    row = _one(
+        core,
+        "SELECT * FROM workspaces WHERE task_id = ? AND kind = ?"
+        " AND released_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        (task_id, kind),
+    )
+    return Workspace.from_row(row) if row else None
+
+
+def get_verdict(core: Core, verdict_id: str) -> Verdict:
+    """NotFound for an unknown id."""
+    return Verdict.from_row(_get(core, "verdicts", verdict_id))
+
+
+def get_validation(core: Core, validation_id: str) -> Validation:
+    """NotFound for an unknown id."""
+    return Validation.from_row(_get(core, "validations", validation_id))
+
+
+# end M4 Task 14

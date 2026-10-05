@@ -961,7 +961,12 @@ async def test_return_to_builder_entry_runs_task_14s_helper_in_the_transaction(
         },
     )
     q = pending(h, wf)
-    # Not built yet (Task 14): refused, nothing changes.
+    # Not built (a daemon without the helper's module): refused, nothing
+    # changes. M4 Task 14: core_steps exists now, so the missing module is
+    # named explicitly (same assertion as before).
+    monkeypatch.setattr(
+        e, "RETURN_TO_BUILDER", "switchboard.workflow.nope:return_to_builder_tx"
+    )
     with pytest.raises(ValueError, match="not built"):
         await answer(h, q, {"action": "deny"})
     assert h.core.get_question(q.id).status == "pending"
