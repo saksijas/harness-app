@@ -1,0 +1,1023 @@
+"""Publication (M4 Task 15, spec §8): the publish step pushes the candidate's
+recorded SHA with an explicit refspec and creates-or-adopts exactly one pull
+request through `gh`, every effect journaled before dispatch and reconciled
+before any retry; then the workflow is delivered.
+
+Rules this module keeps:
+- Journal first (`transitions.insert_op_tx` / `cas_op_tx`): an op row is
+  `pending` with its request before anything happens, and `attempted` in a
+  committed transaction immediately before each external call. `attempted`
+  (a crash) and `uncertain` (a lost response, any non-zero push, any `gh pr
+  create` failure) are reconciled - `git ls-remote`, `gh pr list --head
+  --author <login>` - before any retry. Nothing is ever force-pushed and no
+  PR is created while one exists for the branch.
+- Only SHAs Core recorded travel: the refspec is `<head_sha>:refs/heads/
+  <branch>`; nothing re-reads `sb/<task>` after freeze.
+- Plan review C1: the target SHA is ls-remote's (`gitops.fetch_target`) and
+  the candidate's base must be in it, or nothing is pushed.
+- Every remote git call uses `engine.remote_auth()` (Switchboard's own remote
+  gitconfig, never the daemon user's); gh uses `engine.github`.
+- SQLite stays on the event loop: git and file IO run in threads
+  (`body_rows` reads the rows on the loop, `body_git` adds git in a thread).
+- Rows that should exist and do not are `InvariantBroken`; `Conflict` is
+  only a lost compare-and-set race.
+"""
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import stat
+from pathlib import Path
+from typing import Any
+
+from switchboard.config import RepoConfig
+from switchboard.core import persona_store, worktrees
+from switchboard.core.github import GitHubError
+from switchboard.core.models import Question
+from switchboard.core.runs import WorkspaceBusy
+from switchboard.core.service import Core, NotFound
+from switchboard.core.store import new_id
+from switchboard.workflow import (
+    body,
+    github_pr,
+    gitops,
+    questions,
+    records,
+    transitions,
+)
+from switchboard.workflow.engine import LAUNCH_KEYS, InvariantBroken
+from switchboard.workflow.records import Candidate, Step, WorkflowView
+from switchboard.workflow.transitions import Conflict
+
+log = logging.getLogger(__name__)
+
+PUSH_ATTEMPTS = 3
+PR_ATTEMPTS = 3
+BACKOFF_CAP_SECONDS = 30
+CREATE_TIMEOUT = 60.0  # `gh pr create` (tests shorten it)
+HOLDER = "core:publish"
+MAX_CONFLICT_PATHS = 20
+# Ops that may have reached GitHub (or are reaching it now).
+_LIVE_OPS = ("pending", "attempted", "uncertain")
+
+
+def backoff(n: int) -> int:
+    return min(2**n, BACKOFF_CAP_SECONDS)
+
+
+class _Gone(Exception):
+    """The step, workflow or task closed while publication was between
+    calls (a close during the backoff): stop without another effect."""
+
+
+# --- small readers ------------------------------------------------------------
+
+
+def _candidate(core: Core, view: WorkflowView, step: Step) -> Candidate:
+    cid = step.input.get("candidate_id")
+    if not isinstance(cid, str):
+        raise InvariantBroken(f"publish step {step.id} names no candidate")
+    try:
+        cand = records.get_candidate(core, cid)
+    except NotFound as exc:
+        raise InvariantBroken(f"candidate {cid} does not exist") from exc
+    if cand.workflow_id != view.workflow.id:
+        raise InvariantBroken(f"candidate {cid} is not of workflow {view.workflow.id}")
+    return cand
+
+
+def _question(core: Core, qid: Any) -> Question | None:
+    if not isinstance(qid, str):
+        return None
+    try:
+        return questions.get(core, qid)
+    except NotFound:
+        return None
+
+
+def _operator_answered(q: Question | None, wf_id: str, action: str) -> bool:
+    return (
+        q is not None
+        and q.workflow_id == wf_id
+        and q.status == "answered"
+        and q.answered_by != "orchestrator"
+        and (q.answer or {}).get("action") == action
+    )
+
+
+def agent_config_allowed(core: Core, wf_id: str, cand: Candidate, qid: Any) -> bool:
+    """Plan review I6: `qid` is an agent-config question of this workflow,
+    about this candidate, that the operator answered `allow`."""
+    q = _question(core, qid)
+    if not _operator_answered(q, wf_id, "allow"):
+        return False
+    assert q is not None
+    if q.kind != "approval" or q.body.get("gate") != "agent_config":
+        return False
+    if q.body.get("candidate_id") == cand.id:
+        return True
+    if q.step_id is None:
+        return False
+    try:
+        return records.get_step(core, q.step_id).input.get("candidate_id") == cand.id
+    except NotFound:
+        return False
+
+
+def _config_paths(step: Step, cand: Candidate) -> list[str]:
+    named = step.input.get("agent_config_paths") or []
+    paths = list(cand.agent_config_paths)
+    paths += [p for p in named if isinstance(p, str) and p not in paths]
+    return paths
+
+
+def _succeeded_pr(core: Core, wf_id: str, cand: Candidate) -> dict | None:
+    for op in records.ops_of(core, wf_id):
+        if (
+            op.kind == "pr"
+            and op.state == "succeeded"
+            and op.receipt
+            and op.receipt.get("head_sha") == cand.head_sha
+        ):
+            return op.receipt
+    return None
+
+
+def foreign_or_ours(core: Core, wf: records.Workflow, remote: str) -> str:
+    """Why the remote branch at `remote` refuses our push (spec §8.3, R16)."""
+    for op in records.ops_of(core, wf.id):
+        ours = op.kind == "push" and op.state == "succeeded" and op.receipt
+        if ours and (op.receipt or {}).get("sha") == remote:
+            seq = records.get_candidate(core, op.candidate_id).seq
+            return (
+                f"the remote branch holds {remote[:12]}, which Switchboard pushed "
+                f"for candidate c{seq}; the new candidate does not descend from "
+                "it and Switchboard never force-pushes"
+            )
+    return (
+        f"the remote branch {wf.branch} is at {remote[:12]}, which Switchboard did "
+        "not push; nothing was force-pushed"
+    )
+
+
+# --- preconditions (spec §8.2) -------------------------------------------------
+
+
+def _other_ops(core: Core, wf_id: str, cand: Candidate) -> list[str]:
+    """Another candidate's publication may not be in flight or finished.
+
+    Deviation from the letter of spec §8.2 ("no other candidate has a
+    publication op"), recorded in the Task 15 report: a rebuild after a
+    partial push (§8.5, R16) publishes a new candidate on top of an earlier
+    candidate's succeeded push, so a superseded candidate's settled push op
+    is allowed; an op in flight (`attempted`), any op of a candidate that is
+    not superseded, and a PR already opened for another head are refused."""
+    problems = []
+    for op in records.ops_of(core, wf_id):
+        if op.candidate_id == cand.id:
+            continue
+        other = records.get_candidate(core, op.candidate_id)
+        if op.state == "attempted":
+            problems.append(
+                f"a {op.kind} of candidate c{other.seq} is in flight ({op.id})"
+            )
+        elif other.status != "superseded":
+            problems.append(
+                f"candidate c{other.seq} ({other.status}) has a publication "
+                f"operation ({op.id})"
+            )
+        elif (
+            op.kind == "pr"
+            and op.state == "succeeded"
+            and (op.receipt or {}).get("head_sha") != cand.head_sha
+        ):
+            problems.append(
+                f"a pull request was already opened for candidate c{other.seq} "
+                f"({(op.receipt or {}).get('url')})"
+            )
+    return problems
+
+
+def _approved_problems(core: Core, step: Step, cand: Candidate) -> list[str]:
+    problems = []
+    if cand.status != "approved":
+        problems.append(f"candidate c{cand.seq} is {cand.status}, not approved")
+    verdict = records.accepted_verdict(core, cand.id)
+    validation = records.latest_validation(core, cand.id)
+    if verdict is None:
+        problems.append(f"candidate c{cand.seq} has no accepted verdict")
+    else:
+        named = step.input.get("verdict_id")
+        if named is not None and named != verdict.id:
+            problems.append(
+                f"the publish step names verdict {named}, but the accepted verdict "
+                f"is {verdict.id}"
+            )
+        if verdict.verdict != "approved":
+            problems.append(f"the accepted verdict is {verdict.verdict}")
+        if verdict.reviewed_sha != cand.head_sha:
+            problems.append(
+                f"the verdict's reviewed_sha {verdict.reviewed_sha[:12]} is not the "
+                f"candidate's head {cand.head_sha[:12]}"
+            )
+        if verdict.base_sha != cand.base_sha:
+            problems.append(
+                f"the verdict's base_sha {verdict.base_sha[:12]} is not the "
+                f"candidate's base {cand.base_sha[:12]}"
+            )
+    if validation is None:
+        problems.append(f"candidate c{cand.seq} has no validation")
+        return problems
+    if validation.status != "passed":
+        problems.append(f"the latest validation is {validation.status}, not passed")
+    if verdict is not None and verdict.evidence_digest != validation.evidence_digest:
+        problems.append(
+            f"the verdict's evidence_digest {verdict.evidence_digest} is not the "
+            f"latest validation's {validation.evidence_digest}"
+        )
+    for r in records.receipts_of(core, validation.id):
+        if r.required and (r.exit_code != 0 or r.timed_out):
+            why = "timed out" if r.timed_out else f"exit {r.exit_code}"
+            problems.append(f"the required check {r.name} did not pass ({why})")
+    return problems
+
+
+def preconditions(core: Core, view: WorkflowView, step: Step) -> list[str]:
+    """Spec §8.2: what stops this publish step before anything is pushed
+    (empty: none). The not-approved variant (D12) checks the cap question's
+    `publish_draft` answer instead of a verdict and a validation."""
+    wf = view.workflow
+    cand = _candidate(core, view, step)
+    problems = []
+    if wf.status != "active":
+        problems.append(f"the workflow is {wf.status}, not active")
+    latest = records.latest_candidate(core, wf.id)
+    if latest is None or latest.id != cand.id:
+        newest = f"c{latest.seq}" if latest is not None else "none"
+        problems.append(
+            f"candidate c{cand.seq} is not the latest candidate (latest: {newest})"
+        )
+    if cand.status in ("superseded", "published"):
+        problems.append(f"candidate c{cand.seq} is {cand.status}")
+    problems += _other_ops(core, wf.id, cand)
+    if step.input.get("not_approved"):
+        qid = step.input.get("cap_question")
+        if not _operator_answered(_question(core, qid), wf.id, "publish_draft"):
+            problems.append(
+                f"the cap question {qid} of this delivery was not answered "
+                "publish_draft by the operator"
+            )
+    else:
+        problems += _approved_problems(core, step, cand)
+    return problems
+
+
+# --- the PR body ---------------------------------------------------------------
+
+
+def _persona_name(core: Core, verdict: records.Verdict) -> str | None:
+    if verdict.run_id is not None:
+        with contextlib.suppress(NotFound, ValueError, TypeError):
+            run = core.get_run(verdict.run_id)
+            snap = json.loads(run.persona_json) if run.persona_json else {}
+            if isinstance(snap, dict) and isinstance(snap.get("name"), str):
+                return snap["name"]
+    if verdict.persona_id is not None:
+        with contextlib.suppress(NotFound, KeyError):
+            return persona_store.get_persona(core, verdict.persona_id).name
+    return None
+
+
+def _packet(raw: Any) -> body.OpenPacket | None:
+    if not isinstance(raw, dict):
+        return None
+
+    def num(key: str) -> int | None:
+        v = raw.get(key)
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    return body.OpenPacket(
+        severity=str(raw.get("severity") or "Important"),
+        file=raw.get("file") if isinstance(raw.get("file"), str) else None,
+        line_start=num("line_start"),
+        line_end=num("line_end"),
+        summary_plain=str(raw.get("summary_plain") or ""),
+    )
+
+
+def body_rows(core: Core, view: WorkflowView, step: Step, cand: Candidate) -> dict:
+    """Every SQLite read the PR body needs (on the event loop)."""
+    wf, task = view.workflow, view.task
+    plan = None
+    if wf.approved_plan_id:
+        with contextlib.suppress(NotFound):
+            plan = records.get_output(core, wf.approved_plan_id)
+    validation = records.latest_validation(core, cand.id)
+    receipts = records.receipts_of(core, validation.id) if validation else []
+    checks = [
+        body.Check(
+            name=r.name,
+            argv=list(r.argv),
+            status=r.status,
+            required=r.required,
+            duration_ms=r.duration_ms,
+            exit_code=r.exit_code,
+            timed_out=r.timed_out,
+        )
+        for r in receipts
+    ]
+    verdict = records.accepted_verdict(core, cand.id)
+    every = records.verdicts_of(core, cand.id)
+    last = verdict or (every[-1] if every else None)
+    rounds = sum(
+        1
+        for c in records.candidates_of(core, wf.id)
+        for v in records.verdicts_of(core, c.id)
+        if v.status == "accepted"
+    )
+    source = records.task_source(core, task.id)
+    identity = {
+        "task": task.id,
+        "workflow": wf.id,
+        "candidate": f"{cand.id} (c{cand.seq})",
+    }
+    if last is not None:
+        identity["verdict"] = last.id
+    if plan is not None:
+        identity["plan"] = f"{plan.id} (sha256 {plan.sha256[:16]})"
+    identity["brief source"] = source.source if source else "none"
+    not_approved = None
+    if step.input.get("not_approved"):
+        allowed = agent_config_allowed(
+            core, wf.id, cand, step.input.get("agent_config_allowed_by")
+        )
+        unresolved = step.input.get("unresolved") or []
+        not_approved = body.NotApproved(
+            cycles=wf.cycles_used,
+            review_round=rounds or None,
+            reviewed_sha=last.reviewed_sha if last else None,
+            packets=[p for p in map(_packet, unresolved) if p is not None],
+            failed_checks=[
+                r.name
+                for r in receipts
+                if r.required and (r.exit_code != 0 or r.timed_out)
+            ],
+            agent_config_paths=_config_paths(step, cand) if allowed else [],
+        )
+    plan_summary = None
+    if plan is not None and isinstance(plan.body, dict):
+        summary = plan.body.get("summary_plain")
+        plan_summary = summary if isinstance(summary, str) else None
+    return {
+        "task_title": task.title,
+        "plan_summary": plan_summary,
+        "base_sha": cand.base_sha,
+        "head_sha": cand.head_sha,
+        "files": [
+            (str(c.get("path", "")), c.get("added"), c.get("deleted"))
+            for c in cand.changed
+            if isinstance(c, dict)
+        ],
+        "files_total": cand.files_changed,
+        "insertions": cand.insertions or 0,
+        "deletions": cand.deletions or 0,
+        "checks": checks,
+        "evidence_digest": validation.evidence_digest if validation else None,
+        "reviewer": _persona_name(core, verdict) if verdict else None,
+        "reviewer_runtime": verdict.runtime if verdict else None,
+        "review_rounds": rounds,
+        "cycles": wf.cycles_used,
+        "verdict_summary": verdict.summary_plain if verdict else None,
+        "notes": [
+            str(n.get("text"))
+            for n in (verdict.notes if verdict else [])
+            if isinstance(n, dict) and n.get("text")
+        ],
+        "identity": identity,
+        "not_approved": not_approved,
+    }
+
+
+def body_git(repo: RepoConfig, rows: dict) -> body.BodyInputs:
+    """`rows` plus the commit subjects (blocking git: call in a thread). A
+    git failure leaves the subjects out; it never fails publication."""
+    try:
+        subjects = gitops.commit_subjects(repo, rows["base_sha"], rows["head_sha"])
+    except (worktrees.WorktreeError, ValueError):
+        log.warning("commit subjects unavailable for %s", rows["head_sha"][:12])
+        subjects = []
+    return body.BodyInputs(commit_subjects=subjects, **rows)
+
+
+def body_path(state_dir: Path, op_id: str) -> Path:
+    """`<state dir>/publication/<op id>.md`: a daemon-owned 0700 directory
+    (a symlink there is refused). Blocking."""
+    folder = state_dir / "publication"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(folder, 0o700)
+    st = os.lstat(folder)
+    if not stat.S_ISDIR(st.st_mode):
+        raise OSError(f"{folder} is not a directory")
+    os.chmod(folder, 0o700)
+    return folder / f"{op_id}.md"
+
+
+def _write_body(path: Path, text: str) -> None:
+    """Write (or rewrite) the body file without following a symlink."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _make_body(state_dir: Path, op_id: str, repo: RepoConfig, rows: dict) -> Path:
+    path = body_path(state_dir, op_id)
+    _write_body(path, body.render(body_git(repo, rows)))
+    return path
+
+
+def _is_local_commit(repo: RepoConfig, sha: str) -> bool:
+    code, _, _ = gitops._git_raw(repo, ["cat-file", "-e", f"{sha}^{{commit}}"])
+    return code == 0
+
+
+def _descends(repo: RepoConfig, remote: str, head: str) -> bool:
+    """`remote` is an ancestor of `head` (a commit we do not have is not)."""
+    return _is_local_commit(repo, remote) and gitops.is_ancestor(repo, remote, head)
+
+
+# --- the step --------------------------------------------------------------------
+
+
+class PublishStep:
+    """The `publish` Core step (resolved through `engine.STEP_RUNNERS`)."""
+
+    sleep = staticmethod(asyncio.sleep)
+
+    def __init__(self, engine: Any) -> None:
+        self.e = engine
+
+    async def run(self, view: WorkflowView, step: Step) -> None:
+        e, core, wf = self.e, self.e.core, view.workflow
+        if not core.claim_workspace(view.task.id, holder=HOLDER):
+            held = core.held_reservation(view.task.id)
+            e._busy_wait(
+                wf.id, WorkspaceBusy(view.task.id, held.run_id if held else None)
+            )
+            return
+        try:
+            receipt = await self._publish(view, step)
+        except _Gone:
+            log.info("publication of %s stopped: the delivery closed", wf.id)
+            return
+        finally:
+            core.release_workspace(view.task.id, run_id=None, reason="publication done")
+        if receipt is None:
+            return
+        cand = _candidate(core, view, step)
+        draft = " (draft, not approved)" if receipt.get("not_approved") else ""
+        with core.tx():  # plan review I10: the notice row is part of delivering
+            notice_id = transitions.deliver_tx(
+                core,
+                wf.id,
+                candidate_id=cand.id,
+                step_id=step.id,
+                receipt=receipt,
+                notice_channel="telegram" if e.notify_operator is not None else None,
+                notice=f"PR opened{draft}: {view.task.title[:120]} {receipt['url']}",
+            )
+        # Close, post the recorded notice, run on_delivered: the helper the
+        # engine's recover() also uses for a delivered workflow left open.
+        await e.finish_delivered(wf.id, notice_id=notice_id)
+
+    async def _publish(self, view: WorkflowView, step: Step) -> dict | None:
+        e, core, wf = self.e, self.e.core, view.workflow
+        transitions.cas_step(core, step.id, ("pending", "running"), "running")
+        cand = _candidate(core, view, step)
+        # A crash after the PR receipt and before deliver_tx: deliver now.
+        if (done := _succeeded_pr(core, wf.id, cand)) is not None:
+            return done
+        if problems := preconditions(core, view, step):
+            await e.fail_step(
+                view,
+                step,
+                error_kind="publish_preconditions",
+                detail="; ".join(problems),
+                actions=["manual", "cancel"],
+            )
+            return None
+        if self._needs_agent_config_allow(view, step, cand):  # plan review I6
+            await self._ask_agent_config_allow(view, step, cand)
+            return None
+        repo = e.config.repo(view.task.repo)
+        auth = await e.remote_auth()
+        # Plan review C1: always fetch (the target SHA is ls-remote's) and
+        # require the candidate's base in the fresh target; a rewritten
+        # target branch stops here, before anything is pushed.
+        fetched = await asyncio.to_thread(
+            gitops.fetch_target, auth, repo, wf.repo_slug, wf.base_ref
+        )
+        if not await asyncio.to_thread(
+            _descends, repo, cand.base_sha, fetched.target_sha
+        ):
+            await e.fail_step(
+                view,
+                step,
+                error_kind="publish_preconditions",
+                detail=(
+                    f"the candidate's base {cand.base_sha[:12]} is not in "
+                    f"origin/{wf.base_ref} at {fetched.target_sha[:12]} (the "
+                    "target branch was rewritten?); nothing was pushed"
+                ),
+                actions=["manual", "cancel"],
+            )
+            return None
+        if (
+            not step.input.get("allow_conflicts")
+            and fetched.target_sha != cand.target_sha
+        ):
+            paths = await asyncio.to_thread(
+                gitops.conflicts, repo, fetched.target_sha, cand.head_sha
+            )
+            if paths:
+                await self._base_moved(view, step, cand, fetched, paths)
+                return None
+        if not await self._push(view, step, cand, repo):
+            return None
+        return await self._pr(view, step, cand, repo)
+
+    # --- guards -------------------------------------------------------------
+
+    def _check_open(self, view: WorkflowView, step: Step) -> None:
+        """Before every external call: the step is still ours to run."""
+        core = self.e.core
+        if (
+            records.get_step(core, step.id).state != "running"
+            or records.get_workflow(core, view.workflow.id).status != "active"
+            or core.get_task(view.task.id).status in ("done", "cancelled")
+        ):
+            raise _Gone(step.id)
+
+    def _finish(
+        self,
+        op_id: str,
+        state: str,
+        receipt: dict | None = None,
+        *,
+        error: str | None = None,
+    ) -> None:
+        core = self.e.core
+        with core.tx():
+            if not transitions.cas_op_tx(
+                core, op_id, _LIVE_OPS, state, receipt=receipt, error=error
+            ):
+                raise Conflict(f"publication op {op_id} is no longer open")
+
+    def _attempt(self, op_id: str) -> None:
+        core = self.e.core
+        with core.tx():
+            if not transitions.cas_op_tx(
+                core, op_id, _LIVE_OPS, "attempted", attempt=True
+            ):
+                raise Conflict(f"publication op {op_id} is no longer open")
+
+    # --- agent configuration in a not-approved draft (plan review I6) ---------
+
+    def _needs_agent_config_allow(
+        self, view: WorkflowView, step: Step, cand: Candidate
+    ) -> bool:
+        if not step.input.get("not_approved") or not _config_paths(step, cand):
+            return False
+        return not agent_config_allowed(
+            self.e.core,
+            view.workflow.id,
+            cand,
+            step.input.get("agent_config_allowed_by"),
+        )
+
+    async def _ask_agent_config_allow(
+        self, view: WorkflowView, step: Step, cand: Candidate
+    ) -> None:
+        """The agent-config question, in one transaction with the step's
+        close. Deviation (reported): the step closes `superseded`, not
+        `succeeded` - a succeeded publish step with no open step reads as
+        "delivered" to `decide`, and nothing was published."""
+        e, core, wf = self.e, self.e.core, view.workflow
+        paths = _config_paths(step, cand)
+        qid = new_id("q")
+        keep = {k: v for k, v in step.input.items() if k not in LAUNCH_KEYS}
+        q_body = {
+            "gate": "agent_config",
+            "context": "publish_draft",
+            "candidate_id": cand.id,
+            "paths": paths,
+            "detail": (
+                "This draft PR would publish changes to agent configuration: "
+                f"{', '.join(paths)}. Allow?"
+            ),
+            "actions": ["allow", "manual", "cancel"],
+            "plan": {
+                "allow": {
+                    "next": "publish",
+                    "purpose": "retry",
+                    "input": {**keep, "agent_config_allowed_by": qid},
+                }
+            },
+        }
+        with core.tx():
+            if not transitions.cas_step_tx(
+                core,
+                step.id,
+                records.OPEN_STATES,
+                "superseded",
+                error="waiting for the operator to allow agent configuration",
+            ):
+                raise Conflict(f"step {step.id} is not open")
+            questions.raise_tx(
+                core,
+                wf_id=wf.id,
+                step_id=step.id,
+                kind="approval",
+                body=q_body,
+                question_id=qid,
+            )
+        await e.notify_workflow_question(wf.id)
+
+    # --- base moved (spec §8.5) ------------------------------------------------
+
+    async def _base_moved(
+        self,
+        view: WorkflowView,
+        step: Step,
+        cand: Candidate,
+        fetched: gitops.Fetched,
+        paths: list[str],
+    ) -> None:
+        e, core, wf = self.e, self.e.core, view.workflow
+        repo = e.config.repo(view.task.repo)
+        auth = await e.remote_auth()
+        remote = await asyncio.to_thread(
+            gitops.ls_remote, auth, repo, wf.repo_slug, wf.branch
+        )
+        ours = [
+            str(op.receipt.get("sha"))
+            for op in records.ops_of(core, wf.id)
+            if op.kind == "push" and op.state == "succeeded" and op.receipt
+        ]
+        # The branch is on GitHub already (ours or not): merge, never rebase.
+        pushed_sha = remote or (ours[-1] if ours else None)
+        target = fetched.target_sha
+        if pushed_sha is not None:
+            reason = (
+                f"merge origin/{wf.base_ref} at {target[:12]} into {wf.branch}; do "
+                f"not rebase or rewrite: {pushed_sha[:12]} is already on GitHub and "
+                "Switchboard never force-pushes"
+            )
+        else:
+            reason = f"rebase onto origin/{wf.base_ref} at {target[:12]}"
+        keep = {k: v for k, v in step.input.items() if k not in LAUNCH_KEYS}
+        plan: dict[str, dict] = {
+            "publish_anyway": {
+                "next": "publish",
+                "purpose": "retry",
+                "input": {**keep, "allow_conflicts": True},
+            }
+        }
+        actions = ["publish_anyway", "manual", "cancel"]
+        if wf.rebuilds_used < e.config.settings.delivery.rebuild_cap:
+            actions.insert(0, "rebuild")
+            plan["rebuild"] = {
+                "next": "build",
+                "purpose": "rebuild",
+                "rebuild": True,
+                "input": {
+                    "fixup": {
+                        "kind": "conflicts",
+                        "reason": reason,
+                        "paths": paths,
+                        "target_ref": fetched.target_ref,
+                        "target_sha": target,
+                        "pushed": pushed_sha is not None,
+                    }
+                },
+            }
+        shown = ", ".join(paths[:MAX_CONFLICT_PATHS])
+        if len(paths) > MAX_CONFLICT_PATHS:
+            shown += f" and {len(paths) - MAX_CONFLICT_PATHS} more"
+        await e.fail_step(
+            view,
+            step,
+            error_kind="base_moved",
+            detail=(
+                f"origin/{wf.base_ref} moved to {target[:12]} and conflicts with "
+                f"candidate c{cand.seq} ({cand.head_sha[:12]}) in: {shown}"
+            ),
+            actions=actions,
+            plan=plan,
+        )
+
+    # --- the push -------------------------------------------------------------
+
+    async def _push(
+        self, view: WorkflowView, step: Step, cand: Candidate, repo: RepoConfig
+    ) -> bool:
+        e, core, wf = self.e, self.e.core, view.workflow
+        auth = await e.remote_auth()
+        key = f"push:{wf.repo_slug}:{wf.branch}:{cand.head_sha}"
+        with core.tx():
+            op_id = transitions.insert_op_tx(
+                core,
+                wf_id=wf.id,
+                candidate_id=cand.id,
+                kind="push",
+                op_key=key,
+                request={
+                    "url": gitops.remote_url(wf.repo_slug),
+                    "refspec": f"{cand.head_sha}:refs/heads/{wf.branch}",
+                },
+            )
+        for n in range(PUSH_ATTEMPTS + 1):
+            op = records.get_op(core, op_id)
+            if op.state == "succeeded":
+                return True
+            if op.state == "failed":
+                await e.fail_step(
+                    view,
+                    step,
+                    error_kind="push_refused",
+                    detail=op.error or "the push was refused",
+                    actions=["manual", "cancel"],
+                )
+                return False
+            self._check_open(view, step)
+            if op.state in ("attempted", "uncertain"):  # reconcile, never blind
+                remote = await asyncio.to_thread(
+                    gitops.ls_remote, auth, repo, wf.repo_slug, wf.branch
+                )
+                if remote == cand.head_sha:
+                    self._finish(
+                        op_id,
+                        "succeeded",
+                        {
+                            "kind": "push",
+                            "sha": remote,
+                            "branch": wf.branch,
+                            "adopted": True,
+                            "at": core.now(),
+                        },
+                    )
+                    return True  # also on the last pass: never a push_failed
+                if remote is not None and not await asyncio.to_thread(
+                    _descends, repo, remote, cand.head_sha
+                ):
+                    why = foreign_or_ours(core, wf, remote)
+                    self._finish(op_id, "failed", error=why)
+                    await e.fail_step(
+                        view,
+                        step,
+                        error_kind="push_refused",
+                        detail=why,
+                        actions=["manual", "cancel"],
+                    )
+                    return False
+                # absent, or an ancestor of ours: a (fast-forward) push again
+            if n == PUSH_ATTEMPTS:
+                break
+            self._attempt(op_id)
+            pushed = await asyncio.to_thread(
+                gitops.push_sha, auth, repo, wf.repo_slug, cand.head_sha, wf.branch
+            )
+            if pushed.ok:
+                self._finish(
+                    op_id,
+                    "succeeded",
+                    {
+                        "kind": "push",
+                        "sha": cand.head_sha,
+                        "branch": wf.branch,
+                        "adopted": False,
+                        "at": core.now(),
+                    },
+                )
+            else:  # plan review I9: any non-zero push is uncertain; the next
+                # pass reconciles with ls-remote (adopt, fast-forward, refuse)
+                self._finish(op_id, "uncertain", error=pushed.detail[:500])
+                await self.sleep(backoff(n))
+        await e.fail_step(
+            view,
+            step,
+            error_kind="push_failed",
+            detail=f"the push did not succeed after {PUSH_ATTEMPTS} attempts",
+            actions=["retry_step", "manual", "cancel"],
+        )
+        return False
+
+    # --- the pull request -------------------------------------------------------
+
+    async def _pr(
+        self, view: WorkflowView, step: Step, cand: Candidate, repo: RepoConfig
+    ) -> dict | None:
+        e, core, wf = self.e, self.e.core, view.workflow
+        not_approved = bool(step.input.get("not_approved"))
+        draft = not_approved or repo.publish.draft
+        try:
+            login = await github_pr.gh_login(e.github, runner=e.gh_runner)
+        except GitHubError as exc:
+            await e.fail_step(
+                view,
+                step,
+                error_kind="pr_failed",
+                detail=f"could not read Switchboard's GitHub login: {exc}",
+                actions=["retry_step", "manual", "cancel"],
+            )
+            return None
+        key = f"pr:{wf.repo_slug}:{wf.branch}:{wf.base_ref}"
+        with core.tx():
+            op_id = transitions.insert_op_tx(
+                core,
+                wf_id=wf.id,
+                candidate_id=cand.id,
+                kind="pr",
+                op_key=key,
+                request={
+                    "slug": wf.repo_slug,
+                    "head": wf.branch,
+                    "base": wf.base_ref,
+                    "draft": draft,
+                    "login": login,
+                },
+            )
+        for n in range(PR_ATTEMPTS + 1):
+            op = records.get_op(core, op_id)
+            if op.state == "succeeded" and op.receipt is not None:
+                return op.receipt
+            if op.state == "failed":
+                await e.fail_step(
+                    view,
+                    step,
+                    error_kind="pr_refused",
+                    detail=op.error or "a pull request for the branch exists",
+                    actions=["manual", "cancel"],
+                )
+                return None
+            self._check_open(view, step)
+            # Reconcile first, always: ours (by login: forks' PRs of a branch
+            # with the same name never crowd ours out), then everyone's.
+            try:
+                ours = await github_pr.list_prs(
+                    e.github,
+                    slug=wf.repo_slug,
+                    head=wf.branch,
+                    base=wf.base_ref,
+                    author=login,
+                    runner=e.gh_runner,
+                )
+                everyone = await github_pr.list_prs(
+                    e.github,
+                    slug=wf.repo_slug,
+                    head=wf.branch,
+                    base=wf.base_ref,
+                    runner=e.gh_runner,
+                )
+            except GitHubError as exc:
+                log.warning("listing PRs for %s failed: %s", wf.branch, exc)
+                if n == PR_ATTEMPTS:
+                    break
+                await self.sleep(backoff(n))
+                continue
+            ours = [p for p in ours if p.author == login]
+            mine = [p for p in ours if p.state == "OPEN"]
+            match = next((p for p in mine if p.head_sha == cand.head_sha), None)
+            if match is not None:
+                return self._pr_receipt(
+                    op_id,
+                    match,
+                    cand,
+                    draft,
+                    login,
+                    adopted=True,
+                    not_approved=not_approved,
+                )
+            blocking = [p for p in ours if p.state != "OPEN"]
+            blocking += [p for p in everyone if p.author != login]
+            if blocking:
+                b = blocking[0]
+                why = (
+                    f"a pull request for {wf.branch} already exists ({b.url}, "
+                    f"{b.state.lower()}, by {b.author}); Switchboard opens "
+                    "exactly one PR per branch and will not open another"
+                )
+                self._finish(op_id, "failed", error=why)
+                await e.fail_step(
+                    view,
+                    step,
+                    error_kind="pr_refused",
+                    detail=why,
+                    actions=["manual", "cancel"],
+                )
+                return None
+            if mine:  # ours, open, at another SHA: GitHub has not caught up
+                if n == PR_ATTEMPTS:
+                    break
+                await self.sleep(backoff(n))
+                continue
+            if n == PR_ATTEMPTS:
+                break
+            rows = body_rows(core, view, step, cand)  # SQLite, on the loop
+            body_file = await asyncio.to_thread(
+                _make_body, e.state_dir, op_id, repo, rows
+            )  # git and file IO, in a thread
+            self._check_open(view, step)
+            self._attempt(op_id)
+            try:
+                url = await github_pr.create_pr(
+                    e.github,
+                    slug=wf.repo_slug,
+                    base=wf.base_ref,
+                    head=wf.branch,
+                    title=body.title(view.task.title),
+                    body_file=body_file,
+                    draft=draft,
+                    runner=e.gh_runner,
+                    timeout=CREATE_TIMEOUT,
+                )
+                pr = await github_pr.view_pr(
+                    e.github, url=url, slug=wf.repo_slug, runner=e.gh_runner
+                )
+            except GitHubError as exc:  # GhUncertain / GhFailed: may exist
+                self._finish(op_id, "uncertain", error=str(exc)[:500])
+                await self.sleep(backoff(n))
+                continue  # the next pass lists before it creates
+            return self._pr_receipt(
+                op_id,
+                pr,
+                cand,
+                draft,
+                login,
+                adopted=False,
+                not_approved=not_approved,
+            )
+        await e.fail_step(
+            view,
+            step,
+            error_kind="pr_failed",
+            detail=(
+                f"the pull request could not be confirmed after {PR_ATTEMPTS} attempts"
+            ),
+            actions=["retry_step", "manual", "cancel"],
+        )
+        return None
+
+    def _pr_receipt(
+        self,
+        op_id: str,
+        pr: github_pr.PrInfo,
+        cand: Candidate,
+        draft: bool,
+        login: str,
+        *,
+        adopted: bool,
+        not_approved: bool,
+    ) -> dict:
+        """Spec §8.3's receipt, stored with the op `succeeded`."""
+        receipt = {
+            "kind": "pr",
+            "number": pr.number,
+            "url": pr.url,
+            "head_sha": cand.head_sha,
+            "pr_head_sha": pr.head_sha,
+            "base_ref": records.get_workflow(self.e.core, cand.workflow_id).base_ref,
+            "draft": pr.is_draft if adopted else draft,
+            "author": login,
+            "adopted": adopted,
+            "not_approved": not_approved,
+            "at": self.e.core.now(),
+        }
+        self._finish(op_id, "succeeded", receipt)
+        return receipt
+
+
+# --- recovery ----------------------------------------------------------------------
+
+
+def recover(engine: Any) -> None:
+    """Daemon start (from `engine.recover()`): nothing is in flight, so an op
+    left `attempted` by a crash is `uncertain` (its effect may have
+    happened); the publish step, kicked with its active workflow, reconciles
+    it before any retry. Until then `attempted` would refuse every close,
+    `manual` and `cancel` ("publication in progress") forever."""
+    core = engine.core
+    rows = core.conn.execute(
+        "SELECT id FROM publication_ops WHERE state = 'attempted'"
+    ).fetchall()
+    for row in rows:
+        with core.tx():
+            transitions.cas_op_tx(
+                core,
+                row["id"],
+                ("attempted",),
+                "uncertain",
+                error="the daemon restarted during this call; reconcile",
+            )

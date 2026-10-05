@@ -805,3 +805,264 @@ World.spec_for_step_run = _spec_for_step_run  # type: ignore[attr-defined]
 World.raise_routine_question = _raise_routine_question  # type: ignore[attr-defined]
 World.resend_after_restart = _resend_after_restart  # type: ignore[attr-defined]
 # end M4 Task 13a
+
+
+# M4 Task 15
+# Publication rows by raw SQL (plan review I14: not Task 14's writers).
+# `world.publishable(...)` brings a delivery to an open publish step: a real
+# build worktree on sb/<task> with the given files committed, a candidate at
+# that commit, a passed validation with one required receipt and its digest,
+# an accepted verdict bound to them, and (not_approved=True) the answered cap
+# question the publish_draft input names. Pass `delivery=` to add another
+# candidate to the same delivery (the earlier ones are superseded) and
+# `from_sha=` to commit on top of another commit (a sibling candidate).
+
+
+@dataclass(frozen=True)
+class Publishable:
+    delivery: Delivery
+    wf_id: str
+    task_id: str
+    candidate_id: str
+    seq: int
+    head_sha: str
+    base_sha: str
+    step_id: str
+    worktree: Path
+    branch: str
+
+
+def _t15_build_worktree(self: World, d: Delivery) -> Path:
+    from switchboard.core import worktrees
+
+    wf = records.get_workflow(self.core, d.wf_id)
+    assert wf.start_sha is not None
+    path, branch = worktrees.ensure_worktree_at(
+        self.repo, self.config.settings.worktree_root, d.task_id, wf.start_sha
+    )
+    self.core.set_task_worktree(d.task_id, str(path), branch)
+    live = records.live_workspaces(self.core, d.task_id)
+    if not any(w.kind == "build" and Path(w.path) == path for w in live):
+        transitions.add_workspace(
+            self.core,
+            task_id=d.task_id,
+            kind="build",
+            path=str(path),
+            sha=wf.start_sha,
+        )
+    return path
+
+
+def _t15_closed_step_tx(self: World, wf_id: str, kind: str) -> str:
+    sid = transitions.insert_step_tx(self.core, wf_id, kind)
+    transitions.cas_step_tx(self.core, sid, ("pending",), "succeeded")
+    return sid
+
+
+def _t15_publishable(
+    self: World,
+    *,
+    delivery: Delivery | None = None,
+    files: dict[str, str] | None = None,
+    from_sha: str | None = None,
+    status: str = "approved",
+    verdict: str = "approved",
+    validation_digest: str = DIGEST,
+    not_approved: bool = False,
+    unresolved: list[dict] | None = None,
+    allowed_by: str | None = None,
+) -> Publishable:
+    core = self.core
+    d = delivery or self.deliver()
+    wf = records.get_workflow(core, d.wf_id)
+    assert wf.start_sha is not None
+    path = _t15_build_worktree(self, d)
+    if from_sha is not None:
+        _git_in(path, "reset", "-q", "--hard", from_sha)
+    files = files or {"health.py": "def health():\n    return 200\n"}
+    for name, text in files.items():
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_text(text)
+    _git_in(path, "add", "-A")
+    _git_in(path, *GIT_ID, "commit", "-q", "-m", f"add {', '.join(files)}")
+    head = _git_in(path, "rev-parse", "HEAD")
+    tree = _git_in(path, "rev-parse", "HEAD^{tree}")
+    base = _git_in(path, "merge-base", head, wf.start_sha)
+    changed = [
+        {"path": p, "added": t.count("\n"), "deleted": 0, "untracked": False}
+        for p, t in files.items()
+    ]
+    now = core.now()
+    cid, vid, oid, vdid = new_id("cd"), new_id("va"), new_id("so"), new_id("vd")
+    with core.tx():
+        if (open_ := records.open_step(core, d.wf_id)) is not None:
+            transitions.cas_step_tx(core, open_.id, (open_.state,), "superseded")
+        freeze = _t15_closed_step_tx(self, d.wf_id, "freeze")
+        seq = len(records.candidates_of(core, d.wf_id)) + 1
+        core.conn.execute(
+            "UPDATE candidates SET status = 'superseded' WHERE workflow_id = ?",
+            (d.wf_id,),
+        )
+        core.conn.execute(
+            "INSERT INTO candidates (id, workflow_id, step_id, seq, branch, head_sha,"
+            " tree_sha, base_sha, target_ref, target_sha, changed_json,"
+            " files_changed, insertions, deletions, agent_config_paths_json,"
+            " status, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+            (
+                cid,
+                d.wf_id,
+                freeze,
+                seq,
+                wf.branch,
+                head,
+                tree,
+                base,
+                "refs/switchboard/target/main",
+                wf.start_sha,
+                json.dumps(changed),
+                len(files),
+                sum(c["added"] for c in changed),
+                json.dumps(gitops.agent_config_paths(list(files))),
+                status,
+                now,
+                now,
+            ),
+        )
+        _t15_closed_step_tx(self, d.wf_id, "validate")
+        attempt = len(records.validations_of(core, cid)) + 1
+        core.conn.execute(
+            "INSERT INTO validations (id, candidate_id, attempt, status,"
+            " config_digest, evidence_digest, started_at, finished_at)"
+            " VALUES (?, ?, ?, 'passed', ?, ?, ?, ?)",
+            (vid, cid, attempt, "sha256:" + "c" * 64, validation_digest, now, now),
+        )
+        core.conn.execute(
+            "INSERT INTO validation_receipts (id, validation_id, seq, name,"
+            " argv_json, cwd, required, network, status, exit_code, timed_out,"
+            " duration_ms, runner_json, started_at, finished_at)"
+            " VALUES (?, ?, 1, 'unit', ?, '.', 1, 0, 'passed', 0, 0, 81000, '{}',"
+            " ?, ?)",
+            (new_id("rc"), vid, json.dumps(["uv", "run", "pytest", "-q"]), now, now),
+        )
+        review = _t15_closed_step_tx(self, d.wf_id, "review")
+        core.conn.execute(
+            "INSERT INTO step_outputs (id, step_id, kind, schema, author, status,"
+            " body_json, sha256, created_at) VALUES (?, ?, 'verdict',"
+            " 'switchboard.verdict/1', 'review', 'accepted', '{}', ?, ?)",
+            (oid, review, "f" * 64, now),
+        )
+        core.conn.execute(
+            "INSERT INTO verdicts (id, candidate_id, step_id, output_id, runtime,"
+            " account, persona_id, verdict, reviewed_sha, base_sha,"
+            " evidence_digest, status, packets_json, notes_json, summary_plain,"
+            " created_at) VALUES (?, ?, ?, ?, 'codex', 'codex-a', ?, ?, ?, ?, ?,"
+            " 'accepted', '[]', ?, 'Looks right; tests cover it.', ?)",
+            (
+                vdid,
+                cid,
+                review,
+                oid,
+                self.personas["review"],
+                verdict,
+                head,
+                base,
+                DIGEST,
+                json.dumps([{"file": None, "line": None, "text": "nit: naming"}]),
+                now,
+            ),
+        )
+        inp: dict[str, Any] = {
+            "candidate_id": cid,
+            "verdict_id": vdid,
+            "not_approved": False,
+        }
+        if not_approved:
+            qid = new_id("q")
+            core.conn.execute(
+                "INSERT INTO workflow_questions (id, workflow_id, step_id, kind,"
+                " body_json, status, answer_json, answered_by, answered_via,"
+                " answered_at, created_at) VALUES (?, ?, ?, 'failure', ?,"
+                " 'answered', ?, 'user', 'api', ?, ?)",
+                (
+                    qid,
+                    d.wf_id,
+                    review,
+                    json.dumps(
+                        {
+                            "error_kind": "cap",
+                            "actions": ["publish_draft", "manual", "cancel"],
+                            "plan": {"publish_draft": {"next": "publish"}},
+                        }
+                    ),
+                    json.dumps({"action": "publish_draft"}),
+                    now,
+                    now,
+                ),
+            )
+            inp = {
+                "candidate_id": cid,
+                "not_approved": True,
+                "unresolved": unresolved
+                if unresolved is not None
+                else [
+                    {
+                        "ref": "vd_000000000001/p1",
+                        "severity": "Critical",
+                        "file": "health.py",
+                        "line_start": 1,
+                        "line_end": 2,
+                        "summary_plain": "health() ignores the database",
+                    }
+                ],
+                "cap_question": qid,
+                "agent_config_paths": gitops.agent_config_paths(list(files)),
+                "agent_config_allowed_by": allowed_by,
+            }
+        step = transitions.insert_step_tx(core, d.wf_id, "publish", input=inp)
+    return Publishable(
+        delivery=d,
+        wf_id=d.wf_id,
+        task_id=d.task_id,
+        candidate_id=cid,
+        seq=seq,
+        head_sha=head,
+        base_sha=base,
+        step_id=step,
+        worktree=path,
+        branch=wf.branch,
+    )
+
+
+def _t15_bare_sha(self: World, branch: str) -> str | None:
+    res = subprocess.run(
+        ["git", "--git-dir", str(self.bare), "rev-parse", "--verify", "-q",
+         f"refs/heads/{branch}"],
+        capture_output=True, text=True, env=_ENV,
+    )  # fmt: skip
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def _t15_push_to_bare(self: World, cwd: Path, sha: str, branch: str) -> None:
+    """A push straight into the bare "GitHub" remote (not through Core)."""
+    _run(
+        "git", "push", "-q", "-f", str(self.bare), f"{sha}:refs/heads/{branch}", cwd=cwd
+    )
+
+
+def _t15_telegram_notices(self: World) -> list[str]:
+    """The texts of the Core notices the engine posted (`notify_operator`)."""
+    return [self.core.get_message(mid).text for mid in self.notices]
+
+
+def _t15_prs(self: World) -> list[dict]:
+    return list(self.gh_state()["prs"])
+
+
+World.publishable = _t15_publishable  # type: ignore[attr-defined]
+World.build_worktree = _t15_build_worktree  # type: ignore[attr-defined]
+World.bare_sha = _t15_bare_sha  # type: ignore[attr-defined]
+World.push_to_bare = _t15_push_to_bare  # type: ignore[attr-defined]
+World.telegram_notices = property(_t15_telegram_notices)  # type: ignore[attr-defined]
+World.prs = _t15_prs  # type: ignore[attr-defined]
+# end M4 Task 15
