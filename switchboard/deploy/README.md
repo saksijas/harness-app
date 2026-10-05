@@ -370,8 +370,15 @@ sets for its CLI (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`,
 `PWD`), plus the git pin of every run (read-only runs set all of these, build runs a subset): `GIT_DIR`, `GIT_COMMON_DIR`,
 `GIT_WORK_TREE`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`, `GIT_OPTIONAL_LOCKS`,
 `GIT_PAGER`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`,
-`GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GIT_CONFIG_KEY_2` and `GIT_CONFIG_VALUE_2`,
-14 names (see "Accepted risk: workers can write the repo's `.git`" above). The Codex rule keeps
+`GIT_CONFIG_KEY_1`, `GIT_CONFIG_VALUE_1`, `GIT_CONFIG_KEY_2`, `GIT_CONFIG_VALUE_2`,
+and (M4) `GIT_CONFIG_KEY_3`, `GIT_CONFIG_VALUE_3`, `GIT_CONFIG_KEY_4` and
+`GIT_CONFIG_VALUE_4`, 18 names (see "Accepted risk: workers can write the repo's `.git`"
+above). M4 read-only runs set `safe.directory` for their own checkout and repo in pairs 3
+and 4 (git's "dubious ownership" check, with `GIT_CONFIG_GLOBAL=/dev/null` hiding the
+worker's own entries); `codex-worker` admits a `safe.directory` pair only when it resolves
+to that run's own work tree or repository. Update the sudoers file before the M4 daemon:
+an M3 sudoers drops pairs 3 and 4 and `codex-worker` refuses every read-only Codex run.
+M4 adds a third rule, `check-worker` as `sbworker`, with no `env_keep` at all. The Codex rule keeps
 the same git names; `codex-worker` validates them: the three paths must name one task
 (`/srv/switchboard/repos/<alias>/.git`, its `worktrees/<task>`, and
 `/srv/switchboard/worktrees/<repo>/<task>`, after `realpath`), the switches may only be

@@ -212,15 +212,19 @@ async def test_read_only_runs_get_the_pinned_git_env(tmp_path) -> None:
     assert env["GIT_CONFIG_GLOBAL"] == os.devnull
     assert env["GIT_OPTIONAL_LOCKS"] == "0"
     assert env["GIT_PAGER"] == "cat"
-    pairs = {
-        env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"]
+    # M4 Task 10: a list, not a dict (two safe.directory pairs), and the run's
+    # own checkout and repo appended after the three fixed pairs.
+    pairs = [
+        (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"])
         for i in range(int(env["GIT_CONFIG_COUNT"]))
-    }
-    assert pairs == {
-        "core.fsmonitor": "false",
-        "core.hooksPath": os.devnull,
-        "core.pager": "cat",
-    }
+    ]
+    assert pairs == [
+        ("core.fsmonitor", "false"),
+        ("core.hooksPath", os.devnull),
+        ("core.pager", "cat"),
+        ("safe.directory", str(s.cwd)),
+        ("safe.directory", str(s.git_dir.parent)),
+    ]
     assert env["CLAUDE_CONFIG_DIR"] == str(s.config_dir)  # isolation kept
 
 

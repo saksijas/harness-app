@@ -69,7 +69,7 @@ import yaml
 
 from switchboard import doctor
 from switchboard.cli import main
-from switchboard.config import AccountConfig
+from switchboard.config import AccountConfig, ReviewConfig  # M4 Task 10
 from switchboard.doctor import (
     LSATTR,
     PROBE,
@@ -86,6 +86,9 @@ VERSION = CommandResult(0, "2.1.285 (Claude Code)\n", "")
 WORKER_UID = 1001
 OPEN = CommandResult(0, "OPEN 0\n", "")
 DENIED = CommandResult(0, f"DENIED {WORKER_UID}\n", "")
+# M4 Task 10: what FakeRunner answers to doctor's `git --no-pager version`.
+GIT_VERSION_ARGV = ["git", "--no-pager", "version"]
+GIT_OK = CommandResult(0, "git version 2.45.2\n", "")
 
 
 def immutable(path: str) -> CommandResult:
@@ -142,6 +145,8 @@ class FakeRunner:
         self.calls.append(argv)
         if argv[0] == LSATTR:
             return self.lsattr.get(argv[-1], immutable(argv[-1]))
+        if argv == GIT_VERSION_ARGV:  # M4 Task 10
+            return self.controls.get("git version", GIT_OK)
         if argv[-1] == "--version":
             return self.version
         if argv[0] != SUDO:
@@ -217,6 +222,8 @@ def test_isolated_host_passes(host) -> None:
         "github",
         # M3c integration fixes: always on a server (claude-worker needs them)
         "accounts dir", "claude homes",
+        # M4 Task 10: always reported (no validation block: PASS, skipped)
+        "git version", "delivery sandbox", "delivery app",
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail
@@ -1795,3 +1802,348 @@ def test_the_gh_keychain_probe_runs_with_the_canary_on_macos_only(tmp_path) -> N
         calls.clear()
         assert "gh keychain" not in by_name(run_checks(cfg, {}, wrapped, **kw))
         assert calls == []
+
+
+# --- M4 Task 10: delivery checks ---------------------------------------------
+# Failure modes (each a runtime surprise doctor must turn into a FAIL with a
+# fix): (1) git older than 2.38 (no `merge-tree --write-tree`) fails at the
+# first freeze; unparseable `git version` output must not read as new enough;
+# (2) no sandbox for validation (no check-worker on a server, no bwrap on a
+# Linux laptop, no sandbox-exec on macOS), or the sandbox module missing from
+# this build, while a repo has a validation block; (3) a server whose repos
+# list gained a validation block through `Config.reload_repos` (model_copy
+# skips Config's own validator) without `delivery.check_worker_cli`: the
+# runner would otherwise run candidate code as the daemon user; (4) the
+# daemon's sudo cannot run check-worker as the worker user (rule missing);
+# the hop or wrapper not root-owned or writable by others; (5) on macOS a
+# `network: true` command without the repo's `validation.macos_network: true`
+# opt-in (plan review I3); (6) no GitHub slug at all, or `github: octo/app`
+# while remote.origin.url names evil/app (publication refuses it too); (7)
+# `review.checklist` missing at refs/heads/<default_branch>; (8) gh not
+# logged in (the M3c `github auth` result is reused: no second gh call) or
+# GitHub not configured; (9) doctor runs a validation command or repo code;
+# (10) a repo without a validation block reported as broken (it is a
+# manual-only repo, which is fine).
+
+
+def deliver_repo(
+    config, *, github="octo/app", origin=None, checklist=None, commands=None
+):
+    """config.repos[0] as a real git repo with a validation block. Its one
+    command would leave a marker if anything ever ran it."""
+    from tests.test_worktrees import git as run_git
+    from tests.test_worktrees import make_repo
+
+    repo = config.repos[0]
+    make_repo(repo.path)
+    if origin is not None:
+        run_git("config", "remote.origin.url", origin, cwd=repo.path)
+    if checklist is not None:
+        (repo.path / checklist).parent.mkdir(parents=True, exist_ok=True)
+        (repo.path / checklist).write_text("- [ ] tests\n")
+        run_git("add", checklist, cwd=repo.path)
+        run_git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "cl",
+                cwd=repo.path)  # fmt: skip
+    marker = repo.path.parent / "validation-ran"
+    validation = {
+        "commands": commands or [{"name": "unit", "run": ["touch", str(marker)]}]
+    }
+    update = {"github": github, "validation": validation}
+    if checklist is not None:
+        update["review"] = {"checklist": checklist}
+    # model_validate, not model_copy: nested dicts become the real models.
+    config.repos[0] = type(repo).model_validate({**repo.model_dump(), **update})
+    return marker
+
+
+@pytest.fixture
+def sandbox_ok(monkeypatch):
+    """Task 5's validation.sandbox_problem, as a stand-in module (the doctor
+    imports it lazily); `problem` is what it answers."""
+    import types
+
+    module = types.ModuleType("switchboard.workflow.validation")
+    state = {"problem": None, "calls": []}
+
+    def sandbox_problem(config, platform=sys.platform):
+        state["calls"].append(platform)
+        return state["problem"]
+
+    module.sandbox_problem = sandbox_problem
+    monkeypatch.setitem(sys.modules, "switchboard.workflow.validation", module)
+    return state
+
+
+GH_OK = Check("github auth", True, "Logged in to github.com account octo")
+
+
+def gh_configured(config, tmp_path):
+    config.settings.gh_config_dir = tmp_path / "gh"
+
+
+def test_delivery_checks(tmp_path, config, sandbox_ok) -> None:
+    """The plan's test: too-old git and a missing checklist both FAIL."""
+    deliver_repo(config)
+    config.repos[0] = config.repos[0].model_copy(
+        update={"review": ReviewConfig(checklist="docs/missing.md")}
+    )
+    runner = FakeRunner(
+        controls={"git version": CommandResult(0, "git version 2.37.1", "")}
+    )
+    checks = by_name(doctor.delivery_checks(config, runner=runner))
+    assert not checks["git version"].ok and "2.38" in checks["git version"].detail
+    assert "fix: upgrade git" in checks["git version"].detail
+    assert not checks["delivery app"].ok
+    assert "docs/missing.md" in checks["delivery app"].detail
+
+
+@pytest.mark.parametrize(
+    ("output", "ok"),
+    [
+        ("git version 2.38.0\n", True),
+        ("git version 2.54.0 (Apple Git-157)\n", True),
+        ("git version 3.0.1\n", True),
+        ("git version 2.37.9\n", False),
+        ("git version 1.99.0\n", False),
+        ("OPEN 0\n", False),  # not a version: never "new enough"
+        ("", False),
+    ],
+)
+def test_git_version_needs_merge_tree_write_tree(
+    tmp_path, config, sandbox_ok, output, ok
+) -> None:
+    deliver_repo(config)
+    runner = FakeRunner(controls={"git version": CommandResult(0, output, "")})
+    check = by_name(doctor.delivery_checks(config, runner))["git version"]
+    assert check.ok is ok, check.detail
+    if not ok:
+        assert "fix:" in check.detail
+
+
+def test_git_version_failing_to_run_is_a_fail(tmp_path, config, sandbox_ok) -> None:
+    deliver_repo(config)
+    runner = FakeRunner(controls={"git version": CommandResult(127, "", "no git")})
+    check = by_name(doctor.delivery_checks(config, runner))["git version"]
+    assert not check.ok and "no git" in check.detail
+
+
+def test_a_ready_repo_passes_and_nothing_of_it_runs(
+    tmp_path, config, sandbox_ok
+) -> None:
+    gh_configured(config, tmp_path)
+    marker = deliver_repo(
+        config,
+        github=None,
+        origin="git@github.com:octo/app.git",
+        checklist="docs/review.md",
+    )
+    runner = FakeRunner()
+    checks = by_name(doctor.delivery_checks(config, runner, github_auth=GH_OK))
+    assert all(c.ok for c in checks.values()), checks
+    assert "octo/app" in checks["delivery app"].detail
+    assert checks["delivery sandbox"].ok and sandbox_ok["calls"]
+    # Never a validation command, never a repo program (failure mode 9).
+    assert not marker.exists()
+    assert runner.calls == [GIT_VERSION_ARGV]
+
+
+@pytest.mark.parametrize(
+    ("github", "origin", "ok", "needle"),
+    [
+        ("octo/app", "https://github.com/evil/app.git", False, "evil/app"),
+        ("octo/app", "https://github.com/octo/app.git", True, "octo/app"),
+        ("Octo/App", "https://github.com/octo/app", True, "Octo/App"),
+        ("octo/app", "ssh://git@github.com/octo/app.git", True, "octo/app"),
+        ("octo/app", None, True, "octo/app"),
+        (None, "https://github.com/octo/app.git", True, "octo/app"),
+        (None, "https://gitlab.com/octo/app.git", False, "github:"),
+        (None, None, False, "github:"),
+        ("octo/app", "https://gitlab.com/evil/app.git", True, "octo/app"),
+    ],
+)
+def test_the_github_slug(tmp_path, config, sandbox_ok, github, origin, ok, needle):
+    gh_configured(config, tmp_path)
+    deliver_repo(config, github=github, origin=origin)
+    check = by_name(doctor.delivery_checks(config, FakeRunner(), github_auth=GH_OK))[
+        "delivery app"
+    ]
+    assert check.ok is ok, check.detail
+    assert needle in check.detail
+
+
+def test_github_auth_is_reused_not_rerun(tmp_path, config, sandbox_ok) -> None:
+    deliver_repo(config)
+    runner = FakeRunner()
+    no_gh = by_name(doctor.delivery_checks(config, runner))["delivery app"]
+    assert not no_gh.ok and "switchboard github login" in no_gh.detail
+    gh_configured(config, tmp_path)
+    failed = Check("github auth", False, "gh is not logged in")
+    bad = by_name(doctor.delivery_checks(config, runner, github_auth=failed))
+    assert not bad["delivery app"].ok and "github auth" in bad["delivery app"].detail
+    assert not any("gh" in argv or "auth" in argv for argv in runner.calls)
+
+
+def test_macos_network_needs_the_repo_opt_in(tmp_path, config, sandbox_ok) -> None:
+    gh_configured(config, tmp_path)
+    net = [{"name": "deps", "run": ["npm", "ci"], "network": True}]
+    deliver_repo(config, commands=net)
+
+    def check(platform):
+        checks = doctor.delivery_checks(
+            config, FakeRunner(), platform=platform, github_auth=GH_OK
+        )
+        return by_name(checks)["delivery app"]
+
+    mac = check("darwin")
+    assert not mac.ok and "validation.macos_network: true" in mac.detail
+    assert "deps" in mac.detail
+    assert check("linux").ok  # bubblewrap's namespace confines it
+    validation = config.repos[0].validation.model_copy(update={"macos_network": True})
+    config.repos[0] = config.repos[0].model_copy(update={"validation": validation})
+    assert check("darwin").ok
+
+
+def test_a_repo_without_validation_is_manual_only(tmp_path, config, sandbox_ok):
+    runner = FakeRunner()
+    checks = by_name(doctor.delivery_checks(config, runner))
+    assert checks["delivery app"].ok
+    assert "manual tasks only" in checks["delivery app"].detail
+    assert "validation:" in checks["delivery app"].detail
+    assert checks["delivery sandbox"].ok
+    assert "no repo has a validation block" in checks["delivery sandbox"].detail
+    assert sandbox_ok["calls"] == []  # nothing to sandbox, nothing probed
+    assert checks["git version"].ok and runner.calls == []
+
+
+def test_the_sandbox_problem_is_a_fail(tmp_path, config, sandbox_ok) -> None:
+    deliver_repo(config)
+    sandbox_ok["problem"] = "fix: install bubblewrap (apt install bubblewrap)"
+    check = by_name(doctor.delivery_checks(config, FakeRunner(), platform="linux"))[
+        "delivery sandbox"
+    ]
+    assert not check.ok and "bubblewrap" in check.detail
+    assert sandbox_ok["calls"] == ["linux"]
+
+
+def test_a_build_without_the_sandbox_module_fails_closed(
+    tmp_path, config, monkeypatch
+) -> None:
+    deliver_repo(config)
+    monkeypatch.setitem(sys.modules, "switchboard.workflow.validation", None)
+    check = by_name(doctor.delivery_checks(config, FakeRunner()))["delivery sandbox"]
+    assert not check.ok and "not built" in check.detail
+
+
+SERVER_HOP = Path("/usr/local/bin/check-worker-cli")
+ROOT_FILE = os.stat_result((stat_module.S_IFREG | 0o755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+
+
+def server_delivery(config, tmp_path, monkeypatch, stats=None):
+    """Server mode with a check-worker hop; stat_path answers for the hop and
+    the wrapper (root:root 0755 unless `stats` says otherwise)."""
+    s = config.settings
+    s.worker_user, s.worker_cli = "sbworker", tmp_path / "worker-cli"
+    s.delivery.check_worker_cli = SERVER_HOP
+    table = {
+        str(SERVER_HOP): ROOT_FILE,
+        doctor.CHECK_WORKER: ROOT_FILE,
+        **(stats or {}),
+    }
+
+    def fake_stat(p: str) -> os.stat_result:
+        if p in table:
+            return table[p]
+        raise FileNotFoundError(p)
+
+    monkeypatch.setattr(doctor, "stat_path", fake_stat)
+
+
+def test_server_sandbox_needs_the_sudo_rule(
+    tmp_path, config, sandbox_ok, monkeypatch
+) -> None:
+    deliver_repo(config)
+    server_delivery(config, tmp_path, monkeypatch)
+    runner = FakeRunner()
+    ok = by_name(doctor.delivery_checks(config, runner))["delivery sandbox"]
+    assert ok.ok, ok.detail
+    assert [
+        SUDO, "-n", "-u", "switchboard", "--",
+        SUDO, "-n", "-l", "-u", "sbworker", doctor.CHECK_WORKER,
+    ] in runner.calls  # fmt: skip
+    refused = FakeRunner(
+        probes={"sbworker": CommandResult(1, "", "Sorry, user may not run")}
+    )
+    bad = by_name(doctor.delivery_checks(config, refused))["delivery sandbox"]
+    assert not bad.ok and "sudoers" in bad.detail
+
+
+def test_server_sandbox_files_must_be_root_owned(
+    tmp_path, config, sandbox_ok, monkeypatch
+) -> None:
+    deliver_repo(config)
+    theirs = os.stat_result((stat_module.S_IFREG | 0o755, 0, 0, 1, 999, 0, 0, 0, 0, 0))
+    writable = os.stat_result((stat_module.S_IFREG | 0o775, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+    for path, info in ((str(SERVER_HOP), theirs), (doctor.CHECK_WORKER, writable)):
+        server_delivery(config, tmp_path, monkeypatch, {path: info})
+        check = by_name(doctor.delivery_checks(config, FakeRunner()))[
+            "delivery sandbox"
+        ]
+        assert not check.ok and path in check.detail
+
+
+def test_a_reloaded_validation_block_without_check_worker_fails(
+    tmp_path, config, sandbox_ok, monkeypatch
+) -> None:
+    """Config's own validator refuses this at startup, but Config.reload_repos
+    swaps the list in with model_copy, which skips it (Task 1 concern)."""
+    deliver_repo(config)
+    config.settings.worker_user = "sbworker"
+    assert config.settings.delivery.check_worker_cli is None
+    check = by_name(doctor.delivery_checks(config, FakeRunner()))["delivery sandbox"]
+    assert not check.ok
+    assert "delivery.check_worker_cli" in check.detail and "fix:" in check.detail
+    assert sandbox_ok["calls"] == []  # never judged as a laptop sandbox
+
+
+def test_run_checks_reports_delivery_in_both_modes(tmp_path, host, sandbox_ok) -> None:
+    gh_configured(host, tmp_path)
+    marker = deliver_repo_in_layout(host)
+    server = by_name(run_checks(host, TOKEN, FakeRunner()))
+    for name in ("git version", "delivery sandbox", "delivery app"):
+        assert name in server, name
+    # No check_worker_cli on this server: the reload gap is reported.
+    assert not server["delivery sandbox"].ok
+    host.settings.worker_user = host.settings.worker_cli = None
+    laptop = by_name(run_checks(host, TOKEN, FakeRunner()))
+    for name in ("git version", "delivery sandbox", "delivery app"):
+        assert name in laptop, name
+    # gh `auth status` through FakeRunner's control exits 0: its result is
+    # the one delivery reuses.
+    assert laptop["github auth"].ok and laptop["delivery app"].ok
+    assert not marker.exists()
+
+
+def deliver_repo_in_layout(config):
+    """deliver_repo on the host fixture's prepared (not yet git) repo dir."""
+    import shutil
+
+    shutil.rmtree(config.repos[0].path)
+    return deliver_repo(config, origin="https://github.com/octo/app.git")
+
+
+def test_the_doctor_never_runs_git_in_the_repo_unpinned(
+    tmp_path, config, sandbox_ok, monkeypatch
+) -> None:
+    """A planted core.fsmonitor in the repo's config never runs: doctor's
+    repo reads go through worktrees._run_git (pinned, fsmonitor/hooks off)."""
+    gh_configured(config, tmp_path)
+    deliver_repo(config, checklist="docs/review.md")
+    marker = tmp_path / "fsmonitor-ran"
+    script = tmp_path / "fsmonitor"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    script.chmod(0o755)
+    from tests.test_worktrees import git as run_git
+
+    run_git("config", "core.fsmonitor", str(script), cwd=config.repos[0].path)
+    doctor.delivery_checks(config, FakeRunner(), github_auth=GH_OK)
+    assert not marker.exists()
