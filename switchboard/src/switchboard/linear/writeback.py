@@ -161,8 +161,11 @@ def facts(core: Core, config: Config, task_id: str) -> Facts | None:
     if wf.approved_plan_id:
         summary, criteria = _plan(core, wf.approved_plan_id)
     pr, source = _pr(core, wf.id)
+    # M4L final fixes (16), spec U13: "an earlier write-back" is one that
+    # reached Linear (a succeeded plan op), not merely a journaled one.
     plan_op = core.conn.execute(
-        "SELECT 1 FROM linear_ops WHERE task_id = ? AND milestone = 'plan_approved'",
+        "SELECT 1 FROM linear_ops WHERE task_id = ? AND milestone = 'plan_approved'"
+        " AND state = 'succeeded'",
         (task_id,),
     ).fetchone()
     return Facts(

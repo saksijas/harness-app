@@ -974,3 +974,23 @@ async def test_final_stale_waiting_rows_are_refreshed(linear_world):
     )
     assert rows[kept.id].intake == "needs_confirmation"
     assert w.count("tasks") == 0
+
+
+# M4L final fixes (6): an op's unexpected error no longer fails the whole
+# poll. Failure mode: the cursor never advances and every poll repeats.
+async def test_final_an_op_error_does_not_fail_the_poll(linear_world, monkeypatch):
+    from switchboard.linear.client import LinearClient
+
+    async def boom(self, team_id):
+        raise RuntimeError("boom")
+
+    w = linear_world
+    issue, _ = await _approved(w)
+    monkeypatch.setattr(LinearClient, "team_states", boom)
+    cursor = w.core.get_kv("linear.cursor")
+    later = w.issue("later", labelled_by="me")
+    st = await w.poll()
+    assert st.signed_in and st.last_error is None and st.backoff_until is None
+    assert w.core.get_kv("linear.cursor") != cursor
+    assert w.row(later.id).task_id is not None
+    assert len(w.fake.comment_heads(issue.id)) == 1

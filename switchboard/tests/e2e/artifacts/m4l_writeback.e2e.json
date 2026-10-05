@@ -1614,9 +1614,7 @@
           "linear": {
             "ENG-1": {
               "attachments": [],
-              "comments": [
-                "**Switchboard** \u00b7 delivery stopped: cancelled by the operator."
-              ],
+              "comments": [],
               "state": "Todo"
             }
           },
@@ -1636,14 +1634,6 @@
               "skipped",
               0,
               false
-            ],
-            [
-              "ENG-1",
-              "comment",
-              "stopped",
-              "succeeded",
-              1,
-              false
             ]
           ],
           "requests": [
@@ -1652,8 +1642,7 @@
             "SbIssue",
             "SbTracked",
             "SbCommentCreate",
-            "SbComment",
-            "SbCommentCreate"
+            "SbComment"
           ],
           "rows": [
             [
@@ -1670,7 +1659,7 @@
         "ops": [],
         "prs": [],
         "receipts": [],
-        "step": "2 cancelled: one stopped comment, state unchanged",
+        "step": "2 cancelled: nothing reached Linear, nothing written",
         "steps": [
           [
             1,

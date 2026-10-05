@@ -495,6 +495,9 @@ async def test_unsent_ops_are_skipped_once_the_delivery_stops(outbox_world):
     w.fake.comment(t.issue_id, "x", comment_id=comment.request["comment_id"])
     w.fake.requests.clear()
     await w.pump()
+    # M4L final fixes (16), deliberate: "stopped" is derived once the plan
+    # comment is known to be in Linear (adopted here), so on the next pump.
+    await w.pump()
     state = w.op(t, "state", "plan_approved")
     assert (state.state, state.error, state.attempts) == (
         "skipped",
@@ -522,14 +525,14 @@ async def test_stopped_before_sending_skips_building_now(outbox_world, status):
                 "UPDATE workflows SET status = 'manual' WHERE id = ?", (t.wf_id,)
             )
     await w.pump()
+    await w.pump()
+    # M4L final fixes (16), deliberate (spec U13): Linear never heard the
+    # delivery started, so no "stopped" comment either.
     assert kinds(w.ops(t)) == [
         ("comment", "plan_approved", "skipped"),
         ("state", "plan_approved", "skipped"),
-        ("comment", "stopped", "succeeded"),
     ]
-    heads = w.fake.comment_heads(t.issue_id)
-    assert len(heads) == 1 and heads[0].startswith("**Switchboard** · delivery stopped")
-    assert "building now" not in "".join(w.fake.comments_on(t.issue_id))
+    assert w.fake.comment_heads(t.issue_id) == []
     assert w.fake.state_of(t.issue_id) == "Todo"
 
 
@@ -547,9 +550,10 @@ async def test_a_stopped_uncertain_op_not_in_linear_is_not_resent(outbox_world):
         "skipped",
         "the delivery stopped before this was sent",
     )
-    assert [h.split(":")[0] for h in w.fake.comment_heads(t.issue_id)] == [
-        "**Switchboard** · delivery stopped"
-    ]
+    await w.pump()
+    # M4L final fixes (16), deliberate: the plan comment never reached
+    # Linear, so no "stopped" comment (spec U13).
+    assert w.fake.comment_heads(t.issue_id) == []
 
 
 # --- (16) a comment id taken by someone else ------------------------------------
@@ -622,3 +626,54 @@ async def test_final_cancel_during_the_state_read_sends_nothing(
     )
     assert w.fake.state_of(t.issue_id) == before
     assert "SbIssueUpdateState" not in w.fake.mutations()
+
+
+# M4L final fixes (16), spec U13: "stopped" is written only after an earlier
+# write-back reached Linear (a succeeded plan op). Failure mode: a "delivery
+# stopped" comment on an issue Linear was never told had started.
+async def test_final_stopped_needs_a_succeeded_plan_op(outbox_world):
+    w = outbox_world
+    t = await w.delivery(at="approved", write_state=False)
+    w.fake.fail("SbCommentCreate", "rejected", code="INVALID_INPUT")
+    await w.pump()
+    assert w.op(t, "comment", "plan_approved").state == "failed"
+    await w.cancel(t)
+    await w.pump()
+    assert kinds(w.ops(t)) == [("comment", "plan_approved", "failed")]
+    assert w.fake.comments_on(t.issue_id) == []
+    assert w.outbox.derive() == 0
+
+
+# M4L final fixes (6): one op's unexpected error (a bug, an oversized
+# answer) fails that op with a redacted reason; the pump goes on. Auth,
+# rate-limit and outage errors still propagate (tests above).
+async def test_final_an_unexpected_error_fails_only_that_op(outbox_world, monkeypatch):
+    from switchboard.linear.client import LinearClient
+
+    w = outbox_world
+    t = await w.delivery(at="approved")
+
+    async def boom(self, team_id):
+        raise RuntimeError("secret detail lin_api_" + "X" * 30)
+
+    monkeypatch.setattr(LinearClient, "team_states", boom)
+    assert await w.pump() == 2
+    op = w.op(t, "state", "plan_approved")
+    assert (op.state, op.error) == (
+        "failed",
+        "Switchboard could not send it (an internal error: RuntimeError)",
+    )
+    assert w.op(t, "comment", "plan_approved").state == "succeeded"
+
+
+async def test_final_an_oversized_answer_fails_only_that_op(outbox_world):
+    w = outbox_world
+    t = await w.delivery(at="approved")
+    w.fake.fail("SbTeamStates", "huge")
+    assert await w.pump() == 2
+    op = w.op(t, "state", "plan_approved")
+    assert (op.state, op.error) == (
+        "failed",
+        "Linear's answer was larger than Switchboard reads",
+    )
+    assert w.op(t, "comment", "plan_approved").state == "succeeded"

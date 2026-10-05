@@ -14,7 +14,8 @@ Four worlds, one test each, one artifact (`m4l_writeback`, `worlds.A..D`):
   "not approved by review"; the issue stays In Progress (no review op).
 - C: approved, then cancelled during the build while the plan ops were
   journaled but not sent (a rate limit) -> "building now" and the Started
-  move are skipped, exactly one "delivery stopped" comment, state unchanged.
+  move are skipped, state unchanged, and (M4L final fixes (16), spec U13)
+  no "delivery stopped" comment: Linear never heard the delivery started.
 - D: cancelled at the plan gate -> no Linear mutation at all.
 
 Failure modes: a write before the plan is approved; a duplicate comment
@@ -244,20 +245,20 @@ def test_m4l_writeback_c_cancelled_during_build(tmp_path, monkeypatch):
         wait_status(w, "cancelled")
         w.clock.advance(timedelta(minutes=2))  # past the rate limit
         w.pump()
-        assert w.fake.comment_heads(issue.id) == [
-            "**Switchboard** · delivery stopped: cancelled by the operator."
-        ]
+        w.pump()
+        # M4L final fixes (16), deliberate: no plan op reached Linear, so
+        # no "stopped" comment either (spec U13).
+        assert w.fake.comment_heads(issue.id) == []
         assert w.fake.state_of(issue.id) == "Todo"
         assert "SbIssueUpdateState" not in w.fake.requests
         stopped = "the delivery stopped before this was sent"
         assert _ops(w) == [
             ["comment", "plan_approved", "skipped", stopped],
             ["state", "plan_approved", "skipped", stopped],
-            ["comment", "stopped", "succeeded", None],
         ]
         w.pump()  # nothing more, ever
-        assert len(w.fake.comments_on(issue.id)) == 1
-        w.checkpoint("2 cancelled: one stopped comment, state unchanged")
+        assert w.fake.comments_on(issue.id) == []
+        w.checkpoint("2 cancelled: nothing reached Linear, nothing written")
         assert_no_key(recorded_texts(w), KEY)
         write_world_artifact(w, ART, "C")
     finally:

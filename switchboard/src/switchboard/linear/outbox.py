@@ -49,8 +49,11 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.store import iso, new_id
 from switchboard.linear import writeback
 from switchboard.linear.client import (
+    LinearAuthError,
     LinearClient,
+    LinearRateLimited,
     LinearRejected,
+    LinearUnavailable,
     LinearUncertain,
 )
 from switchboard.workflow import records
@@ -62,6 +65,9 @@ PUMP_LIMIT = 20
 OP_STATES = ("pending", "attempted", "uncertain", "succeeded", "failed", "skipped")
 _LIVE = ("pending", "attempted", "uncertain")
 BAD_REQUEST = "the recorded request is not usable"
+# M4L final fixes (6): one op's own trouble, in Switchboard's words only.
+TOO_LARGE = "Linear's answer was larger than Switchboard reads"
+INTERNAL = "Switchboard could not send it (an internal error: {})"
 STOPPED = "the delivery stopped before this was sent"
 
 # Spec §6.2 derivation: tasks with a Linear row whose workflow reached a
@@ -79,7 +85,7 @@ WHERE li.task_id IS NOT NULL AND (
      WHERE o.task_id = li.task_id AND o.milestone = 'pr_opened'))
   OR (w.status IN ('cancelled', 'manual')
       AND EXISTS (SELECT 1 FROM linear_ops o WHERE o.task_id = li.task_id
-                  AND o.milestone = 'plan_approved')
+                  AND o.milestone = 'plan_approved' AND o.state = 'succeeded')
       AND NOT EXISTS (SELECT 1 FROM linear_ops o WHERE o.task_id = li.task_id
                       AND o.milestone = 'stopped')))
 ORDER BY li.first_seen_at, li.issue_id
@@ -223,9 +229,27 @@ class LinearOutbox:
             self.derive()
             done = 0
             for op in self._due():
-                if await self._run(client, op):
+                if await self._run_one(client, op):
                     done += 1
             return done
+
+    async def _run_one(self, client: LinearClient, op: LinearOpRow) -> bool:
+        """M4L final fixes (6): `_run`, with one op's own failure (an answer
+        over the client's cap, an unexpected error) failing that op only,
+        with a reason Switchboard wrote (never the exception's text). The
+        poller's errors (auth, rate limit, outage) still propagate."""
+        try:
+            return await self._run(client, op)
+        except (LinearAuthError, LinearRateLimited):
+            raise
+        except LinearUnavailable as exc:
+            if not str(exc).endswith("answer was too large"):
+                raise
+            return self._finish(op.id, "failed", None, TOO_LARGE)
+        except Exception as exc:  # the op's problem, not the poll's
+            return self._finish(
+                op.id, "failed", None, INTERNAL.format(type(exc).__name__)
+            )
 
     def _stopped(self, task_id: str) -> bool:
         wf = records.workflow_for_task(self.core, task_id)
