@@ -594,6 +594,13 @@ class OrchestratorTools:
             return refused
         # M4 Task 16: a delivery starts through intake, never as a manual run.
         wf = records.workflow_for_task(self.core, task_id)
+        # M4b Task 2: a stack review is neither a delivery nor a manual run.
+        if wf is not None and wf.kind != "deliver":
+            return _error(
+                f"task {task_id} is a stack review ({wf.status}); Switchboard "
+                "starts and drives it, never as a delivery or a manual run"
+            )
+        # end M4b Task 2
         if wf is not None and wf.status in OPEN_DELIVERY:
             return await self._start_delivery(task_id, wf)
         # end M4 Task 16

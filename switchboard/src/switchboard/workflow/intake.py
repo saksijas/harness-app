@@ -745,6 +745,15 @@ async def start_delivery(
         raise AdmissionRefused(
             f"task {task_id} is not a delivery", "start it as an ordinary task"
         )
+    # M4b Task 2: another workflow kind (a stack review draft) never runs
+    # delivery admission (it would fetch an empty base ref and open a plan
+    # step).
+    if wf.kind != "deliver":
+        raise AdmissionRefused(
+            f"task {task_id} is a stack review, not a delivery",
+            "start or rerun it from its stack review, not as a delivery",
+        )
+    # end M4b Task 2
     if wf.status in ("active", "waiting_operator"):
         raise AdmissionRefused(
             f"delivery {task_id} is already started",

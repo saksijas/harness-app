@@ -272,8 +272,11 @@ def validate(
         gate = q.body.get("gate")
         if gate == "plan":
             return _validate_gate(core, q, answer)
-        if gate == "agent_config":
+        # M4b Task 2: a stack review's agent-config gate (`stack_config`)
+        # offers its actions with plan entries, as M4's does.
+        if gate in ("agent_config", "stack_config"):
             return _validate_actions(q, answer)
+        # end M4b Task 2
         raise ValueError(f"unknown gate {gate!r}")
     if q.kind == "failure":
         return _validate_actions(q, answer)
