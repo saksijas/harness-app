@@ -185,7 +185,7 @@ code wins"). These changed behaviour or an interface:
 
 The plan's "Decisions made in this plan" hold as built, with these notes per task:
 
-- **Task 1.** Migration 6 (M4 is 4, M4L 5). `StackReviewSettings` sits after M4L's
+- **Task 1.** Migration 6 (M4 is 4, M4L 5); the final fix round adds the additive migration 7 (`trusted_base_sha`, C1). `StackReviewSettings` sits after M4L's
   `LinearSettings` and its fence, not after `DeliverySettings`. `create_workflow_tx`
   validates `kind` against `deliver` / `review_stack`. The `core_db` and `make_task`
   fixtures were added to `tests/workflow_fixtures.py` as the plan named them.
@@ -217,7 +217,7 @@ The plan's "Decisions made in this plan" hold as built, with these notes per tas
   after the review) is recorded but informative (U18); a GitHub error is `unknown`.
   The gate question is an `approval` with gate `stack_config` and actions `allow` /
   `cancel`; on Telegram its buttons use M4's shared labels ("Allow these changes",
-  "Cancel delivery"), headed "🧭 Stack review of N PRs on owner/repo". The one notice
+  "Cancel delivery"; "Cancel review" since the final fix round), headed "🧭 Stack review of N PRs on owner/repo". The one notice
   reads "Stack review ready: <slug> #a, #b — <counts>. <link>" or the stale variant.
 - **Task 11.** Admission reuses M4's cached GitHub login check (`intake._check_github`)
   and checks `gitops.remote_config_problem` before any network call. `Moved` and
@@ -303,7 +303,8 @@ three-PR stack on the bare "GitHub" remote, `refs/pull/<n>/head` written by
 `update-ref`, the fake gh in `read_only` mode, scripted stack reviewers) and writes a
 deterministic artifact compared on every run (`SWITCHBOARD_UPDATE_ARTIFACTS=1`
 regenerates). Every one ends with `forbidden_gh_calls == []` and the remote refs
-unchanged. sha1 at `22b3843` (`sha1sum`; unchanged on this branch):
+unchanged. sha1 after the final fix round (`shasum`; at `22b3843` in brackets where the
+fix round changed it, see "Final fix round" for why):
 
 | scenario | test | artifact | sha1 |
 | --- | --- | --- | --- |
@@ -311,10 +312,11 @@ unchanged. sha1 at `22b3843` (`sha1sum`; unchanged on this branch):
 | 1 stack review | `test_m4b_stack_review.py` | `m4b_stack_review.e2e.json` | `0a536a41d0ba6aaf94c1795fc3b8781224e56007` |
 | 2 wrong order | `test_m4b_wrong_order.py` | `m4b_wrong_order.e2e.json` | `5a1115c3ef0027149f19595950c1843c3e2f4633` |
 | 3 stale head | `test_m4b_stale_head.py` | `m4b_stale_head.e2e.json` | `53a328704cade161e98f48c18393d521113d6d0a` |
-| 4 rerun | `test_m4b_rerun.py` | `m4b_rerun.e2e.json` | `f9b3c69dd7a67ccad2239f9fbaefcfc55dc899c7` |
+| 4 rerun | `test_m4b_rerun.py` | `m4b_rerun.e2e.json` | `cb703f835a0521b7f4b12d16395efd2bf90d74f5` (was `f9b3c69…`) |
 | 5 cross-stack | `test_m4b_cross_stack.py` | `m4b_cross_stack.e2e.json` | `519ac08a703ee440f5b163307febbb0ff0f91a7d` |
-| 6 recovery | `test_m4b_recovery.py` | `m4b_recovery.e2e.json` | `dfed28b9a95092b907ab372d56152744fb98d407` |
-| browser flow (Task 20) | `web-ui/e2e/m4b.spec.ts` | `m4b_browser.e2e.json` | `e842d7a093b6cea09c538ccaa50eeecd15801182` |
+| 6 recovery | `test_m4b_recovery.py` | `m4b_recovery.e2e.json` | `086c3663cbbcd3ee66ce6ed9509dc17cfe4acd0d` (was `dfed28b…`) |
+| 7 trusted base (final fix C1) | `test_m4b_trusted_base.py` | `m4b_trusted_base.e2e.json` | `6386d12a64c0045e6144f85b2d2a00694f91fbc8` (new) |
+| browser flow (Task 20) | `web-ui/e2e/m4b.spec.ts` | `m4b_browser.e2e.json` | `5c6948d7f26306a7fd9682a3625069d16464957c` (was `e842d7a…`) |
 
 The Markdown export's golden file is `tests/golden/stack_export.md` (Task 8).
 
@@ -385,26 +387,82 @@ its own.
 ## Open items
 
 - Everything under "Live checklist"; `tests/live/test_m4b_live.py` does not exist.
-- **`QuestionOut` lacks the workflow kind**, so the dashboard titles a stack review's
-  failure question "Delivery failed" (Task 16). Open; final fix round.
-- **`StackSnapshotOut` lacks the running run's id**, so the review page cannot link the
-  run that is reviewing now (Task 16). Open; final fix round.
-- **`body._fenced` HTML-escapes inside fenced code blocks**, so `<` in agent text shows
+- ~~**`QuestionOut` lacks the workflow kind**, so the dashboard titles a stack review's
+  failure question "Delivery failed" (Task 16).~~ **Fixed**: `QuestionOut.workflow_kind`
+  (`2a96ef4`); the dashboard titles it "Stack review failed" (`ce38b17`).
+- ~~**`StackSnapshotOut` lacks the running run's id**, so the review page cannot link the
+  run that is reviewing now (Task 16).~~ **Fixed**: `StackSnapshotOut.run_id`
+  (`aa866f1`); the review page and the task detail link the running run and show its
+  activity (`ce38b17`).
+- ~~**`body._fenced` HTML-escapes inside fenced code blocks**, so `<` in agent text shows
   as a literal `&lt;` when the export (and M4's PR bodies) is pasted into GitHub (Task
-  20; cosmetic). Open; final fix round.
-- **The S7 failure's Telegram heading uses the task title** ("🧭 Stack review: <slug>
-  #… · stack review") instead of the "Stack review of N PRs on <slug>" head, because only
-  the gate's body carries `repo_slug`/`prs` (every stack failure question falls back the
-  same way). Open; final fix round.
-- The stack gate's Telegram and dashboard buttons use M4's shared labels, so its cancel
-  button reads "Cancel delivery" (seen while writing the docs).
-- The fake gh returns stored rows for closed and merged PRs (see "Production bugs").
+  20; cosmetic).~~ **Fixed** (`0aeaf85`).
+- ~~**The S7 failure's Telegram heading uses the task title** ("🧭 Stack review: <slug>
+  #… · stack review") instead of the "Stack review of N PRs on <slug>" head.~~
+  **Fixed**: the heading reads slug and count from the Switchboard-written task title
+  (`2a96ef4`).
+- ~~The stack gate's Telegram and dashboard buttons use M4's shared labels, so its cancel
+  button reads "Cancel delivery".~~ **Fixed**: `review_stack.cancel` "Cancel review" in
+  `action_labels.json` (Telegram `2a96ef4`, dashboard `ce38b17`).
+- The fake gh returns stored rows for closed and merged PRs (see "Production bugs");
+  unchanged (a test fake; `set_pr_state` covers it).
 - The base branch's history below the merge base is not object-verified (as in M4).
 - From the plan: parallel per-PR steps (U7; an M5 candidate), reviewing out-of-date
   stacks with a warning instead of refusing (U5), per-finding freshness (U14), GitHub
   Enterprise hosts (U2 accepts `github.com` only).
 - `stack_snapshots.notified_at` is UNUSED.
 - Still open from M4 and M4L: see their records ("Open items").
+
+## Final fix round (rulings from the read-only security and product reviews)
+
+Branch `m4b-final-fixes` off `f355d08` (`switchboard-m4b` with every task, the docs and
+the final M4L merged). Each item: a failing test or probe first, then the fix.
+
+| item | commit | what changed |
+| --- | --- | --- |
+| C1 (critical) the gate saw only each PR's own diff | `681cb91` | `fetch_stack` also fetches `repo.default_branch` into `refs/switchboard/stack/<ss>/trusted` (same protected fetch; `check_refspecs` accepts exactly one `refs/heads/<safe branch>` spec there). `measure_stack(trusted=)` object-verifies `top --not trusted`, then adds the agent-config paths (symlink rule included) of `merge-base(trusted, top)..top` to the snapshot's `agent_config_paths`, so the gate asks (shown as "below #12 <path>") and S7 re-checks them. The checklist is read at `merge-base(trusted, combined_base)`, stored as `stack_snapshots.trusted_base_sha` (**additive migration 7**; NULL on older snapshots, which get no checklist). E2E `m4b_trusted_base`: #12 reviewed alone over an #11 that adds `.claude/settings.json` and rewrites `REVIEW.md`: the gate is raised before any reviewer, and the prompt carries main's checklist. The reviewer's probe (`probe_gate.py`) calls `measure_stack` without `trusted`, which is now a required keyword. |
+| M1 | `5ab9b6f` | `GET /api/stack-reviews/{id}` and `/export.md` depend on `check_same_origin` (they run `gh pr view`). |
+| M2 | `5ab9b6f` | the export carries `X-Content-Type-Options: nosniff`. |
+| M3 | `2a96ef4` | the Telegram gate's path list drops control and bidi characters (`body._CONTROL`, the same set as `stack_cli._CONTROL`). |
+| M4 | `2a96ef4` | an `invalid_output` stack failure carries `problem_count` and `problem_kinds` (binding, location, commit, scope, verdict, output); Telegram shows only those. The dashboard keeps the detail. |
+| 6 labels | `2a96ef4`, `961d7bc`, `ce38b17` | "Cancel review" for stack questions (Telegram buttons and tap acknowledgement, dashboard buttons and confirm); `QuestionOut.workflow_kind`; stack failures titled "Stack review failed". `action_labels.json` gains `review_stack.cancel`; every delivery label is byte-identical. |
+| 7 refused starts | `3afb449`, `ce38b17` | a start or rerun refused for `wrong_order`/`not_open` says "create a new stack review with #11, #12, #13" (or without the closed PR) and carries it as `suggested_order`; the dashboard's refusal offers "New stack review with …", which opens the request form prefilled in that order. A refused draft start records `stack.refused` (spec §11). |
+| 8 run id, timeline | `aa866f1`, `ce38b17` | `StackSnapshotOut.run_id`; a stack task's detail page lists its steps (one per PR, then the whole stack) with the running review's live activity; the review page links it. |
+| 9 error shapes | `aa866f1` | every stack API error is `{detail: {kind, reason, fix, suggested_order}}`: `not_found`, `not_running`, and `bad_request` for a malformed body or query (a route class, trimmed). |
+| 10 Check now | `aa866f1`, `ce38b17` | `POST /check?snapshot=` checks the snapshot shown; a running review is 409 `running`, a check inside `check_min_seconds` 429 `too_soon` with Retry-After; the button is disabled while the review runs and shows the refusal; the stale banner's Rerun switches to the new snapshot. |
+| 11 freshness labels | `ce38b17` | "changed" counts only head and base changes (as `notice_text`). |
+| 12 live updates | `ce38b17` | workflow-subject events also invalidate the stack queries. |
+| 13 request form | `ce38b17` | an unavailable picked persona is shown and refused (no silent substitution); cooling personas stay selectable (pinned by a test); "Reading the stack from GitHub…" while the snapshot is taken; the repository picker lists only repos registered for the links' slug. |
+| 14 wording | `2a96ef4`, `aa866f1`, `ce38b17` | "Cancelled after PR #12" (spec §12); "Whole-stack review waiting…"; the S7 failure heading "🧭 Stack review of N PRs on owner/repo". |
+| 15 `_fenced` | `0aeaf85` | no HTML escaping inside a fence (GitHub shows it literally); the fence-length rule and Linear-ref breaking are kept. No M4, M4L or M4b E2E artifact and no golden file changed: none has `<`, `>` or `&` inside a fence. |
+| 16 test hygiene | `eeaf5ff` | one set of stack HTTP helpers (`post_stack`, `stack_call`, `get_stack`, `export_md`), one `restack` (also used by `m4b_server.py`), `_ticks` pumps the queue instead of sleeping 0.5 s. No artifact changed. |
+| export Linear keys | `0aeaf85` | the two `test_stack_export` hostile-value tests had failed since the M4L merge (M4L's final ruling breaks Linear references only for configured keys). `render_markdown(linear_keys=)` takes every repo's `linear_team`; the API and CLI pass them. |
+
+**Artifacts changed, and why:** `m4b_rerun.e2e.json` (the daemon's snapshot refs gain
+`trusted`, C1); `m4b_recovery.e2e.json` ("Cancel review" twice, the S7 heading, the
+"Whole-stack review waiting" reason; items 6 and 14); `m4b_browser.e2e.json` (one
+string, "Open the running review's activity", item 8); `m4b_trusted_base.e2e.json`
+(new, C1). No M4 or M4L artifact changed.
+
+**Tests changed on purpose in this round:** `test_stack_github_read` (the fetch's
+exact ref map gains `trusted`); `test_migration_m4b` (the build migrates to 7; M4b's
+own migration is still 6); `test_stack_kind`, `test_m4b_recovery` ("Cancel review",
+the stack heading, "Whole-stack review"); `test_stack_intake` (a refused draft start
+writes one `stack.refused` event); `test_api_stack`, `test_m4b_stale_head` (the
+malformed-body 422 and an in-spacing Check now have the new shapes); `test_pr_body`,
+`test_stack_export` (raw HTML is checked outside fences; the hostile export renders
+with Linear key `ENG`); dashboard: `StackReviewPage.test.tsx` ("Cancel review"),
+`LiveEvents.test.tsx` (workflow events refresh the stack views),
+`StackRequestForm.test.tsx` (repos carry `github`).
+
+**Deliberate deviations, recorded:**
+- **No permalinks in the export (S5).** The pasted Markdown has only Switchboard's own
+  pull links; a finding's location and commit are inert code spans. Blob permalinks and
+  commit links stay in the API and on the dashboard, because a permalink carries a path
+  an agent or a PR author chose.
+- **Phone-only browser flow.** `web-ui/e2e/m4b.spec.ts` runs at phone width only (the
+  operator's main device); `m2b.spec.ts` also checks the stack request at phone width.
+  There is no desktop-width M4b browser flow.
 
 ## Final review and fix round
 
