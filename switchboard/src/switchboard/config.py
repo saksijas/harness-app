@@ -46,18 +46,30 @@ class AccountConfig(BaseModel):
 
 # M4 Task 1: per-repo delivery settings (spec §5, §6.3, §8) and the daemon's
 # delivery settings. Defined before RepoConfig, whose fields use them.
-SLUG_RE = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$")
+# M4 Task 1 fixes: the owner cannot start with '-' (an option to gh/git);
+# GitHub's own length limits (owner 39, name 100).
+SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
+# end M4 Task 1 fixes
 CHECK_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 
-def _relative_inside(value: str, what: str) -> str:
+def _relative_inside(value: str, what: str, *, allow_dot: bool = False) -> str:
     """A relative POSIX path with no '..', no NUL, not absolute, not empty."""
     if not value or "\0" in value or value.startswith(("/", "~")):
         raise ValueError(f"{what} must be a relative path inside the checkout")
     parts = PurePosixPath(value).parts
     if ".." in parts:
         raise ValueError(f"{what} must not contain '..'")
-    return value
+    # M4 Task 1 fixes: one spelling per path ('./a' and 'a//b' fold), '.'
+    # (the checkout itself) only where the caller allows it, and never the
+    # git dir or anything in it (case-folded: macOS volumes ignore case).
+    normal = str(PurePosixPath(value))
+    if normal == "." and not allow_dot:
+        raise ValueError(f"{what} must name a path inside the checkout, not '.'")
+    if any(p.lower() == ".git" for p in parts):
+        raise ValueError(f"{what} must not be .git or inside it")
+    # end M4 Task 1 fixes
+    return normal
 
 
 class ValidationCommand(BaseModel):
@@ -88,7 +100,7 @@ class ValidationCommand(BaseModel):
     @field_validator("cwd")
     @classmethod
     def _cwd(cls, v: str) -> str:
-        return "." if v == "." else _relative_inside(v, "cwd")
+        return _relative_inside(v, "cwd", allow_dot=True)  # M4 Task 1 fixes
 
 
 class ValidationConfig(BaseModel):
@@ -143,6 +155,16 @@ class DeliverySettings(BaseModel):
     # Where daemon-owned validation logs go; None: <db dir>/validation.
     validation_log_dir: Path | None = None
 
+    # M4 Task 1 fixes: the same rule plugin_dir follows (no daemon-cwd paths).
+    @field_validator("validation_log_dir")
+    @classmethod
+    def _validation_log_dir_absolute(cls, v: Path | None) -> Path | None:
+        if v is not None and not v.is_absolute():
+            raise ValueError("delivery.validation_log_dir must be an absolute path")
+        return v
+
+    # end M4 Task 1 fixes
+
 
 # end M4 Task 1
 
@@ -172,7 +194,7 @@ class RepoConfig(BaseModel):
             return None
         s = v.strip().removesuffix(".git")
         name = s.split("/")[-1] if "/" in s else ""
-        if not SLUG_RE.fullmatch(s) or name in (".", ".."):
+        if not SLUG_RE.fullmatch(s) or not name.strip("."):  # M4 Task 1 fixes
             raise ValueError(f"github must be owner/name, got {v!r}")
         return s
 
@@ -487,18 +509,7 @@ class Config(BaseModel):
     # M4 Task 1
     @model_validator(mode="after")
     def _check_worker_in_server_mode(self) -> Self:
-        d = self.settings.delivery
-        if d.check_worker_cli is not None and not d.check_worker_cli.is_absolute():
-            raise ValueError("delivery.check_worker_cli must be an absolute path")
-        if (
-            self.settings.worker_user
-            and d.check_worker_cli is None
-            and any(r.validation is not None for r in self.repos)
-        ):
-            raise ValueError(
-                "delivery.check_worker_cli is required when worker_user is set and a "
-                "repo has a validation block (deploy/check-worker-cli)"
-            )
+        check_worker_rule(self.settings, self.repos)  # M4 Task 1 fixes
         return self
 
     # end M4 Task 1
@@ -604,9 +615,14 @@ class Config(BaseModel):
             merged, kept = self._merge_repos(
                 [RepoConfig.model_validate(r) for r in entries]
             )
+            warn_ignored_repo_keys(entries, path)  # M4 Task 1 fixes
             current = {r.alias: r for r in self.repos}
             fresh = [r for r in merged if current.get(r.alias) != r]
             candidate = self.model_copy(update={"repos": merged})
+            # M4 Task 1 fixes: model_copy skips the model validators; the
+            # rule startup enforces is checked on the candidate list here.
+            check_worker_rule(self.settings, merged)
+            # end M4 Task 1 fixes
             # Imported here: home_confine imports this module.
             from switchboard.runtimes.home_confine import home_confinement
 
@@ -663,6 +679,53 @@ class Config(BaseModel):
         self._repos_sig = sig
 
     # end M3c Task 9
+
+
+# M4 Task 1 fixes
+def check_worker_rule(settings: Settings, repos: Collection[RepoConfig]) -> None:
+    """Server mode (worker_user) runs validation commands through the sudo hop
+    deploy/check-worker-cli: a repo with a `validation:` block needs
+    `delivery.check_worker_cli`, which must be absolute. Raises ValueError.
+    Config's model validator and `Config.reload_repos` (whose model_copy
+    skips validators) both call it."""
+    d = settings.delivery
+    if d.check_worker_cli is not None and not d.check_worker_cli.is_absolute():
+        raise ValueError("delivery.check_worker_cli must be an absolute path")
+    if (
+        settings.worker_user
+        and d.check_worker_cli is None
+        and any(r.validation is not None for r in repos)
+    ):
+        raise ValueError(
+            "delivery.check_worker_cli is required when worker_user is set and a "
+            "repo has a validation block (deploy/check-worker-cli)"
+        )
+
+
+def warn_ignored_repo_keys(entries: object, source: Path) -> None:
+    """RepoConfig ignores unknown top-level keys (an older daemon reads a
+    newer file), so a typo like `valdation:` would turn checks off silently:
+    one warning per repo naming the ignored keys. Never their values."""
+    if not isinstance(entries, list):
+        return
+    known = set(RepoConfig.model_fields)
+    for i, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        extra = sorted(str(k)[:64] for k in entry if k not in known)
+        if not extra:
+            continue
+        alias = entry.get("alias")
+        name = repr(alias[:64]) if isinstance(alias, str) else f"#{i + 1}"
+        logging.getLogger(__name__).warning(
+            "%s: repo %s has unknown keys, ignored: %s",
+            source,
+            name,
+            ", ".join(extra),
+        )
+
+
+# end M4 Task 1 fixes
 
 
 def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
@@ -724,11 +787,13 @@ def load_config(config_dir: Path) -> Config:
             repos_path,
         )
         missing_ok, repos_sig = True, (0, 0, -1)
+    repo_entries = [] if missing_ok else _read(repos_path).get("repos", [])
     config = Config(
         settings=settings,
         accounts=_read(config_dir / "accounts.yaml").get("accounts", []),
-        repos=[] if missing_ok else _read(repos_path).get("repos", []),
+        repos=repo_entries,
     )
+    warn_ignored_repo_keys(repo_entries, repos_path)  # M4 Task 1 fixes
     config._remember_dir(config_dir, repos_sig)
     return config
 

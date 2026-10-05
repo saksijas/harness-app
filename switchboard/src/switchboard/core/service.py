@@ -166,7 +166,10 @@ class Core:
     ) -> None:
         """Inside a transaction (intake writes the task, its workflow and its
         brief in one). Same row and event as create_task always wrote."""
-        assert self.conn.in_transaction, "_insert_task needs core.tx()"
+        # M4 Task 1 fixes: explicit, so `python -O` cannot strip the guard.
+        if not self.conn.in_transaction:
+            raise AssertionError("_insert_task needs core.tx()")
+        # end M4 Task 1 fixes
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}; one of {list(MODES)}")
         if workflow not in WORKFLOW_KINDS:
@@ -270,17 +273,24 @@ class Core:
     # M4 Task 1
     def _set_task_status_tx(self, task_id: str, status: str) -> None:
         """Inside a transaction: the same writes set_task_status always made."""
-        assert self.conn.in_transaction, "_set_task_status_tx needs core.tx()"
+        # M4 Task 1 fixes: explicit, so `python -O` cannot strip the guard.
+        if not self.conn.in_transaction:
+            raise AssertionError("_set_task_status_tx needs core.tx()")
+        # end M4 Task 1 fixes
         if status == "queued":
-            self.conn.execute(
+            cur = self.conn.execute(
                 "UPDATE tasks SET status = ?, queue_pos = ? WHERE id = ?",
                 (status, self._next_queue_pos(), task_id),
             )
         else:
-            self.conn.execute(
+            cur = self.conn.execute(
                 "UPDATE tasks SET status = ?, queue_pos = NULL WHERE id = ?",
                 (status, task_id),
             )
+        # M4 Task 1 fixes: no row, no event.
+        if cur.rowcount == 0:
+            raise NotFound(task_id)
+        # end M4 Task 1 fixes
         if status in ("done", "cancelled"):
             # RunManager.close_task stops every live run first, which
             # already released; this is the backstop. A claim whose run is
@@ -407,11 +417,18 @@ class Core:
     # M4 Task 1
     def _set_run_status_tx(self, run_id: str, status: str, **data: Any) -> None:
         """Inside a transaction: the same writes set_run_status always made."""
-        assert self.conn.in_transaction, "_set_run_status_tx needs core.tx()"
-        self.conn.execute(
+        # M4 Task 1 fixes: explicit, so `python -O` cannot strip the guard.
+        if not self.conn.in_transaction:
+            raise AssertionError("_set_run_status_tx needs core.tx()")
+        # end M4 Task 1 fixes
+        cur = self.conn.execute(
             "UPDATE runs SET status = ?, last_activity_at = ? WHERE id = ?",
             (status, self.now(), run_id),
         )
+        # M4 Task 1 fixes: no row, no event.
+        if cur.rowcount == 0:
+            raise NotFound(run_id)
+        # end M4 Task 1 fixes
         if status in ("done", "stopped"):
             run = self.get_run(run_id)
             self._release(run.task_id, run_id, f"run {status}")
@@ -846,7 +863,10 @@ class Core:
     ) -> str:
         """Inside a transaction: the same insert and event record_message
         always wrote. Returns the message id."""
-        assert self.conn.in_transaction, "_record_message_tx needs core.tx()"
+        # M4 Task 1 fixes: explicit, so `python -O` cannot strip the guard.
+        if not self.conn.in_transaction:
+            raise AssertionError("_record_message_tx needs core.tx()")
+        # end M4 Task 1 fixes
         if direction not in MESSAGE_DIRECTIONS:
             raise ValueError(f"unknown message direction {direction!r}")
         message_id = new_id("m")
