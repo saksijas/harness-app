@@ -376,7 +376,9 @@ class FreezeRefusal(Exception):
     (M4 final security review: `verify_objects`) |
     status_timeout (M4 security review: `git status` in the build worktree did
     not finish within GIT_TIMEOUT_SECONDS, e.g. a worker left millions of
-    files; Task 14 reports it to the builder like `dirty`)."""
+    files; Task 14 reports it to the builder like `dirty`) |
+    linear_refs (M4L wave-1 fixes: a Linear delivery's commit message names
+    another Linear issue; raised by FreezeStep, not by measure)."""
 
     def __init__(self, kind: str, message: str, paths: list[str] | None = None) -> None:
         super().__init__(message)
@@ -620,6 +622,35 @@ def commit_subjects(
         f"{_sha(base)}..{_sha(head)}",
     )
     return [line for line in out.splitlines() if line][:limit]
+
+
+# M4L wave-1 fixes (7a): what freeze reads for a Linear delivery. Linear's
+# GitHub integration links (and after a magic word closes) an issue named in
+# a pushed commit message, by identifier in any case.
+_LINEAR_IDENT = re.compile(r"(?i)\b([a-z][a-z0-9]{0,9})-([0-9]{1,7})\b")
+MAX_MESSAGES = 1000
+
+
+def commit_messages(repo: RepoConfig, base: str, head: str) -> str:
+    """Every full commit message in base..head (pinned local read)."""
+    return _read(
+        repo,
+        "log",
+        "--format=%B",
+        "-n",
+        str(MAX_MESSAGES),
+        f"{_sha(base)}..{_sha(head)}",
+    )
+
+
+def other_linear_refs(text: str, *, own: str) -> list[str]:
+    """The Linear identifiers `text` names other than `own` (any case),
+    uppercased, sorted, unique."""
+    found = {f"{m.group(1)}-{m.group(2)}".upper() for m in _LINEAR_IDENT.finditer(text)}
+    return sorted(i for i in found if i != own.upper())
+
+
+# end M4L wave-1 fixes (7a)
 
 
 def delta_files(repo: RepoConfig, prev_sha: str, new_sha: str) -> list[str]:

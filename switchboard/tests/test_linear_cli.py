@@ -37,6 +37,7 @@ tests/e2e/artifacts/m4l_linear_login.e2e.json; set
 SWITCHBOARD_UPDATE_ARTIFACTS=1 to rewrite it after an intended change.
 """
 
+import asyncio
 import io
 import json
 import os
@@ -106,7 +107,7 @@ class Linear:
             raise LinearAuthError(f"Linear says no to {key}")  # never printed
         return VIEWER
 
-    async def workspace(self, key: str) -> Any:
+    async def workspace(self, key: str, label: str = "switchboard") -> Any:
         if self.workspace_fails:
             raise RuntimeError(f"boom {key}")
         return WORKSPACE
@@ -433,3 +434,85 @@ def test_linear_help_lists_exit_codes(cmd, capsys) -> None:
         main(["linear", cmd, "--help"])
     out = capsys.readouterr().out
     assert "exit codes" in out and "--config" in out
+
+
+# M4L wave-1 fixes (minor): login tightens a loose key dir through a
+# descriptor opened without following links (fchmod), never chmod by path
+# (a swap to a symlink between the check and the chmod would follow it).
+def test_prepare_dir_tightens_through_the_descriptor(tmp_path, monkeypatch, capsys):
+    from switchboard.config import Config, Settings
+
+    d = tmp_path / "linear"
+    d.mkdir()
+    os.chmod(d, 0o755)
+    s = Settings(
+        db_path=tmp_path / "state" / "s.db",
+        worktree_root=tmp_path / "w",
+        tailscale_login="op@example.com",
+        linear_config_dir=d,
+    )
+    config = Config(settings=s, accounts=[], repos=[])
+
+    def no_path_chmod(*_a, **_kw):
+        raise AssertionError("chmod by path")
+
+    monkeypatch.setattr(os, "chmod", no_path_chmod)
+    name = os.environ.get("USER") or "me"
+    assert linear_cli._prepare_dir(config, d, name, "") is None
+    assert mode(d) == "0o700"
+    created = tmp_path / "fresh"
+    assert linear_cli._prepare_dir(config, created, name, "") is None
+    assert mode(created) == "0o700"
+
+
+# M4L wave-1 fixes (coordinator): `linear status` checks the configured
+# label, not the default "switchboard".
+def test_workspace_uses_the_configured_label(monkeypatch):
+    from switchboard.linear import client as lc
+    from tests.fakes.fake_linear import FakeLinear
+
+    fake = FakeLinear()
+    fake.add_user("me", "Mustafa", me=True)
+    fake.add_team("ENG")
+    fake.label("Ship-It")
+    real = lc.LinearClient
+
+    def with_fake(key, **_kw):
+        return real(key, transport=fake.transport(key=key))
+
+    monkeypatch.setattr(lc, "LinearClient", with_fake)
+    ws = asyncio.run(linear_cli._workspace(KEY, "ship-it"))
+    assert ws.labels == ("Ship-It",)
+
+
+def test_status_passes_the_configured_label(tmp_path):
+    from switchboard.config import Config, LinearSettings, Settings
+    from switchboard.linear import auth
+
+    d = tmp_path / "linear"
+    d.mkdir(mode=0o700)
+    os.chmod(d, 0o700)
+    auth.write_key(d, KEY, stamp="20261004T000000Z")
+    s = Settings(
+        db_path=tmp_path / "state" / "s.db",
+        worktree_root=tmp_path / "w",
+        tailscale_login="op@example.com",
+        linear_config_dir=d,
+        linear=LinearSettings(label="ship-it"),
+    )
+    config = Config(settings=s, accounts=[], repos=[])
+    seen = []
+
+    async def verify(key):
+        return VIEWER
+
+    async def workspace(key, label):
+        seen.append(label)
+        return SimpleNamespace(teams={}, labels=("Ship-It",))
+
+    args = SimpleNamespace(daemon_user=os.environ.get("USER") or "me")
+    linear_cli._status(args, config, "", verify, workspace)
+    assert seen == ["ship-it"]
+
+
+# end M4L wave-1 fixes

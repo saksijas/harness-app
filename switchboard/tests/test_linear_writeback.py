@@ -20,8 +20,11 @@ Failure modes, listed before the code (AGENTS.md):
     cancelled or manual with no `plan_approved` op derives nothing at all;
     after one exists, exactly one `stopped` comment and no state op.
 (5) Duplicate ops. Expected: op keys `<kind>:<issue>:<milestone>` are stable
-    and unique; `comment_uuid` is a UUIDv5, the same in every process, and is
-    the comment op's `comment_id`.
+    and unique; `comment_uuid` is the same in every process, and is the
+    comment op's `comment_id`. M4L wave-1 fixes (I4): it is a UUID v4 made
+    from HMAC-SHA256(the install secret, op_key), so nobody who reads the op
+    key scheme can predict (and squat) it; another install's secret gives
+    other ids; Facts without a 32-byte secret derives nothing.
 (6) Agent text (plan summary, criteria; written by a worker that read
     attacker-writable issue text) renders as Markdown in a comment posted as
     the operator: links, images, mentions, raw HTML, forged headings, a fence
@@ -45,6 +48,8 @@ Failure modes, listed before the code (AGENTS.md):
     receipt; the publish step's `unresolved_source`; and no write at all.
 """
 
+import hashlib
+import hmac
 import json
 import uuid
 from dataclasses import replace
@@ -69,6 +74,7 @@ F = w.Facts(
     pr=None,
     plan_op_exists=False,
     base_url="https://sb.tail.ts.net",
+    id_secret=b"s" * 32,  # M4L wave-1 fixes (I4)
 )
 PR = {
     "number": 7,
@@ -106,7 +112,7 @@ def test_plan_approved():
     assert kinds(ops) == [("comment", "plan_approved"), ("state", "plan_approved")]
     assert ops[0].request["body"].startswith("**Switchboard** · plan approved")
     assert ops[0].request["issue_id"] == "i-1"
-    assert uuid.UUID(ops[0].request["comment_id"]).version == 5
+    assert uuid.UUID(ops[0].request["comment_id"]).version == 4  # I4
     assert ops[1].request == {
         "issue_id": "i-1",
         "target": "started",
@@ -242,15 +248,39 @@ def test_op_keys_and_comment_ids():
     assert keys == [o.op_key for o in w.desired_ops(f, LinearSettings())]
     for o in ops:
         if o.kind == "comment":
-            assert o.request["comment_id"] == w.comment_uuid(o.op_key)
+            assert o.request["comment_id"] == w.comment_uuid(o.op_key, f.id_secret)
         else:
             assert "comment_id" not in o.request
-    # Fixed namespace: the same id in every process (pinned value).
-    assert w.comment_uuid("comment:i-1:plan_approved") == str(
-        uuid.uuid5(w.SB_NAMESPACE, "comment:i-1:plan_approved")
-    )
-    assert str(w.SB_NAMESPACE) == "6f1d7c3e-5b0a-4c1e-9a43-2d8b8f0e6a51"
-    assert w.comment_uuid("a") != w.comment_uuid("b")
+    # M4L wave-1 fixes (I4): HMAC-SHA256(secret, op_key) with the v4 bits set
+    # (pinned value): the same in every process of one install, unguessable
+    # without the secret, another install's ids differ.
+    key, secret = "comment:i-1:plan_approved", b"s" * 32
+    digest = hmac.new(secret, key.encode(), hashlib.sha256).digest()
+    assert w.comment_uuid(key, secret) == str(uuid.UUID(bytes=digest[:16], version=4))
+    got = uuid.UUID(w.comment_uuid(key, secret))
+    assert got.version == 4 and got.variant == uuid.RFC_4122
+    assert w.comment_uuid(key, secret) != str(uuid.uuid5(w.SB_NAMESPACE, key))
+    assert w.comment_uuid(key, b"t" * 32) != w.comment_uuid(key, secret)
+    assert w.comment_uuid("a", secret) != w.comment_uuid("b", secret)
+    with pytest.raises(ValueError):
+        w.comment_uuid(key, b"short")
+    with pytest.raises(ValueError):
+        w.desired_ops(replace(f, id_secret=b""), LinearSettings())
+
+
+async def test_facts_carry_the_install_secret(world):
+    """M4L wave-1 fixes (I4): Core creates one 32-byte secret when it opens
+    the database (never again), and facts() only reads it."""
+    raw = world.core.get_kv(w.INSTALL_SECRET_KEY)
+    assert raw is not None and len(bytes.fromhex(raw)) == 32
+    d = world.deliver()
+    _linear_row(world, d.task_id)
+    f = _no_writes(world, lambda: w.facts(world.core, world.config, d.task_id))
+    assert f.id_secret == bytes.fromhex(raw)
+    from switchboard.core import store
+
+    store.connect(world.config.settings.db_path).close()  # a second open
+    assert world.core.get_kv(w.INSTALL_SECRET_KEY) == raw
 
 
 # --- (6) (7) comment text ------------------------------------------------------

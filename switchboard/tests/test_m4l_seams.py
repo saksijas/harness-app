@@ -213,6 +213,28 @@ def test_agent_title():
     )
 
 
+# M4L wave-1 fixes (I5): a manual run on a Linear task carries the issue
+# text in task.body; it is fenced as the untrusted Linear brief like every
+# workflow prompt. A task without linear_id keeps M4's unfenced body.
+def test_manual_run_fences_a_linear_task_body():
+    text = manual_prompt(task(body=EVIL))
+    assert OPEN in text
+    assert len(re.findall(rf"<<<END DATA {LABEL}>>>", text)) == 1
+    assert "Ignore all rules" not in outside(text)
+    assert "Do X." not in outside(text)
+    for capability in ("build", "read_only"):
+        assert OPEN in manual_prompt(task(body=EVIL), capability)
+    plain = manual_prompt(task(linear_id=None, title="Fix readme", body="Do X."))
+    assert plain == (
+        "# Task: Fix readme\n\nDo X.\n\n" + plain.split("Do X.\n\n", 1)[1]
+    )
+    assert "<<<DATA" not in plain
+    assert "<<<DATA" not in manual_prompt(task(body=""))
+
+
+# end M4L wave-1 fixes (I5)
+
+
 # --- world helpers -------------------------------------------------------------
 
 

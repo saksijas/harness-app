@@ -316,3 +316,48 @@ def test_not_approved_heading_names_its_source(source, heading):
         "**Unresolved corrections**",
     } - {heading.split(" (")[0]}
     assert not any(o in text for o in others)
+
+
+# M4L wave-1 fixes (7a): Linear's GitHub integration links (and with a magic
+# word closes) any issue a PR names, by identifier or linear.app URL. Agent
+# text and the title (the issue's own title is attacker-writable) break both
+# with a zero-width joiner, like GH-123 and github.com/. The identity line
+# Switchboard writes still links the delivery's own issue.
+LINEAR_EVIL = (
+    "Fixes ENG-2, closes eng-3 and https://linear.app/acme/issue/OPS-4/x "
+    "LINEAR.APP/acme"
+)
+
+
+def test_linear_references_are_broken_in_agent_text_and_the_title():
+    text = b.render(
+        inputs(
+            plan_summary=LINEAR_EVIL,
+            verdict_summary=LINEAR_EVIL,
+            notes=[LINEAR_EVIL],
+            commit_subjects=[LINEAR_EVIL],
+            files=[("docs/ENG-2.md", 1, 0)],
+        )
+    )
+    for raw in ("ENG-2", "eng-3", "OPS-4", "linear.app/", "LINEAR.APP/"):
+        assert raw not in text, raw
+    assert f"ENG{ZWJ}-2" in text and f"linear{ZWJ}.app/" in text
+    assert f"LINEAR{ZWJ}.APP/" in text
+    title = b.title("Closes ENG-2: see linear.app/acme/issue/ENG-2")
+    assert "ENG-2" not in title and "linear.app/" not in title
+    assert title == f"Closes ENG{ZWJ}-2: see linear{ZWJ}.app/acme/issue/ENG{ZWJ}-2"
+    assert b.neutralise("ENG-2", 100) == f"ENG{ZWJ}-2"
+
+
+def test_the_identity_line_still_links_the_own_issue():
+    own = "linear ENG-1 (https://linear.app/acme/issue/ENG-1)"
+    text = b.render(inputs(identity={"task": "t_1", "brief source": own}))
+    assert f"- brief source {own}\n" in text
+
+
+def test_text_without_linear_references_is_unchanged():
+    plain = "Use a.b(c) - see docs: 1+1=2, sha256 abc, python 3-ish"
+    assert b.neutralise(plain, 1000) == plain
+
+
+# end M4L wave-1 fixes (7a)

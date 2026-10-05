@@ -1,3 +1,4 @@
+import secrets  # M4L wave-1 fixes (I4)
 import sqlite3
 import uuid
 from datetime import UTC, datetime
@@ -75,4 +76,23 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
     migrate(conn)
+    ensure_install_secret(conn)  # M4L wave-1 fixes (I4)
     return conn
+
+
+# M4L wave-1 fixes (I4)
+INSTALL_SECRET_KEY = "install_secret"
+
+
+def ensure_install_secret(conn: sqlite3.Connection) -> None:
+    """One 32-byte random secret per install (kv `install_secret`, hex),
+    made the first time the database is opened and never changed: the key
+    for ids others must not predict (Linear comment ids). INSERT OR IGNORE,
+    so a second process opening the database keeps the first one's."""
+    conn.execute(
+        "INSERT OR IGNORE INTO kv (key, value, updated_at) VALUES (?,?,?)",
+        (INSTALL_SECRET_KEY, secrets.token_hex(32), iso(utcnow())),
+    )
+
+
+# end M4L wave-1 fixes (I4)

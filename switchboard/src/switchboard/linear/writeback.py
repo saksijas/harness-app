@@ -18,6 +18,8 @@ the PR URL from M4's receipt (checked: https, no whitespace or Markdown
 punctuation). No path, branch, SHA, run id or token is ever read here.
 """
 
+import hashlib
+import hmac
 import html
 import re
 import uuid
@@ -26,9 +28,13 @@ from typing import Any, Literal
 
 from switchboard.config import Config, LinearSettings
 from switchboard.core.service import Core, NotFound
+from switchboard.core.store import INSTALL_SECRET_KEY
 from switchboard.workflow import records
 
+# UNUSED since the M4L wave-1 fixes (I4): comment ids are keyed by the
+# install secret now (a uuid5 of a public namespace was predictable).
 SB_NAMESPACE = uuid.UUID("6f1d7c3e-5b0a-4c1e-9a43-2d8b8f0e6a51")
+SECRET_BYTES = 32
 MILESTONES = ("plan_approved", "pr_opened", "stopped")
 
 SUMMARY_CAP = 1000
@@ -58,10 +64,17 @@ NOT_APPROVED_WHY = {
 }
 
 
-def comment_uuid(op_key: str) -> str:
-    """The comment's client-chosen id: the same in every process, so a
-    replayed `commentCreate` is refused by Linear instead of posting twice."""
-    return str(uuid.uuid5(SB_NAMESPACE, op_key))
+def comment_uuid(op_key: str, secret: bytes) -> str:
+    """The comment's client-chosen id: the same in every process of this
+    install, so a replayed `commentCreate` is refused by Linear instead of
+    posting twice. M4L wave-1 fixes (I4): HMAC-SHA256(install secret,
+    op_key) with the UUID v4 version and variant bits set (Linear documents
+    the id as a v4), so nobody who knows the op-key scheme can predict the
+    id and post under it first."""
+    if not isinstance(secret, bytes) or len(secret) < SECRET_BYTES:
+        raise ValueError("comment ids need the 32-byte install secret")
+    digest = hmac.new(secret, op_key.encode(), hashlib.sha256).digest()
+    return str(uuid.UUID(bytes=digest[:16], version=4))
 
 
 @dataclass(frozen=True)
@@ -79,6 +92,9 @@ class Facts:
     # M4 final product: the not-approved draft's source (the publish step's
     # `unresolved_source`); None for an approved PR.
     unresolved_source: str | None = None
+    # M4L wave-1 fixes (I4): the install secret (kv `install_secret`) that
+    # keys comment ids; desired_ops refuses to derive without it.
+    id_secret: bytes = b""
 
 
 @dataclass(frozen=True)
@@ -161,7 +177,17 @@ def facts(core: Core, config: Config, task_id: str) -> Facts | None:
         plan_op_exists=plan_op is not None,
         base_url=config.settings.base_url,
         unresolved_source=source,
+        id_secret=_install_secret(core),  # M4L wave-1 fixes (I4)
     )
+
+
+def _install_secret(core: Core) -> bytes:
+    """Read only: Core makes it when it opens the database (store.connect)."""
+    raw = core.get_kv(INSTALL_SECRET_KEY)
+    secret = bytes.fromhex(raw) if raw else b""
+    if len(secret) < SECRET_BYTES:
+        raise RuntimeError("the install secret is missing from the database")
+    return secret
 
 
 # --- deriving ------------------------------------------------------------------
@@ -190,6 +216,8 @@ def desired_ops(f: Facts, s: LinearSettings) -> list[OpSpec]:
     a delivery stopped before Linear was told it started."""
     if not s.write_back:
         return []
+    if len(f.id_secret) < SECRET_BYTES:  # M4L wave-1 fixes (I4)
+        raise ValueError("Facts carry no install secret")
     stopped = f.wf_status in ("cancelled", "manual")
     if stopped and not f.plan_op_exists:
         return []
@@ -200,7 +228,7 @@ def desired_ops(f: Facts, s: LinearSettings) -> list[OpSpec]:
     ) -> None:
         key = f"{kind}:{f.issue_id}:{milestone}"
         if kind == "comment":
-            request = {**request, "comment_id": comment_uuid(key)}
+            request = {**request, "comment_id": comment_uuid(key, f.id_secret)}
         ops.append(OpSpec(kind, milestone, key, {"issue_id": f.issue_id, **request}))
 
     if f.plan_summary is not None:  # approved_plan_id is set

@@ -30,6 +30,8 @@ in order per operation. Kinds:
 - ``garbage`` (200, not JSON), ``nodata`` (200, ``{}``), ``huge`` (200, a
   3 MB streamed body without Content-Length; ``huge_bytes_read`` counts what
   the client pulled).
+- ``badencoding`` (200, ``Content-Encoding: gzip`` on a body that is not
+  gzip: httpx raises ``DecodingError`` while reading it).
 
 Every error body and every raised httpx exception carries ``CANARY`` so
 tests prove Linear's text never reaches Switchboard's messages.
@@ -79,6 +81,7 @@ FAULT_KINDS = frozenset(
         "garbage",
         "nodata",
         "huge",
+        "badencoding",  # M4L wave-1 fixes (I1)
     }
 )
 HUGE_BYTES = 3_000_000
@@ -156,6 +159,11 @@ def _ts(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
 
 
+def _is_v4(value: str) -> bool:
+    u = uuid.UUID(value)
+    return u.version == 4 and u.variant == uuid.RFC_4122
+
+
 def _slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "issue"
 
@@ -165,9 +173,18 @@ class FakeLinear:
     MISSING: Any = _Missing()
 
     def __init__(
-        self, *, clock=None, org_url_key: str = "acme", org_name: str = "Acme"
+        self,
+        *,
+        clock=None,
+        org_url_key: str = "acme",
+        org_name: str = "Acme",
+        newest_first: bool = True,
     ) -> None:
         self.t0 = T0
+        # M4L wave-1 fixes (I6): the wire order of comments and history
+        # (Linear's is checked live, Task 16). The window is the newest
+        # 100 / 50 either way; the client sorts.
+        self.newest_first = newest_first
         self.clock_now = T0
         self.clock = clock or (lambda: self.clock_now)
         self.org_url_key = org_url_key
@@ -177,6 +194,7 @@ class FakeLinear:
         self.me: str | None = None
         self.teams: dict[str, dict] = {}  # key -> {id, key, states, next}
         self.labels: dict[str, str] = {}  # name -> id
+        self.label_updated: dict[str, datetime] = {}  # id -> updatedAt
         self.projects: dict[str, str] = {}  # name -> id
         self.issues: dict[str, dict] = {}  # id -> issue
         self.comments: dict[str, str] = {}  # comment id -> issue id
@@ -242,7 +260,14 @@ class FakeLinear:
             if existing.casefold() == name.casefold():
                 return lid
         self.labels[name] = self._id("label")
+        self.label_updated[self.labels[name]] = self.clock()
         return self.labels[name]
+
+    def rename_label(self, old: str, new: str) -> None:
+        """Someone renames a workspace label (bumps its ``updatedAt``)."""
+        lid = self.labels.pop(old)
+        self.labels[new] = lid
+        self.label_updated[lid] = self.clock()
 
     def add_project(self, name: str) -> str:
         if name not in self.projects:
@@ -519,6 +544,12 @@ class FakeLinear:
             return httpx.Response(200, text=f"<html>{self.CANARY}</html>")
         if k == "nodata":
             return self._json(200, {})
+        if k == "badencoding":
+            return httpx.Response(
+                200,
+                headers={"Content-Encoding": "gzip"},
+                content=f"not gzip {self.CANARY}".encode(),
+            )
         # huge
         return httpx.Response(200, stream=_HugeStream(self))
 
@@ -643,14 +674,24 @@ class FakeLinear:
     def _op_SbComment(self, v: dict) -> dict:
         if v["id"] not in self.comments:
             raise _GqlError("INVALID_INPUT", "Entity not found: Comment")
-        return {"comment": {"id": v["id"]}}
+        issue = self.issues[self.comments[v["id"]]]
+        node = next(c for c in issue["comments"] if c["id"] == v["id"])
+        user = node["user"]
+        return {
+            "comment": {
+                "id": v["id"],
+                "user": None if user is None else {"id": user["id"]},
+            },
+            "viewer": {"id": self._user(ME)["id"]},
+        }
 
     def _op_SbCommentCreate(self, v: dict) -> dict:
         inp = v["input"]
         if not isinstance(inp, dict) or set(inp) != {"id", "issueId", "body"}:
             raise _GqlError("GRAPHQL_VALIDATION_FAILED", "CommentCreateInput")
-        if not _UUID_RE.match(str(inp["id"])):
-            raise _GqlError("INVALID_INPUT", "id must be a UUID")
+        if not _UUID_RE.match(str(inp["id"])) or not _is_v4(str(inp["id"])):
+            # M4L wave-1 fixes (I4): Linear documents the id as a UUID v4.
+            raise _GqlError("INVALID_INPUT", "id must be a UUID v4")
         if inp["id"] in self.comments:
             raise _GqlError("INVALID_INPUT", "a comment with this id exists")
         issue = self._find_issue(inp["issueId"])
@@ -730,7 +771,11 @@ class FakeLinear:
             else {"id": issue["assignee"]},
             "labels": {
                 "nodes": [
-                    {"id": lid, "name": self._label_name(lid)}
+                    {
+                        "id": lid,
+                        "name": self._label_name(lid),
+                        "updatedAt": _ts(self.label_updated[lid]),
+                    }
                     for lid in issue["labels"]
                 ]
             },
@@ -744,16 +789,18 @@ class FakeLinear:
         history = visible[-50:]
         node.update(
             description=issue["description"],
+            createdAt=_ts(issue["createdAt"]),
             creator=None if issue["creator"] is None else {"id": issue["creator"]},
-            # Newest first on the wire: the client must sort.
+            # The wire order is `newest_first` (I6): the client must sort.
             comments={
                 "nodes": [
-                    {**c, "createdAt": _ts(c["createdAt"])} for c in reversed(comments)
+                    {**c, "createdAt": _ts(c["createdAt"])}
+                    for c in self._wire(comments)
                 ]
             },
             history={
                 "nodes": [
-                    {**h, "createdAt": _ts(h["createdAt"])} for h in reversed(history)
+                    {**h, "createdAt": _ts(h["createdAt"])} for h in self._wire(history)
                 ],
                 "pageInfo": {
                     "hasPreviousPage": issue["history_hidden"] > 0 or len(visible) > 50
@@ -761,6 +808,9 @@ class FakeLinear:
             },
         )
         return self._apply_overrides(issue, node)
+
+    def _wire(self, items: list[dict]) -> list[dict]:
+        return items[::-1] if self.newest_first else list(items)
 
     def _apply_overrides(self, issue: dict, node: dict) -> dict:
         for field, value in issue["overrides"].items():

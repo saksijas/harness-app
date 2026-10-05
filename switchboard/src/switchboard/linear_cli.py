@@ -40,7 +40,7 @@ from switchboard.linear import auth
 from switchboard.linear.models import Viewer
 
 Verify = Callable[[str], Awaitable[Viewer]]
-Workspace = Callable[[str], Awaitable[Any]]
+Workspace = Callable[[str, str], Awaitable[Any]]  # (key, label)
 
 PROMPT = "Linear personal API key (input hidden): "
 REVOKE = (
@@ -126,12 +126,13 @@ async def _verify(key: str) -> Viewer:
         await client.aclose()
 
 
-async def _workspace(key: str) -> Any:
+async def _workspace(key: str, label: str) -> Any:
     from switchboard.linear.client import LinearClient  # Task 2
 
     client = LinearClient(key)
     try:
-        return await client.workspace()
+        # M4L wave-1 fixes: the configured label, not the default one.
+        return await client.workspace(label=label)
     finally:
         await client.aclose()
 
@@ -238,6 +239,29 @@ def _owner_uid(config: Config, daemon_user: str) -> int | None:
         return None
 
 
+# M4L wave-1 fixes (minor): the mode is set through a descriptor opened
+# without following a symlink and checked with fstat, never chmod by path
+# (a swap between a check and the chmod would follow the new link).
+def _tighten(path: Path, uid: int) -> bool:
+    """Set a real directory owned by `uid` to 0700; True when it changed it.
+    A symlink, a non-directory or another owner is left alone."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != uid or not info.st_mode & 0o077:
+            return False
+        os.fchmod(fd, 0o700)
+        return True
+    finally:
+        os.close(fd)
+
+
+# end M4L wave-1 fixes (minor)
+
+
 def _prepare_dir(config: Config, path: Path, daemon_user: str, hint: str) -> int | None:
     """Create the key dir 0700 when missing; tighten a loose mode of a real
     directory we own. Prints the problem and its fix and returns 2 when it
@@ -248,7 +272,7 @@ def _prepare_dir(config: Config, path: Path, daemon_user: str, hint: str) -> int
     if not os.path.lexists(path):
         try:
             path.mkdir(parents=not server, mode=0o700)
-            os.chmod(path, 0o700)  # the umask may have taken bits off; not added
+            _tighten(path, uid)  # the umask may have taken bits off; not added
         except OSError as exc:
             _err(
                 f"cannot create {path}: {exc.strerror or exc}",
@@ -258,12 +282,9 @@ def _prepare_dir(config: Config, path: Path, daemon_user: str, hint: str) -> int
             return 2
         print(f"created {path} (0700)")
     problems = auth.dir_problems(path, owner_uid=uid)
-    if problems and not os.path.islink(path) and path.is_dir():
-        info = os.lstat(path)
-        if info.st_uid == uid and info.st_mode & 0o077:
-            os.chmod(path, 0o700)
-            print(f"set {path} to mode 0700")
-            problems = auth.dir_problems(path, owner_uid=uid)
+    if problems and _tighten(path, uid):
+        print(f"set {path} to mode 0700")
+        problems = auth.dir_problems(path, owner_uid=uid)
     if problems:
         q = shlex.quote(str(path))
         for problem in problems:
@@ -461,7 +482,7 @@ def _status(
         problems.append((read.problem or "the key cannot be read", read.fix))
     if viewer is not None:
         try:
-            ws = asyncio.run(workspace(read.key or ""))
+            ws = asyncio.run(workspace(read.key or "", config.settings.linear.label))
         except Exception as exc:  # Task 2 absent or Linear unreachable
             print(f"mapping: not checked ({type(exc).__name__})")
         else:

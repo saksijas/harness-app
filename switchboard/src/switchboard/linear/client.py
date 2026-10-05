@@ -14,7 +14,8 @@ Every answer is classified (spec §2.3):
 - ``LinearRejected(code)``: any other GraphQL error answer (definite), and
   ``MALFORMED`` for data the parsers refuse.
 - ``LinearUnavailable``: no usable answer (timeout, connection error, 5xx,
-  4xx without GraphQL errors, non-JSON, no ``data``, too large) to a query.
+  4xx without GraphQL errors, non-JSON, an undecodable body, no ``data``,
+  too large) to a query.
 - ``LinearUncertain``: the same for a mutation: Linear may have applied it,
   so the outbox reconciles before any retry.
 """
@@ -49,6 +50,10 @@ TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 TOTAL_SECONDS = 60.0
 MAX_RESPONSE_BYTES = 2_000_000
 MAX_TRACKED = 50
+# M4L wave-1 fixes (I3): the detail query's `history(last: 50)`. A window
+# that came back full may have cut older entries whatever hasPreviousPage
+# says, so it counts as incomplete (provenance fails closed).
+HISTORY_WINDOW = 50
 DEFAULT_LABEL = "switchboard"  # LinearSettings.label's default
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -194,8 +199,12 @@ class LinearClient:
                     raw = await _read_capped(resp)
                 finally:
                     await resp.aclose()
-        except (httpx.TransportError, TimeoutError):
+        # M4L wave-1 fixes (I1): every httpx failure, not only transport
+        # ones: a DecodingError (a body httpx cannot decode) holds the request
+        # and its Authorization header too. No answer was read either way.
+        except (httpx.HTTPError, httpx.StreamError, TimeoutError):
             failed = True  # raised below, outside the handler: no httpx in the chain
+        # end M4L wave-1 fixes (I1)
         if failed:
             return None
         return resp.status_code, resp.headers, raw
@@ -264,14 +273,29 @@ class LinearClient:
     async def comment_exists(self, comment_id: str) -> bool:
         """Reconciliation read. Linear answers an unknown id with a GraphQL
         error (Harness prior art), so a refusal means "not there"; rate
-        limits, auth errors and outages propagate."""
+        limits, auth errors and outages propagate.
+
+        M4L wave-1 fixes (I4): True only for a comment the key's user wrote.
+        A comment under that id by anyone else (or a bot, or Linear) is
+        LinearRejected("ID_TAKEN"): the outbox fails the op visibly instead
+        of adopting someone else's comment as Switchboard's."""
         _uuid_arg(comment_id)
         try:
             data = await self.execute("SbComment", {"id": comment_id})
         except LinearRejected:
             return False
         node = data.get("comment")
-        return isinstance(node, dict) and node.get("id") == comment_id
+        if not isinstance(node, dict) or node.get("id") != comment_id:
+            return False
+
+        def author_is_viewer(d: dict) -> bool:
+            user = d["comment"]["user"]
+            me = _uuid(d["viewer"]["id"])
+            return user is not None and _uuid(user["id"]) == me
+
+        if not _parse(author_is_viewer, data):
+            raise LinearRejected("ID_TAKEN")
+        return True
 
     async def create_comment(self, *, comment_id: str, issue_id: str, body: str) -> str:
         _uuid_arg(comment_id)
@@ -514,7 +538,11 @@ def _viewer(data: dict) -> Viewer:
 
 
 def _label(node: Any) -> Label:
-    return Label(id=_uuid(node["id"]), name=_str(node["name"]))
+    return Label(
+        id=_uuid(node["id"]),
+        name=_str(node["name"]),
+        updated_at=_time(node["updatedAt"]),  # M4L wave-1 fixes (I2)
+    )
 
 
 def _summary(node: Any) -> IssueSummary:
@@ -571,20 +599,23 @@ def _history(node: Any) -> HistoryEntry:
 
 def _detail(node: Any) -> IssueDetail:
     history = node["history"]
+    entries = [_history(n) for n in _nodes(history)]
+    more = _bool(history["pageInfo"]["hasPreviousPage"])
     return IssueDetail(
         summary=_summary(node),
         description=_opt(node["description"], _str) or "",
+        # M4L wave-1 fixes (I6): oldest first whatever order Linear sent
+        # them in; ties in createdAt by id, never by the server's order.
         comments=tuple(
             sorted(
                 (_comment(n) for n in _nodes(node["comments"])),
-                key=lambda c: c.created_at,
+                key=lambda c: (c.created_at, c.id),
             )
         ),
-        history=tuple(
-            sorted((_history(n) for n in _nodes(history)), key=lambda h: h.created_at)
-        ),
+        history=tuple(sorted(entries, key=lambda h: (h.created_at, h.id))),
         creator_id=_opt(node["creator"], lambda c: _uuid(c["id"])),
-        history_complete=not _bool(history["pageInfo"]["hasPreviousPage"]),
+        created_at=_time(node["createdAt"]),  # M4L wave-1 fixes (I2)
+        history_complete=not more and len(entries) < HISTORY_WINDOW,  # I3
     )
 
 

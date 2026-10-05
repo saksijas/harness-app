@@ -196,7 +196,16 @@ def build_prompt(task: Task, capability: str = "build") -> str:
     if task.linear_id:
         parts.append(f"Linear issue: {task.linear_id}")
     if task.body:
-        parts.append(task.body)
+        # M4L wave-1 fixes (I5): a Linear task's body is the issue's text
+        # (anyone in the workspace wrote it): fenced as untrusted data, as
+        # every workflow prompt fences the Linear brief.
+        if task.linear_id:
+            from switchboard.workflow.prompting import BRIEF_LABELS, fence
+
+            parts.append(fence(BRIEF_LABELS["linear"], task.body))
+        else:
+            parts.append(task.body)
+        # end M4L wave-1 fixes (I5)
     if capability == "read_only":
         parts.append(
             "Work in the current directory. You cannot change product source. "

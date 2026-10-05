@@ -50,9 +50,12 @@ STATES = [
 ]
 
 
-@pytest.fixture
-def fake():
-    f = FakeLinear()
+# M4L wave-1 fixes (I6): every test runs against both wire orders of
+# comments and history (Linear's direction is checked live, Task 16); the
+# client must not depend on it.
+@pytest.fixture(params=[True, False], ids=["newest_first", "oldest_first"])
+def fake(request):
+    f = FakeLinear(newest_first=request.param)
     f.add_user("me", "Mustafa", me=True)
     f.add_user("ana", "Ana")
     f.add_team("ENG", states=STATES)
@@ -131,6 +134,7 @@ async def test_an_unsendable_key_is_refused_before_any_request(fake, bad):
         ("garbage", lc.LinearUnavailable),
         ("huge", lc.LinearUnavailable),
         ("nodata", lc.LinearUnavailable),
+        ("badencoding", lc.LinearUnavailable),  # M4L wave-1 fixes (I1)
         ("rejected", lc.LinearRejected),
     ],
 )
@@ -201,12 +205,52 @@ async def test_a_huge_answer_is_not_read_whole(client, fake):
     assert fake.huge_bytes_read <= lc.MAX_RESPONSE_BYTES + 65_536
 
 
+# M4L wave-1 fixes (I1): a body httpx cannot decode raises DecodingError,
+# which is not a TransportError. It holds the request (and so the
+# Authorization header): it must never escape or sit in the chain, and after
+# a mutation it is uncertain.
+def assert_no_httpx_in_chain(exc: BaseException) -> None:
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        assert not isinstance(exc, httpx.HTTPError), repr(exc)
+        exc = exc.__cause__ or exc.__context__
+
+
+async def test_an_undecodable_answer_is_an_outage_or_uncertain(client, fake):
+    issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])
+    fake.fail("SbViewer", "badencoding")
+    with pytest.raises(lc.LinearUnavailable) as info:
+        await client.viewer()
+    assert_no_httpx_in_chain(info.value)
+    assert_clean(info.value, fake)
+    fake.fail("SbCommentCreate", "badencoding")
+    cid = "11111111-1111-4111-8111-11111111111a"
+    with pytest.raises(lc.LinearUncertain) as info:
+        await client.create_comment(comment_id=cid, issue_id=issue.id, body="x")
+    assert_no_httpx_in_chain(info.value)
+    assert_clean(info.value, fake)
+
+
+# end M4L wave-1 fixes (I1)
+
+
 # mutations ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     "kind",
-    ["timeout", "http500", "lost", "connect", "garbage", "huge", "nodata", "http400"],
+    [
+        "timeout",
+        "http500",
+        "lost",
+        "connect",
+        "garbage",
+        "huge",
+        "nodata",
+        "http400",
+        "badencoding",  # M4L wave-1 fixes (I1)
+    ],
 )
 async def test_a_mutation_without_an_answer_is_uncertain(client, fake, kind):
     issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])
@@ -253,6 +297,46 @@ async def test_comments_use_the_chosen_id_and_a_duplicate_is_refused(client, fak
     with pytest.raises(lc.LinearRejected):
         await client.create_comment(comment_id=cid, issue_id=issue.id, body="again")
     assert fake.comments_on(issue.id) == ["**Switchboard** · hi"]
+
+
+# M4L wave-1 fixes (I4): a comment id is only "ours" when the key's user
+# wrote it. Someone else's comment (or a bot's) under the id Switchboard
+# chose is a conflict the outbox must fail visibly, never adopt. Linear
+# documents commentCreate's id as a UUID v4; the fake refuses anything else.
+async def test_a_comment_id_taken_by_someone_else_is_a_conflict(client, fake):
+    issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])
+    theirs = "33333333-3333-4333-8333-333333333333"
+    fake.comment(issue.id, "squatting", by="ana", comment_id=theirs)
+    with pytest.raises(lc.LinearRejected) as info:
+        await client.comment_exists(theirs)
+    assert info.value.code == "ID_TAKEN"
+    bots = "33333333-3333-4333-8333-333333333334"
+    fake.comment(issue.id, "a bot", bot="GitHub", comment_id=bots)
+    with pytest.raises(lc.LinearRejected) as info:
+        await client.comment_exists(bots)
+    assert info.value.code == "ID_TAKEN"
+    mine = "33333333-3333-4333-8333-333333333335"
+    await client.create_comment(comment_id=mine, issue_id=issue.id, body="ours")
+    assert await client.comment_exists(mine) is True
+    assert "user { id }" in queries.COMMENT_EXISTS
+
+
+@pytest.mark.parametrize(
+    "cid",
+    [
+        "33333333-3333-5333-8333-333333333333",  # v5
+        "33333333-3333-1333-8333-333333333333",  # v1
+        "33333333-3333-4333-c333-333333333333",  # v4 bits, wrong variant
+    ],
+)
+async def test_the_fake_accepts_only_v4_comment_ids(client, fake, cid):
+    issue = fake.add_issue("ENG", "Fix it", assignee="me", labels=["switchboard"])
+    with pytest.raises(lc.LinearRejected):
+        await client.create_comment(comment_id=cid, issue_id=issue.id, body="x")
+    assert fake.comments_on(issue.id) == []
+
+
+# end M4L wave-1 fixes (I4)
 
 
 async def test_states_read_and_move(client, fake):
@@ -443,6 +527,32 @@ async def test_issue_detail(client, fake):
     ]
 
 
+# M4L wave-1 fixes (I6): the same issue reads the same in either wire order,
+# ties in createdAt included (ordered by id, never by the server).
+async def test_detail_does_not_depend_on_the_wire_order(fake):
+    issue = fake.add_issue("ENG", "x", assignee="me", labels=["switchboard"])
+    for n in range(3):
+        fake.comment(issue.id, f"same time {n}", by="ana")  # one createdAt
+        fake.move(issue.id, "Todo", by="ana")
+    fake.clock_now = fake.t0.replace(minute=1)
+    fake.comment(issue.id, "later", by="me")
+    fake.add_label(issue.id, "switchboard", by="me")
+    reads = []
+    for newest_first in (True, False):
+        fake.newest_first = newest_first
+        c = lc.LinearClient(KEY, transport=fake.transport(key=KEY))
+        reads.append(await c.issue(issue.id))
+        await c.aclose()
+    assert reads[0] == reads[1]
+    d = reads[0]
+    assert d.comments[-1].body == "later"
+    assert [c.id for c in d.comments[:3]] == sorted(c.id for c in d.comments[:3])
+    assert d.history[-1].added_label_ids == (fake.labels["switchboard"],)
+
+
+# end M4L wave-1 fixes (I6)
+
+
 async def test_hidden_history_is_reported_incomplete(client, fake):
     issue = fake.add_issue(
         "ENG",
@@ -456,12 +566,67 @@ async def test_hidden_history_is_reported_incomplete(client, fake):
     assert d.history_complete is False and d.history == ()
 
 
+# M4L wave-1 fixes (I3): a full history window (50 entries, the query's
+# `last: 50`) may have cut older entries even when Linear does not say so
+# with hasPreviousPage: it counts as incomplete.
+async def test_a_full_history_window_is_incomplete(client, fake):
+    assert "history(last: 50," in queries.ISSUE and lc.HISTORY_WINDOW == 50
+    issue = fake.add_issue("ENG", "x", assignee="me", labels=["switchboard"])
+    for _ in range(48):
+        fake.move(issue.id, "Todo", by="ana")
+    fake.add_label(issue.id, "switchboard", by="me")  # 49 entries
+    d = await client.issue(issue.id)
+    assert len(d.history) == 49 and d.history_complete is True
+    fake.move(issue.id, "Todo", by="ana")  # 50: hasPreviousPage stays false
+    node = fake._detail_node(fake.issues[issue.id])
+    assert node["history"]["pageInfo"]["hasPreviousPage"] is False
+    d = await client.issue(issue.id)
+    assert len(d.history) == 50 and d.history_complete is False
+
+
+# end M4L wave-1 fixes (I3)
+
+
 async def test_a_label_set_at_creation_has_no_history_entry(client, fake):
     issue = fake.add_issue(
         "ENG", "x", assignee="me", labels=["switchboard"], creator="ana"
     )
     d = await client.issue(issue.id)
     assert d.history == () and d.creator_id == fake.users["ana"]["id"]
+
+
+# M4L wave-1 fixes (I2): the reviewer's rename scenario, through the client.
+async def test_a_label_renamed_after_my_add_needs_confirmation(client, fake):
+    from switchboard.linear import brief
+
+    fake.clock_now = fake.t0
+    issue = fake.add_issue("ENG", "x", assignee="me", labels=["bug"], labelled_by="me")
+    fake.clock_now = fake.t0.replace(minute=1)
+    d = await client.issue(issue.id)
+    assert d.created_at == "2026-10-05T09:00:00.000+00:00"
+    (bug,) = d.summary.labels
+    assert bug.updated_at == "2026-10-05T09:00:00.000+00:00"
+    assert brief.label_added_by_me(d, viewer_id=fake.users["me"]["id"], label="bug")
+    # Ana renames the workspace label "bug" to "Switchboard".
+    fake.clock_now = fake.t0.replace(minute=2)
+    fake.rename_label("bug", "Switchboard")
+    d = await client.issue(issue.id)
+    assert d.summary.has_label("switchboard")
+    assert d.summary.labels[0].updated_at == "2026-10-05T09:02:00.000+00:00"
+    me = fake.users["me"]["id"]
+    assert brief.label_added_by_me(d, viewer_id=me, label="switchboard") is None
+    # The creator path: set at creation by me, renamed afterwards.
+    fake.clock_now = fake.t0.replace(minute=3)
+    made = fake.add_issue("ENG", "y", assignee="me", labels=["ops"], creator="me")
+    d = await client.issue(made.id)
+    assert brief.label_added_by_me(d, viewer_id=me, label="ops") is True
+    fake.clock_now = fake.t0.replace(minute=4)
+    fake.rename_label("ops", "switchboard-2")
+    d = await client.issue(made.id)
+    assert brief.label_added_by_me(d, viewer_id=me, label="switchboard-2") is None
+
+
+# end M4L wave-1 fixes (I2)
 
 
 async def test_an_unknown_issue_is_rejected(client, fake):

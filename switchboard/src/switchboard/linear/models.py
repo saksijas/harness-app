@@ -27,6 +27,10 @@ class Viewer:
 class Label:
     id: str
     name: str
+    # M4L wave-1 fixes (I2): when the workspace label last changed (a
+    # rename): provenance fails closed when it changed after the add. None
+    # (unknown) fails closed too; the client always sets it.
+    updated_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +97,9 @@ class IssueDetail:
     # False when Linear said there is more history than we read (spec §5.1:
     # an unseen label add fails closed to needs_confirmation).
     history_complete: bool
+    # M4L wave-1 fixes (I2): the issue's creation time, for a label set at
+    # creation. None (unknown) fails closed.
+    created_at: str | None = None
 
 
 @dataclass(frozen=True)

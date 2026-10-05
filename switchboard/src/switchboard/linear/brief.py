@@ -147,15 +147,37 @@ def label_added_by_me(
 ) -> bool | None:
     """Spec §5.1: did the key's user add the label most recently? None when
     Linear cannot tell (no actor, the add is older than the history read, no
-    creator): the caller fails closed to needs_confirmation."""
-    label_id = detail.summary.label_id(label)
-    if label_id is None:
+    creator): the caller fails closed to needs_confirmation.
+
+    M4L wave-1 fixes (I2): the label is matched by name and anyone in the
+    workspace can rename a label, so an add (or a creation) by me only counts
+    when the label has not changed since: a label I added as "bug" and
+    someone renamed to "switchboard" afterwards is None, as is an unknown
+    change or creation time."""
+    found = next(
+        (lb for lb in detail.summary.labels if lb.name.casefold() == label.casefold()),
+        None,
+    )
+    if found is None:
         return False
+
+    def unchanged_since(at: str | None) -> bool | None:
+        ok = found.updated_at is not None and at is not None and found.updated_at <= at
+        return True if ok else None
+
     for entry in reversed(detail.history):  # newest first
-        if label_id in entry.added_label_ids:
-            return entry.actor_id == viewer_id if entry.actor_id else None
+        if found.id in entry.added_label_ids:
+            if not entry.actor_id:
+                return None
+            if entry.actor_id != viewer_id:
+                return False
+            return unchanged_since(entry.created_at)
     if detail.history_complete:  # no add in the history: set at creation
-        return detail.creator_id == viewer_id if detail.creator_id else None
+        if not detail.creator_id:
+            return None
+        if detail.creator_id != viewer_id:
+            return False
+        return unchanged_since(detail.created_at)
     return None
 
 
