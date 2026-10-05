@@ -1490,6 +1490,12 @@ class RunManager:
     async def _apply_failure_action(self, q: Question) -> None:
         action = (q.answer or {}).get("action")
         run = self.core.get_run(q.run_id)
+        # M4R Task 10: "Continue" on a stall question restarts from a fresh
+        # checkpoint, never M4's resume of the stalled session (spec §5.4).
+        if action == "retry" and isinstance(q.body.get("stall"), dict):
+            await self._retry_after_stall(run, q)
+            return
+        # end M4R Task 10
         if action == "retry":
             await self._resume(
                 run,
@@ -1505,6 +1511,428 @@ class RunManager:
             await self._retry_other_account(run, q)
         else:  # "stop": validate_answer admits only the offered actions
             await self.stop(run.id)
+
+    # M4R Task 10: the stall policy for manual runs (spec §4, §5.4, §6.3). A
+    # manual run has no workflow, no plan and no step: its lineage is the run
+    # itself, counted from the `stalls` table (never from memory). The first
+    # stall restarts it once in a fresh session (the task restated by
+    # `_deliver`, then the checkpoint: cause, diff, last context); every
+    # later stall, a stall on a limited account (the run is bound to it, so
+    # a restart there would only meet the limit) and every stall with
+    # `heartbeat.auto_restart` off asks one run `failure` question with the
+    # stall body. "Continue" (`retry`) on it restarts from a fresh checkpoint
+    # again; `stop` keeps the worktree; `requeue` and M3c's
+    # `retry_other_account` work as for any failure.
+    #
+    # Crash safety ("no silent stop"): nothing is written until the stalled
+    # session is closed and the checkpoint is read; then the stall row, its
+    # events and the cleared session (or the failed status and the question)
+    # are one transaction, a compare-and-set on the run as the verdict saw
+    # it. A first-stall run stays `running` throughout (no transient
+    # `failed`): a daemon stop before the fresh session opens leaves a
+    # running run with no session, which `recover` fails with a question.
+
+    @staticmethod
+    def _manual_unblock(
+        cause: str, facts: dict[str, Any], account: str | None
+    ) -> tuple[str, str]:
+        """(the one action that unblocks it, its sentence): spec §6.3 for a
+        manual run, whose "Take over" is `stop` (the worktree is kept) and
+        whose `retry` carries no note (the operator writes to the run
+        after). Core's facts only (account aliases, times), never agent
+        text."""
+        match cause:
+            case "silent":
+                return "retry", (
+                    "The session went quiet; a fresh session usually picks up."
+                )
+            case "tool_hung":
+                return "stop", "The command seems to wait for input or a lock."
+            case "tool_overrun":
+                return "stop", (
+                    "If it is a long suite, raise heartbeat.tool_max_minutes."
+                )
+            case "session_gone":
+                return "retry", (
+                    "If it repeats, run `switchboard doctor` (account login)."
+                )
+            case "no_progress" | "tool_loop":
+                return "retry", "Continue, then tell the run what to do differently."
+            case "usage_limit" if facts["others"]:
+                free = facts["others"][0]
+                return "retry_other_account", f"{free} is free: retry the run there."
+            case "usage_limit" if facts["resets_at"]:
+                return "wait", f"{account} resets at {facts['resets_at']}: retry then."
+            case "usage_limit":
+                return "wait", f"{account} is limited: retry once it can run again."
+        return "retry", ""
+
+    @staticmethod
+    def _last_tool(evidence: dict[str, Any]) -> str | None:
+        """The tool the checkpoint tells the fresh session not to repeat:
+        the open one, else the last called (heartbeat labels: identifiers)."""
+        open_tool = evidence.get("open_tool")
+        name = open_tool.get("name") if isinstance(open_tool, dict) else None
+        recent = evidence.get("recent_tools")
+        if name is None and isinstance(recent, list) and recent:
+            name = recent[-1]
+        return name if isinstance(name, str) and name != "tool" else None
+
+    async def _handle_manual_stall(self, run: Run, verdict: Verdict) -> None:
+        """Act on a manual run's stall verdict: the stall handler (Task 9's
+        dispatch, which takes every verdict) calls this for a run whose
+        `step_id` is None, its one hook point. Records nothing for a step
+        run, a run no longer starting or running, one with a pending
+        question, one M3c is moving or reopening (`_moving`, `_opening`: it
+        owns the session meanwhile), or one whose question lock is held;
+        the heartbeat judges it again at a later tick."""
+        run = self.core.get_run(run.id)  # the stored run, not a caller's copy
+        if (
+            run.step_id is not None
+            or run.status not in JUDGED
+            or run.id in self._moving
+            or self._opening.get(run.id)
+            or self.core.pending_question_for(run.id) is not None
+        ):
+            return
+        lock = self._question_locks.setdefault(run.id, asyncio.Lock())
+        if lock.locked():
+            return
+        async with lock:
+            await self._manual_stall(run, verdict)
+
+    async def _manual_stall(self, run: Run, verdict: Verdict) -> None:
+        from switchboard.core.store import new_id
+
+        hb = self.config.settings.heartbeat
+        cause, underlying, facts = self._stall_label(run, verdict)
+        previous = [
+            {"seq": int(r["seq"]), "cause": str(r["cause"])}
+            for r in self.core.conn.execute(
+                "SELECT seq, cause FROM stalls WHERE lineage = ? ORDER BY seq",
+                (run.id,),
+            )
+        ]
+        seq = len(previous) + 1
+        restart = seq == 1 and hb.auto_restart and cause != "usage_limit"
+        recommended, sentence = self._manual_unblock(cause, facts, run.account)
+        detail = verdict.detail
+        if cause == "usage_limit":
+            until = f" until {facts['resets_at']}" if facts["resets_at"] else ""
+            detail = f"the account {run.account} is limited{until}; {detail}"
+        stall_id = new_id("stl")
+        stall = {
+            "id": stall_id,
+            "seq": seq,
+            "lineage": run.id,
+            "cause": cause,
+            "underlying": underlying,
+            "evidence": verdict.evidence,
+            "previous": previous,
+        }
+        expected = run.session_id
+        await self.close_session(run.id)
+        if restart:
+            text = await self._manual_checkpoint_text(
+                run, cause, verdict.detail, verdict.evidence
+            )
+            if not self._write_manual_stall(
+                run, expected, stall, detail, recommended, outcome="restarted"
+            ):
+                return
+            await self._resume(self.core.get_run(run.id), text)
+            self._mark_restart_refused(run.id, stall_id)
+            return
+        others = list(facts["others"]) if cause == "usage_limit" else []
+        actions = ["retry", "stop", "requeue"]
+        if others:
+            actions.append("retry_other_account")
+        if recommended in actions:
+            actions.remove(recommended)
+            actions.insert(0, recommended)
+        body: dict[str, Any] = {
+            "error_kind": "stalled",
+            "detail": detail[:2000],
+            "stall": stall,
+            "recommended": recommended,
+            "sentence": sentence,
+            "actions": actions,
+            "labels": "stall",
+        }
+        if others:
+            body["other_accounts"] = others
+            # M3c's move (and a refused move's next question) for a limit.
+            body["move_kind"] = "rate_limit"
+        question_id = self._write_manual_stall(
+            run, expected, stall, detail, recommended, outcome="asked", body=body
+        )
+        if question_id:
+            await self._notify("question", {"question_id": question_id})
+
+    def _stall_label(
+        self, run: Run, verdict: Verdict
+    ) -> tuple[str, str | None, dict[str, Any]]:
+        """(cause, underlying, account facts). The account enrichment (spec
+        §3.4): an active cooldown, an unusable account, or a rejected rate
+        limit this run reported in the last `silent_minutes` makes the
+        cause `usage_limit`, the heartbeat's kept as `underlying`. `others`
+        are the accounts M3c's move would offer now, free first."""
+        facts: dict[str, Any] = {"resets_at": None, "others": []}
+        limited, facts["resets_at"] = self._account_limited(run)
+        if not limited:
+            return verdict.cause, None, facts
+        facts["others"] = self._other_accounts(run, "rate_limit")
+        return "usage_limit", verdict.cause, facts
+
+    def _account_limited(self, run: Run) -> tuple[bool, str | None]:
+        """(limited, reset time as a UTC ISO string or None)."""
+        from datetime import UTC, timedelta
+
+        from switchboard.core.store import iso
+
+        if not run.account:
+            return False, None
+        try:
+            state = st.get_state(self.core, run.account)
+        except KeyError:
+            return False, None
+        if state.cooldown_until and state.cooldown_until > self.core.now():
+            return True, state.cooldown_until
+        if not state.usable:
+            return True, None
+        since = self.core.clock() - timedelta(
+            minutes=self.config.settings.silent_minutes()
+        )
+        row = self.core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = 'run'"
+            " AND subject_id = ? AND kind = 'run.runtime.rate_limit' AND at >= ?"
+            " ORDER BY id DESC LIMIT 1",
+            (run.id, iso(since)),
+        ).fetchone()
+        if row is None:
+            return False, None
+        data = json.loads(row["data_json"])
+        if not isinstance(data, dict) or data.get("status") != "rejected":
+            return False, None
+        resets = data.get("resets_at")
+        if isinstance(resets, int) and not isinstance(resets, bool) and resets > 0:
+            try:  # a runtime's number: an absurd one is no reset time
+                return True, st.utc_iso(datetime.fromtimestamp(resets, UTC))
+            except (OverflowError, OSError, ValueError):
+                pass
+        return True, None
+
+    async def _manual_checkpoint_text(
+        self, run: Run, cause: str, detail: str, evidence: dict[str, Any]
+    ) -> str:
+        """The text the fresh session gets after `_deliver` restates the
+        task (`checkpoint.manual_checkpoint`): the diff of the task worktree
+        against the default branch's merge base (read in a thread) and the
+        stopped session's last context. A diff Core cannot read (a pin
+        problem, a missing worktree) is "could not read" in the text and a
+        `run.checkpoint_unread` event, never a failed restart."""
+        from switchboard.workflow import checkpoint
+
+        try:
+            if not run.worktree:
+                raise worktrees.WorktreeError("the run has no worktree")
+            repo = self.config.repo(self.core.get_task(run.task_id).repo)
+            facts = await asyncio.to_thread(
+                checkpoint.capture_diff, repo, Path(run.worktree), None
+            )
+        except Exception as exc:
+            log.warning("checkpoint of run %s not read: %s", run.id, exc)
+            self.core.record_event(
+                "run", run.id, "run.checkpoint_unread", reason=str(exc)[:300]
+            )
+            facts = checkpoint.DiffFacts(
+                stat="",
+                status="",
+                diff="",
+                omitted_bytes=0,
+                changed_files=0,
+                unread=("base", "stat", "status", "diff"),
+            )
+        prev = checkpoint.previous_session(self.core, run.id)
+        return checkpoint.manual_checkpoint(
+            cause=cause,
+            detail=detail,
+            diff=facts,
+            last_summary=prev.summary,
+            recent_tools=prev.tools,
+            last_tool=self._last_tool(evidence),
+        )
+
+    def _session_replaceable(self, run_id: str, expected: str | None) -> bool:
+        """Inside a transaction: the run is as the stall saw it (starting or
+        running, the same session id, no pending question) and no session
+        of it is live or opening (an operator message may have reopened
+        it; that session stands)."""
+        run = self.core.get_run(run_id)
+        return (
+            run.status in JUDGED
+            and run.session_id == expected
+            and not self.runtimes[run.runtime].has_session(run_id)
+            and not self._opening.get(run_id)
+            and run_id not in self._moving
+            and self.core.pending_question_for(run_id) is None
+        )
+
+    def _write_manual_stall(
+        self,
+        run: Run,
+        expected: str | None,
+        stall: dict[str, Any],
+        detail: str,
+        recommended: str,
+        *,
+        outcome: Literal["restarted", "asked"],
+        body: dict[str, Any] | None = None,
+    ) -> str | None:
+        """One transaction: the stall row and `run.stalled`, then for a
+        restart the cleared session (`run.session_cleared`, the old id
+        also on the row), for a question the failed status and the run
+        `failure` question. The stall id (a restart) or the question id;
+        None: the run changed meanwhile and nothing is written."""
+        core, conn = self.core, self.core.conn
+        with core.tx():
+            if not self._session_replaceable(run.id, expected):
+                return None
+            question_id = None
+            if body is not None:
+                core._set_run_status_tx(
+                    run.id, "failed", error_kind="stalled", stall_id=stall["id"]
+                )
+                question_id = self._raise_question_tx(run.id, "failure", body)
+            conn.execute(
+                "INSERT INTO stalls (id, run_id, task_id, workflow_id, step_id,"
+                " lineage, seq, cause, underlying, detail, recommended,"
+                " evidence_json, session_id, outcome, restart_step_id,"
+                " question_id, created_at)"
+                " VALUES (?,?,?,NULL,NULL,?,?,?,?,?,?,?,?,?,NULL,?,?)",
+                (
+                    stall["id"],
+                    run.id,
+                    run.task_id,
+                    stall["lineage"],
+                    stall["seq"],
+                    stall["cause"],
+                    stall["underlying"],
+                    detail[:2000],
+                    recommended,
+                    json.dumps(stall["evidence"], sort_keys=True),
+                    expected,
+                    outcome,
+                    question_id,
+                    core.now(),
+                ),
+            )
+            core._event(
+                "run",
+                run.id,
+                "run.stalled",
+                stall_id=stall["id"],
+                seq=stall["seq"],
+                lineage=stall["lineage"],
+                cause=stall["cause"],
+                underlying=stall["underlying"],
+            )
+            if body is not None:
+                core._event(
+                    "stall", stall["id"], "stall.asked", question_id=question_id
+                )
+                return question_id
+            conn.execute("UPDATE runs SET session_id = NULL WHERE id = ?", (run.id,))
+            core._event(
+                "run",
+                run.id,
+                "run.session_cleared",
+                session_id=expected,
+                stall_id=stall["id"],
+            )
+            core._event("stall", stall["id"], "stall.restarted", run_id=run.id)
+        return str(stall["id"])
+
+    def _raise_question_tx(self, run_id: str, kind: str, body: dict[str, Any]) -> str:
+        """Inside a transaction: `Core.raise_question`'s writes (the
+        question, the run `waiting`, their events), so a stop and its
+        question commit together. The question id."""
+        from switchboard.core.store import new_id
+
+        question_id, now = new_id("q"), self.core.now()
+        self.core.conn.execute(
+            "INSERT INTO questions (id, run_id, kind, body_json, status,"
+            " created_at) VALUES (?,?,?,?, 'pending', ?)",
+            (question_id, run_id, kind, json.dumps(body), now),
+        )
+        self.core.conn.execute(
+            "UPDATE runs SET status = 'waiting', last_activity_at = ? WHERE id = ?",
+            (now, run_id),
+        )
+        self.core._event(
+            "question",
+            question_id,
+            "question.raised",
+            run_id=run_id,
+            question_kind=kind,
+        )
+        self.core._event(
+            "run", run_id, "run.status", status="waiting", question_id=question_id
+        )
+        return question_id
+
+    def _mark_restart_refused(self, run_id: str, stall_id: str) -> None:
+        """The fresh session did not open (the worktree hook guard, the
+        git config guard, a runtime error): `_deliver` failed the run with
+        its own question; the stall row says so (`restart_refused`)."""
+        q = self.core.pending_question_for(run_id)
+        if q is None or q.kind != "failure":
+            return
+        with self.core.tx():
+            cur = self.core.conn.execute(
+                "UPDATE stalls SET outcome = 'restart_refused', question_id = ?"
+                " WHERE id = ? AND outcome = 'restarted'",
+                (q.id, stall_id),
+            )
+            if cur.rowcount:
+                self.core._event(
+                    "stall",
+                    stall_id,
+                    "stall.restart_refused",
+                    question_id=q.id,
+                    error_kind=q.body.get("error_kind"),
+                )
+
+    async def _retry_after_stall(self, run: Run, q: Question) -> None:
+        """`retry` on a stall question: the same fresh-session checkpoint as
+        a first stall, with the stall's recorded cause and evidence. The
+        lineage is the run, so the next stall asks again."""
+        stall = q.body["stall"]
+        cause = str(stall.get("cause") or "")
+        evidence = stall.get("evidence")
+        evidence = evidence if isinstance(evidence, dict) else {}
+        expected = run.session_id
+        await self.close_session(run.id)
+        text = await self._manual_checkpoint_text(
+            run, cause, str(q.body.get("detail") or ""), evidence
+        )
+        with self.core.tx():
+            if not self._session_replaceable(run.id, expected):
+                return
+            self.core.conn.execute(
+                "UPDATE runs SET session_id = NULL WHERE id = ?", (run.id,)
+            )
+            self.core._event(
+                "run",
+                run.id,
+                "run.session_cleared",
+                session_id=expected,
+                stall_id=stall.get("id"),
+                question_id=q.id,
+            )
+        await self._resume(self.core.get_run(run.id), text)
+
+    # end M4R Task 10
 
     # M3c Task 7: "retry on another account". A run is bound to one account
     # for its life; only this operator answer moves it (never automatic),
