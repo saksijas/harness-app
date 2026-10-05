@@ -361,6 +361,12 @@ def build(
                 # end M3c Task 9
                 await manager.pump_queue()
                 await manager.check_stalls()
+                # M4R Task 4: agent time (spec §7.2), after the stall check so
+                # a run it stopped adds nothing, before the caps (Task 12).
+                from switchboard.core import usage as task_usage
+
+                task_usage.add_agent_seconds(core, core.clock())
+                # end M4R Task 4
             except Exception:
                 log.exception("switchboard tick failed; will retry")
             # M4 Task 13a: its own try, so a failed tick above never keeps a

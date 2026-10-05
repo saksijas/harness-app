@@ -194,7 +194,8 @@ async def test_run_manager_callbacks_are_silent_no_ops(harness):  # (7)
     for run_id in (run.id, "r_unknown"):
         await harness.manager.tool_state(run_id, "toolu_1", "open", "Bash")
         await harness.manager.tool_state(run_id, "toolu_1", "closed", "Bash")
-        await harness.manager.usage(run_id, SAMPLE)
+        # M4R Task 4: `usage` records now (rows, or one run.usage_dropped
+        # for an unknown run); test_usage.py pins what it writes.
     assert _snapshot(harness.core) == before
 
 

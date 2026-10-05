@@ -1073,12 +1073,30 @@ class RunManager:
 
     # end M4 Task 13a
 
-    # M4R Task 1: a no-op until Task 4 records it (core/usage.py).
+    # M4R Task 4: record the sample (core/usage.py, spec §7.1) whatever the
+    # run's status: a stopped run's last result still spent its tokens.
     async def usage(self, run_id: str, sample: UsageSample) -> None:
-        """A usage sample from the runtime (RuntimeCallbacks); never raises."""
-        return None
+        """A usage sample from the runtime (RuntimeCallbacks); never raises.
+        A broken sample, an unknown run or a failed write is logged and
+        dropped with one `run.usage_dropped` event."""
+        from switchboard.core import usage as task_usage
 
-    # end M4R Task 1
+        try:
+            run = self.core.get_run(run_id)
+            task_usage.record(self.core, run, sample, self.config.settings.budget)
+        except Exception as exc:
+            log.warning("usage sample of %s dropped: %r", run_id, exc)
+            try:
+                self.core.record_event(
+                    "run",
+                    run_id,
+                    "run.usage_dropped",
+                    **task_usage.dropped_facts(sample, exc),
+                )
+            except Exception:
+                log.exception("could not record run.usage_dropped for %s", run_id)
+
+    # end M4R Task 4
 
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
