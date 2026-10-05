@@ -29,7 +29,7 @@ drops ideas here, and each one waits until it is picked into a milestone.
 | [009](009-improvement-lane.md) | Improvement lane: agent PRs that only edit skills, CLAUDE.md and AGENTS.md | idea | operator, 2026-10-05 |
 | [010](010-github-issues-intake.md) | GitHub Issues intake, the same path as Linear | idea | operator, 2026-10-05 |
 | [011](011-symphony-lifecycle.md) | Match the Symphony-style lifecycle (folded into 005, 006, 010) | idea | operator, 2026-10-05 |
-| [012](012-tool-gateway.md) | Tool gateway: one host-side, CLI-first door for every external tool (per-role policy, audit, discovery on demand) | idea | operator, 2026-10-05 (Uber MCP Gateway; MCP→CLI thread) |
+| [012](012-tool-gateway.md) | Tool gateway: one host-side, CLI-first door for every external tool (per-role policy, audit, discovery on demand); sized for a solo operator, with a "use it today" section | ready | operator, 2026-10-05 (Uber MCP Gateway; MCP→CLI thread) |
 
 ## Order (operator, 2026-10-05)
 

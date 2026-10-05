@@ -51,3 +51,36 @@ This follow-up makes the pattern general and explicit:
 2. **The `sb-tool` CLI** in worker sandboxes, with `list`, `search` and `call`. Output goes to a file under `.switchboard/` and the command prints the file's path.
 3. **First tools:** Linear issue read, `gh pr view` (read-only), and docs search, each with redaction and an audit line in the task timeline.
 4. **M4S egress.** Workers reach the gateway and the model APIs only. The gateway is the one process that reaches tool backends.
+
+## How it fits the operator (solo, one server, a few repos, phone-first)
+
+Take the idea, not Uber's platform. Uber built theirs for hundreds of teams and thousands of APIs.
+
+**What it gives the operator:**
+1. **Agents never hold keys.** Every new tool works the way GitHub and Linear already do: Sentry, a read-only DB, docs, deploy status. A tricked agent can't leak a key it never had.
+2. **Cheaper, faster agents.** Look a tool up only when needed, and grep results from a file instead of loading every MCP tool list into every run. That saves quota across accounts.
+3. **One place to add a tool.** One registry entry, enabled per role ("the reviewer may read Sentry, the builder may not"). Every repo and agent gets it. There are no per-repo MCP configs to keep in sync, pin or audit.
+4. **Visibility.** Each external call is a line in the task timeline on the phone.
+5. **Simple egress.** Workers reach only the model APIs and the gateway, so the M4S allowlist stays tiny.
+
+**Not needed at this scale:**
+- AutoCrawler (5–15 hand-written tools are fine)
+- owner workflows (the operator is the owner; "disabled until enabled" is a single tap)
+- response projection (file output plus grep is enough)
+
+**Realistic first version** (one small milestone after M4S):
+- `sb-tool` in the worker sandbox, with `list`, `search` and `call`; output goes to a file
+- tools:
+  - `linear issue <id>`
+  - `gh pr view` and `gh pr diff` (read-only)
+  - `docs search`
+  - one tool the operator actually uses: Sentry, logs, a DB, Vercel or Slack (to choose)
+
+**Usable today, outside Switchboard,** for the operator's own Claude Code and side agents:
+- **Prefer CLIs over MCP servers** where a CLI exists: `gh`, the Linear CLI, and `psql` with a read-only user.
+- **One short skill per CLI**, covering how to call it, and to write large output to a file and grep it.
+- **Keep credentials out of project config:** use the shell environment or the keychain.
+
+This is Uber's "Code Mode" at a personal scale.
+
+**Open:** which external tools does the operator actually use? Those become the first registry entries.
