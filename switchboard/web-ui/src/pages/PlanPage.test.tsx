@@ -11,7 +11,7 @@
  */
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { delivery, output, question, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { PlanPage } from "./PlanPage";
@@ -70,8 +70,12 @@ test("the plan renders as text; approve sends the shown version; a 409 shows the
       answer: { action: "approve", plan_output_id: "so_2" },
     }),
   );
-  expect(await screen.findByText(/A newer version exists/)).toBeInTheDocument();
-  expect(screen.getByText(/this plan was replaced by a newer version/)).toBeInTheDocument();
+  // M4 final product: the banner says it once (the server's own "replaced"
+  // text is not repeated after it).
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    /^A newer version exists\. Nothing was approved\.Show the latest version$/,
+  );
+  expect(screen.queryByText(/this plan was replaced/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Show the latest version" }));
   expect(await screen.findByRole("heading", { name: "Plan v3" })).toBeInTheDocument();
   expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
@@ -142,7 +146,7 @@ test("no action bar without a pending plan gate", async () => {
   page();
   expect(await screen.findByRole("heading", { name: "Plan v2" })).toBeInTheDocument();
   expect(screen.getByText(/Approved/)).toBeInTheDocument();
-  for (const name of ["Approve", "Request changes", "Edit"]) {
+  for (const name of ["Approve", "Request changes", "Edit", "Cancel delivery"]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
 });
@@ -151,4 +155,26 @@ test("a manual task has no plan page", async () => {
   mockApi({ "GET /api/tasks/t_1": () => detail(null) });
   page();
   expect(await screen.findByText("This task is not a delivery.")).toBeInTheDocument();
+});
+
+// M4 final product: the sticky bar can cancel the delivery, only after the
+// operator confirms (the gate's own `cancel` action).
+test("cancel delivery from the plan bar needs a confirmation", async () => {
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => detail(wf()),
+    "GET /api/workflows/wf_1/outputs/so_2": () => json(plan("so_2", 2, "# Plan two")),
+    "POST /api/questions/q_1/answer": () => json({ ...gate, status: "answered" }),
+  });
+  page();
+  const bar = await screen.findByRole("toolbar", { name: "Plan decision" });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel delivery" }));
+  expect(confirm.mock.calls[0]?.[0]).toMatch(/Cancel this delivery/);
+  expect(calls.some((c) => c.method === "POST")).toBe(false);
+  confirm.mockReturnValue(true);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel delivery" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ answer: { action: "cancel" } }),
+  );
+  expect(bar).toBeInTheDocument();
 });

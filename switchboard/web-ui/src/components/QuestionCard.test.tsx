@@ -24,7 +24,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { question } from "../test/fixtures";
+import { delivery, question, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { QuestionCard } from "./QuestionCard";
 
@@ -452,6 +452,32 @@ test("plan gate links to the plan page and offers no inline allow/deny", () => {
     "/tasks/t_1/plan",
   );
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+});
+
+// M4 final product: the gate was asked on v1; the operator saved v2 since.
+// The link names the version the plan page will show (the latest).
+test("plan gate link names the latest plan version", async () => {
+  mockApi({
+    "GET /api/tasks/t_1": () =>
+      json({
+        ...task({ id: "t_1", mode: "deliver" }),
+        runs: [],
+        events: [],
+        delivery: delivery({
+          latest_plan_id: "so_2",
+          plans: [
+            { id: "so_1", step_id: "st_1", version: 1, author: "agent", sha256: "a", summary_plain: null, created_at: "2026-10-01T12:00:00+00:00" },
+            { id: "so_2", step_id: "st_1", version: 2, author: "operator", sha256: "b", summary_plain: null, created_at: "2026-10-01T12:00:00+00:00" },
+          ],
+        }),
+      }),
+  });
+  const body = { gate: "plan", version: 1, actions: ["approve", "request_changes", "cancel"] };
+  renderPage(<QuestionCard question={question({ ...WF, kind: "approval", body })} />);
+  expect(await screen.findByRole("link", { name: "Open the plan (v2)" })).toHaveAttribute(
+    "href",
+    "/tasks/t_1/plan",
+  );
 });
 
 test("an escalated routine question takes a text answer", async () => {

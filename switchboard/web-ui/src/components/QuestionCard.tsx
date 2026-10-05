@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
-import { keys } from "../api/queries";
+import { keys, useTask } from "../api/queries";
 import type { Question } from "../api/types";
 import { useHotkeys } from "../lib/hotkeys";
 
@@ -594,7 +594,14 @@ function CapDetails({ body }: { body: Body }) {
 
 function PlanGate({ question }: { question: Question }) {
   const body = question.body;
-  const version = typeof body.version === "number" ? ` (v${body.version})` : "";
+  // M4 final product: the plan page shows the latest version (an operator
+  // edit after the gate was asked adds one), so the link names that version;
+  // the gate's own version until the task is read.
+  const task = useTask(question.task_id ?? "");
+  const d = task.data?.delivery;
+  const latest = d?.plans.find((p) => p.id === d.latest_plan_id)?.version;
+  const shown = typeof latest === "number" ? latest : body.version;
+  const version = typeof shown === "number" ? ` (v${shown})` : "";
   return (
     <>
       {str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
