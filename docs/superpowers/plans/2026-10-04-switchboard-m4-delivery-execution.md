@@ -8,10 +8,9 @@ says what was intended; this record says what was built, where it deviates and w
 the reviews found, and what is still open. Where the plan and the code differ, the code is
 what is described here. Keep it up to date when M4 code changes.
 
-> **Placeholders.** Three parts were not known when this record was written and are
-> marked **PLACEHOLDER** below: Task 24's browser flow and its artifact, the final test
-> counts, and the final review with its fix wave. Fill them in; do not delete the
-> markers' sections.
+> **Placeholders filled.** Task 24's browser flow, the final test counts and the final
+> review with its fix wave were not known when this record was first written; they are
+> filled in below (sections kept where the markers were).
 
 ## Method
 
@@ -49,8 +48,8 @@ what is described here. Keep it up to date when M4 code changes.
   - Wave 4 (started early, off `9fb66c1`): Task 19 (dashboard) and Task 20 (E2E 1, 2, 13,
     14); then Tasks 21, 22, 23 off `2dad4f8`. Merged at `fe358f0` (T19, T20, T21), `6fd96f1`
     (T22) and `bed93d9` (T23): **all fourteen scenarios green, 41 E2E passed, 0 xfail**.
-  - Wave 5: Task 24 (browser flow; **PLACEHOLDER**, see "E2E artifacts"), Task 25 (this
-    record and the docs), the final review (**PLACEHOLDER**).
+  - Wave 5: Task 24 (browser flow, merged `0574ecd`), Task 25 (this record and the docs,
+    `7544aa1`), the final review and its two fix rounds (see "Final review and fix wave").
 - **Account-switch stalls.** The run hit the usage limit once (2026-10-04 night) with the
   security fix agent, `m4-w1b-fixes`, `m4-t5` and a finished `m4-t9` in flight. The
   controller recorded the state in its notes (what was merged, what to collect, the merge
@@ -65,7 +64,10 @@ what is described here. Keep it up to date when M4 code changes.
 Commits (`git log --oneline adc83a3..bed93d9`). "Merged" is the merge commit on
 `switchboard-m4`; review verdicts are the separate reviewer's; "fix commits" answer that
 review. A task without a recorded review was covered by a wave review only where it says
-so, and otherwise by the final review (**PLACEHOLDER**).
+so, and otherwise by the final review (two read-only reviewers over the whole branch; see
+"Final review and fix wave"). Tasks 5, 9, 12, 13a and 19 had no separate review: the final
+security review covered 5, 12 and 13a (C1, I3, I4, M2, M4 below), the final product review
+covered 9 and 19 (I4 and the minors below).
 
 | task | commits (merged) | scope | review verdict | fix commits |
 | --- | --- | --- | --- | --- |
@@ -95,15 +97,17 @@ so, and otherwise by the final review (**PLACEHOLDER**).
 | 21 | `92d22a9` (`fe358f0`) | E2E scenarios 3, 4, 5, 6, 12 | no production bug | |
 | 22 | `b559a67`, `5fa16e2` (`6fd96f1`) | E2E scenarios 7, 8, 9 | **one production bug**, fixed in `b559a67` | |
 | 23 | `d845596` (`bed93d9`) | E2E scenarios 10, 11 | | |
-| 24 | **PLACEHOLDER** | browser flow `m4.spec.ts`, `m4_server.py`, `m4_browser.e2e.json` | **PLACEHOLDER** | |
-| 25 | this branch (`m4-t25`) | READMEs, deploy README, config example, roadmap "As built (M4)", plans index, this record, `tests/test_docs_m4.py` | final review (**PLACEHOLDER**) | |
+| 24 | `bbc648e` (`0574ecd`) | browser flow `m4.spec.ts`, `m4_server.py`, `m4_browser.e2e.json`: the real engine at 390 px, chat -> plan edit v2 -> approve -> one correction cycle -> PR #1 -> Delivered; `npm run e2e:m4` | controller check: passed; one cosmetic finding (the gate card said "Open the plan (v1)" after v2) | `433ef0f` |
+| 25 | this branch (`m4-t25`) | READMEs, deploy README, config example, roadmap "As built (M4)", plans index, this record, `tests/test_docs_m4.py` | final review: security not ready, product ready with fixes | security `16b68e7`..`084c614`; product `929a33e`..`937bf83` (merged `539392f`) |
 
 Test counts along the way (`uv run pytest -q` from `switchboard/`): 2207 at Task 1, 2457
 after the first wave-1 merges, 2492 with the security fixes, 2587 at `ceeab3d` (wave 1),
 2655 at Task 11a, 2690 at Task 11b, 2765 at `c4cb669` (wave 2; the suite grew from about 3
-to 12-13 minutes). E2E at `bed93d9`: 41 passed, 0 xfail. **Final counts: PLACEHOLDER**
-(full suite, web-ui vitest, `npm run build`, `npm run e2e`, `npm run e2e:m4`, `ruff
-check`, OpenAPI diff, artifacts stable over two runs).
+to 12-13 minutes). E2E at `bed93d9`: 41 passed, 0 xfail. **Final counts at `539392f`:** full suite 3020 passed, 17 skipped, 9 deselected (live) in 6.6 min; E2E 41 passed (artifacts identical
+over two runs on the product branch, and the merged run matched every committed artifact);
+web-ui vitest 187 passed (20 files), `npm run build` clean, `npm run e2e` 1 passed, `npm
+run e2e:m4` 2 passed; `ruff check .` clean; OpenAPI regenerated and guarded by
+`tests/test_openapi.py`.
 
 ## Rulings during execution
 
@@ -324,32 +328,34 @@ Each by a ruling or a reviewed behaviour change; no assertion was weakened.
 Every scenario runs on `tests/e2e/m4_harness.py` (the real `build()` app, a bare git repo
 as GitHub, fake gh on `PATH`, scripted agents and brain, an injected clock) and writes a
 deterministic artifact compared on every run (`SWITCHBOARD_UPDATE_ARTIFACTS=1`
-regenerates). sha1s at `bed93d9`:
+regenerates). sha1s at `539392f` (the final fix wave changed six; the earlier sha1 is
+shown for those, and why is under "Final review and fix wave"):
 
 | scenario | test | artifact | sha1 |
 | --- | --- | --- | --- |
 | harness smoke | `test_m4_harness_smoke.py` | `m4_harness_smoke.e2e.json` | `907fc37619ef7d9265a07bb79735799deaf8e6ca` |
 | 1 plan gate | `test_m4_plan_gate.py` | `m4_plan_gate.e2e.json` | `7ad61ec71087b6c5806f97b96c09c8e7a9c3e3ac` |
-| 2 happy path | `test_m4_delivery.py` | `m4_delivery.e2e.json` | `a7041127de444e8db6593268d5c30bbbb92e276d` |
+| 2 happy path | `test_m4_delivery.py` | `m4_delivery.e2e.json` | `ec884b16e4a34a2e06b2b8aa7b45dccef1020846` (was `a704112` at `bed93d9`) |
 | 3 corrections | `test_m4_corrections.py` | `m4_corrections.e2e.json` | `4bb826bae600f7e8067f19bcea85b1ffa11569e9` |
 | 4 failed validation | `test_m4_validation.py` | `m4_validation.e2e.json` | `747026a4dc7d5911a032006a19c84c0dc67ff1a4` |
 | 5 stale verdict | `test_m4_stale_verdict.py` | `m4_stale_verdict.e2e.json` | `9f877ef6d24863c772537ff7686d4336da0673af` |
-| 6 cap reached | `test_m4_cap.py` | `m4_cap.e2e.json` | `6544003e15d10f1af7eb90c21232b8e5e279145c` |
+| 6 cap reached | `test_m4_cap.py` | `m4_cap.e2e.json` | `ce0615fe3195178695a03db6aee83ceb0dc8c51b` (was `6544003` at `bed93d9`) |
 | 7 exactly one PR | `test_m4_one_pr.py` | `m4_one_pr.e2e.json` | `b717f71bb915eab80de6ab9b41f950bc2ca79d95` |
 | 8 restart mid-publication | `test_m4_restart_publication.py` | `m4_restart_publication.e2e.json` | `0d9974b8053f41f93121cd4d5c8812cffa25306b` |
 | 9 restart mid-steps | `test_m4_restart_steps.py` | `m4_restart_steps.e2e.json` | `2b9801df1c6c391d72f5889675fb76a74e512f59` |
-| 10 routine questions | `test_m4_routine.py` | `m4_routine.e2e.json` | `3a68d896bab4f4cd37cb5813bfc7235fa8b4bab6` |
-| 11 capacity | `test_m4_capacity.py` | `m4_capacity.e2e.json` | `a2d63f319999704095c6beb9edffd18b4e9a3956` |
-| 12 agent-config gate | `test_m4_agent_config.py` | `m4_agent_config.e2e.json` | `a8bce6f8a43b3ee112c9c19d819a0c24d2226d8c` |
-| 13 admission, independence | `test_m4_admission.py` | `m4_admission.e2e.json` | `e7b801e4e386e5e876798376adcdfb56824a192f` |
+| 10 routine questions | `test_m4_routine.py` | `m4_routine.e2e.json` | `c7fd796efdf3713e907db0b7079bd2531e4d016d` (was `3a68d89` at `bed93d9`) |
+| 11 capacity | `test_m4_capacity.py` | `m4_capacity.e2e.json` | `3957d12392d826b5b59879466416f394aa2e69cb` (was `a2d63f3` at `bed93d9`) |
+| 12 agent-config gate | `test_m4_agent_config.py` | `m4_agent_config.e2e.json` | `aed2cc4f6ae0023eb7a33492139a394226de6ff3` (was `a8bce6f` at `bed93d9`) |
+| 13 admission, independence | `test_m4_admission.py` | `m4_admission.e2e.json` | `35935fa745bd8829817b85a3d2640d392331af66` (was `e7b801e` at `bed93d9`) |
 | 14 M3 carry-overs | `test_m4_carryovers.py` | `m4_carryovers.e2e.json` | `7f49d81e50fcf157acb3930ebdda18ec6f0193c7` |
-| browser flow (Task 24) | `web-ui/e2e/m4.spec.ts` | `m4_browser.e2e.json` | **PLACEHOLDER** (and the screenshots `m4-plan-gate.png`, `m4-timeline.png`, `m4-pr.png` and the trace in `web-ui/test-results/m4/`, not committed) |
+| browser flow (Task 24) | `web-ui/e2e/m4.spec.ts` | `m4_browser.e2e.json` | `5a684bbf3fea7da4e8ea157f3e50bceec958acbf` (and the screenshots `m4-plan-gate.png`, `m4-timeline.png`, `m4-pr.png` and the trace in `web-ui/test-results/m4/`, not committed) |
 
 Earlier artifacts M4 changed deliberately (sha1 at `bed93d9`): `m2_flow.e2e.json`
 `ec5394a3335934f8cd1b776b4ad1839d26d18822` (Task 16, aliased message ids),
 `m2b_flow.e2e.json` `a3f3119d12f1097f057c14b8c22544e93aede7ef` (Task 19, step 9),
 `m3b_flow.e2e.json` `b76a519dc9bd38264b42a3f8e8f2b03a7ffbfaac` (Task 10 and the security
-fixes, env names), `m3c_flow.e2e.json` `45e381cf703ae970f7086c7adfaabd2f309b2663` (Task
+fixes, env names; `561cb7cb7fd6ed9d22320c6e53dc124d385dc511` at `539392f` after the final
+security fixes added the `core.commitGraph` pin), `m3c_flow.e2e.json` `45e381cf703ae970f7086c7adfaabd2f309b2663` (Task
 12, `github` lines). When the wave-3 fixes merged with Tasks 19 and 21 (`fe358f0`) the
 E2E suite was 24 passed, 16 xfail (Tasks 22 and 23's stubs) with no artifact changed.
 
@@ -462,8 +468,114 @@ adjusting a fake.
 
 ## Final review and fix wave
 
-**PLACEHOLDER.** The final review (read-only reviewers over `adc83a3..<final head>`), its
-verdicts, rulings and fix commits, and the final counts go here.
+Two read-only reviewers ran over the whole branch at `bed93d9` (with Tasks 24 and 25
+merged on top at `0574ecd` before the fixes): one for security and runtime, one for
+product, API, UI and docs. The operator was asleep; every ruling below was the
+controller's, recorded here for review.
+
+### Security and runtime: not ready
+
+Suites at `bed93d9`: 305 passed, 1 skipped (the requested slices). Findings and fixes, all
+on `switchboard-m4`:
+
+- **C1 (Critical), macOS validation escape.** The `sandbox-exec` profile started from
+  `(allow default)`, so a check command could `open <checkout>/X.app` and launchd ran it
+  outside the sandbox (probed: it wrote into a denied directory; it could have read the gh
+  token and forged an answer to `publish_draft`). Fix `16b68e7`: mach-lookup is an
+  allowlist (user/group lookups, notifications, logging; DNS and certificates only with
+  the network opt-in); LaunchServices, `lsd.*`, the quarantine resolver,
+  `coreservicesd`, AppleEvents, the pasteboard and the security daemons are denied
+  explicitly; `(deny appleevent-send)`; exec of open/launchctl/osascript/automator/
+  shortcuts denied. A darwin test runs the escape five ways and a control under the old
+  profile proves the test escapes without the fix. Doctor reports macOS validation as a
+  best-effort WARN. **Residual risk:** the profile is still allow-default with denials,
+  so other vectors may exist; the server (bwrap via `check-worker`) is the supported
+  sandbox.
+- **I1, commit-graph substitution.** A worker could plant `.git/objects/info/commit-graph`
+  so Core's diff, the agent-config gate and the reviewer saw a different tree from the
+  one pushed (confirmed on git 2.54). Fix `c85c015`: `core.commitGraph=false` in the
+  central git config (`_SAFE`, `READONLY_GIT_CONFIG` pair 4, `BUILD_GIT_CONFIG` pair 3),
+  so every daemon and agent git call inherits it; freeze runs `rev-list --objects
+  --verify-objects` and refuses a mismatch as an `objects` fix-up. A test plants a
+  commit-graph and shows the diff, gate, check checkout, reviewer diff and pushed tree
+  agree. The reviewer had not line-checked the git calls outside publication and core
+  steps; the fix agent listed them: everything goes through `_SAFE` or the pinned envs,
+  and `review.py`, `snapshot.py` and `web/workflow_api.py` make no git calls.
+- **I2, orchestrator authority in non-user wakes.** Fix `963ae17`: enforced in the tools,
+  not the prompt. A routine wake allows only `status`, `answer_question`,
+  `escalate_question`, `reply_to_user`; `create_task(start=True)`, `start_run` and
+  `close_task` on a delivery need a user-message wake; `answer_question` only in that
+  question's wake or a user wake; a call outside any wake is refused.
+- **I3, Linux laptop bwrap.** Fix `aca2f42`: `--unshare-ipc`, a tmpfs over
+  `/run/user/<uid>`, `/dev/null` over docker/containerd/podman sockets, and a separate
+  `validation.linux_network` opt-in (an existing `macos_network` never opens Linux).
+  Argv-level tests only (no Linux host here).
+- **I4, process environment reads on macOS.** No SBPL filter blocks
+  `sysctl(KERN_PROCARGS2)` for another process (probed), so a check can read the
+  daemon's launch environment. Fix `5385f9f`: optional `telegram_token_file`
+  (regular, not a symlink, owner-only; refused otherwise), denied to the sandbox.
+  **Residual risk:** `GOOGLE_CLIENT_SECRET` and the VAPID key in the environment have the
+  same exposure on a macOS laptop.
+- **Minors** (`963ae17`, `084c614`, `16b68e7`, `c85c015`): M1 PR reconciliation also
+  lists our own PRs outside the author search (search lag caused a spurious `pr_failed`);
+  M2 review steps get no `ask_orchestrator`; M3 the snapshot carries routine question ids
+  only, no worker text; M4 the duplicate-delivery guard matches any status, an empty
+  message id starts nothing; M6 a Claude step whose `.mcp.json` declares
+  `switchboard_worker` (or is unreadable) gets no routine tool; M7 remote calls refuse
+  `url.*`, `http.*`, `credential.*`, `include*` keys in the repo's `.git/config` (doctor
+  names them); M9 `check-worker`'s mkdir runs inside bwrap; M10 timed-out macOS check
+  children are found by an `SB_CHECK_ID` marker and killed (a child that scrubs its
+  environment escapes this; the server relies on the wrapper timeout); M11
+  `advice.graftFileDeprecated=false`, `worktree prune`/`branch --list` without global
+  config.
+- **Accepted risks.** M7: on a laptop a Codex build run can still write `.git/config` and
+  hooks (no separate OS user); mitigated as above plus `hooksPath=/dev/null`,
+  `fsmonitor=false`, `commitGraph=false` on every daemon call. M8: the agent-config gate
+  misses files imported through `CLAUDE.md` `@path` and edits through a symlink that
+  already existed at base; the reviewer still sees the full diff. Left for M4b/M5.
+- **Deploy.** Reinstall sudoers **before** the daemon: `env_keep` gains
+  `GIT_CONFIG_KEY_6`/`VALUE_6` (24 `GIT_*` names); `codex-worker` admits 1 to 7 pairs and
+  `core.commitGraph=false`; `check-worker.sb` is the new profile.
+- Tests changed on purpose: pin pair counts and positions; direct tool-call fixtures run
+  in a user wake (`user_wake_context()`); snapshot tests expect no question text; "Linux
+  needs no network opt-in" became "needs `linux_network`"; the macOS exact-env test allows
+  `SB_CHECK_ID`. Artifacts regenerated: `m4_routine` (Codex routine scenarios use a Codex
+  planner since reviewers lost the tool) and `m3b_flow` (the new pin).
+
+### Product, API, UI and docs: ready with fixes
+
+The reviewer migrated a real M3c database (rows intact, queued tasks and pending
+questions still work) and checked every operator decision against the code. Fixes on
+`m4-final-product` (`929a33e`..`937bf83`, merged `539392f`):
+
+- **I1** `test_m4_routine` failed when the Codex review finished before the test waited
+  for `running`: the test now waits for a started review step (`929a33e`).
+- **I2** a step waiting for capacity flipped `waiting_capacity -> pending -> back` on
+  every pump, writing an event each time (about 52k per delivery over a 3-day weekly
+  cooldown). `start_waiting_step` now checks pickability and a free slot without writing;
+  1000 pumps add 0 events (new step "1b" in `m4_capacity`). The task detail carries the
+  newest 500 timeline events with `delivery.events_truncated` (`e19b94b`).
+- **I3** `switchboard task add --mode deliver` made a plain build task with no gate,
+  review or PR; it now exits 2 before writing (`ad36c05`).
+- **I4** long paths in the cap card overflowed a phone by 1463 px; they wrap, with a new
+  Playwright check (`fae8e61`).
+- **Minors:** plan page Cancel with confirmation, a single stale banner, the gate link
+  shows the latest version (`433ef0f`); one action-label table
+  (`channels/action_labels.json`) for Telegram and the dashboard, `publish_anyway`
+  confirmed, https-only PR links (`ba49d6f`); "PR opened (draft)" for draft repos
+  (`4882cf4`); cap wording per source with plurals, validation drafts headed
+  "Unresolved validation failures" (`2144aa8`); the admission refusal names `switchboard
+  account login ALIAS`, the Ctrl-C test runs only in the foreground of a terminal, an
+  explicit `is_error` pin in the persona tools test (`98e2de7`).
+- Artifacts changed and why: `m4_capacity` (step 1b), `m4_cap` (labels, detail sentence,
+  draft heading), `m4_agent_config` (detail sentence), `m4_admission` (fix line),
+  `m4_delivery` ("PR opened (draft)").
+
+### Not done
+
+- `tests/live/test_m4_live.py` was not written and no live test ran (no provider quota
+  spent). The live checklist is in the M4 PR body.
+- `ruff format --check` is still not clean for pre-existing files.
 
 ## Post-implementation cleanup proposal
 
