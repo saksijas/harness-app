@@ -133,6 +133,11 @@ def main(argv: list[str] | None = None) -> int:
 
     github_cli.add_parsers(sub)
     # end M3c github login
+    # M4L Task 3: linear login|status|logout (linear_cli.py).
+    from switchboard import linear_cli
+
+    linear_cli.add_parsers(sub)
+    # end M4L Task 3
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -260,6 +265,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "github":
         return github_cli.run(args, config, os.path.abspath(args.config))
     # end M3c github login
+
+    # M4L Task 3
+    if args.command == "linear":
+        return linear_cli.run(args, config, os.path.abspath(args.config))
+    # end M4L Task 3
 
     # M4 final product: a deliver-mode task made here was a plain task (a
     # manual builder), never a delivery; refused before anything is written.
