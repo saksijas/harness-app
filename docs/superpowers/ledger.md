@@ -34,9 +34,10 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M4 delivery | 27 | 27 | shipped (PR #8 plan, #9 build) |
 | M4L Linear intake | 16 | 16 | shipped (PR #12) |
 | M4b PR-stack review | 21 | 21 | final fix round (PR #13) |
+| M4S security hardening | 18 | 0 | planned (spec and plan written) |
 | M5 LangGraph | 18 | 0 | planned |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
-| **total** | **~166** | **143** | **≈ 86%** (2026-10-05 12:05 ET) |
+| **total** | **~184** | **143** | **≈ 78%** (2026-10-05, M4b done; M4S added; M4R not sized yet) |
 
 ## Milestones
 
@@ -103,6 +104,17 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | | |
 | --- | --- |
 | **estimate** (2026-10-05 ~09:30 EDT) | 21 tasks, ~6 waves, **5–7h** wall-clock including final review, no stalls |
+| actual | |
+| gap and cause | |
+
+### M4S security hardening
+
+| | |
+| --- | --- |
+| **estimate** (2026-10-05, before any work; plan `plans/2026-10-05-switchboard-m4s-security.md`) | 18 tasks, 6 waves (0–5), **5.5–7h** wall-clock including the final security review and one fix round (~2h), no stalls |
+| basis | waves: 0 ~25m (3 quick fixes), 1 ~50m (5 small or medium tasks), 2 ~1h (proxy, MCP pinning), 3 ~1h (root deploy scripts, M4-sized), 4 ~1h (doctor, 2 E2E), 5 ~25m (docs); starting tasks on their own dependencies (lesson 4) takes ~6.7h down to the band |
+| not included | the live checklist on the server (needs the operator: root, real accounts); stalls |
+| weight | 18 of ~184 tasks (≈ 10%) |
 | actual | |
 | gap and cause | |
 

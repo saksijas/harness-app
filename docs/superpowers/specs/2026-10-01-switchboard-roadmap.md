@@ -484,7 +484,50 @@ GitHub yet (the deploy README's "M4b live checklist").
 - **Open:** see the execution record ("Open items"; the final review fixes are recorded
   there).
 
+### M4S — Security hardening (the Rule of Two)
+
+Added 2026-10-05 by the operator ("ship before more features"; follow-up 005). It comes after
+M4b and before M4R and M5. Design:
+[2026-10-05-switchboard-m4s-security-design.md](2026-10-05-switchboard-m4s-security-design.md);
+plan: [2026-10-05-switchboard-m4s-security.md](../plans/2026-10-05-switchboard-m4s-security.md)
+(18 tasks, six waves).
+
+No role may hold untrusted input, sensitive access and external communication or state
+change at once without a human in the loop. Validation was already separate and offline;
+**builder egress is the main gap.**
+
+- **Server egress.** One network namespace per role class (`sb-ro` for read-only roles and
+  the orchestrator, `sb-b-<alias>` per delivery repo for builders), with only `lo` inside.
+  Each namespace has a socket-activated, CONNECT-only allowlisting proxy: model hosts only
+  for read-only roles, plus the repo's pinned `egress.hosts` for builders. There are no
+  wildcards and no DNS inside the namespace. A root launcher enters the namespace and an nft
+  rule is the backstop. Laptops are best effort, and doctor says so.
+- **Validation** is always offline; `network: true` is refused.
+- **Repo and CI config.**
+  - `.github/`, other CI systems and operator-machine automation join the agent-config gate.
+  - Build runs get the `PreToolUse` policy hook.
+  - Repo MCP servers load only when pinned by definition and content hash; a Codex
+    account's own servers are off.
+- **Tools.** Per-role tool profiles are recorded in the persona snapshot. WebFetch,
+  WebSearch and Codex web search are off.
+- **Orchestrator.** It steers runs only from user-message wakes.
+- **Credentials.** Workers hold no git or SSH credentials: doctor checks it, the agent
+  sockets are scrubbed, and the git credential helpers are reset.
+- **Tests.** Rule-of-Two tests per role, and a tracker-token test per intake source.
+- **Migration 8.** M4b's final fix round took 7 (the trusted checklist SHA), so M4S takes 8 and M5 moves to 9.
+
+### M4R — Stall recovery
+
+Follow-up 006, after M4S and before M5. Not planned yet. It covers:
+- a Core-measured heartbeat (tool calls, git changes, output);
+- one automatic restart from the approved plan plus the current diff;
+- a Telegram question on the second stall;
+- wall-time and token or spend caps per task, recorded from runtime usage;
+- hook policy: fatal vs non-fatal repo hooks, and agents cannot register hooks.
+
 ### M5 — LangGraph workflow execution
+
+Runs after M4S and M4R. Its migration is 8 (M4S takes 7).
 
 Introduce `langgraph` and its SQLite checkpointer inside the existing daemon.
 
