@@ -64,14 +64,15 @@ def unavailable(engine: Any, wf: records.Workflow) -> str | None:
     name = wf.executor or "python"
     if name == "python":
         return None
-    prefix = f"the {name} executor is not available: "
+    # M5 final fix B: the engine's sentence (executors.unavailable_reason)
     if engine is None:
-        return prefix + "delivery workflows are not running"
+        return executors.unavailable_reason(name, "delivery workflows are not running")
     status = engine.executor_status.get(name)
     if status is None:
-        return prefix + "not started"
+        return executors.unavailable_reason(name, "not started")
     if not status.passed:
-        return prefix + status.reason
+        return executors.unavailable_reason(name, status.reason)
+    # end M5 final fix B
     if name == "langgraph" and wf.executor_version not in gspec.GRAPHS:
         return f"graph {wf.executor_version} is not in this daemon"
     return None

@@ -353,7 +353,12 @@ def test_m5_pinning_langgraph_unavailable_and_repair(tmp_path, monkeypatch, caps
         assert not status.passed and status.reason == f"import: {NO_LANGGRAPH}"
         assert "langgraph" not in w.engine._executors  # nothing runs graphs now
         m5.focus(w, wf_b)
-        why = f"the langgraph executor is not available: import: {NO_LANGGRAPH}"
+        # M5 final fix B: the reason said once (P2-3)
+        why = (
+            f"the LangGraph executor is unavailable: import: {NO_LANGGRAPH}; "
+            "see `switchboard doctor` (executor)"
+        )
+        # end M5 final fix B
         detail = m5.task_detail(w, task_b)
         executor = detail["delivery"]["executor"]
         assert executor["name"] == "langgraph" and executor["available"] is False

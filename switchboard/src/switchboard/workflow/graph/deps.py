@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib
 import importlib.metadata as md
 import os
+import warnings  # M5 final fix B
 from collections.abc import MutableMapping
 
 from packaging.utils import canonicalize_name
@@ -138,8 +139,34 @@ def installed_problems(dists=md) -> list[str]:
     return out
 
 
+# M5 final fix B: langgraph-checkpoint 4.0.1's serializer module builds
+# langchain-core's Reviver() with no `allowed_objects` when LangGraph is first
+# imported, and langchain-core 1.6.7 (which un-mutes its own deprecation
+# warnings when it is imported) then prints a LangChainPendingDeprecationWarning
+# at every start. Switchboard never revives LangChain objects (the strict
+# serializer refuses json and pickle tags). Silenced for that category, and
+# only when raised from a langgraph module; never globally.
+WARNING_MODULES = r"langgraph\."
+
+
+def _quiet_langgraph_import_warning() -> None:
+    try:  # imports langchain-core, whose own "default" filter must go first
+        from langchain_core._api.deprecation import (
+            LangChainPendingDeprecationWarning,
+        )
+    except ImportError:  # the module loop below names what is missing
+        return
+    warnings.filterwarnings(
+        "ignore", category=LangChainPendingDeprecationWarning, module=WARNING_MODULES
+    )
+
+
+# end M5 final fix B
+
+
 def require_langgraph() -> None:
     force_tracing_off()
+    _quiet_langgraph_import_warning()  # M5 final fix B: after tracing is off
     for module in MODULES:
         try:
             importlib.import_module(module)

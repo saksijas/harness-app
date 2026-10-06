@@ -3941,12 +3941,16 @@ _run_checks_before_m5 = run_checks
 def run_checks(  # the checks above, then the M5 lines
     config: Config, environ: Mapping[str, str], runner: Runner, **kwargs: Any
 ) -> list[Check]:
-    """All checks (see `_run_checks_before_m5`), then the LangGraph lines."""
+    """All checks (see `_run_checks_before_m5`), then the LangGraph lines.
+    `env_file` (M5 final fix B): the file `doctor --env-file` read, named by
+    the tracing line's fix."""
+    env_file = kwargs.pop("env_file", None)  # M5 final fix B
     checks = _run_checks_before_m5(config, environ, runner, **kwargs)
     return checks + graph_acceptance.doctor_checks(
         config, environ=environ,
         daemon_user=kwargs.get("daemon_user", "switchboard"),
         uid_of=kwargs.get("uid_of"),
+        env_file=env_file,  # M5 final fix B
     )  # fmt: skip
 
 

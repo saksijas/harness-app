@@ -658,11 +658,11 @@
         "new_admissions": "python",
         "question": null,
         "step": "2 started: acceptance fails on graph saves, the delivery waits",
-        "waiting": "the langgraph executor is not available: graph saves: <tmp>/state/graph-saves.sqlite cannot be opened as a graph saves store (file is not a database)"
+        "waiting": "the LangGraph executor is unavailable: graph saves: <tmp>/state/graph-saves.sqlite cannot be opened as a graph saves store (file is not a database); see `switchboard doctor` (executor)"
       },
       {
         "executor_names_repair": true,
-        "graph_saves": "<tmp>/state/graph-saves.sqlite is not a readable SQLite database (DatabaseError); fix: stop the daemon, move <tmp>/state/graph-saves.sqlite aside (threads restart from Core), start",
+        "graph_saves": "<tmp>/state/graph-saves.sqlite is not a readable SQLite database (DatabaseError); fix: stop `switchboard serve`; mv <tmp>/state/graph-saves.sqlite <tmp>/state/graph-saves.sqlite.aside; mv <tmp>/state/graph-saves.sqlite-wal <tmp>/state/graph-saves.sqlite.aside-wal; mv <tmp>/state/graph-saves.sqlite-shm <tmp>/state/graph-saves.sqlite.aside-shm; start `switchboard serve` again (a -wal or -shm that does not exist has nothing to move; the threads restart from Core, the old file is kept)",
         "lines": [
           [
             "langgraph",

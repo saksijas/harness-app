@@ -253,7 +253,9 @@ async def test_an_executor_problem_waits_with_its_reason(world, monkeypatch, pro
     expected = {
         "unknown": "unknown executor 'fake'",
         "missing_module": "the fake executor is not available in this daemon",
-        "status_failed": "the fake executor is not available: acceptance failed",
+        # M5 final fix B: the reason said once (P2-3)
+        "status_failed": "the fake executor is unavailable: acceptance failed",
+        # end M5 final fix B
     }[problem]
     assert expected in why
     # at a gate, the executor problem is the reason shown

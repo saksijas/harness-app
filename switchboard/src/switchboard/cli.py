@@ -261,6 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             daemon_user=args.daemon_user,
             python=args.python,
             canary=canary,
+            env_file=args.env_file,  # M5 final fix B: the tracing fix names it
         )
         print(doctor.format_report(checks))
         return 0 if all(c.ok for c in checks) else 1

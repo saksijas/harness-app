@@ -348,8 +348,12 @@ async def test_an_executor_that_never_started_is_unavailable(api, world):
     ex = (await delivery(api, d.wf_id))["executor"]
     assert ex["available"] is False and ex["thread_id"] is None
     assert ex["node"] is None and ex["next"] == []
-    assert "not available" in ex["waiting_on"]["reason"]
-    assert "not started" in ex["waiting_on"]["reason"]
+    # M5 final fix B: the reason said once (P2-3)
+    assert ex["waiting_on"]["reason"] == (
+        "the LangGraph executor is unavailable: not started; "
+        "see `switchboard doctor` (executor)"
+    )
+    # end M5 final fix B
 
 
 async def test_a_graph_version_this_daemon_lacks_is_unavailable(api, world):

@@ -14,10 +14,11 @@ accepted at config load (e, S5). Nothing is ever deleted: a replaced saves
 file is renamed aside and old thread rows stay.
 
 As built (where the plan and the code differ, the code wins):
-- (c) the workflow's waiting reason is the acceptance's reason, "the langgraph
-  executor is not available: graph saves: <detail>"; the move-aside fix is
-  the failed check's `fix` (`GET /api/executor`) and the doctor's lines, not
-  part of the waiting reason.
+- (c) the workflow's waiting reason is the acceptance's reason, "the LangGraph
+  executor is unavailable: graph saves: <detail>; see `switchboard doctor`
+  (executor)" (M5 final fix B); the move-aside fix is the failed check's
+  `fix` (`GET /api/executor`) and the doctor's lines, not part of the waiting
+  reason.
 - (c) the doctor is called while the daemon is stopped (the S4 case: a
   non-immutable open of a stopped WAL database is what leaves side files).
 
@@ -415,9 +416,12 @@ def test_m5_graph_saves_c_corrupt_file_waits_then_repairs(
         reason = w.wait(
             lambda: w.call(w.engine.waiting_reason, wf), "the waiting reason", 30
         )
+        # M5 final fix B: the reason said once (P2-3)
         assert reason.startswith(
-            "the langgraph executor is not available: graph saves: "
+            "the LangGraph executor is unavailable: graph saves: "
         ), reason
+        assert reason.endswith("; see `switchboard doctor` (executor)"), reason
+        # end M5 final fix B
         assert w.question() is None  # waits, never fails
         assert w.workflow()["status"] == "active"
         api = w.api("GET", "/api/executor").json()

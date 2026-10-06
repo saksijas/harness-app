@@ -142,7 +142,13 @@ def _router(spec: GraphSpec, engine: Any, progress_of: Callable[[str], st.Progre
     async def route(state: st.GraphState, config) -> str:
         wf_id = _workflow_of(config)
         # end M5 wave review fix
-        last = state.get("last_node", START)
+        # M5 final fix B (security M5): last_node comes from a save; anything
+        # but a str (a forged list or dict would make spec.allowed raise, and
+        # advance ask a failure question) routes as START: Core decides, at
+        # most a replay, never an alarm with a non-str source.
+        last = state.get("last_node")
+        last = last if isinstance(last, str) else START
+        # end M5 final fix B
         progress = progress_of(wf_id)
         if progress.hold is not None and last != "await_outcome":
             return "await_outcome"  # X2
