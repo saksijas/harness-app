@@ -114,7 +114,7 @@ def make_gate(core: Core):
     return task, wf, s, qid, outs
 
 
-def make_failure(core: Core, *, actions, plan, title="Fail me"):
+def make_failure(core: Core, *, actions, plan, title="Fail me", extra=None):
     task = core.create_task(title, "app", mode="deliver")
     wf = tr.create_workflow(
         core,
@@ -143,6 +143,9 @@ def make_failure(core: Core, *, actions, plan, title="Fail me"):
                     {"summary_plain": f"p{i}", "file": "a.py", "line_start": i}
                     for i in range(1, 8)
                 ],
+                # M4R final fix P: a test's own keys (`error_kind` too).
+                **(extra or {}),
+                # end M4R final fix P
             },
         )
     return task, wf, qid
@@ -539,6 +542,46 @@ async def test_failure_question_buttons_and_reply_hint(tg):
     assert tg.core.get_question(fq).status == "pending"
     await tg.channel.handle_update(press(tg, fq, "1", mid, 2))
     q = tg.core.get_question(fq)
+    assert q.status == "answered" and q.answer == {"action": "manual"}
+
+
+# M4R final fix P (security review 4): Allow of a hook_config question is the
+# dashboard's. Failure modes: Telegram shows an Allow button for hooks it never
+# lists; a stale or forged tap on the allow index answers it (and binds the
+# set); the buttons that remain lose their index (a tap answers another
+# action).
+async def test_a_forged_allow_tap_on_a_hook_config_question_answers_nothing(tg):
+    actions = ["restore_hooks", "allow", "manual", "cancel"]
+    _, _, fq = make_failure(
+        tg.core,
+        actions=actions,
+        plan={a: {"kind": "build", "purpose": "retry"} for a in actions[:2]},
+        extra={
+            "error_kind": "hook_config",
+            "labels": "hook_config",
+            "detail": "hook files differ",
+        },
+    )
+    tg.channel.post_question(fq)
+    await tg.channel.flush()
+    [sent] = tg.api.sent
+    texts = [b["text"] for row in sent["buttons"] for b in row]
+    assert texts == ["Restore hook files", "Take over manually", "Cancel delivery"]
+    assert "review them on the dashboard" in sent["text"]
+    mid = sent["message_id"]
+    # the forged tap: token 1 is `allow` in the body
+    await tg.channel.handle_update(press(tg, fq, "1", mid, 1))
+    ack = tg.api.acks[-1][1]
+    assert ack.startswith("Review and allow these hooks on the dashboard.")
+    assert "plan" not in ack.lower()  # not the plan gate's words
+    assert tg.core.get_question(fq).status == "pending"
+    # the buttons that remain keep their own index
+    tokens = [b["callback_data"].rsplit(":", 1)[1]
+              for row in sent["buttons"] for b in row]  # fmt: skip
+    assert tokens == ["0", "2", "3"]
+    await tg.channel.handle_update(press(tg, fq, "2", mid, 2))
+    q = tg.core.get_question(fq)
+    assert tg.api.acks[-1][1] == "✓ Take over manually"
     assert q.status == "answered" and q.answer == {"action": "manual"}
 
 

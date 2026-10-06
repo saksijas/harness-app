@@ -4,23 +4,26 @@ import logging
 import os  # M4 final security review (M6)
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol  # M4 Task 8: Protocol
 
 from switchboard.activity import summarize_tool
 from switchboard.config import AccountConfig, Config, RepoConfig
 from switchboard.core import account_state as st
-from switchboard.core import (
+from switchboard.core import (  # M4R Task 8: hook_guard
     agent_setup,
     capacity,
+    caps,  # M4R Task 12
     cooldowns,
+    hook_guard,
     mcp_pins,  # M4S Task 12
     persona_resolve,
     session_move,
     worktrees,
 )
 from switchboard.core.agent_setup import EffectiveSetup, RepoSetup
+from switchboard.core.heartbeat import JUDGED, HeartbeatMonitor, Verdict  # M4R T5
 from switchboard.core.models import (  # M4 T13a; M4L Task 6: agent_title
     ROUTINE_KIND,
     Question,
@@ -30,16 +33,21 @@ from switchboard.core.models import (  # M4 T13a; M4L Task 6: agent_title
 )
 from switchboard.core.personas import PersonaSnapshot
 from switchboard.core.plugins import scan_plugins
+from switchboard.core.procprobe import NullProbe  # M4R Task 5
 from switchboard.core.repo_guard import RepoGuard  # M3c Task 9 fixes
 from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     AccountUnavailable,
     Core,
     TaskClosedError,
 )
-from switchboard.runtimes.base import (  # M4S Task 11: RunRefused
+
+# M4R Task 1: ToolState, UsageSample; M4S Task 11: RunRefused
+from switchboard.runtimes.base import (
     REQUEST_WITHDRAWN,
     RunRefused,
     RunSpec,
+    ToolState,
+    UsageSample,
     WorkerRuntime,
 )
 from switchboard.runtimes.egress import EGRESS_EVENT  # M4S Task 11
@@ -53,6 +61,10 @@ log = logging.getLogger(__name__)
 # Repo setup detection reads the worktree (a huge or hung directory, a FUSE
 # mount); past this the run starts with a "timed out" setup instead.
 SETUP_DETECTION_TIMEOUT = 10.0
+# M4R Task 12: how often the wait for a capped run's interrupted turn looks
+# at the run's status.
+CAP_POLL_SECONDS = 0.05
+# end M4R Task 12
 
 Listener = Callable[[str, dict[str, Any]], Awaitable[None]]
 
@@ -158,6 +170,27 @@ class WorkflowGuard(Protocol):
     def excluded_accounts(self, run: Run) -> frozenset[str]:
         """Accounts a step run may never move to (plan review I5)."""
         ...
+
+    # M4R Task 8
+    async def hook_config_refused(
+        self, run: Run, result: "hook_guard.GuardResult"
+    ) -> None:
+        """A step run's session may not reopen: its build worktree's agent
+        hook files differ from the base (spec §10). The engine fails the
+        step with its `hook_config` question (or stops the run)."""
+        ...
+
+    # end M4R Task 8
+
+    # M4R Task 9
+    async def handle_stall(self, run: Run, verdict: Verdict) -> None:
+        """A step run stopped making progress (the heartbeat's verdict):
+        restart its step once from a checkpoint, else ask one question
+        (spec §4). It must stop the run, or leave it alone when another
+        path owns the step (closed, or its workflow already asks)."""
+        ...
+
+    # end M4R Task 9
 
 
 # end M4 Task 8
@@ -292,6 +325,28 @@ class RunManager:
         # no workflows in this daemon, every task is manual.
         self.workflow_guard: WorkflowGuard | None = None
         # end M4 Task 8
+        # M4R Task 5: the Core-measured heartbeat (core/heartbeat.py), fed by
+        # the callbacks below; check_stalls runs its tick. app.build gives it
+        # the host's process probe. Tasks 9 and 10 set `stall_handler`, which
+        # then takes every verdict; without one a stalled run fails
+        # "stalled" with the verdict's detail, as before M4R.
+        self.heartbeat = HeartbeatMonitor(
+            core, config, NullProbe(), runtimes=runtimes, settling=self._settling
+        )
+        self.stall_handler: Callable[[Verdict], Awaitable[None]] | None = None
+        # end M4R Task 5
+        # M4R Task 9: the runs `stall_stop` is closing right now (a late
+        # runtime failure for one of them never raises a run question), and
+        # how a recorded operator notice is posted (app.build sets it: the
+        # Telegram channel's `post_recorded`; None: recorded only). The stall
+        # policy itself is installed as `stall_handler` by app.build.
+        self._stalling: set[str] = set()
+        self.notify_operator: Callable[[str], None] | None = None
+        # end M4R Task 9
+        # M4R Task 12: how long a run that reached a cap gets to end its
+        # interrupted turn (spec §7.4: 30 s; tests shorten it).
+        self.cap_interrupt_seconds: float = caps.CAP_INTERRUPT_SECONDS
+        # end M4R Task 12
 
     # --- helpers ---------------------------------------------------------
 
@@ -556,6 +611,16 @@ class RunManager:
             ):
                 held = self.core.held_reservation(run.task_id)
                 raise WorkspaceBusy(run.task_id, held.run_id if held else None)
+            # M4R Task 8: a session reopening in a build worktree meets the
+            # worktree hook guard first (spec §10): no CLI on a refusal.
+            # M4R final fix S-B (finding 3): after the claim, so no other
+            # holder enters the worktree between the guard and the CLI; a busy
+            # workspace fails `workspace busy` before anything is compared.
+            if (refusal := await self._hook_refusal(run)) is not None:
+                await self._refuse_reopen(run, refusal)
+                return
+            # end M4R final fix S-B
+            # end M4R Task 8
             # M3c Task 7 fixes: counted from before the first await.
             self._opening[run.id] = self._opening.get(run.id, 0) + 1
             try:
@@ -598,6 +663,51 @@ class RunManager:
         except Exception as exc:
             log.exception("delivering to run %s failed", run.id)
             await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
+
+    # M4R Task 8
+    async def _hook_refusal(self, run: Run) -> "hook_guard.GuardResult | None":
+        """The worktree hook guard before a session reopens: the refused
+        result when the run's cwd is its task's live build workspace and the
+        agent hook files there differ from the delivery's base (and are not
+        allowed); None: reopen. Files and git in a thread."""
+        if not run.worktree:
+            return None
+        target = hook_guard.target(self.core, run.task_id, run.worktree)
+        if target is None:
+            return None
+        task = self.core.get_task(run.task_id)
+        result = await hook_guard.check(
+            self.core,
+            task_id=run.task_id,
+            repo=self.config.repo(task.repo),
+            worktree=target.worktree,
+            start_sha=target.start_sha,
+        )
+        return None if result.ok else result
+
+    async def _refuse_reopen(
+        self,
+        run: Run,
+        result: "hook_guard.GuardResult",
+        *,
+        opened: str = "reopened",  # M4R final fix S-B: "started" at a start
+    ) -> None:
+        """A step run: its workflow asks (`hook_config`). A manual run (or no
+        engine): the run fails with a question offering `stop` only (see
+        `failed`), until the operator fixes the files."""
+        if run.step_id is not None and self.workflow_guard is not None:
+            await self.workflow_guard.hook_config_refused(run, result)
+            return
+        await self.failed(
+            run.id,
+            "hook_config",
+            "the agent hook files in the build worktree differ from the"
+            f" delivery's base ({hook_guard.summary(result)}), so the session"
+            f" was not {opened}. Restore them (git checkout <base> -- <file>,"
+            " or move a new file aside), then stop this run and start a new one",
+        )
+
+    # end M4R Task 8
 
     async def _resume(
         self,
@@ -876,6 +986,27 @@ class RunManager:
             refused=_reason_rows(selection.refusals),
             over_limit=_reason_rows(selection.over_limit),
         )
+        # M4R final fix S-B (finding 2): a manual start in the delivery's
+        # build worktree (after Take over, or "Stop: the worktree is kept for
+        # you") meets the worktree hook guard, as a reopen does: after the
+        # claim (bound to this run), before any CLI. A refusal fails the run
+        # with the stop-only `hook_config` question; a guard that raises fails
+        # it `crash` (no CLI either way). A step's start is guarded by its
+        # workflow (engine `_guard_hooks`), which holds the workflow lock that
+        # `hook_config_refused` would take.
+        if launch is None:
+            try:
+                refusal = await self._hook_refusal(run)
+            except Exception as exc:
+                log.exception("the hook guard failed for run %s", run.id)
+                await self.failed(
+                    run.id, "crash", f"the worktree hook guard failed: {exc}"
+                )
+                return self.core.get_run(run.id)
+            if refusal is not None:
+                await self._refuse_reopen(run, refusal, opened="started")
+                return self.core.get_run(run.id)
+        # end M4R final fix S-B
         self.core.set_run_status(run.id, "running")
         # M4 Task 8: a step resumes the previous session only when it landed
         # on the account that holds it; elsewhere it starts fresh with the
@@ -1100,6 +1231,7 @@ class RunManager:
         if self._closed(run_id):
             return
         self.core.touch_run(run_id)
+        self.heartbeat.observe_output(run_id, self.core.clock())  # M4R Task 5
 
     async def session_started(self, run_id: str, session_id: str) -> None:
         if self._closed(run_id):
@@ -1111,13 +1243,35 @@ class RunManager:
         if self._closed(run_id):
             return
         self.core.record_run_message(run_id, text)
+        self.heartbeat.observe_message(run_id, self.core.clock())  # M4R Task 5
 
     async def tool_use(
         self, run_id: str, tool: str, tool_input: dict[str, Any]
     ) -> None:
         if self._closed(run_id):
             return
-        self.core.record_run_tool(run_id, tool[:100], summarize_tool(tool, tool_input))
+        # M4R Task 5: one summary for the timeline and the heartbeat's loop
+        # window (the same (tool, summary) pairs).
+        summary = summarize_tool(tool, tool_input)
+        self.core.record_run_tool(run_id, tool[:100], summary)
+        self.heartbeat.observe_tool_call(run_id, tool[:100], summary, self.core.clock())
+        # end M4R Task 5
+
+    # M4R Task 1 (a no-op until Task 5); M4R Task 5: the heartbeat's open
+    # tools. Memory only: nothing is written here.
+    async def tool_state(
+        self, run_id: str, tool_id: str, state: ToolState, name: str
+    ) -> None:
+        """A tool opened or closed (RuntimeCallbacks); never raises."""
+        try:
+            if not self._closed(run_id):
+                self.heartbeat.observe_tool_state(
+                    run_id, tool_id, state, name, self.core.clock()
+                )
+        except Exception:
+            log.exception("tool state of run %s not recorded", run_id)
+
+    # end M4R Task 1
 
     # M4 Task 13a
     async def record_runtime_event(
@@ -1134,6 +1288,31 @@ class RunManager:
             log.exception("could not record %s for %s", event_kind, run_id)
 
     # end M4 Task 13a
+
+    # M4R Task 4: record the sample (core/usage.py, spec §7.1) whatever the
+    # run's status: a stopped run's last result still spent its tokens.
+    async def usage(self, run_id: str, sample: UsageSample) -> None:
+        """A usage sample from the runtime (RuntimeCallbacks); never raises.
+        A broken sample, an unknown run or a failed write is logged and
+        dropped with one `run.usage_dropped` event."""
+        from switchboard.core import usage as task_usage
+
+        try:
+            run = self.core.get_run(run_id)
+            task_usage.record(self.core, run, sample, self.config.settings.budget)
+        except Exception as exc:
+            log.warning("usage sample of %s dropped: %r", run_id, exc)
+            try:
+                self.core.record_event(
+                    "run",
+                    run_id,
+                    "run.usage_dropped",
+                    **task_usage.dropped_facts(sample, exc),
+                )
+            except Exception:
+                log.exception("could not record run.usage_dropped for %s", run_id)
+
+    # end M4R Task 4
 
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
@@ -1175,6 +1354,12 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return
+        # M4R Task 9: the stall policy is closing this session (it decides
+        # what comes next); a failure the closing reports is not a new one.
+        if run_id in self._stalling:
+            log.info("run %s failed (%s) while its stall stop ran", run_id, error_kind)
+            return
+        # end M4R Task 9
         limit: cooldowns.Limit | None = None
         until: datetime | None = None
         kind: str | None = None
@@ -1246,6 +1431,11 @@ class RunManager:
             body["actions"].append("retry_other_account")
             body["other_accounts"] = other
         # end M3c Task 7
+        # M4R Task 8: a retry would only meet the hook guard again.
+        if error_kind == "hook_config":
+            body["actions"] = ["stop"]
+            body.pop("other_accounts", None)
+        # end M4R Task 8
         q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
 
@@ -1307,6 +1497,11 @@ class RunManager:
                 if not isinstance(chosen, str) or chosen not in offered:
                     raise ValueError(f"account must be one of {offered}")
             # end M3c Task 7
+            # M4R Task 12: a cap question's `retry` extends the cap by the
+            # extension it offered: a malformed one is refused here.
+            if action == "retry" and caps.is_cap_question(q):
+                caps.check_extend(q.body.get("extend"))
+            # end M4R Task 12
         elif q.kind in ("permission", "approval"):
             if not isinstance(answer.get("allow"), bool):
                 raise ValueError('answer needs a boolean "allow"')
@@ -1377,6 +1572,23 @@ class RunManager:
     async def _apply_failure_action(self, q: Question) -> None:
         action = (q.answer or {}).get("action")
         run = self.core.get_run(q.run_id)
+        # M4R Task 10: "Continue" on a stall question restarts from a fresh
+        # checkpoint, never M4's resume of the stalled session (spec §5.4).
+        if action == "retry" and isinstance(q.body.get("stall"), dict):
+            await self._retry_after_stall(run, q)
+            return
+        # end M4R Task 10
+        # M4R Task 12: the cap question of a manual run (spec §7.4): `retry`
+        # extends the cap and restarts from a fresh checkpoint; `stop` (the
+        # only other action offered) frees the task's cap question and
+        # stops the run, its worktree kept.
+        if caps.is_cap_question(q):
+            if action == "retry":
+                await self._retry_after_cap(run, q)
+                return
+            with self.core.tx():
+                caps.clear_tx(self.core, task_id=run.task_id, question_id=q.id)
+        # end M4R Task 12
         if action == "retry":
             await self._resume(
                 run,
@@ -1392,6 +1604,517 @@ class RunManager:
             await self._retry_other_account(run, q)
         else:  # "stop": validate_answer admits only the offered actions
             await self.stop(run.id)
+
+    # M4R Task 10: the stall policy for manual runs (spec §4, §5.4, §6.3). A
+    # manual run has no workflow, no plan and no step: its lineage is the run
+    # itself, counted from the `stalls` table (never from memory). The first
+    # stall restarts it once in a fresh session (the task restated by
+    # `_deliver`, then the checkpoint: cause, diff, last context); every
+    # later stall, a stall on a limited account (the run is bound to it, so
+    # a restart there would only meet the limit) and every stall with
+    # `heartbeat.auto_restart` off asks one run `failure` question with the
+    # stall body. "Continue" (`retry`) on it restarts from a fresh checkpoint
+    # again; `stop` keeps the worktree; `requeue` and M3c's
+    # `retry_other_account` work as for any failure.
+    #
+    # Crash safety ("no silent stop"): nothing is written until the stalled
+    # session is closed and the checkpoint is read; then the stall row, its
+    # events and the cleared session (or the failed status and the question)
+    # are one transaction, a compare-and-set on the run as the verdict saw
+    # it. A first-stall run stays `running` throughout (no transient
+    # `failed`): a daemon stop before the fresh session opens leaves a
+    # running run with no session, which `recover` fails with a question.
+
+    @staticmethod
+    def _manual_unblock(
+        cause: str, facts: dict[str, Any], account: str | None
+    ) -> tuple[str, str]:
+        """(the one action that unblocks it, its sentence): spec §6.3 for a
+        manual run, whose "Take over" is `stop` (the worktree is kept) and
+        whose `retry` carries no note (the operator writes to the run
+        after). Core's facts only (account aliases, times), never agent
+        text."""
+        match cause:
+            case "silent":
+                return "retry", (
+                    "The session went quiet; a fresh session usually picks up."
+                )
+            case "tool_hung":
+                return "stop", "The command seems to wait for input or a lock."
+            case "tool_overrun":
+                return "stop", (
+                    "If it is a long suite, raise heartbeat.tool_max_minutes."
+                )
+            case "session_gone":
+                return "retry", (
+                    "If it repeats, run `switchboard doctor` (account login)."
+                )
+            case "no_progress" | "tool_loop":
+                return "retry", "Continue, then tell the run what to do differently."
+            # M4R final fix P (P7, expired window)
+            case "usage_limit" if facts.get("logged_out"):
+                login = (
+                    f"{account} is logged out: run `switchboard account login"
+                    f" {account}`"
+                )
+                if facts["others"]:
+                    free = facts["others"][0]
+                    return (
+                        "retry_other_account",
+                        f"{login}. {free} is free: retry the run there.",
+                    )
+                return "wait", f"{login}, then Continue."
+            case "usage_limit" if facts.get("window_passed"):
+                return "retry", (
+                    f"{account}'s limit window has passed; Continue should work now."
+                )
+            # end M4R final fix P
+            case "usage_limit" if facts["others"]:
+                free = facts["others"][0]
+                return "retry_other_account", f"{free} is free: retry the run there."
+            case "usage_limit" if facts["resets_at"]:
+                return "wait", f"{account} resets at {facts['resets_at']}: retry then."
+            case "usage_limit":
+                return "wait", f"{account} is limited: retry once it can run again."
+        return "retry", ""
+
+    @staticmethod
+    def _last_tool(evidence: dict[str, Any]) -> str | None:
+        """The tool the checkpoint tells the fresh session not to repeat:
+        the open one, else the last called (heartbeat labels: identifiers)."""
+        open_tool = evidence.get("open_tool")
+        name = open_tool.get("name") if isinstance(open_tool, dict) else None
+        recent = evidence.get("recent_tools")
+        if name is None and isinstance(recent, list) and recent:
+            name = recent[-1]
+        return name if isinstance(name, str) and name != "tool" else None
+
+    async def _handle_manual_stall(self, run: Run, verdict: Verdict) -> None:
+        """Act on a manual run's stall verdict: the stall handler (Task 9's
+        dispatch, which takes every verdict) calls this for a run whose
+        `step_id` is None, its one hook point. Records nothing for a step
+        run, a run no longer starting or running, one with a pending
+        question, one M3c is moving or reopening (`_moving`, `_opening`: it
+        owns the session meanwhile), or one whose question lock is held;
+        the heartbeat judges it again at a later tick."""
+        run = self.core.get_run(run.id)  # the stored run, not a caller's copy
+        if (
+            run.step_id is not None
+            or run.status not in JUDGED
+            or run.id in self._moving
+            or self._opening.get(run.id)
+            or self.core.pending_question_for(run.id) is not None
+        ):
+            return
+        lock = self._question_locks.setdefault(run.id, asyncio.Lock())
+        if lock.locked():
+            return
+        async with lock:
+            await self._manual_stall(run, verdict)
+
+    async def _manual_stall(self, run: Run, verdict: Verdict) -> None:
+        from switchboard.core.store import new_id
+
+        hb = self.config.settings.heartbeat
+        cause, underlying, facts = self._stall_label(run, verdict)
+        previous = [
+            {"seq": int(r["seq"]), "cause": str(r["cause"])}
+            for r in self.core.conn.execute(
+                "SELECT seq, cause FROM stalls WHERE lineage = ? ORDER BY seq",
+                (run.id,),
+            )
+        ]
+        seq = len(previous) + 1
+        restart = seq == 1 and hb.auto_restart and cause != "usage_limit"
+        recommended, sentence = self._manual_unblock(cause, facts, run.account)
+        detail = verdict.detail
+        if cause == "usage_limit":
+            until = f" until {facts['resets_at']}" if facts["resets_at"] else ""
+            detail = f"the account {run.account} is limited{until}; {detail}"
+            # M4R final fix P: say what it is (a logout, an expired window).
+            if facts.get("logged_out"):
+                detail = f"the account {run.account} is logged out; {verdict.detail}"
+            elif facts.get("window_passed"):
+                detail = (
+                    f"the account {run.account}'s limit window has passed;"
+                    f" {verdict.detail}"
+                )
+            # end M4R final fix P
+        stall_id = new_id("stl")
+        stall = {
+            "id": stall_id,
+            "seq": seq,
+            "lineage": run.id,
+            "cause": cause,
+            "underlying": underlying,
+            "evidence": verdict.evidence,
+            "previous": previous,
+        }
+        expected = run.session_id
+        await self.close_session(run.id)
+        if restart:
+            text = await self._manual_checkpoint_text(
+                run, cause, verdict.detail, verdict.evidence
+            )
+            if not self._write_manual_stall(
+                run, expected, stall, detail, recommended, outcome="restarted"
+            ):
+                return
+            await self._resume(self.core.get_run(run.id), text)
+            self._mark_restart_refused(run.id, stall_id)
+            return
+        others = list(facts["others"]) if cause == "usage_limit" else []
+        actions = ["retry", "stop", "requeue"]
+        if others:
+            actions.append("retry_other_account")
+        if recommended in actions:
+            actions.remove(recommended)
+            actions.insert(0, recommended)
+        body: dict[str, Any] = {
+            "error_kind": "stalled",
+            "detail": detail[:2000],
+            "stall": stall,
+            "recommended": recommended,
+            "sentence": sentence,
+            "actions": actions,
+            "labels": "stall",
+        }
+        if others:
+            body["other_accounts"] = others
+            # M3c's move (and a refused move's next question) for a limit.
+            body["move_kind"] = "rate_limit"
+        question_id = self._write_manual_stall(
+            run, expected, stall, detail, recommended, outcome="asked", body=body
+        )
+        if question_id:
+            await self._notify("question", {"question_id": question_id})
+
+    def _stall_label(
+        self, run: Run, verdict: Verdict
+    ) -> tuple[str, str | None, dict[str, Any]]:
+        """(cause, underlying, account facts). The account enrichment (spec
+        §3.4): an active cooldown, an unusable account, or a rejected rate
+        limit this run reported in the last `silent_minutes` makes the
+        cause `usage_limit`, the heartbeat's kept as `underlying`. `others`
+        are the accounts M3c's move would offer now, free first."""
+        facts: dict[str, Any] = {"resets_at": None, "others": []}
+        limited, facts["resets_at"] = self._account_limited(run)
+        if not limited:
+            return verdict.cause, None, facts
+        facts["others"] = self._other_accounts(run, "rate_limit")
+        # M4R final fix P: a logged-out account (P7) and a limit whose reset
+        # time has passed read as such, not as "limited until ...".
+        facts["logged_out"] = self._account_logged_out(run)
+        facts["window_passed"] = (
+            not facts["logged_out"]
+            and self._reset_has_passed(facts["resets_at"])
+        )
+        # end M4R final fix P
+        return "usage_limit", verdict.cause, facts
+
+    # M4R final fix P
+    def _account_logged_out(self, run: Run) -> bool:
+        """The run's account is switched off as unusable: it is logged out,
+        and no reset time ends that."""
+        if not run.account:
+            return False
+        try:
+            return st.logged_out(st.get_state(self.core, run.account))
+        except KeyError:
+            return False
+
+    def _reset_has_passed(self, resets_at: str | None) -> bool:
+        """`resets_at` (a UTC ISO string) is not in the future."""
+        if not resets_at:
+            return False
+        try:
+            return datetime.fromisoformat(resets_at) <= self.core.clock()
+        except ValueError:
+            return False
+
+    # end M4R final fix P
+
+    def _account_limited(self, run: Run) -> tuple[bool, str | None]:
+        """(limited, reset time as a UTC ISO string or None)."""
+        from datetime import UTC, timedelta
+
+        from switchboard.core.store import iso
+
+        if not run.account:
+            return False, None
+        try:
+            state = st.get_state(self.core, run.account)
+        except KeyError:
+            return False, None
+        if state.cooldown_until and state.cooldown_until > self.core.now():
+            return True, state.cooldown_until
+        if not state.usable:
+            return True, None
+        since = self.core.clock() - timedelta(
+            minutes=self.config.settings.silent_minutes()
+        )
+        row = self.core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = 'run'"
+            " AND subject_id = ? AND kind = 'run.runtime.rate_limit' AND at >= ?"
+            " ORDER BY id DESC LIMIT 1",
+            (run.id, iso(since)),
+        ).fetchone()
+        if row is None:
+            return False, None
+        data = json.loads(row["data_json"])
+        if not isinstance(data, dict) or data.get("status") != "rejected":
+            return False, None
+        resets = data.get("resets_at")
+        if isinstance(resets, int) and not isinstance(resets, bool) and resets > 0:
+            try:  # a runtime's number: an absurd one is no reset time
+                return True, st.utc_iso(datetime.fromtimestamp(resets, UTC))
+            except (OverflowError, OSError, ValueError):
+                pass
+        return True, None
+
+    async def _manual_checkpoint_text(
+        self, run: Run, cause: str, detail: str, evidence: dict[str, Any]
+    ) -> str:
+        """The text the fresh session gets after `_deliver` restates the
+        task (`checkpoint.manual_checkpoint`): the diff of the task worktree
+        against the default branch's merge base (read in a thread) and the
+        stopped session's last context. A diff Core cannot read (a pin
+        problem, a missing worktree) is "could not read" in the text and a
+        `run.checkpoint_unread` event, never a failed restart."""
+        from switchboard.workflow import checkpoint
+
+        try:
+            if not run.worktree:
+                raise worktrees.WorktreeError("the run has no worktree")
+            repo = self.config.repo(self.core.get_task(run.task_id).repo)
+            facts = await asyncio.to_thread(
+                checkpoint.capture_diff, repo, Path(run.worktree), None
+            )
+        except Exception as exc:
+            log.warning("checkpoint of run %s not read: %s", run.id, exc)
+            self.core.record_event(
+                "run", run.id, "run.checkpoint_unread", reason=str(exc)[:300]
+            )
+            facts = checkpoint.DiffFacts(
+                stat="",
+                status="",
+                diff="",
+                omitted_bytes=0,
+                changed_files=0,
+                unread=("base", "stat", "status", "diff"),
+            )
+        prev = checkpoint.previous_session(self.core, run.id)
+        return checkpoint.manual_checkpoint(
+            cause=cause,
+            detail=detail,
+            diff=facts,
+            last_summary=prev.summary,
+            recent_tools=prev.tools,
+            last_tool=self._last_tool(evidence),
+        )
+
+    def _session_replaceable(self, run_id: str, expected: str | None) -> bool:
+        """Inside a transaction: the run is as the stall saw it (starting or
+        running, the same session id, no pending question) and no session
+        of it is live or opening (an operator message may have reopened
+        it; that session stands)."""
+        run = self.core.get_run(run_id)
+        return (
+            run.status in JUDGED
+            and run.session_id == expected
+            and not self.runtimes[run.runtime].has_session(run_id)
+            and not self._opening.get(run_id)
+            and run_id not in self._moving
+            and self.core.pending_question_for(run_id) is None
+        )
+
+    def _write_manual_stall(
+        self,
+        run: Run,
+        expected: str | None,
+        stall: dict[str, Any],
+        detail: str,
+        recommended: str,
+        *,
+        outcome: Literal["restarted", "asked"],
+        body: dict[str, Any] | None = None,
+    ) -> str | None:
+        """One transaction: the stall row and `run.stalled`, then for a
+        restart the cleared session (`run.session_cleared`, the old id
+        also on the row), for a question the failed status and the run
+        `failure` question. The stall id (a restart) or the question id;
+        None: the run changed meanwhile and nothing is written."""
+        core, conn = self.core, self.core.conn
+        # M4R Task 15 fix: the controller's ruling (R8 is general): a manual
+        # run's restart sends the step's button-less first-stall notice too,
+        # recorded in this transaction (a daemon restart re-sends it) and
+        # posted after the commit.
+        from switchboard.core import stalls as stall_facts
+
+        notify = body is None and bool(
+            self.config.settings.heartbeat.notify_first_stall and self.notify_operator
+        )
+        notice: dict[str, Any] = {}
+        # end M4R Task 15 fix
+        with core.tx():
+            if not self._session_replaceable(run.id, expected):
+                return None
+            question_id = None
+            if body is not None:
+                core._set_run_status_tx(
+                    run.id, "failed", error_kind="stalled", stall_id=stall["id"]
+                )
+                question_id = self._raise_question_tx(run.id, "failure", body)
+            # M4R Task 15 fix
+            if notify:
+                facts, message_id = stall_facts.notice_tx(
+                    core,
+                    core.get_task(run.task_id),
+                    base_url=self.config.settings.base_url,
+                    stall_id=stall["id"],
+                    kind=None,
+                    cause=stall["cause"],
+                    detail=detail,
+                )
+                notice = {"notice": facts, "notice_message_id": message_id}
+            # end M4R Task 15 fix
+            conn.execute(
+                "INSERT INTO stalls (id, run_id, task_id, workflow_id, step_id,"
+                " lineage, seq, cause, underlying, detail, recommended,"
+                " evidence_json, session_id, outcome, restart_step_id,"
+                " question_id, created_at)"
+                " VALUES (?,?,?,NULL,NULL,?,?,?,?,?,?,?,?,?,NULL,?,?)",
+                (
+                    stall["id"],
+                    run.id,
+                    run.task_id,
+                    stall["lineage"],
+                    stall["seq"],
+                    stall["cause"],
+                    stall["underlying"],
+                    detail[:2000],
+                    recommended,
+                    json.dumps(stall["evidence"], sort_keys=True),
+                    expected,
+                    outcome,
+                    question_id,
+                    core.now(),
+                ),
+            )
+            core._event(
+                "run",
+                run.id,
+                "run.stalled",
+                stall_id=stall["id"],
+                seq=stall["seq"],
+                lineage=stall["lineage"],
+                cause=stall["cause"],
+                underlying=stall["underlying"],
+                **notice,  # M4R Task 15 fix
+            )
+            if body is not None:
+                core._event(
+                    "stall", stall["id"], "stall.asked", question_id=question_id
+                )
+                return question_id
+            conn.execute("UPDATE runs SET session_id = NULL WHERE id = ?", (run.id,))
+            core._event(
+                "run",
+                run.id,
+                "run.session_cleared",
+                session_id=expected,
+                stall_id=stall["id"],
+            )
+            core._event("stall", stall["id"], "stall.restarted", run_id=run.id)
+        # M4R Task 15 fix
+        if notice and self.notify_operator is not None:
+            try:
+                self.notify_operator(notice["notice_message_id"])
+            except Exception:
+                log.exception("posting the stall notice of run %s failed", run.id)
+        # end M4R Task 15 fix
+        return str(stall["id"])
+
+    def _raise_question_tx(self, run_id: str, kind: str, body: dict[str, Any]) -> str:
+        """Inside a transaction: `Core.raise_question`'s writes (the
+        question, the run `waiting`, their events), so a stop and its
+        question commit together. The question id."""
+        from switchboard.core.store import new_id
+
+        question_id, now = new_id("q"), self.core.now()
+        self.core.conn.execute(
+            "INSERT INTO questions (id, run_id, kind, body_json, status,"
+            " created_at) VALUES (?,?,?,?, 'pending', ?)",
+            (question_id, run_id, kind, json.dumps(body), now),
+        )
+        self.core.conn.execute(
+            "UPDATE runs SET status = 'waiting', last_activity_at = ? WHERE id = ?",
+            (now, run_id),
+        )
+        self.core._event(
+            "question",
+            question_id,
+            "question.raised",
+            run_id=run_id,
+            question_kind=kind,
+        )
+        self.core._event(
+            "run", run_id, "run.status", status="waiting", question_id=question_id
+        )
+        return question_id
+
+    def _mark_restart_refused(self, run_id: str, stall_id: str) -> None:
+        """The fresh session did not open (the worktree hook guard, the
+        git config guard, a runtime error): `_deliver` failed the run with
+        its own question; the stall row says so (`restart_refused`)."""
+        q = self.core.pending_question_for(run_id)
+        if q is None or q.kind != "failure":
+            return
+        with self.core.tx():
+            cur = self.core.conn.execute(
+                "UPDATE stalls SET outcome = 'restart_refused', question_id = ?"
+                " WHERE id = ? AND outcome = 'restarted'",
+                (q.id, stall_id),
+            )
+            if cur.rowcount:
+                self.core._event(
+                    "stall",
+                    stall_id,
+                    "stall.restart_refused",
+                    question_id=q.id,
+                    error_kind=q.body.get("error_kind"),
+                )
+
+    async def _retry_after_stall(self, run: Run, q: Question) -> None:
+        """`retry` on a stall question: the same fresh-session checkpoint as
+        a first stall, with the stall's recorded cause and evidence. The
+        lineage is the run, so the next stall asks again."""
+        stall = q.body["stall"]
+        cause = str(stall.get("cause") or "")
+        evidence = stall.get("evidence")
+        evidence = evidence if isinstance(evidence, dict) else {}
+        expected = run.session_id
+        await self.close_session(run.id)
+        text = await self._manual_checkpoint_text(
+            run, cause, str(q.body.get("detail") or ""), evidence
+        )
+        with self.core.tx():
+            if not self._session_replaceable(run.id, expected):
+                return
+            self.core.conn.execute(
+                "UPDATE runs SET session_id = NULL WHERE id = ?", (run.id,)
+            )
+            self.core._event(
+                "run",
+                run.id,
+                "run.session_cleared",
+                session_id=expected,
+                stall_id=stall.get("id"),
+                question_id=q.id,
+            )
+        await self._resume(self.core.get_run(run.id), text)
+
+    # end M4R Task 10
 
     # M3c Task 7: "retry on another account". A run is bound to one account
     # for its life; only this operator answer moves it (never automatic),
@@ -1777,6 +2500,13 @@ class RunManager:
                     task.worktree,
                 )
             else:
+                # M4R Task 11: the repo's before_remove hooks (spec §9.2),
+                # now that every run of the task stopped; they never raise
+                # and never keep the worktree.
+                before = getattr(self.workflow_guard, "before_remove", None)
+                if guarded and before is not None:
+                    await before(task, Path(task.worktree))
+                # end M4R Task 11
                 worktrees.release_worktree(repo, Path(task.worktree))
             # end M3c Task 9 fixes
         # M4 Task 8: the workflow closes with its task (and releases its
@@ -1800,15 +2530,278 @@ class RunManager:
         return closed
         # end M4 Task 8
 
+    # M4R Task 5: a thin call into the heartbeat monitor (spec §3, R23). The
+    # M4 check (no activity for stall_minutes) is the monitor's `silent`
+    # rule now, with stall_minutes as heartbeat.silent_minutes' default.
     async def check_stalls(self) -> list[str]:
-        limit = self.core.clock() - timedelta(
-            minutes=self.config.settings.stall_minutes
-        )
-        stalled = [
-            r.id
-            for r in self.core.list_runs(statuses=("running",))
-            if datetime.fromisoformat(r.last_activity_at) < limit
-        ]
-        for run_id in stalled:
-            await self.failed(run_id, "stalled", "no activity from the agent")
+        """Run the heartbeat's tick and act on its verdicts; the ids of the
+        runs acted on. With a `stall_handler` (Tasks 9, 10) the handler
+        decides; without one the run fails "stalled" (a failure question)
+        as before M4R. A run that is no longer starting or running when its
+        verdict comes up (it finished while the probes ran) is left alone.
+        A handler that raises is logged; its run is judged again next tick."""
+        verdicts = await self.heartbeat.tick(self.core.clock())
+        stalled: list[str] = []
+        for verdict in verdicts:
+            try:
+                if self.core.get_run(verdict.run_id).status not in JUDGED:
+                    continue
+                if self.stall_handler is not None:
+                    await self.stall_handler(verdict)
+                else:
+                    await self.failed(verdict.run_id, "stalled", verdict.detail)
+            except Exception:
+                log.exception("handling the stall of run %s failed", verdict.run_id)
+                continue
+            self.heartbeat.forget(verdict.run_id)
+            stalled.append(verdict.run_id)
         return stalled
+
+    def _settling(self, run_id: str) -> bool:
+        """The run's session is being reopened or moved (no session for a
+        while by design): the heartbeat never calls it gone meanwhile."""
+        return run_id in self._moving or run_id in self._opening
+
+    # end M4R Task 5
+
+    # M4R Task 9: stopping a stalled run (spec §4). The policy is app.build's
+    # `stall_handler`: a step run's stall goes to its workflow
+    # (`WorkflowGuard.handle_stall`: restart once, then one question; never
+    # a run question), a manual run's to Task 10's `_handle_manual_stall`.
+    async def stall_stop(
+        self,
+        run_id: str,
+        *,
+        cause: str,
+        status: Literal["stopped", "failed"] = "stopped",
+    ) -> bool:
+        """Stop a stalled run with no run question (spec §4): a pending one
+        is cancelled, the status is written first (`run.status` with
+        `error_kind="stalled"` and the cause), then the session is closed,
+        so a late callback of the closing session sees a closed run.
+
+        `stopped` (a step run: its step is closed next, in the engine's
+        transaction; the reservation is released here, so the restart can
+        claim the workspace; nothing is notified: the engine kicks its own
+        workflow). `failed` (Task 10's manual run, resumed or asked about
+        next; it keeps its reservation). False: the run was already done or
+        stopped (nothing changed). Never raises for the close (logged)."""
+        run = self.core.get_run(run_id)
+        if run.status in ("done", "stopped"):
+            return False
+        if (pending := self.core.pending_question_for(run_id)) is not None:
+            self.core.cancel_question(pending.id)
+            waiter = self._waiters.get(pending.id)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+        self._stalling.add(run_id)
+        try:
+            self.core.set_run_status(
+                run_id, status, error_kind="stalled", reason="stalled", cause=cause
+            )
+            try:
+                await self.runtimes[run.runtime].close(run_id)
+            except Exception:
+                log.exception("closing the stalled session of run %s failed", run_id)
+        finally:
+            self._stalling.discard(run_id)
+        return True
+
+    # end M4R Task 9
+
+    # M4R Task 12: a run that reached one of its task's caps (spec §7.4).
+    # The delivery engine's `check_budgets` (the tick) decides which; these
+    # stop the run. A step run is stopped with no run question (its workflow
+    # asks: `cap_stop`); a manual run gets ONE run `failure` question
+    # (`cap_manual`), Retry (extend, then a fresh session from a checkpoint)
+    # or Stop. Both first interrupt the turn and wait for it to end (at most
+    # `cap_interrupt_seconds`), so its last usage is counted; meanwhile a
+    # failure the runtime reports is not a new one (`_stalling`).
+
+    async def _cap_interrupt(self, run_id: str) -> None:
+        """Interrupt the run's turn, then wait until the run is no longer
+        `running` (its turn ended) or `cap_interrupt_seconds` passed. A run
+        with no live session is not interrupted."""
+        try:
+            await self.interrupt(run_id)
+        except RunClosed:
+            return
+        except Exception:
+            log.exception("interrupting run %s at its cap failed", run_id)
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.cap_interrupt_seconds
+        while self.core.get_run(run_id).status == "running":
+            left = deadline - loop.time()
+            if left <= 0:
+                return
+            await asyncio.sleep(min(CAP_POLL_SECONDS, left))
+
+    async def cap_stop(self, run_id: str, *, cap_kind: str) -> bool:
+        """A step run at a cap: interrupt, wait for the turn, then `stopped`
+        with `error_kind="budget"` (its reservation released, its session
+        closed), no run question and no notification: the engine fails its
+        step with the cap question next. False: the run was done or stopped
+        already (nothing changed)."""
+        if self.core.get_run(run_id).status in ("done", "stopped"):
+            return False
+        self._stalling.add(run_id)
+        try:
+            await self._cap_interrupt(run_id)
+            run = self.core.get_run(run_id)
+            if run.status in ("done", "stopped"):
+                return False
+            if (pending := self.core.pending_question_for(run_id)) is not None:
+                self.core.cancel_question(pending.id)
+                waiter = self._waiters.get(pending.id)
+                if waiter is not None and not waiter.done():
+                    waiter.cancel()
+            self.core.set_run_status(
+                run_id,
+                "stopped",
+                error_kind=caps.CAUSE,
+                reason=caps.CAUSE,
+                cap=cap_kind,
+            )
+            try:
+                await self.runtimes[run.runtime].close(run_id)
+            except Exception:
+                log.exception("closing the capped session of run %s failed", run_id)
+        finally:
+            self._stalling.discard(run_id)
+        self.heartbeat.forget(run_id)
+        return True
+
+    async def cap_manual(self, run_id: str) -> "tuple[str, Any] | None":
+        """A manual run at a cap: interrupt, wait for the turn, close the
+        session, then ONE transaction: `failed` (`error_kind="budget"`),
+        the run `failure` question (Retry / Stop), the task's
+        `cap_question_id` and `budget.cap_reached`. (question id, CapHit);
+        None: nothing reached, a cap question waits, or the run changed
+        meanwhile (nothing written; the next tick looks again)."""
+        run = self.core.get_run(run_id)
+        if (
+            run.step_id is not None
+            or run.status != "running"
+            or run.id in self._moving
+            or self._opening.get(run.id)
+            or self.core.pending_question_for(run.id) is not None
+        ):
+            return None
+        lock = self._question_locks.setdefault(run.id, asyncio.Lock())
+        if lock.locked():
+            return None
+        async with lock:
+            asked = await self._cap_manual(run)
+        if asked is not None:
+            await self._notify("question", {"question_id": asked[0]})
+        return asked
+
+    async def _cap_manual(self, run: Run) -> "tuple[str, Any] | None":
+        from switchboard.core import usage as task_usage
+
+        settings = self.config.settings.budget
+        b = task_usage.budget(self.core, run.task_id, settings)
+        hit = task_usage.cap_reached(b)
+        if hit is None or caps.question_pending(self.core, b):
+            return None
+        self._stalling.add(run.id)
+        try:
+            await self._cap_interrupt(run.id)
+            expected = self.core.get_run(run.id).session_id
+            await self.close_session(run.id)
+            # The body counts the interrupted turn's last usage.
+            b = task_usage.budget(self.core, run.task_id, settings)
+            hit = task_usage.cap_reached(b) or hit
+            percent = settings.extend_percent
+            amount = caps.amount_of(hit.kind, hit.cap, percent)
+            facts = caps.body_facts(
+                self.core, b, hit, amount=amount, percent=percent, reached="run"
+            )
+            raises = caps.raises(hit.kind, amount, percent)
+            body: dict[str, Any] = {
+                "error_kind": caps.CAUSE,
+                "detail": caps.detail(
+                    hit=hit,
+                    note=facts["cost_note"],
+                    stopped="Switchboard stopped the run (its worktree is kept)",
+                    then=(
+                        f"Retry {raises} and continues from a checkpoint;"
+                        " Stop ends the run."
+                    ),
+                ),
+                "actions": ["retry", "stop"],
+                **facts,
+            }
+            with self.core.tx():
+                now = self.core.get_run(run.id)
+                if (
+                    now.status not in ("running", "idle")
+                    or now.session_id != expected
+                    or run.id in self._moving
+                    or self._opening.get(run.id)
+                    or self.core.pending_question_for(run.id) is not None
+                ):
+                    return None
+                self.core._set_run_status_tx(
+                    run.id,
+                    "failed",
+                    error_kind=caps.CAUSE,
+                    reason=caps.CAUSE,
+                    cap=hit.kind,
+                )
+                question_id = self._raise_question_tx(run.id, "failure", body)
+                caps.reached_tx(
+                    self.core,
+                    task_id=run.task_id,
+                    hit=hit,
+                    question_id=question_id,
+                    reached="run",
+                    run_id=run.id,
+                )
+        finally:
+            self._stalling.discard(run.id)
+        return question_id, hit
+
+    async def _retry_after_cap(self, run: Run, q: Question) -> None:
+        """`retry` on a manual run's cap question, after the answer: the
+        extension it offered (its row, `budget.extended`, the question id
+        cleared), then a fresh session from a checkpoint, as after a stall:
+        the task restated by `_deliver`, then Core's cap line, the diff and
+        the stopped session's last context."""
+        with self.core.tx():
+            caps.extend_tx(
+                self.core,
+                task_id=run.task_id,
+                extend=q.body.get("extend"),
+                question_id=q.id,
+                by=q.answered_by or "user",
+                settings=self.config.settings.budget,
+            )
+        offered = q.body.get("extend")
+        line = caps.restart_detail(
+            {
+                "cap": q.body.get("cap"),
+                "extend": offered.get("amount") if isinstance(offered, dict) else None,
+            }
+        )
+        expected = run.session_id
+        await self.close_session(run.id)
+        text = await self._manual_checkpoint_text(run, caps.CAUSE, line, {})
+        with self.core.tx():
+            if not self._session_replaceable(run.id, expected):
+                return
+            self.core.conn.execute(
+                "UPDATE runs SET session_id = NULL WHERE id = ?", (run.id,)
+            )
+            self.core._event(
+                "run",
+                run.id,
+                "run.session_cleared",
+                session_id=expected,
+                question_id=q.id,
+                cause=caps.CAUSE,
+            )
+        await self._resume(self.core.get_run(run.id), text)
+
+    # end M4R Task 12

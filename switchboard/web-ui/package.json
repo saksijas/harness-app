@@ -17,7 +17,8 @@
     "e2e": "npm run build && playwright test",
     "e2e:m4": "npm run build && playwright test -c playwright.m4.config.ts",
     "e2e:m4l": "npm run build && playwright test -c playwright.m4l.config.ts",
-    "e2e:m4b": "npm run build && playwright test -c playwright.m4b.config.ts"
+    "e2e:m4b": "npm run build && playwright test -c playwright.m4b.config.ts",
+    "e2e:m4r": "npm run build && playwright test -c playwright.m4r.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.104.0",

@@ -24,6 +24,8 @@ from switchboard.core import capacity, persona_seed, worktrees  # M4S T13
 from switchboard.core.account_health import AccountProber  # M3c Task 3
 from switchboard.core.github import github_auth  # M3c Task 10
 from switchboard.core.health_monitor import HealthMonitor  # M3c Task 3
+from switchboard.core.heartbeat import Verdict  # M4R Task 9
+from switchboard.core.procprobe import ProcessProbe, probe_for_host  # M4R Task 5
 from switchboard.core.repo_registry import aliases_in_use  # M3c Task 9 fixes
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core
@@ -113,6 +115,10 @@ def build(
     linear_transport: httpx.AsyncBaseTransport | None = None,
     linear_autopoll: bool = True,
     # end M4L Task 10
+    # M4R Task 5: the heartbeat's process probe (tests: scripted CPU per
+    # pid); None: the host's (/proc on Linux, ps on macOS, else none).
+    process_probe: ProcessProbe | None = None,
+    # end M4R Task 5
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -163,6 +169,12 @@ def build(
 
             runtimes["codex"] = CodexRuntime.for_config(config)
     manager = RunManager(core, config, runtimes)
+    # M4R Task 5: the heartbeat (check_stalls in the tick) measures process
+    # CPU with the host's probe unless one is injected.
+    manager.heartbeat.probe = (
+        process_probe if process_probe is not None else probe_for_host()
+    )
+    # end M4R Task 5
     live = streams or EventStreams(core)
     repo_adds = RepoAdds()  # M3c Task 10
     for runtime in runtimes.values():
@@ -198,6 +210,20 @@ def build(
     )
     manager.workflow_guard = engine
     # end M4 Task 11b
+
+    # M4R Task 9: the stall policy takes every heartbeat verdict (spec §4):
+    # a manual run's stall is Task 10's, a step run's its workflow's
+    # (restart once, then one question). Here, not in RunManager: a bare
+    # RunManager keeps M4's `stalled` failure question.
+    async def on_stall(verdict: Verdict) -> None:
+        run = core.get_run(verdict.run_id)
+        if run.step_id is None:
+            return await manager._handle_manual_stall(run, verdict)  # type: ignore[attr-defined]
+        await engine.handle_stall(run, verdict)
+
+    manager.stall_handler = on_stall
+    manager.notify_operator = telegram.post_recorded if telegram is not None else None
+    # end M4R Task 9
 
     # M4L Task 10: Linear intake (spec §2, §6). Off unless linear_config_dir
     # is set (decided here, at startup); the key is read per poll, never
@@ -235,6 +261,28 @@ def build(
     stack_source = stack_intake.StackSource()
     workflow_intake.register_source(stack_source)
     # end M4b Task 11
+
+    # M4R Task 7: operator event hooks (spec §9.5, R19). Each command is
+    # checked here (a refusal is logged and the daemon still starts) and
+    # again before every run; the pool's workers start with the lifespan and
+    # are drained when it ends. Task 11 hands the pool to the engine and sets
+    # its on_fatal.
+    from switchboard.core import hooks as operator_hooks
+
+    for hook_name, problem in operator_hooks.event_hook_problems(config):
+        log.warning(
+            "event hook %s is refused until fixed (switchboard.yaml hooks.events): %s",
+            hook_name,
+            problem,
+        )
+    event_hooks = operator_hooks.EventHookPool(core, config)
+    # end M4R Task 7
+    # M4R Task 11: the engine fires the event hooks (question, failed,
+    # delivered, cancelled; Tasks 9 and 12 stalled and cap_reached), and a
+    # fatal one that fails while its step is open raises hook_failed there.
+    engine.event_hooks = event_hooks
+    event_hooks.on_fatal = engine.hooks.event_hook_failed
+    # end M4R Task 11
 
     async def send_to_user(text: str) -> None:
         if telegram is not None:
@@ -349,6 +397,16 @@ def build(
                 # end M3c Task 9
                 await manager.pump_queue()
                 await manager.check_stalls()
+                # M4R Task 4: agent time (spec §7.2), after the stall check so
+                # a run it stopped adds nothing, before the caps (Task 12).
+                from switchboard.core import usage as task_usage
+
+                task_usage.add_agent_seconds(core, core.clock())
+                # end M4R Task 4
+                # M4R Task 12: the caps (spec §7.4), on the time just added;
+                # a run reaching one is stopped in the background.
+                await engine.check_budgets()
+                # end M4R Task 12
             except Exception:
                 log.exception("switchboard tick failed; will retry")
             # M4 Task 13a: its own try, so a failed tick above never keeps a
@@ -372,6 +430,10 @@ def build(
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await manager.recover()
+        # M4R Task 5: running runs resume their heartbeat from its snapshot
+        # with every clock at now: a restart never fires a stall by itself.
+        manager.heartbeat.resume_from_snapshots(core.clock())
+        # end M4R Task 5
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
@@ -394,12 +456,19 @@ def build(
         if linear is not None and linear_autopoll:
             background.append(asyncio.create_task(linear.forever()))
         # end M4L Task 10
+        event_hooks.start()  # M4R Task 7
         try:
             yield
         finally:
             live.stop()
             for task in background:
                 await _stop(task)
+            # M4R Task 5: heartbeat probes still in flight are dropped.
+            try:
+                await manager.heartbeat.stop()
+            except Exception:
+                log.exception("stopping the heartbeat probes failed")
+            # end M4R Task 5
             # M4L Task 10: no kick may reach this app's loop after it stops.
             if linear_source is not None:
                 workflow_intake.unregister_source(linear_source)
@@ -416,6 +485,9 @@ def build(
             # M4 Task 11b: kicked workflow work stops before sessions close.
             await engine.stop()
             # end M4 Task 11b
+            # M4R Task 7: hooks the engine fired get a moment, then are killed.
+            await event_hooks.drain(operator_hooks.DRAIN_SECONDS)
+            # end M4R Task 7
             await close_live_sessions()
             if telegram_api is not None:
                 try:
@@ -464,4 +536,5 @@ def build(
     app.state.engine = engine  # M4 Task 11b
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)
+    app.state.event_hooks = event_hooks  # M4R Task 7
     return app, manager

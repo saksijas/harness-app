@@ -1603,6 +1603,194 @@ def test_check_worker_network_0_runs_offline(tmp_path, wrapper_env):
 # end M4S Task 9
 
 
+# M4R Task 7: `check-worker hook` runs ONE operator workspace hook in the
+# BUILD worktree (<worktrees>/<repo>/t_<12 hex>), offline, with the same
+# masks and fixed env as `run`. Failure modes: (1) `hook` accepts a check
+# checkout, a dir inside the worktree, the repo dir, the root, a name that is
+# not a task id, or a symlink resolving out of the root, so a workspace hook
+# runs with sbworker's rights somewhere else; (2) `run`/`preflight` start
+# accepting a build worktree; (3) `hook` opens the network (`network 1`), or
+# a later edit makes --unshare-net conditional on the mode; (4) a timeout of
+# 0, 3601, a leading zero (bash reads 0600 as octal) or a non-number gets
+# through, or bash arithmetic evaluates it (`x[$(id)]`) or prints it instead
+# of the constant refusal; (5) a refusal echoes a path or a value, or exits
+# other than 64; (6) the hook mode skips the group check or the cwd checks;
+# (7) the hook is not run behind `timeout --kill-after=10 <timeout>` and the
+# in-sandbox scratch mkdir.
+HOOK_WT = "t_0123456789ab"
+
+
+@pytest.fixture
+def hook_env(tmp_path, wrapper_env):
+    """wrapper_env plus a build worktree, a recording `timeout` and (off
+    Linux, where `stat -c` is GNU) a `stat` answering the group by name."""
+    wt = tmp_path / "worktrees" / "app" / HOOK_WT
+    wt.mkdir()
+    timeout = tmp_path / "bin" / "timeout"
+    timeout.write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = "--kill-after=10" ] || exit 99\n'
+        f'echo "$2" > {tmp_path}/timeout.arg\n'
+        "shift 2\n"
+        'exec "$@"\n'
+    )
+    timeout.chmod(0o755)
+    if sys.platform != "linux":
+        group = grp.getgrgid(os.stat(tmp_path).st_gid).gr_name
+        fake_stat = tmp_path / "bin" / "stat"
+        fake_stat.write_text(
+            f'#!/bin/sh\n[ "$1" = "-c" ] && [ "$2" = "%G" ] || exit 2\necho {group}\n'
+        )
+        fake_stat.chmod(0o755)
+    return wt
+
+
+def test_check_worker_hook_runs_in_the_build_worktree(tmp_path, hook_env):
+    res = _check(
+        tmp_path, "hook", str(hook_env), ".", "600", "0", "--", "make", "bootstrap"
+    )
+    assert res.returncode == 0, res.stderr
+    argv = (tmp_path / "bwrap.argv").read_text()
+    real = os.path.realpath(hook_env)
+    for needle in (
+        "--unshare-net",
+        "--clearenv",
+        "--die-with-parent",
+        "--unshare-pid",
+        f"--tmpfs {tmp_path}/accounts",
+        f"--tmpfs {tmp_path}/gh",
+        f"--tmpfs {tmp_path}/state",
+        f"--bind {real} {real}",
+        f"--chdir {real}",
+        f"--setenv HOME {real}/.switchboard/home",
+        f"--setenv TMPDIR {real}/.switchboard/tmp",
+        "-- /bin/sh -c ",
+        " sh make bootstrap",
+    ):
+        assert needle in argv, needle
+    assert argv.index(f"--tmpfs {tmp_path}/state") < argv.index("--bind ")
+    assert (tmp_path / "timeout.arg").read_text().strip() == "600"
+    # Its preflight is the same mode running /bin/true.
+    res = _check(tmp_path, "hook", str(hook_env), ".", "3600", "0", "--", "/bin/true")
+    assert res.returncode == 0, res.stderr
+    assert (tmp_path / "bwrap.argv").read_text().rstrip().endswith("sh /bin/true")
+    assert (tmp_path / "timeout.arg").read_text().strip() == "3600"
+
+
+def test_check_worker_hook_runs_in_a_sub_directory(tmp_path, hook_env):
+    (hook_env / "web").mkdir()
+    res = _check(tmp_path, "hook", str(hook_env), "web", "10", "0", "--", "true")
+    assert res.returncode == 0, res.stderr
+    real = os.path.realpath(hook_env)
+    assert f"--chdir {real}/web" in (tmp_path / "bwrap.argv").read_text()
+
+
+HOOK_WT_RULE = "hook worktree must be <worktrees>/<repo>/<task>"
+HOOK_TIMEOUT_RULE = "hook timeout must be 1..3600"
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["hook", "{root}/app/" + HOOK_WT + ".c1.check", ".", "10", "0"], HOOK_WT_RULE),
+        (["hook", "{root}/app/x", ".", "10", "0"], HOOK_WT_RULE),
+        (["hook", "{root}/app/" + HOOK_WT + "/sub", ".", "10", "0"], HOOK_WT_RULE),
+        (["hook", "{root}/app", ".", "10", "0"], HOOK_WT_RULE),
+        (["hook", "{root}", ".", "10", "0"], HOOK_WT_RULE),
+        (["hook", "{root}/app/t_ffffffffffff", ".", "10", "0"], HOOK_WT_RULE),
+        (
+            ["hook", "{root}/app/t_aaaaaaaaaaaa", ".", "10", "0"],
+            "checkout does not exist",
+        ),
+        (
+            ["hook", "{wt}", ".", "10", "1"],
+            "network must be 0 (M4S: validation is offline)",
+        ),
+        (["hook", "{wt}", ".", "3601", "0"], HOOK_TIMEOUT_RULE),
+        (["hook", "{wt}", ".", "0", "0"], HOOK_TIMEOUT_RULE),
+        (["hook", "{wt}", ".", "0600", "0"], HOOK_TIMEOUT_RULE),
+        (["hook", "{wt}", ".", "09", "0"], HOOK_TIMEOUT_RULE),
+        (["hook", "{wt}", ".", "1e3", "0"], HOOK_TIMEOUT_RULE),
+        (["hook", "{wt}", ".", "x[$(id)]", "0"], HOOK_TIMEOUT_RULE),
+        (
+            ["run", "{wt}", ".", "10", "0"],
+            "checkout must be <worktrees>/<repo>/<task>.c<N>.check",
+        ),
+        (
+            ["preflight", "{wt}", ".", "10", "0"],
+            "checkout must be <worktrees>/<repo>/<task>.c<N>.check",
+        ),
+        (["exec", "{wt}", ".", "10", "0"], "mode must be preflight, run or hook"),
+    ],
+)
+def test_check_worker_hook_refusals(tmp_path, hook_env, args, message):
+    root = tmp_path / "worktrees"
+    # A task-shaped name inside the root that resolves outside it.
+    (tmp_path / "outside").mkdir()
+    (root / "app" / "t_ffffffffffff").symlink_to(tmp_path / "outside")
+    (root / "app" / f"{HOOK_WT}.c1.check").mkdir(exist_ok=True)
+    (hook_env / "sub").mkdir()
+    (root / "app" / "x").mkdir()
+    argv = [a.replace("{root}", str(root)).replace("{wt}", str(hook_env)) for a in args]
+    res = _check(tmp_path, *argv, "--", "true")
+    assert res.returncode == 64 and not (tmp_path / "bwrap.argv").exists()
+    assert res.stderr == f"check-worker: {message}\n"  # constant, this reason
+    assert not (tmp_path / "timeout.arg").exists()
+
+
+def test_check_worker_hook_judges_a_link_by_where_it_resolves(tmp_path, hook_env):
+    # A task-shaped link in the root whose target is a task-shaped dir
+    # elsewhere: only a build worktree OF THE ROOT is accepted.
+    elsewhere = tmp_path / "elsewhere" / "app" / "t_bbbbbbbbbbbb"
+    elsewhere.mkdir(parents=True)
+    link = tmp_path / "worktrees" / "app" / "t_bbbbbbbbbbbb"
+    link.symlink_to(elsewhere)
+    res = _check(tmp_path, "hook", str(link), ".", "10", "0", "--", "true")
+    assert res.returncode == 64
+    assert res.stderr == f"check-worker: {HOOK_WT_RULE}\n"
+
+
+def test_check_worker_hook_refuses_a_cwd_leaving_the_worktree(tmp_path, hook_env):
+    (tmp_path / "outside").mkdir()
+    (hook_env / "out").symlink_to(tmp_path / "outside")
+    for cwd, message in (
+        ("../x", "cwd must be relative, without '..'"),
+        ("/etc", "cwd must be relative, without '..'"),
+        ("out", "cwd leaves the checkout"),
+    ):
+        res = _check(tmp_path, "hook", str(hook_env), cwd, "10", "0", "--", "true")
+        assert res.returncode == 64, cwd
+        assert res.stderr == f"check-worker: {message}\n", cwd
+
+
+@linux_only
+def test_check_worker_hook_keeps_the_group_check(tmp_path, hook_env):
+    res = subprocess.run(
+        ["bash", str(CHECK), "hook", str(hook_env), ".", "10", "0", "--", "true"],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "SB_WORKTREES_ROOT": str(tmp_path / "worktrees"),
+            "SB_WORK_GROUP": "definitely-not-this-group",
+        },
+    )
+    assert res.returncode == 64 and "group" in res.stderr
+
+
+def test_check_worker_hook_mode_is_fenced_and_offline() -> None:
+    text = CHECK.read_text()
+    assert text.count("# M4R Task 7") == text.count("# end M4R Task 7") >= 1
+    code = [ln.strip() for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+    # One unconditional --unshare-net for every mode, hook included.
+    assert [ln for ln in code if "--unshare-net" in ln] == ["args+=(--unshare-net)"]
+    # sudoers is unchanged: the hook mode is the same binary, no env_keep.
+    assert "check-worker env_keep" not in (DEPLOY / "sudoers").read_text()
+
+
+# end M4R Task 7
+
+
 # M4S final fix B (C2, the Unix-socket DNS bypass). Failure modes, written
 # before the code: (1) a network namespace (bwrap --unshare-net) does not
 # isolate Unix sockets that have a filesystem path, so a validation command

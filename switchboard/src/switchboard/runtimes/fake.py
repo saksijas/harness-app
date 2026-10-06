@@ -1,7 +1,11 @@
 import asyncio
 from typing import Any, Literal
 
-from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
+from switchboard.runtimes.base import (  # M4R Task 1: UsageSample
+    RunSpec,
+    RuntimeCallbacks,
+    UsageSample,
+)
 
 
 class FakeRuntime:
@@ -13,6 +17,11 @@ class FakeRuntime:
         self.closed: list[str] = []
         self.interrupted: list[str] = []
         self._live: set[str] = set()
+        # M4R Task 1: the pid session_pid reports per live run (tests set
+        # it); the names of the tools open per run, by tool id.
+        self.pids: dict[str, int] = {}
+        self._open_tools: dict[str, dict[str, str]] = {}
+        # end M4R Task 1
 
     async def start(self, spec: RunSpec, prompt: str) -> None:
         self.started.append((spec, prompt))
@@ -56,3 +65,38 @@ class FakeRuntime:
         assert self.callbacks
         await self.callbacks.activity(run_id)
         await self.callbacks.tool_use(run_id, tool, tool_input)
+
+    # M4R Task 1: the signals Tasks 2 and 3 make the real runtimes report
+    # (M4R spec §2.3), in the Claude runtime's order.
+    def session_pid(self, run_id: str) -> int | None:
+        return self.pids.get(run_id) if run_id in self._live else None
+
+    async def open_tool(
+        self, run_id: str, tool_id: str, name: str, tool_input: dict[str, Any]
+    ) -> None:
+        """A tool starts: the existing `tool_use`, then `tool_state` open."""
+        assert self.callbacks
+        self._open_tools.setdefault(run_id, {})[tool_id] = name
+        await self.callbacks.activity(run_id)
+        await self.callbacks.tool_use(run_id, name, tool_input)
+        await self.callbacks.tool_state(run_id, tool_id, "open", name)
+
+    async def close_tool(self, run_id: str, tool_id: str) -> None:
+        """The tool's result arrives; an id never opened closes as "unknown"."""
+        assert self.callbacks
+        name = self._open_tools.get(run_id, {}).pop(tool_id, "unknown")
+        await self.callbacks.activity(run_id)
+        await self.callbacks.tool_state(run_id, tool_id, "closed", name)
+
+    async def report_usage(self, run_id: str, sample: UsageSample) -> None:
+        """A usage message (Claude ResultMessage, Codex tokenUsage)."""
+        assert self.callbacks
+        await self.callbacks.activity(run_id)
+        await self.callbacks.usage(run_id, sample)
+
+    def die(self, run_id: str) -> None:
+        """The session disappears with no result: no callback, no close."""
+        self._live.discard(run_id)
+        self._open_tools.pop(run_id, None)
+
+    # end M4R Task 1

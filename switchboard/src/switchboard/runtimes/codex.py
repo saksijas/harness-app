@@ -68,6 +68,7 @@ from switchboard.runtimes.codex_rpc import (
     CodexRpcError,
     CodexUnavailable,
 )
+from switchboard.runtimes.codex_signals import SessionSignals  # M4R Task 3
 
 # M4S Task 11
 from switchboard.runtimes.egress import RunEgress, egress_for_run, hop_env
@@ -412,6 +413,9 @@ class _Session:
     routine: bool = False
     routine_notice: str = ""
     # end M4 Task 13b
+    # M4R Task 3: tool open/close and token usage (runtimes/codex_signals)
+    signals: SessionSignals = field(default_factory=SessionSignals)
+    # end M4R Task 3
 
 
 def error_kind(error: dict[str, Any] | None) -> str:
@@ -476,6 +480,18 @@ class CodexRuntime:
     def has_session(self, run_id: str) -> bool:
         session = self._sessions.get(run_id)
         return session is not None and session.conn.alive
+
+    # M4R Task 3 (replaces Task 1's stub): the app-server's process group id,
+    # which is its pid (it starts its own session); Codex's commands are it
+    # or its descendants. None for an unknown run and once the session is
+    # closed or its app-server gone (the heartbeat then judges open tools by
+    # tool_overrun only).
+    def session_pid(self, run_id: str) -> int | None:
+        session = self._sessions.get(run_id)
+        pgid = getattr(session.conn, "pgid", None) if session is not None else None
+        return pgid if isinstance(pgid, int) and pgid > 0 else None
+
+    # end M4R Task 3
 
     # --- WorkerRuntime ---------------------------------------------------
 
@@ -1060,6 +1076,10 @@ class CodexRuntime:
             # end M4S final fix A
         # end M4S Task 5
         await cb.activity(run_id)
+        # M4R Task 3: tool closes, token usage, and the tools a turn's end
+        # left open, before the branches below report that end.
+        await session.signals.observe(cb, run_id, method, params, session.thread_id)
+        # end M4R Task 3
         if method == "turn/started":
             session.turn_id = (params.get("turn") or {}).get("id") or session.turn_id
             if session.interrupt_pending:
@@ -1067,6 +1087,9 @@ class CodexRuntime:
         elif method == "item/started":
             started = params.get("item") or {}
             await self._report_tool(run_id, started)
+            # M4R Task 3: a tool item opens, after M4's tool_use row
+            await session.signals.opened(cb, run_id, started)
+            # end M4R Task 3
         elif method == "item/completed":
             done = params.get("item") or {}
             session.items.pop(str(done.get("id")), None)
@@ -1078,7 +1101,8 @@ class CodexRuntime:
                 session.error = params.get("error")
         elif method == "turn/completed":
             await self._turn_done(session, params.get("turn") or {})
-        # everything else (token usage, rate limits, plans, warnings): ignored
+        # everything else (rate limits, plans, warnings): ignored; token
+        # usage goes to M4R Task 3's signals above
 
     # M4S Task 5
     async def _web_search_ran(

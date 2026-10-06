@@ -323,6 +323,53 @@
         "title": "AnswerBody",
         "type": "object"
       },
+      "BudgetPartOut": {
+        "properties": {
+          "cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap"
+          },
+          "extended": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Extended"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Used"
+          }
+        },
+        "required": [
+          "used",
+          "cap",
+          "extended"
+        ],
+        "title": "BudgetPartOut",
+        "type": "object"
+      },
       "CandidateOut": {
         "properties": {
           "agent_config_paths": {
@@ -1312,6 +1359,116 @@
         "title": "HookOut",
         "type": "object"
       },
+      "HookRunOut": {
+        "properties": {
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "fatal": {
+            "title": "Fatal",
+            "type": "boolean"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "hook": {
+            "title": "Hook",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "output_tail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tail"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "required": [
+          "id",
+          "hook",
+          "phase",
+          "fatal",
+          "outcome",
+          "exit_code",
+          "duration_ms",
+          "output_tail",
+          "step_id",
+          "run_id",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "HookRunOut",
+        "type": "object"
+      },
       "InboxOut": {
         "properties": {
           "delivered": {
@@ -2062,6 +2219,24 @@
           "repo"
         ],
         "title": "NewTask",
+        "type": "object"
+      },
+      "OpenToolOut": {
+        "properties": {
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "minutes"
+        ],
+        "title": "OpenToolOut",
         "type": "object"
       },
       "OutputOut": {
@@ -3601,6 +3776,16 @@
             "title": "Events",
             "type": "array"
           },
+          "heartbeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunHeartbeatOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -3708,6 +3893,141 @@
           "hosts_sha256"
         ],
         "title": "RunEgressOut",
+        "type": "object"
+      },
+      "RunHeartbeatOut": {
+        "properties": {
+          "cpu": {
+            "enum": [
+              "advancing",
+              "flat",
+              "unknown"
+            ],
+            "title": "Cpu",
+            "type": "string"
+          },
+          "git_probe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Probe"
+          },
+          "last_git_change_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Git Change At"
+          },
+          "last_output_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Output At"
+          },
+          "last_tool_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Tool At"
+          },
+          "minutes_since_git_change": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes Since Git Change"
+          },
+          "minutes_since_output": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes Since Output"
+          },
+          "minutes_since_tool": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes Since Tool"
+          },
+          "open_tool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenToolOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_tools": {
+            "title": "Open Tools",
+            "type": "integer"
+          },
+          "stalls": {
+            "title": "Stalls",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "last_output_at",
+          "last_tool_at",
+          "last_git_change_at",
+          "minutes_since_output",
+          "minutes_since_tool",
+          "minutes_since_git_change",
+          "open_tool",
+          "open_tools",
+          "cpu",
+          "git_probe",
+          "stalls",
+          "updated_at"
+        ],
+        "title": "RunHeartbeatOut",
         "type": "object"
       },
       "RunOut": {
@@ -4890,6 +5210,107 @@
         "title": "StackSnapshotSummaryOut",
         "type": "object"
       },
+      "StallOut": {
+        "properties": {
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lineage": {
+            "title": "Lineage",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
+          "recommended": {
+            "title": "Recommended",
+            "type": "string"
+          },
+          "restart_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restart Step Id"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "underlying": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "step_id",
+          "lineage",
+          "seq",
+          "cause",
+          "underlying",
+          "detail",
+          "recommended",
+          "outcome",
+          "question_id",
+          "restart_step_id",
+          "created_at"
+        ],
+        "title": "StallOut",
+        "type": "object"
+      },
       "StepOut": {
         "properties": {
           "candidate_id": {
@@ -4998,6 +5419,60 @@
           "finished_at"
         ],
         "title": "StepOut",
+        "type": "object"
+      },
+      "TaskBudgetOut": {
+        "properties": {
+          "cap_question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Question Id"
+          },
+          "cost_complete": {
+            "title": "Cost Complete",
+            "type": "boolean"
+          },
+          "cost_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Note"
+          },
+          "cost_usd": {
+            "$ref": "#/components/schemas/BudgetPartOut"
+          },
+          "extend_percent": {
+            "title": "Extend Percent",
+            "type": "integer"
+          },
+          "minutes": {
+            "$ref": "#/components/schemas/BudgetPartOut"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/BudgetPartOut"
+          }
+        },
+        "required": [
+          "minutes",
+          "tokens",
+          "cost_usd",
+          "cost_complete",
+          "cost_note",
+          "extend_percent",
+          "cap_question_id"
+        ],
+        "title": "TaskBudgetOut",
         "type": "object"
       },
       "TaskDetailOut": {
@@ -5173,6 +5648,52 @@
         "title": "TaskDetailOut",
         "type": "object"
       },
+      "TaskHealthOut": {
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/TaskBudgetOut"
+          },
+          "hook_runs": {
+            "items": {
+              "$ref": "#/components/schemas/HookRunOut"
+            },
+            "title": "Hook Runs",
+            "type": "array"
+          },
+          "hook_runs_total": {
+            "title": "Hook Runs Total",
+            "type": "integer"
+          },
+          "stalls": {
+            "items": {
+              "$ref": "#/components/schemas/StallOut"
+            },
+            "title": "Stalls",
+            "type": "array"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "top_runs": {
+            "items": {
+              "$ref": "#/components/schemas/TopRunOut"
+            },
+            "title": "Top Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "budget",
+          "top_runs",
+          "stalls",
+          "hook_runs",
+          "hook_runs_total"
+        ],
+        "title": "TaskHealthOut",
+        "type": "object"
+      },
       "TaskOut": {
         "properties": {
           "body": {
@@ -5296,6 +5817,65 @@
           "persona_id"
         ],
         "title": "TaskOut",
+        "type": "object"
+      },
+      "TopRunOut": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "step_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Kind"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "step_kind",
+          "runtime",
+          "account",
+          "tokens",
+          "cost_usd"
+        ],
+        "title": "TopRunOut",
         "type": "object"
       },
       "UsageOut": {
@@ -8358,6 +8938,61 @@
           }
         },
         "summary": "Close Task"
+      }
+    },
+    "/api/tasks/{task_id}/health": {
+      "get": {
+        "operationId": "get_task_health_api_tasks__task_id__health_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Task Health"
       }
     },
     "/api/tasks/{task_id}/queue": {

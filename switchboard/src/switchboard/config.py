@@ -276,6 +276,204 @@ class StackReviewSettings(BaseModel):
 # end M4b Task 1
 
 
+# M4R Task 1: heartbeat, budget and hook settings (M4R spec §7.3, §8, §9).
+# Every nested model forbids unknown keys. RepoConfig.hooks and
+# Settings.heartbeat/.budget/.hooks/.silent_minutes() are at the end of
+# their classes, fenced the same way.
+class HeartbeatSettings(BaseModel):
+    """`switchboard.yaml` `heartbeat:` (spec §3.4, §8)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # None: Settings.stall_minutes (Settings.silent_minutes() reads both).
+    silent_minutes: int | None = Field(default=None, ge=5, le=1440)
+    no_progress_minutes: int = Field(default=45, ge=5, le=1440)
+    loop_window: int = Field(default=12, ge=4, le=100)
+    loop_distinct_max: int = Field(default=2, ge=1, le=20)
+    tool_idle_minutes: int = Field(default=15, ge=1, le=1440)
+    tool_max_minutes: int = Field(default=90, ge=5, le=1440)
+    session_gone_seconds: int = Field(default=120, ge=10, le=3600)
+    git_probe_seconds: int = Field(default=60, ge=15, le=600)
+    auto_restart: bool = True  # false: every stall asks
+    notify_first_stall: bool = True
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        for low, high in (
+            ("loop_distinct_max", "loop_window"),
+            ("tool_idle_minutes", "tool_max_minutes"),
+        ):
+            if getattr(self, low) >= getattr(self, high):
+                raise ValueError(
+                    f"heartbeat.{low} ({getattr(self, low)}) must be less than "
+                    f"heartbeat.{high} ({getattr(self, high)})"
+                )
+        return self
+
+
+class CodexPrices(BaseModel):
+    """USD per million tokens, for estimating Codex cost (spec §7.1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input: float = Field(ge=0)
+    cached_input: float = Field(ge=0)
+    output: float = Field(ge=0)
+
+
+class BudgetSettings(BaseModel):
+    """`switchboard.yaml` `budget:` (spec §7.3). A cap of 0 is off."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_task_minutes: int = Field(default=180, ge=0)  # agent time
+    max_task_tokens: int = Field(default=20_000_000, ge=0)
+    max_task_cost_usd: float = Field(default=60.0, ge=0)
+    extend_percent: int = Field(default=50, ge=10, le=500)
+    codex_usd_per_mtok: CodexPrices | None = None  # None: Codex cost unknown
+
+
+HookPhase = Literal[
+    "after_create", "before_run", "after_run", "before_publish", "before_remove"
+]
+HOOK_PHASES: tuple[str, ...] = (
+    "after_create",
+    "before_run",
+    "after_run",
+    "before_publish",
+    "before_remove",
+)
+# The outside reviewer's policy (spec §9.2, H1-H3): setup and the push gate
+# are fatal by default, reporting phases are not.
+DEFAULT_FATAL: dict[str, bool] = {
+    "after_create": True,
+    "before_run": True,
+    "after_run": False,
+    "before_publish": True,
+    "before_remove": False,
+}
+HookEvent = Literal[
+    "stalled", "cap_reached", "question", "delivered", "cancelled", "failed"
+]
+HOOK_EVENTS: tuple[str, ...] = (
+    "stalled",
+    "cap_reached",
+    "question",
+    "delivered",
+    "cancelled",
+    "failed",
+)
+# Only these have an open step a fatal event hook could fail (R19).
+FATAL_EVENTS: tuple[str, ...] = ("stalled", "cap_reached", "question")
+EVENT_HOOK_NOT_FATAL = (
+    "event hooks on delivered/cancelled/failed report; they cannot stop work (M4R)"
+)
+
+
+def _unique_names(items: list[Any], what: str) -> None:
+    names = [i.name for i in items]
+    if len(set(names)) != len(names):
+        raise ValueError(f"{what} names must be unique")
+
+
+class WorkspaceHook(BaseModel):
+    """`repos.yaml` `hooks:` entry (spec §9.3; H4: operator config only).
+    The same rules as ValidationCommand: argv, never a shell string."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    phase: HookPhase
+    run: list[str] = Field(min_length=1, max_length=64)
+    cwd: str = "."
+    timeout_seconds: int = Field(default=600, ge=1, le=3600)
+    fatal: bool | None = None  # None: DEFAULT_FATAL[phase]
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not CHECK_NAME_RE.fullmatch(v):
+            raise ValueError("name: lowercase letters, digits, '-', '_', at most 32")
+        return v
+
+    @field_validator("run")
+    @classmethod
+    def _argv(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("cwd")
+    @classmethod
+    def _cwd(cls, v: str) -> str:
+        return _relative_inside(v, "cwd", allow_dot=True)
+
+    @property
+    def is_fatal(self) -> bool:
+        return DEFAULT_FATAL[self.phase] if self.fatal is None else self.fatal
+
+
+class EventHook(BaseModel):
+    """`switchboard.yaml` `hooks.events` entry (spec §9.5). `command` is
+    absolute here; its owner, mode and location are checked when it is
+    loaded and run (Task 7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    on: list[HookEvent] = Field(min_length=1)
+    command: Path
+    timeout_seconds: int = Field(default=30, ge=1, le=120)
+    fatal: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _yaml_on_key(cls, data: Any) -> Any:
+        # PyYAML reads an unquoted `on:` key as the boolean true (YAML 1.1),
+        # so the spec's own YAML would not load: take it as `on`.
+        if isinstance(data, dict) and True in data and "on" not in data:
+            data = {("on" if k is True else k): v for k, v in data.items()}
+        return data
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not CHECK_NAME_RE.fullmatch(v):
+            raise ValueError("name: lowercase letters, digits, '-', '_', at most 32")
+        return v
+
+    @field_validator("command")
+    @classmethod
+    def _absolute(cls, v: Path) -> Path:
+        if not v.is_absolute() or "\0" in str(v):
+            raise ValueError("hooks.events command must be an absolute path")
+        return Path(os.path.normpath(v))
+
+    @model_validator(mode="after")
+    def _fatal_only_where_a_step_is_open(self) -> Self:
+        if self.fatal and not set(self.on) <= set(FATAL_EVENTS):
+            raise ValueError(EVENT_HOOK_NOT_FATAL)
+        return self
+
+
+class HooksSettings(BaseModel):
+    """`switchboard.yaml` `hooks:` (spec §9.5)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    events: list[EventHook] = Field(default_factory=list, max_length=20)
+
+    @field_validator("events")
+    @classmethod
+    def _unique(cls, v: list[EventHook]) -> list[EventHook]:
+        _unique_names(v, "hooks.events")
+        return v
+
+
+# end M4R Task 1
+
+
 # M4S Task 4: egress allowlists (M4S spec §5.4, §12; E2, E3, S2, S10).
 # Exact hostnames only, validated by egress.hosts (the one validator): a
 # wildcard is a config error, never widened or ignored.
@@ -453,6 +651,18 @@ class RepoConfig(BaseModel):
             if skill.lower() == "all" or not SKILL_RE.fullmatch(skill):
                 raise ValueError(f"{skill!r} is not a plain skill name")
         return v
+
+    # M4R Task 1: workspace hooks (spec §9.3). Operator config only (H4):
+    # RepoAdds refuses a `hooks` key (Task 8), nothing else writes them.
+    hooks: list[WorkspaceHook] = Field(default_factory=list, max_length=20)
+
+    @field_validator("hooks")
+    @classmethod
+    def _unique_hooks(cls, v: list[WorkspaceHook]) -> list[WorkspaceHook]:
+        _unique_names(v, "hook")
+        return v
+
+    # end M4R Task 1
 
 
 class SandboxConfig(BaseModel):
@@ -744,6 +954,20 @@ class Settings(BaseModel):
     @property
     def dashboard_path(self) -> Path:
         return self.dashboard_dir or DEFAULT_DASHBOARD_DIR
+
+    # M4R Task 1: the heartbeat, task caps and event hooks (spec §8).
+    # stall_minutes stays: it is the default of heartbeat.silent_minutes.
+    heartbeat: HeartbeatSettings = Field(default_factory=HeartbeatSettings)
+    budget: BudgetSettings = Field(default_factory=BudgetSettings)
+    hooks: HooksSettings = Field(default_factory=HooksSettings)
+
+    def silent_minutes(self) -> int:
+        """heartbeat.silent_minutes, else stall_minutes."""
+        if self.heartbeat.silent_minutes is not None:
+            return self.heartbeat.silent_minutes
+        return self.stall_minutes
+
+    # end M4R Task 1
 
 
 class Config(BaseModel):

@@ -81,7 +81,12 @@ OLD_TABLES = ("tasks", "workflows", "stack_reviews", "stack_snapshots")
 
 def test_version_7_database_with_m4b_rows_migrates_to_8_intact(tmp_path):
     # (3)
-    assert m4s_version() == 8 and MIGRATIONS[-1][0] == 8
+    # M4R Task 1 (deliberate): migration 9 (M4R) now follows 8, so this
+    # pins M4S's build (versions up to 8); M4R's own last-and-additive check
+    # is test_migration_9.py.
+    m8 = [m for m in MIGRATIONS if m[0] <= 8]
+    assert m4s_version() == 8 and m8[-1][0] == 8
+    # end M4R Task 1
     path = tmp_path / "s.db"
     old = _v7_db(path)
     before = {t: _dump(old, t) for t in OLD_TABLES}
@@ -89,7 +94,6 @@ def test_version_7_database_with_m4b_rows_migrates_to_8_intact(tmp_path):
     # (1) pinned to this build's migrations (up to 8) on a raw connection, as
     # M4L and M4b did for their predecessors: a later milestone's migration
     # must not change what this test proves.
-    m8 = [m for m in MIGRATIONS if m[0] <= 8]
     conn = sqlite3.connect(path, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")

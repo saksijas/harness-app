@@ -18,12 +18,12 @@ drops ideas here, and each one waits until it is picked into a milestone.
 
 | # | title | status | source |
 | --- | --- | --- | --- |
-| [001](001-work-report.md) | Work report: completion breakdown with links, and why anything was slow or blocked | ready | operator, 2026-10-05, after the overnight M4 run |
+| [001](001-work-report.md) | Work report: completion breakdown with links, and why anything was slow or blocked | ready (stall half shipped in M4R) | operator, 2026-10-05, after the overnight M4 run |
 | [002](002-deferred-from-m4.md) | Items deferred from M4 (PR reviewer bot, reviewer-fix, auto-merge, per-account OS users, agent-config `@path` imports) | idea | M4 execution record |
 | [003](003-self-improvement.md) | Self-improvement: Switchboard proposes and delivers its own improvements from run evidence, operator friction and the research radar | idea | operator, 2026-10-05 |
 | [004](004-self-maintenance.md) | Self-review, cleanup and maintenance: scheduled security self-review, dependency, flaky-test, dead-code and docs-drift jobs | idea | operator, 2026-10-05 |
 | [005](005-security-hardening-m4s.md) | Security hardening (M4S): network egress allowlist, MCP pinned by hash, per-role tool allowlists, Rule-of-Two check | ready (next) | operator, 2026-10-05 |
-| [006](006-stall-recovery-m4r.md) | Stall recovery (M4R): heartbeat, one automatic restart, second stall asks, wall-time and cost caps, fatal vs non-fatal hooks | planned (M4R) | operator, 2026-10-05 |
+| [006](006-stall-recovery-m4r.md) | Stall recovery (M4R): heartbeat, one automatic restart, second stall asks, wall-time and cost caps, fatal vs non-fatal hooks | shipped (M4R, PR #21) | operator, 2026-10-05 |
 | [007](007-quota-scheduler.md) | Quota scheduler across Claude and Codex accounts (gaps on top of M3c capacity) | idea | operator, 2026-10-05 |
 | [008](008-private-evals.md) | Private evals: 20–50 real Switchboard tasks re-run after harness changes | idea | operator, 2026-10-05 |
 | [009](009-improvement-lane.md) | Improvement lane: agent PRs that only edit skills, CLAUDE.md and AGENTS.md | idea | operator, 2026-10-05 |

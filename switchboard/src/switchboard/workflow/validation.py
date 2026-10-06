@@ -235,6 +235,14 @@ class CommandSpec:
     network: bool  # M4S Task 9: read, never honoured (a True one is refused)
     macos_network: bool = False  # UNUSED since M4S Task 9 (was: plan review I3)
     linux_network: bool = False  # UNUSED since M4S Task 9 (was: final review I3)
+    # M4R Task 7: "hook" is an operator workspace hook in the task's BUILD
+    # worktree (server: `check-worker hook`, its preflight that mode running
+    # /bin/true); "check" is a validation command, or a `before_publish`
+    # hook, in a check checkout (`check-worker preflight` / `run`). The
+    # laptop runners treat both alike: the given directory is the writable
+    # root, offline, with the same profile and masks.
+    mode: Literal["check", "hook"] = "check"
+    # end M4R Task 7
 
     @classmethod
     def from_config(
@@ -408,9 +416,13 @@ class SandboxCheckRunner:
         # end M4S Task 9
         if self.mode == "server":
             hop = self.config.settings.delivery.check_worker_cli
+            # M4R Task 7: a workspace hook goes through `check-worker hook`
+            # for both its preflight (/bin/true) and its run.
+            word = "hook" if cmd.mode == "hook" else "preflight" if preflight else "run"
+            # end M4R Task 7
             argv = [
                 str(hop),
-                "preflight" if preflight else "run",
+                word,  # M4R Task 7 (was: "preflight" if preflight else "run")
                 str(checkout),
                 cmd.cwd,
                 str(cmd.timeout),

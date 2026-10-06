@@ -31,8 +31,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from switchboard.config import Config
-from switchboard.core import capacity, persona_store, worktrees
+from switchboard.core import (  # M4R Task 8: hook_guard
+    capacity,
+    caps,  # M4R Task 12
+    cooldowns,  # M4R Task 9
+    hook_guard,
+    persona_store,
+    stalls,  # M4R Task 9
+    usage,  # M4R Task 12
+    worktrees,
+)
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
+from switchboard.core.heartbeat import JUDGED, Verdict  # M4R Task 9
 from switchboard.core.models import Question, Run, Task
 from switchboard.core.persona_resolve import PersonaMismatch
 from switchboard.core.runs import (
@@ -64,7 +74,9 @@ from switchboard.workflow.records import (
 from switchboard.workflow.transitions import Conflict
 
 if TYPE_CHECKING:
+    from switchboard.core.hooks import EventHookPool, HookOutcome  # M4R Task 11
     from switchboard.workflow.gitops import RemoteAuth
+    from switchboard.workflow.hook_lifecycle import HookLifecycle  # M4R Task 11
     from switchboard.workflow.validation import CheckRunner
 
 log = logging.getLogger(__name__)
@@ -263,6 +275,34 @@ class InvariantBroken(RuntimeError):
     `transitions.Conflict` for lost compare-and-set races only."""
 
 
+# M4R Task 8
+class HookConfigRefused(Exception):
+    """The worktree hook guard refused a run start in a build worktree
+    (spec §10): `_start_agent_step` turns it into the `hook_config`
+    question. No run was created."""
+
+    def __init__(self, result: hook_guard.GuardResult) -> None:
+        super().__init__(hook_guard.summary(result))
+        self.result = result
+
+
+# end M4R Task 8
+
+
+# M4R Task 11
+class HookFailed(Exception):
+    """A fatal workspace hook did not pass before a run start (after_create,
+    before_run; `workflow/hook_lifecycle.py`): `_start_agent_step` turns it
+    into the `hook_failed` question. No run was created."""
+
+    def __init__(self, outcome: "HookOutcome") -> None:
+        super().__init__(f"the {outcome.phase} hook {outcome.hook} did not pass")
+        self.outcome = outcome
+
+
+# end M4R Task 11
+
+
 def _resolve(path: str) -> Any | None:
     """`module:attr`, or None when the module itself does not exist. A
     missing dependency *inside* an existing module is a real error."""
@@ -356,6 +396,11 @@ def _check_entry(action: str, entry: Any) -> None:
     before the compare-and-set; an answer is irrevocable)."""
     if not isinstance(entry, dict):
         raise ValueError(f"the plan for {action!r} is not an object")
+    # M4R Task 12: Extend names the extension it adds (a cap kind and a
+    # positive amount); a malformed one is refused like any plan entry.
+    if action == "extend_budget" or "extend" in entry:
+        caps.check_extend(entry.get("extend"))
+    # end M4R Task 12
     if "return_to_builder" in entry:
         spec = entry["return_to_builder"]
         if not isinstance(spec, dict) or not {"source", "source_id"} <= set(spec):
@@ -449,6 +494,14 @@ class DeliveryEngine:
         self._busy_timers: dict[str, asyncio.TimerHandle] = {}
         self.busy_retry_seconds = BUSY_RETRY_SECONDS
         self._kinds: dict[str, Any] = {}  # M4b Task 2: kinds.kind_for cache
+        # M4R Task 11: the event hook pool (app.build sets it; None: no event
+        # hooks fire) and the operator hooks in the lifecycle (`hooks`).
+        self.event_hooks: EventHookPool | None = None
+        self._hooks: HookLifecycle | None = None
+        # end M4R Task 11
+        # M4R Task 12: the tasks whose cap stop is in flight (one at a time).
+        self._capping: set[str] = set()
+        # end M4R Task 12
 
     # --- plug-ins --------------------------------------------------------
 
@@ -477,6 +530,23 @@ class DeliveryEngine:
     @verdict_acceptor.setter
     def verdict_acceptor(self, value: Callable[..., Awaitable[list[str]]]) -> None:
         self._verdict_acceptor = value
+
+    # M4R Task 11: the operator hooks in the lifecycle, resolved like the
+    # agent steps (`hook_lifecycle` imports this module).
+    @property
+    def hooks(self) -> "HookLifecycle":
+        if self._hooks is None:
+            from switchboard.workflow.hook_lifecycle import HookLifecycle
+
+            self._hooks = HookLifecycle(self)
+        return self._hooks
+
+    async def before_remove(self, task: Task, path: Path) -> None:
+        """RunManager.close_task's hook point (duck-typed on the guard): the
+        repo's before_remove hooks before the build worktree is removed."""
+        await self.hooks.before_remove(task, path)
+
+    # end M4R Task 11
 
     def runner_for(self, kind: str) -> StepRunner:
         """The Core step runner for `kind` (tests replace `runners[kind]`)."""
@@ -553,6 +623,10 @@ class DeliveryEngine:
             done: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
             done.set_result(None)
             return done
+        # M4R Task 11: the `question` event hooks (and `failed` for a failure
+        # question), once per question.
+        self.hooks.workflow_question(wf_id, q)
+        # end M4R Task 11
         return self._spawn(
             self.manager._notify("workflow_question", {"question_id": q.id})
         )
@@ -772,6 +846,12 @@ class DeliveryEngine:
                 actions=list(DEFAULT_FAILURE_ACTIONS),
             )
             return
+        # M4R Task 12: a step that would start over one of the task's caps
+        # does not start (no workspace, no reservation, no run): the cap
+        # question is raised on it instead (spec §7.4).
+        if await self._cap_at_start(view, step):
+            return
+        # end M4R Task 12
         try:
             starter = steps if steps is not None else self.agent_steps  # M4b T2
             await starter.start(view, step)
@@ -780,6 +860,14 @@ class DeliveryEngine:
             return
         except TaskClosedError:
             return  # closed during the start: decide sees TaskClosed next
+        # M4R Task 8: the worktree hook guard refused (no run was created).
+        except HookConfigRefused as exc:
+            await self._refuse_hooks(view, step, exc.result)
+        # end M4R Task 8
+        # M4R Task 11: a fatal after_create / before_run hook (no run started).
+        except HookFailed as exc:
+            await self.hooks.hook_failed(view, step, exc.outcome)
+        # end M4R Task 11
         except RuntimeLocked as exc:
             await self.fail_step(
                 view,
@@ -834,6 +922,19 @@ class DeliveryEngine:
         FIFO per runtime holds) and None is returned. Start refusals
         (RuntimeUnavailable, RuntimeLocked, PersonaMismatch, RepoGuard,
         WorkspaceBusy) propagate to `_start_agent_step`."""
+        # M4R Task 8: in a build worktree, the hook guard first (spec §10):
+        # a pending restore, then the comparison; HookConfigRefused when the
+        # hook files differ from the base. M4R Task 11's `before_run` goes
+        # right after this block.
+        await self._guard_hooks(view, step, launch)
+        # end M4R Task 8
+        # M4R Task 11: the repo's before_run hooks (spec §9.2) once the guard
+        # passed; HookFailed when a fatal one did not pass. A hook runs repo
+        # code that could write an agent hook file, so once one ran the guard
+        # looks again (its restore is done once per refusal, not repeated).
+        if await self.hooks.before_run(view, step, launch):
+            await self._guard_hooks(view, step, launch)
+        # end M4R Task 11
         out = await self.manager.start_step_or_wait(view.task.id, launch)
         cols: dict[str, Any] = {}
         if workspace_id is not None:
@@ -873,6 +974,168 @@ class DeliveryEngine:
             task_id, "draft" if wf.status == "manual" else "active"
         )
 
+    # M4R Task 8: the worktree hook guard (spec §10) and its question.
+    async def _guard_hooks(
+        self, view: WorkflowView, step: Step, launch: StepLaunch
+    ) -> None:
+        """Before a run starts in the task's build worktree (plan, review and
+        other checkouts are not guarded): the restore an answered
+        `restore_hooks` asked for (once per refusal), then the comparison
+        with the delivery's base. HookConfigRefused when it fails. Files and
+        git in threads; SQLite here, on the loop."""
+        target = hook_guard.target(self.core, view.task.id, launch.workspace)
+        if target is None:
+            return
+        repo = self.config.repo(view.task.repo)
+        wanted = step.input.get("hook_restore")
+        if (
+            isinstance(wanted, dict)
+            and target.start_sha is not None
+            and not self._hooks_restored(view.workflow.id, wanted.get("refused_step"))
+        ):
+            # M4R final fix R: and the paths under .claude/{skills,agents,
+            # commands} fix S-A guards (Restore puts those dirs back too)
+            files = [
+                f
+                for f in wanted.get("files") or []
+                if f in hook_guard.HOOK_FILES or hook_guard.dir_source(f)
+            ]
+            # end M4R final fix R
+            done = await asyncio.to_thread(
+                hook_guard.restore, repo, target.worktree, target.start_sha, files
+            )
+            self.core.record_event(
+                "workflow",
+                view.workflow.id,
+                "hook_config.restored",
+                step_id=step.id,
+                refused_step=wanted.get("refused_step"),
+                files=files,
+                done=done,
+            )
+        result = await hook_guard.check(
+            self.core,
+            task_id=view.task.id,
+            repo=repo,
+            worktree=target.worktree,
+            start_sha=target.start_sha,
+        )
+        if not result.ok:
+            raise HookConfigRefused(result)
+
+    def _hooks_restored(self, wf_id: str, refused_step: Any) -> bool:
+        return any(
+            e["kind"] == "hook_config.restored"
+            and e.get("refused_step") == refused_step
+            for e in self.core.events_for("workflow", wf_id)
+        )
+
+    async def _refuse_hooks(
+        self, view: WorkflowView, step: Step, result: hook_guard.GuardResult
+    ) -> None:
+        """Step `failed` + the `hook_config` question + `hook_config.refused`,
+        in one transaction. restore_hooks and allow retry the step (purpose
+        retry, same input); allow only when every file could be read (an
+        allow binds the exact set). The detail (Telegram) has counts and file
+        names only; the hooks are in the body for the dashboard."""
+        retried = {
+            **{k: v for k, v in step.input.items() if k not in LAUNCH_KEYS},
+            "retry_of": step.id,
+            "purpose_of_retry": step.input.get("purpose_of_retry", step.purpose),
+        }
+        plan: dict[str, dict] | None = None
+        if result.problem is not None:
+            actions = list(DEFAULT_FAILURE_ACTIONS)
+            detail = (
+                f"the {step.kind} step was not started: {hook_guard.summary(result)};"
+                " retry once that is fixed"
+            )
+        else:
+            actions = [
+                a
+                for a in questions.HOOK_CONFIG_ACTIONS
+                if a != "allow" or result.allowable
+            ]
+            restore = {"refused_step": step.id, "files": list(result.changed_files)}
+            plan = {
+                "restore_hooks": {
+                    "next": step.kind,
+                    "purpose": "retry",
+                    "input": {**retried, "hook_restore": restore},
+                }
+            }
+            if result.allowable:
+                plan["allow"] = {
+                    "next": step.kind,
+                    "purpose": "retry",
+                    "input": retried,
+                    "hook_allow": hook_guard.allow_entry(result),
+                }
+            detail = (
+                "the agent hook files in the build worktree differ from the"
+                f" delivery's base ({hook_guard.summary(result)}), so no agent was"
+                " started there; the hooks are listed on the dashboard"
+            )
+        wf_id = view.workflow.id
+
+        def refused() -> None:
+            self.core._event(
+                "workflow",
+                wf_id,
+                "hook_config.refused",
+                step_id=step.id,
+                files=list(result.changed_files),
+                added=len(result.added),
+                removed=len(result.removed),
+                fingerprint=result.fingerprint,
+                problem=result.problem,
+            )
+            # M4R Task 9: a refused automatic restart says so on its stall
+            # row, in this question's transaction (spec §5.2).
+            stalls.mark_refused_tx(self.core, step)
+            # end M4R Task 9
+
+        await self.fail_step(
+            view,
+            step,
+            error_kind="hook_config",
+            detail=detail,
+            actions=actions,
+            plan=plan,
+            extra={
+                "labels": "hook_config",
+                "base_sha": view.workflow.start_sha,
+                **hook_guard.body_facts(result),
+            },
+            also=refused,
+        )
+
+    async def hook_config_refused(
+        self, run: Run, result: hook_guard.GuardResult
+    ) -> None:
+        """WorkflowGuard: a step run's session could not reopen in its build
+        worktree (a daemon-restart recovery, a retry, a message): its step
+        fails with the same `hook_config` question as a start. A step that
+        is no longer open, or a workflow already asking, only stops the run."""
+        if run.step_id is None:
+            return
+        wf_id = records.get_step(self.core, run.step_id).workflow_id
+        try:
+            async with self._wf_lock(wf_id):
+                view = records.load_view(self.core, wf_id)
+                step = next((s for s in view.steps if s.id == run.step_id), None)
+                if step is not None and step.state in OPEN_STATES and not view.question:
+                    try:
+                        await self._refuse_hooks(view, step, result)
+                        return
+                    except Conflict:
+                        pass
+                await self.manager.stop(run.id, reason=STOP_REASON_STEP)
+        finally:
+            self._forget_lock(wf_id)
+
+    # end M4R Task 8
+
     async def _fail_unexpected(
         self, wf_id: str, action: Action, exc: Exception
     ) -> None:
@@ -909,12 +1172,16 @@ class DeliveryEngine:
         actions: list[str],
         plan: dict[str, dict] | None = None,
         extra: dict | None = None,
+        also: Callable[[], None] | None = None,  # M4R Task 8
+        question_id: str | None = None,  # M4R Task 12
     ) -> None:
         """Step `failed` and its failure question, in one transaction (the
         body from `failure_body`: an offered `retry_step` is answerable).
         A live run of the step is stopped first (its session closed, its
         reservation released), so a retry can claim the workspace. Conflict
-        when the step is no longer open."""
+        when the step is no longer open. M4R Task 8: `also` writes more rows
+        or events inside that transaction (after the question). M4R Task
+        12: `question_id`, the id a body's own plan names (publish_draft)."""
         run = records.run_for_step(self.core, step.id)
         if run is not None and run.status in _LIVE_RUN:
             await self.manager.stop(run.id, reason=STOP_REASON_STEP)
@@ -933,8 +1200,17 @@ class DeliveryEngine:
             ):
                 raise Conflict(f"step {step.id} is not open")
             questions.raise_tx(
-                self.core, wf_id=wf_id, step_id=step.id, kind="failure", body=body
+                self.core,
+                wf_id=wf_id,
+                step_id=step.id,
+                kind="failure",
+                body=body,
+                question_id=question_id,  # M4R Task 12
             )
+            # M4R Task 8
+            if also is not None:
+                also()
+            # end M4R Task 8
             task = self.core.get_task(view.task.id)
             if task.status == "queued":  # it waited for capacity: off the queue
                 self.core._set_task_status_tx(task.id, "active")
@@ -982,6 +1258,12 @@ class DeliveryEngine:
                 reason="publish step succeeded",
             ):
                 raise Conflict(f"workflow {view.workflow.id} is not active")
+        # M4R Task 11: the `delivered` event hooks, at the transition only
+        # (recover's finish_delivered never fires them again).
+        self.hooks.fire_event(
+            "delivered", view.task, workflow_id=view.workflow.id, step=view.last_step
+        )
+        # end M4R Task 11
         await self.finish_delivered(view.workflow.id)
 
     # --- delivered ---------------------------------------------------------
@@ -1113,6 +1395,18 @@ class DeliveryEngine:
             ) from exc
         except NotBuilt as exc:
             raise ValueError(str(exc)) from exc
+        # M4R Task 11: the operator cancelled the delivery.
+        if normalised["action"] == "cancel":
+            self.hooks.fire_event(
+                "cancelled",
+                view.task,
+                workflow_id=wf_id,
+                step=records.get_step(self.core, question.step_id)
+                if question.step_id
+                else None,
+                cause="operator",
+            )
+        # end M4R Task 11
         if normalised["action"] == "manual":
             await self._stop_step_runs(wf_id, MANUAL_STOP_REASON)
         if close_after:
@@ -1167,6 +1461,27 @@ class DeliveryEngine:
                 },
             )
             return None
+        # M4R Task 12: any answer to the cap question frees the task's one
+        # cap question; Extend adds its `budget_extensions` row too, in this
+        # transaction, before its plan entry restarts or retries the step.
+        if caps.is_cap_question(q):
+            cap_plan = q.body.get("plan")
+            cap_entry = (
+                cap_plan.get(action)
+                if action == "extend_budget" and isinstance(cap_plan, dict)
+                else None
+            )
+            caps.answered_tx(
+                core,
+                task_id=view.task.id,
+                question=q,
+                extend=(
+                    cap_entry.get("extend") if isinstance(cap_entry, dict) else None
+                ),
+                by=questions.get(core, q.id).answered_by or "operator",
+                settings=self.config.settings.budget,
+            )
+        # end M4R Task 12
         if action == "cancel":
             self._close_open_step_tx(wf_id, "cancelled", "cancelled by the operator")
             if not transitions.set_status_tx(
@@ -1217,6 +1532,18 @@ class DeliveryEngine:
             )
         if entry.get("rebuild"):
             transitions.bump_rebuilds_tx(core, wf_id)
+        # M4R Task 8: `allow` on a hook_config question: the operator allows
+        # exactly this hook set for this task, in the answer's transaction.
+        if "hook_allow" in entry:
+            hook_guard.allow_tx(
+                core,
+                task_id=view.task.id,
+                workflow_id=wf_id,
+                allow=entry["hook_allow"],
+                question_id=q.id,
+                by=questions.get(core, q.id).answered_by or "operator",
+            )
+        # end M4R Task 8
         open_ = records.open_step(core, wf_id)
         if open_ is not None:
             if q.step_id is not None and open_.id != q.step_id:
@@ -1338,6 +1665,9 @@ class DeliveryEngine:
         excluded = (
             self.builder_accounts(wf_id) if step.kind == "review" else frozenset()
         )
+        # M4R Task 9: a restart's own exclusions (usage_limit's Continue).
+        excluded = excluded | stalls.restart_excluded(step)
+        # end M4R Task 9
         settings = self.config.settings
         if not capacity.has_global_slot(self.core, settings.max_concurrent_runs):
             return StartWaiting(runtime, "slot")
@@ -1397,6 +1727,15 @@ class DeliveryEngine:
                     expect=("draft", "active", "waiting_operator"),
                     reason=f"task {status}",
                 )
+        # M4R Task 11: the task's close cancelled an open delivery.
+        if (
+            wf.status not in TERMINAL
+            and records.get_workflow(self.core, wf.id).status == "cancelled"
+        ):
+            self.hooks.fire_event(
+                "cancelled", task, workflow_id=wf.id, cause=f"task_{status}"
+            )
+        # end M4R Task 11
         await self._release_workspaces(task, status)
 
     async def _release_workspaces(self, task: Task, status: str) -> None:
@@ -1448,6 +1787,550 @@ class DeliveryEngine:
         if step.kind != "review":
             return frozenset()
         return self.builder_accounts(step.workflow_id)
+
+    # M4R Task 9: the stall policy for step runs (spec §4, §5, §6; R5-R11).
+    async def handle_stall(self, run: Run, verdict: Verdict) -> None:
+        """WorkflowGuard: the heartbeat judged a step run stalled. Under the
+        workflow's lock: the first stall of the step's lineage closes the
+        step `failed` and opens a `restart` step of the same kind (a fresh
+        session from a checkpoint), with no question and one notice; a
+        later stall (or `auto_restart: false`, or a usage limit) fails the
+        step with ONE workflow question (Continue / Take over / Scrap).
+        The run is stopped first, with no run question; the stall row is
+        written in the step's transaction. A step that is closed, not this
+        run's, or whose workflow already asks is left alone."""
+        if run.step_id is None:
+            return
+        wf_id = records.get_step(self.core, run.step_id).workflow_id
+        try:
+            async with self._wf_lock(wf_id):
+                await self._handle_stall(wf_id, run.id, verdict)
+        finally:
+            self._forget_lock(wf_id)
+
+    async def _handle_stall(self, wf_id: str, run_id: str, verdict: Verdict) -> None:
+        core, hb = self.core, self.config.settings.heartbeat
+        view = records.load_view(core, wf_id)
+        step, run = view.open_step, core.get_run(run_id)
+        if (
+            step is None
+            or step.id != run.step_id
+            or step.run_id != run.id
+            or view.question is not None
+            or view.workflow.status != "active"
+            or run.status not in JUDGED
+        ):
+            log.info("stall of run %s left alone: its step is not open here", run_id)
+            return
+        cause, underlying = stalls.label(core, run, verdict)
+        limit = stalls.rate_limit(core, run) if cause == "usage_limit" else None
+        # M4R Task 15 fix: a limit M3c already holds (a cooldown, a switched
+        # off account; no rate-limit note) is not applied again below; its
+        # end is the question's reset time.
+        known = limit
+        if cause == "usage_limit" and known is None:
+            known = stalls.account_limit(core, run)
+        # end M4R Task 15 fix
+        lineage = stalls.lineage_of(step)
+        seq = stalls.count(core, lineage) + 1
+        if not await self.manager.stall_stop(run.id, cause=cause):
+            return  # stopped meanwhile: another path owns it
+        if limit is not None and run.account:
+            # The account's own limit (M3c's cooldown): capacity skips it
+            # until the reset, so Continue lands elsewhere or waits.
+            cooldowns.apply_limit(
+                core,
+                run.account,
+                cooldowns.Limit(
+                    "other",
+                    limit.resets_at,
+                    "usage limit reached: the provider rejected the run's requests",
+                ),
+            )
+        # M4R Task 11: the stalled build run ended (stall_stop notifies
+        # nothing): its after_run hooks, recorded only (the restart or the
+        # question below is the step's), before the restart can claim it.
+        await self.hooks.after_run(core.get_run(run.id))
+        # end M4R Task 11
+        if seq == 1 and hb.auto_restart and cause != "usage_limit":
+            next_id = await self._restart_stalled(view, step, run, verdict, cause)
+        else:
+            await self._ask_stalled(
+                view, step, run, verdict, cause, underlying, lineage, seq, known
+            )
+            next_id = step.id
+        self._fire_stalled(view, step.kind, next_id, run.id, cause)
+
+    async def _restart_stalled(
+        self, view: WorkflowView, step: Step, run: Run, verdict: Verdict, cause: str
+    ) -> str:
+        """The first stall (R7, R8): step failed + the restart step + the
+        stall row (+ the notice row) in one transaction; then the notice and
+        a kick. Returns the restart step's id."""
+        from switchboard.core.store import new_id
+
+        core, wf_id = self.core, view.workflow.id
+        stall_id, lineage = new_id("stl"), stalls.lineage_of(step)
+        notify = bool(
+            self.config.settings.heartbeat.notify_first_stall and self.notify_operator
+        )
+        notice: dict[str, Any] | None = None
+        message_id: str | None = None
+        with core.tx():
+            restart_id = transitions.close_and_next_tx(
+                core,
+                step.id,
+                "failed",
+                step.kind,
+                purpose="restart",
+                input=stalls.restart_input(
+                    step,
+                    stall_id=stall_id,
+                    lineage=lineage,
+                    cause=cause,
+                    account=run.account,
+                ),
+                error=f"stalled: {cause}",
+            )
+            if restart_id is None:  # pragma: no cover - a next kind is given
+                raise Conflict(f"no restart step for {step.id}")
+            if notify:
+                notice, message_id = stalls.notice_tx(
+                    core,
+                    view.task,
+                    base_url=self.config.settings.base_url,
+                    stall_id=stall_id,
+                    kind=step.kind,
+                    cause=cause,
+                    detail=verdict.detail,
+                )
+            stalls.record_tx(
+                core,
+                stall_id=stall_id,
+                run=run,
+                step=step,
+                lineage=lineage,
+                seq=1,
+                cause=cause,
+                underlying=None,
+                detail=verdict.detail,
+                recommended=stalls.unblock(cause).action,
+                evidence=dict(verdict.evidence),
+                outcome="restarted",
+                restart_step_id=restart_id,
+                notice=notice,
+                notice_message_id=message_id,
+            )
+        if message_id is not None and self.notify_operator is not None:
+            try:
+                self.notify_operator(message_id)
+            except Exception:
+                log.exception("posting the stall notice %s failed", message_id)
+        self.kick(wf_id)
+        return restart_id
+
+    async def _ask_stalled(
+        self,
+        view: WorkflowView,
+        step: Step,
+        run: Run,
+        verdict: Verdict,
+        cause: str,
+        underlying: str | None,
+        lineage: str,
+        seq: int,
+        limit: stalls.RateLimit | None,
+    ) -> None:
+        """A later stall, a usage limit, or `auto_restart: false` (R9-R11):
+        step failed + ONE workflow failure question + the stall row, in one
+        transaction (`fail_step`). Continue (`retry_step`) is a `restart`
+        step in the same lineage; a stack review offers no Take over."""
+        from switchboard.core.store import new_id
+
+        core = self.core
+        resets = limit.resets_at if limit is not None else None
+        free = self._free_account(run) if cause == "usage_limit" else None
+        # M4R final fix P: a logout and an expired window read as such.
+        logged_out = bool(limit is not None and limit.logged_out)
+        unblock = stalls.unblock(
+            cause,
+            account=run.account,
+            free_account=free,
+            resets_at=resets,
+            logged_out=logged_out,
+            now=core.clock(),
+        )
+        # end M4R final fix P
+        actions, _ = kinds.filter_failure(
+            step.kind, stalls.ordered_actions(unblock.answer), None
+        )
+        recommended = unblock.answer if unblock.answer in actions else actions[0]
+        stall_id = new_id("stl")
+        avoid = unblock.exclude_account
+        restart = stalls.restart_input(
+            step,
+            stall_id=stall_id,
+            lineage=lineage,
+            cause=cause,
+            account=run.account,
+            exclude_accounts=[avoid] if avoid else [],
+        )
+        entry = {"next": step.kind, "purpose": "restart", "input": restart}
+        extra = {
+            "stall": stalls.stall_facts(
+                stall_id=stall_id,
+                seq=seq,
+                lineage=lineage,
+                cause=cause,
+                underlying=underlying,
+                detail=verdict.detail,
+                evidence=dict(verdict.evidence),
+                earlier=stalls.previous(core, lineage),
+            ),
+            "recommended": recommended,
+            "unblock": {
+                "action": unblock.action,
+                "sentence": unblock.sentence,
+                "free_account": free,
+                "resets_at": resets.isoformat() if resets is not None else None,
+            },
+            "labels": stalls.LABELS,
+        }
+        detail = stalls.question_detail(
+            kind=step.kind,
+            seq=seq,
+            cause=cause,
+            underlying=underlying,
+            detail=verdict.detail,
+            account=run.account,
+            resets_at=resets,
+            sentence=unblock.sentence,
+            logged_out=logged_out,  # M4R final fix P
+            now=core.clock(),  # M4R final fix P
+        )
+        wf_id = view.workflow.id
+
+        def record() -> None:
+            q = records.pending_question(core, wf_id)
+            stalls.record_tx(
+                core,
+                stall_id=stall_id,
+                run=run,
+                step=step,
+                lineage=lineage,
+                seq=seq,
+                cause=cause,
+                underlying=underlying,
+                detail=verdict.detail,
+                recommended=unblock.action,
+                evidence=dict(verdict.evidence),
+                outcome="asked",
+                question_id=q.id if q is not None else None,
+            )
+
+        await self.fail_step(
+            view,
+            step,
+            error_kind="stalled",
+            detail=detail,
+            actions=actions,
+            plan={"retry_step": entry},
+            extra=extra,
+            also=record,
+        )
+
+    def _free_account(self, run: Run) -> str | None:
+        """An account of the run's provider that could take its step now
+        (not the limited one, not one the step excludes), or None."""
+        try:
+            sel = capacity.select_account(
+                self.core,
+                run.runtime,
+                (),
+                skip_percent=self.config.settings.usage_skip_percent,
+                exclude={str(run.account), *self.excluded_accounts(run)},
+            )
+        except Exception:
+            log.exception("looking for a free account for run %s failed", run.id)
+            return None
+        return sel.alias
+
+    def _fire_stalled(
+        self, view: WorkflowView, kind: str, step_id: str, run_id: str, cause: str
+    ) -> None:
+        """The `stalled` event hooks (Task 7's pool, which Task 11 hands to
+        the engine as `event_hooks`); never raises."""
+        pool = getattr(self, "event_hooks", None)
+        if pool is None:
+            return
+        try:
+            from switchboard.core.hooks import EventFacts
+
+            source = records.task_source(self.core, view.task.id)
+            facts = EventFacts.for_task(
+                self.core,
+                self.config,
+                view.task,
+                workflow_id=view.workflow.id,
+                step=kind,
+                step_id=step_id,
+                run_id=run_id,
+                cause=cause,
+                source=source.source if source else None,
+            )
+            pool.fire("stalled", facts)
+        except Exception:
+            log.exception("firing the stalled event hooks for %s failed", run_id)
+
+    # end M4R Task 9
+
+    # M4R Task 12: the caps (spec §7.3, §7.4; R14, R15, F13, F14). A task's
+    # usage (Task 4) is checked against its caps every tick for a task with
+    # a running run, and before any agent step starts. Reaching one stops
+    # the work and asks ONE question (`task_budgets.cap_question_id`); while
+    # it waits, a second cap asks nothing. Nothing stops silently: a step
+    # fails with its cap question in one transaction; if that transaction
+    # does not land, the stopped run is asked about as any stopped run.
+    async def check_budgets(self) -> list[str]:
+        """The daemon's tick, after agent time: each task with a `running`
+        run that reached a cap, with no cap question waiting, gets its cap
+        stop in the background (the wait for the interrupted turn never
+        holds the tick; `settle` awaits it). The ids of those tasks."""
+        if self._stopped:
+            return []
+        settings = self.config.settings.budget
+        newest: dict[str, str] = {}
+        for row in self.core.conn.execute(
+            "SELECT id, task_id FROM runs WHERE status = 'running'"
+            " ORDER BY task_id, created_at DESC, rowid DESC"
+        ):
+            newest.setdefault(row["task_id"], row["id"])
+        acted: list[str] = []
+        for task_id, run_id in newest.items():
+            if task_id in self._capping:
+                continue
+            b = usage.budget(self.core, task_id, settings)
+            if usage.cap_reached(b) is None or caps.question_pending(self.core, b):
+                continue
+            self._capping.add(task_id)
+            acted.append(task_id)
+            self._spawn(self._cap_running(task_id, run_id))
+        return acted
+
+    async def _cap_running(self, task_id: str, run_id: str) -> None:
+        """One task's cap stop: a manual run's (RunManager: a run question),
+        or a step run's under its workflow's lock (the interrupted turn's
+        end is never read as the step's output). The workflow is kicked
+        whatever happened, so a stopped run is never left without a
+        question."""
+        wf_id: str | None = None
+        try:
+            run = self.core.get_run(run_id)
+            if run.step_id is None:
+                asked = await self.manager.cap_manual(run.id)
+                if asked is not None:
+                    self.hooks.fire_event(
+                        "cap_reached",
+                        self.core.get_task(run.task_id),
+                        workflow_id=None,
+                        step=None,
+                        run_id=run.id,
+                        cause=asked[1].kind,
+                    )
+                return
+            wf_id = records.get_step(self.core, run.step_id).workflow_id
+            async with self._wf_lock(wf_id):
+                await self._cap_step_run(wf_id, run_id)
+        except Exception:
+            log.exception("the cap stop of run %s failed", run_id)
+        finally:
+            self._capping.discard(task_id)
+            if wf_id is not None:
+                self._forget_lock(wf_id)
+                self.kick(wf_id)
+
+    async def _cap_step_run(self, wf_id: str, run_id: str) -> None:
+        """Under the workflow's lock: interrupt the step's run, wait for its
+        turn (at most `cap_interrupt_seconds`), stop it (`error_kind`
+        budget, no run question), then the cap question on the step. A step
+        that is closed, not this run's, or whose workflow already asks is
+        left alone."""
+        core, settings = self.core, self.config.settings.budget
+        view = records.load_view(core, wf_id)
+        step, run = view.open_step, core.get_run(run_id)
+        if (
+            step is None
+            or step.id != run.step_id
+            or step.run_id != run.id
+            or view.question is not None
+            or view.workflow.status != "active"
+            or run.status != "running"
+        ):
+            log.info("cap of run %s left alone: its step is not open here", run_id)
+            return
+        b = usage.budget(core, view.task.id, settings)
+        hit = usage.cap_reached(b)
+        if hit is None or caps.question_pending(core, b):
+            return
+        if not await self.manager.cap_stop(run.id, cap_kind=hit.kind):
+            return  # stopped meanwhile: another path owns it
+        # M4R Task 11: the stopped build run's after_run hooks (cap_stop
+        # notifies nothing), recorded only: the question below is the step's.
+        await self.hooks.after_run(core.get_run(run.id))
+        # The body counts the interrupted turn's last usage.
+        b = usage.budget(core, view.task.id, settings)
+        await self._ask_cap(
+            view, step, b, usage.cap_reached(b) or hit, reached="run", run=run
+        )
+
+    async def _cap_at_start(self, view: WorkflowView, step: Step) -> bool:
+        """`_start_agent_step`: True when the task is over a cap, after the
+        cap question was raised on the step (it never starts)."""
+        b = usage.budget(self.core, view.task.id, self.config.settings.budget)
+        hit = usage.cap_reached(b)
+        if hit is None:
+            return False
+        await self._ask_cap(view, step, b, hit, reached="start", run=None)
+        return True
+
+    async def _ask_cap(
+        self,
+        view: WorkflowView,
+        step: Step,
+        b: usage.Budget,
+        hit: usage.CapHit,
+        *,
+        reached: str,
+        run: Run | None,
+    ) -> None:
+        """Step `failed` + the cap question + `cap_question_id` +
+        `budget.cap_reached`, in one transaction (`fail_step`), then the
+        `cap_reached` event hooks. Extend (`extend_budget`) adds
+        `extend_percent` of the cap in force and restarts a stopped run's
+        step from a checkpoint (purpose `restart`, the lineage kept), or
+        retries a step that never started (or another kind's step);
+        `publish_draft` (M4's cycle-cap entry) only with a candidate."""
+        from switchboard.core.store import new_id
+
+        core, wf_id = self.core, view.workflow.id
+        percent = self.config.settings.budget.extend_percent
+        amount = caps.amount_of(hit.kind, hit.cap, percent)
+        extend = caps.extend_entry(hit.kind, amount)
+        qid = new_id("q")  # the publish_draft entry names its own question
+        latest = records.latest_candidate(core, wf_id)
+        actions = [
+            a
+            for a in questions.BUDGET_ACTIONS
+            if a != "publish_draft" or latest is not None
+        ]
+        if run is not None and kinds.kind_of_step(step.kind) is None:
+            restart = stalls.restart_input(
+                step,
+                stall_id=None,  # type: ignore[arg-type]  # no stall row
+                lineage=stalls.lineage_of(step),
+                cause=caps.CAUSE,
+                account=run.account,
+            )
+            restart["restart"].update(
+                run_id=run.id, cap=caps.cap_facts(hit), extend=amount
+            )
+            entry = {
+                "next": step.kind,
+                "purpose": "restart",
+                "input": restart,
+                "extend": extend,
+            }
+        else:
+            retried = {
+                **{k: v for k, v in step.input.items() if k not in LAUNCH_KEYS},
+                "retry_of": step.id,
+                "purpose_of_retry": step.input.get("purpose_of_retry", step.purpose),
+            }
+            entry = {
+                "next": step.kind,
+                "purpose": "retry",
+                "input": retried,
+                "extend": extend,
+            }
+        plan: dict[str, dict] = {"extend_budget": entry}
+        extra = caps.body_facts(
+            core, b, hit, amount=amount, percent=percent, reached=reached
+        )
+        if latest is not None:
+            plan["publish_draft"] = self._budget_draft(step, latest, qid, hit.kind)
+            extra["agent_config_paths"] = list(latest.agent_config_paths)
+        name = step.kind if step.kind in PERSONA_SLOT else stalls.step_label(step.kind)
+        raises = caps.raises(hit.kind, amount, percent)
+        if run is not None:
+            stopped = f"Switchboard stopped the {name} run"
+            then = f"Extend {raises} and continues from a checkpoint."
+        else:
+            stopped = f"Switchboard did not start the {name} step"
+            then = f"Extend {raises} and starts it."
+        detail = caps.detail(
+            hit=hit, note=extra["cost_note"], stopped=stopped, then=then
+        )
+        run_id = run.id if run is not None else None
+
+        def reached_row() -> None:
+            caps.reached_tx(
+                core,
+                task_id=view.task.id,
+                hit=hit,
+                question_id=qid,
+                reached=reached,
+                run_id=run_id,
+                workflow_id=wf_id,
+                step_id=step.id,
+            )
+
+        await self.fail_step(
+            view,
+            step,
+            error_kind=caps.CAUSE,
+            detail=detail,
+            actions=actions,
+            plan=plan,
+            extra=extra,
+            also=reached_row,
+            question_id=qid,
+        )
+        self.hooks.fire_event(
+            "cap_reached",
+            view.task,
+            workflow_id=wf_id,
+            step=step,
+            run_id=run_id,
+            cause=hit.kind,
+        )
+
+    def _budget_draft(
+        self, step: Step, latest: records.Candidate, qid: str, kind: str
+    ) -> dict[str, Any]:
+        """M4's cycle-cap `publish_draft` entry (core_steps), for a budget
+        cap: the latest candidate as a draft, not approved, naming this
+        question; the open corrections (the capped build's correction set)
+        go in the PR body, under a heading that names the cap."""
+        from switchboard.workflow.core_steps import allowed_by  # imports us
+
+        cs = step.input.get("correction_set") if step.kind == "build" else None
+        cs = cs if isinstance(cs, dict) else {}
+        return {
+            "next": "publish",
+            "purpose": "initial",
+            "input": {
+                "candidate_id": latest.id,
+                "not_approved": True,
+                "unresolved": list(cs.get("packets") or []),
+                "unresolved_source": str(cs.get("source") or "review"),
+                "cap_question": qid,
+                "agent_config_paths": list(latest.agent_config_paths),
+                "agent_config_allowed_by": allowed_by(self.core, latest),
+                "budget_cap": kind,
+            },
+        }
+
+    # end M4R Task 12
 
     # --- reading -----------------------------------------------------------
 
@@ -1516,6 +2399,11 @@ class DeliveryEngine:
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener: never awaits `advance` (it runs inside
         RunManager._notify), never raises."""
+        # M4R Task 11: a step run's question fires the event hooks.
+        if kind == "question":
+            self.hooks.run_question(data)
+            return
+        # end M4R Task 11
         if kind not in ("run_idle", "run_stopped", "task_start_failed"):
             return
         try:
@@ -1536,6 +2424,14 @@ class DeliveryEngine:
         except Exception:
             log.exception("workflow listener could not place %s %s", kind, data)
             return
+        # M4R Task 11: a stopped build run's after_run hooks, spawned before
+        # the kick so they take the workflow's lock first.
+        if kind == "run_stopped":
+            try:
+                self.hooks.after_stop(run, wf_id)
+            except Exception:
+                log.exception("after_run hooks of %s could not be started", run.id)
+        # end M4R Task 11
         self.kick(wf_id)
 
     # --- recovery ----------------------------------------------------------

@@ -25,10 +25,17 @@ from pathlib import Path
 from typing import Any
 
 from switchboard.config import RepoConfig
-from switchboard.core import persona_store, session_move, worktrees
+from switchboard.core import (  # M4R Task 9: stalls
+    caps,  # M4R Task 12
+    persona_store,
+    session_move,
+    stalls,
+    worktrees,
+)
 from switchboard.core.models import Run, agent_title  # M4L Task 6
 from switchboard.core.runs import StepLaunch
 from switchboard.workflow import (
+    checkpoint,  # M4R Task 9
     gitops,
     outputs,
     prompting,
@@ -242,6 +249,10 @@ class AgentSteps:
             prev = self._last_run(wf_id, "plan")
         elif step.kind == "build" and step.purpose != "initial":
             prev = self._last_run(wf_id, "build")
+        # M4R Task 9: a restart is a fresh thread, never the stalled one's.
+        if stalls.restart_of(step) is not None:
+            prev = None
+        # end M4R Task 9
         if prev is not None and prev.session_id:
             row = self.core.conn.execute(
                 "SELECT json_extract(data_json, '$.registered') FROM events"
@@ -278,6 +289,11 @@ class AgentSteps:
             # The Planner's checkout lives for every plan step: a revision
             # resumes in it with its earlier files.
             found = next((w for w in reversed(live) if w.kind == "plan"), None)
+            # M4R Task 9: a plan restart never works in the stalled step's
+            # checkout: a fresh detached one at the same SHA (spec §5.2).
+            if found is not None and self._stalled_workspace(step) == found.id:
+                found = None
+            # end M4R Task 9
             if found is not None:
                 return found.id, Path(found.path)
             sha = self._start_sha(view)
@@ -395,6 +411,12 @@ class AgentSteps:
         if purpose == "retry":
             purpose = step.input.get("purpose_of_retry") or "initial"
         note = step.input.get("operator_note")
+        # M4R Task 9: a restart recomposes its stalled step's own prompt (that
+        # step's purpose: a correction keeps its packets), without the note;
+        # `restart_launch` wraps it in the checkpoint and adds the note once.
+        if stalls.restart_of(step) is not None:
+            purpose, note = stalls.original_purpose(step), None
+        # end M4R Task 9
         prev: Run | None = None
         exclude: frozenset[str] = frozenset()
         branch: str | None = None
@@ -627,6 +649,10 @@ class AgentSteps:
                 delta=delta,
                 repo_text=repo_text,  # M4S Task 19
             )
+            # M4R Task 9: an adopted restart run got the restart template.
+            if stalls.restart_of(step) is not None:
+                composed = self._restart_composed(view, step, composed, diff=None)
+            # end M4R Task 9
             transitions.cas_step(
                 core,
                 step.id,
@@ -649,6 +675,10 @@ class AgentSteps:
             )
             return
         ws_id, path = await self.workspace_for(view, step)
+        # M4R Task 11: the repo's after_create hooks once per build worktree,
+        # right after it exists (HookFailed / WorkspaceBusy reach the engine).
+        await self.engine.hooks.after_create(view, step, ws_id, path)
+        # end M4R Task 11
         await asyncio.to_thread(outputs.ensure_out_dir, path, step.id)
         checklist, delta = await self._git_facts(view, step)
         repo_text = await self._repo_instructions(view, step)  # M4S Task 19
@@ -660,6 +690,9 @@ class AgentSteps:
             delta=delta,
             repo_text=repo_text,  # M4S Task 19
         )
+        # M4R Task 9: a restart step: a fresh session from the checkpoint.
+        launch, composed = await self.restart_launch(view, step, path, launch, composed)
+        # end M4R Task 9
         inp = {
             **step.input,
             "template": composed.template,
@@ -679,6 +712,155 @@ class AgentSteps:
                 mode=mode,
                 account=run.account,
             )
+
+    # M4R Task 9: the restart of a stalled step (spec §5.2, §5.3; R5, R7).
+    def _stalled_workspace(self, step: Step) -> str | None:
+        """The workspace id of the step a restart step restarts (None for
+        any other step)."""
+        facts = stalls.restart_of(step)
+        of = facts.get("of") if facts else None
+        if not isinstance(of, str):
+            return None
+        try:
+            return records.get_step(self.core, of).workspace_id
+        except Exception:  # NotFound: no stalled step to avoid
+            return None
+
+    async def restart_launch(
+        self,
+        view: WorkflowView,
+        step: Step,
+        path: Path,
+        launch: StepLaunch,
+        composed: Composed,
+    ) -> tuple[StepLaunch, Composed]:
+        """`launch_for`'s launch for a restart step (any other step comes
+        back unchanged): the checkpoint prompt (`restart-v1`) around the
+        stalled step's own prompt, a fresh session (never a resume or a
+        handoff), the stalled run's account preferred unless the restart
+        excludes accounts (usage_limit), whose exclusions are added to the
+        step's own (a reviewer still never runs on a builder account). The
+        build worktree's diff is read here, in a thread (a WorktreeError is
+        the start's failure)."""
+        if stalls.restart_of(step) is None:
+            return launch, composed
+        diff = None
+        if step.kind == "build":
+            diff = await asyncio.to_thread(
+                checkpoint.capture_diff, self.repo(view), path, self._start_sha(view)
+            )
+        wrapped = self._restart_composed(view, step, composed, diff=diff)
+        facts = stalls.restart_of(step) or {}
+        excluded = stalls.restart_excluded(step)
+        account = facts.get("account")
+        preferred = (account,) if isinstance(account, str) and not excluded else ()
+        return (
+            dataclasses.replace(
+                launch,
+                prompt=wrapped.text,
+                resume_session=None,
+                resume_account=None,
+                handoff_prompt=None,
+                preferred_accounts=preferred,
+                exclude_accounts=launch.exclude_accounts | excluded,
+            ),
+            wrapped,
+        )
+
+    def _restart_composed(
+        self,
+        view: WorkflowView,
+        step: Step,
+        original: Composed,
+        *,
+        diff: checkpoint.DiffFacts | None,
+    ) -> Composed:
+        """`prompting.restart_prompt` from recorded facts (SQLite reads): the
+        stall row (cause, Core's detail, the tool not to repeat), the stopped
+        session's last context, the approved plan for a build, the note."""
+        facts = stalls.restart_of(step) or {}
+        # M4R Task 12: a restart after a cap's Extend has no stall row: its
+        # facts name the stopped run and the cap (Core's numbers).
+        if facts.get("cause") == caps.CAUSE:
+            return self._cap_restart_composed(view, step, original, facts, diff=diff)
+        # end M4R Task 12
+        stall = stalls.get(self.core, facts.get("stall_id"))
+        if stall is None:
+            raise InvariantBroken(
+                f"restart step {step.id} names no recorded stall; it is never"
+                " started without its checkpoint"
+            )
+        prev = checkpoint.previous_session(self.core, stall.run_id)
+        plan = (
+            checkpoint.approved_plan(self.core, view.workflow)
+            if step.kind == "build"
+            else None
+        )
+        head = original.text.split("<<<DATA", 1)[0]
+        return prompting.restart_prompt(
+            title=self._title(view),
+            step_id=step.id,
+            cause=stall.cause,
+            detail=stall.detail,
+            last_tool=stalls.last_tool(stall.evidence),
+            original=original,
+            plan_md=plan.text if plan is not None else None,
+            criteria=plan.criteria if plan is not None else [],
+            diff=diff,
+            last_summary=prev.summary,
+            recent_tools=prev.tools,
+            operator_note=step.input.get("operator_note"),
+            routine=prompting.ROUTINE_ON in head,
+            brief_source=self._brief_source(view),
+        )
+
+    # end M4R Task 9
+
+    # M4R Task 12: the checkpoint prompt of a step restarted after a cap.
+    def _cap_restart_composed(
+        self,
+        view: WorkflowView,
+        step: Step,
+        original: Composed,
+        facts: dict,
+        *,
+        diff: checkpoint.DiffFacts | None,
+    ) -> Composed:
+        """`prompting.restart_prompt` for cause `budget`: Core's cap line
+        (`caps.restart_detail`), the stopped run's last context, the
+        approved plan for a build, the note. A restart naming no stopped
+        run is never started without its checkpoint."""
+        run_id = facts.get("run_id")
+        if not isinstance(run_id, str) or not run_id:
+            raise InvariantBroken(
+                f"restart step {step.id} names no stopped run; it is never"
+                " started without its checkpoint"
+            )
+        prev = checkpoint.previous_session(self.core, run_id)
+        plan = (
+            checkpoint.approved_plan(self.core, view.workflow)
+            if step.kind == "build"
+            else None
+        )
+        head = original.text.split("<<<DATA", 1)[0]
+        return prompting.restart_prompt(
+            title=self._title(view),
+            step_id=step.id,
+            cause=caps.CAUSE,
+            detail=caps.restart_detail(facts),
+            last_tool=None,
+            original=original,
+            plan_md=plan.text if plan is not None else None,
+            criteria=plan.criteria if plan is not None else [],
+            diff=diff,
+            last_summary=prev.summary,
+            recent_tools=prev.tools,
+            operator_note=step.input.get("operator_note"),
+            routine=prompting.ROUTINE_ON in head,
+            brief_source=self._brief_source(view),
+        )
+
+    # end M4R Task 12
 
     async def _config_not_allowed(self, view: WorkflowView, step: Step) -> bool:
         """M4 Wave 3 review A (M1), defence in depth: whatever opened this
@@ -801,6 +983,19 @@ class AgentSteps:
             await self.reject(view, step, run, got, problems)
             return
         await self.engine.manager.close_session(run.id)
+        # M4R Task 11: the build run ends here: its after_run hooks, with its
+        # session closed, before the step moves on. A fatal one that did not
+        # pass fails the build instead (blockers already ask, so they win).
+        # A run taken over while they ran (stopped; a message met the busy
+        # workspace and failed it) is decided again, never accepted here.
+        if step.kind == "build":
+            failed = await self.engine.hooks.after_run(run)
+            if self.core.get_run(run.id).status != run.status:
+                return
+            if failed is not None and not (got.body or {}).get("blockers"):
+                await self.engine.hooks.hook_failed(view, step, failed)
+                return
+        # end M4R Task 11
         core, wf = self.core, view.workflow
         assert got.body is not None
         with core.tx():
@@ -961,6 +1156,11 @@ class AgentSteps:
             await self.engine.manager.send(run.id, text, source="switchboard")
             return
         await self.engine.manager.close_session(run.id)
+        # M4R Task 11: the build run ends here (its output rejected for
+        # good): its after_run hooks, recorded only (the step fails anyway).
+        if step.kind == "build":
+            await self.engine.hooks.after_run(run)
+        # end M4R Task 11
         detail = "; ".join(problems)
         with core.tx():
             core._set_run_status_tx(run.id, "stopped", reason="output rejected")

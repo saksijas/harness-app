@@ -596,6 +596,57 @@ plan: [2026-10-05-switchboard-m4r-stall-recovery.md](../plans/2026-10-05-switchb
   later session without the operator.
 - **Migration 9.** M4b took 7 and M4S takes 8, so M4R takes 9 and M5 moves to 10.
 
+#### As built (M4R)
+
+Stall recovery, caps and operator hooks
+([design](2026-10-05-switchboard-m4r-stall-recovery-design.md),
+[plan](../plans/2026-10-05-switchboard-m4r-stall-recovery.md),
+[execution record](../plans/2026-10-05-switchboard-m4r-stall-recovery-execution.md)).
+Built unattended by parallel waves on `switchboard-m4r`, started from M4S's waves 0-1 at
+`f68d051` while M4S's later waves ran, with M4S merged in as it landed (`6310c5d`). M4S's
+final fix round came after M4R branched, so it still has to be merged in. Nine E2E
+scenarios and a browser flow are green with deterministic artifacts. Nothing has run
+against real accounts or the server yet: the live checklist L1-L12 (deploy README, "M4R
+live checklist") is pending the operator.
+
+- **Data and config.** Migration 9 (`run_heartbeats`, `stalls`, `run_usage`,
+  `task_budgets`, `budget_extensions`, `hook_runs`, `hook_allows`), so M5 takes 10. New
+  blocks `heartbeat:` (ten keys), `budget:` (five) and `hooks.events`, and `hooks:` per
+  repo.
+- **Heartbeat.** Both runtimes report tool open/close, usage and the agent's process id
+  (`runtimes/claude_signals.py`, `codex_signals.py`). `core/heartbeat.py` judges every run
+  each tick from last output, last tool, open tools, process CPU (`core/procprobe.py`:
+  `/proc` on Linux, `ps` on macOS) and a git fingerprint of the worktree. Six causes plus
+  the `usage_limit` label.
+- **Stalls.** The first stall of a step stops the run and restarts the step once, in the
+  same worktree, in a fresh session, from a checkpoint (`workflow/checkpoint.py`, template
+  `restart-v1`: the approved plan, the capped diff and the stalled step's own context, all
+  agent text fenced). The second asks once: Take over, Continue (restart from
+  checkpoint), Scrap the delivery, the most likely action first. The count is in the
+  database per lineage. Manual runs restart once the same way. A stalled step run ends
+  `stopped`, not `failed`, and a usage limit never restarts by itself.
+- **Caps.** Usage is recorded per segment as deltas (`core/usage.py`); agent time, tokens
+  and cost per task, checked every tick and before an agent step starts. A cap interrupts
+  the run, stops it and asks one question per task: Extend by 50% and continue, publish
+  the draft, take over, cancel. Codex cost is counted only with `budget.codex_usd_per_mtok`.
+- **Hooks.** Workspace hooks (`after_create`, `before_run`, `after_run`, `before_publish`,
+  `before_remove`) run offline in the validation sandbox through the new `check-worker
+  hook` mode; event hooks run an operator script with a fixed JSON payload on stdin. Fatal
+  or not per hook, with the outside reviewer's defaults. Agents cannot register hooks: the
+  guard (`core/hook_guard.py`) compares the four hook files with the base before every
+  start or resume in a build worktree and asks (restore, allow, take over, cancel).
+- **Surfaces.** The task page's Health card, one heartbeat line on the run page,
+  `GET /api/tasks/{id}/health`, stall, cap and hook-config question cards with shared
+  labels, one first-stall Telegram notice. Eight doctor lines (`heartbeat settings`,
+  `process probe`, `budget caps`, `codex cost`, `hooks config`, `hook sandbox`, `config
+  ownership`, `account hooks`).
+- **Found by the E2E, fixed.** Usage was counted twice across runs that resume one
+  session, so the caps fired early; the Claude segment is now the session id and Core
+  looks up a segment's last total across the task's runs. The execution record lists the
+  other production bugs and the open items.
+- **Open:** see the execution record ("Open items"; the final review fixes are recorded
+  there).
+
 ### M5 — LangGraph workflow execution
 
 Runs after M4S and M4R. Its migration is 10 (M4b took 7, M4S takes 8, M4R takes 9).

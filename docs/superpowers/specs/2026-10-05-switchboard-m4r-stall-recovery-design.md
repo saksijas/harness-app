@@ -867,6 +867,9 @@ heartbeat is overwritten in place, because it is a snapshot, not history. The hi
 
 ## 14. Upgrade (server)
 
+0. Back up the database before the restart (SQLite's online backup to
+   `switchboard.db.pre-m4r`, as M4S's step 0). An older build refuses a schema-9 database,
+   so the rollback needs this copy.
 1. Install the updated `check-worker` (root:root 0755) to
    `/usr/local/libexec/switchboard/`. `sudoers` is unchanged, because the hook mode is the
    same wrapper.
@@ -876,8 +879,13 @@ heartbeat is overwritten in place, because it is a snapshot, not history. The hi
 4. `systemctl restart switchboard`, then `switchboard doctor`.
 5. Run the live checklist (§16) and record it in the M4R execution record.
 
-Rollback: the old package ignores migration 9's tables. The old `check-worker` refuses the
-`hook` mode (exit 64), so with the old wrapper a fatal hook fails visibly.
+Rollback needs the step-0 copy (`pre-m4r`): the old package does not ignore migration 9; it
+raises `SchemaTooNew` on a schema-9 database (`test_migration_9.py` pins it), so rolling
+back means moving the migrated database aside and restoring the backup (what the new
+daemon recorded stays in the moved-aside file). The old `check-worker` refuses the `hook`
+mode (exit 64), so with the old wrapper a fatal hook fails visibly.
+(Corrected in the M4R final review; the earlier text said the old package ignored migration
+9's tables.)
 
 ## 15. E2E scenarios (written first)
 
@@ -929,6 +937,7 @@ noted. Real output only.
 | L10 | A token cap set to 50 000 on a small delivery | the cap question arrives on Telegram; Extend continues from the checkpoint |
 | L11 | A Slack-style event hook (a script writing its stdin to a file) | payload exactly §9.5; a failing script leaves the delivery green |
 | L12 | Doctor on the server and the laptop | every M4R line ok or an accepted WARN |
+| L13 | Laptop (M4R final fix S-B): a Claude builder runs `sleep 600 &` and `nohup sleep 600 &` in Bash; then the run is stopped; again with the CLI killed (`kill -9`) mid-turn | before the stop both commands share the CLI's process group (`ps -o pid,pgid,sess`); nothing of either is left after the stop or the kill. A command in a group of its own is recorded as an open item (the group signal does not reach it) |
 
 ## 17. Interfaces with M4, M4L, M4b and M4S (fenced edits, `# M4R Task <n>`)
 

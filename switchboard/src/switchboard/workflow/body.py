@@ -119,6 +119,18 @@ class NotApproved:
     # M4 final product: where the unresolved items came from (the
     # correction source: review, validation, agent_config).
     source: str = "review"
+    # M4R Task 12: the task's budget cap that stopped the delivery
+    # (minutes, tokens, cost_usd); None: the correction-cycle cap.
+    budget_cap: str | None = None
+
+
+# M4R Task 12: how the not-approved heading names a budget cap.
+BUDGET_CAP_WORDS = {
+    "minutes": "agent-time cap",
+    "tokens": "token cap",
+    "cost_usd": "cost cap",
+}
+# end M4R Task 12
 
 
 # M4 final product: the unresolved block's heading per correction source.
@@ -260,6 +272,14 @@ def _not_approved(na: NotApproved, head_sha: str, keys: tuple[str, ...]) -> str:
         "Do not merge without reviewing it.",
         "",
     ]
+    # M4R Task 12: a budget cap stopped it, not the correction cycles.
+    if na.budget_cap is not None:
+        word = BUDGET_CAP_WORDS.get(na.budget_cap, "budget cap")
+        lines[0] = (
+            "> **Not approved by review.** Switchboard stopped at the task's"
+            f" {word} and"
+        )
+    # end M4R Task 12
     where = []
     if na.review_round is not None:
         where.append(f"review r{na.review_round}")

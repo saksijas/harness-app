@@ -311,6 +311,90 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end M4S Task 4
+    # M4R Task 1: stall recovery, usage, caps, hooks (M4R spec §11). One
+    # more than M4S's; never renumber an applied migration. M5 uses 10.
+    # Additive only. A heartbeat row is a snapshot, overwritten in place;
+    # stalls, usage, extensions, hook runs and allows are append-only.
+    # Value sets (spec §11): run_heartbeats.git_probe ok|failed|skipped;
+    # open_tools_json [{"id","name","opened_at"}]; recent_tools_json
+    # [{"tool","summary"}] (redacted, bounded); stalls.session_id is the
+    # stopped session, stalls.outcome restarted|asked|restart_refused;
+    # run_usage.cost_source reported|estimated|none; budget_extensions.kind
+    # minutes|tokens|cost_usd; hook_runs.phase after_create|...|event:<name>,
+    # hook_runs.outcome ok|failed|timeout|refused|infra.
+    (
+        9,
+        (
+            "CREATE TABLE run_heartbeats ("
+            " run_id TEXT PRIMARY KEY REFERENCES runs(id),"
+            " last_output_at TEXT, last_tool_at TEXT, last_git_change_at TEXT,"
+            " git_fingerprint TEXT, git_probe TEXT,"
+            " open_tools_json TEXT NOT NULL DEFAULT '[]',"
+            " recent_tools_json TEXT NOT NULL DEFAULT '[]',"
+            " agent_seconds_since_git REAL NOT NULL DEFAULT 0,"
+            " pid INTEGER, cpu_seconds REAL, cpu_changed_at TEXT, probe_error TEXT,"
+            " updated_at TEXT NOT NULL)",
+            "CREATE TABLE stalls ("
+            " id TEXT PRIMARY KEY,"
+            " run_id TEXT NOT NULL REFERENCES runs(id),"
+            " task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " workflow_id TEXT REFERENCES workflows(id),"
+            " step_id TEXT REFERENCES workflow_steps(id),"
+            " lineage TEXT NOT NULL, seq INTEGER NOT NULL,"
+            " cause TEXT NOT NULL, underlying TEXT, detail TEXT NOT NULL,"
+            " recommended TEXT NOT NULL, evidence_json TEXT NOT NULL,"
+            " session_id TEXT,"
+            " outcome TEXT NOT NULL,"
+            " restart_step_id TEXT, question_id TEXT,"
+            " created_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX stalls_lineage_seq ON stalls(lineage, seq)",
+            "CREATE INDEX stalls_task ON stalls(task_id)",
+            "CREATE TABLE run_usage ("
+            " id TEXT PRIMARY KEY,"
+            " run_id TEXT NOT NULL REFERENCES runs(id),"
+            " task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " runtime TEXT NOT NULL, account TEXT,"
+            " segment TEXT NOT NULL, seq INTEGER NOT NULL,"
+            " input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,"
+            " cache_read_tokens INTEGER NOT NULL,"
+            " cache_write_tokens INTEGER NOT NULL,"
+            " reasoning_tokens INTEGER NOT NULL,"
+            " cost_usd REAL, cost_source TEXT NOT NULL,"
+            " raw_json TEXT NOT NULL, recorded_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX run_usage_seq ON run_usage(run_id, segment, seq)",
+            "CREATE INDEX run_usage_task ON run_usage(task_id)",
+            "CREATE TABLE task_budgets ("
+            " task_id TEXT PRIMARY KEY REFERENCES tasks(id),"
+            " agent_seconds REAL NOT NULL DEFAULT 0,"
+            " tokens INTEGER NOT NULL DEFAULT 0,"
+            " cost_usd REAL NOT NULL DEFAULT 0,"
+            " cost_complete INTEGER NOT NULL DEFAULT 1,"
+            " cap_question_id TEXT,"
+            " updated_at TEXT NOT NULL)",
+            "CREATE TABLE budget_extensions ("
+            " id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " kind TEXT NOT NULL,"
+            " amount REAL NOT NULL, question_id TEXT,"
+            " by TEXT NOT NULL, created_at TEXT NOT NULL)",
+            "CREATE TABLE hook_runs ("
+            " id TEXT PRIMARY KEY,"
+            " task_id TEXT REFERENCES tasks(id), workflow_id TEXT, step_id TEXT,"
+            " run_id TEXT,"
+            " hook TEXT NOT NULL, phase TEXT NOT NULL,"
+            " fatal INTEGER NOT NULL,"
+            " outcome TEXT NOT NULL,"
+            " exit_code INTEGER, duration_ms INTEGER, output_tail TEXT,"
+            " started_at TEXT NOT NULL, finished_at TEXT)",
+            "CREATE INDEX hook_runs_task ON hook_runs(task_id)",
+            "CREATE TABLE hook_allows ("
+            " id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " fingerprint TEXT NOT NULL, hooks_json TEXT NOT NULL,"
+            " question_id TEXT, allowed_by TEXT NOT NULL, created_at TEXT NOT NULL)",
+        ),
+    ),
+    # end M4R Task 1
 ]
 
 

@@ -24,6 +24,10 @@ AGENT_KINDS = ("plan", "build", "review")
 OPEN_STATES = ("pending", "waiting_capacity", "running", "waiting")
 CLOSED_STATES = ("succeeded", "failed", "cancelled", "superseded")
 PURPOSES = ("initial", "revision", "correction", "fixup", "rebuild", "retry")
+# M4R Task 9: a step that restarts a stalled one in a fresh session, from a
+# checkpoint (spec §5.2). `steps.purpose` is free text: no migration.
+PURPOSES = (*PURPOSES, "restart")
+# end M4R Task 9
 # M4b Task 1: stack reviews (M4b spec §1): a review ends `completed`; one
 # optional gate (agent config in a PR head) and two read-only agent steps.
 WORKFLOW_STATUSES = (*WORKFLOW_STATUSES, "completed")

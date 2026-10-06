@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useActivity, useFiles, useInbox, useRun, useTask } from "../api/queries";
 import type { ActivityPage, ApiEvent, Files, Question } from "../api/types";
+import type { RunHeartbeat } from "../api/types"; // M4R Task 13
 import { ActivityFeed } from "../components/ActivityFeed";
 import { EffectiveSetup } from "../components/EffectiveSetup";
 import { QuestionCard, answerErrorMessage, questionLabel } from "../components/QuestionCard";
@@ -186,6 +187,13 @@ function RunView({ runId }: { runId: string }) {
         <p className="muted small" aria-label="Worker">
           {r.runtime} · {r.account} · {r.role} · branch <code>{r.branch ?? "—"}</code>
         </p>
+        {/* M4R Task 13: the heartbeat line (Core's clock, spec §12). */}
+        {r.heartbeat && (
+          <p className="muted small" aria-label="Heartbeat">
+            {heartbeatLine(r.heartbeat, r.status)}
+          </p>
+        )}
+        {/* end M4R Task 13 */}
 
         {notice && (
           <div className="card row">
@@ -338,3 +346,37 @@ function FileList({ files }: { files: Files }) {
     </>
   );
 }
+
+// M4R Task 13: "last output 9 min ago · last tool 2 min ago · last change
+// 14 min ago · running: Bash 6 min, CPU advancing · 1 stall". The minutes
+// are the server's (Core's clock); a part with nothing measured is left out.
+// M4R final fix P: the open tool and the CPU are live facts. A run that is not
+// starting or running (done, stopped, failed, waiting, idle) keeps its last
+// snapshot, and its open tool counted against now reads "running: Bash 1500
+// min"; so they show only while it is starting or running (the API sends
+// none for the others, and an older server did).
+const LIVE = ["starting", "running"];
+// end M4R final fix P
+
+function heartbeatLine(hb: RunHeartbeat, status: string /* M4R final fix P */): string {
+  const ago = (what: string, minutes: number | null) =>
+    minutes === null ? [] : [`last ${what} ${minutes} min ago`];
+  const parts = [
+    ...ago("output", hb.minutes_since_output),
+    ...ago("tool", hb.minutes_since_tool),
+    ...ago("change", hb.minutes_since_git_change),
+  ];
+  // M4R final fix P: nothing runs for a finished run; what it last did is all
+  // there is to say.
+  const live = LIVE.includes(status);
+  if (live && hb.open_tool) {
+    const cpu = hb.cpu === "unknown" ? "" : `, CPU ${hb.cpu}`;
+    parts.push(`running: ${hb.open_tool.name} ${hb.open_tool.minutes} min${cpu}`);
+  } else if (live) {
+    parts.push("no tool running");
+  }
+  // end M4R final fix P
+  if (hb.stalls > 0) parts.push(`${hb.stalls} stall${hb.stalls === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+// end M4R Task 13

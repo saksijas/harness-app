@@ -739,6 +739,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Task Health */
+        get: operations["get_task_health_api_tasks__task_id__health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/queue": {
         parameters: {
             query?: never;
@@ -966,6 +983,15 @@ export interface components {
             answer: {
                 [key: string]: unknown;
             };
+        };
+        /** BudgetPartOut */
+        BudgetPartOut: {
+            /** Cap */
+            cap: number | null;
+            /** Extended */
+            extended: number;
+            /** Used */
+            used: number;
         };
         /** CandidateOut */
         CandidateOut: {
@@ -1252,6 +1278,33 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** HookRunOut */
+        HookRunOut: {
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Exit Code */
+            exit_code: number | null;
+            /** Fatal */
+            fatal: boolean;
+            /** Finished At */
+            finished_at: string | null;
+            /** Hook */
+            hook: string;
+            /** Id */
+            id: string;
+            /** Outcome */
+            outcome: string;
+            /** Output Tail */
+            output_tail: string | null;
+            /** Phase */
+            phase: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Started At */
+            started_at: string;
+            /** Step Id */
+            step_id: string | null;
+        };
         /** InboxOut */
         InboxOut: {
             /**
@@ -1473,6 +1526,13 @@ export interface components {
             start: boolean;
             /** Title */
             title: string;
+        };
+        /** OpenToolOut */
+        OpenToolOut: {
+            /** Minutes */
+            minutes: number;
+            /** Name */
+            name: string;
         };
         /** OutputOut */
         OutputOut: {
@@ -1952,6 +2012,7 @@ export interface components {
             events: {
                 [key: string]: unknown;
             }[];
+            heartbeat?: components["schemas"]["RunHeartbeatOut"] | null;
             /** Id */
             id: string;
             /** Last Activity At */
@@ -1982,6 +2043,35 @@ export interface components {
             mode: string;
             /** Ns */
             ns: string | null;
+        };
+        /** RunHeartbeatOut */
+        RunHeartbeatOut: {
+            /**
+             * Cpu
+             * @enum {string}
+             */
+            cpu: "advancing" | "flat" | "unknown";
+            /** Git Probe */
+            git_probe: string | null;
+            /** Last Git Change At */
+            last_git_change_at: string | null;
+            /** Last Output At */
+            last_output_at: string | null;
+            /** Last Tool At */
+            last_tool_at: string | null;
+            /** Minutes Since Git Change */
+            minutes_since_git_change: number | null;
+            /** Minutes Since Output */
+            minutes_since_output: number | null;
+            /** Minutes Since Tool */
+            minutes_since_tool: number | null;
+            open_tool: components["schemas"]["OpenToolOut"] | null;
+            /** Open Tools */
+            open_tools: number;
+            /** Stalls */
+            stalls: number;
+            /** Updated At */
+            updated_at: string | null;
         };
         /** RunOut */
         RunOut: {
@@ -2326,6 +2416,35 @@ export interface components {
             /** Workflow Status */
             workflow_status: string;
         };
+        /** StallOut */
+        StallOut: {
+            /** Cause */
+            cause: string;
+            /** Created At */
+            created_at: string;
+            /** Detail */
+            detail: string;
+            /** Id */
+            id: string;
+            /** Lineage */
+            lineage: string;
+            /** Outcome */
+            outcome: string;
+            /** Question Id */
+            question_id: string | null;
+            /** Recommended */
+            recommended: string;
+            /** Restart Step Id */
+            restart_step_id: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Seq */
+            seq: number;
+            /** Step Id */
+            step_id: string | null;
+            /** Underlying */
+            underlying: string | null;
+        };
         /** StepOut */
         StepOut: {
             /** Candidate Id */
@@ -2352,6 +2471,20 @@ export interface components {
             started_at: string | null;
             /** State */
             state: string;
+        };
+        /** TaskBudgetOut */
+        TaskBudgetOut: {
+            /** Cap Question Id */
+            cap_question_id: string | null;
+            /** Cost Complete */
+            cost_complete: boolean;
+            /** Cost Note */
+            cost_note: string | null;
+            cost_usd: components["schemas"]["BudgetPartOut"];
+            /** Extend Percent */
+            extend_percent: number;
+            minutes: components["schemas"]["BudgetPartOut"];
+            tokens: components["schemas"]["BudgetPartOut"];
         };
         /** TaskDetailOut */
         TaskDetailOut: {
@@ -2396,6 +2529,20 @@ export interface components {
             /** Worktree */
             worktree: string | null;
         };
+        /** TaskHealthOut */
+        TaskHealthOut: {
+            budget: components["schemas"]["TaskBudgetOut"];
+            /** Hook Runs */
+            hook_runs: components["schemas"]["HookRunOut"][];
+            /** Hook Runs Total */
+            hook_runs_total: number;
+            /** Stalls */
+            stalls: components["schemas"]["StallOut"][];
+            /** Task Id */
+            task_id: string;
+            /** Top Runs */
+            top_runs: components["schemas"]["TopRunOut"][];
+        };
         /** TaskOut */
         TaskOut: {
             /** Body */
@@ -2428,6 +2575,21 @@ export interface components {
             title: string;
             /** Worktree */
             worktree: string | null;
+        };
+        /** TopRunOut */
+        TopRunOut: {
+            /** Account */
+            account: string | null;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Run Id */
+            run_id: string;
+            /** Runtime */
+            runtime: string;
+            /** Step Kind */
+            step_kind: string | null;
+            /** Tokens */
+            tokens: number;
         };
         /** UsageOut */
         UsageOut: {
@@ -4204,6 +4366,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_task_health_api_tasks__task_id__health_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskHealthOut"];
                 };
             };
             /** @description Validation Error */

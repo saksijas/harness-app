@@ -1,6 +1,6 @@
 # 001 — Work report: what got done, with links, and why anything was slow or blocked
 
-**Status:** ready
+**Status:** ready (its stall half shipped in M4R, see 006)
 **Added:** 2026-10-05, by the operator, after the overnight M4 run
 
 ## The problem (operator's words, condensed)
@@ -66,6 +66,13 @@ the phone in under a minute.
 - The stall detector should fire a Telegram notice when a run makes no progress for a
   configurable time. That covers usage limits, a dead account or a hung tool. Each
   notice gives the likely cause and the fix.
+- **The stall half shipped in M4R** ([006](006-stall-recovery-m4r.md)): Core measures a
+  heartbeat per run, records each stall with its cause (`stalls`), sends the first-stall
+  notice and asks on the second, and keeps per-task usage (`run_usage`, `task_budgets`) and
+  hook runs (`hook_runs`). The report reads those tables and the `run.stalled`,
+  `stall.*`, `budget.*` and `hook.ran` events; the task page's Health card and
+  `GET /api/tasks/<id>/health` are its per-task half. What is left of 001 is the read model
+  and the digest.
 - Operator-facing text must use Switchboard's own titles for untrusted sources (M4L
   ruling D2).
 

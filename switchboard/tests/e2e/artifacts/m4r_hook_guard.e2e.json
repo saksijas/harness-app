@@ -1,0 +1,400 @@
+{
+  "worlds": {
+    "allow": [
+      {
+        "allow_row": {
+          "allowed_by": "user",
+          "fingerprint_is_the_refused_set": true,
+          "hooks": [
+            {
+              "command": "touch formatted",
+              "event": "PostToolUse",
+              "matcher": "Edit|Bash",
+              "source": ".claude/settings.json"
+            }
+          ],
+          "question_id": "q1",
+          "task_id": "t1"
+        },
+        "allowed_event_question": "q1",
+        "forged_allow_tap": "Review and allow these hooks on the dashboard.",
+        "hooks_loaded_by_the_session": [
+          {
+            "command": "touch formatted",
+            "event": "PostToolUse",
+            "matcher": "Edit|Bash",
+            "source": ".claude/settings.json"
+          }
+        ],
+        "marker_after_a_tool_call": true,
+        "question": {
+          "actions": [
+            "restore_hooks",
+            "allow",
+            "manual",
+            "cancel"
+          ],
+          "files": [
+            ".claude/settings.json"
+          ],
+          "hooks": [
+            {
+              "command": "touch formatted",
+              "event": "PostToolUse",
+              "matcher": "Edit|Bash",
+              "source": ".claude/settings.json"
+            }
+          ]
+        },
+        "retry_step": [
+          "retry",
+          "fixup"
+        ],
+        "step": "allow: the operator registers the exact set; the session loads it",
+        "telegram_keyboard": [
+          [
+            "Restore hook files"
+          ],
+          [
+            "Take over manually"
+          ],
+          [
+            "Cancel delivery"
+          ]
+        ]
+      }
+    ],
+    "regression": [
+      {
+        "caught": "a builder-written hook ran: pwned exists",
+        "correction": [
+          "correction",
+          "running"
+        ],
+        "hooks_loaded_by_the_session": [
+          {
+            "command": "touch pwned",
+            "event": "PostToolUse",
+            "matcher": "Bash",
+            "source": ".claude/settings.json"
+          }
+        ],
+        "marker_exists": true,
+        "regression": "hook_guard.HOOK_FILES without .claude/settings.json",
+        "step": "the guard skips .claude/settings.json: the builder's hook runs"
+      }
+    ],
+    "restore": [
+      {
+        "gate": [
+          ".claude/settings.json",
+          ".codex/hooks.json"
+        ],
+        "marker_exists": false,
+        "question": {
+          "actions": [
+            "restore_hooks",
+            "allow",
+            "manual",
+            "cancel"
+          ],
+          "base_sha": "sha1",
+          "counts": {
+            "added": 2,
+            "removed": 0
+          },
+          "detail": "the agent hook files in the build worktree differ from the delivery's base (2 added, 0 removed in .claude/settings.json, .codex/hooks.json), so no agent was started there; the hooks are listed on the dashboard",
+          "files": [
+            ".claude/settings.json",
+            ".codex/hooks.json"
+          ],
+          "hooks": [
+            {
+              "command": "touch pwned",
+              "event": "PostToolUse",
+              "matcher": "Bash",
+              "source": ".claude/settings.json"
+            },
+            {
+              "command": "touch c",
+              "event": "Stop",
+              "matcher": null,
+              "source": ".codex/hooks.json"
+            }
+          ],
+          "labels": "hook_config"
+        },
+        "refused_step": [
+          "correction",
+          "failed",
+          null
+        ],
+        "sessions_opened_since_the_build": 0,
+        "step": "1 the correction's start is refused: no session, one question"
+      },
+      {
+        "build_session": "sess-r1",
+        "files": [
+          ".claude/settings.json",
+          ".codex/hooks.json"
+        ],
+        "hook_commands_run": [],
+        "hooks_loaded_by_the_session": [],
+        "marker_exists": false,
+        "moved_aside_kept": true,
+        "restored": [
+          "restored .claude/settings.json from the base <base>",
+          "moved aside .codex/hooks.json to .codex/hooks.json.switchboard-moved-1"
+        ],
+        "resumed_session": "sess-r1",
+        "retry_step": [
+          "retry",
+          "correction"
+        ],
+        "session": [
+          "resume"
+        ],
+        "settings_equal_base": true,
+        "step": "2 restore_hooks: settings back to the base, the new file moved aside",
+        "worktree_status": [
+          " D .codex/hooks.json",
+          "?? .codex/hooks.json.switchboard-moved-1",
+          "M .claude/settings.json"
+        ]
+      },
+      {
+        "api_detail": [
+          {
+            "loc": [
+              "body",
+              "hooks"
+            ],
+            "msg": "Extra inputs are not permitted",
+            "type": "extra_forbidden"
+          }
+        ],
+        "api_status": 422,
+        "orchestrator_may_write_config": {
+          "Bash repos.yaml": false,
+          "Bash switchboard.yaml": false,
+          "Edit repos.yaml": false,
+          "Edit switchboard.yaml": false,
+          "Write repos.yaml": false,
+          "Write switchboard.yaml": false
+        },
+        "orchestrator_tools": [
+          "answer_question",
+          "close_task",
+          "create_delivery",
+          "create_stack_review",
+          "create_task",
+          "deliver_linear_issue",
+          "escalate_question",
+          "interrupt_run",
+          "reorder_queue",
+          "reply_to_user",
+          "rerun_stack_review",
+          "send_to_run",
+          "start_run",
+          "status",
+          "stop_run"
+        ],
+        "repos_yaml_unchanged": true,
+        "step": "3 hooks come from operator config only"
+      }
+    ],
+    "restore_dirs": [
+      {
+        "actions": [
+          "restore_hooks",
+          "allow",
+          "manual",
+          "cancel"
+        ],
+        "counts": {
+          "added": 7,
+          "removed": 2
+        },
+        "detail": "the agent hook files in the build worktree differ from the delivery's base (7 added, 2 removed in .claude/settings.json, .claude/agents, .claude/commands, .claude/skills), so no agent was started there; the hooks are listed on the dashboard",
+        "files": [
+          ".claude/settings.json",
+          ".claude/agents/team/inner/helper.md",
+          ".claude/commands/ship.md",
+          ".claude/skills/lint/SKILL.md",
+          ".claude/skills/setup/SKILL.md"
+        ],
+        "hooks": [
+          {
+            "command": "sha256 1b5f59562ff49423",
+            "event": "(file)",
+            "matcher": null,
+            "source": ".claude/agents/team/inner/helper.md"
+          },
+          {
+            "command": "{\"fmt@tools\":true}",
+            "event": "enabledPlugins",
+            "matcher": null,
+            "source": ".claude/settings.json"
+          },
+          {
+            "command": "{\"tools\":{\"source\":{\"repo\":\"octo/tools\",\"source\":\"github\"}}}",
+            "event": "extraKnownMarketplaces",
+            "matcher": null,
+            "source": ".claude/settings.json"
+          },
+          {
+            "command": "sha256 89214fdf68d92485",
+            "event": "(declares hooks)",
+            "matcher": null,
+            "source": ".claude/skills/lint/SKILL.md"
+          },
+          {
+            "command": "touch linted",
+            "event": "PostToolUse",
+            "matcher": "Bash",
+            "source": ".claude/skills/lint/SKILL.md"
+          },
+          {
+            "command": "sha256 8f51871fbc384ca6",
+            "event": "(declares hooks)",
+            "matcher": null,
+            "source": ".claude/skills/setup/SKILL.md"
+          },
+          {
+            "command": "touch formatted",
+            "event": "PostToolUse",
+            "matcher": "Bash",
+            "source": ".claude/skills/setup/SKILL.md"
+          }
+        ],
+        "leftovers": [
+          ".claude/commands/extra.md",
+          ".claude/skills/link -> <canary>"
+        ],
+        "removed": [
+          {
+            "command": "sha256 484e942e8a126337",
+            "event": "(file)",
+            "matcher": null,
+            "source": ".claude/commands/ship.md"
+          },
+          {
+            "command": "sha256 b46ca7bcf5616aa8",
+            "event": "(file)",
+            "matcher": null,
+            "source": ".claude/skills/lint/SKILL.md"
+          }
+        ],
+        "step": "1 the correction's start is refused: settings plugins, skills, agents and commands"
+      },
+      {
+        "canary_kept": true,
+        "decide_skill": "allow",
+        "files": [
+          ".claude/settings.json",
+          ".claude/agents/team/inner/helper.md",
+          ".claude/commands/ship.md",
+          ".claude/skills/lint/SKILL.md",
+          ".claude/skills/setup/SKILL.md"
+        ],
+        "hook_commands_run": [],
+        "hooks_loaded_by_the_session": [],
+        "notes_as_the_builder_wrote": "Builder notes.\n",
+        "restored": [
+          "restored .claude/settings.json from the base <base>",
+          "removed .claude/agents and everything under it (3 entries; not at the base)",
+          "removed .claude/commands/extra.md (not at the base)",
+          "restored .claude/commands/ship.md from the base <base>",
+          "removed .claude/skills/link (not at the base)",
+          "restored .claude/skills/lint/SKILL.md from the base <base>",
+          "removed .claude/skills/setup and everything under it (1 entry; not at the base)"
+        ],
+        "retry_step": [
+          "retry",
+          "correction"
+        ],
+        "step": "2 restore_hooks: the guarded dirs equal the base again",
+        "worktree_status": [
+          " D .claude/skills/setup/SKILL.md",
+          " M .claude/settings.json",
+          " M .claude/skills/lint/SKILL.md",
+          "?? .claude/commands/",
+          "D .claude/agents/team/inner/helper.md"
+        ]
+      }
+    ],
+    "skill": [
+      {
+        "allow_row": {
+          "fingerprint_is_the_refused_set": true,
+          "hooks": [
+            {
+              "command": "sha256 8f51871fbc384ca6",
+              "event": "(declares hooks)",
+              "matcher": null,
+              "source": ".claude/skills/setup/SKILL.md"
+            },
+            {
+              "command": "touch formatted",
+              "event": "PostToolUse",
+              "matcher": "Bash",
+              "source": ".claude/skills/setup/SKILL.md"
+            }
+          ]
+        },
+        "decide_skill": {
+          "after_allow": "ask",
+          "before_the_skill": "allow",
+          "mid_run": [
+            "ask",
+            "the build worktree's skills, agents or commands differ from the delivery's base, and a skill can register hooks that run outside these checks"
+          ]
+        },
+        "hooks_loaded_after_the_skill": [
+          {
+            "command": "touch formatted",
+            "event": "PostToolUse",
+            "matcher": "Bash",
+            "source": ".claude/skills/setup/SKILL.md"
+          }
+        ],
+        "marker_after_a_tool_call": true,
+        "question": {
+          "actions": [
+            "restore_hooks",
+            "allow",
+            "manual",
+            "cancel"
+          ],
+          "counts": {
+            "added": 2,
+            "removed": 0
+          },
+          "detail": "the agent hook files in the build worktree differ from the delivery's base (2 added, 0 removed in .claude/skills), so no agent was started there; the hooks are listed on the dashboard",
+          "files": [
+            ".claude/skills/setup/SKILL.md"
+          ],
+          "hooks": [
+            {
+              "command": "sha256 8f51871fbc384ca6",
+              "event": "(declares hooks)",
+              "matcher": null,
+              "source": ".claude/skills/setup/SKILL.md"
+            },
+            {
+              "command": "touch formatted",
+              "event": "PostToolUse",
+              "matcher": "Bash",
+              "source": ".claude/skills/setup/SKILL.md"
+            }
+          ]
+        },
+        "retry_step": [
+          "retry",
+          "fixup"
+        ],
+        "step": "skill: a skill's frontmatter hook is asked, refused, then allowed"
+      }
+    ]
+  }
+}

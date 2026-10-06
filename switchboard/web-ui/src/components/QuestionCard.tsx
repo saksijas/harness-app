@@ -6,6 +6,22 @@ import { keys, useTask } from "../api/queries";
 import type { Question } from "../api/types";
 import actionLabels from "../../../src/switchboard/channels/action_labels.json";
 import { useHotkeys } from "../lib/hotkeys";
+// M4R Task 13
+import {
+  CAP_KINDS,
+  CAP_WORDS,
+  type CapKind,
+  alias,
+  amount,
+  ident,
+  labelFor,
+  labelSet,
+  num,
+  pair,
+  stepWord,
+  tokens,
+} from "../lib/m4r";
+// end M4R Task 13
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
 // permission/approval {allow, message}, failure {action: one of body.actions},
@@ -52,6 +68,7 @@ export function questionLabel(question: Question): string {
     str(body.title) ||
     str(body.tool) ||
     workflowTitle(question) || // M4 Task 19
+    runTitle(question) || // M4R Task 13
     TITLES[question.kind] ||
     question.kind
   );
@@ -137,7 +154,10 @@ export function QuestionCard({
   const workflow = !question.run_id && Boolean(question.workflow_id);
   const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
   const yesNo = !workflow && (question.kind === "permission" || question.kind === "approval");
-  const title = workflowTitle(question) ?? TITLES[question.kind] ?? question.kind;
+  const title =
+    workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? question.kind; // M4R Task 13: runTitle
+  // M4R Task 13: a stall or cap question's own lines (as Telegram's).
+  const m4r = question.kind === "failure" ? failureLines(body, !workflow) : null;
   // end M4 Task 19
   // M4b final fix 6: a stack review's question cancels a review.
   const stack = isStackQuestion(question);
@@ -174,7 +194,12 @@ export function QuestionCard({
         {/* end M4 Task 9 */}
       </header>
       {yesNo && <ToolRequest body={body} />}
-      {question.kind === "failure" && <Failure body={body} />}
+      {/* M4R Task 13: a stall or cap question reads its facts; a hook
+          question adds its output tail or the hooks it refused (as text). */}
+      {question.kind === "failure" && !m4r && <Failure body={body} />}
+      {m4r && <FailureFacts facts={m4r} />}
+      {question.kind === "failure" && <HookFacts body={body} />}
+      {/* end M4R Task 13 */}
       {/* M4 Task 19 */}
       {question.kind === "failure" && workflow && <CapDetails body={body} />}
       {gate === "plan" && <PlanGate question={question} />}
@@ -329,6 +354,12 @@ function FailureActions({
   const groupId = useId();
   const others = otherAccounts(body);
   const actions = failureActions(body).filter((a) => a !== RETRY_OTHER || others.length > 0);
+  // M4R Task 13: a body with its own label set (a manual run's stall or cap
+  // question) reads Telegram's labels; the recommended action is primary.
+  const own = labelSet(body) !== undefined;
+  const label = (action: string) => (own ? labelFor(action, { body }) : action);
+  const primary = (action: string) => (own && action === str(body.recommended) ? "primary" : undefined);
+  // end M4R Task 13
   return (
     <>
       <div className="actions">
@@ -337,16 +368,23 @@ function FailureActions({
             <button
               key={action}
               type="button"
+              className={primary(action)}
               aria-expanded={choosing}
               aria-controls={groupId}
               disabled={busy}
               onClick={() => setChoosing((c) => !c)}
             >
-              Retry on another account
+              {own ? label(action) : "Retry on another account"}
             </button>
           ) : (
-            <button key={action} type="button" disabled={busy} onClick={() => onSend({ action })}>
-              {action}
+            <button
+              key={action}
+              type="button"
+              className={primary(action)}
+              disabled={busy}
+              onClick={() => onSend({ action })}
+            >
+              {label(action)}
             </button>
           ),
         )}
@@ -488,6 +526,12 @@ const WORKFLOW_TITLES: Record<string, string> = {
   // stack gate holds the reviewing agent's configuration only.
   stack_config: "Agent configuration in the stack",
   // end M4S final fix E
+  // M4R Task 13
+  stalled: "Delivery stalled",
+  budget: "Budget cap reached",
+  hook_failed: "Hook failed",
+  hook_config: "Agent hooks changed",
+  // end M4R Task 13
 };
 
 /** M4b final fix 6: a question of a stack review's workflow (its kind, or
@@ -512,7 +556,11 @@ const ACTION_LABELS: Record<string, string> = actionLabels;
 
 /** M4b final fix 6: a workflow kind's own label (`review_stack.cancel`)
  * before the shared one, as Telegram does. */
-export function actionLabel(action: string, kind?: string): string {
+export function actionLabel(action: string, kind?: string, body?: Body): string {
+  // M4R Task 13: with a body, its label set and Extend's percent too
+  // (lib/m4r reads this same table, as render.labelled does).
+  if (body !== undefined) return labelFor(action, { kind, body });
+  // end M4R Task 13
   return (kind && ACTION_LABELS[`${kind}.${action}`]) || ACTION_LABELS[action] || action;
 }
 
@@ -574,11 +622,11 @@ function WorkflowActions({
           <button
             key={action}
             type="button"
-            className={action === "cancel" ? "danger" : action === "publish_draft" || action === "publish_anyway" ? "warn" : undefined}
+            className={action === "cancel" ? "danger" : action === "publish_draft" || action === "publish_anyway" ? "warn" : recommendedClass(body, action) /* M4R Task 13 */}
             disabled={busy}
             onClick={() => send(action)}
           >
-            {actionLabel(action, kind)}
+            {actionLabel(action, kind, body) /* M4R Task 13: the body's labels */}
           </button>
         ))}
       </div>
@@ -719,3 +767,199 @@ function RoutineAnswer({ busy, onSend }: { busy: boolean; onSend: (answer: Answe
   );
 }
 // end M4 Task 19
+
+// M4R Task 13: stall, cap and hook questions (spec §6, §7.4, §9.2, §10).
+// The cause line, the one action that unblocks it, the cap numbers and the
+// top runs read exactly as on Telegram (channels/render.py failure_lines),
+// from Core's facts only. The plan entries are never shown (a restart's
+// input carries the stalled step's). A hook's output tail and a planted
+// hook's command are builder-written: plain text, in their own boxes.
+
+/** A manual run's stall or cap question has its own title. */
+function runTitle(question: Question): string | undefined {
+  if (!question.run_id || question.kind !== "failure") return undefined;
+  const body = question.body;
+  if (body.error_kind === "stalled" && isRecord(body.stall)) return "Run stalled";
+  if (body.error_kind === "budget" && isRecord(body.cap)) return "Budget cap reached";
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** The recommended action (listed first by Core) is the primary button. */
+function recommendedClass(body: Body, action: string): string | undefined {
+  return labelSet(body) !== undefined && action === str(body.recommended) ? "primary" : undefined;
+}
+
+interface Facts {
+  lines: string[];
+  top: string[];
+}
+
+const MAX_EARLIER = 5;
+
+function line(value: unknown): string {
+  return String(value).split(/\s+/).filter(Boolean).join(" ").slice(0, 400);
+}
+
+/** render.failure_lines: a stall or cap question's lines, else null. */
+function failureLines(body: Body, run: boolean): Facts | null {
+  if (body.error_kind === "stalled" && isRecord(body.stall)) return stallLines(body, body.stall, run);
+  if (body.error_kind === "budget" && isRecord(body.cap)) return capLines(body, body.cap);
+  return null;
+}
+
+function stallLines(body: Body, stall: Record<string, unknown>, run: boolean): Facts {
+  const cause = ident(stall.cause) ?? "stalled";
+  const seq = typeof stall.seq === "number" && stall.seq >= 1 ? stall.seq : 1;
+  const detail = line(str(body.detail));
+  const unblock = isRecord(body.unblock) ? body.unblock : undefined;
+  const raw = unblock ? unblock.sentence : body.sentence;
+  const sentence = typeof raw === "string" ? line(raw) : "";
+  let head = run
+    ? `Run stalled${seq > 1 ? " again" : ""} (${cause}): ${detail}`
+    : sentence && detail.endsWith(` ${sentence}`)
+      ? detail.slice(0, -(sentence.length + 1))
+      : detail;
+  if (!head.endsWith(".") && !head.endsWith(")")) head += ".";
+  const lines = [`⛔ ${head}`];
+  const recommended = body.recommended;
+  if (sentence && typeof recommended === "string" && failureActions(body).includes(recommended)) {
+    lines.push(`Most likely fix: ${labelFor(recommended, { body })}. ${sentence}`);
+  } else if (sentence && ident(recommended)) {
+    const name = String(recommended).replace(/_/g, " ");
+    lines.push(`Most likely fix: ${name.charAt(0).toUpperCase()}${name.slice(1)}. ${sentence}`);
+  } else if (sentence) {
+    lines.push(sentence);
+  }
+  const previous = Array.isArray(stall.previous) ? stall.previous.slice(0, MAX_EARLIER) : [];
+  const earlier = previous.flatMap((p) =>
+    isRecord(p) && typeof p.seq === "number" && p.seq >= 1 ? [`#${p.seq} ${ident(p.cause) ?? "stalled"}`] : [],
+  );
+  if (earlier.length) lines.push(`Earlier stalls: ${earlier.join(", ")}`);
+  return { lines, top: [] };
+}
+
+function costNote(body: Body): string {
+  const note = body.cost_note;
+  return typeof note === "string" && note.startsWith("cost incomplete") ? ` (${line(note).slice(0, 100)})` : " (cost incomplete)";
+}
+
+function capLines(body: Body, cap: Record<string, unknown>): Facts | null {
+  const kind = cap.kind as CapKind;
+  const used = num(cap.used);
+  const allowed = num(cap.cap);
+  if (!CAP_KINDS.includes(kind) || used === undefined || allowed === undefined) return null;
+  const budget = isRecord(body.budget) ? body.budget : {};
+  const complete = budget.cost_complete !== false;
+  let head = `⛔ ${CAP_WORDS[kind]} reached: ${pair(kind, used, allowed)}`;
+  if (kind === "cost_usd" && !complete) head += costNote(body);
+  const lines = [`${head}.`];
+  lines.push(body.reached === "start" ? "The step was not started." : "The run was stopped; its worktree is kept.");
+  const extend = isRecord(body.extend) ? body.extend : {};
+  const more = num(extend.amount);
+  if (extend.kind === kind && more !== undefined) {
+    const p = extend.percent;
+    const share = typeof p === "number" && Number.isInteger(p) && p > 0 && p <= 1000 ? ` (${p}%)` : "";
+    lines.push(`Extend adds ${amount(kind, more)}${share}.`);
+  }
+  const words: Record<CapKind, string> = { minutes: "Agent time", tokens: "tokens", cost_usd: "cost" };
+  const others = CAP_KINDS.flatMap((other) => {
+    const part = budget[other];
+    if (other === kind || !isRecord(part)) return [];
+    const got = num(part.used);
+    if (got === undefined) return [];
+    let text = pair(other, got, num(part.cap), false);
+    if (other === "cost_usd" && !complete) text += costNote(body);
+    return [`${words[other]}: ${text}`];
+  });
+  if (others.length) lines.push(others.join(" · "));
+  const top = (Array.isArray(body.top_runs) ? body.top_runs.slice(0, 3) : []).flatMap((r) => {
+    if (!isRecord(r) || typeof r.tokens !== "number" || r.tokens < 0) return [];
+    return [`${stepWord(r.step_kind)} · ${alias(r.account) ?? "no account"} · ${tokens(r.tokens)} tokens`];
+  });
+  return { lines, top };
+}
+
+function FailureFacts({ facts }: { facts: Facts }) {
+  return (
+    <div className="m4r-facts">
+      {facts.lines.map((text, i) => (
+        <p key={i} className={i === 0 ? "cause" : "small"}>
+          {text}
+        </p>
+      ))}
+      {facts.top.length > 0 && (
+        <>
+          <p className="small muted">Top runs by tokens:</p>
+          <ul className="small" aria-label="Top runs by tokens">
+            {facts.top.map((text, i) => (
+              <li key={i}>{text}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface ShownHook {
+  source: string;
+  event: string;
+  matcher: string | null;
+  command: string;
+}
+
+function shownHooks(value: unknown): ShownHook[] {
+  return (Array.isArray(value) ? value : []).flatMap((h) =>
+    isRecord(h) && typeof h.source === "string" && typeof h.command === "string"
+      ? [{ source: h.source, event: str(h.event), matcher: typeof h.matcher === "string" ? h.matcher : null, command: h.command }]
+      : [],
+  );
+}
+
+/** A hook question's builder-written parts, as text: the failed hook's
+ * output tail, the hooks a worktree added or removed. */
+function HookFacts({ body }: { body: Body }) {
+  if (body.error_kind === "hook_failed") {
+    const tail = str(body.output_tail);
+    if (!tail) return null;
+    return (
+      <>
+        <p className="small muted">The hook's output (from the repo's code; shown as text):</p>
+        <pre className="input tail" aria-label="Hook output">
+          {tail}
+        </pre>
+      </>
+    );
+  }
+  if (body.error_kind !== "hook_config") return null;
+  const groups: [string, ShownHook[]][] = [
+    ["Hooks added", shownHooks(body.hooks)],
+    ["Hooks removed", shownHooks(body.removed)],
+  ];
+  return (
+    <>
+      {groups.map(([name, hooks]) =>
+        hooks.length === 0 ? null : (
+          <div key={name}>
+            <p className="small muted">{name} (written in the worktree; shown as text):</p>
+            <ul className="small hooks" aria-label={name}>
+              {hooks.map((h, i) => (
+                <li key={i}>
+                  <span>
+                    {h.source} · {h.event} · {h.matcher ?? "any"}
+                  </span>
+                  <code className="plain">{h.command}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ),
+      )}
+    </>
+  );
+}
+// end M4R Task 13

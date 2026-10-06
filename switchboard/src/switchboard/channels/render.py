@@ -96,6 +96,18 @@ class DashboardOnly(ValueError):
     """The button's action happens on the dashboard only (plan editing)."""
 
 
+# M4R final fix P (security review 4)
+class HooksDashboardOnly(DashboardOnly):
+    """`allow` of a hook_config question: reviewed and allowed on the
+    dashboard only (a forged or stale tap; Telegram offers no such button)."""
+
+
+HOOK_ALLOW_LINE = (
+    "To allow these hooks, review them on the dashboard: Telegram shows counts only."
+)
+# end M4R final fix P
+
+
 GATE_TOKENS = {"a": "approve", "r": "request_changes", "e": "edit", "c": "cancel"}
 MAX_SUMMARY = 800
 MAX_PACKETS = 5
@@ -115,23 +127,72 @@ def operator_facing(q: Question) -> bool:
 def action_label(action: Any, workflow: str | None = None) -> str:
     """M4b final fix 6: a workflow kind's own label (`<kind>.<action>` in
     the shared table, e.g. `review_stack.cancel` "Cancel review") before
-    the shared one."""
+    the shared one.
+
+    UNUSED since M4R Task 13: `labelled` (the same order, plus the body's
+    label set and Extend's percent) replaced it in this module; kept, not
+    deleted."""
     a = str(action)
     if workflow and (own := _ACTION_LABELS.get(f"{workflow}.{a}")):
         return own
     return _ACTION_LABELS.get(a, a.capitalize())
 
 
-def _action_buttons(q: Question, workflow: str | None = None) -> Buttons:
-    row: list[dict[str, str]] = []
-    own_rows: Buttons = []
+# M4R final fix P (P3): the one keyboard rule for failure and gate questions.
+# A button whose label is longer than LONG_LABEL characters gets a row of its
+# own; short ones share a row (the first one's place), in `actions` order, so
+# the recommended action stays first. Cancel and Stop are never on a shared
+# row (a destructive tap next to Take over or Continue is a mis-tap): always
+# on a workflow question, and on a run question once its body names a label
+# set (stall, budget; an M1-shaped failure keeps its one short row). The
+# actions in `_OWN_ROW` (retry_other_account, publish_draft) stay last on
+# their own row, as before. The callback token is the index in `actions`,
+# whatever the row.
+LONG_LABEL = 16
+_DESTRUCTIVE = frozenset({"cancel", "stop"})
+
+
+def _hidden_on_telegram(q: Question, action: Any) -> bool:
+    """M4R final fix P (security review 4): `allow` of a `hook_config`
+    question is answered on the dashboard only. Telegram shows counts and
+    file names, never the hooks, so an Allow tap there would bind a set the
+    operator never saw. The body keeps `allow` in `actions` (the dashboard
+    reads it), and the buttons keep their index."""
+    return str(action) == "allow" and q.body.get("error_kind") == "hook_config"
+
+
+def _action_rows(q: Question, workflow: str | None = None) -> Buttons:
+    alone = q.run_id is None or label_set(q.body) is not None
+    rows: Buttons = []
+    shared: list[dict[str, str]] | None = None
+    last: Buttons = []
     for i, a in enumerate(q.body.get("actions", [])):
-        b = _button(action_label(a, workflow), q.id, str(i))
+        if _hidden_on_telegram(q, a):
+            continue
+        # M4R Task 13: the body's label set (`labels`) too, and Extend's
+        # percent filled in.
+        label = labelled(a, workflow=workflow, body=q.body)
+        # end M4R Task 13
+        b = _button(label, q.id, str(i))
         if str(a) in _OWN_ROW:
-            own_rows.append([b])
+            last.append([b])
+        elif len(label) > LONG_LABEL or (alone and str(a) in _DESTRUCTIVE):
+            rows.append([b])
+        elif shared is None:
+            shared = [b]
+            rows.append(shared)
         else:
-            row.append(b)
-    return ([row] if row else []) + own_rows
+            shared.append(b)
+    return rows + last
+
+
+# end M4R final fix P
+
+
+def _action_buttons(q: Question, workflow: str | None = None) -> Buttons:
+    # M4R final fix P (P3): see `_action_rows`.
+    return _action_rows(q, workflow)
+    # end M4R final fix P
 
 
 def _packet_lines(packets: Any) -> list[str]:
@@ -220,8 +281,21 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
         ]
         if q.body.get("summary_plain"):
             lines.insert(1, str(q.body["summary_plain"]))
+        # M4R Task 13: a stall or cap question reads its own facts.
+        lines = failure_lines(q.body) or lines
+        # end M4R Task 13
+        # M4R final fix P (security review 4): Allow is the dashboard's.
+        if q.body.get("error_kind") == "hook_config" and any(
+            _hidden_on_telegram(q, a) for a in q.body.get("actions", [])
+        ):
+            lines.append(HOOK_ALLOW_LINE)
+        # end M4R final fix P
         body = "\n".join(lines)
-        buttons = _action_buttons(q)
+        # M4R Task 9: a body's own label set (`labels: "stall"` reads
+        # `stall.<action>` in the shared table: Continue / Take over / Scrap).
+        labels = q.body.get("labels")
+        buttons = _action_buttons(q, labels if isinstance(labels, str) else None)
+        # end M4R Task 9
     else:
         body = f"A {q.kind} question about this delivery."
         hint = "Answer it in the dashboard."
@@ -315,6 +389,10 @@ def _render_stack_question(q: Question, task: Task, link: str) -> Rendered:
             else q.body.get("detail", "")
         )
         body = f"Stack review stopped ({error_kind}): {detail}"
+        # M4R Task 13: a stall or cap question reads its own facts.
+        if own := failure_lines(q.body):
+            body = "\n".join(own)
+        # end M4R Task 13
         buttons = _action_buttons(q, kind)
     else:
         body = f"A {q.kind} question about this stack review."
@@ -343,9 +421,18 @@ def _workflow_callback(
         raise ValueError(f"bad button token {token!r}")
     actions = q.body.get("actions", [])
     action = actions[_index(token, len(actions))]
-    if workflow:  # M4b final fix 6
-        return {"action": action}, action_label(action, workflow)
-    return {"action": action}, _ACTION_LABELS.get(str(action), str(action))
+    # M4R final fix P (security review 4): no Allow from Telegram.
+    if _hidden_on_telegram(q, action):
+        raise HooksDashboardOnly("review and allow the hooks on the dashboard")
+    # end M4R final fix P
+    # M4R Task 13: the label of the button tapped: the workflow kind's own
+    # (M4b final fix 6), the body's label set, the shared one; an unknown
+    # action reads capitalised for a workflow kind, else as sent (as before).
+    default = None if workflow else str(action)
+    return {"action": action}, labelled(
+        action, workflow=workflow, body=q.body, default=default
+    )
+    # end M4R Task 13
 
 
 # end M4 Task 9
@@ -353,7 +440,10 @@ def _workflow_callback(
 
 def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendered:
     link = question_link(base_url, q.id)
-    head = f"❓ {task.title} · run {run.id} · {run.runtime}"
+    # M4R Task 13: `agent_title`, never a Linear title (spec §6.4); the
+    # same text as before for every other task.
+    head = f"❓ {agent_title(task)} · run {run.id} · {run.runtime}"
+    # end M4R Task 13
     buttons: Buttons | None = None
     hint = ""
     if q.kind in ("permission", "approval"):
@@ -368,22 +458,19 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
             f"Run failed ({q.body.get('error_kind', 'error')}): "
             f"{q.body.get('detail', '')}"
         )
+        # M4R Task 13: a manual run's stall or cap question.
+        if own := failure_lines(q.body, run=True):
+            body = "\n".join(own)
+        # end M4R Task 13
         actions = q.body.get("actions", [])
         if actions:
             # retry_other_account gets its own row: its label is long and four
             # buttons on one row are truncated on a phone. The callback token
             # stays the index into `actions`.
-            row: list[dict[str, str]] = []
-            own_rows: Buttons = []
-            for i, a in enumerate(actions):
-                b = _button(
-                    _ACTION_LABELS.get(str(a), str(a).capitalize()), q.id, str(i)
-                )
-                if str(a) in _OWN_ROW:
-                    own_rows.append([b])
-                else:
-                    row.append(b)
-            buttons = ([row] if row else []) + own_rows
+            # M4R final fix P (P3): the body's label set (stall, budget) and
+            # the one row rule, `_action_rows`.
+            buttons = _action_rows(q)
+            # end M4R final fix P
     elif q.kind == "decision":
         lines: list[str] = []
         items = _items(q)
@@ -473,7 +560,9 @@ def callback_to_answer(
     if q.kind == "failure":
         actions = q.body.get("actions", [])
         action = actions[_index(token, len(actions))]
-        return {"action": action}, _ACTION_LABELS.get(str(action), str(action))
+        # M4R Task 13: the label of the button tapped (the body's label set).
+        return {"action": action}, labelled(action, body=q.body, default=str(action))
+        # end M4R Task 13
     if q.kind == "decision" and (choice := _choice_question(q)) is not None:
         options = choice["options"]
         label = str(options[_index(token, len(options))].get("label"))
@@ -512,3 +601,246 @@ def answered_text(original: str, choice: str) -> str:
     if len(choice) > 200:
         choice = choice[:199] + "…"
     return truncate(f"{original}\n\n✓ {choice}", "", limit=4000)
+
+
+# M4R Task 13: stall, cap and hook questions (spec §6, §6.4, §7.4, §9.2, §10).
+# Telegram gets Switchboard's words only: the Core-written `detail` and the
+# unblock `sentence` (Tasks 9, 10), cap numbers, step kinds, causes and
+# account aliases. Never a stall's evidence, a hook's output tail or a
+# planted hook's command (the dashboard shows those, as text), and never a
+# plan entry's input (it carries the stalled step's input).
+_LABEL_SET = re.compile(r"[a-z][a-z_]{0,39}")
+_IDENT = re.compile(r"[a-z][a-z_]{0,39}")
+_ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+PERCENT = "{percent}"
+MAX_LINE = 400
+MAX_EARLIER = 5
+MAX_TOP_RUNS = 3
+_CAP_WORDS = {
+    "minutes": "Agent-time cap",
+    "tokens": "Token cap",
+    "cost_usd": "Cost cap",
+}
+_OTHER_CAPS = (("minutes", "Agent time"), ("tokens", "tokens"), ("cost_usd", "cost"))
+# M4R final fix P: millions only from 1,000,000 (100,000 read "0.1M of 0.1M").
+_TOKENS_IN_MILLIONS = 1_000_000
+# end M4R final fix P
+
+
+def label_set(body: dict[str, Any]) -> str | None:
+    """The body's own label set (`labels: "stall"` reads `stall.<action>`),
+    or None when it names none or something that is not a plain name."""
+    value = body.get("labels")
+    return value if isinstance(value, str) and _LABEL_SET.fullmatch(value) else None
+
+
+def _percent(body: dict[str, Any]) -> int | None:
+    extend = body.get("extend")
+    value = extend.get("percent") if isinstance(extend, dict) else None
+    return value if type(value) is int and 0 < value <= 1000 else None
+
+
+def labelled(
+    action: Any,
+    *,
+    workflow: str | None = None,
+    body: dict[str, Any] | None = None,
+    default: str | None = None,
+) -> str:
+    """An action's label: the workflow kind's own (`review_stack.cancel`),
+    then the body's label set (`stall.retry_step`), then the shared one.
+    A label holding `{percent}` takes Extend's percent from the body; with
+    none, " by {percent}%" is dropped ("Extend and continue"), never shown as
+    a placeholder. An action with no label: `default`, else the name
+    capitalised."""
+    a = str(action)
+    body = body or {}
+    for prefix in (workflow, label_set(body)):
+        text = _ACTION_LABELS.get(f"{prefix}.{a}") if prefix else None
+        if text is None:
+            continue
+        if PERCENT in text:
+            percent = _percent(body)
+            if percent is None:
+                text = text.replace(f" by {PERCENT}%", "")
+            else:
+                text = text.replace(PERCENT, str(percent))
+            if PERCENT in text:
+                continue
+        return text
+    plain = _ACTION_LABELS.get(a)
+    if plain is not None and PERCENT not in plain:
+        return plain
+    return a.capitalize() if default is None else default
+
+
+def _line(value: Any, cap: int = MAX_LINE) -> str:
+    return " ".join(str(value).split())[:cap]
+
+
+def _ident(value: Any) -> str | None:
+    return value if isinstance(value, str) and _IDENT.fullmatch(value) else None
+
+
+def _count(value: Any) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if value != value or abs(value) >= 2**53:  # NaN, absurd
+        return None
+    return float(value)
+
+
+def failure_lines(body: dict[str, Any], *, run: bool = False) -> list[str] | None:
+    """The lines of a stall (`error_kind` stalled, with its `stall` facts)
+    or cap (`budget`, with its `cap`) question; None for any other body,
+    which keeps its M4 rendering. `run`: a manual run's run question."""
+    kind = body.get("error_kind")
+    if kind == "stalled" and isinstance(body.get("stall"), dict):
+        return _stall_lines(body, run=run)
+    if kind == "budget" and isinstance(body.get("cap"), dict):
+        return _cap_lines(body)
+    return None
+
+
+def _stall_lines(body: dict[str, Any], *, run: bool) -> list[str]:
+    """The cause line, the one action that unblocks it, the earlier stalls
+    (spec §6.2, §6.3)."""
+    stall = body["stall"]
+    cause = _ident(stall.get("cause")) or "stalled"
+    seq = _count(stall.get("seq")) or 1
+    detail = _line(body.get("detail", ""))
+    unblock = body.get("unblock")
+    raw = unblock.get("sentence") if isinstance(unblock, dict) else body.get("sentence")
+    sentence = _line(raw) if isinstance(raw, str) else ""
+    if run:  # Task 10: the detail is the verdict's (no sentence in it)
+        again = " again" if seq > 1 else ""
+        head = f"Run stalled{again} ({cause}): {detail}"
+    else:  # Task 9: "<Step> stalled again (<cause>): <verdict>. <sentence>"
+        head = detail.removesuffix(f" {sentence}") if sentence else detail
+    lines = [f"⛔ {head}" if head.endswith((".", ")")) else f"⛔ {head}."]
+    recommended = body.get("recommended")
+    actions = [a for a in body.get("actions", []) if isinstance(a, str)]
+    if sentence and recommended in actions:
+        fix = labelled(recommended, body=body)
+        lines.append(f"Most likely fix: {fix}. {sentence}")
+    elif sentence and (name := _ident(recommended)):
+        fix = name.replace("_", " ").capitalize()
+        lines.append(f"Most likely fix: {fix}. {sentence}")
+    elif sentence:
+        lines.append(sentence)
+    previous = stall.get("previous")
+    earlier = [
+        f"#{n} {_ident(p.get('cause')) or 'stalled'}"
+        for p in (previous if isinstance(previous, list) else [])[:MAX_EARLIER]
+        if isinstance(p, dict) and (n := _count(p.get("seq")))
+    ]
+    if earlier:
+        lines.append("Earlier stalls: " + ", ".join(earlier))
+    return lines
+
+
+def _tokens(value: float) -> str:
+    if value >= _TOKENS_IN_MILLIONS:
+        return f"{value / 1_000_000:,.1f}M"
+    return f"{round(value):,}"
+
+
+def _minutes(value: float) -> str:
+    return f"{value:,.1f}".removesuffix(".0")
+
+
+def amount(kind: str, value: float) -> str:
+    """A cap value with its unit: "1.3M tokens", "42.5 min", "$6.20"."""
+    if kind == "tokens":
+        return f"{_tokens(value)} tokens"
+    if kind == "minutes":
+        return f"{_minutes(value)} min"
+    return f"${value:,.2f}"
+
+
+def _pair(kind: str, used: float, cap: float | None, *, unit: bool = True) -> str:
+    """Used against the cap: "1.3M of 1.0M tokens", "181 of 180 min",
+    "$6.20 of $60.00"; "(no cap)" when that cap is off."""
+    if cap is None:
+        return f"{amount(kind, used)} (no cap)"
+    if kind == "tokens":
+        return f"{_tokens(used)} of {_tokens(cap)}" + (" tokens" if unit else "")
+    if kind == "minutes":
+        return f"{_minutes(used)} of {_minutes(cap)} min"
+    return f"${used:,.2f} of ${cap:,.2f}"
+
+
+def _cost_note(body: dict[str, Any]) -> str:
+    note = body.get("cost_note")
+    if isinstance(note, str) and note.startswith("cost incomplete"):
+        return f" ({_line(note, 100)})"
+    return " (cost incomplete)"
+
+
+def _cap_lines(body: dict[str, Any]) -> list[str] | None:
+    """The cap reached (used of allowed, with units), what was stopped, what
+    Extend adds, the other caps, the top runs by tokens (spec §7.4)."""
+    cap = body["cap"]
+    kind = cap.get("kind")
+    used, allowed = _number(cap.get("used")), _number(cap.get("cap"))
+    if kind not in _CAP_WORDS or used is None or allowed is None:
+        return None
+    budget = body.get("budget") if isinstance(body.get("budget"), dict) else {}
+    complete = budget.get("cost_complete") is not False
+    head = f"⛔ {_CAP_WORDS[kind]} reached: {_pair(kind, used, allowed)}"
+    if kind == "cost_usd" and not complete:
+        head += _cost_note(body)
+    lines = [head + "."]
+    if body.get("reached") == "start":
+        lines.append("The step was not started.")
+    else:
+        lines.append("The run was stopped; its worktree is kept.")
+    extend = body.get("extend") if isinstance(body.get("extend"), dict) else {}
+    more = _number(extend.get("amount"))
+    if extend.get("kind") == kind and more is not None:
+        percent = _percent(body)
+        share = f" ({percent}%)" if percent else ""
+        lines.append(f"Extend adds {amount(kind, more)}{share}.")
+    others = []
+    for other, word in _OTHER_CAPS:
+        part = budget.get(other)
+        if other == kind or not isinstance(part, dict):
+            continue
+        got = _number(part.get("used"))
+        if got is None:
+            continue
+        text = _pair(other, got, _number(part.get("cap")), unit=False)
+        if other == "cost_usd" and not complete:
+            text += _cost_note(body)
+        others.append(f"{word}: {text}")
+    if others:
+        lines.append(" · ".join(others))
+    rows = []
+    top = body.get("top_runs")
+    for r in (top if isinstance(top, list) else [])[:MAX_TOP_RUNS]:
+        tokens = _count(r.get("tokens")) if isinstance(r, dict) else None
+        if tokens is None:
+            continue
+        step = _ident(r.get("step_kind"))
+        what = _step_word(step) if step else "Manual run"
+        acct = r.get("account")
+        who = acct if isinstance(acct, str) and _ALIAS.fullmatch(acct) else "no account"
+        rows.append(f"• {what} · {who} · {_tokens(tokens)} tokens")
+    if rows:
+        lines.append("Top runs by tokens:")
+        lines += rows
+    return lines
+
+
+def _step_word(kind: str) -> str:
+    """How the operator reads a step kind ("Build", "PR review")."""
+    from switchboard.core.stalls import step_label
+
+    return step_label(kind)
+
+
+# end M4R Task 13

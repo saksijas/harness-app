@@ -297,6 +297,80 @@ def t18_write(spec: dict) -> None:
 # end M4 Task 18
 
 
+# M4R Task 3: turn steps for the heartbeat and usage scenarios (M4R Tasks 15
+# and 16). Each is deterministic: the script drives it, never a clock.
+#   {"hang": true}: the turn goes no further: no more notifications and no
+#     turn/completed, even after turn/interrupt. Requests are still answered
+#     and EOF still ends the process (the model hangs, not the server).
+#   {"command_started": {"id": "c1", "command": "pytest -q"}}: item/started
+#     for a commandExecution, in codex-cli 0.159.3's ThreadItem shape.
+#   {"command_done": {"id": "c1", "exit": 0}}: its item/completed, status
+#     completed for exit 0 and failed otherwise, with the exit code.
+#   {"token_usage": {"total": {...}, "last": {...}}}: thread/tokenUsage/updated
+#     with the value as `tokenUsage`, as given (a test can drop fields).
+M4R_HANG = "hang"
+
+
+def m4r_item_params(item: dict, stamp: str) -> dict:
+    return {
+        "threadId": state["thread"],
+        "turnId": f"turn_{state['turn']}",
+        stamp: 0,
+        "item": item,
+    }
+
+
+def m4r_command_item(spec: dict, status: str, exit_code) -> dict:
+    commands = state.setdefault("m4r_commands", {})
+    if "command" in spec:
+        commands[spec["id"]] = spec["command"]
+    done = status != "inProgress"
+    return {
+        "type": "commandExecution",
+        "id": spec["id"],
+        "command": commands.get(spec["id"], ""),
+        "cwd": state.get("cwd") or os.getcwd(),
+        "commandActions": [],
+        "status": status,
+        "source": "agent",
+        "processId": None,
+        "aggregatedOutput": "" if done else None,
+        "exitCode": exit_code,
+        "durationMs": 0 if done else None,
+    }
+
+
+def m4r_step(step: dict) -> str | None:
+    """Run one M4R verb: its name, or None when the step is not one."""
+    if step.get(M4R_HANG):
+        return M4R_HANG
+    if "command_started" in step:
+        item = m4r_command_item(step["command_started"], "inProgress", None)
+        params = m4r_item_params(item, "startedAtMs")
+        send({"method": "item/started", "params": params})
+        return "command_started"
+    if "command_done" in step:
+        code = step["command_done"].get("exit", 0)
+        status = "completed" if code == 0 else "failed"
+        item = m4r_command_item(step["command_done"], status, code)
+        params = m4r_item_params(item, "completedAtMs")
+        send({"method": "item/completed", "params": params})
+        return "command_done"
+    if "token_usage" in step:
+        usage = {"modelContextWindow": None, **step["token_usage"]}
+        params = {
+            "threadId": state["thread"],
+            "turnId": f"turn_{state['turn']}",
+            "tokenUsage": usage,
+        }
+        send({"method": "thread/tokenUsage/updated", "params": params})
+        return "token_usage"
+    return None
+
+
+# end M4R Task 3
+
+
 def run_steps(steps: list) -> None:
     done = False
     for step in steps:
@@ -345,6 +419,10 @@ def run_steps(steps: list) -> None:
         elif "write" in step:
             t18_write(step["write"])
         # end M4 Task 18
+        # M4R Task 3
+        elif m4r_step(step) == M4R_HANG:  # the other verbs ran in m4r_step
+            return  # the turn never ends: no turn/completed
+        # end M4R Task 3
     if not done:
         complete(None)
 

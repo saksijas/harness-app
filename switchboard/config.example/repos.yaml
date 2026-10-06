@@ -125,3 +125,25 @@ repos: []
 #     # its id). Use it when two repos share a team; a repo whose project
 #     # matches wins over one with linear_team only.
 #     linear_project: Switchboard
+#     # --- Hooks (M4R) -------------------------------------------------------
+#     # Operator hooks at fixed points of a delivery. Only this file (and
+#     # switchboard.yaml's hooks.events) can define them: a repo file, an
+#     # agent or the API cannot. A hook is an argv list, never a shell string.
+#     # It runs in the same offline sandbox as validation (server:
+#     # `check-worker hook`, as sbworker), with the build worktree writable,
+#     # while no agent run is in it. Its environment is fixed plus SB_HOOK_PHASE,
+#     # SB_TASK_ID and SB_REPO.
+#     # Phases: after_create, before_run, after_run, before_publish,
+#     # before_remove. Fatal by default: after_create, before_run, before_publish
+#     # (a failure fails the step with a question and nothing starts or pushes);
+#     # not fatal: after_run, before_remove (a failure is recorded, a warning is
+#     # shown on the task's Health card, and the work goes on). `fatal:` flips it.
+#     hooks:
+#       - name: bootstrap
+#         phase: after_create          # once, after the build worktree exists
+#         run: [make, bootstrap-offline]
+#         cwd: .                       # relative to the worktree, no '..'
+#         timeout_seconds: 600         # 1..3600
+#       - name: lint-report
+#         phase: after_run             # after every build run ends
+#         run: [uv, run, --offline, ruff, check, --exit-zero, .]

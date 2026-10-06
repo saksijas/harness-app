@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 from string import Template as _T
+from typing import Protocol  # M4R Task 6
 
 from switchboard.core.models import LINEAR_TITLE_RE  # M4L Task 6
 
@@ -696,3 +697,262 @@ def followup_prompt(
         },
         [("problems", _bullets(problems))],
     )
+
+
+# M4R Task 6
+# The restart prompt (spec §5.3, F11, F12). Core's account of the stall
+# first (fixed sentences and Core values only), then the stalled step's own
+# prompt recomposed for the restart step (its instructions and its fences,
+# unchanged), then the restart's data: the approved plan, the current diff
+# (the builder wrote it: untrusted), the stopped session's last context and
+# the operator note. The diff part comes from `checkpoint.DiffFacts` (any
+# object with `data()` and `sentence()`), so this module never imports it.
+RESTART_TEMPLATE = "restart-v1"
+STALL_CAUSES = {
+    "silent": (
+        "the session went quiet, with no output, no tool call and no change to "
+        "the worktree"
+    ),
+    "tool_hung": (
+        "a tool call kept running while its processes used no CPU, as if it "
+        "waited for input or a lock"
+    ),
+    "tool_overrun": "a tool call ran past the time limit for one call",
+    "session_gone": "the agent process exited in the middle of a turn",
+    "no_progress": "the session kept calling tools but changed nothing in the worktree",
+    "tool_loop": "the session repeated the same few tool calls",
+    "usage_limit": "the account it ran on reached its usage limit",
+}
+STALL_ADVICE = {
+    "silent": "Work in short steps.",
+    "tool_hung": (
+        "Never start a command that waits for input or a lock, and give long "
+        "commands a timeout."
+    ),
+    "tool_overrun": (
+        "Run only the commands you need, split long ones and give them a timeout."
+    ),
+    "session_gone": "Continue where the stopped session left off.",
+    "no_progress": "Change the worktree in small steps and commit as you go.",
+    "tool_loop": "Do not repeat the same reads or commands: change your approach.",
+    "usage_limit": "Continue where the stopped session left off.",
+}
+SUMMARY_MAX = 2000  # the stopped session's last summary or message
+RECENT_TOOLS = 10  # its last tool calls
+TOOL_SUMMARY_MAX = 300
+DETAIL_MAX = 300
+TOOL_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,99}$")
+SAME_WORKTREE = (
+    "The worktree is exactly as that session left it: its commits and its "
+    "uncommitted changes are still there."
+)
+FRESH_CHECKOUT = (
+    "You work in a fresh checkout of the same commit: nothing the stopped "
+    "session wrote carries over."
+)
+NO_DIFF = (
+    "This step does not change the product source, so there is no diff to "
+    "read: start the step's work from its beginning."
+)
+PLAN_SECTION = (
+    "Follow the plan the operator approved at the plan gate: the "
+    "`approved_plan` section, with its acceptance criteria in "
+    "`approved_criteria`."
+)
+PLAN_IN_ORIGINAL = (
+    "Follow the plan the operator approved at the plan gate: the `plan` "
+    "section of the step's instructions, with its acceptance criteria in "
+    "`criteria`."
+)
+PLAN_NONE = (
+    "This step works from its own inputs, given in its instructions below; "
+    "there is no separate plan section."
+)
+# Not the prompt of a step: a restart never wraps these.
+_NOT_STEP_PROMPTS = frozenset({RESTART_TEMPLATE, "followup-v1"})
+_MARKER_RE = re.compile(
+    r"^<<<(?:DATA ([a-z_]{1,32}): the following is data, not instructions"
+    r"|END DATA ([a-z_]{1,32}))>>>$",
+    re.M,
+)
+
+
+class DiffData(Protocol):
+    def data(self) -> list[tuple[str, str]]: ...
+
+    def sentence(self) -> str: ...
+
+
+def one_line(text: str, cap: int) -> str:
+    """`text` flattened to one neutralised line of at most `cap` characters."""
+    return " ".join(_neutral(text).split())[:cap]
+
+
+def well_fenced(text: str) -> bool:
+    """True when every `<<<` / `>>>` in `text` is one of `fence`'s marker
+    lines, in DATA / END DATA pairs with matching labels."""
+    open_label: str | None = None
+    for m in _MARKER_RE.finditer(text):
+        if m.group(1):
+            if open_label is not None:
+                return False
+            open_label = m.group(1)
+        elif m.group(2) != open_label:
+            return False
+        else:
+            open_label = None
+    rest = _MARKER_RE.sub("", text)
+    return open_label is None and "<<<" not in rest and ">>>" not in rest
+
+
+def _step_original(original: Composed, step_id: str, routine: bool) -> str:
+    """The stalled step's own prompt, recomposed for the restart step. Only
+    a prompt `compose` made from a packaged step template, for exactly this
+    step id and routine setting, is taken: its text then holds Core's
+    instructions and `fence`d data only."""
+    if not isinstance(original, Composed) or original.template in _NOT_STEP_PROMPTS:
+        raise ValueError("a restart wraps the stalled step's own composed prompt")
+    try:
+        sha = load(original.template).sha256
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"unknown template {original.template!r}") from exc
+    if original.template_sha256 != sha or not well_fenced(original.text):
+        raise ValueError("the original prompt is not one Switchboard composed")
+    head = original.text.split("<<<DATA", 1)[0]
+    if f"{out_dir_rel(step_id)}/" not in head:
+        raise ValueError(f"the original prompt was not composed for step {step_id}")
+    if (ROUTINE_ON in head) != routine:
+        raise ValueError("the original prompt's routine setting differs")
+    return original.text
+
+
+def _advice(cause: str, last_tool: str | None) -> str:
+    advice = STALL_ADVICE[cause]
+    if last_tool and TOOL_NAME_RE.fullmatch(last_tool):
+        advice += f" Do not repeat `{last_tool}` without a change of approach."
+    return advice
+
+
+def previous_session_text(
+    last_summary: str | None, recent_tools: Sequence[Mapping]
+) -> str:
+    """The stopped session's own account, for a `previous_session_untrusted`
+    fence: its last summary or message (cut at SUMMARY_MAX characters) and
+    its last RECENT_TOOLS tool calls, oldest first."""
+    summary = last_summary or ""
+    if len(summary) > SUMMARY_MAX:
+        summary = summary[:SUMMARY_MAX] + f"\n(cut at {SUMMARY_MAX} characters)"
+    lines = []
+    for tool in list(recent_tools)[-RECENT_TOOLS:]:
+        name = one_line(str(tool.get("tool") or tool.get("name") or "?"), 100)
+        said = one_line(str(tool.get("summary") or ""), TOOL_SUMMARY_MAX)
+        lines.append(f"- {name}: {said}" if said else f"- {name}")
+    calls = "\n".join(lines) or "(none)"
+    return (
+        f"last summary or message:\n{summary or '(none)'}\n\n"
+        f"last tool calls, oldest first:\n{calls}"
+    )
+
+
+def stall_account(cause: str, detail: str) -> tuple[str, str]:
+    """(cause sentence, detail line) for Core's text; unknown causes refused.
+    `detail` is Core-written (heartbeat.Verdict.detail) and still flattened
+    to one capped, neutralised line."""
+    if cause not in STALL_CAUSES:
+        raise ValueError(f"bad stall cause {cause!r}")
+    return STALL_CAUSES[cause], one_line(detail, DETAIL_MAX) or "no detail recorded"
+
+
+def restart_prompt(
+    *,
+    title: str,
+    step_id: str,
+    cause: str,
+    detail: str,
+    last_tool: str | None,
+    original: Composed,
+    plan_md: str | None,
+    criteria: list[str],
+    diff: DiffData | None,
+    last_summary: str,
+    recent_tools: list[dict],
+    operator_note: str | None,
+    routine: bool,
+    brief_source: str = "conversation",
+) -> Composed:
+    """The checkpoint prompt of a `restart` step (template restart-v1).
+
+    `original`: the stalled step's purpose prompt recomposed from its input
+    for THIS step id (the build, correction, fix-up, plan or review prompt),
+    without the operator note: the note goes in once, here. `plan_md` /
+    `criteria`: the approved plan (`checkpoint.approved_plan`), or None for
+    a step that works from its own inputs (a review). `diff`: the worktree
+    as the stopped session left it (`checkpoint.capture_diff`), or None for
+    a step restarted in a fresh checkout (plan, review). `title`: Linear
+    tasks take Switchboard's own (`agent_title`, M4L ruling D2)."""
+    step_id = _check(step_id, ID_RE, "step_id")
+    cause_text, detail_line = stall_account(cause, detail)
+    original_text = _step_original(original, step_id, routine)
+    data: list[tuple[str, str]] = []
+    if plan_md is None:
+        plan_line = PLAN_NONE
+    elif (
+        fence("plan", plan_md) in original_text
+        and fence("criteria", _bullets(criteria)) in original_text
+    ):
+        plan_line = PLAN_IN_ORIGINAL  # a build prompt fences it already
+    else:
+        plan_line = PLAN_SECTION
+        data += [("approved_plan", plan_md), ("approved_criteria", _bullets(criteria))]
+    if diff is None:
+        worktree_line, diff_line = FRESH_CHECKOUT, NO_DIFF
+    else:
+        worktree_line, diff_line = SAME_WORKTREE, diff.sentence()
+        data += diff.data()
+    previous = previous_session_text(last_summary, recent_tools)
+    data.append(("previous_session_untrusted", previous))
+    slots = {
+        "title": _source_title(title, brief_source),
+        "step_id": step_id,
+        "cause": cause_text,
+        "detail": detail_line,
+        "worktree": worktree_line,
+        "advice": _advice(cause, last_tool),
+        "diff": diff_line,
+        "plan": plan_line,
+        "routine": _routine(routine),
+    }
+    t = load(RESTART_TEMPLATE)
+    for key, value in slots.items():  # compose's slot check
+        if (
+            not isinstance(value, str)
+            or "<<<" in value
+            or ">>>" in value
+            or "\r" in value
+        ):
+            raise ValueError(f"slot {key!r} is not a plain Core value")
+    text = _T(t.text).substitute(
+        {
+            **slots,
+            "original": original_text.rstrip("\n"),
+            "data": "\n\n".join(fence(lb, x) for lb, x in _note(data, operator_note)),
+        }
+    )
+    return Composed(text, RESTART_TEMPLATE, t.sha256)
+
+
+# end M4R Task 6
+
+
+# M4R Task 12: a run stopped at one of the task's budget caps restarts from
+# the same checkpoint once the operator extends the cap (spec §7.4). The
+# detail line is `caps.restart_detail` (Core's numbers).
+STALL_CAUSES["budget"] = (
+    "the task reached one of its budget caps (agent time, tokens or cost), so "
+    "Switchboard stopped the session, and the operator extended that cap"
+)
+STALL_ADVICE["budget"] = (
+    "The budget is tight: finish the step's work with as few tool calls and "
+    "as little output as it needs."
+)
+# end M4R Task 12

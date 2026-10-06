@@ -86,7 +86,9 @@
         ],
         "buttons": [
           [
-            "Allow these changes",
+            "Allow these changes"
+          ],
+          [
             "Cancel review"
           ]
         ],

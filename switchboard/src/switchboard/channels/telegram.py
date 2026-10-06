@@ -11,6 +11,7 @@ import httpx
 
 from switchboard.channels.render import (
     DashboardOnly,  # M4 Task 9
+    HooksDashboardOnly,  # M4R final fix P
     NeedsText,  # M4 Task 9
     Rendered,
     answered_text,
@@ -428,6 +429,11 @@ class TelegramChannel:
         # M4 Task 9: plan-gate buttons that answer nothing.
         except NeedsText:
             return "Reply to this message with what to change."
+        # M4R final fix P (security review 4): Allow of a hook_config question.
+        except HooksDashboardOnly:
+            link = question_link(self.base_url, q.id)
+            return f"Review and allow these hooks on the dashboard. {link}"
+        # end M4R final fix P
         except DashboardOnly:
             link = str(q.body.get("plan_url") or "")
             return f"Editing is in the dashboard only. {link}".strip()
