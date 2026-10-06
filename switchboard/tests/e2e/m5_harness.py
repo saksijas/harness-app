@@ -644,3 +644,213 @@ def parity_env(monkeypatch: Any) -> None:
     for non-M5 modules only)."""
     monkeypatch.setenv(ENV_EXECUTOR, "langgraph")
     monkeypatch.delenv("SWITCHBOARD_UPDATE_ARTIFACTS", raising=False)
+
+
+# M5 Task 14 -------------------------------------------------------------------------
+# Helpers for the executor-pinning, question-bridge and capacity scenarios: a world
+# that changes its executor setting between restarts, several workflows in one world,
+# draft deliveries, and what the graph saves file holds.
+
+
+def focus(world: Any, wf_id: str) -> str:
+    """Make `wf_id` the delivery the world's helpers (`step`, `question`,
+    `snapshot`, ...) read; returns it."""
+    world.wf_id = wf_id
+    return wf_id
+
+
+def switch_executor(world: Any, name: str) -> None:
+    """The operator edits `delivery.executor` in switchboard.yaml; the next
+    `World.restart()` reads it. The world's own executor follows, so a LangGraph
+    start builds the harness's saver factory and the companion reads the saves."""
+    path = world.cfg / "switchboard.yaml"
+    data = yaml.safe_load(path.read_text())
+    data["delivery"]["executor"] = name
+    path.write_text(yaml.safe_dump(data))
+    world.executor = name
+
+
+def admit_draft(world: Any, title: str, body: str) -> tuple[str, str]:
+    """A dashboard delivery admitted as a draft (no executor is chosen until it
+    starts): `(task_id, workflow_id)`. The world's focus does not move."""
+    from switchboard.workflow import intake
+
+    async def go() -> Any:
+        brief = intake.FormSource().capture(
+            title=title, repo="app", body=body, now=world.core.clock()
+        )
+        return await intake.admit_delivery(
+            world.engine,
+            brief,
+            personas=intake.DeliveryPersonas(),
+            admitted_by="operator",
+            via="api",
+            start=False,
+        )
+
+    got = world.call(go)
+    assert not got.started and got.error is None, got
+    return got.task.id, got.workflow_id
+
+
+def start_draft(world: Any, task_id: str) -> str:
+    """Start a draft (what `start_delivery` does for the operator's Start); the
+    world focuses on it, and its workflow id is returned."""
+    from switchboard.workflow import intake
+
+    world.call(intake.start_delivery, world.engine, task_id, by="operator", via="api")
+    world.settle()
+    wf = world.call(records.workflow_for_task, world.core, task_id)
+    return focus(world, wf.id)
+
+
+def admitted_event(world: Any, wf_id: str) -> dict:
+    """The workflow's `workflow.admitted` event data: the executor, its graph
+    version and why."""
+    (event,) = events_of(world, wf_id, "workflow.admitted")
+    return {k: event[k] for k in ("executor", "executor_version", "executor_reason")}
+
+
+def events_of(world: Any, wf_id: str, kind: str) -> list[dict]:
+    return [
+        e
+        for e in world.call(world.core.events_for, "workflow", wf_id)
+        if e["kind"] == kind
+    ]
+
+
+def thread_row(world: Any, wf_id: str) -> dict | None:
+    """The workflow's `graph_threads` row as plain facts (None: no thread)."""
+
+    def read() -> dict | None:
+        row = records.graph_thread(world.core, wf_id)
+        if row is None:
+            return None
+        return {
+            "graph": row.graph,
+            "thread_id": row.thread_id,
+            "generation": row.generation,
+            "invocations": row.invocations,
+            "diverged": row.diverged,
+            "node": row.position.get("node"),
+            "interrupt": row.position.get("interrupt"),
+            "position": dict(row.position),
+        }
+
+    return world.call(read)
+
+
+def thread_count(world: Any) -> int:
+    def read() -> int:
+        row = world.core.conn.execute("SELECT COUNT(*) FROM graph_threads").fetchone()
+        return row[0]
+
+    return world.call(read)
+
+
+def save_counts(world: Any, wf_id: str) -> dict[str, int]:
+    """What the workflow's thread has in the graph saves file: `saves` (one per
+    save LangGraph wrote) and `writes` (the pending writes), read through a
+    read-only connection of its own (the saver's connection is never shared)."""
+    (saved,) = _saves_rows(
+        world, wf_id, "SELECT COUNT(*) FROM checkpoints WHERE thread_id = ?"
+    )[0]
+    (written,) = _saves_rows(
+        world, wf_id, "SELECT COUNT(*) FROM writes WHERE thread_id = ?"
+    )[0]
+    return {"saves": saved, "writes": written}
+
+
+def _saves_rows(world: Any, wf_id: str, sql: str) -> list[tuple]:
+    """`sql` on the workflow's thread (every `?` is its thread id) in the saves
+    file, through a read-only connection of its own."""
+    import sqlite3
+
+    from switchboard.workflow.graph import saves
+
+    thread = thread_row(world, wf_id)
+    assert thread is not None, f"{wf_id} has no graph thread"
+    path = saves.saves_path(world.config.settings)
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        return conn.execute(sql, (thread["thread_id"],) * sql.count("?")).fetchall()
+    finally:
+        conn.close()
+
+
+def resume_values(world: Any, wf_id: str) -> list[Any]:
+    """Every resume value the thread was ever sent, decoded with the strict
+    serializer: the saver keeps them as `__resume__` pending writes."""
+    from switchboard.workflow.graph import saves
+
+    serde = saves.strict_serde()
+    rows = _saves_rows(
+        world,
+        wf_id,
+        "SELECT type, value FROM writes WHERE thread_id = ?"
+        " AND channel = '__resume__' ORDER BY rowid",
+    )
+    return [serde.loads_typed((kind, value)) for kind, value in rows]
+
+
+def saves_contain(world: Any, wf_id: str, needle: bytes) -> bool:
+    """Whether `needle` appears anywhere in the thread's saves or pending
+    writes (the raw serialized bytes): an answer's text must never."""
+    rows = _saves_rows(
+        world,
+        wf_id,
+        "SELECT value FROM writes WHERE thread_id = ? UNION ALL"
+        " SELECT checkpoint FROM checkpoints WHERE thread_id = ? UNION ALL"
+        " SELECT CAST(metadata AS BLOB) FROM checkpoints WHERE thread_id = ?",
+    )
+    return any(needle in bytes(row[0] or b"") for row in rows)
+
+
+def task_detail(world: Any, task_id: str) -> dict:
+    r = world.api("GET", f"/api/tasks/{task_id}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def runs_per_step(world: Any, wf_id: str) -> dict[str, int]:
+    """`{"<seq>:<kind>": runs}` for the workflow's steps that ran (`effects`
+    reads the newest workflow; a world with several reads one by id)."""
+
+    def read() -> dict[str, int]:
+        out: dict[str, int] = {}
+        for step in records.steps_of(world.core, wf_id):
+            n = world.core.conn.execute(
+                "SELECT COUNT(*) FROM runs WHERE step_id = ?", (step.id,)
+            ).fetchone()[0]
+            if n:
+                out[f"{step.seq}:{step.kind}"] = n
+        return out
+
+    return world.call(read)
+
+
+def question_rows(world: Any, wf_id: str) -> list[list]:
+    """`[source, kind, status]` of every question of the workflow: its own
+    (`workflow`) and its runs' (`run`), oldest first within each."""
+
+    def read() -> list[list]:
+        conn = world.core.conn
+        own = conn.execute(
+            "SELECT kind, status FROM workflow_questions WHERE workflow_id = ?"
+            " ORDER BY rowid",
+            (wf_id,),
+        ).fetchall()
+        runs = conn.execute(
+            "SELECT q.kind, q.status FROM questions q JOIN runs r ON r.id = q.run_id"
+            " JOIN workflows w ON w.task_id = r.task_id WHERE w.id = ?"
+            " ORDER BY q.rowid",
+            (wf_id,),
+        ).fetchall()
+        return [["workflow", r["kind"], r["status"]] for r in own] + [
+            ["run", r["kind"], r["status"]] for r in runs
+        ]
+
+    return world.call(read)
+
+
+# end M5 Task 14
