@@ -272,6 +272,7 @@ it runs, with the date and the host. A mismatch is an open item, never an adjust
 | L10 | a 50 000-token cap on a small delivery | the cap question reaches Telegram; Extend continues from the checkpoint | by hand | pending the operator |
 | L11 | an event hook that writes its stdin to a file | the payload is exactly the nine keys; a failing script leaves the delivery green | by hand | pending the operator |
 | L12 | doctor on the server and the laptop | every M4R line ok or an accepted WARN | by hand | pending the operator |
+| L13 | laptop (final fix S-B): a Claude builder's `sleep 600 &` and `nohup sleep 600 &`, then a stop; again with the CLI killed mid-turn | both in the CLI's process group (`ps -o pid,pgid,sess`); none left after the stop or the kill; a command in a group of its own is an open item | by hand | pending the operator |
 
 Things the live run is most likely to change (each fails safe today): the Claude usage
 shape (L1: an unparsed shape records an event and leaves caps on what is known), whether a
