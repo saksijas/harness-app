@@ -549,7 +549,33 @@ as before.
 
 ### Final counts
 
-PENDING_GATE
+Final gate at `95a335c` (every build task, the wave-review fix and fix groups A, B and C
+merged), 2026-10-06:
+
+- **Full suite:** 6657 passed, 25 skipped, 29 deselected (live), **1 failed** (33m14s).
+  `test_dependency_licences::test_no_langchain_langsmith_sdk_or_pickle_imports` failed:
+  fix B silences the import-time deprecation warning by importing LangChain's warning
+  *class* in `workflow/graph/deps.py`, and the guard forbids every `langchain*` import. Fix
+  B's checks didn't include this test.
+  - Ruling: the warning class revives nothing and traces nothing. The guard now allowlists
+    exactly that one name, from that one module, in that one file, and the allowlist is
+    pinned by its own test.
+  - Any other LangChain import still fails: a probe import of `langchain_core.load` made
+    the guard fail.
+  - Fixed in `fdd2503`.
+- **`tests/e2e` second pass:** 170 passed. **LangGraph parity pass** (every `test_m4*`
+  under `SWITCHBOARD_E2E_EXECUTOR=langgraph`): 117 passed. Artifact drift after both
+  passes: none.
+- **ruff:** clean. **OpenAPI:** the generated schema equals `web-ui/openapi.json`.
+- **Web UI:** vitest 385 passed; build ok.
+- **Browser flows:** `e2e` 1, `e2e:m4` 2, `e2e:m4l` 1, `e2e:m4r` 1 and `e2e:m5` 1 passed.
+  - `e2e:m4b` failed on its artifact: Task 11's executor chip now shows "Python" on the
+    stack review's cards (5 lines added, nothing else). `e2e:m4b` was not among Task 11's
+    checks.
+  - The artifact is regenerated in `fdd2503`, and `e2e:m4b` passes.
+- **After `fdd2503`:** `test_dependency_licences` 18 passed, `e2e:m4b` passed, the docs tests
+  passed. The rest of the head since `95a335c` is docs and the main merge (#25, #26).
+- **Live checklist (L1-L5):** pending the operator.
 
 ## Ledger actuals
 
