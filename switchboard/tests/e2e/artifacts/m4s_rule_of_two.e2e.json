@@ -39,7 +39,12 @@
                 "plan_gate"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "secret_readable:linear_config_dir",
+                "secret_readable:telegram_token_file"
               ],
               "untrusted_input": [
                 "brief",
@@ -105,7 +110,12 @@
               "sensitive_access": [
                 "reads_repo",
                 "writes_worktree",
-                "shared_git"
+                "shared_git",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "secret_readable:linear_config_dir",
+                "secret_readable:telegram_token_file"
               ],
               "untrusted_input": [
                 "brief",
@@ -168,7 +178,12 @@
                 "operator_answers_sandbox_escapes"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "secret_readable:linear_config_dir",
+                "secret_readable:telegram_token_file"
               ],
               "untrusted_input": [
                 "brief",
@@ -227,7 +242,12 @@
                 "export_pasted_by_hand"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:claude-a",
+                "secret_readable:account:codex-a",
+                "secret_readable:gh_config_dir",
+                "secret_readable:linear_config_dir",
+                "secret_readable:telegram_token_file"
               ],
               "untrusted_input": [
                 "stack_prs_untrusted",
@@ -244,6 +264,23 @@
             "repo": "platform",
             "role": "stack_reviewer",
             "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "validation",
+            "runtime": "check",
             "violates": false
           },
           {
@@ -329,7 +366,8 @@
                 "plan_gate"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:codex-a"
               ],
               "untrusted_input": [
                 "brief",
@@ -395,7 +433,8 @@
               "sensitive_access": [
                 "reads_repo",
                 "writes_worktree",
-                "shared_git"
+                "shared_git",
+                "secret_readable:account:codex-a"
               ],
               "untrusted_input": [
                 "brief",
@@ -458,7 +497,8 @@
                 "operator_answers_sandbox_escapes"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:codex-a"
               ],
               "untrusted_input": [
                 "brief",
@@ -517,7 +557,8 @@
                 "export_pasted_by_hand"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:codex-a"
               ],
               "untrusted_input": [
                 "stack_prs_untrusted",
@@ -534,6 +575,23 @@
             "repo": "platform",
             "role": "stack_reviewer",
             "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "validation",
+            "runtime": "check",
             "violates": false
           },
           {
@@ -735,6 +793,11 @@
             "mcp": [],
             "policy_hook": true,
             "sandbox_domains": []
+          },
+          "validation/check": {
+            "mode": "server",
+            "network_off": true,
+            "network_refused": true
           }
         },
         "step": "1 every role, server mode",
@@ -774,7 +837,8 @@
                 "plan_gate"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:codex-a"
               ],
               "untrusted_input": [
                 "brief",
@@ -840,7 +904,8 @@
               "sensitive_access": [
                 "reads_repo",
                 "writes_worktree",
-                "shared_git"
+                "shared_git",
+                "secret_readable:account:codex-a"
               ],
               "untrusted_input": [
                 "brief",
@@ -903,7 +968,8 @@
                 "operator_answers_sandbox_escapes"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:codex-a"
               ],
               "untrusted_input": [
                 "brief",
@@ -962,7 +1028,8 @@
                 "export_pasted_by_hand"
               ],
               "sensitive_access": [
-                "reads_repo"
+                "reads_repo",
+                "secret_readable:account:codex-a"
               ],
               "untrusted_input": [
                 "stack_prs_untrusted",
@@ -979,6 +1046,23 @@
             "repo": "platform",
             "role": "stack_reviewer",
             "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "validation",
+            "runtime": "check",
             "violates": false
           },
           {

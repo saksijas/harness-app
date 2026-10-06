@@ -639,6 +639,8 @@ async def test_every_role_is_assessed_and_the_report_is_stable(tmp_path) -> None
         ("reviewer", "codex", "platform"),
         ("stack_reviewer", "claude", "platform"),
         ("stack_reviewer", "codex", "platform"),
+        # M4S final fix A (deliberate change): validation is a role too.
+        ("validation", "check", "platform"),
         ("orchestrator", "claude", None),
     ]
     assert first.table() == second.table()
@@ -724,7 +726,9 @@ async def test_tracker_tokens_never_reach_a_worker(
     assert set(source.secret_envs) <= set(surface.envs)
     assert {str(d) for d in dirs} <= {str(path) for _, path in surface.paths}
     report = await assess(cfg, tmp_path)
-    assert len(report.verdicts) == 9
+    # M4S final fix A (deliberate change; was 9): plus the validation role,
+    # whose launch env and argv are in `captured` (checked below).
+    assert len(report.verdicts) == 10
     for v in report.verdicts:
         assert v.error is None, v.summary()
         assert not [e for e in v.legs.external if e.startswith(SECRET_PREFIXES)]

@@ -43,6 +43,7 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import html  # M4S final fix A
 import math
 import re
 import unicodedata
@@ -683,3 +684,93 @@ def read_blobs(repo: RepoConfig, oids: list[str], *, cap: int) -> dict[str, Blob
                 continue
             got[oid] = Blob(size, b"".join(keep) if keep is not None else None)
     return got
+
+
+# M4S final fix A (C1): text Core is about to publish ------------------------------
+#
+# The final security review: a Codex reviewer (server: `sbcodex`) can read
+# its account's auth.json, and a diff can steer the token into the verdict
+# summary, which Core published verbatim (PR body, Linear write-back). The
+# commit scan above never read that text. `scan_published` runs the
+# secret-class detectors (provider shapes, private keys, credential
+# assignments, the same decoded through base64 and hex, random-looking
+# blobs, env and process dumps) over every text a channel is about to send,
+# each as given and with Core's own Markdown escaping undone (a backslash
+# before punctuation, zero-width joiners, HTML entities), so neutralising
+# agent text never hides a token from the scan. A finding names the text's
+# label and a line, never the text.
+PUBLISHED_KINDS = ("secret", "encoded_secret", "high_entropy", "env_dump", "ps_dump")
+LEAK = "Possible secret or data leak"
+_ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
+_INVISIBLE = re.compile("[\u200b-\u200d\u2060\ufeff]")
+
+
+def _unescaped(text: str) -> str:
+    """`text` with Core's Markdown escaping undone (body._line, _code,
+    _fenced, neutralise; the stack export's _unlink)."""
+    return html.unescape(_ESCAPED.sub(r"\1", _INVISIBLE.sub("", text)))
+
+
+def _path_entropy(out: ScanResult, label: str, no: int, text: str) -> None:
+    """`_entropy_blobs` for text Core writes about paths (a refusal naming
+    `/private/var/folders/...`, a file list): a blob holding `/` is judged
+    per segment, so a long path is not a random blob, while a token without
+    a slash (base64url, hex, a JWT part) is judged whole."""
+    covered = [(s, e) for s, e, _label in secrets_in(text)]
+    for m in _BLOB.finditer(text):
+        if _HASH_TOKEN.match(m.group(0)) or _HASH_PREFIX.search(text[: m.start()]):
+            continue
+        if any(s < m.end() and m.start() < e for s, e in covered):
+            continue
+        for part in m.group(0).split("/"):
+            classes = (
+                any(c.isupper() for c in part)
+                + any(c.islower() for c in part)
+                + any(c.isdigit() for c in part)
+            )
+            if len(part) >= 40 and classes == 3 and _entropy(part) >= ENTROPY_BITS:
+                out.add(
+                    "high_entropy",
+                    label,
+                    no,
+                    f"a {len(part)}-character random-looking blob",
+                )
+
+
+def scan_published(texts: list[tuple[str, str]]) -> ScanResult:
+    """The secret-class detectors over each (label, text). Pure, bounded
+    like the commit scan (MAX_TEXT_BYTES, MAX_DECODED_BYTES): text past the
+    budget is an `unscanned` finding (fail closed)."""
+    out = ScanResult()
+    budget = _Budget()
+    for label, text in texts:
+        forms = [text]
+        if (plain := _unescaped(text)) != text:
+            forms.append(plain)
+        for form in forms:
+            lines = list(enumerate(form.splitlines(), 1))
+            # lockfile=True: no whole-blob entropy pass; _path_entropy below.
+            _scan_lines(out, label, lines, budget, {}, lockfile=True, urls=False)
+            if budget.exhausted:
+                out.add("unscanned", label, None, "more text than the scan reads")
+                return out
+            for no, line in lines:
+                _path_entropy(out, label, no, line)
+    return out
+
+
+def published_sha256(texts: list[tuple[str, str]]) -> str:
+    """What an operator's Allow is bound to: every (label, text), exactly."""
+    data = "\0".join(f"{label}\0{text}" for label, text in texts)
+    return hashlib.sha256(data.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def summary(scan: ScanResult, limit: int = 5) -> str:
+    """`N finding(s): <display>; ...` for a notice (redacted, bounded)."""
+    n = len(scan.findings)
+    shown = "; ".join(display(f) for f in scan.findings[:limit])
+    more = f"; and {n - limit} more" if n > limit else ""
+    return f"{n} finding{'' if n == 1 else 's'}: {shown}{more}"
+
+
+# end M4S final fix A

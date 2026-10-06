@@ -1,0 +1,337 @@
+[
+  {
+    "step": "worlds",
+    "worlds": {
+      "allow": {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          0,
+          5
+        ],
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "published_with_the_token": true,
+        "step": "allow publish -> the PR, as the operator allowed",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "failed"
+          ],
+          [
+            8,
+            "publish",
+            "retry",
+            "succeeded"
+          ]
+        ],
+        "stop": {
+          "buttons": [
+            "Allow publish",
+            "Back to the builder",
+            "Cancel delivery"
+          ],
+          "detail": "Possible secret or data leak in the pull request text of candidate c1 (3a4430ef2c7f): 1 finding in 1 place; nothing was pushed. Allow publish only if every finding is expected.",
+          "findings": [
+            [
+              "secret",
+              "(pull request body)",
+              "JSON web token"
+            ]
+          ],
+          "first_line": "\ud83e\udded Queue answers 409 \u00b7 delivery",
+          "telegram": [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "Delivery stopped (exfil_scan): Possible secret or data leak in the pull request text of candidate c1 (3a4430ef2c7f): 1 finding in 1 place; nothing was pushed. Allow publish only if every finding is expected.",
+            "\u2022 (pull request body):29 JSON web token",
+            "Details: https://box.ts.net/app/tasks/t1"
+          ]
+        },
+        "telegram": [
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ],
+          [
+            "PR opened: Queue answers 409 https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      },
+      "back": {
+        "body": [
+          "Plan summary:",
+          "",
+          "```text",
+          "Make POST /queue answer 409 for a locked task.",
+          "```",
+          "",
+          "## What changed",
+          "- queue: 409 for a locked task",
+          "- queue: note",
+          "",
+          "## Files",
+          "3 files, +10 \u22120",
+          "- `core/queue.py` (+3 \u22120)",
+          "- `queue_note.txt` (+1 \u22120)",
+          "- `tests/test_queue.py` (+6 \u22120)",
+          "",
+          "## Verification",
+          "| command | result | duration |",
+          "|---|---|---|",
+          "| unit (`<python> -m pytest -q -p no:cacheprovider tests`), required | passed | 1s |",
+          "",
+          "Evidence digest `dig1` (Switchboard receipts; candidate `0c911c3`).",
+          "",
+          "## Review",
+          "",
+          "Reviewed by Reviewer (codex) at `0c911c3`: approved after 1 correction cycle (1 review round).",
+          "",
+          "Reviewer's summary:",
+          "",
+          "```text",
+          "Approved: the queue answers 409.",
+          "```",
+          "",
+          "<details><summary>Switchboard identity</summary>",
+          "",
+          "- task t1",
+          "- workflow wf1",
+          "- candidate cd1 (c2)",
+          "- verdict vd1",
+          "- plan so1 (sha256 <plan>)",
+          "- brief source form",
+          "- head `sha1` on base `sha2`",
+          "",
+          "</details>"
+        ],
+        "candidates": [
+          [
+            1,
+            "superseded",
+            "sha3"
+          ],
+          [
+            2,
+            "published",
+            "sha1"
+          ]
+        ],
+        "cycles": [
+          1,
+          5
+        ],
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "packet": {
+          "ref": "q1/c1",
+          "required_correction": "remove the flagged content: the pull request is written from the commit subjects, the plan and the review, so keep credentials, tokens, environment or process dumps and encoded blobs out of commit messages and of everything you write; rewrite the commits that carry it (the branch is not on GitHub yet)",
+          "severity": "Critical",
+          "summary_plain": "The operator sent the change back: the pre-PR scan found a possible secret or data leak; remove it."
+        },
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "step": "back to the builder -> correction -> a clean review -> the PR",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "failed"
+          ],
+          [
+            8,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            9,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            10,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            11,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            12,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "stop": {
+          "buttons": [
+            "Allow publish",
+            "Back to the builder",
+            "Cancel delivery"
+          ],
+          "detail": "Possible secret or data leak in the pull request text of candidate c1 (3a4430ef2c7f): 1 finding in 1 place; nothing was pushed. Allow publish only if every finding is expected.",
+          "findings": [
+            [
+              "secret",
+              "(pull request body)",
+              "JSON web token"
+            ]
+          ],
+          "first_line": "\ud83e\udded Queue answers 409 \u00b7 delivery",
+          "telegram": [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "Delivery stopped (exfil_scan): Possible secret or data leak in the pull request text of candidate c1 (3a4430ef2c7f): 1 finding in 1 place; nothing was pushed. Allow publish only if every finding is expected.",
+            "\u2022 (pull request body):29 JSON web token",
+            "Details: https://box.ts.net/app/tasks/t1"
+          ]
+        },
+        "telegram": [
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1/plan"
+          ],
+          [
+            "\ud83e\udded Queue answers 409 \u00b7 delivery",
+            "https://box.ts.net/app/tasks/t1"
+          ],
+          [
+            "PR opened: Queue answers 409 https://github.com/octo/app/pull/1",
+            "https://github.com/octo/app/pull/1"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "stale"
+          ],
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    }
+  }
+]

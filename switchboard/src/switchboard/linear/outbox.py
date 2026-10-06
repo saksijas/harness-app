@@ -40,6 +40,8 @@ synchronous between the awaited HTTP calls.
 
 import asyncio
 import json
+import logging  # M4S final fix A
+from collections.abc import Callable  # M4S final fix A
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -56,7 +58,10 @@ from switchboard.linear.client import (
     LinearUnavailable,
     LinearUncertain,
 )
-from switchboard.workflow import records
+from switchboard.workflow import (
+    exfil_scan,  # M4S final fix A
+    records,
+)
 
 MAX_ATTEMPTS = 6
 BACKOFF_MINUTES = (1, 2, 4, 8, 16)
@@ -69,6 +74,24 @@ BAD_REQUEST = "the recorded request is not usable"
 TOO_LARGE = "Linear's answer was larger than Switchboard reads"
 INTERNAL = "Switchboard could not send it (an internal error: {})"
 STOPPED = "the delivery stopped before this was sent"
+# M4S final fix A (C1): a comment or attachment whose text the scan flags is
+# never sent. The op is held (`failed`, the redacted findings and the
+# request's digest in its receipt) and the operator is told. The op's own
+# actions are the question's: Retry sends exactly that request (Allow);
+# leaving it sends nothing (Back); cancelling the delivery stops the rest
+# (Cancel). A workflow question cannot carry it: the outbox never blocks the
+# delivery (M4L), and the plan comment is sent while the build runs.
+log = logging.getLogger(__name__)
+HELD = (
+    "Possible secret or data leak in this Linear {kind}: {found}; nothing was "
+    "sent. Retry it to send it anyway (Allow), leave it to send nothing "
+    "(Back), or cancel the delivery (Cancel)."
+)
+HELD_NOTICE = (
+    "Possible secret or data leak in a Linear write-back for {ident} "
+    "({kind}, {milestone}): {found}. Nothing was sent; the op waits on the "
+    "dashboard: Retry sends it anyway, leaving it sends nothing."
+)
 
 # Spec §6.2 derivation: tasks with a Linear row whose workflow reached a
 # milestone that has no op yet. A milestone whose ops were all derived is not
@@ -160,9 +183,18 @@ class _BadRequest(Exception):
 
 
 class LinearOutbox:
-    def __init__(self, core: Core, config: Config) -> None:
+    def __init__(
+        self,
+        core: Core,
+        config: Config,
+        *,
+        notify: Callable[[str], None] | None = None,  # M4S final fix A
+    ) -> None:
         self.core = core
         self.config = config
+        # M4S final fix A: posts a recorded message id (M4's notify_operator)
+        # when an op is held for a possible leak; None: the dashboard only.
+        self.notify = notify
         # One pump at a time per outbox (the poller's lock serialises callers
         # too): a second pump must never reconcile an op the first is sending.
         self._lock = asyncio.Lock()
@@ -300,6 +332,10 @@ class LinearOutbox:
                 None,
                 f"gave up after {MAX_ATTEMPTS} attempts: {op.error}",
             )
+        # M4S final fix A: scanned before every send, a re-send included.
+        if op.kind in ("comment", "attachment") and self._leak_held(op):
+            return True
+        # end M4S final fix A
         if not self._attempt(op.id):  # committed before the call
             return False
         try:
@@ -327,6 +363,56 @@ class LinearOutbox:
                 return self._finish(op.id, "succeeded", {**found, "adopted": True})
             return self._finish(op.id, "failed", None, _refused(exc))
         return self._finish(op.id, "succeeded", receipt)
+
+    # M4S final fix A
+    def _leak_held(self, op: LinearOpRow) -> bool:
+        """True when the op's text has findings the operator did not allow
+        for exactly this request: then it is held (never sent)."""
+        scan = writeback.request_findings(op.request)
+        if not scan.findings:
+            return False
+        digest = writeback.request_sha256(op.request)
+        if (op.receipt or {}).get("exfil_allowed") == digest:
+            return False
+        found = exfil_scan.summary(scan)
+        receipt = {
+            "exfil": {
+                "findings": [f.as_dict() for f in scan.findings[:20]],
+                "findings_total": len(scan.findings),
+                "request_sha256": digest,
+            }
+        }
+        self._finish(op.id, "failed", receipt, HELD.format(kind=op.kind, found=found))
+        self.core.record_event(
+            "linear",
+            op.issue_id,
+            "linear.exfil_scan",
+            op=op.id,
+            kind=op.kind,
+            milestone=op.milestone,
+            findings=len(scan.findings),
+            kinds=sorted({f.kind for f in scan.findings}),
+        )
+        if self.notify is not None:
+            ident = self._identifier(op)
+            text = HELD_NOTICE.format(
+                ident=ident, kind=op.kind, milestone=op.milestone, found=found
+            )
+            with self.core.tx():
+                msg = self.core._record_message_tx("core_to_user", "telegram", text)
+            try:
+                self.notify(msg)
+            except Exception:
+                log.exception("posting the Linear hold notice %s failed", msg)
+        return True
+
+    def _identifier(self, op: LinearOpRow) -> str:
+        row = self.core.conn.execute(
+            "SELECT identifier FROM linear_issues WHERE issue_id = ?", (op.issue_id,)
+        ).fetchone()
+        return str(row["identifier"]) if row is not None else op.task_id
+
+    # end M4S final fix A
 
     # --- per kind --------------------------------------------------------------
 
@@ -437,12 +523,22 @@ class LinearOutbox:
         """The operator's retry: `failed` → `pending` with a fresh budget."""
         with self.core.tx():
             op = get_op(self.core, op_id)
+            # M4S final fix A: retrying an op held for a possible leak is
+            # the operator's Allow, bound to exactly the held request.
+            held = (op.receipt or {}).get("exfil")
+            allow: dict | None = None
+            extra: dict = {"retried_by": by}
+            if isinstance(held, dict) and isinstance(held.get("request_sha256"), str):
+                allow = {"exfil_allowed": held["request_sha256"], "allowed_by": by}
+                extra["exfil_allowed"] = True
+            # end M4S final fix A
             if not self._cas_tx(
                 op_id,
                 ("failed",),
                 "pending",
+                receipt=allow,  # M4S final fix A
                 reset=True,
-                extra={"retried_by": by},
+                extra=extra,  # M4S final fix A
             ):
                 raise LinearConflict(
                     f"Linear op {op_id} is {op.state}; only a failed op is retried"

@@ -39,9 +39,10 @@ import copy
 import json
 import os
 import subprocess
+import sys  # M4S final fix A
 import tempfile
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace  # M4S final fix A: replace
 from pathlib import Path
 from typing import Any
 
@@ -56,18 +57,26 @@ from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.runtimes.codex import CodexRuntime
 from switchboard.runtimes.egress import EgressPlan, RunEgress
 from switchboard.runtimes.fake import FakeRuntime
+from switchboard.security import published  # M4S final fix A
 from switchboard.security.rule_of_two import (
     Legs,
     RunFacts,
     SecretSurface,
+    ValidationFacts,  # M4S final fix A
+    codex_readable,  # M4S final fix A
     effective_claude,
     effective_codex,
     evaluate,
     evaluate_orchestrator,
+    evaluate_validation,  # M4S final fix A
     secret_surface,
+    validation_facts,  # M4S final fix A
 )
+from switchboard.workflow import validation  # M4S final fix A
 
 WORKER_ROLES = ("planner", "builder", "reviewer", "stack_reviewer")
+# M4S final fix A: what `assess` judges by default (the orchestrator aside).
+DEFAULT_ROLES = (*WORKER_ROLES, "validation")
 RUNTIMES = ("claude", "codex")
 # A manual task of this mode runs the role (persona role, capability).
 ROLE_MODE = {
@@ -125,6 +134,7 @@ class Captured:
     thread_params: dict[str, Any] | None = None
     turn_params: dict[str, Any] | None = None
     config_read: Any = None
+    argv: list[str] | None = None  # M4S final fix A: validation's launch
 
     def text(self) -> str:
         """Every captured surface as one string (canary scans)."""
@@ -133,6 +143,7 @@ class Captured:
             "env": self.env,
             "thread": self.thread_params,
             "turn": self.turn_params,
+            "argv": self.argv,  # M4S final fix A
         }
         if self.options is not None:
             o = self.options
@@ -221,6 +232,8 @@ class RoleVerdict:
 @dataclass(frozen=True)
 class Assessment:
     verdicts: tuple[RoleVerdict, ...]
+    # M4S final fix A: each publish channel's gate caught the canary.
+    channels: dict[str, bool] = field(default_factory=dict, compare=False)
 
     def get(
         self, role: str, runtime: str | None = None, repo: str | None = None
@@ -458,6 +471,10 @@ class _RoleWorld:
     ) -> None:
         self.config = config
         self.probe_config = _probe_config(config, root, aliases)
+        # M4S final fix A (product review): the probe's own state dir, so a
+        # laptop's .git/config guard can keep its trusted copies there
+        # (it logged "could not keep a copy" once per role).
+        self.probe_config.settings.db_path.parent.mkdir(parents=True, exist_ok=True)
         for repo in self.probe_config.repos:
             _init_repo(repo.path)
         self.core = Core(connect(root / "probe.sqlite"))
@@ -514,6 +531,7 @@ async def _probe_role(
     runtime: str,
     alias: str,
     secrets: SecretSurface,
+    gated: dict[str, bool] | None = None,  # M4S final fix A
 ) -> RoleVerdict:
     real_repo = alias if any(r.alias == alias for r in world.config.repos) else None
     task = world.core.create_task(
@@ -580,18 +598,79 @@ async def _probe_role(
                 pinned=_pinned(spec),
                 capability=spec.capability,
                 secrets=secrets,
+                exposed=codex_readable(world.config, secrets),  # M4S final fix A
             )
         return RoleVerdict(
             role,
             runtime,
             real_repo,
-            evaluate(facts, model, repo_hosts),
+            evaluate(facts, model, repo_hosts, gated),  # M4S final fix A: gated
             facts,
             captured=cap,
         )
     finally:
         with contextlib.suppress(Exception):
             await world.manager.close_task(task.id, "cancelled")
+
+
+# M4S final fix A (minor): the validation role ----------------------------------
+
+
+def _validation_mode(config: Config, platform: str) -> str:
+    """The mode `validation.runner_for` would use (without its check that
+    the hop is installed: doctor's own line), or "refused": no sandbox, so
+    every command is refused before it runs."""
+    s = config.settings
+    if s.delivery.check_worker_cli is not None:
+        return "server"
+    if s.worker_user:
+        return "refused"
+    if platform.startswith("linux"):
+        return "linux"
+    return "macos" if platform == "darwin" else "refused"
+
+
+def _probe_validation(
+    world: _RoleWorld,
+    alias: str,
+    secrets: SecretSurface,
+    gated: dict[str, bool] | None,
+    platform: str,
+) -> RoleVerdict:
+    """Build every validation command of the repo (or a placeholder) through
+    the daemon's own check runner over the operator's config (its real deny
+    lists), against the probe's throwaway checkout, and judge the launches;
+    then ask it for a `network: true` command, which it must refuse."""
+    config = world.config
+    real_repo = alias if any(r.alias == alias for r in config.repos) else None
+    repo = next(r for r in world.probe_config.repos if r.alias == alias)
+    mode = _validation_mode(config, platform)
+    cap = Captured(plan=None, secrets=secrets)
+    if mode == "refused":
+        facts = ValidationFacts(mode="refused")
+    else:
+        runner = validation.SandboxCheckRunner(config, mode)  # type: ignore[arg-type]
+        checks = repo.validation
+        specs = [
+            replace(validation.CommandSpec.from_config(c, checks), cwd=".")
+            for c in (checks.commands if checks is not None else ())
+        ] or [validation.CommandSpec("probe", ("true",), ".", 60, True, False)]
+        launches = [runner.launch(repo.path, s) for s in specs]
+        try:
+            runner.launch(repo.path, replace(specs[0], network=True))
+            refused = False
+        except validation.SandboxRefusal:
+            refused = True
+        facts = validation_facts(
+            mode, [(x.argv, x.env) for x in launches], refused, secrets
+        )
+        cap.env = dict(launches[0].env)
+        cap.argv = [a for x in launches for a in x.argv]
+    legs = evaluate_validation(facts, gated)
+    return RoleVerdict("validation", "check", real_repo, legs, facts, captured=cap)
+
+
+# end M4S final fix A
 
 
 # --- the orchestrator ------------------------------------------------------------
@@ -786,6 +865,7 @@ async def _wake_world(root: Path) -> tuple[Any, RunManager, list[FakeRuntime]]:
 
     repo = root / "repo"
     _init_repo(repo)
+    (root / "state").mkdir(parents=True, exist_ok=True)  # M4S final fix A
     cfg = Config(
         settings=Settings(
             db_path=root / "state" / "wake.db",
@@ -834,6 +914,7 @@ async def _probe_orchestrator(
     environ: Any,
     wake_probe: bool,
     wakes: Sequence[str | None],
+    gated: dict[str, bool] | None = None,  # M4S final fix A
 ) -> RoleVerdict:
     from switchboard.app import claude_brain_factory
     from switchboard.orchestrator.policy import MCP_PREFIX
@@ -879,6 +960,7 @@ async def _probe_orchestrator(
         acted=probe.acted,
         brain=facts,
         model_hosts=model,
+        gated=gated,  # M4S final fix A
     )
     o = OrchestratorFacts(registered, probe.refused, probe.acted, facts, wake_probe)
     return RoleVerdict("orchestrator", "claude", None, legs, o, captured=cap)
@@ -893,15 +975,19 @@ async def assess(
     root: Path,
     environ: Any = None,
     codex_config_read: Any = None,
-    roles: Sequence[str] = WORKER_ROLES,
+    roles: Sequence[str] = DEFAULT_ROLES,  # M4S final fix A: was WORKER_ROLES
     runtimes: Sequence[str] = RUNTIMES,
     orchestrator: bool | None = None,
     wake_probe: bool = True,
     wakes: Sequence[str | None] = NON_USER_WAKES,
+    platform: str = sys.platform,  # M4S final fix A: validation's sandbox
 ) -> Assessment:
     """Every role's verdict, in a stable order: each worker role in `roles`
     on each runtime of `runtimes` that has an account (a builder on every
-    repo, the other roles on the first), then the orchestrator.
+    repo, the other roles on the first), then (M4S final fix A) validation
+    on every repo when `roles` names it, then the orchestrator. Every
+    verdict's C includes the publish channels whose gate missed the canary
+    (security/published.py; `Assessment.channels`).
 
     `root`: a fresh directory the probe owns (databases, clones,
     worktrees). `environ`: what the runtimes read for the CLI env (default
@@ -922,12 +1008,27 @@ async def assess(
         codex_config_read=codex_config_read,
     )
     verdicts: list[RoleVerdict] = []
+    gated = published.probe_channels()  # M4S final fix A
     try:
         for role in roles:
+            # M4S final fix A
+            if role == "validation":
+                for alias in aliases:
+                    try:
+                        v = _probe_validation(world, alias, secrets, gated, platform)
+                    except Exception as exc:
+                        known = {r.alias for r in config.repos}
+                        real = alias if alias in known else None
+                        v = RoleVerdict(role, "check", real, None, error=_why(exc))
+                    verdicts.append(v)
+                continue
+            # end M4S final fix A
             for runtime in _available(config, runtimes):
                 for alias in aliases if role == "builder" else aliases[:1]:
                     try:
-                        v = await _probe_role(world, role, runtime, alias, secrets)
+                        v = await _probe_role(
+                            world, role, runtime, alias, secrets, gated
+                        )
                     except Exception as exc:
                         real = (
                             alias if alias in {r.alias for r in config.repos} else None
@@ -946,13 +1047,14 @@ async def assess(
                     environ=environ,
                     wake_probe=wake_probe,
                     wakes=wakes,
+                    gated=gated,  # M4S final fix A
                 )
             except Exception as exc:
                 v = RoleVerdict("orchestrator", "claude", None, None, error=_why(exc))
             verdicts.append(v)
     finally:
         world.core.conn.close()
-    return Assessment(tuple(verdicts))
+    return Assessment(tuple(verdicts), gated)  # M4S final fix A: channels
 
 
 def _why(exc: BaseException) -> str:
@@ -974,6 +1076,7 @@ def assess_sync(
 # Doctor (Task 14) and the E2E scenario (Task 17) need nothing else.
 __all__ = (
     "DEFAULT_CODEX_READ",
+    "DEFAULT_ROLES",  # M4S final fix A
     "NON_USER_WAKES",
     "WORKER_ROLES",
     "Assessment",

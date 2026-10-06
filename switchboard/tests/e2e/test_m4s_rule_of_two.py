@@ -212,12 +212,24 @@ async def test_m4s_rule_of_two_server(tmp_path, monkeypatch):
         "reviewer/codex",
         "stack_reviewer/claude",
         "stack_reviewer/codex",
+        # M4S final fix A (deliberate change): validation is a role too.
+        "validation/check",
         "orchestrator/claude",
     ]
     base = externals(report)
     # What the roles really got (a sample of the facts behind the legs).
     facts = {}
     for v in report.verdicts:
+        # M4S final fix A (deliberate change): validation's facts are its
+        # check runner's (mode, offline, refusal of a network command).
+        if v.role == "validation":
+            vf = v.facts
+            facts[key(v)] = {
+                "mode": vf.mode,
+                "network_off": vf.network_off,
+                "network_refused": vf.network_refused,
+            }
+            continue
         f = v.facts.brain if v.role == "orchestrator" else v.facts
         facts[key(v)] = {
             "capability": f.capability,
@@ -352,6 +364,9 @@ async def test_m4s_rule_of_two_laptop(tmp_path):
     report = await assess(make_config(tmp_path, server=False), tmp_path)
     check_clean(report)
     for v in report.verdicts:
+        if v.role == "validation":  # M4S final fix A: a sandbox, not egress
+            assert v.facts.mode in ("macos", "linux"), key(v)
+            continue
         f = v.facts.brain if v.role == "orchestrator" else v.facts
         assert f.egress_mode == "laptop", key(v)
     sheet.record("1 every role, laptop mode", table=table(report))
