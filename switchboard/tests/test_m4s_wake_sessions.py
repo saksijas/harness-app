@@ -818,3 +818,29 @@ async def test_the_relay_probe_catches_an_unfenced_draft_title(tmp_path, monkeyp
     assert not got.ok
     assert any("draft title" in x and "snapshot" in x for x in got.leaks), got.leaks
     assert any("draft title" in x and "status" in x for x in got.leaks), got.leaks
+
+
+# M4S final fix C2b (controller): the routine question's own session
+async def test_a_routine_question_shows_a_non_user_title_only_fenced(world) -> None:
+    """Failure mode 20: a run of a task whose title a non-user wake wrote
+    asks a routine question; that question's session sees the title fenced
+    (another run's text must not steer the answer), and an ordinary task's
+    title as before."""
+    from switchboard.workflow import routine
+
+    hostile = await _draft(world, "run_idle", HOSTILE_TITLE)
+    run = await world.manager.start_task(hostile)  # the operator
+    assert run is not None
+    q = world.core.raise_question(run.id, "routine", {"question": "which file?"})
+    text = routine.wake_text(world.core, q)
+    assert CANARY_1 in text and CANARY_1 not in outside(text)
+    assert "<<<DATA task_title: " in text
+    plain = world.core.create_task("Fix the build", "app")
+    run2 = await world.manager.start_task(plain.id)
+    assert run2 is not None
+    q2 = world.core.raise_question(run2.id, "routine", {"question": "which?"})
+    assert "('Fix the build')" in routine.wake_text(world.core, q2)
+    await _cleanup(world)
+
+
+# end M4S final fix C2b
