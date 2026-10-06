@@ -1,10 +1,19 @@
-"""The orchestrator: one model session woken by one event at a time.
+"""The orchestrator: woken by one event at a time.
 
 The model boundary is the OrchestratorBrain protocol (ClaudeBrain in
 production, a scripted fake in tests). Everything the orchestrator knows comes
 from core, so its session can be reset and re-seeded at any time. Questions
 never depend on it: core routes them to the user independently, and the
 listener only enqueues.
+
+Sessions (M4S final fix C): the user's own messages share one persistent,
+resumed session (`SESSION_KEY`). Every other wake carries text a worker
+wrote, so it runs in a fresh session that is closed after the wake, never
+resumed and never stored: no worker text reaches the user's session as
+history, where `send_to_run` and `start_run` work. Each routine question
+gets a session of its own that sees only that question (fenced), and its
+answering tools reach only that question. The user's session learns what
+runs did from its snapshot, fenced (`core.snapshot.worker_notes`).
 """
 
 import asyncio
@@ -18,8 +27,14 @@ from typing import Any, Protocol
 from switchboard.config import RepoConfig  # M3c Task 10
 from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.service import Core
-from switchboard.core.snapshot import status_snapshot
+from switchboard.core.snapshot import (  # M4S final fix C: idle_summary, notes
+    idle_summary,
+    orchestrator_title,  # M4S final fix C2
+    status_snapshot,
+    worker_notes,
+)
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
+from switchboard.workflow.prompting import fence  # M4S final fix C
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +65,15 @@ class OrchestratorBrain(Protocol):
     async def open(self, session_id: str | None) -> None: ...
     async def ask(self, prompt: str) -> BrainReply: ...
     async def close(self) -> None: ...
+
+    # M4S final fix C: optional. `ephemeral(kind)` returns a separate brain
+    # for one non-user wake of `kind` (ClaudeBrain: its own client, shown
+    # only that kind's tools). A brain without it (a test fake) is reused:
+    # the user's session is closed first and resumed at the next user wake.
+
+
+USER_WAKE = "user_message"  # M4S final fix C
+ROUTINE_WAKE = "routine_question"  # M4S final fix C
 
 
 @dataclass(frozen=True)
@@ -166,6 +190,9 @@ class Orchestrator:
         self._queued_rowids: set[int] = set()
         self._finished_rowid = 0
         self._kept: list[WakeEvent] = []  # user messages dropped while unavailable
+        # M4S final fix C: the fresh session of the non-user wake in progress
+        # (close() reaches it on shutdown).
+        self._live: OrchestratorBrain | None = None
 
     # M4 Task 13a
     @property
@@ -263,19 +290,24 @@ class Orchestrator:
                 return None
             # end M4 Task 16
             task = self.core.get_task(run.task_id)
-            title = agent_title(task)  # M4L Task 6 (ruling D2)
+            title = self._named(task)  # M4L Task 6; M4S final fix C2
+            # M4S final fix C: the worker's summary, fenced as data.
+            summary = fence("run_summary", self._idle_summary(run.id))
             return WakeEvent(
                 "run_idle",
-                f"Run {run.id} of task {task.id} ({title!r}) finished its turn "
-                f"and is idle. Its summary:\n{self._idle_summary(run.id)}",
+                f"Run {run.id} of task {task.id} ({title}) finished its turn "
+                f"and is idle. Its summary:\n{summary}",
             )
         if kind == "task_start_failed":
             task = self.core.get_task(data["task_id"])
-            title = agent_title(task)  # M4L Task 6 (ruling D2)
+            title = self._named(task)  # M4L Task 6; M4S final fix C2
+            # M4S final fix C: the error can quote git or a worktree's
+            # contents: fenced as data.
+            error = fence("start_error", str(data.get("error", "")))
             return WakeEvent(
                 "task_start_failed",
-                f"Task {task.id} ({title!r}) could not start and is a draft "
-                f"again: {data.get('error', '')}",
+                f"Task {task.id} ({title}) could not start and is a draft "
+                f"again:\n{error}",
             )
         if kind == "question":
             q = self.core.get_question(data["question_id"])
@@ -299,44 +331,73 @@ class Orchestrator:
             if run.step_id is not None:
                 return None
             task = self.core.get_task(run.task_id)
-            title = agent_title(task)  # M4L Task 6 (ruling D2)
+            title = self._named(task)  # M4L Task 6; M4S final fix C2
             return WakeEvent(
                 "question",
-                f"A {q.kind} question {q.id} from run {run.id} (task {title!r}) "
+                f"A {q.kind} question {q.id} from run {run.id} (task {title}) "
                 "was sent to the user directly. You cannot answer it; do not relay "
                 "it again.",
             )
         return None
 
+    # M4S final fix C2
+    def _named(self, task: Any) -> str:
+        """How a wake text names `task`: its title quoted (`agent_title`),
+        or fenced as data when a non-user wake wrote it."""
+        title = agent_title(task)
+        shown = orchestrator_title(self.core, task)
+        return repr(title) if shown == title else shown
+
+    # end M4S final fix C2
+
     def _idle_summary(self, run_id: str) -> str:
-        for event in reversed(self.core.events_for("run", run_id)):
-            if event["kind"] == "run.status" and event.get("status") == "idle":
-                return str(event.get("summary", ""))[:1500]
-        return ""
+        return idle_summary(self.core, run_id)[:1500]  # M4S final fix C: shared
 
     # --- the loop --------------------------------------------------------
 
     def _prompt(self, event: WakeEvent, *, retry: bool, reset: bool) -> str:
-        data = status_snapshot(self.core)
-        if self.repos is not None:  # M3c Task 10
-            data.update(repos_entry(self.repos()))
-        snapshot = json.dumps(data, sort_keys=True)
         head = (RESET_NOTE if reset else "") + (
             RETRY_NOTE if retry or event.replayed else ""
         )
+        # M4S final fix C: a routine question's session sees its question
+        # alone (the status tool has the snapshot, without worker text).
+        if event.kind == ROUTINE_WAKE:
+            return f"{head}[{event.kind}] {event.text}"
+        data = status_snapshot(self.core)
+        if self.repos is not None:  # M3c Task 10
+            data.update(repos_entry(self.repos()))
+        # M4S final fix C: what workers wrote reaches the user's own session
+        # only as fenced data here (its other sessions are gone).
+        if event.kind == USER_WAKE:
+            data.update(worker_notes(self.core))
+        snapshot = json.dumps(data, sort_keys=True)
         return f"{head}[{event.kind}] {event.text}\n\nStatus snapshot:\n{snapshot}"
+
+    # M4S final fix C
+    @staticmethod
+    def wakes(batch: list[WakeEvent]) -> list[WakeEvent]:
+        """The wakes one batch becomes, in order: user messages one by one
+        (never merged), then each routine question alone (its own session:
+        one question's text never reaches another's answer), then every
+        other informational event merged into one wake (the snapshot is
+        fresh anyway; one event stays its own kind)."""
+        users = [e for e in batch if e.kind not in INFO_KINDS]
+        questions = [e for e in batch if e.kind == ROUTINE_WAKE]
+        infos = [e for e in batch if e.kind in INFO_KINDS and e.kind != ROUTINE_WAKE]
+        return [*users, *questions, *([_merge(infos)] if infos else [])]
+
+    def _ephemeral(self, event: WakeEvent) -> bool:
+        """A wake that is not the user's own message runs in a fresh session."""
+        return event.kind != USER_WAKE
+
+    # end M4S final fix C
 
     async def run_forever(self) -> None:
         while True:
             batch = [await self.queue.get()]
             while not self.queue.empty():
                 batch.append(self.queue.get_nowait())
-            # User messages are never merged and go before informational
-            # events; consecutive informational events share one wake (the
-            # snapshot is fresh anyway).
-            users = [e for e in batch if e.kind not in INFO_KINDS]
-            infos = [e for e in batch if e.kind in INFO_KINDS]
-            for event in [*users, *([_merge(infos)] if infos else [])]:
+            for event in self.wakes(batch):  # M4S final fix C
                 try:
                     await self.handle(event)
                 except Exception:
@@ -366,6 +427,9 @@ class Orchestrator:
         if self._degraded:
             # The session was already reset when this outage began and has not
             # had a good turn since: one short attempt, no reset, no warning.
+            # M4S final fix C: an outage that began on a non-user wake left
+            # the user's session as it was (it never failed); a non-user
+            # wake's attempt here is a fresh session anyway.
             if await self._attempt(event, timeout=self.degraded_timeout):
                 await self._succeeded()
                 return True
@@ -377,14 +441,25 @@ class Orchestrator:
         # reset the session; errors on different events never add up.
         if await self._attempt(event) or await self._attempt(event, retry=True):
             return True
-        await self.reset("two consecutive errors", notify=False)
-        if await self._attempt(event, retry=True, reset=True):
-            await self._warn(
-                "Orchestrator session was reset (two consecutive errors). It "
-                "restarts from the current status; questions still reach you "
-                "directly."
-            )
-            return True
+        # M4S final fix C: a non-user wake's attempts were each a fresh
+        # session, so there is nothing to reset (and the user's session did
+        # not fail): one more fresh attempt, as a user wake gets after its
+        # reset, then degraded. The user's session is left as it is.
+        if self._ephemeral(event):
+            if await self._attempt(event, retry=True):
+                return True
+            after = "after three attempts"
+        else:
+            await self.reset("two consecutive errors", notify=False)
+            if await self._attempt(event, retry=True, reset=True):
+                await self._warn(
+                    "Orchestrator session was reset (two consecutive errors). It "
+                    "restarts from the current status; questions still reach you "
+                    "directly."
+                )
+                return True
+            after = "even after a session reset"
+        # end M4S final fix C
         self._degraded = True
         lost = (
             "your message was kept and will be handled when it recovers"
@@ -392,7 +467,7 @@ class Orchestrator:
             else f"a {event.kind} event was dropped"
         )
         await self._warn(
-            f"The orchestrator is unavailable even after a session reset: {lost}. "
+            f"The orchestrator is unavailable {after}: {lost}. "  # M4S fix C
             "Questions still reach you directly; you will hear when it recovers."
         )
         return False
@@ -429,6 +504,8 @@ class Orchestrator:
         reset: bool = False,
         timeout: float | None = None,
     ) -> bool:
+        if self._ephemeral(event):  # M4S final fix C
+            return await self._attempt_fresh(event, retry=retry, timeout=timeout)
         try:
             prompt = self._prompt(event, retry=retry, reset=reset)
             async with asyncio.timeout(timeout or self.wake_timeout):
@@ -460,6 +537,66 @@ class Orchestrator:
             return False
         return True
 
+    # M4S final fix C
+    async def _session_for(self, kind: str) -> OrchestratorBrain:
+        """A brain for one non-user wake of `kind`, its session not yet
+        opened. A brain that cannot make one (no `ephemeral`) is reused, and
+        the user's session closed first: the next user wake reopens and
+        resumes it, so the user's conversation never takes this wake."""
+        make = getattr(self.brain, "ephemeral", None)
+        if make is None:
+            if self._open:
+                await self._close_brain()
+            return self.brain
+        return make(kind)
+
+    async def _attempt_fresh(
+        self, event: WakeEvent, *, retry: bool, timeout: float | None
+    ) -> bool:
+        """One attempt at a non-user wake in a fresh session: opened with no
+        session id, closed after the wake whatever happens, its id never
+        stored (`SESSION_KEY` is the user's alone), never resumed."""
+        reply: BrainReply | None = None
+        brain: OrchestratorBrain | None = None
+        try:
+            prompt = self._prompt(event, retry=retry, reset=False)
+            async with asyncio.timeout(timeout or self.wake_timeout):
+                brain = self._live = await self._session_for(event.kind)
+                await brain.open(None)
+                self.wake.kind = event.kind
+                self.wake.message_id = None
+                self.wake.question_ids = event.question_ids
+                try:
+                    reply = await brain.ask(prompt)
+                finally:
+                    self.wake.kind = self.wake.message_id = None
+                    self.wake.question_ids = ()
+        except Exception:
+            log.exception("orchestrator wake for %s failed", event.kind)
+            return False
+        finally:
+            if brain is not None:
+                await self._close_session(brain)
+        assert reply is not None
+        if reply.is_error:
+            log.warning("orchestrator turn ended in error: %s", reply.text[:500])
+            return False
+        return True
+
+    async def _close_session(self, brain: OrchestratorBrain) -> None:
+        """Close a non-user wake's session; never raises."""
+        if self._live is brain:
+            self._live = None
+        if brain is self.brain:
+            self._open = False
+        try:
+            async with asyncio.timeout(self.close_timeout):
+                await brain.close()
+        except Exception:
+            log.exception("closing an orchestrator session failed")
+
+    # end M4S final fix C
+
     async def reset(self, reason: str, *, notify: bool = True) -> None:
         await self._close_brain()
         self._fresh = True
@@ -483,6 +620,9 @@ class Orchestrator:
             )
 
     async def close(self) -> None:
+        # M4S final fix C: a non-user wake's session cut off mid-wake too.
+        if self._live is not None and self._live is not self.brain:
+            await self._close_session(self._live)
         await self._close_brain()
 
     async def _close_brain(self) -> None:

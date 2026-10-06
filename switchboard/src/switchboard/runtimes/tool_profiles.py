@@ -1,0 +1,94 @@
+"""Per-role tool profiles and the Codex settings frozen in the persona
+snapshot (M4S Task 5, spec §4; audit 4d, 5c).
+
+A profile is the closed list of Claude built-in tools a run may have
+(`ClaudeAgentOptions(tools=...)`, the CLI's `--tools`): anything else, the
+web tools and `Task` (subagents) included, does not exist in the session.
+MCP tools are not built-ins and are not listed here (strict MCP decides
+which servers load). `decide` denies the web tools as well (runtimes/policy),
+so a tool a future CLI adds under these names is refused, not asked.
+
+The tool names are those of Claude Code as documented when M4S was written;
+the live checklist (L8) confirms them on a host. An unknown name in the
+list is simply absent from the session, never a widening.
+
+Codex has no per-tool list: its web search is turned off by the thread
+`config` key below and checked against Codex's own view of its configuration
+(runtimes/codex.py, `_verify_web_search`), and a `webSearch` item that
+appears anyway fails the run.
+
+A leaf module: core/personas imports it, so it imports nothing of switchboard.
+"""
+
+WEB_TOOLS = frozenset({"WebFetch", "WebSearch"})
+BUILD_TOOLS = (
+    "Read",
+    "Glob",
+    "Grep",
+    "LS",
+    "Edit",
+    "MultiEdit",
+    "Write",
+    "NotebookEdit",
+    "Bash",
+    "BashOutput",
+    "KillShell",
+    "TodoWrite",
+    "Skill",
+    "AskUserQuestion",
+)
+# Read-only roles keep Edit/Write for their `.switchboard/` artifacts only
+# (policy.decide denies every other path).
+READ_ONLY_TOOLS = (
+    "Read",
+    "Glob",
+    "Grep",
+    "LS",
+    "Bash",
+    "BashOutput",
+    "KillShell",
+    "TodoWrite",
+    "Skill",
+    "AskUserQuestion",
+    "Edit",
+    "Write",
+)
+# The orchestrator brain's built-ins (orchestrator/claude_brain.py keeps its
+# own list; this is the name the Rule-of-Two evaluator compares it with).
+ORCHESTRATOR_TOOLS = ("Read", "Glob", "Grep")
+
+# codex-cli 0.159.3: `Config.web_search` is a `WebSearchMode`
+# ("disabled" | "cached" | "indexed" | "live"), from the app-server's own
+# schema (`codex app-server generate-json-schema`, ConfigReadResponse). One
+# named constant, because the key has moved between Codex versions: live
+# checklist L6 confirms it on the pinned binary. A Codex that ignores it is
+# caught by the `webSearch` backstop (the run fails).
+CODEX_WEB_SEARCH_KEY = "web_search"
+CODEX_WEB_SEARCH_OFF = "disabled"
+CODEX_SETTINGS = {CODEX_WEB_SEARCH_KEY: CODEX_WEB_SEARCH_OFF}
+
+# M4S final fix A (Important 3): every thread's `features` and `memories`.
+# On codex-cli 0.159.3 `apps` (a ChatGPT account's linked connectors, which
+# read and post through chatgpt.com), `plugins`, `remote_plugin`,
+# `browser_use` and `computer_use` are on by default; memories carry one
+# run's text into the next. `skill_mcp_dependency_install` is M3b's (a
+# skill may not install MCP servers). Not in CODEX_SETTINGS: that one is
+# frozen in the persona snapshot. Live checklist L-A1 confirms the names on
+# the pinned binary.
+CODEX_FEATURES_OFF = {
+    "skill_mcp_dependency_install": False,
+    "apps": False,
+    "plugins": False,
+    "remote_plugin": False,
+    "browser_use": False,
+    "computer_use": False,
+    "memories": False,
+}
+CODEX_MEMORIES_OFF = {"generate_memories": False, "use_memories": False}
+# end M4S final fix A
+
+
+def profile_for(capability: str) -> tuple[str, ...]:
+    """The tool profile of a capability; anything but `build` is read-only
+    (fail closed, as `decide`)."""
+    return BUILD_TOOLS if capability == "build" else READ_ONLY_TOOLS

@@ -5,4 +5,13 @@
 # the codex worker user. exec, so sudo is the daemon's direct child and signals
 # reach the app-server without a shell in between.
 set -euo pipefail
+# M4S Task 10: on a server the daemon names the run's egress namespace in
+# SB_EGRESS_NS; the app-server then starts through the root launcher, which
+# checks the name, enters the namespace and drops to sbcodex
+# (deploy/sb-netns-exec). Without it, the direct line below (a server run
+# started that way is caught by the nft backstop: fail closed).
+if [[ -n "${SB_EGRESS_NS:-}" ]]; then
+  exec /usr/bin/sudo -n -- /usr/local/libexec/switchboard/sb-netns-exec "$SB_EGRESS_NS" codex -- "$@"
+fi
+# end M4S Task 10
 exec /usr/bin/sudo -n -u sbcodex -- /usr/local/libexec/switchboard/codex-worker "$@"

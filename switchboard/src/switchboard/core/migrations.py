@@ -289,6 +289,28 @@ MIGRATIONS: list[Migration] = [
         ("ALTER TABLE stack_snapshots ADD COLUMN trusted_base_sha TEXT",),
     ),
     # end M4b final fix C1
+    # M4S Task 4: MCP pins and the laptop .git/config guard (M4S spec §11).
+    # Additive only. The plan and spec say 7, but M4b's final fix C1 took 7,
+    # so M4S is 8 and M5 uses 9. A superseded pin row stays (never deleted);
+    # the partial unique index allows one live pin per (repo, runtime, name).
+    (
+        8,
+        (
+            "CREATE TABLE mcp_pins ("
+            " id TEXT PRIMARY KEY, repo TEXT NOT NULL, runtime TEXT NOT NULL,"
+            " name TEXT NOT NULL, definition_sha256 TEXT NOT NULL,"
+            " definition_json TEXT NOT NULL, env_sha256 TEXT,"
+            " command_path TEXT, command_sha256 TEXT,"
+            " file_args_json TEXT NOT NULL DEFAULT '[]',"
+            " pinned_by TEXT NOT NULL, pinned_at TEXT NOT NULL, superseded_at TEXT)",
+            "CREATE UNIQUE INDEX mcp_pins_live ON mcp_pins(repo, runtime, name)"
+            " WHERE superseded_at IS NULL",
+            "CREATE TABLE repo_guards ("
+            " repo TEXT PRIMARY KEY, git_config_sha256 TEXT NOT NULL,"
+            " recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL)",
+        ),
+    ),
+    # end M4S Task 4
 ]
 
 

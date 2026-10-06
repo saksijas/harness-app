@@ -1,7 +1,7 @@
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence  # M4S Task 19: Mapping
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -22,13 +22,25 @@ from claude_agent_sdk import (
 )
 
 from switchboard.config import Config, SandboxConfig
-from switchboard.core import agent_setup, worktrees
+from switchboard.core import (
+    agent_setup,
+    mcp_pins,  # M4S Task 12
+    worktrees,
+)
 from switchboard.core.runs import RunClosed
 from switchboard.runtimes import worker_tools  # M4 Task 13a
 from switchboard.runtimes.base import RunSpec, RuntimeCallbacks
+
+# M4S Task 11
+from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
+
+# end M4S Task 11
+from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import decide
+from switchboard.runtimes.repo_context import CLAUDE_SETTING_SOURCES  # M4S Task 19
 from switchboard.runtimes.sandbox import isolation_options
+from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 5
 
 log = logging.getLogger(__name__)
 
@@ -51,15 +63,20 @@ def _stopped() -> PermissionResultDeny:
     return PermissionResultDeny(message="Run was stopped", interrupt=True)
 
 
+# M4S Task 6
 def _capability_hooks(
     spec: RunSpec, allow_git: bool = True
-) -> dict[str, list[HookMatcher]] | None:
-    """Read-only runs: decide every tool call BEFORE the CLI's own permission
-    rules, so a repo's `permissions.allow` cannot widen the role. `deny` and
-    `ask` here beat allow rules; an allowed call returns nothing and continues
-    through the normal flow (and `can_use_tool`, which applies `decide` again)."""
-    if spec.capability == "build":
-        return None
+) -> dict[str, list[HookMatcher]]:
+    """Every capability: decide every tool call BEFORE the CLI's own
+    permission rules, because a repo's `permissions.allow` must not approve a
+    call before `decide` (M4S S5; audit 3c). Build runs loaded the repo's
+    committed `.claude/settings.json` too (`setting_sources=["project"]`), so
+    without this an allow rule such as `Bash(curl:*)` or `WebFetch` would skip
+    `can_use_tool`. `deny` and `ask` here beat allow rules; an allowed call
+    returns nothing and continues through the normal flow (and `can_use_tool`,
+    which applies `decide` again). M4S Task 19: no setting source loads any
+    more (runtimes/repo_context); the hook stays, defence in depth."""
+    # end M4S Task 6
 
     async def pre_tool_use(
         input_data: Any, tool_use_id: str | None, context: Any
@@ -96,8 +113,12 @@ class ClaudeRuntime:
         sandbox: SandboxConfig | None = None,
         deny_read: Sequence[Path] = (),
         home_policy: Callable[[], HomeConfinement | None] | None = None,
+        egress: RunEgress | None = None,  # M4S Task 11
+        # M4S Task 19: {account config_dir: its model_key_env names}
+        model_key_envs: Mapping[Path, Sequence[str]] | None = None,
     ) -> None:
         self.client_factory = client_factory
+        self.model_key_envs = dict(model_key_envs or {})  # M4S Task 19
         # worker_cli: runs the CLI as worker_user through sudo (see deploy/).
         self.cli_path = cli_path
         self.sandbox = sandbox
@@ -107,6 +128,9 @@ class ClaudeRuntime:
         # M3c Task 11: laptop-mode $HOME read confinement, evaluated on every
         # isolation() call so a repo registered later is readable by new runs.
         self.home_policy = home_policy
+        # M4S Task 11: each run's egress (namespace, readiness, sandbox
+        # domains); None (a runtime built in a test): the pre-M4S options.
+        self.egress = egress
         self.callbacks: RuntimeCallbacks | None = None
         self._sessions: dict[str, _Session] = {}
 
@@ -117,6 +141,7 @@ class ClaudeRuntime:
         client_factory: Callable[..., Any] = ClaudeSDKClient,
         *,
         home: Path | None = None,
+        egress: RunEgress | None = None,  # M4S Task 11: tests pass temp dirs
     ) -> "ClaudeRuntime":
         """The worker runtime as the daemon builds it (app.build, doctor)."""
         s = config.settings
@@ -128,16 +153,27 @@ class ClaudeRuntime:
             deny_read=config.sandbox_deny_read(),
             # M3c Task 11 (None in server mode: nothing changes there)
             home_policy=lambda: home_confinement(config, home),
+            egress=egress or RunEgress(config),  # M4S Task 11
+            model_key_envs=model_key_envs(config),  # M4S Task 19
         )
 
-    def isolation(self, config_dir: Path, git_dir: Path | None) -> dict[str, Any]:
-        """`env` and `sandbox` options for a run on the account at config_dir."""
+    def isolation(
+        self,
+        config_dir: Path,
+        git_dir: Path | None,
+        egress: EgressPlan | None = None,  # M4S Task 11
+    ) -> dict[str, Any]:
+        """`env` and `sandbox` options for a run on the account at config_dir
+        (M4S Task 11: with the run's egress plan, its sandbox domains, proxy
+        port and hop env; without one, exactly the pre-M4S options)."""
         return isolation_options(
             config_dir,
             self.sandbox,
             git_dir=git_dir,
             deny_read=self.deny_read,
             home=self.home_policy() if self.home_policy else None,  # M3c Task 11
+            egress=egress,  # M4S Task 11
+            keep_env=self.model_key_envs.get(config_dir, ()),  # M4S Task 19
         )
 
     def has_session(self, run_id: str) -> bool:
@@ -191,7 +227,15 @@ class ClaudeRuntime:
             raise worktrees.WorktreeError(
                 f"[switchboard] refused to start a Claude session: {problem}"
             )
-        isolation = self.isolation(spec.config_dir, spec.git_dir)
+        # M4S Task 11: the run's egress (spec §5.3, §5.4). On a server its
+        # namespace must exist and hold the hosts `egress render` would write
+        # now, else EgressNotReady fails the run `egress` before any client
+        # (and so any CLI process) exists; checked at every open, resumes
+        # included. The hop env names the namespace and the Bash sandbox gets
+        # the run's hosts (and, on a server, the namespace proxy).
+        egress = await egress_for_run(self.egress, self.callbacks, spec)
+        isolation = self.isolation(spec.config_dir, spec.git_dir, egress)
+        # end M4S Task 11
         allow_git = True
         if spec.capability == "build":
             # The CLI's own startup git and the agent's git commands stay on
@@ -235,6 +279,22 @@ class ClaudeRuntime:
                 )
             }
         # end M4 Task 13a
+        # M4S Task 12: with allow_mcp, the worktree's .mcp.json servers load
+        # only when each matches its pin (definition, env hash, command and
+        # file-argument sha256), passed here by Switchboard itself; the CLI
+        # never reads .mcp.json (strict below). McpRefused fails the run
+        # (error_kind "mcp") before any client exists, at every open.
+        if spec.allow_mcp:
+            pins = spec.mcp_pins or mcp_pins.PinSet(repo="", runtime="claude")
+            pinned = await asyncio.to_thread(mcp_pins.claude_servers, spec.cwd, pins)
+            extra["mcp_servers"] = {**pinned, **extra.get("mcp_servers", {})}
+        # end M4S Task 12
+        # M4S Task 5: the role's closed list of built-in tools (`--tools`),
+        # from the persona snapshot: WebFetch, WebSearch and Task do not exist
+        # in the session, whatever the repo's settings allow. MCP tools are
+        # not built-ins (strict MCP decides those).
+        extra["tools"] = list(spec.tools or profile_for(spec.capability))
+        # end M4S Task 5
         options = ClaudeAgentOptions(
             cwd=spec.cwd,
             cli_path=self.cli_path,
@@ -242,17 +302,20 @@ class ClaudeRuntime:
             model=spec.model,
             resume=resume,
             permission_mode="default",
-            # Repos listed in repos.yaml are operator-trusted, so their committed
-            # .claude settings apply (and CLAUDE.md loads); the agent itself cannot
-            # auto-edit .claude/ (see policy.py). Persona skills are never passed
-            # as `skills=`: that option filters context and would hide the repo's
-            # own skills (they are named in the instructions instead).
-            setting_sources=["project"],
+            # M4S Task 19: no setting source at all (was ["project"]): the
+            # checkout's CLAUDE.md, rules, skills and settings (env,
+            # permissions, hooks) never load; the repo's instructions arrive
+            # as fenced data from a trusted commit instead. Operator plugins
+            # below still load. Persona skills are never passed as `skills=`.
+            setting_sources=list(CLAUDE_SETTING_SOURCES),
+            # end M4S Task 19
             plugins=[{"type": "local", "path": p} for p in spec.plugins],
-            # Repo MCP servers are off unless the repo allows them: with
-            # mcp_servers left at {} the CLI ignores .mcp.json (whatever it
-            # contains), user and plugin MCP servers.
-            strict_mcp_config=not spec.allow_mcp,
+            # M4S Task 12: strict on every run (was `not spec.allow_mcp`): the
+            # CLI loads only `mcp_servers` (the worker server and, with
+            # allow_mcp, the pinned repo servers) and ignores .mcp.json,
+            # user (~/.claude.json) and plugin MCP servers.
+            strict_mcp_config=True,
+            # end M4S Task 12
             can_use_tool=partial(self._can_use_tool, spec, allow_git=allow_git),
             hooks=_capability_hooks(spec, allow_git),
             **extra,

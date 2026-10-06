@@ -26,6 +26,7 @@ from tests.test_doctor import (  # noqa: F401
     codex_homes,
     codex_host,
     host,
+    m4s_security_world,  # M4S Task 14: doctor's security lines, sealed world
     python_stat,
     worker_uid,
 )
@@ -229,7 +230,36 @@ DOCUMENTED_CHECKS = (
     "linear config isolation",
     "sbcodex linear config isolation",
     # end M4L Task 16
+    # M4S Task 14: the security lines (spec §13), produced in server mode
+    # (codex_host) or laptop mode (darwin) below.
+    *(
+        M4S_DOCTOR_LINES := (
+            "egress namespaces",
+            "egress probe",
+            "egress backstop",
+            "egress",
+            "upload-capable hosts",
+            "sandbox domains",
+            "validation network",
+            "worker credentials",
+            "git credential helper",
+            "codex account mcp",
+            "mcp pins",
+            "git config guard",
+            "rule of two",
+        )
+    ),
+    # end M4S Task 14
 )
+# M4S Task 14: Task 18 documents the M4S lines. Until then the loop below
+# checks that doctor produces each of them, and the strict xfail at the end
+# of this file fails as soon as they are documented, so Task 18 empties
+# this set and drops the marker.
+# M4S Task 18: documented (deploy/README.md "Doctor lines (M4S)", README
+# "Security"); the set is empty and the marker is gone.
+DOCS_PENDING_M4S_T18: frozenset[str] = frozenset()
+# end M4S Task 18
+# end M4S Task 14
 
 
 def test_documented_doctor_checks_are_ones_doctor_produces(
@@ -283,7 +313,8 @@ def test_documented_doctor_checks_are_ones_doctor_produces(
     names |= {c.name for c in laptop}
     deploy, readme = DEPLOY.read_text(), (ROOT / "README.md").read_text()
     for name in DOCUMENTED_CHECKS:
-        assert f"`{name}`" in deploy + readme, f"{name} is not documented"
+        if name not in DOCS_PENDING_M4S_T18:  # M4S Task 14 (Task 18 docs)
+            assert f"`{name}`" in deploy + readme, f"{name} is not documented"
         assert name in names, f"doctor does not produce {name!r}"
 
 
@@ -294,3 +325,19 @@ def test_the_execution_record_has_the_final_fixes_and_no_stale_pending() -> None
         assert sha in text, sha
     assert "Task 12 fixes (pending)" not in text
     assert "**pending**: `m3c-task12-fixes`" not in text
+
+
+# M4S Task 14
+# M4S Task 18: the strict xfail marker is removed (the lines are documented),
+# and the test checks every M4S line, not the (now empty) pending set.
+def test_the_m4s_doctor_lines_are_documented() -> None:
+    text = DEPLOY.read_text() + (ROOT / "README.md").read_text()
+    assert not DOCS_PENDING_M4S_T18
+    missing = [n for n in sorted(M4S_DOCTOR_LINES) if f"`{n}`" not in text]
+    assert not missing, f"not documented yet: {missing}"
+
+
+# end M4S Task 18
+
+
+# end M4S Task 14

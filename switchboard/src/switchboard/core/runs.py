@@ -15,6 +15,7 @@ from switchboard.core import (
     agent_setup,
     capacity,
     cooldowns,
+    mcp_pins,  # M4S Task 12
     persona_resolve,
     session_move,
     worktrees,
@@ -35,7 +36,13 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     Core,
     TaskClosedError,
 )
-from switchboard.runtimes.base import REQUEST_WITHDRAWN, RunSpec, WorkerRuntime
+from switchboard.runtimes.base import (  # M4S Task 11: RunRefused
+    REQUEST_WITHDRAWN,
+    RunRefused,
+    RunSpec,
+    WorkerRuntime,
+)
+from switchboard.runtimes.egress import EGRESS_EVENT  # M4S Task 11
 from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
 
 if TYPE_CHECKING:
@@ -305,6 +312,33 @@ class RunManager:
         """The run's persona snapshot (the legacy one for a pre-M3b run)."""
         return self._snapshot(run)
 
+    # M4S Task 11
+    def egress_of(self, run_id: str) -> dict[str, Any] | None:
+        """The egress the run's runtime last opened it with ({mode, ns,
+        hosts_sha256}, its latest EGRESS_EVENT), or None: none recorded (a
+        run opened before M4S, a fake runtime) or a malformed one."""
+        row = self.core.conn.execute(
+            "SELECT data_json FROM events WHERE subject_type = 'run'"
+            " AND subject_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
+            (run_id, EGRESS_EVENT),
+        ).fetchone()
+        try:
+            data = json.loads(row["data_json"]) if row is not None else None
+        except ValueError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        out = {k: data.get(k) for k in ("mode", "ns", "hosts_sha256")}
+        if not (
+            isinstance(out["mode"], str)
+            and isinstance(out["hosts_sha256"], str)
+            and (out["ns"] is None or isinstance(out["ns"], str))
+        ):
+            return None
+        return out
+
+    # end M4S Task 11
+
     # M4 Wave 3 review B (M2)
     def _thread_has_routine_tool(self, thread_id: str | None) -> bool:
         """Whether the Codex thread `thread_id` registered `ask_orchestrator`
@@ -381,6 +415,14 @@ class RunManager:
             skills=eff.listed_skills if eff else snap.skills,
             plugins=self._usable_plugins(run.id, eff.plugin_paths) if eff else (),
             capability=snap.capability,
+            tools=snap.tools,  # M4S Task 5
+            repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
+            # M4S Task 12: the live pins, read at every open (a re-pin applies
+            # to the next start or resume); none while MCP is off.
+            mcp_pins=mcp_pins.pin_set(self.core, self.config, repo.alias, run.runtime)
+            if (eff.allow_mcp if eff else True)
+            else None,
+            # end M4S Task 12
             allow_mcp=eff.allow_mcp if eff else True,
             disable_mcp=eff.disable_mcp if eff else (),
             legacy_setup=eff is None,
@@ -517,6 +559,15 @@ class RunManager:
             # M3c Task 7 fixes: counted from before the first await.
             self._opening[run.id] = self._opening.get(run.id, 0) + 1
             try:
+                # M4S Task 13: a reopened session is a new CLI process whose
+                # own git reads the repo's .git/config outside the sandbox
+                # (laptop). Inside `_opening`: a move waits for it.
+                await worktrees.guard_git_config(
+                    self.core,
+                    self.config.repo(self.core.get_task(run.task_id).repo),
+                    self.config,
+                )
+                # end M4S Task 13
                 await runtime.resume(self._spec(run, resuming=True), text)
             finally:
                 if (left := self._opening.pop(run.id) - 1) > 0:
@@ -525,6 +576,25 @@ class RunManager:
         except WorkspaceBusy as exc:
             log.warning("delivering to run %s refused: %s", run.id, exc)
             await self.failed(run.id, "crash", f"{failure_prefix}workspace busy: {exc}")
+        # M4S Task 13: the run fails `policy` with the guard's reason and fix
+        # (retry after `switchboard repo trust-git-config`).
+        except worktrees.GitConfigRefused as exc:
+            log.warning("reopening run %s refused: %s", run.id, exc)
+            self.core.record_event(
+                "run",
+                run.id,
+                "run.policy_refused",
+                policy="git_config",
+                reason=str(exc),
+            )
+            await self.failed(run.id, "policy", f"{failure_prefix}{exc}")
+        # end M4S Task 13
+        # M4S Task 11: a runtime's refusal (egress; Task 12's mcp) fails the
+        # run with its own kind and fix, never as a crash.
+        except RunRefused as exc:
+            log.warning("delivering to run %s refused: %s", run.id, exc)
+            await self.failed(run.id, exc.error_kind, failure_prefix + str(exc))
+        # end M4S Task 11
         except Exception as exc:
             log.exception("delivering to run %s failed", run.id)
             await self.failed(run.id, "crash", failure_prefix + (str(exc) or repr(exc)))
@@ -754,13 +824,30 @@ class RunManager:
                 # A full daemon outranks a missing account: nothing can start.
                 return _Waiting(runtime, "slot" if full else "account")
             repo = self.config.repo(task.repo)
+            # M4S Task 13: on a laptop, no agent starts (and no worktree is
+            # added) once the repo's .git/config changed since Core recorded
+            # it: the CLI's own git reads it outside the sandbox. Refused
+            # before any worktree or run, with the trust fix (the API's 409);
+            # the handler below releases the claim. Here, not before the
+            # claim (which orders concurrent starts) nor before the capacity
+            # decision (which stays synchronous after it).
+            try:
+                git_config = await worktrees.guard_git_config(
+                    self.core, repo, self.config
+                )
+            except worktrees.GitConfigRefused as exc:
+                raise RuntimeUnavailable(str(exc)) from exc
+            # end M4S Task 13
             # M4 Task 8: a step runs in its own checkout (never
             # ensure_worktree, never repointing the task's worktree).
             if launch is not None:
                 path, branch = launch.workspace, launch.branch or ""
             else:
                 path, branch = worktrees.ensure_worktree(
-                    repo, self.config.settings.worktree_root, task.id
+                    repo,
+                    self.config.settings.worktree_root,
+                    task.id,
+                    git_config=git_config,  # M4S Task 13
                 )
                 self.core.set_task_worktree(task.id, str(path), branch)
             # end M4 Task 8
@@ -805,6 +892,19 @@ class RunManager:
             # w1b I3: recorded before the session opens, so a retry of a run
             # that crashed before its session started restates it.
             self.core.record_event("run", run.id, STEP_PROMPT_EVENT, text=text)
+        # M4S Task 19: a manual run gets the repository's instruction files
+        # from the default branch (its remote-tracking ref, else the local
+        # branch), never the worktree, fenced as data after the prompt (a
+        # step's Core-composed prompt carries its own, at its trusted base).
+        else:
+            from switchboard.workflow import repo_instructions
+
+            section = await asyncio.to_thread(
+                repo_instructions.manual_section, repo, role=role, runtime=runtime
+            )
+            if section:
+                text = f"{text}\n\n{section}"
+        # end M4S Task 19
         run = self.core.get_run(run.id)
         try:
             if resume:
@@ -813,6 +913,10 @@ class RunManager:
                 )
             else:
                 await self.runtimes[runtime].start(self._spec(run), text)
+        # M4S Task 11: a refusal (egress; Task 12's mcp) keeps its own kind.
+        except RunRefused as exc:
+            await self.failed(run.id, exc.error_kind, str(exc))
+        # end M4S Task 11
         except Exception as exc:  # runtime could not open a session
             await self.failed(run.id, "crash", str(exc))
         # end M4 Task 8

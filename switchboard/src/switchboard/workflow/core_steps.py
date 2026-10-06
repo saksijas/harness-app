@@ -37,10 +37,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from switchboard.core import worktrees  # M4S final fix D
 from switchboard.core.github import GitHubError
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
-from switchboard.core.worktrees import WorktreeError
+from switchboard.core.worktrees import WorktreeError, guard_git_config  # M4S T13
 from switchboard.workflow import (
     gitops,
     questions,
@@ -128,11 +129,14 @@ def agent_config_body(
     allow: dict,
     deny: dict | None,
     detail: str | None = None,
+    kinds: list[str] | None = None,  # M4S final fix E
 ) -> dict:
     """An agent-config approval question about `candidate` (spec §4.4).
     Without `deny` (Task 15's draft publish) the actions are allow, manual
     and cancel. `question_id` is the id the question is raised with (the
-    deny packet is named after it)."""
+    deny packet is named after it). M4S final fix E: `kinds`
+    (gitops.gate_kinds) becomes `config_kinds`, which picks the gate's
+    effect lines."""
     paths = list(candidate.agent_config_paths)
     stat = [
         {"path": c["path"], "added": c.get("added"), "deleted": c.get("deleted")}
@@ -155,6 +159,10 @@ def agent_config_body(
     }
     if detail:
         body["detail"] = detail
+    # M4S final fix E
+    if kinds is not None:
+        body["config_kinds"] = list(kinds)
+    # end M4S final fix E
     return body
 
 
@@ -211,7 +219,9 @@ def cap_detail(source: str, corrections: int, cycles: int) -> str:
     after = f"after {_count(cycles, 'correction cycle')}"
     still = f"{n} {'is' if corrections == 1 else 'are'} still required {after}"
     if source == "agent_config":
-        return f"You denied the agent-configuration change; {still}."
+        # M4S Task 18: the gate covers CI config too (spec §2 wording).
+        return f"You denied the agent or CI configuration change; {still}."
+        # end M4S Task 18
     if source == "validation":
         return f"Required validation still fails; {still}."
     who = CORRECTION_SOURCES.get(source, source)
@@ -358,6 +368,7 @@ class FreezeStep:
         e, core, wf = self.e, self.e.core, view.workflow
         if not core.claim_workspace(view.task.id, holder="core:freeze"):
             return  # a run still holds it; its end kicks advance
+        held = None  # M4S final fix D: the guard re-checked per git call
         try:
             if not transitions.cas_step(
                 core, step.id, ("pending", "running"), "running"
@@ -378,6 +389,16 @@ class FreezeStep:
                 return
             fetched: gitops.Fetched | None = None
             try:
+                # M4S Task 13: the first Core git call in the build worktree
+                # after the build run (`git status` runs clean filters) waits
+                # for the laptop .git/config guard; a refusal is freeze_failed
+                # with the trust fix (retry_step).
+                # M4S final fix D: and re-checked right before each git call
+                # of the step (fetch, status, measure).
+                held = worktrees.hold(
+                    repo, await guard_git_config(core, repo, e.config)
+                )
+                # end M4S Task 13
                 auth = await e.remote_auth()
                 fetched = await asyncio.to_thread(
                     gitops.fetch_target, auth, repo, wf.repo_slug, wf.base_ref
@@ -449,6 +470,7 @@ class FreezeStep:
                     input={"candidate_id": cand_id},
                 )
         finally:
+            worktrees.unhold(held)  # M4S final fix D
             core.release_workspace(view.task.id, run_id=None, reason="freeze done")
 
     async def _fail(self, view: WorkflowView, step: Step, detail: str) -> None:
@@ -551,6 +573,10 @@ class ValidateStep:
             attempt = len(records.validations_of(core, cand.id)) + 1
             root = e.config.settings.worktree_root / repo.alias
             try:
+                # M4S Task 13: the laptop .git/config guard (an infra_error
+                # with the trust fix; retry_validation).
+                git_config = await guard_git_config(core, repo, e.config)
+                # end M4S Task 13
                 # A path that exists (an earlier attempt ran candidate code
                 # there, or it was planted) is never reused: -2, -3, ...
                 path = await asyncio.to_thread(
@@ -559,6 +585,7 @@ class ValidateStep:
                     root,
                     f"{view.task.id}.c{cand.seq}.check",
                     cand.head_sha,
+                    git_config=git_config,  # M4S Task 13
                 )
             except (WorktreeError, OSError, ValueError) as exc:
                 await self._infra(view, step, f"the check checkout failed: {exc}")
@@ -615,6 +642,21 @@ class ValidateStep:
         core, wf_id = self.e.core, view.workflow.id
         va = records.get_validation(core, out.validation_id)
         inp = review_input(core, view, cand, va)
+        # M4S final fix E: which kinds of configuration a gate would hold (its
+        # effect lines), read off the loop before the gate check, so nothing
+        # awaits between the check and the transaction; never raises.
+        kinds = (
+            await gitops.gate_kinds_for(
+                self.e.config,
+                view.task.repo,
+                cand.base_sha,
+                cand.head_sha,
+                list(cand.agent_config_paths),
+            )
+            if cand.agent_config_paths
+            else None
+        )
+        # end M4S final fix E
         gate = needs_agent_config_allow(core, cand)
         with core.tx():
             transitions.set_candidate_status_tx(core, cand.id, "validated")
@@ -638,6 +680,7 @@ class ValidateStep:
                             ],
                         }
                     },
+                    kinds=kinds,  # M4S final fix E
                 )
                 transitions.close_and_next_tx(core, step.id, "succeeded", None)
                 questions.raise_tx(

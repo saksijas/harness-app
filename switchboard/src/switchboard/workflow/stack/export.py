@@ -32,7 +32,10 @@ from collections.abc import Sequence
 from contextvars import ContextVar
 from urllib.parse import quote
 
-from switchboard.workflow import body
+from switchboard.workflow import (
+    body,
+    exfil_scan,  # M4S final fix A
+)
 from switchboard.workflow.stack.types import FindingRow, SnapshotPrRow, StackView
 
 MAX_EXPORT = 60_000  # under GitHub's 65 536-character comment limit
@@ -316,6 +319,37 @@ def _fit(text: str) -> str:
     if opened > closed:
         cut += close
     return cut + tail
+
+
+# M4S final fix A (C1): the export carries the stack reviewer's text (verdict
+# summaries, findings, notes) to GitHub through the operator's paste. Before
+# the API or the CLI hands it out, the secret-class scan reads it (Core's
+# escaping undone); with a finding the export is withheld: a notice with the
+# redacted findings instead of the text. Allow: the dashboard shows the
+# review, and `switchboard stack-review export --allow-findings` gives the
+# export as it is; Back / Cancel: do not paste it. (The Rule-of-Two probe
+# checks this very function: security/published.py.)
+WITHHELD_EXPORT = (
+    "## Switchboard stack review: withheld\n\n"
+    "> **Possible secret or data leak in this export.** Switchboard withheld "
+    "it so it is not pasted anywhere: {found}.\n"
+    ">\n"
+    "> Read the review on the dashboard. To export it anyway (only if every "
+    "finding is expected), run `switchboard stack-review export <review> "
+    "--allow-findings`.\n"
+)
+EXPORT_LABEL = "(stack review export)"
+
+
+def gate(text: str) -> tuple[str, exfil_scan.ScanResult]:
+    """`text`, or the withheld notice when the scan flags anything in it."""
+    scan = exfil_scan.scan_published([(EXPORT_LABEL, text)])
+    if not scan.findings:
+        return text, scan
+    return WITHHELD_EXPORT.format(found=exfil_scan.summary(scan)), scan
+
+
+# end M4S final fix A
 
 
 def render_markdown(

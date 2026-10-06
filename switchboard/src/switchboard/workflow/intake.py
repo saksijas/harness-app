@@ -34,9 +34,10 @@ import sys
 import weakref
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path  # M4S Task 4
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from switchboard.config import RepoConfig
+from switchboard.config import Config, RepoConfig  # M4S Task 4: Config
 from switchboard.core import persona_resolve, worktrees
 from switchboard.core.github import GitHubError
 from switchboard.core.models import Message, Task
@@ -268,6 +269,16 @@ class IntakeSource(Protocol):
     """Spec §11.3 (plan review: the protocol carries the capture too)."""
 
     name: str
+    # M4S Task 4 (spec §7.4, S18): the tracker secrets this source's Core
+    # side uses (env names; dirs or files under `config`). The worker env
+    # scrub and the sandbox deny-list must cover them; the tracker-token
+    # test (Task 17) plants a canary in each. `register_source` refuses a
+    # source that does not declare them.
+    secret_envs: tuple[str, ...]
+
+    def secret_dirs(self, config: Config) -> tuple[Path, ...]: ...
+
+    # end M4S Task 4
 
     def capture(self, *args: Any, **kwargs: Any) -> Brief: ...
 
@@ -276,6 +287,13 @@ class IntakeSource(Protocol):
 
 class ConversationSource:
     name = "conversation"
+    # M4S Task 4: the conversation is Core's own table; no tracker secret.
+    secret_envs: tuple[str, ...] = ()
+
+    def secret_dirs(self, config: Config) -> tuple[Path, ...]:
+        return ()
+
+    # end M4S Task 4
 
     def capture(
         self,
@@ -342,6 +360,13 @@ def _after(at: str, since: datetime) -> bool:
 
 class FormSource:
     name = "form"
+    # M4S Task 4: the dashboard form; no tracker secret.
+    secret_envs: tuple[str, ...] = ()
+
+    def secret_dirs(self, config: Config) -> tuple[Path, ...]:
+        return ()
+
+    # end M4S Task 4
 
     def capture(self, *, title: str, repo: str, body: str, now: datetime) -> Brief:
         at = iso(now)
@@ -372,6 +397,16 @@ def register_source(source: IntakeSource) -> None:
     module dict; replacing by name keeps one source per name). The engine
     resolves SOURCES lazily, so a source registered after it is built is
     still the one `on_delivered` reaches."""
+    # M4S Task 4: a source must declare its tracker secrets (S18), else a
+    # new one would escape the tracker-token test silently.
+    if not isinstance(getattr(source, "secret_envs", None), tuple) or not callable(
+        getattr(source, "secret_dirs", None)
+    ):
+        raise TypeError(
+            f"intake source {type(source).__name__} ({getattr(source, 'name', '?')})"
+            " must declare secret_envs (a tuple) and secret_dirs(config) (M4S)"
+        )
+    # end M4S Task 4
     SOURCES[source.name] = source
 
 
@@ -549,28 +584,19 @@ def _check_validation(engine: "DeliveryEngine", repo: RepoConfig) -> None:
     cmds = repo.validation.commands
     if not cmds:
         return
+    # M4S Task 9: validation is always offline, on every host. This replaces
+    # M4's macOS opt-in (plan review I3) and the Linux laptop one (final
+    # review I3): `macos_network`/`linux_network` are UNUSED, and a server
+    # refuses too (it used to pass `1` to check-worker).
+    if names := validation.network_commands(repo.validation):
+        raise AdmissionRefused(
+            f"repo {repo.alias}: validation commands {', '.join(names)} ask for "
+            "the network",
+            validation.NETWORK_REFUSED,
+        )
+    # end M4S Task 9
     if problem := validation.sandbox_problem(engine.config, PLATFORM):
         raise _refused(problem, "run `switchboard doctor`")
-    laptop = not engine.config.settings.worker_user
-    if laptop and PLATFORM == "darwin" and not repo.validation.macos_network:
-        net = [c.name for c in cmds if c.network]
-        if net:
-            raise AdmissionRefused(
-                f"validation command(s) {', '.join(net)} need the network, which "
-                "the macOS sandbox only allows with an explicit opt-in",
-                f"set `validation.macos_network: true` for {repo.alias!r} in "
-                "repos.yaml, or make the command work offline",
-            )
-    # M4 final security review (I3): a Linux laptop too.
-    if laptop and PLATFORM.startswith("linux") and not repo.validation.linux_network:
-        net = [c.name for c in cmds if c.network]
-        if net:
-            raise AdmissionRefused(
-                f"validation command(s) {', '.join(net)} need the network, which "
-                "the Linux laptop sandbox only allows with an explicit opt-in",
-                f"set `validation.linux_network: true` for {repo.alias!r} in "
-                "repos.yaml, or make the command work offline",
-            )
 
 
 async def check_admission(

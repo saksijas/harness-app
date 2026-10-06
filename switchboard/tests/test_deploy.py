@@ -101,14 +101,25 @@ def test_sudoers_allows_only_the_three_wrappers() -> None:
     # check-worker rule (validation commands as sbworker) is the third.
     lines = keys(DEPLOY / "sudoers")
     rules = [line for line in lines if not line.startswith("Defaults")]
+    # M4S Task 10, a deliberate change: the root launcher sb-netns-exec is
+    # the fourth rule (as root) and keeps the union of the two worker lists
+    # (pinned in tests/test_deploy_egress.py).
+    netns_exec = "/usr/local/libexec/switchboard/sb-netns-exec"
     assert rules == [
         f"switchboard ALL=(sbworker) NOPASSWD: {WORKER}",
         f"switchboard ALL=(sbcodex) NOPASSWD: {CODEX_WORKER}",
         f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}",  # M4 Task 10
+        f"switchboard ALL=(root) NOPASSWD: {netns_exec}",  # M4S Task 10
     ]
     defaults = {line.split()[0]: line for line in lines if line.startswith("Defaults")}
     # M4 Task 10: exactly the two worker wrappers keep variables.
-    assert set(defaults) == {f"Defaults!{WORKER}", f"Defaults!{CODEX_WORKER}"}
+    # M4S Task 10: and the launcher.
+    assert set(defaults) == {
+        f"Defaults!{WORKER}",
+        f"Defaults!{CODEX_WORKER}",
+        f"Defaults!{netns_exec}",
+    }
+    # end M4S Task 10
     prefix = f'Defaults!{WORKER} env_keep += "'
     line = defaults[f"Defaults!{WORKER}"]
     assert line.startswith(prefix) and line.endswith('"')
@@ -332,7 +343,9 @@ def test_claude_worker_refuses_without_a_config_dir() -> None:
 
 def test_nft_fallback_drops_worker_traffic_to_the_api() -> None:
     lines = keys(DEPLOY / "switchboard.nft")
-    assert 'meta skuid "sbworker" tcp dport 8700 drop' in lines
+    # M4S final fix B, a deliberate change: the API-port drop covers sbcodex
+    # too (was: `meta skuid "sbworker" tcp dport 8700 drop`).
+    assert 'meta skuid { "sbworker", "sbcodex" } tcp dport 8700 drop' in lines
     assert not [line for line in lines if "reject" in line]
 
 
@@ -518,7 +531,9 @@ def test_codex_worker_validates_the_git_pin(tmp_path: Path) -> None:
         "other key": {**build, "GIT_CONFIG_KEY_1": "core.sshCommand"},
         "pager command": {**ro, "GIT_CONFIG_VALUE_2": "sh -c x"},
         # one pair beyond the build pin (4 pairs since core.commitGraph)
-        "count too high": {**build, "GIT_CONFIG_COUNT": "5"},
+        # M4S Task 8: 5 pairs since credential.helper=, so one beyond is 6.
+        "count too high": {**build, "GIT_CONFIG_COUNT": "6"},
+        # end M4S Task 8
         "count not a number": {**build, "GIT_CONFIG_COUNT": "x"},
         "common dir elsewhere": {**build, "GIT_COMMON_DIR": str(other)},
         "git dir elsewhere": {**build, "GIT_DIR": str(other / "worktrees" / "t1")},
@@ -1071,7 +1086,9 @@ def test_sudoers_m4_lines() -> None:
     text = (DEPLOY / "sudoers").read_text()
     # M4 security review: pair 5 (useReplaceRefs); final review: pair 6
     for n in (3, 4, 5, 6):
-        assert text.count(f"GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}") == 2
+        # M4S Task 10, a deliberate change: 3 (was 2), the launcher's line
+        # keeps the union of both wrappers' lists.
+        assert text.count(f"GIT_CONFIG_KEY_{n} GIT_CONFIG_VALUE_{n}") == 3
     assert f"switchboard ALL=(sbworker) NOPASSWD: {CHECK_WORKER}" in text
     assert f"Defaults!{CHECK_WORKER}" not in text
     assert "!env_reset" not in text and "setenv" not in text.lower()
@@ -1363,9 +1380,12 @@ def test_check_worker_masks_secrets_and_net(tmp_path, wrapper_env):
     ):
         assert needle in argv, needle
     assert argv.index(f"--tmpfs {tmp_path}/state") < argv.index("--bind ")
-    _check(tmp_path, "preflight", str(wrapper_env), ".", "10", "1", "--", "x")
+    # M4S Task 9, a deliberate change: `network 1` is refused (pinned in the
+    # M4S block below), so the preflight is checked offline (was: with 1,
+    # asserting --unshare-net absent).
+    _check(tmp_path, "preflight", str(wrapper_env), ".", "10", "0", "--", "x")
     argv = (tmp_path / "bwrap.argv").read_text()
-    assert "--unshare-net" not in argv and argv.rstrip().endswith("-- /bin/true")
+    assert "--unshare-net" in argv and argv.rstrip().endswith("-- /bin/true")
 
 
 @linux_only
@@ -1466,3 +1486,204 @@ def test_check_worker_masks_the_linear_dir_by_default() -> None:
 
 
 # end M4L Task 9
+
+
+# M4S Task 8: codex-worker admits the build pin's credential-helper reset.
+# Failure modes: (1) the wrapper refuses the reset, so every Codex build run
+# fails once the daemon sends five build pairs; (2) it admits a helper value
+# (`credential.helper=store`, `!sh -c ...`), letting the daemon run a program
+# as sbcodex or plant a helper; (3) it admits a URL-scoped helper key; (4)
+# the five build pairs or the seven read-only ones fall outside the count
+# bound; (5) sudo drops pair 4 (the reset) of a build run; (6) the sudoers
+# comment no longer says what a build run sets.
+def test_codex_worker_admits_only_the_empty_credential_helper(tmp_path: Path) -> None:
+    from switchboard.core.worktrees import build_git_env, readonly_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    build = build_git_env(git_dir, wt)
+    ro, _ = readonly_git_env(git_dir, wt)
+    assert build["GIT_CONFIG_COUNT"] == "5" and ro["GIT_CONFIG_COUNT"] == "7"
+    assert (build["GIT_CONFIG_KEY_4"], build["GIT_CONFIG_VALUE_4"]) == (
+        "credential.helper",
+        "",
+    )
+    for env in (build, ro):
+        ok = run_git_copy(copy, home, env)
+        assert ok.returncode != 64, ok.stderr
+    bad = {
+        "store": {**build, "GIT_CONFIG_VALUE_4": "store"},
+        "shell helper": {**build, "GIT_CONFIG_VALUE_4": "!sh -c 'touch /tmp/x'"},
+        "osxkeychain": {**build, "GIT_CONFIG_VALUE_4": "osxkeychain"},
+        "url-scoped key": {
+            **build,
+            "GIT_CONFIG_KEY_4": "credential.https://github.com.helper",
+        },
+        "another credential key": {
+            **build,
+            "GIT_CONFIG_KEY_4": "credential.username",
+            "GIT_CONFIG_VALUE_4": "",
+        },
+        "a sixth pair": {**build, "GIT_CONFIG_COUNT": "6"},
+    }
+    for label, env in bad.items():
+        proc = run_git_copy(copy, home, env)
+        assert proc.returncode == 64, (label, proc.stderr)
+        assert "GIT_" in proc.stderr, label
+
+
+def test_codex_worker_hands_codex_the_empty_reset(tmp_path: Path) -> None:
+    from switchboard.core.worktrees import build_git_env
+
+    copy, home, git_dir, wt = wrapper_with_git_roots(tmp_path)
+    (git_dir / "config").write_text("[core]\n\tbare = false\n")
+    (git_dir / "worktrees" / "t1" / "commondir").write_text("../..\n")
+    fake = tmp_path / "fake-codex"
+    fake.write_text("#!/bin/sh\nenv\n")
+    fake.chmod(0o755)
+    text = copy.read_text()
+    line = "CODEX_BIN=/opt/switchboard/codex/codex"
+    assert line in text
+    copy.write_text(text.replace(line, f"CODEX_BIN={fake}"))
+    proc = run_git_copy(copy, home, build_git_env(git_dir, wt))
+    assert proc.returncode == 0, proc.stderr
+    lines = proc.stdout.splitlines()
+    assert "GIT_CONFIG_COUNT=5" in lines
+    assert "GIT_CONFIG_KEY_4=credential.helper" in lines
+    assert "GIT_CONFIG_VALUE_4=" in lines  # set, and empty
+
+
+def test_sudoers_keeps_the_build_reset_pair() -> None:
+    text = (DEPLOY / "sudoers").read_text()
+    for wrapper in (WORKER, CODEX_WORKER):
+        line = next(
+            x for x in keys(DEPLOY / "sudoers") if x.startswith(f"Defaults!{wrapper} ")
+        )
+        kept = line.split('env_keep += "')[1].removesuffix('"').split()
+        assert {"GIT_CONFIG_KEY_4", "GIT_CONFIG_VALUE_4"} <= set(kept), wrapper
+    assert "n = 0..4; n = 4 is credential.helper=" in text
+    readme = (DEPLOY / "README.md").read_text()
+    assert "`credential.helper=`" in readme
+
+
+# end M4S Task 8
+
+
+# M4S Task 9: validation is always offline. Failure modes: (1) the wrapper
+# still accepts `network 1` (run or preflight) and starts bwrap with the
+# network; (2) the refusal comes after the group check, so it is only ever
+# exercised on Linux (it is checked first, so it runs on every platform);
+# (3) the refusal text echoes a value or is not the constant; (4)
+# `--unshare-net` is added conditionally, so a later edit can drop it.
+@pytest.mark.parametrize("mode", ["run", "preflight"])
+def test_check_worker_refuses_network_1(tmp_path, wrapper_env, mode):
+    res = _check(tmp_path, mode, str(wrapper_env), ".", "10", "1", "--", "true")
+    assert res.returncode == 64 and not (tmp_path / "bwrap.argv").exists()
+    assert res.stderr == (
+        "check-worker: network must be 0 (M4S: validation is offline)\n"
+    )
+
+
+def test_check_worker_always_unshares_the_net() -> None:
+    lines = [ln.strip() for ln in CHECK.read_text().splitlines()]
+    assert "args+=(--unshare-net)" in lines
+    assert not [ln for ln in lines if "--unshare-net" in ln and "||" in ln]
+    assert not [ln for ln in lines if "--unshare-net" in ln and "network" in ln]
+
+
+@linux_only
+def test_check_worker_network_0_runs_offline(tmp_path, wrapper_env):
+    for mode in ("run", "preflight"):
+        res = _check(tmp_path, mode, str(wrapper_env), ".", "10", "0", "--", "true")
+        assert res.returncode == 0, res.stderr
+        assert "--unshare-net" in (tmp_path / "bwrap.argv").read_text()
+
+
+# end M4S Task 9
+
+
+# M4S final fix B (C2, the Unix-socket DNS bypass). Failure modes, written
+# before the code: (1) a network namespace (bwrap --unshare-net) does not
+# isolate Unix sockets that have a filesystem path, so a validation command
+# still connects to /run/dbus/system_bus_socket or systemd-resolved's
+# /run/systemd/resolve/io.systemd.Resolve and resolves `<data>.attacker.tld`
+# through the host; (2) /var/run is masked through its symlink only, so a
+# host whose /var/run is a real directory keeps /var/run/docker.sock and
+# friends; (3) a socket directory outside /run (LXD, Incus) stays reachable;
+# (4) a symlink in the list is mounted over (bwrap would follow it), or a
+# missing one breaks the command; (5) the masks come after the checkout bind
+# (a checkout under one would vanish) or a test knob can drop them on the
+# host; (6) the wrapper's list drifts from the laptop runner's
+# (workflow/validation.SOCKET_DIRS). /tmp (X11, ICE) is already a private
+# tmpfs.
+SOCKET_LOOP = 'for d in "${SOCKET_DIRS[@]}"; do'
+
+
+def socket_mask_args(dirs: list[str]) -> list[str]:
+    """What check-worker's socket-dir loop adds for `dirs`: its own lines,
+    run by bash with the list replaced (every platform)."""
+    lines = CHECK.read_text().splitlines()
+    start = lines.index(SOCKET_LOOP)
+    end = next(i for i in range(start, len(lines)) if lines[i] == "done")
+    script = "\n".join(
+        [
+            "args=()",
+            "SOCKET_DIRS=(" + " ".join(f"'{d}'" for d in dirs) + ")",
+            *lines[start : end + 1],
+            'if (( ${#args[@]} )); then printf "%s\\n" "${args[@]}"; fi',
+        ]
+    )
+    proc = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=True
+    )
+    return proc.stdout.splitlines()
+
+
+def test_check_worker_masks_the_daemon_socket_dirs() -> None:  # 1-3, 5, 6
+    from switchboard.workflow.validation import SOCKET_DIRS
+
+    lines = keys(CHECK)
+    (line,) = [ln for ln in lines if ln.startswith("SOCKET_DIRS=")]
+    assert line == "SOCKET_DIRS=(" + " ".join(SOCKET_DIRS) + ")"
+    assert SOCKET_DIRS[:2] == ("/run", "/var/run")
+    for d in ("/var/lib/lxd", "/var/snap/lxd/common/lxd", "/var/lib/incus"):
+        assert d in SOCKET_DIRS, d
+    assert "SB_" not in line  # no test knob: the host always masks them
+    # After /tmp's tmpfs and the credential masks, before the checkout bind.
+    raw = CHECK.read_text().splitlines()
+    assert raw.index(SOCKET_LOOP) < raw.index('args+=(--bind "$real" "$real")')
+    assert raw.index(SOCKET_LOOP) > next(
+        i for i, ln in enumerate(raw) if 'for d in "${MASKS[@]}"' in ln
+    )
+
+
+def test_check_worker_socket_masks_cover_real_dirs_only(tmp_path) -> None:  # 4
+    real = tmp_path / "run"
+    real.mkdir()
+    link = tmp_path / "var-run"
+    link.symlink_to(real)  # /var/run -> /run: masked once, as /run
+    afile = tmp_path / "a-file"
+    afile.write_text("")
+    lxd = tmp_path / "lxd"
+    lxd.mkdir()
+    dirs = [real, link, afile, tmp_path / "missing", lxd]
+    got = socket_mask_args([str(d) for d in dirs])
+    assert got == ["--tmpfs", str(real), "--tmpfs", str(lxd)]
+    assert socket_mask_args([str(tmp_path / "missing")]) == []
+
+
+@linux_only
+def test_check_worker_masks_run_on_the_host(tmp_path, wrapper_env):  # 1, 2, 5
+    for mode in ("run", "preflight"):
+        res = _check(tmp_path, mode, str(wrapper_env), ".", "10", "0", "--", "true")
+        assert res.returncode == 0, res.stderr
+        argv = (tmp_path / "bwrap.argv").read_text()
+        if os.path.isdir("/run") and not os.path.islink("/run"):
+            assert "--tmpfs /run " in argv
+            assert argv.index("--tmpfs /run ") < argv.index("--bind ")
+        if os.path.islink("/var/run"):
+            assert "--tmpfs /var/run " not in argv
+
+
+# end M4S final fix B

@@ -1,0 +1,73 @@
+[
+  {
+    "section": [
+      "Read by Switchboard from commit sha1 (the trusted base), never from your checkout.",
+      "",
+      "--- CLAUDE.md ---",
+      "BASE-CLAUDE: run the tests with `pytest -q`.",
+      "",
+      "--- AGENTS.md ---",
+      "BASE-AGENTS: keep commits small.",
+      "",
+      "--- .claude/rules/style.md ---",
+      "BASE-RULE: four spaces, no tabs."
+    ],
+    "step": "plan and build prompts"
+  },
+  {
+    "step": "agent-config gate",
+    "telegram": [
+      "\ud83e\udded Queue 409 \u00b7 delivery",
+      "",
+      "This change edits agent or CI configuration:",
+      "\u2022 CLAUDE.md",
+      "Agents in this repo will follow these instructions, from the base branch after merge.",
+      "",
+      "Details: https://box.ts.net/app/tasks/t1"
+    ]
+  },
+  {
+    "planted_in_checkout": true,
+    "planted_in_prompt": false,
+    "section_is_the_plans": true,
+    "step": "codex review",
+    "thread_config": {
+      "project_doc_max_bytes": 0,
+      "projects": [
+        [
+          "<tmp>/repos/app",
+          "untrusted"
+        ],
+        [
+          "<tmp>/worktrees/app/t1.c1.review",
+          "untrusted"
+        ]
+      ],
+      "skills": {
+        "include_instructions": false
+      }
+    },
+    "workflow": "delivered"
+  },
+  {
+    "local_branch": [
+      "Read by Switchboard from commit sha2 (the trusted base), never from your checkout.",
+      "",
+      "--- CLAUDE.md ---",
+      "LOCAL-MAIN: the daemon's local default branch."
+    ],
+    "remote_ref": [
+      "Read by Switchboard from commit sha1 (the trusted base), never from your checkout.",
+      "",
+      "--- CLAUDE.md ---",
+      "BASE-CLAUDE: run the tests with `pytest -q`.",
+      "",
+      "--- AGENTS.md ---",
+      "BASE-AGENTS: keep commits small.",
+      "",
+      "--- .claude/rules/style.md ---",
+      "BASE-RULE: four spaces, no tabs."
+    ],
+    "step": "manual runs"
+  }
+]

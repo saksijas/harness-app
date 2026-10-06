@@ -372,6 +372,18 @@ class RepoSetupOut(BaseModel):
     problems: list[str]
 
 
+# M4S Task 11
+class RunEgressOut(BaseModel):
+    """The egress a run's session last opened with (spec §13)."""
+
+    mode: str  # netns (server) | laptop (best effort) | off (laptop opt-out)
+    ns: str | None  # the network namespace; None on a laptop
+    hosts_sha256: str  # of the hosts its namespace proxy (or sandbox) allows
+
+
+# end M4S Task 11
+
+
 class SetupOut(BaseModel):
     role: str
     runtime: str
@@ -385,6 +397,12 @@ class SetupOut(BaseModel):
     warnings: list[str]
     instructions: str
     repo: RepoSetupOut
+    # M4S Task 11 (the plan's `RunSetupOut`): the run's Claude tool profile,
+    # frozen in its persona snapshot (Codex has no per-tool list), and the
+    # egress its runtime opened it with (None: not recorded, a pre-M4S run).
+    tools: list[str] = Field(default_factory=list)
+    egress: RunEgressOut | None = None
+    # end M4S Task 11
 
 
 class RoleMapOut(BaseModel):

@@ -206,6 +206,15 @@ ol {
   outline: 1px solid var(--accent);
 }
 
+/* M4S final: a run title with a long unbroken token (a Linear title, an
+   agent's text) wraps instead of widening the phone page; the M4L browser
+   flow failed on it whenever the run row was on screen at its check. */
+.runs .row > a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* end M4S final */
+
 .latest {
   font-family: var(--mono);
   font-size: 0.85rem;

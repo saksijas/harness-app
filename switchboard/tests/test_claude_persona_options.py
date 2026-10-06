@@ -38,7 +38,9 @@ async def test_repo_native_loading_is_never_narrowed_by_the_persona(tmp_path) ->
     o = await options_for(tmp_path, instructions="x", skills=("a", "b"), plugins=())
     assert o.skills is None  # a skills list would HIDE the repo's own skills
     assert not o.agents
-    assert o.setting_sources == ["project"]
+    # M4S Task 19 (deliberate change; was ["project"]): the checkout's own
+    # setup never loads; its instructions arrive as fenced data instead.
+    assert o.setting_sources == []
     assert o.permission_mode == "default"
     assert not o.allowed_tools  # nothing auto-approved outside can_use_tool
 
@@ -115,8 +117,13 @@ async def test_a_pre_m3b_run_that_lost_its_session_gets_the_preset(tmp_path) -> 
     assert o.resume is None and o.system_prompt == CLAUDE_CODE
 
 
-async def test_a_repo_that_allows_mcp_gets_its_mcp_servers(tmp_path) -> None:
-    assert (await options_for(tmp_path, allow_mcp=True)).strict_mcp_config is False
+# M4S Task 12 (deliberate change; was test_a_repo_that_allows_mcp_gets_its_mcp_servers,
+# strict_mcp_config False): every run is strict, and an allow_mcp repo's
+# servers are passed by Switchboard after the pin check (test_mcp_pins.py);
+# with no .mcp.json there are none.
+async def test_a_repo_that_allows_mcp_stays_strict(tmp_path) -> None:
+    o = await options_for(tmp_path, allow_mcp=True)
+    assert o.strict_mcp_config is True and o.mcp_servers == {}
 
 
 async def test_an_unparseable_mcp_json_cannot_add_servers(tmp_path) -> None:

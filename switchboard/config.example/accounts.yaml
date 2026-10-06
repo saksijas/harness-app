@@ -2,11 +2,22 @@
 # terminal; on a server run it as the daemon user, deploy/README.md step 5).
 # It verifies the login and refuses a second alias on the same provider login
 # (duplicate). `switchboard account list` shows each one's status and fix line.
+#
+# M4S: a worker's model credential comes from its account dir only. Every
+# model API key name (ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN,
+# OPENAI_API_KEY, CODEX_API_KEY and the others in config.MODEL_CREDENTIAL_ENVS)
+# is scrubbed from agent environments, because every sandboxed command an
+# agent starts would inherit it. An account that must take its key from the
+# daemon's environment names its own provider's variable in `model_key_env`
+# (a Claude account a Claude name, a Codex account a Codex name); doctor then
+# WARNs `model key env <alias>`. Laptop only in practice: on a server sudo's
+# env_reset drops the variable anyway.
 accounts:
   - alias: claude-a
     provider: claude
     config_dir: /srv/switchboard/accounts/claude-a
     max_runs: 1
+    # model_key_env: ANTHROPIC_API_KEY
   # A Codex account (on a server its alias starts with codex- and its dir is
   # /srv/switchboard/accounts/<codex alias>, owned by sbcodex;
   # deploy/README.md step 5b):

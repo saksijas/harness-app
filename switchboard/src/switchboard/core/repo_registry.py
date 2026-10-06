@@ -726,6 +726,11 @@ async def add_repo(
                 failed("interrupted")
             raise
         config.reload_repos(force=True, in_use=in_use)
+        # M4S Task 13: the fresh clone's .git/config is the laptop guard's
+        # first record (`repo_add`); never fails the add.
+        if core is not None:
+            await worktrees.record_added_repo(core, repo, config)
+        # end M4S Task 13
         # M3c Task 10 fixes: the root steps travel with the event (the API's
         # add-status shows them; RepoGuard decides whether they are pending).
         _event(

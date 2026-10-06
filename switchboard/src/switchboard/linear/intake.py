@@ -35,11 +35,12 @@ import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path  # M4S Task 4
 from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
-from switchboard.config import LinearSettings
+from switchboard.config import Config, LinearSettings  # M4S Task 4: Config
 from switchboard.core.store import iso
 from switchboard.linear import auth, brief, records
 from switchboard.linear.client import (
@@ -53,6 +54,7 @@ from switchboard.linear.client import (
 from switchboard.linear.models import CLOSED_TYPES, IssueDetail, IssueSummary, Viewer
 from switchboard.linear.outbox import LinearConflict
 from switchboard.linear.records import LinearPickRefused
+from switchboard.runtimes.env import LINEAR_ENVS  # M4S Task 4
 from switchboard.workflow import intake
 from switchboard.workflow import records as wrecords
 
@@ -97,6 +99,15 @@ class LinearSource:
     does it; `capture` here is the pure part (linear.brief.capture)."""
 
     name = "linear"
+    # M4S Task 4 (spec §7.4, S18): the Linear key, read by Core from the key
+    # file in linear_config_dir; the names are scrubbed from every worker.
+    secret_envs: tuple[str, ...] = LINEAR_ENVS
+
+    def secret_dirs(self, config: Config) -> tuple[Path, ...]:
+        d = config.settings.linear_config_dir
+        return () if d is None else (d,)
+
+    # end M4S Task 4
 
     def __init__(self, kick: Callable[[], None]) -> None:
         self._kick = kick

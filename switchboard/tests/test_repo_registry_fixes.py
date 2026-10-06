@@ -35,6 +35,7 @@ Ways it can fail, written down before the code:
    generic alias refusal. Expected: a refusal that suggests --alias.
 10. Codex accounts exist: the new repo is untrusted by Codex and nobody says
     so. Expected: `repo add` prints the `switchboard codex-trust` hint.
+    M4S Task 19: untrusted is the design; the hint says no entry is needed.
 """
 
 import asyncio
@@ -637,10 +638,14 @@ def test_repo_add_prints_the_codex_trust_hint(tmp_path, monkeypatch, capsys):
     _, cfg = world(tmp_path, monkeypatch, _accounts=accounts)
     assert main(["repo", "add", "octo/app", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out
-    assert "switchboard codex-trust" in out and str(tmp_path / "repos" / "app") in out
+    # M4S Task 19 (deliberate change; was: the `switchboard codex-trust`
+    # hint): untrusted is the design, so the hint says no entry is needed.
+    assert "no trust entry is needed" in out and "untrusted" in out
+    assert str(tmp_path / "repos" / "app") in out and "codex-trust" not in out
 
 
 def test_no_codex_hint_without_codex_accounts(tmp_path, monkeypatch, capsys):
     _, cfg = world(tmp_path, monkeypatch)
     assert main(["repo", "add", "octo/app", "--config", str(cfg)]) == 0
-    assert "codex-trust" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "codex-trust" not in out and "Codex accounts" not in out

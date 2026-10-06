@@ -76,7 +76,10 @@ def test_m2_defaults() -> None:
     assert s.telegram_chat_id is None and s.orchestrator_on is False
     assert s.bind_socket is None and s.worker_user is None and s.worker_cli is None
     assert s.sandbox.enabled is True
-    assert "pypi.org" in s.sandbox.network_allowed_domains
+    # M4S Task 4 (deliberate): no default Bash egress (S2); package hosts
+    # are per repo now (egress.hosts). Was: "pypi.org" in the list.
+    assert s.sandbox.network_allowed_domains == []
+    # end M4S Task 4
     assert s.sandbox.excluded_commands == []
     assert s.orchestrator_model == "claude-opus-5-5"
     assert s.orchestrator_dir == Path("/w/_orchestrator")
@@ -338,3 +341,41 @@ def test_relative_repo_path_is_refused_at_startup_and_on_reload(
     write(tmp_path, "repos.yaml", "repos:\n  - {alias: app, path: srv/app2}\n")
     assert config.reload_repos(force=True) is False
     assert [r.path for r in config.repos] == [Path("/srv/app")]
+
+
+# M4S Task 3: github.com out of the default Bash egress (audit 1c/5b).
+# Failure modes: (1) the SandboxConfig default still allows github.com, an
+# upload-capable host any auto-allowed command can push or exfiltrate to;
+# (2) an operator's explicit `network_allowed_domains: [github.com]` is
+# dropped or refused (it is their choice, doctor WARNs in T14); (3) the
+# runtime's sandbox settings still emit github.com; (4) the package-index
+# hosts go too before T4's per-repo hosts exist; (5) the example config
+# still lists github.com, so a deploy that copies it brings it back.
+def test_m4s_default_sandbox_domains_exclude_github(tmp_path: Path) -> None:
+    from switchboard.config import DEFAULT_SANDBOX_DOMAINS, SandboxConfig
+    from switchboard.runtimes.sandbox import sandbox_settings
+
+    assert "github.com" not in DEFAULT_SANDBOX_DOMAINS
+    assert "github.com" not in SandboxConfig().network_allowed_domains
+    assert "github.com" not in settings().sandbox.network_allowed_domains
+    rendered = sandbox_settings(SandboxConfig())
+    assert rendered is not None
+    assert "github.com" not in rendered["network"]["allowedDomains"]
+    # M4S Task 4 (deliberate): Task 4 empties the default (S2), as failure
+    # mode (4) anticipated; the package hosts moved to per-repo egress.hosts.
+    assert rendered["network"]["allowedDomains"] == []
+    # end M4S Task 4
+    example = load_config(Path(__file__).parent.parent / "config.example")
+    assert "github.com" not in example.settings.sandbox.network_allowed_domains
+
+    write(tmp_path, "switchboard.yaml", "db_path: /x/sb.db\nworktree_root: /x/wt\n"
+          "tailscale_login: me@x\n"
+          "sandbox:\n  network_allowed_domains: [github.com]\n")  # fmt: skip
+    write(tmp_path, "accounts.yaml", "accounts: []\n")
+    write(tmp_path, "repos.yaml", "repos: []\n")
+    explicit = load_config(tmp_path).settings.sandbox
+    assert explicit.network_allowed_domains == ["github.com"]
+    assert sandbox_settings(explicit)["network"]["allowedDomains"] == ["github.com"]
+
+
+# end M4S Task 3

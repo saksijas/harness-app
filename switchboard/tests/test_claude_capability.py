@@ -5,7 +5,8 @@ Failure modes pinned here: a repo's `.claude/settings.json` `permissions.allow`
 (evaluated by the CLI BEFORE `can_use_tool`) lets a read-only role edit source
 or run `Bash(*)`, because no PreToolUse hook answers first; the hook returns
 `allow` (which would skip the operator for things the CLI would otherwise ask)
-instead of passing; a build run gets the hook (changing M2 behaviour);
+instead of passing; (M4S Task 6: build runs now get the hook too, see
+test_claude_build_hook.py);
 `can_use_tool` turns a denied edit into an operator question; a read-only Bash
 command that may write is auto-allowed instead of asked; the hook matches only
 some tools.
@@ -81,10 +82,19 @@ async def run_hook(client, tool: str, tool_input: dict) -> dict:
     )
 
 
-async def test_build_runs_have_no_capability_hook(tmp_path) -> None:
+# M4S Task 6: flipped deliberately. This test pinned "a build run gets no
+# hook", which is the gap audit 3c reports: a repo's `permissions.allow`
+# approved build calls before `decide`. Build runs now get the same hook
+# (tests/test_claude_build_hook.py pins its decisions).
+async def test_build_runs_have_the_capability_hook(tmp_path) -> None:
     _, client, _ = await open_run(tmp_path, "build")
-    assert not client.options.hooks
-    assert client.options.setting_sources == ["project"]
+    [matcher] = client.options.hooks["PreToolUse"]
+    assert matcher.matcher is None
+    # M4S Task 19 (deliberate change; was ["project"]): no setting source.
+    assert client.options.setting_sources == []
+
+
+# end M4S Task 6
 
 
 async def test_read_only_hook_denies_edits_and_asks_for_the_unknown(tmp_path) -> None:
@@ -242,7 +252,12 @@ async def test_build_runs_get_the_build_git_pin(tmp_path) -> None:
         "GIT_DIR": str(s.git_dir / "worktrees" / s.cwd.name),
         "GIT_COMMON_DIR": str(s.git_dir),
         "GIT_WORK_TREE": str(s.cwd),
-        "GIT_CONFIG_COUNT": "4",  # M4 security review: + useReplaceRefs, commitGraph
+        # M4S Task 8: 5 (was 4), + the credential.helper reset as pair 4.
+        "GIT_CONFIG_COUNT": "5",  # M4 security review: + useReplaceRefs, commitGraph
+        "GIT_CONFIG_KEY_4": "credential.helper",
+        "GIT_CONFIG_VALUE_4": "",
+        "GIT_ASKPASS": "",  # blanked by the env scrub, not part of the pin
+        # end M4S Task 8
         "GIT_CONFIG_KEY_0": "core.fsmonitor",
         "GIT_CONFIG_VALUE_0": "false",
         "GIT_CONFIG_KEY_1": "core.hooksPath",

@@ -23,7 +23,11 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.store import connect
 from switchboard.workflow.stack import intake as stack_intake
 from switchboard.workflow.stack import records as srec
-from switchboard.workflow.stack.export import linear_keys, render_markdown
+from switchboard.workflow.stack.export import (
+    gate,  # M4S final fix A
+    linear_keys,
+    render_markdown,
+)
 from switchboard.workflow.stack.types import StackRefused, StackView
 
 # C0 controls except \t and \n, DEL, C1 controls, and the bidirectional
@@ -79,6 +83,14 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     exp.add_argument("--snapshot", default=None, metavar="SS_ID")
     exp.add_argument("--pr", type=int, default=None, metavar="N")
     exp.add_argument("--out", type=Path, default=None, help="write to a file")
+    # M4S final fix A
+    exp.add_argument(
+        "--allow-findings",
+        action="store_true",
+        help="export even when the leak scan flags something (only if every "
+        "finding is expected)",
+    )
+    # end M4S final fix A
     for p in (add, lst, exp):
         add_config_argument(p)
 
@@ -217,8 +229,26 @@ def _export(args: argparse.Namespace, core: Core, keys: tuple[str, ...] = ()) ->
             + "\n"
         )
     text = plain(text)
+    # M4S final fix A: withheld (exit 1) when the leak scan flags something,
+    # unless the operator allows it.
+    withheld = False
+    if not getattr(args, "allow_findings", False):
+        shown, scan = gate(text)
+        withheld = bool(scan.findings)
+        text = plain(shown)
+    # end M4S final fix A
     if args.out is None:
         sys.stdout.write(text)
     else:
         args.out.write_text(text, encoding="utf-8")
+    # M4S final fix A
+    if withheld:
+        print(
+            "Possible secret or data leak: the export was withheld; read the "
+            "review on the dashboard, or export it with --allow-findings if "
+            "every finding is expected",
+            file=sys.stderr,
+        )
+        return 1
+    # end M4S final fix A
     return 0

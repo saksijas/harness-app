@@ -74,8 +74,9 @@ def test_codex_trust_prints_one_block_per_repo(tmp_path, capsys) -> None:
     )
     parsed = tomllib.loads(captured.out)
     assert parsed["projects"][str(tmp_path / "repo")]["trust_level"] == "trusted"
-    # The explanation goes to stderr: Codex writes this itself on a build run.
-    assert "build" in captured.err
+    # The explanation goes to stderr. M4S Task 19 (deliberate change; was:
+    # Codex writes this itself on a build run): the blocks are not needed.
+    assert "Not needed" in captured.err and "untrusted" in captured.err
 
 
 def test_task_add_takes_mode_and_persona(tmp_path, capsys) -> None:

@@ -33,6 +33,7 @@ import asyncio
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path  # M4S Task 4
 from typing import TYPE_CHECKING, Any
 
 from switchboard.config import Config, RepoConfig
@@ -42,6 +43,7 @@ from switchboard.core.models import Task
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
 from switchboard.core.worktrees import WorktreeError
+from switchboard.runtimes.env import GITHUB_ENVS  # M4S Task 4
 from switchboard.workflow import gitops, records, transitions
 from switchboard.workflow import intake as m4_intake
 from switchboard.workflow.stack import github_read, snapshot, urls
@@ -107,6 +109,16 @@ class StackSource:
     has nothing to do."""
 
     name = SOURCE_NAME
+    # M4S Task 4 (spec §7.4, S18): the stack is read with Core's gh login
+    # (gh_config_dir, GH_CONFIG_DIR per command); the GitHub names are
+    # scrubbed from every worker.
+    secret_envs: tuple[str, ...] = GITHUB_ENVS
+
+    def secret_dirs(self, config: Config) -> tuple[Path, ...]:
+        d = config.settings.gh_config_dir
+        return () if d is None else (d,)
+
+    # end M4S Task 4
 
     def capture(
         self, *, title: str, repo: str, refs: Sequence[PrRef], at: str

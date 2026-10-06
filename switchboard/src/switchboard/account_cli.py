@@ -168,12 +168,14 @@ def login_command(
 ) -> tuple[list[str], dict[str, str]]:
     """The provider's login argv and its environment: the probes' allowlist
     (no SWITCHBOARD_*, no GH_*). Server mode goes through the sudo wrappers,
-    so the login runs as the worker user that owns the directory."""
+    so the login runs as the worker user that owns the directory (M4S Task
+    11: inside the read-only namespace, SB_EGRESS_NS=sb-ro)."""
     if acct.provider == "claude":
         return [*prober.claude_prefix(), "auth", "login"], prober.claude_env(
             acct.config_dir
         )
     env = dict(prober.codex_env_for(acct.config_dir))
+    env.update(prober.egress_env())  # M4S Task 11: sb-ro on a server
     if config.settings.worker_user:
         # codex-worker accepts TMPDIR only as a run's own temp dir; the
         # operator's shell value would be refused (and a login needs none).

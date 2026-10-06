@@ -238,6 +238,7 @@ test("a pending stack gate renders with its paths and Telegram's labels", async 
     kind: "approval",
     body: {
       gate: "stack_config",
+      // M4S final fix E (deliberate change: the stack gate holds agent configuration only)
       detail: "PR #13 of this stack changes 1 agent-configuration file. Allow?",
       paths: ["#13 .claude/settings.json"],
       actions: ["allow", "cancel"],
@@ -253,6 +254,7 @@ test("a pending stack gate renders with its paths and Telegram's labels", async 
     },
   );
   open();
+  // M4S final fix E (deliberate change: the stack gate holds agent configuration only)
   const card = await screen.findByRole("article", { name: "Agent configuration in the stack question" });
   expect(within(card).getByText("#13 .claude/settings.json")).toBeInTheDocument();
   // M4b final fix 6 (deliberate): a stack review's cancel reads as one.

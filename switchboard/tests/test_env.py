@@ -55,4 +55,38 @@ def test_scrubbed_overrides_default_is_exactly_the_secrets_and_github_names() ->
     # M4L Task 1: and the Linear names (spec §3.2).
     expected |= {"LINEAR_API_KEY", "SWITCHBOARD_LINEAR_API_KEY"}
     # end M4L Task 1
+    # M4S Task 8: and the agent sockets and askpass programs.
+    expected |= {"SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_ASKPASS", "GIT_ASKPASS",
+                 "GPG_AGENT_INFO"}  # fmt: skip
+    # end M4S Task 8
+    # M4S Task 19 (deliberate change): and the model-provider credentials;
+    # a worker's model login comes from its account dir only.
+    expected |= {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+                 "ANTHROPIC_FOUNDRY_API_KEY", "AWS_BEARER_TOKEN_BEDROCK",
+                 "OPENAI_API_KEY", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY",
+                 "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"}  # fmt: skip
+    # end M4S Task 19
     assert scrubbed_overrides({}) == {name: "" for name in expected}
+
+
+# M4S Task 8: an inherited agent socket or askpass program never reaches a
+# worker. Failure modes: the names missing from the scrub list, so the Claude
+# CLI inherits them (the SDK merges os.environ); a Codex pass-through edit
+# admitting them.
+def test_agent_sockets_are_blanked_for_claude_and_dropped_for_codex(
+    tmp_path: Path,
+) -> None:
+    agent = {
+        "SSH_AUTH_SOCK": "/tmp/agent.sock",
+        "SSH_AGENT_PID": "1",
+        "SSH_ASKPASS": "/a",
+        "GIT_ASKPASS": "/a",
+        "GPG_AGENT_INFO": "/g",
+    }
+    blanked = scrubbed_overrides({**agent, "PATH": "/b"})
+    assert {name: blanked[name] for name in agent} == dict.fromkeys(agent, "")
+    assert "PATH" not in blanked
+    assert not set(agent) & set(codex_env(tmp_path, {**agent, "PATH": "/b"}))
+
+
+# end M4S Task 8

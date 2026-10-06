@@ -15,11 +15,13 @@ from pydantic import (
     ConfigDict,  # M4 Task 1
     Field,
     PrivateAttr,  # M3c Task 9
+    ValidationError,  # M4S final fix B
     field_validator,
     model_validator,
 )
 
 from switchboard.core.personas import ROLES, SKILL_RE
+from switchboard.egress.hosts import DEFAULT_MODEL_HOSTS, validate_hosts  # M4S Task 4
 
 TELEGRAM_TOKEN_ENV = "SWITCHBOARD_TELEGRAM_TOKEN"
 GOOGLE_CLIENT_SECRET_ENV = "SWITCHBOARD_GOOGLE_CLIENT_SECRET"
@@ -30,12 +32,53 @@ SECRET_ENVS = (TELEGRAM_TOKEN_ENV, GOOGLE_CLIENT_SECRET_ENV, VAPID_PRIVATE_KEY_E
 # The dashboard build (web-ui/dist next to src/) in a source checkout.
 DEFAULT_DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "web-ui" / "dist"
 
-DEFAULT_SANDBOX_DOMAINS = (
-    "pypi.org",
-    "files.pythonhosted.org",
-    "registry.npmjs.org",
-    "github.com",
+# M4S Task 3: github.com is no longer a default. It accepts uploads, so any
+# auto-allowed command could push or exfiltrate to it (audit 1c/5b). An
+# operator may still list it in sandbox.network_allowed_domains. Task 4
+# empties this tuple and moves package hosts to per-repo egress.hosts.
+# M4S Task 4: empty (S2). Kept (never deleted): package hosts are per repo
+# now (`egress.hosts`), so nothing is reachable by default. npm's registry
+# accepts `npm publish` with any token: an upload channel nobody chose.
+DEFAULT_SANDBOX_DOMAINS: tuple[str, ...] = ()
+# end M4S Task 4
+# end M4S Task 3
+# M4S final fix B: the fix for a refused sandbox.network_allowed_domains
+# entry (config load) and for a non-empty list on a server (doctor).
+SANDBOX_DOMAINS_FIX = (
+    "list each host exactly, without `*`, in the egress.hosts of the repos "
+    "that need it (repos.yaml) and drop it from sandbox.network_allowed_domains; "
+    "on a server this list never reaches the namespace proxy, so run "
+    "`switchboard egress render` and the egress-setup step it prints afterwards"
 )
+# end M4S final fix B
+
+
+# M4S Task 19: model-provider credentials. A worker's model credential comes
+# from its account dir only; every one of these names is scrubbed from the
+# Claude CLI env (blanked) and never passes the Codex allowlist, unless the
+# account names its own provider's key in `model_key_env` (doctor WARNs).
+# Inherited, a key reaches every sandboxed command the CLI starts, and on
+# macOS any same-user process can read the CLI's launch env.
+CLAUDE_CREDENTIAL_ENVS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "AWS_BEARER_TOKEN_BEDROCK",
+)
+CODEX_CREDENTIAL_ENVS = ("OPENAI_API_KEY", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY")
+MODEL_CREDENTIAL_ENVS: tuple[str, ...] = (
+    *CLAUDE_CREDENTIAL_ENVS,
+    *CODEX_CREDENTIAL_ENVS,
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+)
+PROVIDER_CREDENTIAL_ENVS = {
+    "claude": CLAUDE_CREDENTIAL_ENVS,
+    "codex": CODEX_CREDENTIAL_ENVS,
+}
+# end M4S Task 19
 
 
 class AccountConfig(BaseModel):
@@ -43,6 +86,21 @@ class AccountConfig(BaseModel):
     provider: Literal["claude", "codex"]
     config_dir: Path
     max_runs: int = 1
+    # M4S Task 19: the one model-credential env name this account's runs may
+    # inherit from the daemon (None: the account dir's login only).
+    model_key_env: str | None = None
+
+    @model_validator(mode="after")
+    def _own_provider_key(self) -> Self:
+        allowed = PROVIDER_CREDENTIAL_ENVS[self.provider]
+        if self.model_key_env is not None and self.model_key_env not in allowed:
+            raise ValueError(
+                f"account {self.alias}: model_key_env must be one of "
+                f"{', '.join(allowed)} (a {self.provider} model credential)"
+            )
+        return self
+
+    # end M4S Task 19
 
 
 # M4 Task 1: per-repo delivery settings (spec §5, §6.3, §8) and the daemon's
@@ -108,15 +166,15 @@ class ValidationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     commands: list[ValidationCommand] = Field(default_factory=list, max_length=20)
-    # Plan review I3 (unattended): on a macOS laptop a `network: true` command
-    # is refused unless the operator opts this repo in explicitly; sandbox-exec
-    # with network open is weaker than bubblewrap's namespace (spec §5.3).
+    # M4S Task 9: UNUSED. Validation is always offline (spec §5.7): a
+    # `network: true` command is refused whatever these say. Kept so existing
+    # repos.yaml files still load; load_config warns when one is set.
+    # Was (plan review I3): the macOS laptop opt-in for `network: true`.
     macos_network: bool = False
-    # M4 final security review (I3): the same opt-in on a Linux laptop
-    # (bubblewrap started by the daemon as the operator). A server's
-    # check-worker needs none. Separate from macos_network, so an existing
-    # macOS opt-in never opens the network on Linux.
+    # M4S Task 9: UNUSED, as above. Was (M4 final security review I3): the
+    # same opt-in on a Linux laptop.
     linux_network: bool = False
+    # end M4S Task 9
 
     @model_validator(mode="after")
     def _unique_names(self) -> Self:
@@ -218,6 +276,120 @@ class StackReviewSettings(BaseModel):
 # end M4b Task 1
 
 
+# M4S Task 4: egress allowlists (M4S spec §5.4, §12; E2, E3, S2, S10).
+# Exact hostnames only, validated by egress.hosts (the one validator): a
+# wildcard is a config error, never widened or ignored.
+class RepoEgress(BaseModel):
+    """`repos.yaml` `egress:`: the exact hosts this repo's builder may reach
+    (its namespace on a server, its Claude Bash sandbox everywhere). Empty:
+    model hosts only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    hosts: list[str] = Field(default_factory=list)
+
+    @field_validator("hosts")
+    @classmethod
+    def _exact_hosts(cls, v: list[str]) -> list[str]:
+        return validate_hosts(v, "egress.hosts")
+
+
+EgressRuntime = Literal["claude", "codex"]
+
+
+def _default_model_hosts() -> dict[EgressRuntime, list[str]]:
+    return {k: list(v) for k, v in DEFAULT_MODEL_HOSTS.items()}  # type: ignore[misc]
+
+
+class EgressSettings(BaseModel):
+    """`switchboard.yaml` `egress:`. mode auto: namespaces and the proxy in
+    server mode, best effort on a laptop; off: laptop only (a config error
+    in server mode). model_hosts: every namespace reaches their union; a
+    runtime left out keeps its S10 default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["auto", "off"] = "auto"
+    # Where `switchboard egress render` writes (server; Task 10's default).
+    staging_dir: Path | None = None
+    model_hosts: dict[EgressRuntime, list[str]] = Field(
+        default_factory=_default_model_hosts
+    )
+
+    # M4S final fix B: `mode: off` written unquoted is YAML 1.1's false.
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _yaml_off(cls, v: Any) -> Any:
+        return "off" if v is False else v
+
+    # end M4S final fix B
+
+    @field_validator("staging_dir")
+    @classmethod
+    def _staging_dir_absolute(cls, v: Path | None) -> Path | None:
+        if v is not None and not v.is_absolute():
+            raise ValueError("egress.staging_dir must be an absolute path")
+        return v
+
+    @field_validator("model_hosts")
+    @classmethod
+    def _model_hosts(
+        cls, v: dict[EgressRuntime, list[str]]
+    ) -> dict[EgressRuntime, list[str]]:
+        merged = _default_model_hosts()
+        for runtime, hosts in v.items():
+            merged[runtime] = validate_hosts(hosts, f"egress.model_hosts.{runtime}")
+        return merged
+
+    def all_model_hosts(self) -> tuple[str, ...]:
+        """The union of every runtime's model hosts, sorted (sb-ro's list)."""
+        return tuple(sorted({h for hosts in self.model_hosts.values() for h in hosts}))
+
+
+# end M4S Task 4
+
+
+# M4S Task 20: the pre-PR exfiltration scan (workflow/exfil_scan.py).
+MAX_IGNORE_PATTERNS = 100
+MAX_IGNORE_PATTERN = 200
+
+
+class ExfilScanConfig(BaseModel):
+    """`repos.yaml` `exfil_scan:` (operator config only; nothing in the repo
+    can set it). `ignore_paths`: path patterns (`PurePosixPath.full_match`,
+    `**` spans directories) the scan skips, for test fixtures that hold
+    fake secrets on purpose. A pattern that matches every path, an absolute
+    one or one with `..` is a config error."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ignore_paths: list[str] = Field(default_factory=list)
+
+    @field_validator("ignore_paths")
+    @classmethod
+    def _narrow_patterns(cls, v: list[str]) -> list[str]:
+        if len(v) > MAX_IGNORE_PATTERNS:
+            raise ValueError(f"at most {MAX_IGNORE_PATTERNS} exfil_scan.ignore_paths")
+        for p in v:
+            parts = p.split("/")
+            if not p.strip() or len(p) > MAX_IGNORE_PATTERN:
+                raise ValueError(f"exfil_scan.ignore_paths: bad pattern {p[:40]!r}")
+            if p.startswith("/") or ".." in parts or "" in parts:
+                raise ValueError(
+                    f"exfil_scan.ignore_paths: {p!r} must be a relative path "
+                    "pattern without `..`"
+                )
+            if all(set(part) <= {"*"} for part in parts):
+                raise ValueError(
+                    f"exfil_scan.ignore_paths: {p!r} matches every path; name "
+                    "the fixture directory (e.g. tests/fixtures/**)"
+                )
+        return v
+
+
+# end M4S Task 20
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -240,6 +412,12 @@ class RepoConfig(BaseModel):
     # no validator (accepted as-is since M1; an odd value never routes).
     linear_project: str | None = Field(default=None, min_length=1, max_length=200)
     # end M4L Task 1
+    # M4S Task 4: the exact hosts this repo's builder may reach (S2).
+    egress: RepoEgress = Field(default_factory=RepoEgress)
+    # end M4S Task 4
+    # M4S Task 20: fixture paths the pre-PR exfiltration scan skips.
+    exfil_scan: ExfilScanConfig = Field(default_factory=ExfilScanConfig)
+    # end M4S Task 20
 
     @field_validator("github")
     @classmethod
@@ -286,6 +464,21 @@ class SandboxConfig(BaseModel):
     )
     # Commands that run outside the sandbox (still behind can_use_tool).
     excluded_commands: list[str] = Field(default_factory=list)
+
+    # M4S Task 4: an extra list added to every builder run, so the same
+    # exact-host rule applies (E3: no wildcards anywhere in egress).
+    @field_validator("network_allowed_domains")
+    @classmethod
+    def _exact_domains(cls, v: list[str]) -> list[str]:
+        # M4S final fix B: the fix line with the refusal (an old wildcard
+        # entry is the usual case after the upgrade).
+        try:
+            return validate_hosts(v, "sandbox.network_allowed_domains")
+        except ValueError as exc:
+            raise ValueError(f"{exc}; fix: {SANDBOX_DOMAINS_FIX}") from None
+        # end M4S final fix B
+
+    # end M4S Task 4
 
 
 class AuthConfig(BaseModel):
@@ -412,6 +605,9 @@ class Settings(BaseModel):
     # M4b Task 1: read-only reviews of existing PR stacks.
     stack_review: StackReviewSettings = Field(default_factory=StackReviewSettings)
     # end M4b Task 1
+    # M4S Task 4: egress mode, model hosts, the render staging dir.
+    egress: EgressSettings = Field(default_factory=EgressSettings)
+    # end M4S Task 4
     # UNUSED (both): no runtime effect beyond app.build refusing a block whose
     # secret is missing from the environment. Access is the Tailscale header
     # only, in every bind mode (bind_socket does not require `auth`), and
@@ -593,6 +789,25 @@ class Config(BaseModel):
 
     # end M4 Task 1
 
+    # M4S Task 4 (S17, spec §5.3, §12): the daemon never starts in server
+    # mode without the Claude Bash sandbox or the egress namespaces.
+    @model_validator(mode="after")
+    def _egress_in_server_mode(self) -> Self:
+        s = self.settings
+        if s.worker_user and not s.sandbox.enabled:
+            raise ValueError(
+                "the Claude Bash sandbox is required in server mode (M4S); "
+                "set sandbox.enabled: true"
+            )
+        if s.worker_user and s.egress.mode == "off":
+            raise ValueError(
+                "egress.mode auto is required in server mode (M4S); "
+                "remove egress.mode: off"
+            )
+        return self
+
+    # end M4S Task 4
+
     def codex_cli_prefix(self) -> list[str]:
         s = self.settings
         if s.worker_user and s.codex_worker_cli is not None:
@@ -626,6 +841,11 @@ class Config(BaseModel):
         if self.settings.linear_config_dir is not None:
             paths.append(self.settings.linear_config_dir)
         # end M4L Task 1
+        # M4S Task 11 (Task 4's finding): the Telegram bot token file, a
+        # core secret (core_secrets) that sandboxed Bash could still read.
+        if self.settings.telegram_token_file is not None:
+            paths.append(self.settings.telegram_token_file)
+        # end M4S Task 11
         expanded: list[Path] = []
         for p in paths:
             real = p.resolve()
@@ -701,6 +921,7 @@ class Config(BaseModel):
             warn_ignored_repo_keys(entries, path)  # M4 Task 1 fixes
             current = {r.alias: r for r in self.repos}
             fresh = [r for r in merged if current.get(r.alias) != r]
+            warn_network_validation(fresh, path)  # M4S Task 9
             candidate = self.model_copy(update={"repos": merged})
             # M4 Task 1 fixes: model_copy skips the model validators; the
             # rule startup enforces is checked on the candidate list here.
@@ -811,6 +1032,47 @@ def warn_ignored_repo_keys(entries: object, source: Path) -> None:
 # end M4 Task 1 fixes
 
 
+# M4S Task 9
+def warn_network_validation(repos: list["RepoConfig"], source: Path) -> None:
+    """Validation is always offline (spec §5.7). A config that still asks for
+    the network loads (the daemon starts, doctor can list it), but each such
+    repo gets one warning naming its `network: true` commands and the fix
+    (admission refuses the repo until it is fixed), and one naming the old
+    opt-in keys it sets, which are UNUSED. Names only, never values."""
+    # Imported here: workflow.validation imports this module.
+    from switchboard.workflow.validation import NETWORK_REFUSED, network_commands
+
+    log = logging.getLogger(__name__)
+    for repo in repos:
+        if repo.validation is None:
+            continue
+        if names := network_commands(repo.validation):
+            log.warning(
+                "%s: repo %r: validation commands %s ask for the network, so "
+                "deliveries are refused; fix: %s",
+                source,
+                repo.alias,
+                ", ".join(names),
+                NETWORK_REFUSED,
+            )
+        keys = [
+            f"validation.{k}"
+            for k in ("macos_network", "linux_network")
+            if getattr(repo.validation, k)
+        ]
+        if keys:
+            log.warning(
+                "%s: repo %r sets %s, which are UNUSED since M4S (validation is "
+                "always offline) and ignored; fix: remove them",
+                source,
+                repo.alias,
+                ", ".join(keys),
+            )
+
+
+# end M4S Task 9
+
+
 def pop_secret(environ: MutableMapping[str, str], name: str) -> str | None:
     """Take a secret out of the environment so no child process inherits it."""
     return environ.pop(name, None) or None
@@ -859,6 +1121,28 @@ def telegram_token(
 
 
 # end M4 final security review (I4)
+
+
+# M4S Task 4 (spec §7.4, S18): Core's own secrets, for the tracker-token
+# test (Task 17) and doctor. Intake sources declare theirs on the source
+# (workflow/intake.IntakeSource.secret_envs / secret_dirs).
+def core_secrets(config: "Config") -> tuple[tuple[str, ...], tuple[Path, ...]]:
+    """(env names, paths): every daemon secret env name (SECRET_ENVS, the
+    GitHub and Linear names) and every secret dir or file that is set (the
+    gh dir, the Linear dir, the Telegram token file, each account dir).
+    Never values."""
+    # Imported here: runtimes.env imports this module.
+    from switchboard.runtimes.env import GITHUB_ENVS, LINEAR_ENVS
+
+    envs = tuple(dict.fromkeys((*SECRET_ENVS, *GITHUB_ENVS, *LINEAR_ENVS)))
+    s = config.settings
+    paths = [s.gh_config_dir, s.linear_config_dir, s.telegram_token_file]
+    paths += [a.config_dir for a in config.accounts]
+    return envs, tuple(dict.fromkeys(p for p in paths if p is not None))
+
+
+CORE_SECRETS = core_secrets  # the plan's name (Tasks 14, 17)
+# end M4S Task 4
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -917,8 +1201,36 @@ def load_config(config_dir: Path) -> Config:
         repos=repo_entries,
     )
     warn_ignored_repo_keys(repo_entries, repos_path)  # M4 Task 1 fixes
+    warn_network_validation(config.repos, repos_path)  # M4S Task 9
     config._remember_dir(config_dir, repos_sig)
     return config
+
+
+# M4S final fix B: a refused config as text for `serve`, `doctor` and every
+# other command (cli.main), instead of a traceback.
+def config_error_text(exc: ValidationError) -> str:
+    """One `<file> <setting>: <message>` per problem, joined with "; ".
+    Never the input value (pydantic's `input_value` would print a secret
+    set in the wrong place), no URL, no traceback."""
+    parts = []
+    errors = exc.errors(include_url=False, include_context=False, include_input=False)
+    for err in errors:
+        loc = [str(p) for p in err.get("loc", ())]
+        if exc.title == "Settings":
+            file = "switchboard.yaml"
+        elif loc[:1] == ["accounts"]:
+            file = "accounts.yaml"
+        elif loc[:1] == ["repos"]:
+            file = "repos.yaml"
+        else:
+            file = ""
+        where = " ".join(x for x in (file, ".".join(loc)) if x)
+        msg = str(err.get("msg", "")).removeprefix("Value error, ")
+        parts.append(f"{where}: {msg}" if where else msg)
+    return "; ".join(parts) or "invalid"
+
+
+# end M4S final fix B
 
 
 # M3c Task 6 fixes: `--config` defaults, so a printed fix line runs as

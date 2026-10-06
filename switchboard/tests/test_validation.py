@@ -22,7 +22,8 @@ Failure modes pinned here (written before the code):
 10. The macOS profile: no deny for credential locations, the security
     daemon reachable, an empty deny list rendered as a bare
     `(deny file-read*)` (denies everything), network open without the
-    repo's opt-in, a path breaking out of the profile's string syntax.
+    repo's opt-in (M4S Task 9: open at all; tests/test_validation_offline.py),
+    a path breaking out of the profile's string syntax.
 11. A server (worker_user) without delivery.check_worker_cli falls back to a
     laptop sandbox started as the daemon user (Task 1 review); no sandbox at
     all runs candidate code bare instead of refusing with a fix line.
@@ -424,14 +425,17 @@ def test_server_argv_goes_through_the_hop(tmp_path, config):
     hop = Path("/usr/local/bin/check-worker-cli")
     config.settings.delivery.check_worker_cli = hop
     runner = v.SandboxCheckRunner(config, mode="server")
-    spec = v.CommandSpec("deps", ("npm", "ci"), "web", 300, True, True)
+    # M4S Task 9, a deliberate change: an offline spec and `0` (was a
+    # network: true spec and `1`; a network spec is now refused, pinned in
+    # tests/test_validation_offline.py).
+    spec = v.CommandSpec("deps", ("npm", "ci"), "web", 300, True, False)
     assert runner.launch(tmp_path, spec).argv == [
         str(hop),
         "run",
         str(tmp_path),
         "web",
         "300",
-        "1",
+        "0",
         "--",
         "npm",
         "ci",
@@ -442,7 +446,7 @@ def test_server_argv_goes_through_the_hop(tmp_path, config):
         str(tmp_path),
         "web",
         "300",
-        "1",
+        "0",
         "--",
     ]
     assert runner.describe()["sandbox"] == "check-worker (bwrap)"
@@ -481,13 +485,19 @@ def test_linux_argv_masks_secrets_and_network(tmp_path, config, monkeypatch):
     # dir stays visible); the command last.
     assert text.index("--tmpfs " + str(home / ".ssh")) < text.index("--bind ")
     assert argv[-3:] == ["uv", "run", "pytest"]
-    # M4 final security review (I3), a deliberate change: with the repo's
-    # linux_network opt-in (without it the command is refused).
-    net = runner.launch(
+    # M4S Task 9, a deliberate change: the old linux_network opt-in no
+    # longer opens the network (was: `--unshare-net` absent with it); a
+    # network command is refused, an offline one keeps `--unshare-net`.
+    with pytest.raises(v.SandboxRefusal, match="run offline"):
+        runner.launch(
+            checkout,
+            v.CommandSpec("d", ("true",), ".", 10, True, True, linux_network=True),
+        )
+    off = runner.launch(
         checkout,
-        v.CommandSpec("d", ("true",), ".", 10, True, True, linux_network=True),
+        v.CommandSpec("d", ("true",), ".", 10, True, False, linux_network=True),
     )
-    assert "--unshare-net" not in net.argv
+    assert "--unshare-net" in off.argv
 
 
 def test_macos_profile_denies_credentials_and_never_renders_an_empty_rule(
@@ -537,14 +547,18 @@ def test_macos_network_needs_the_repo_opt_in(tmp_path, config):
     separate_state(config, tmp_path)
     runner = v.SandboxCheckRunner(config, mode="macos")
     net = v.CommandSpec("deps", ("npm", "ci"), ".", 10, True, True)
-    with pytest.raises(v.SandboxRefusal, match="macos_network"):
+    # M4S Task 9, a deliberate change: refused with the M4S fix line (was:
+    # `macos_network`), and the opt-in no longer opens the network (was:
+    # `(allow network*)` with it).
+    with pytest.raises(v.SandboxRefusal, match="run offline"):
         runner.preflight(tmp_path, net)
-    with pytest.raises(v.SandboxRefusal, match="macos_network"):
+    with pytest.raises(v.SandboxRefusal, match="run offline"):
         runner.launch(tmp_path, net)
     opted_in = v.CommandSpec(
         "deps", ("npm", "ci"), ".", 10, True, True, macos_network=True
     )
-    assert "(allow network*)" in " ".join(runner.launch(tmp_path, opted_in).argv)
+    with pytest.raises(v.SandboxRefusal, match="run offline"):
+        runner.launch(tmp_path, opted_in)
     offline = v.CommandSpec("unit", ("true",), ".", 10, True, False)
     assert "(allow network*)" not in " ".join(runner.launch(tmp_path, offline).argv)
 
@@ -928,15 +942,23 @@ def new_db_name() -> str:
     return f"c1_{next(_DB_SEQ)}"
 
 
-async def _wait_for(path: Path, seconds: float) -> bool:
+async def _wait_for(path: Path, seconds: float, *, content: str | None = None) -> bool:
     """True once `path` exists; polled until a monotonic deadline (M4L final
-    fixes (11): wall time, however slowly the loop runs under load)."""
+    fixes (11): wall time, however slowly the loop runs under load). With
+    `content`, once it holds that text: the M4S gate at f770f5e read the
+    control's marker after it was created but before the escape wrote it."""
     deadline = time.monotonic() + seconds
+
+    def done() -> bool:
+        if not path.exists():
+            return False
+        return content is None or path.read_text() == content
+
     while time.monotonic() < deadline:
-        if path.exists():
+        if done():
             return True
         await asyncio.sleep(0.1)
-    return path.exists()
+    return done()
 
 
 # M4L final fixes (11): launchd may take long to start the control's app
@@ -1002,7 +1024,7 @@ async def test_macos_sandbox_stops_the_launchservices_escape(
         timeout=60,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert await _wait_for(marker, CONTROL_ESCAPE_SECONDS), (
+    assert await _wait_for(marker, CONTROL_ESCAPE_SECONDS, content="TOPSECRET\n"), (
         "the control escape did not run"
     )
     assert marker.read_text() == "TOPSECRET\n"
@@ -1029,7 +1051,11 @@ async def test_macos_sandbox_still_runs_build_commands(
 ):
     """C1: the hardened profile keeps ordinary build tools working: python
     (pwd lookup, subprocess, ssl import, a temp dir), git status in the
-    checkout, cc and node when present."""
+    checkout, cc and node when present.
+
+    M4S Task 9, a deliberate change: `network` now sets only the repo's old
+    `macos_network` opt-in (UNUSED); the commands are offline either way
+    (was: `network: true` on each command too, run with the network open)."""
     runner = mac_runner(config, tmp_path, monkeypatch)
     checkout, head, tree = real_checkout(tmp_path, config)
     commands = [
@@ -1053,8 +1079,6 @@ async def test_macos_sandbox_still_runs_build_commands(
         commands.append(
             {"name": "cc", "run": ["/bin/sh", "-c", "/usr/bin/cc -o m m.c && ./m"]}
         )
-    for c in commands:
-        c["network"] = network
     out, status, rows = await _mac_validate(
         tmp_path,
         config,
@@ -1194,25 +1218,89 @@ def test_linux_laptop_network_needs_the_repo_opt_in(tmp_path, config):
     checkout.mkdir()
     runner = v.SandboxCheckRunner(config, mode="linux")
     net = v.CommandSpec("deps", ("npm", "ci"), ".", 10, True, True)
+    # M4S Task 9, a deliberate change: refused with the M4S fix line (was:
+    # `linux_network`), with or without the opt-in (was: the opt-in dropped
+    # `--unshare-net`), and on the server too (was: `1` passed to the hop).
     for build in (runner.preflight, runner.launch):
-        with pytest.raises(v.SandboxRefusal, match="linux_network"):
+        with pytest.raises(v.SandboxRefusal, match="run offline"):
             build(checkout, net)
     opted = v.CommandSpec(
         "deps", ("npm", "ci"), ".", 10, True, True, linux_network=True
     )
-    assert "--unshare-net" not in runner.launch(checkout, opted).argv
+    with pytest.raises(v.SandboxRefusal, match="run offline"):
+        runner.launch(checkout, opted)
     offline = v.CommandSpec("unit", ("true",), ".", 10, True, False)
     assert "--unshare-net" in runner.launch(checkout, offline).argv
-    # the opt-in is per repo and copied from its validation block
+    # the (UNUSED) opt-in is still read per repo from its validation block
     validation = cfg(
         {"name": "deps", "run": ["npm", "ci"], "network": True}, linux_network=True
     )
     spec = v.CommandSpec.from_config(validation.commands[0], validation)
     assert spec.linux_network is True and spec.macos_network is False
-    # the server (check-worker) is not a laptop: no opt-in there
+    # the server (check-worker) refuses it too
     config.settings.delivery.check_worker_cli = Path("/usr/local/bin/check-worker-cli")
     server = v.SandboxCheckRunner(config, mode="server")
-    assert server.launch(checkout, net).argv[5] == "1"
+    with pytest.raises(v.SandboxRefusal, match="run offline"):
+        server.launch(checkout, net)
+    assert server.launch(checkout, offline).argv[5] == "0"
 
 
 # end M4 final security review (C1, I4, M10)
+
+
+# M4S final fix B (C2, the Unix-socket DNS bypass), the Linux laptop's
+# bubblewrap. Failure modes (written before the code; argv-level, there is
+# no Linux host here): (1) `--unshare-net` leaves every Unix socket with a
+# filesystem path reachable, so a validation command asks the system D-Bus
+# or systemd-resolved (/run/dbus, /run/systemd/resolve) to resolve
+# `<data>.attacker.tld`; only /run/user/<uid> was masked; (2) a real
+# /var/run directory (not the usual link to /run) keeps its sockets; (3) a
+# socket dir outside /run (LXD, Incus) or a docker socket a VM manager puts
+# under $HOME (Colima, Lima, Rancher Desktop) stays reachable; (4) a
+# symlink in the list is mounted over, or a missing entry breaks the
+# command; (5) the masks follow the checkout bind; (6) the list drifts from
+# deploy/check-worker's (tests/test_deploy.py pins the two equal).
+def test_linux_laptop_bwrap_masks_daemon_socket_dirs(tmp_path, config, monkeypatch):
+    separate_state(config, tmp_path)
+    run = tmp_path / "run"
+    run.mkdir()
+    var_run = tmp_path / "var-run"
+    var_run.symlink_to(run)
+    lxd = tmp_path / "lxd"
+    lxd.mkdir()
+    afile = tmp_path / "a-file"
+    afile.write_text("")
+    home = tmp_path / "home"
+    (home / ".colima").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(
+        v,
+        "SOCKET_DIRS",
+        (str(run), str(var_run), str(lxd), str(afile), str(tmp_path / "none")),
+    )
+    monkeypatch.setattr(v, "HOME_SOCKET_DIRS", (".colima", ".lima"))
+    checkout = tmp_path / "chk"
+    checkout.mkdir()
+    runner = v.SandboxCheckRunner(config, mode="linux")
+    spec = v.CommandSpec("u", ("true",), ".", 10, True, False)
+    for launch in (runner.preflight(checkout, spec), runner.launch(checkout, spec)):
+        text = " ".join(launch.argv)
+        for masked in (run, lxd, home / ".colima"):
+            assert f"--tmpfs {masked} " in text, masked
+            assert text.index(f"--tmpfs {masked} ") < text.index("--bind ")
+        for kept in (var_run, afile, tmp_path / "none", home / ".lima"):
+            assert f"--tmpfs {kept} " not in text, kept
+        assert "--unshare-net" in launch.argv and "--tmpfs /tmp" in text
+
+
+def test_socket_dirs_cover_run_var_run_and_container_hosts():  # 1-3
+    assert v.SOCKET_DIRS[:2] == ("/run", "/var/run")
+    for d in ("/var/lib/lxd", "/var/snap/lxd/common/lxd", "/var/lib/incus"):
+        assert d in v.SOCKET_DIRS, d
+    assert {".colima", ".lima", ".rd"} <= set(v.HOME_SOCKET_DIRS)
+    # /run covers /run/user/<uid> and the container sockets I3 masks one by
+    # one; those masks stay (they cost nothing).
+    assert v.RUN_USER_DIR.startswith("/run/")
+
+
+# end M4S final fix B

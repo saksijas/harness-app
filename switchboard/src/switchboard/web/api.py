@@ -35,6 +35,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     TaskClosedError,
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
+from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
 from switchboard.web import linear_api  # M4L Task 11
 from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
@@ -65,6 +66,7 @@ from switchboard.web.models import (
     RefusedStartOut,  # M4 Task 17
     RepoOut,
     RunDetailOut,
+    RunEgressOut,  # M4S Task 11
     RunOut,
     SentOut,
     TaskDetailOut,
@@ -544,11 +546,19 @@ def api_router(
             for k, v in asdict(r).items()
             if k not in ("persona_json", "setup_json")
         }
+        # M4S Task 11: the tool profile the Claude runtime passes
+        # (`spec.tools or profile_for(capability)`) and the run's egress.
+        setup = setup_out(eff, snap) if eff else None
+        if setup is not None:
+            setup.tools = list(snap.tools or profile_for(snap.capability))
+            egress = manager.egress_of(run_id)
+            setup.egress = RunEgressOut(**egress) if egress else None
+        # end M4S Task 11
         return RunDetailOut(
             **data,
             events=core.events_for("run", run_id)[-50:],
             persona=PersonaSnapshotOut(**asdict(snap)),
-            setup=setup_out(eff, snap) if eff else None,
+            setup=setup,
         )
 
     @router.get("/runs/{run_id}/activity")
@@ -574,10 +584,17 @@ def api_router(
         try:
             repo = manager.config.repo(task.repo)
             worktree = Path(r.worktree) if r.worktree else None
+            # M4S Task 13: `git diff` against the worktree runs clean filters
+            # from .git/config: the laptop guard first (its reason as error).
+            sha = await worktrees.guard_git_config(core, repo, manager.config)
+            # end M4S Task 13
             # git runs in a worker thread: it touches no database.
-            changed = await asyncio.to_thread(
-                worktrees.changed_files, repo, worktree, r.branch
-            )
+            # M4S final fix D: re-checked right before each of its git calls.
+            with worktrees.guarded(repo, sha):
+                changed = await asyncio.to_thread(
+                    worktrees.changed_files, repo, worktree, r.branch
+                )
+            # end M4S final fix D
         except (KeyError, worktrees.WorktreeError) as exc:
             return FilesOut(base=None, files=[], total=0, error=str(exc)[:500])
         return FilesOut(

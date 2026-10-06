@@ -125,7 +125,12 @@ class NotApproved:
 UNRESOLVED_HEADINGS = {
     "review": "**Unresolved review findings**",
     "validation": "**Unresolved validation failures**",
-    "agent_config": "**Unresolved corrections** (agent configuration denied)",
+    # M4S Task 18: the gate covers CI config too (spec §2 wording).
+    "agent_config": "**Unresolved corrections** (agent or CI configuration denied)",
+    # end M4S Task 18
+    # M4S Task 20
+    "exfil_scan": "**Unresolved corrections** (possible secret or data leak)",
+    # end M4S Task 20
 }
 
 
@@ -292,9 +297,11 @@ def _not_approved(na: NotApproved, head_sha: str, keys: tuple[str, ...]) -> str:
             "\n", ", "
         )
         lines.append("")
+        # M4S Task 18: the gate covers CI config too (spec §2 wording).
         lines.append(
-            f"**Agent configuration changed** (allowed by the operator): {paths}"
+            f"**Agent or CI configuration changed** (allowed by the operator): {paths}"
         )
+        # end M4S Task 18
     return "\n".join(lines)
 
 

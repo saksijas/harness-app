@@ -23,6 +23,12 @@ from dataclasses import replace
 import pytest
 
 from switchboard.core.worktrees import build_git_env, readonly_git_env
+from switchboard.runtimes.codex import CodexSetupRefused
+from switchboard.runtimes.repo_context import codex_config  # M4S Task 19
+from switchboard.runtimes.tool_profiles import (  # M4S final fix A
+    CODEX_FEATURES_OFF,
+    CODEX_MEMORIES_OFF,
+)
 from tests.test_codex_capability import real_task
 from tests.test_codex_runtime import make, settle
 
@@ -99,12 +105,16 @@ async def test_no_include_only_is_sent_when_none_is_in_effect(tmp_path, policy) 
     assert set(config["shell_environment_policy"]) == {"set"}
 
 
-async def test_a_failed_config_read_still_sets_the_pin_when_mcp_is_allowed(
+# M4S Task 5 (deliberate change): a failed config/read used to start the
+# thread with the pin in `set` when the repo allows MCP servers. Web search is
+# now checked against that view for every run, so the run is refused instead
+# (fail closed): no thread starts, with or without the pin.
+async def test_a_failed_config_read_refuses_even_when_mcp_is_allowed(
     tmp_path,
 ) -> None:
     script = {**OK, "config_read_error": "boom"}
-    config, launched, *_ = await thread_config(tmp_path, script, allow_mcp=True)
-    assert config["shell_environment_policy"] == {"set": launched}
+    with pytest.raises(CodexSetupRefused, match="web search"):
+        await thread_config(tmp_path, script, allow_mcp=True)
 
 
 async def test_no_pin_means_no_policy(tmp_path) -> None:
@@ -112,4 +122,16 @@ async def test_no_pin_means_no_policy(tmp_path) -> None:
     await rt.start(replace(spec, allow_mcp=True), "go")
     await settle(cb, "finished")
     await rt.close("r1")
-    assert "config" not in fake.received("thread/start")[0]
+    # M4S Task 5: the thread config holds only web search off. M4S Task 12
+    # (deliberate change): and skills may not install MCP servers, on every
+    # run (was: only while the repo's MCP servers are off). M4S Task 19
+    # (deliberate change): and the checkout and its repository untrusted,
+    # AGENTS.md and the repo's skills off, on every run.
+    # M4S final fix A (deliberate change; features was the skill switch
+    # only): connectors, plugins, browser and computer use, memories off.
+    assert fake.received("thread/start")[0]["config"] == {
+        "features": CODEX_FEATURES_OFF,
+        "memories": CODEX_MEMORIES_OFF,
+        "web_search": "disabled",
+        **codex_config(spec.cwd, spec.git_dir),
+    }

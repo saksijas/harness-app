@@ -613,10 +613,15 @@ def stack_router(manager: "RunManager", engine: "DeliveryEngine | None") -> APIR
                 f"PR #{pr} is not in this snapshot",
                 "export the whole stack, or pick a PR it lists",
             )
-        return Response(
+        # M4S final fix A: withheld when the scan flags a possible leak.
+        text, _scan = export.gate(
             export.render_markdown(
                 view, pr=pr, linear_keys=export.linear_keys(manager.config)
-            ),
+            )
+        )
+        # end M4S final fix A
+        return Response(
+            text,
             media_type="text/markdown; charset=utf-8",
             headers={
                 "Content-Disposition": (

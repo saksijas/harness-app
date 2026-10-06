@@ -20,8 +20,11 @@ Sandboxes (there is no unsandboxed mode):
   dir, the state dir and every M3c credential location, every mach service
   but an allowlist (LaunchServices, AppleEvents and the security daemon
   explicitly), AppleEvents, the launcher binaries and other processes' info
-  (M4 final security review, C1). `network: true` needs
-  `validation.macos_network: true`.
+  (M4 final security review, C1).
+M4S Task 9: every mode is offline. A `network: true` command is refused at
+admission (`workflow/intake.py`) and, for a delivery admitted before the
+upgrade, recorded `refused` here and never launched; `macos_network` and
+`linux_network` are read but UNUSED.
 A server (worker_user) without the hop never falls back to a laptop sandbox
 started as the daemon user: `sandbox_problem` names the fix and the
 validation ends as `infra_error`.
@@ -117,7 +120,8 @@ MACOS_PROFILE = """\
 (allow file-read* (subpath "@CHECKOUT@"))
 """
 # What `@NETWORK@` becomes with the repo's opt-in: the network, DNS and
-# certificate checks (TLS), nothing else.
+# certificate checks (TLS), nothing else. M4S Task 9: UNUSED by the runner
+# (it always renders with network=False); kept, never deleted.
 MACOS_NETWORK_RULE = """\
 (allow network*)
 (allow mach-lookup (global-name "com.apple.mDNSResponder")
@@ -131,6 +135,7 @@ MACOS_NETWORK_RULE = """\
 # the killed process group). See _kill_marked.
 CHECK_ID_ENV = "SB_CHECK_ID"
 
+# M4S Task 9: UNUSED (no opt-in opens the network any more); kept.
 LINUX_NETWORK_REFUSAL = (
     "network: true needs `validation.linux_network: true` on a Linux laptop "
     "(the command runs as you; with the network open it can reach anything "
@@ -148,12 +153,48 @@ CONTAINER_SOCKETS = (
     "/run/containerd/containerd.sock",
     "/run/podman/podman.sock",
 )
+# M4S final fix B (C2): `--unshare-net` does not isolate Unix sockets that
+# have a filesystem path. The system D-Bus (/run/dbus) and systemd-resolved
+# (/run/systemd/resolve) resolve any name through the host, so a validation
+# command could leak data as `<data>.attacker.tld`. Every real directory
+# here (a symlink is skipped: /var/run usually links to /run) gets an empty
+# tmpfs; /tmp (X11, ICE) is already private. deploy/check-worker's
+# SOCKET_DIRS is the same list (tests/test_deploy.py pins the two).
+SOCKET_DIRS = (
+    "/run",
+    "/var/run",
+    "/var/lib/lxd",
+    "/var/snap/lxd/common/lxd",
+    "/var/lib/incus",
+)
+# Docker sockets a VM manager keeps under the operator's home on Linux
+# (Colima, Lima, Rancher Desktop); ~/.docker is in CREDENTIAL_PATHS.
+HOME_SOCKET_DIRS = (".colima", ".lima", ".rd")
+# end M4S final fix B
 
+# M4S Task 9: UNUSED (no opt-in opens the network any more); kept.
 MACOS_NETWORK_REFUSAL = (
     "network: true needs `validation.macos_network: true` on a macOS laptop "
     "(sandbox-exec cannot confine an open network the way bubblewrap's "
     "namespace does)"
 )
+
+# M4S Task 9: validation is always offline (spec §5.7, E4/S6). The fix
+# line for every refusal of a `network: true` command: admission, the
+# validation step and the runners.
+NETWORK_REFUSED = (
+    "validation commands run offline (M4S); remove `network: true` and make "
+    "the check work without the network: commit a lockfile and a vendored or "
+    "cached dependency set"
+)
+
+
+def network_commands(validation: ValidationConfig) -> list[str]:
+    """The names of `validation`'s `network: true` commands, in order."""
+    return [c.name for c in validation.commands if c.network]
+
+
+# end M4S Task 9
 
 
 # --- digests -----------------------------------------------------------------
@@ -191,9 +232,9 @@ class CommandSpec:
     cwd: str
     timeout: int
     required: bool
-    network: bool
-    macos_network: bool = False  # the repo's opt-in (plan review I3)
-    linux_network: bool = False  # M4 final security review (I3)
+    network: bool  # M4S Task 9: read, never honoured (a True one is refused)
+    macos_network: bool = False  # UNUSED since M4S Task 9 (was: plan review I3)
+    linux_network: bool = False  # UNUSED since M4S Task 9 (was: final review I3)
 
     @classmethod
     def from_config(
@@ -359,6 +400,12 @@ class SandboxCheckRunner:
     # -- building --------------------------------------------------------------
 
     def _build(self, checkout: Path, cmd: CommandSpec, *, preflight: bool) -> Launch:
+        # M4S Task 9: offline in every mode, whatever the repo's old opt-ins
+        # say. run_validation never hands a runner a network command; this is
+        # the backstop.
+        if cmd.network:
+            raise SandboxRefusal(NETWORK_REFUSED)
+        # end M4S Task 9
         if self.mode == "server":
             hop = self.config.settings.delivery.check_worker_cli
             argv = [
@@ -367,15 +414,11 @@ class SandboxCheckRunner:
                 str(checkout),
                 cmd.cwd,
                 str(cmd.timeout),
-                "1" if cmd.network else "0",
+                "0",  # M4S Task 9: always offline (was: 1 for network: true)
                 "--",
                 *(("/bin/true",) if preflight else cmd.argv),
             ]
             return Launch(argv, {"PATH": SERVER_PATH, "LANG": "C.UTF-8"}, checkout)
-        if self.mode == "macos" and cmd.network and not cmd.macos_network:
-            raise SandboxRefusal(MACOS_NETWORK_REFUSAL)
-        if self.mode == "linux" and cmd.network and not cmd.linux_network:
-            raise SandboxRefusal(LINUX_NETWORK_REFUSAL)  # final review (I3)
         real, workdir = _checkout_paths(checkout, cmd.cwd)
         env = {
             "PATH": LINUX_PATH if self.mode == "linux" else MACOS_PATH,
@@ -389,10 +432,14 @@ class SandboxCheckRunner:
         deny = macos_deny_read(self.config)
         if self.mode == "linux":
             return Launch(
-                _bwrap_argv(real, workdir, deny, cmd.network, env, inner), env, real
+                # M4S Task 9: network=False always (was: cmd.network)
+                _bwrap_argv(real, workdir, deny, False, env, inner),
+                env,
+                real,
             )
         try:
-            profile = render_macos_profile(real, deny, network=cmd.network)
+            # M4S Task 9: network=False always (was: cmd.network)
+            profile = render_macos_profile(real, deny, network=False)
         except ValueError as exc:
             raise SandboxRefusal(str(exc)) from exc
         env[CHECK_ID_ENV] = secrets.token_hex(16)  # M10
@@ -449,6 +496,7 @@ def _bwrap_argv(
         elif p.exists():
             args += ["--ro-bind", "/dev/null", str(p)]
     args += _session_masks()  # M4 final security review (I3)
+    args += _socket_dir_masks()  # M4S final fix B (C2)
     args += ["--bind", str(real), str(real)]
     if not network:
         args.append("--unshare-net")
@@ -474,6 +522,23 @@ def _session_masks() -> list[str]:
         seen.add(real)
         args += ["--ro-bind", "/dev/null", real]
     return args
+
+
+# M4S final fix B (C2)
+def _socket_dir_masks() -> list[str]:
+    """An empty tmpfs over each daemon socket dir (SOCKET_DIRS) and each of
+    the operator's VM-manager dirs (HOME_SOCKET_DIRS) that is a real
+    directory; after the I3 masks (which it may cover), before the checkout
+    bind."""
+    home = Path.home()
+    args: list[str] = []
+    for d in (*SOCKET_DIRS, *(str(home / rel) for rel in HOME_SOCKET_DIRS)):
+        if os.path.isdir(d) and not os.path.islink(d):
+            args += ["--tmpfs", d]
+    return args
+
+
+# end M4S final fix B
 
 
 class RefusingCheckRunner:
@@ -757,7 +822,30 @@ async def run_validation(
     shas: list[str] = []
     failed: list[str] = []
     advisory: list[str] = []
+    # M4S Task 9: a `network: true` command (a delivery admitted before the
+    # upgrade, or repos.yaml edited since) is recorded `refused` and never
+    # launched. A required one ends the validation as `infra_error` before
+    # anything runs: only the operator can fix repos.yaml, so no correction
+    # cycle goes to the builder, and `retry_validation` reruns it once fixed.
+    # An optional one is advisory, and the other commands run.
+    net = [c.name for c in specs if c.network]
+    if any(c.network and c.required for c in specs):
+        for seq, cmd in enumerate(specs, start=1):
+            if cmd.network:
+                _refuse_network(core, wf_id, va_id, seq, cmd, described)
+        reason = (
+            f"validation commands {', '.join(net)} ask for the network; "
+            f"fix: {NETWORK_REFUSED}"
+        )
+        return _infra_finish(core, wf_id, va_id, reason)
+    # end M4S Task 9
     for seq, cmd in enumerate(specs, start=1):
+        # M4S Task 9: an optional network command (required ones ended above)
+        if cmd.network:
+            _refuse_network(core, wf_id, va_id, seq, cmd, described)
+            advisory.append(cmd.name)
+            continue
+        # end M4S Task 9
         rid = new_id("vr")
         started_at = core.now()
         with core.tx():
@@ -928,6 +1016,69 @@ def _infra(
             reason=reason,
         )
     return Outcome(va_id, "infra_error", None, (), (), reason)
+
+
+# M4S Task 9
+def _refuse_network(
+    core: Core, wf_id: str, va_id: str, seq: int, cmd: CommandSpec, described: dict
+) -> None:
+    """One `refused` receipt row for a `network: true` command: nothing was
+    launched, so nothing was measured (no exit code, no receipt hash); the
+    tail is the fix line."""
+    now = core.now()
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO validation_receipts (id, validation_id, seq, name,"
+            " argv_json, cwd, required, network, status, output_tail, runner_json,"
+            " started_at, finished_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'refused', ?, ?, ?, ?)",
+            (
+                new_id("vr"),
+                va_id,
+                seq,
+                cmd.name,
+                json.dumps(list(cmd.argv)),
+                cmd.cwd,
+                int(cmd.required),
+                NETWORK_REFUSED,
+                json.dumps(described, sort_keys=True),
+                now,
+                now,
+            ),
+        )
+        core._event(
+            "workflow",
+            wf_id,
+            "validation.receipt",
+            validation_id=va_id,
+            seq=seq,
+            name=cmd.name,
+            status="refused",
+            required=cmd.required,
+        )
+
+
+def _infra_finish(core: Core, wf_id: str, va_id: str, reason: str) -> Outcome:
+    """End the validation as `infra_error` (no receipt is left running)."""
+    with core.tx():
+        core.conn.execute(
+            "UPDATE validations SET status = 'infra_error', finished_at = ?"
+            " WHERE id = ? AND status = 'running'",
+            (core.now(), va_id),
+        )
+        core._event(
+            "workflow",
+            wf_id,
+            "validation.finished",
+            validation_id=va_id,
+            status="infra_error",
+            evidence_digest=None,
+            reason=reason,
+        )
+    return Outcome(va_id, "infra_error", None, (), (), reason)
+
+
+# end M4S Task 9
 
 
 def mark_interrupted(core: Core, wf_id: str) -> list[str]:

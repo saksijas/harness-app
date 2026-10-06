@@ -34,6 +34,7 @@ import contextlib  # M4 Task 16
 import functools
 import json
 import logging
+import os  # M4S Task 21
 from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
@@ -51,12 +52,16 @@ from switchboard.core.runs import (
     WorkspaceBusy,
 )
 from switchboard.core.service import NotFound, TaskClosedError  # M4 Task 11b fixes
-from switchboard.core.snapshot import status_snapshot
+from switchboard.core.snapshot import (  # M4S final fix C: worker_notes
+    status_snapshot,
+    worker_notes,
+)
 from switchboard.core.worktrees import WorktreeError
 from switchboard.linear.brief import ISSUE_URL_RE  # M4L Task 10
 from switchboard.linear.outbox import LinearConflict  # M4L Task 10
 from switchboard.linear.records import LinearPickRefused  # M4L Task 10
 from switchboard.orchestrator.agent import WakeContext  # M4 Task 16
+from switchboard.orchestrator.drafts import create_non_user_draft  # M4S fix C2
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
 from switchboard.workflow import intake, records, routine  # M4 Task 16
@@ -99,7 +104,10 @@ OPEN_DELIVERY = ("draft", "active", "waiting_operator")
 NO_ENGINE = "delivery workflows are not running in this daemon"
 USER_WAKE = "user_message"
 # M4 final security review (I2): what a routine question's wake may run.
-ROUTINE_WAKE_TOOLS = ("status", "answer_question", "escalate_question", "reply_to_user")
+# M4S final fix C: reply_to_user no longer (the question's session sees its
+# question, status and the two answering tools, policy.QUESTION_SESSION_TOOLS).
+ROUTINE_WAKE_TOOLS = ("status", "answer_question", "escalate_question")
+ROUTINE_WAKE = "routine_question"  # M4S final fix C
 DRAFT_NOTE = (
     "created as a draft: deliveries start only from a user message; the "
     "operator can press Start delivery"
@@ -177,6 +185,21 @@ def _ok(data: Any) -> ToolResult:
 
 def _error(message: str) -> ToolResult:
     return {"content": [{"type": "text", "text": message}], "is_error": True}
+
+
+# M4S Task 21
+def _worktree_on_disk(task: Task) -> bool:
+    """The task's worktree path exists (a symlink counts, even a dangling
+    one: fail closed). Never raises: an unreadable path counts as there."""
+    if not task.worktree:
+        return False
+    try:
+        return os.path.lexists(task.worktree)
+    except (OSError, ValueError):
+        return True
+
+
+# end M4S Task 21
 
 
 def _merge_payload(result: ToolResult, extra: dict[str, Any]) -> ToolResult:
@@ -261,10 +284,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "Snapshot of the queue, drafts, runs and pending questions.",
         _schema({}, []),
     ),
+    # M4S Task 21: queue and start only from a user message (description).
     (
         "create_task",
         "Create a task in a configured repo (alias). It stays a draft unless "
-        "queue or start is true; start runs it now if capacity allows. mode "
+        "queue or start is true; start runs it now if capacity allows. queue "
+        "and start work only while you handle a user message. mode "
         "(default code) picks the role; persona is a name from the status "
         "snapshot (default: the mode's persona); runtime follows the persona. "
         "Work to be delivered as a pull request is create_delivery instead.",
@@ -312,9 +337,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"run_id": _STR}, ["run_id"]),
     ),
     ("stop_run", "End a run for good.", _schema({"run_id": _STR}, ["run_id"])),
+    # M4S Task 21: when a non-user wake may close (description).
     (
         "close_task",
-        "Close a task as done or cancelled: stops its runs, releases its worktree.",
+        "Close a task as done or cancelled: stops its runs, releases its "
+        "worktree. Outside a user message only a task with no live run and "
+        "no worktree closes.",
         _schema(
             {
                 "task_id": _STR,
@@ -520,6 +548,25 @@ class OrchestratorTools:
             + " run here. Anything else waits for the user's own message."
         )
 
+    # M4S final fix C
+    def _not_own_question(self, question_id: str, verb: str) -> ToolResult | None:
+        """Outside a user-message wake a routine question is answered or
+        escalated only in its own session: a `routine_question` wake about
+        that one question. Never in a wake naming several (one question's
+        text must not reach another's answer), an `events` wake, any other
+        wake, or no wake."""
+        if self.wake.kind == USER_WAKE:
+            return None
+        if self.wake.kind == ROUTINE_WAKE and self.wake.question_ids == (question_id,):
+            return None
+        return _error(
+            f"question {question_id} can be {verb} only in its own "
+            "routine_question wake (one question per session) or a wake "
+            f"caused by a user message (this wake: {self.wake.kind or 'none'})"
+        )
+
+    # end M4S final fix C
+
     def _needs_user_message(self, what: str) -> ToolResult | None:
         """Starting work needs a user-message wake with a known message id
         (M4: an unknown id means "do not start")."""
@@ -538,7 +585,11 @@ class OrchestratorTools:
         # M3c Task 10: the live repo list (repos added while the session is
         # open are missing from the system prompt).
         repos = repos_entry(self.manager.config.repos)
-        return _ok({**status_snapshot(self.core), **repos})
+        # M4S final fix C: what workers wrote, fenced, for the user's own
+        # session only (never a non-user session's: a question's session
+        # must not see another run's text).
+        notes = worker_notes(self.core) if self._user_wake() is not None else {}
+        return _ok({**status_snapshot(self.core), **repos, **notes})
 
     @_guarded
     async def create_task(self, args: dict[str, Any]) -> ToolResult:
@@ -575,6 +626,15 @@ class OrchestratorTools:
             refused := self._needs_user_message("create_task start=true runs")
         ):
             return refused
+        # M4S Task 21: a queued task is started by the daemon's tick
+        # (pump_queue) with the body written here, so queueing is starting
+        # later: refused the same way, before anything is created. A plain
+        # draft starts nothing and stays allowed from any wake.
+        if queue and (
+            refused := self._needs_user_message("create_task queue=true runs")
+        ):
+            return refused
+        # end M4S Task 21
         try:
             self.manager.config.repo(repo)
         except KeyError:
@@ -611,15 +671,31 @@ class OrchestratorTools:
         # The runtime the persona runs on, not the one the model passed.
         if reason := self.manager.unavailable_reason(runtime):
             return _error(reason)
-        task = self.core.create_task(
-            title,
-            repo,
-            body=body,
-            runtime=runtime,
-            mode=mode,
-            persona_id=persona.id if persona else None,
-            queued=queue and not start,
-        )
+        # M4S final fix C2: outside a user wake (an unqueued draft, refused
+        # otherwise above) the task and its NON_USER_DRAFT record, in one
+        # transaction: its title is fenced wherever an orchestrator sees it.
+        if self._user_wake() is None:
+            task = create_non_user_draft(
+                self.core,
+                title,
+                repo,
+                wake=self.wake.kind,
+                body=body,
+                runtime=runtime,
+                mode=mode,
+                persona_id=persona.id if persona else None,
+            )
+        else:  # a user wake, as before (indented only)
+            task = self.core.create_task(
+                title,
+                repo,
+                body=body,
+                runtime=runtime,
+                mode=mode,
+                persona_id=persona.id if persona else None,
+                queued=queue and not start,
+            )
+        # end M4S final fix C2
         extra = {"mode": task.mode, "persona": persona.name if persona else None}
         if not start:
             return _ok({"task_id": task.id, "status": task.status, **extra})
@@ -767,6 +843,10 @@ class OrchestratorTools:
             raise ToolInputError("text is empty")
         if mode not in ("queue", "interrupt"):
             raise ToolInputError("mode must be queue or interrupt")
+        # M4S Task 2: only the user steers a run; refused before any read.
+        if refused := self._needs_user_message(f"send_to_run on {run_id} runs"):
+            return refused
+        # end M4S Task 2
         if blocked := self._step_run(run_id):  # M4 Wave 3 review B (I2)
             return blocked
         if blocked := self._user_only(run_id):
@@ -782,6 +862,10 @@ class OrchestratorTools:
     @_guarded
     async def interrupt_run(self, args: dict[str, Any]) -> ToolResult:
         run_id = _str_arg(args, "run_id")
+        # M4S Task 2: only the user steers a run; refused before any read.
+        if refused := self._needs_user_message(f"interrupt_run on {run_id} runs"):
+            return refused
+        # end M4S Task 2
         if blocked := self._step_run(run_id):  # M4 Wave 3 review B (I2)
             return blocked
         if blocked := self._user_only(run_id):
@@ -852,6 +936,10 @@ class OrchestratorTools:
     @_guarded
     async def stop_run(self, args: dict[str, Any]) -> ToolResult:
         run_id = _str_arg(args, "run_id")
+        # M4S Task 2: only the user steers a run; refused before any read.
+        if refused := self._needs_user_message(f"stop_run on {run_id} runs"):
+            return refused
+        # end M4S Task 2
         if blocked := self._pending_question([run_id]):
             return blocked
         try:
@@ -886,6 +974,16 @@ class OrchestratorTools:
                 f"by a user message (this wake: {self.wake.kind or 'none'}); tell "
                 "the user, who can cancel it"
             )
+        # M4S Task 21: no await from this check to the close, so nothing can
+        # start a run or make a worktree in between (RunManager.close_task
+        # reaches its first await only in a stop, and there is none to make).
+        try:
+            refused = self._close_refusal(self.core.get_task(task_id))
+        except NotFound:
+            return _error(f"no task {task_id}")
+        if refused is not None:
+            return refused
+        # end M4S Task 21
         try:
             task = await self.manager.close_task(task_id, status)
         except NotFound:
@@ -893,6 +991,38 @@ class OrchestratorTools:
         except WorktreeError as exc:
             return _error(f"task {task_id} could not release its worktree: {exc}")
         return _ok({"task_id": task.id, "status": task.status})
+
+    # M4S Task 21
+    def _close_refusal(self, task: Task) -> ToolResult | None:
+        """Outside a user-message wake (one with a known message id), a task
+        closes only when the close stops nothing and deletes nothing: every
+        run is done or stopped, and no worktree is on disk. Closing stops
+        the other runs and removes the worktree with `--force`, uncommitted
+        work included; whether a worktree is clean is not asked (that would
+        run git over files the worker wrote): any worktree on disk refuses.
+        A draft, a queued task, or one whose worktree is gone still closes.
+        A workflow task reaches this only in a user wake whose message id is
+        unknown (every other non-user wake refuses it above)."""
+        if self._user_wake():
+            return None
+        runs = self.core.list_runs(task_id=task.id)
+        live = [r for r in runs if r.status not in CLOSED_RUN_STATUSES]
+        if live:
+            what = f"has open run {live[0].id} ({live[0].status})"
+        elif _worktree_on_disk(task):
+            what = (
+                "has a worktree, which it would delete with any uncommitted work in it"
+            )
+        else:
+            return None
+        return _error(
+            f"close_task on task {task.id} runs only during a wake caused by a "
+            f"user message while the task {what} (this wake: "
+            f"{self.wake.kind or 'none'}); leave it open and tell the user, who "
+            "can close it"
+        )
+
+    # end M4S Task 21
 
     @_guarded
     async def reply_to_user(self, args: dict[str, Any]) -> ToolResult:
@@ -1000,6 +1130,10 @@ class OrchestratorTools:
             return self._delivery_state(self._delivered[key], ALREADY_CREATED)
         args5 = (title, repo, request, from_id, start, personas)
         if not wake_msg:  # not a user wake, or its message id is unknown
+            # M4S Task 21: here only an unqueued draft, as create_task: _admit
+            # passes start on only with a known user message id, and
+            # admit_delivery always writes queued=False (pinned in
+            # test_orchestrator_delivery, the daemon's tick included).
             result, _ = await self._admit(*args5, wake_msg=wake_msg)
             return result
         # M4 Wave 3 review B (I3): Core's record decides, under the lock.
@@ -1102,12 +1236,11 @@ class OrchestratorTools:
             routine.refuse_orchestrator(self.core.get_question(question_id))
         except routine.NotRoutine as exc:
             return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
-        if self.wake.kind != USER_WAKE and question_id not in self.wake.question_ids:
-            return _error(
-                f"question {question_id} can be answered only in its own "
-                "routine_question wake or a wake caused by a user message (this "
-                f"wake: {self.wake.kind or 'none'})"
-            )
+        # M4S final fix C: its own session only (was: any question the
+        # wake named, so a merged wake answered one run with another's text).
+        if refused := self._not_own_question(question_id, "answered"):
+            return refused
+        # end M4S final fix C
         try:
             q = await routine.answer_routine(
                 self.manager, question_id, text, by="orchestrator"
@@ -1120,6 +1253,18 @@ class OrchestratorTools:
     async def escalate_question(self, args: dict[str, Any]) -> ToolResult:
         question_id = _str_arg(args, "question_id", max_length=ID_MAX)
         note = _str_arg(args, "note", max_length=NOTE_MAX).strip()
+        # M4S final fix C: Core's refusal first (not a routine question; an
+        # escalated one passes: escalating it again is a no-op), then the
+        # question's own session only, as answer_question.
+        q = self.core.get_question(question_id)
+        try:
+            routine.refuse_orchestrator(q)
+        except routine.NotRoutine as exc:
+            if q.body.get("escalated") is not True:
+                return _error(f"{NOT_ROUTINE.format(verb='escalated')} ({exc})")
+        if refused := self._not_own_question(question_id, "escalated"):
+            return refused
+        # end M4S final fix C
         try:
             q = await routine.escalate_routine(
                 self.manager, question_id, note, by="orchestrator"

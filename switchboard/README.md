@@ -5,21 +5,25 @@ Telegram; it creates tasks and starts Claude agents, each in its own git worktre
 question or permission request an agent raises reaches your phone as a Telegram message
 with buttons (and the dashboard); the run blocks until that exact question is answered.
 
-Status: **milestone M4b** (read-only review of an existing stack of GitHub PRs; see
-[Stack review](#stack-review-m4b)), on top of M4L's Linear issues as delivery briefs,
+Status: **milestone M4S** (security hardening, the Rule of Two: per-role network
+namespaces with allowlisting proxies on a server, offline validation, CI config behind the
+operator's allow, pinned MCP servers, fixed tool profiles, repo instructions as data from a
+trusted commit, a pre-PR exfiltration scan; see [Security](#security)), on top of M4b's
+read-only review of an existing stack of GitHub PRs (see
+[Stack review](#stack-review-m4b)), M4L's Linear issues as delivery briefs,
 with journaled write-back (see [Linear intake](#linear-intake-m4l)), M4's automatic delivery (a chat
 request becomes a planned, approved, built, validated, independently reviewed pull
 request; see [Deliveries](#deliveries-m4)), M3c's account login, health checks, cooldowns,
 "retry on another account", GitHub repo registration and laptop home read confinement,
 M3b's personas, task modes and repo-native agent setup, M3a's runtime foundation (Codex
 workers, one writer per task workspace, versioned schema migrations) and M2b's
-dashboard, Telegram, orchestrator, worker isolation and deployment. LangGraph execution
-(M5) comes later.
+dashboard, Telegram, orchestrator, worker isolation and deployment. Stall recovery (M4R)
+and LangGraph execution (M5) come later.
 
-- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md); M4L: [Linear intake design](../docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md); M4b: [stack review design](../docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md)
-- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md)
+- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md); M4L: [Linear intake design](../docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md); M4b: [stack review design](../docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md); M4S: [security design](../docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md)
+- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md), [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security.md)
 - Roadmap: [docs/superpowers/specs/2026-10-01-switchboard-roadmap.md](../docs/superpowers/specs/2026-10-01-switchboard-roadmap.md)
-- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md) and [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md) and [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works
@@ -51,7 +55,9 @@ dashboard, Telegram, orchestrator, worker isolation and deployment. LangGraph ex
   questions (see [Deliveries](#deliveries-m4)). What it may do depends on what woke it
   (M4 final security review, enforced in the tools): starting work (`create_task` with
   `start`, `start_run`) and closing a delivery need a wake caused by your message (with a
-  known message id); during a routine question's wake (or a merged wake holding one)
+  known message id), and since M4S so do steering a run (`send_to_run`, `interrupt_run`,
+  `stop_run`), queueing a task (`create_task` with `queue`) and closing a task that has an
+  open run or a worktree on disk (see [Security](#security)); during a routine question's wake (or a merged wake holding one)
   only `status`, `answer_question`, `escalate_question` and `reply_to_user` run, and it
   may answer a routine question only in that question's own wake or while handling your
   message. The status snapshot lists routine question ids only, never their text. Its
@@ -84,7 +90,8 @@ orchestrator only has to agree with it. The M1 `/new` page starts Claude tasks.
   `codex_worker_user`; on a laptop (`codex_cli`, default `codex`) it runs as you and the
   read risk documented in [deploy/README.md](deploy/README.md) ("Codex isolation")
   remains. Codex runs with approval policy `on-request` and the `workspace-write`
-  sandbox limited to the worktree (and the repo's `.git`), network off, `/tmp` and
+  sandbox limited to the worktree (and the repo's `.git`), network off, web search off
+  (M4S), `/tmp` and
   `$TMPDIR` excluded; each run's `TMPDIR` is its own `<worktree>/.switchboard/tmp`. A
   read-only role (plan, review) gets the `read-only` sandbox instead (see below).
   Approvals become permission questions. A Codex command approval asks to run the
@@ -141,7 +148,9 @@ persona unless a Codex `build` (or `qa`) persona exists.
 - `build`: the M2 policy (edits in the worktree and `auto_allow_commands` are
   auto-allowed). Changes from M2: `Skill` tool calls with a plain skill name are
   auto-allowed (both capabilities), and edits under `.codex/` and `.agents/` now ask, like
-  `.claude/` and `.git`.
+  `.claude/` and `.git`. Since M4S build runs get the same in-process `PreToolUse` hook
+  as read-only runs, so a repo's `permissions.allow` (`Bash(curl:*)`, `WebFetch`) cannot
+  pre-approve a call.
 - `read_only`: writes only under `<worktree>/.switchboard/` (plans, notes, reviews;
   `.switchboard/` is excluded from git through `info/exclude`). Every other edit is
   denied, not asked; an existing artifact must be a plain file with one link (no
@@ -155,11 +164,18 @@ persona unless a Codex `build` (or `qa`) persona exists.
   is declined with a run note. A command approval is titled "... can write product
   source".
 
-**Repo first.** The repository's own setup (`CLAUDE.md`, `AGENTS.md`, `.claude/`
-skills, agents, hooks and settings, `.agents/skills`, `.codex/config.toml`) loads exactly
-as the CLIs load it; Switchboard adds the role on top and never removes repo setup.
-Claude runs keep `setting_sources: ["project"]` and never set `skills=` (it would hide
-the repo's skills). In `repos.yaml`:
+**Repo first, as data (M4S).** The repository's own instructions (`CLAUDE.md`,
+`.claude/CLAUDE.md`, `AGENTS.md`, `AGENTS.override.md`, `.claude/rules/*.md` and the
+role's mapped `SKILL.md`) still reach every agent, but Core reads them at a trusted
+commit (a delivery's start SHA, a stack review's trusted merge base, the default branch
+for a manual run) and gives them to the agent fenced as `repo_instructions_untrusted`
+(at most 32 KiB per file, about 40 000 characters in all). Nothing loads from the
+checkout itself, which a builder or a PR author can write: Claude sessions of every role
+pass `setting_sources=[]` (so no `CLAUDE.md`, rules, skills, project settings `env` or
+hooks load) and turn auto-memory off; Codex threads mark the checkout and the repository
+untrusted (`project_doc_max_bytes = 0`, `skills.include_instructions = false`). Before
+M4S the checkout's setup loaded as the CLIs load it (the project setting source).
+Switchboard adds the role on top and never sets `skills=`. In `repos.yaml`:
 
 ```yaml
 repos:
@@ -169,13 +185,13 @@ repos:
     allow_mcp: false
 ```
 
-`roles:` maps a persona role to the repo's own skill; when the runtime can see it, the
-run is told to use it and the persona's fallback skills and plugins are dropped (Claude
-sees `.claude/skills`, Codex only `.agents/skills`). `enabledPlugins: false` in the
-repo's `.claude/settings.json` turns a persona plugin off. Hooks are reported, never
-stripped: a hook whose binary is missing is a warning (doctor PASS with WARNING, a line
-in the run's Setup), and the run still starts. `switchboard repo setup [ALIAS]` prints
-what a worker will find.
+`roles:` maps a persona role to the repo's own skill; the run is told to use it and the
+persona's fallback skills and plugins are dropped. Since M4S the mapped `SKILL.md` reaches
+the agent inside the `repo_instructions_untrusted` fence, read at the trusted commit, for
+both runtimes. `enabledPlugins: false` in the repo's `.claude/settings.json` turns a
+persona plugin off. Repo hooks no longer run (no project settings load); the run's Setup
+and `switchboard repo setup [ALIAS]` still report them, and a hook whose binary is missing
+is still a warning (doctor PASS with WARNING), an open item of M4S.
 
 **System prompt.** Every new Claude session gets Claude Code's own system prompt (the
 SDK's `claude_code` preset) with the composed instructions appended: persona text, the
@@ -184,13 +200,16 @@ M2 and M3a workers ran with an empty system prompt (the SDK sends
 `--system-prompt ""` for `system_prompt=None`); a resumed pre-M3b session keeps its old
 options. Codex gets the same composed text as `developerInstructions`.
 
-**MCP is off by default** (`allow_mcp: false` per repo). Claude runs use
+**MCP is off by default** (`allow_mcp: false` per repo). Claude runs always use
 `--strict-mcp-config`, so the repo's `.mcp.json` (and user and plugin MCP servers) are
-ignored. Codex runs turn off every MCP server in the project layer of Codex's own
+ignored. Codex runs turn off every MCP server of every layer of Codex's own
 configuration (read with `config/read`; the run is refused if that view cannot be read
-or has a shape Switchboard does not know), post a run note naming what was turned off,
-and send `features.skill_mcp_dependency_install = false`. MCP tool calls are never
-auto-allowed.
+or has a shape Switchboard does not know), the account's own `config.toml` included since
+M4S, post a run note naming what was turned off, and send
+`features.skill_mcp_dependency_install = false`. With `allow_mcp: true` (M4S) only the
+servers you pinned with `switchboard repo mcp-pin <alias>` load, after a check of their
+definition and command file at every start (see [Security](#security)). MCP tool calls
+are never auto-allowed.
 
 **Plugins** come only from the operator-owned `plugin_dir` (`switchboard.yaml`; Claude
 only, loaded with `--plugin-dir`). A plugin is rejected if it has `hooks/`, `.mcp.json`
@@ -201,12 +220,13 @@ therefore rejected as installed: copy it without hooks (deploy/README.md, Plugin
 plugin that cannot load is dropped from the run with a reason (shown in the run's
 Setup); a resumed run re-checks its plugins. Codex personas take no plugins.
 
-**Codex trust.** Codex reads a repo's `AGENTS.md` and `.codex/config.toml` only for a
-trusted project. Codex itself writes `trust_level = "trusted"` for the repo into the
-account's `config.toml` on any build (workspace-write) run, so after one build run on an
-account every later run there trusts the repo, read-only Reviewer runs included.
-`switchboard codex-trust` prints the blocks to add by hand for an account that has not
-run a build in the repo; doctor's `codex trust` check says which.
+**Codex trust (M4S: untrusted by design).** Codex reads a repo's `AGENTS.md`,
+`.codex/config.toml` and skills only for a trusted project. Every Codex thread now marks
+the checkout and the repository untrusted, which beats an account's own `trusted` entry,
+so none of them load from a checkout; the agent gets the base branch's `AGENTS.md` as data.
+No trust entry is needed: `switchboard codex-trust` still prints the old blocks, but adding
+them changes nothing, and doctor's `codex trust <repo>/<account>` passes with "untrusted by
+design". A managed or unknown config layer that trusts the repo refuses the run.
 
 **Dashboard and orchestrator.** New task has a Mode select and a Persona select (filtered
 to what fits the mode; the server derives the runtime from the persona). Run detail has
@@ -343,19 +363,27 @@ After approval everything below runs on its own.
 target SHA from GitHub with `ls-remote`, fetches exactly that, requires a clean,
 committed tree (otherwise a fix-up build that consumes no cycle, at most
 `delivery.fixup_cap` in a row) and records base and head SHAs, the changed files and any
-agent-configuration change. **Validation** runs the repo's `validation:` commands in a
-throwaway checkout of the candidate, sandboxed (bubblewrap as `sbworker` on a server;
-bubblewrap or `sandbox-exec` on a laptop; never unsandboxed), every command even after a
-required one failed. Receipts (exit code, duration, output hash, a redacted tail) are
+agent or CI configuration change. **Validation** runs the repo's `validation:` commands
+in a throwaway checkout of the candidate, sandboxed (bubblewrap as `sbworker` on a server;
+bubblewrap or `sandbox-exec` on a laptop; never unsandboxed) and always offline (M4S: a
+`network: true` command is refused at admission and by the step), every command even
+after a required one failed. Receipts (exit code, duration, output hash, a redacted tail) are
 measured by Core, never reported by an agent, and summed into an evidence digest. An
 infrastructure error (the sandbox does not start) stops with a question and never costs
 a cycle.
 
-**Agent configuration.** A candidate that changes `.claude/`, `.codex/`, `.agents/`,
-`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md` or `.mcp.json`
-(committed symlinks into them included) is not reviewed until you answer **Allow**,
-**Deny** (back to the Builder, a cycle), take over or cancel: the reviewer would load
-that configuration.
+**Agent or CI configuration.** A candidate that changes `.claude/`, `.codex/`,
+`.agents/`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md` or
+`.mcp.json`, or (M4S) CI and automation config that runs with credentials outside
+Switchboard (`.github/`, `.gitlab/`, `.gitlab-ci.yml`, `.circleci/`, `.buildkite/`,
+`.travis.yml`, `azure-pipelines.yml`, `.azure-pipelines/`, `bitbucket-pipelines.yml`,
+`Jenkinsfile`, `.drone.yml`, `.woodpecker.yml`, `.woodpecker/`, `cloudbuild.yaml`,
+`.pre-commit-config.yaml`, `.husky/`, `.devcontainer/`, `.vscode/`, `.envrc`; any depth,
+any letter case), committed symlinks into them included, is not reviewed until you answer
+**Allow**, **Deny** (back to the Builder, a cycle), take over or cancel. Agents follow the
+repo's instruction files from the base branch after merge, and CI runs the rest with its
+own secrets: after merge, and on the pushed branch as well when CI triggers on pushes or
+pull requests. The question prints one line for each kind it holds.
 
 **Codex review.** The Reviewer (Codex by default; a persona override may pick another,
 but never the Builder's session or account, and an unavailable runtime is never swapped
@@ -380,7 +408,10 @@ and history) and **Cancel delivery**. Other stops (an invalid output after
 **Retry validation**, which may carry a note to the agent, plus manual and cancel.
 
 **Publication.** Core alone publishes, and every external effect is journaled before it
-runs and reconciled before any retry. It fetches the target again and refuses unless the
+runs and reconciled before any retry. Before the first push (M4S) it scans everything the
+push would upload for secrets and exfiltrated data (see [Security](#security)); a finding
+stops publication with a question (**Allow publish**, **Back to the builder**, cancel).
+It fetches the target again and refuses unless the
 candidate's base is still an ancestor; if the target moved and conflicts, it asks
 (**Rebuild on new base**, at most `delivery.rebuild_cap`; **Publish anyway**; manual;
 cancel). The push is `<head sha>:refs/heads/sb/<task>` to `https://github.com/<slug>.git`
@@ -405,7 +436,8 @@ brief or the approved plan, or escalates. A routine question nobody answered wit
 failing, is escalated to you. Manual runs do not get the tool.
 
 **What reaches Telegram.** Only what needs you: the plan gate, delivery failures and the
-cap question, agent-config questions, run questions (permission, decision, failure) and
+cap question, agent or CI configuration questions, (M4S) exfiltration-scan findings, run
+questions (permission, decision, failure) and
 escalated routine questions, plus "PR opened". Validation results, review rounds,
 corrections and capacity waits are on the dashboard only. The orchestrator is not woken
 for delivery steps either; its status snapshot lists deliveries.
@@ -639,9 +671,11 @@ covers the bottom's diff base to the top and gets the per-PR findings as data. P
 titles, descriptions (the first `max_body_excerpt` characters), authors, branch names,
 commit subjects and file paths are the PR authors' text: agents see them only inside
 data fences. A stack that changes agent configuration (`.claude/`, `.codex/`,
-`.agents/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`) asks first, on Telegram and the
-dashboard: **Allow these changes** or **Cancel delivery** (M4's shared labels; Cancel
-ends the review). No review run starts without that allow. Verdicts
+`.agents/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, symlinks into them included) asks
+first, on Telegram and the dashboard: **Allow these changes** or **Cancel delivery**
+(M4's shared labels; Cancel ends the review). No review run starts without that allow.
+CI and automation paths (`.github/` and the rest of [Deliveries](#deliveries-m4)' CI
+list) do not ask here: a stack review never runs CI. Verdicts
 are `switchboard.stack_verdict/1`; Core checks the binding to the snapshot, that each
 file and line exists at that PR's head, and that each commit is in the PR's range.
 
@@ -680,6 +714,13 @@ export <id> [--snapshot ss_…] [--pr N] [--out FILE]` (from the database; it ad
 freshness as last recorded and never calls GitHub). It is capped at 60 000 characters;
 PR and agent text is neutralised (no live links, images or mentions), and only the
 Switchboard-built PR links are live.
+<!-- M4S final fix A -->
+Before any export is handed out, the leak scan (the pre-PR scan's secret detectors,
+encoded forms included) reads it; with a finding the export is withheld: a notice with
+the redacted findings instead of the text (the CLI exits 1). Read the review on the
+dashboard; export it anyway, only if every finding is expected, with
+`switchboard stack-review export <id> --allow-findings`.
+<!-- end M4S final fix A -->
 
 ```bash
 switchboard stack-review add https://github.com/octo/app/pull/11 \
@@ -847,15 +888,16 @@ $VITE_DEV_LOGIN` itself, so only use it on your own machine.
 
 The bash sandbox works on macOS (seatbelt) and Linux (bubblewrap, plus `socat`), and
 sessions refuse to start when it is unavailable. Set `sandbox.enabled: false` only on a
-machine where it is not available.
+laptop where it is not available (since M4S it is a config error in server mode, and on a
+laptop the sandbox is the only limit on what commands reach).
 
 Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`) |
-| `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs |
-| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`, `network`; `macos_network`), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`. `switchboard repo add` appends to it (at `repos_file` when set) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []` |
+| `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
+| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
 ## Command line
 
@@ -872,13 +914,17 @@ switchboard persona list --config DIR [--all]      # seeds the presets on a new 
 switchboard repo add owner/name [--alias A] [--default-branch B]   # clone and register
 switchboard repo list                               # registered repos
 switchboard repo setup --config DIR [ALIAS]        # what a worker finds in each repo
-switchboard codex-trust --config DIR               # Codex trust blocks (see below)
+switchboard repo mcp-pin ALIAS [--runtime claude|codex] [--yes] [--list] [--unpin NAME]  # pin MCP servers (M4S)
+switchboard repo trust-git-config ALIAS [--yes]    # laptop: trust a changed .git/config (M4S)
+switchboard egress render [--out DIR]              # server: hosts files for egress-setup (M4S)
+switchboard egress status                           # server: namespaces, hosts sha, proxy sockets
+switchboard codex-trust --config DIR               # old Codex trust blocks; not needed since M4S
 switchboard linear login [--key-stdin]              # store the daemon's Linear key (M4L)
 switchboard linear status                           # who the key is, mapping, last poll
 switchboard linear logout --yes                     # move the key aside (never deleted)
 switchboard stack-review add URL... [--repo A] [--persona-pr N] [--persona-stack N]  # a draft (M4b)
 switchboard stack-review list [--limit N]           # stack reviews, newest first
-switchboard stack-review export ID [--snapshot SS] [--pr N] [--out FILE]  # Markdown
+switchboard stack-review export ID [--snapshot SS] [--pr N] [--out FILE] [--allow-findings]  # Markdown
 switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH] [--canary]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
 ```
@@ -901,7 +947,7 @@ lines and writes nothing. `stack-review list` and `export` read the database onl
 export's freshness line says when GitHub was last checked); every line they print has
 control and bidi characters removed. `repo add` needs `gh_config_dir`,
 `repos_root` (and `worker_group` on a server); it prints the root `chattr +i` steps and,
-with Codex accounts, the `codex-trust` hint.
+with Codex accounts, a note that no Codex trust entry is needed (M4S).
 
 `task add` resolves the persona like the API (any case; an active persona wins over an
 archived one of the same name) and refuses, creating nothing, a persona that does not fit
@@ -910,8 +956,26 @@ the Reviewer, a Codex persona, unless a review persona on a runtime with a confi
 account exists). `repo setup` says "path does not exist" for a repo whose path is gone.
 `codex-trust` prints a
 `[projects."<repo>"] trust_level = "trusted"` block per repo on stdout and a note on
-stderr: append the blocks to a Codex account's `config.toml` only if that account has
-not run a build in the repo yet (Codex writes the entry itself on the first one).
+stderr: since M4S the blocks are not needed and change nothing, because every Codex
+thread marks the checkout and the repository untrusted (kept for older setups).
+
+M4S commands. `repo mcp-pin <alias>` (the daemon user, like `repo add`) reads the repo's
+`.mcp.json` (`--runtime claude`) and `.codex/config.toml` (`--runtime codex`; default
+both) at `refs/remotes/origin/<default branch>`, never a worktree, prints each server
+with its command and hashes and asks before it writes the pins (`--yes` skips the
+question); `--list` shows the live pins and `--unpin NAME` supersedes one (the row is
+kept). It exits 0 done, 1 refused, declined or nothing to unpin, 2 unknown repo or
+database; a repo with `allow_mcp: false` is refused with that fix. `repo trust-git-config
+<alias>` (laptop only) shows what changed in the repo's `.git/config` against the copy
+Switchboard recorded, notes M4's remote-config refusals that trusting does not lift, asks
+(`--yes` skips the question after your own review) and records the new hash: 0 recorded
+or nothing to do, 1 declined or refused (an include, `extensions.worktreeConfig`, a
+symlink), 2 unknown repo or server mode. `egress render [--out DIR]` writes the hosts
+files for `egress-setup` (`--out`, else `egress.staging_dir`, else
+`/srv/switchboard/egress-staging`) and prints the root step; `egress status` says per
+namespace whether a run would start in it now and its proxy socket's state (exit 1 when
+any is not ready). On a laptop both print the best-effort note and exit 0. `egress proxy`
+is the proxy itself, run by systemd as `sbproxy` (deploy/README.md, step 6d).
 
 `doctor` runs on the host, as root, and checks worker isolation: the Telegram token is
 present, the dashboard is built (`index.html` and `sw.js` in `dashboard_dir`, else FAIL
@@ -927,9 +991,8 @@ Since M3b it also reports each repo's setup (`repo setup <alias>`: FAIL only whe
 `roles:` names a skill the repo lacks; a missing hook binary is a WARNING in a PASS), the
 plugin directory (`plugin dir`: FAIL when missing, writable by group or others anywhere
 inside, or holding an unusable plugin; `plugin dir readable by worker` on a server), and
-`codex trust <repo>/<account>` for repos with `AGENTS.md` or `.codex/` (FAIL until the
-account trusts the repo: after its first build run there, or by hand with
-`switchboard codex-trust`). `repo permissions` also FAILs a repo whose `.git/config`
+`codex trust <repo>/<account>` for repos with `AGENTS.md` or `.codex/` (since M4S a PASS:
+untrusted by design, no trust entry needed). `repo permissions` also FAILs a repo whose `.git/config`
 enables `extensions.worktreeConfig`, has `include.path`/`includeIf` entries, or a
 planted `.git/commondir`. Since M3c: `claude homes` (server: every Claude account dir is
 directly under `/srv/switchboard/accounts`, owned by the worker user, 0700) and
@@ -943,14 +1006,21 @@ keychain`. Since M4: `git version` (FAIL below git 2.38 once a repo has a `valid
 block), `delivery sandbox` (laptop: bubblewrap or `sandbox-exec` works; server: the
 check-worker hop is set, both wrappers are root-owned and `sudo -l` lets the daemon run
 `check-worker` as the worker user) and one `delivery <alias>` per repo (the GitHub slug
-and its match with the origin, the review checklist on the default branch, the macOS
-network opt-in, the gh login; "manual tasks only" without `validation:`). Since M4L:
+and its match with the origin, the review checklist on the default branch, (M4S) any
+`network: true` command, the gh login; "manual tasks only" without `validation:`). Since M4L:
 `linear` (one PASS "off" line without `linear_config_dir`, and nothing else), `linear
 env` (FAIL when a `LINEAR_*` / `SWITCHBOARD_LINEAR_*` name is set), `linear key` (0600 in
 a 0700 dir, daemon-owned; only the fingerprint is printed), `linear auth` (two read-only
 queries: who the key is and the workspace), `linear mapping` (each `linear_team` is a
 team with both state names, and the label exists) and, on a server, `linear config
-isolation` / `sbcodex linear config isolation`. A WARN line
+isolation` / `sbcodex linear config isolation`. Since M4S (deploy/README.md, "Doctor
+lines (M4S)"): on a server `egress namespaces`, `egress probe`, `egress backstop` and
+`worker credentials`; on a laptop `egress` (always a WARN saying what is and is not
+enforced), `git credential helper` and `git config guard`; in both modes `upload-capable
+hosts`, `sandbox domains`, `validation network`, `codex account mcp` (with a Codex
+account), `mcp pins`, `rule of two` and, per account with `model_key_env`,
+`model key env <alias>` (WARN); the `sandbox` line says the sandbox is required in server
+mode. A WARN line
 is a PASS to read. It exits 1 if any line is `FAIL`.
 
 ## Security
@@ -965,6 +1035,118 @@ also records the accepted risk that a worker can rewrite refs in the repo's `.gi
 laptop without `worker_user`, agents run as you and can reach the local API; M3c's
 home read confinement keeps Claude's sandboxed Bash out of your home's credential
 locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
+
+### The Rule of Two (M4S)
+
+No role may hold all three of these at once without a human in the loop: **untrusted
+input** (text someone else wrote: a Linear issue, a PR, repo files, another agent's
+output), **sensitive access** (writing the product, reading secrets or other tasks' data)
+and **external communication or state change**. Since M4S every role lacks at least one
+leg, enforced by the network or the runtime, never by a prompt:
+
+| role | untrusted input | sensitive access | external, after M4S |
+| --- | --- | --- | --- |
+| Planner (read-only) | the brief (Linear text fenced), repo content | reads the checkout, writes `.switchboard/` only | none: no web tools, `sb-ro` reaches the model hosts only, MCP only when pinned |
+| Builder (`build`) | brief, plan, review packets, repo content | writes the worktree and the repo's `.git` | only the hosts you listed: `sb-b-<alias>` reaches the model hosts plus the repo's `egress.hosts`, whatever command runs; CI config needs your Allow; validation is offline; Core alone pushes, after review, and you merge |
+| Reviewer (Codex by default) | the builder's diff, packets | limited (Codex runs as its own user on a server) | none: web search disabled with a run-failing backstop, `sb-ro`, the account's own MCP servers off |
+| Stack Reviewer | PR titles, bodies, commits and code from any GitHub author | limited, as the Planner | none: as the Planner; it posts nothing |
+| orchestrator | worker messages, routine questions, run summaries | steers runs, reads the repos | gated: every tool that starts, queues, steers or closes work needs a wake caused by your user message |
+| validation | runs builder-written code | a throwaway checkout, secrets masked | none: always offline, `network: true` refused |
+
+`src/switchboard/security/rule_of_two.py` derives each role's legs from the options the
+real runtimes build (tools, hooks, MCP servers, sandbox domains, network access, web
+search, the egress plan) and from the orchestrator's tools probed in a non-user wake. The
+per-role tests and the `m4s_rule_of_two` scenario apply one regression per leg (WebFetch
+in the build profile, no build hook, Codex web search on, `github.com` in `sb-ro`, an
+ungated `send_to_run`, an unpinned MCP server) and require the evaluator to catch each.
+`switchboard doctor`'s `rule of two` line runs the same evaluator over your configuration
+with capturing fakes; no CLI starts.
+
+### What M4S enforces
+
+- **Egress: nothing is reachable by default.** On a **Server** every agent CLI runs in its
+  role's network namespace, whose only interface is `lo`: `sb-ro` (planner, reviewers,
+  stack reviewer, orchestrator, account probes and logins) or `sb-b-<alias>` (the
+  builders of a delivery repo). Its only way out is the namespace's allowlisting proxy,
+  which tunnels `CONNECT host:443` to exact hostnames: the model hosts
+  (`egress.model_hosts`) everywhere, plus the repo's `egress.hosts` for builders. No
+  wildcard, IP, other port or DNS, and no name that resolves to a private or tailnet
+  address. Only root widens a list (`switchboard egress render`, then `sudo
+  /usr/local/libexec/switchboard/egress-setup`), and a run refuses to start while its
+  namespace or hosts are missing or stale. An nft rule drops anything a worker user sends
+  from the host namespace, and Claude's Bash sandbox gets the same hosts as a second
+  layer. An upload-capable host you list (`github.com`, `registry.npmjs.org`, …) works;
+  doctor names it (`upload-capable hosts`). deploy/README.md, step 6d, has the setup.
+- **Validation is offline** everywhere: a `network: true` command is refused at
+  admission, by the validation step and by `check-worker`.
+- **Changes to agent or CI configuration need your Allow.** Besides M4's set (`.claude/`,
+  `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, …), `.github/`, `.gitlab-ci.yml` and the other CI
+  systems' files, `.pre-commit-config.yaml`, `.husky/`, `.devcontainer/`, `.vscode/` and
+  `.envrc` (any depth, symlinks into them included) stop a delivery before review; the
+  question says what follows for each kind (agents follow instructions after merge, CI
+  runs its files). M4's agent set alone stops a stack review before any run: a stack
+  review never runs CI.
+- **Tools per role.** Fixed profiles in code, recorded in each run's persona snapshot
+  and passed as `tools=`: WebFetch, WebSearch and the Task tool are in none, and the
+  policy denies the web tools as a backstop. Codex web search is disabled on every
+  thread; a configuration that turns it on refuses the run, and a `webSearch` item fails
+  it. Build runs get the `PreToolUse` policy hook, so a repo's allow rules cannot
+  pre-approve a call.
+- **MCP servers load only when pinned.** Claude runs are always strict and a Codex
+  account's own servers are always off. With `allow_mcp: true`, `switchboard repo mcp-pin
+  <alias>` pins each server's definition and the sha256 of its command and file
+  arguments, read at the default branch; every start re-checks them, and a launcher that
+  downloads code cannot be pinned.
+- **Repo context is data.** Claude sessions pass `setting_sources=[]` and turn
+  auto-memory off; Codex threads mark the repo untrusted. The repo's `CLAUDE.md`,
+  `AGENTS.md`, rules and mapped skill reach agents fenced as
+  `repo_instructions_untrusted`, read at a trusted commit, never from the checkout a
+  builder or a PR author wrote.
+- **Credentials.** Workers hold no git or SSH credential: `SSH_AUTH_SOCK`,
+  `SSH_AGENT_PID`, `SSH_ASKPASS`, `GIT_ASKPASS` and `GPG_AGENT_INFO` are scrubbed, build
+  runs reset every git credential helper (`credential.helper=`), and doctor's `worker
+  credentials` FAILs on a key, a credential file or a helper in a worker's home. Model
+  API keys are scrubbed too: a worker logs in from its account dir, unless the account
+  names its own provider's key in `model_key_env` (doctor WARNs `model key env <alias>`).
+  Tracker tokens (gh, Linear, Telegram) never reach a worker: every intake source
+  declares its secrets, and an E2E runs every source with planted canaries.
+- **Pre-PR exfiltration scan.** Before the first push of a delivery, Core scans
+  everything the push would upload that GitHub does not hold (each new commit's added
+  lines, messages and paths) for secrets, encoded secrets, high-entropy blobs, new URL
+  hosts and env or `ps` dumps. A finding (shown without the matched text) stops
+  publication with a question: **Allow publish**, **Back to the builder** or cancel.
+  `exfil_scan.ignore_paths` in `repos.yaml` skips fixture paths.
+- **No nested repositories.** Daemon git never enters a nested repository a worker adds to
+  the index (`--ignore-submodules=all` on every work-tree compare), runs no merge driver
+  and re-hashes every object it verifies; an agent start is refused while the worktree
+  holds a nested repository, because the CLI's own `git status` would enter it.
+- **The orchestrator** steers runs, queues tasks and closes a task with a run or a
+  worktree only while handling your user message; worker text in any other wake cannot.
+- **Laptop `.git/config` guard.** A changed `.git/config` refuses worktrees and agent
+  starts until you review it and run `switchboard repo trust-git-config <alias>`.
+
+### Server and laptop
+
+| guarantee | Server | Laptop |
+| --- | --- | --- |
+| a builder reaches the model hosts and its repo's `egress.hosts` only | enforced (namespace and proxy, every process of the run) | Claude Bash only; the CLIs' own connections and approved escapes are not confined |
+| read-only roles and the orchestrator reach the model hosts only | enforced (`sb-ro`) | Claude Bash: no host; Codex's sandbox is offline; the CLIs are not confined |
+| DNS cannot go around the proxy | enforced (only `lo`) | no proxy |
+| validation offline | enforced | enforced (bubblewrap, `sandbox-exec`) |
+| no web tools, Codex web search off | enforced | enforced |
+| repo allow rules cannot pre-approve | enforced | enforced |
+| MCP: pinned servers only | enforced | enforced |
+| CI config needs your Allow | enforced | enforced |
+| orchestrator steering needs your message | enforced | enforced |
+| workers hold no git or SSH credential | checked by doctor, plus scrub and helper reset | scrub and helper reset; the Keychain stays reachable to a determined command (doctor WARNs when a git host is allowed) |
+| workers cannot read Core's secrets | enforced (0700 dirs, `denyRead`, masks) | Claude Bash `denyRead` and home confinement; Codex reads everything (accepted) |
+| `.git/config` cannot change between runs | `chattr +i` (doctor) | the hash guard (`trust-git-config`) |
+
+**Laptop mode is best effort**: doctor's `egress` line says exactly what holds, and
+server mode is the one to use for unattended work such as Linear intake.
+`switchboard doctor` reports every line above. The accepted risks (the model endpoints,
+upload-capable hosts, a macOS process reading another's launch environment, Codex on a
+laptop) and what remains open are in deploy/README.md, "Accepted risks (M4S)".
 
 ## Tests
 
@@ -1016,6 +1198,16 @@ forbidden, and every scenario asserts there was none and that the remote refs di
 change) and scripted stack reviewers. `npm run e2e:m4b` runs the M4b browser flow
 (`tests/e2e/m4b_server.py`, artifact `m4b_browser.e2e.json`). Nothing has run against
 real GitHub yet: the M4b live checklist is in deploy/README.md (step 11).
+
+M4S's scenarios (`tests/e2e/test_m4s_*.py`, artifacts `tests/e2e/artifacts/m4s_*.e2e.json`)
+run on `tests/e2e/m4s_harness.py`: the CI config gate, the orchestrator's wake rules,
+tools and hooks per role, the laptop `.git/config` guard, egress (the real proxy on a
+loopback port with a fake resolver and a recording upstream, the root scripts with stub
+`ip`, `setpriv`, `systemctl` and `nft`), MCP pins, tracker secrets per intake source, the
+Rule of Two per role with one regression per leg, repo instructions as data, a credential
+canary that runs the real Claude CLI against a fake model API, and the pre-PR
+exfiltration scan. Nothing has run on a real server yet: the M4S live checklist (L1-L24)
+is in deploy/README.md (step 11).
 
 Dashboard tests (from `web-ui/`):
 

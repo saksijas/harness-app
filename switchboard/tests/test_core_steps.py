@@ -929,7 +929,8 @@ async def test_correction_prompt_marks_packets_outside_the_change(world):
             "agent_config",
             1,
             1,
-            "You denied the agent-configuration change; 1 correction is still"
+            # M4S Task 18 (deliberate change: agent or CI configuration wording)
+            "You denied the agent or CI configuration change; 1 correction is still"
             " required after 1 correction cycle.",
         ),
         (

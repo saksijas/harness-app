@@ -87,13 +87,16 @@
           "git_dir",
           "instructions",
           "legacy_setup",
+          "mcp_pins",
           "model",
           "plugins",
+          "repo_alias",
           "routine_tool",
           "run_id",
           "runtime",
           "session_id",
-          "skills"
+          "skills",
+          "tools"
         ],
         "step": "1 the plan run: no worker sees the key",
         "steps": [

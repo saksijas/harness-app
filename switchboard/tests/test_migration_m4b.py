@@ -126,18 +126,27 @@ def _dump(conn, table):
 def test_stack_migration_is_version_6_last_and_additive(tmp_path):
     # M4b final fix C1 (deliberate): migration 7 (stack_snapshots.
     # trusted_base_sha) now follows 6, so the build migrates to 7.
-    assert stack_version() == 6 and MIGRATIONS[-1][0] == 7
+    # M4S Task 4 (deliberate): migration 8 (mcp_pins, repo_guards) follows
+    # 7, so this pins M4b's final build (versions up to 7) on a raw
+    # connection, as M4L and M4b did for their predecessors; M4S's own
+    # last-and-additive check is test_migration_8.py. `again` is the latest.
+    m7 = [m for m in MIGRATIONS if m[0] <= 7]
+    assert stack_version() == 6 and m7[-1][0] == 7
     path = tmp_path / "s.db"
     old = _v5_db(path)
     before = {t: _dump(old, t) for t in OLD_TABLES}
     old.close()
-    conn = connect(path)  # this build migrates to 7
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    assert migrate(conn, m7) == 7  # this build migrates to 7
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
     assert {t: _dump(conn, t) for t in OLD_TABLES} == before
     for table in NEW_TABLES:
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
-    assert migrate(conn) == 7  # a second run (another process): no-op
+    assert migrate(conn, m7) == 7  # a second run (another process): no-op
     conn.close()
+    # end M4S Task 4
     again = connect(path)
     assert {t: _dump(again, t) for t in OLD_TABLES} == before
 
@@ -157,8 +166,12 @@ def test_migration_7_adds_a_null_trusted_base_to_old_snapshots(tmp_path):
     conn.execute(SNAP, ("ss_1", 1, "t_1", "wf_1"))
     before = _dump(conn, "stack_snapshots")
     conn.close()
-    conn = connect(path)
+    # M4S Task 4 (deliberate): pinned to M4b's final build (up to 7), as above.
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    assert migrate(conn, [m for m in MIGRATIONS if m[0] <= 7]) == 7
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+    # end M4S Task 4
     after = _dump(conn, "stack_snapshots")
     assert [r[:-1] for r in after] == before and after[0][-1] is None
     row = conn.execute("SELECT * FROM stack_snapshots").fetchone()

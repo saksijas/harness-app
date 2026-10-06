@@ -49,6 +49,7 @@ from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.runtimes.codex import CodexRuntime
 from switchboard.runtimes.env import codex_env
+from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF  # M4S final fix A
 from tests.e2e.test_m1_flow import H, Transcript, git
 from tests.fakes.fake_codex import FakeCodex
 from tests.test_claude_runtime import FakeClient
@@ -353,7 +354,9 @@ def test_m3b_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         assert "superpowers" not in prompt
         assert facts["plugins"] == [] and facts["strict_mcp_config"] is True
         assert facts["skills_option"] is None
-        assert facts["setting_sources"] == ["project"]
+        # M4S Task 19 (deliberate change; was ["project"]): no setting source;
+        # the repo's instructions arrive as fenced data from a trusted commit.
+        assert facts["setting_sources"] == []
         assert facts["capability_hook"] is True and facts["git_pin"]
         dropped = detail["setup"]["plugins_dropped"]
         assert dropped == [
@@ -548,13 +551,21 @@ def test_m3b_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         assert thread_config["mcp_servers"] == {
             "linear": {"url": "https://x", "enabled": False}
         }
-        assert thread_config["features"] == {"skill_mcp_dependency_install": False}
+        # M4S final fix A (deliberate change; was the skill switch only).
+        assert thread_config["features"] == CODEX_FEATURES_OFF
         assert env_policy["set"] and set(env_policy) == {"set"}
         dev = thread["developerInstructions"]
         assert dev.startswith("You are the Reviewer.") and "`platform-review`" in dev
         assert review_detail["setup"]["mapped_skill_found"] is True
         assert inbox == []  # the source edit was never asked
-        assert any("did not load" in n for n in notes)
+        # M4S Task 19 (deliberate change; was: a "did not load this
+        # repository's AGENTS.md" note): every thread is untrusted by design.
+        assert not any("did not load" in n for n in notes)
+        assert thread_config["project_doc_max_bytes"] == 0
+        assert all(
+            v == {"trust_level": "untrusted"}
+            for v in thread_config["projects"].values()
+        )
         assert any("turned off" in n and '"linear"' in n for n in notes)
         assert any("outside .switchboard/" in n for n in notes)
 

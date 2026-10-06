@@ -8,7 +8,8 @@ Failure modes pinned here, written down before the code (plan Task 12):
 (2) a repo whose `github:` names octo/app but whose origin is evil/app is
     admitted; one with neither is admitted; an unregistered repo, one with no
     `validation:` block, an unsandboxable host or a macOS laptop network
-    command without the opt-in is admitted;
+    command without the opt-in is admitted (M4S Task 9: a network command
+    with or without it, on any host);
 (3) no Codex account and the default Reviewer (Codex) is swapped for a
     Claude reviewer instead of refused, even when a Claude review persona
     exists;
@@ -148,24 +149,26 @@ async def test_no_validation_sandbox_is_refused(world, monkeypatch):
 
 
 async def test_macos_laptop_network_command_needs_the_opt_in(world, monkeypatch):
+    # M4S Task 9, a deliberate change: a network command is refused on every
+    # host, and the old opt-ins no longer admit it (was: admitted with
+    # `macos_network`/`linux_network: true`). The full matrix is in
+    # tests/test_validation_offline.py.
     monkeypatch.setattr(i, "PLATFORM", "darwin")
     monkeypatch.setattr(i.validation, "sandbox_problem", lambda *a, **k: None)
     net = ValidationCommand(name="deps", run=["npm", "ci"], network=True)
     world.set_repo(validation=ValidationConfig(commands=[net]))
     before = counts(world.core)
-    with pytest.raises(i.AdmissionRefused, match="macos_network"):
+    with pytest.raises(i.AdmissionRefused, match="ask for the network"):
         await admit(world)
     assert counts(world.core) == before
     world.set_repo(validation=ValidationConfig(commands=[net], macos_network=True))
-    assert (await admit(world, start=False)).task
-    # M4 final security review (I3), a deliberate change: Linux laptops need
-    # their own opt-in too (was: none).
-    monkeypatch.setattr(i, "PLATFORM", "linux")
-    world.set_repo(validation=ValidationConfig(commands=[net]))
-    with pytest.raises(i.AdmissionRefused, match="linux_network"):
+    with pytest.raises(i.AdmissionRefused, match="ask for the network"):
         await admit(world)
+    monkeypatch.setattr(i, "PLATFORM", "linux")
     world.set_repo(validation=ValidationConfig(commands=[net], linux_network=True))
-    assert (await admit(world, start=False)).task
+    with pytest.raises(i.AdmissionRefused, match="ask for the network"):
+        await admit(world)
+    assert counts(world.core) == before
 
 
 def test_slug_for(world):
@@ -551,6 +554,14 @@ def test_register_source_replaces_by_name(monkeypatch):
 
     class Fake:
         name = "linear"
+        # M4S Task 4 (deliberate): register_source refuses a source that does
+        # not declare its tracker secrets (S18; test_egress_config.py).
+        secret_envs = ()
+
+        def secret_dirs(self, config):
+            return ()
+
+        # end M4S Task 4
 
         def capture(self, *a, **k):
             raise NotImplementedError
