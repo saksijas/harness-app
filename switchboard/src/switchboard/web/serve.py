@@ -83,6 +83,13 @@ def quiet_http_loggers() -> None:
 
 
 GRACEFUL_SHUTDOWN_SECONDS = 5
+# M5 final fix B (security M1): no WebSocket protocol. The app has no
+# WebSocket route, and uvicorn's default ("auto") would turn an `Upgrade:
+# websocket` request into a `websocket` scope that no HTTP dependency
+# (require_login, the same-origin check) runs on. With "none" it stays an
+# HTTP request and require_login decides it.
+WEBSOCKETS = "none"
+# end M5 final fix B
 
 
 def stop_streams_first(server: Any, app: Any) -> None:
@@ -118,7 +125,9 @@ def serve(
         if sock is None:
             sock = bind_unix_socket(settings.bind_socket)
         config = uvicorn.Config(
-            app, timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS
+            app,
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+            ws=WEBSOCKETS,  # M5 final fix B
         )
         quiet_http_loggers()  # Config() just applied uvicorn's logging config
         server = uvicorn.Server(config)
@@ -133,6 +142,7 @@ def serve(
             host=settings.bind_host,
             port=settings.bind_port,
             timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+            ws=WEBSOCKETS,  # M5 final fix B
         )
         quiet_http_loggers()
         server = uvicorn.Server(config)

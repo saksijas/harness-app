@@ -399,7 +399,9 @@ def _describe(family: int, address: Any) -> str:
 
 def install_socket_guard(monkeypatch: Any) -> list[str]:
     """Every non-loopback connect is recorded (the returned list) and refused
-    with OSError; loopback and AF_UNIX pass. Idempotent within a test."""
+    with OSError; loopback and AF_UNIX pass. Idempotent within a test.
+    (M5 final fix B: so are a name lookup through `socket.getaddrinfo` and a
+    non-loopback `sendto`.)"""
     present = getattr(socket.socket.connect, "_sb_guard", None)
     if present is not None:
         return present
@@ -431,10 +433,39 @@ def install_socket_guard(monkeypatch: Any) -> list[str]:
             refuse(label)
         return real_create(address, *args, **kwargs)
 
+    # M5 final fix B (security M6): DNS and UDP egress fail the test too. A
+    # name is refused before it reaches the resolver (None, a bind, and IP
+    # literals resolve locally); a datagram to a non-loopback address is
+    # refused before it is sent (both sendto signatures).
+    real_getaddrinfo = socket.getaddrinfo
+    real_sendto = socket.socket.sendto
+
+    def getaddrinfo(host: Any, port: Any, *args: Any, **kwargs: Any) -> Any:
+        if host is not None:
+            name = host.decode() if isinstance(host, bytes) else str(host)
+            if name not in _LOCAL_NAMES and not _is_ip(name.split("%")[0]):
+                seen.append(f"DNS {name}:{port}")
+                raise socket.gaierror(
+                    socket.EAI_NONAME,
+                    f"name resolution of {name} refused by the M5 harness",
+                )
+        return real_getaddrinfo(host, port, *args, **kwargs)
+
+    def sendto(self: socket.socket, data: Any, *args: Any) -> Any:
+        address = args[-1] if args else None
+        if not _local(self.family, address):
+            refuse(f"UDP {_describe(self.family, address)}")
+        return real_sendto(self, data, *args)
+
+    # end M5 final fix B
     connect._sb_guard = seen  # type: ignore[attr-defined]
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
     monkeypatch.setattr(socket, "create_connection", create_connection)
+    # M5 final fix B
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket.socket, "sendto", sendto)
+    # end M5 final fix B
     return seen
 
 

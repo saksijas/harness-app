@@ -28,6 +28,7 @@ import json
 import os
 import sqlite3
 import stat
+import sys  # M5 final fix B
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -465,23 +466,111 @@ def _repair(daemon_user: str, wf_id: str) -> str:
     return f"sudo -u {daemon_user} switchboard workflow executor {wf_id} python"
 
 
-def _langgraph_line() -> tuple[bool, str, bool]:
+# M5 final fix B (product P2-2): each FAIL and WARN of these lines ends with
+# commands to run, as deploy/README.md runs them on a server (root, systemd,
+# `sudo -u <daemon user>`) or as README.md runs them on a laptop (the user
+# who runs `switchboard serve`). PASS lines are unchanged.
+UNIT = "switchboard"  # deploy/switchboard.service
+DEPLOY_PYTHON = "/opt/switchboard/python"  # deploy/README.md, "Updating"
+
+
+def _install_dir() -> str:
+    """The `switchboard/` directory whose virtualenv runs this doctor (on a
+    server /opt/switchboard/app/switchboard, deploy/README.md step 3)."""
+    venv = Path(sys.prefix)
+    if venv.name == ".venv":
+        return str(venv.parent)
+    return "<the switchboard/ directory of your checkout>"
+
+
+def _restart(server: bool) -> str:
+    return f"systemctl restart {UNIT}" if server else "restart `switchboard serve`"
+
+
+def _reinstall(server: bool) -> str:
+    """deploy/README.md's install command ("Updating"); `uv sync` also removes
+    what the lock does not list (a LangGraph server distribution)."""
+    if server:
+        sync = f"UV_PYTHON_INSTALL_DIR={DEPLOY_PYTHON} uv sync --frozen --no-dev"
+        who = ", as root"
+    else:
+        sync, who = "uv sync --frozen", ""
+    return (
+        f"reinstall from the lock file{who}: cd {_install_dir()} && {sync} (it "
+        f"also removes any distribution the lock does not list), then "
+        f"{_restart(server)}"
+    )
+
+
+def _aside(path: Path) -> Path:
+    """`<file>.aside` (then `.aside-2`, ...): a name that, with its -wal and
+    -shm, nothing has yet, so a move never replaces a kept copy."""
+    n = 1
+    while True:
+        aside = path.with_name(f"{path.name}.aside" + (f"-{n}" if n > 1 else ""))
+        if not any(os.path.lexists(f"{aside}{s}") for s in ("", "-wal", "-shm")):
+            return aside
+        n += 1
+
+
+def _move_aside(path: Path, daemon_user: str, server: bool) -> str:
+    """The exact steps for a damaged saves file: stop, move it and its -wal
+    and -shm aside as the daemon user (a -wal left beside a fresh file would be
+    replayed into it; root-owned files would lock the daemon out), start."""
+    aside = _aside(path)
+    run_as = f"sudo -u {daemon_user} " if server else ""
+    moves = "; ".join(f"{run_as}mv {path}{s} {aside}{s}" for s in ("", "-wal", "-shm"))
+    stop, start = (
+        (f"systemctl stop {UNIT}", f"systemctl start {UNIT}")
+        if server
+        else ("stop `switchboard serve`", "start `switchboard serve` again")
+    )
+    return (
+        f"fix: {stop}; {moves}; {start} (a -wal or -shm that does not exist has "
+        "nothing to move; the threads restart from Core, the old file is kept)"
+    )
+
+
+def _tracing_fix(problems: list[str], env_file: Path | None, server: bool) -> str:
+    names = ", ".join(
+        n
+        for n in (*deps.TRACING_VARS, *deps.KEY_VARS)
+        if any(p.startswith((f"{n}=", f"{n} ")) for p in problems)
+    )
+    if env_file is not None:
+        return f"fix: remove {names} from {env_file}, then {_restart(server)}"
+    if server:
+        return (
+            f"fix: remove {names} from the daemon's EnvironmentFile (`systemctl "
+            f"cat {UNIT}` names it; pass it to doctor with --env-file), then "
+            f"{_restart(server)}"
+        )
+    return (
+        f"fix: unset {names} in the environment `switchboard serve` runs in, "
+        f"then {_restart(server)}"
+    )
+
+
+def _langgraph_line(server: bool) -> tuple[bool, str, bool]:
     problems = deps.installed_problems()
     if not problems:
         return True, f"{_pinned()} installed as pinned, MIT, no server parts", False
-    pins, licences = _split(problems)
-    fixes = ([REINSTALL] if pins else []) + ([UNINSTALL] if licences else [])
-    return False, f"{'; '.join(problems)}; fix: {', then '.join(fixes)}", False
+    return False, f"{'; '.join(problems)}; fix: {_reinstall(server)}", False
 
 
-def _tracing_line(environ: Mapping[str, str]) -> tuple[bool, str, bool]:
+def _tracing_line(
+    environ: Mapping[str, str], env_file: Path | None, server: bool
+) -> tuple[bool, str, bool]:
     problems = deps.tracing_problems(dict(environ))
-    fix = f"fix: remove it from {ENV_FILE}"
+    fix = _tracing_fix(problems, env_file, server) if problems else ""
     if any(p.endswith("is set in the daemon's environment") for p in problems):
         return False, f"{'; '.join(problems)}; {fix}", False
     if problems:  # the daemon forces every switch off before LangGraph loads
         return True, f"{'; '.join(problems)} (forced off at start); {fix}", True
     return True, "off: no LangSmith tracing switch, key or endpoint", False
+
+
+# end M5 final fix B
 
 
 def _parent_problem(path: Path, owner: int | None, daemon_user: str) -> str | None:
@@ -506,15 +595,16 @@ def _parent_problem(path: Path, owner: int | None, daemon_user: str) -> str | No
     return None
 
 
-def _file_problem(path: Path, owner: int | None) -> str | None:
+def _file_problem(path: Path, owner: int | None, fix: str) -> str | None:
+    # M5 final fix B: `fix` is the doctor's move-aside (_move_aside)
     """saves._check_file (S4, S5) for the daemon user, without creating anything."""
     st = os.lstat(path)
     if stat.S_ISLNK(st.st_mode):
-        return f"{path} is a symlink; {saves._fix(path)}"
+        return f"{path} is a symlink; {fix}"
     if not stat.S_ISREG(st.st_mode):
-        return f"{path} is not a regular file; {saves._fix(path)}"
+        return f"{path} is not a regular file; {fix}"
     if owner is not None and st.st_uid != owner:
-        return f"{path} is not owned by the daemon user; {saves._fix(path)}"
+        return f"{path} is not owned by the daemon user; {fix}"
     if (mode := stat.S_IMODE(st.st_mode)) & 0o077:
         return f"{path} is readable by others ({oct(mode)}); fix: chmod 600 {path}"
     for suffix in ("-wal", "-shm", "-journal"):
@@ -524,10 +614,7 @@ def _file_problem(path: Path, owner: int | None) -> str | None:
         except FileNotFoundError:
             continue
         if not stat.S_ISREG(sst.st_mode) or (owner is not None and sst.st_uid != owner):
-            return (
-                f"{side} is not a regular file owned by the daemon user;"
-                f" {saves._fix(path)}"
-            )
+            return f"{side} is not a regular file owned by the daemon user; {fix}"
     return None
 
 
@@ -552,6 +639,9 @@ def _saves_line(
     s = config.settings
     path = saves.saves_path(s)
     in_use = s.delivery.executor == "langgraph" or bool(db().active())
+    # M5 final fix B: commands to run (P2-2)
+    server = bool(s.worker_user)
+    fix = _move_aside(path, daemon_user, server)
     if not os.path.lexists(path):
         if not in_use:
             return True, f"absent ({path}): LangGraph is not in use", False
@@ -559,10 +649,10 @@ def _saves_line(
             return False, problem, False
         return True, (
             f"absent ({path}); the daemon creates it when it starts with "
-            "LangGraph in use; fix: restart the daemon"
+            f"LangGraph in use; fix: {_restart(server)}"
         ), True  # fmt: skip
     if problem := _parent_problem(path, owner, daemon_user) or _file_problem(
-        path, owner
+        path, owner, fix
     ):
         return False, problem, False
     try:
@@ -572,10 +662,11 @@ def _saves_line(
     except sqlite3.Error as exc:  # the type only: the file is not ours to quote
         return False, (
             f"{path} is not a readable SQLite database ({type(exc).__name__});"
-            f" {saves._fix(path)}"
+            f" {fix}"
         ), False  # fmt: skip
     if answer != "ok":
-        return False, f"{path}: quick_check failed; {saves._fix(path)}", False
+        return False, f"{path}: quick_check failed; {fix}", False
+    # end M5 final fix B
     size = path.stat().st_size
     count = f", {threads} threads" if threads is not None else ""
     return (
@@ -669,10 +760,12 @@ def doctor_checks(
     environ: Mapping[str, str],
     daemon_user: str,
     uid_of: Callable[[str], int] | None,
+    env_file: Path | None = None,  # M5 final fix B: doctor --env-file
 ) -> list[Check]:
     """`langgraph`, `langgraph tracing`, `graph saves`, `executor`,
     `graph threads`. Read-only (module docstring); a line that raises is a
-    FAIL naming only the exception's type."""
+    FAIL naming only the exception's type. `env_file`: the daemon's env file
+    as doctor was given it (the tracing fix names it)."""
     from switchboard import doctor  # lazily: doctor imports this module
 
     s = config.settings
@@ -683,9 +776,10 @@ def doctor_checks(
     except KeyError:
         owner = None  # no such user: no owner check (as for the repos file)
     db = functools.cache(lambda: _read_db(s.db_path))
+    server = bool(s.worker_user)  # M5 final fix B
     lines: list[tuple[str, Callable[[], tuple[bool, str, bool]]]] = [
-        ("langgraph", _langgraph_line),
-        ("langgraph tracing", lambda: _tracing_line(environ)),
+        ("langgraph", lambda: _langgraph_line(server)),  # M5 final fix B
+        ("langgraph tracing", lambda: _tracing_line(environ, env_file, server)),
         ("graph saves", lambda: _saves_line(config, owner, daemon_user, db)),
         ("executor", lambda: _executor_line(config, daemon_user, db)),
         ("graph threads", lambda: _threads_line(daemon_user, db)),

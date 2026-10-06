@@ -810,7 +810,7 @@ class DeliveryEngine:
         status = self.executor_status.get(name)
         if status is not None and not status.passed:
             raise executors.ExecutorUnavailable(
-                f"the {name} executor is not available: {status.reason}"
+                executors.unavailable_reason(name, status.reason)  # M5 final fix B
             )
         if name not in self._executors:
             self._executors[name] = executors.load(self, name)

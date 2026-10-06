@@ -4945,13 +4945,22 @@ def test_m5_a_drifted_pin_fails_langgraph(config, monkeypatch) -> None:
     assert not check.ok
     assert "langgraph 1.0.9 is installed; this build pins 1.0.10" in check.detail
     assert_fixed_m5(check)
+    # M5 final fix B: the fix is the lock-file reinstall command (P2-2)
+    assert "uv sync --frozen" in check.detail
+    assert "restart `switchboard serve`" in check.detail
+    # end M5 final fix B
 
 
 def test_m5_a_langsmith_key_fails_tracing_without_its_value(config) -> None:
     env = {"LANGSMITH_API_KEY": "lsv2-m5-canary"}
     check = m5(config, env=env)["langgraph tracing"]
     assert not check.ok and "LANGSMITH_API_KEY" in check.detail
-    assert "fix: remove it from /etc/switchboard/env" in check.detail
+    # M5 final fix B: no hard-coded env file; the variable named, then the
+    # restart (P2-2). Was: "fix: remove it from /etc/switchboard/env" in detail.
+    assert "fix: unset LANGSMITH_API_KEY in the environment" in check.detail
+    assert "/etc/switchboard/env" not in check.detail
+    assert check.detail.endswith("then restart `switchboard serve`")
+    # end M5 final fix B
     assert "lsv2-m5-canary" not in check.detail
 
 
@@ -4970,6 +4979,13 @@ def test_m5_a_corrupt_saves_file_fails_with_the_move_aside_fix(config) -> None:
     assert not check.ok and str(path) in check.detail
     assert "move" in check.detail and "aside" in check.detail
     assert_fixed_m5(check)
+    # M5 final fix B: the exact steps, the side files with the main file (P2-2)
+    assert (
+        f"fix: stop `switchboard serve`; mv {path} {path}.aside; "
+        f"mv {path}-wal {path}.aside-wal; mv {path}-shm {path}.aside-shm; "
+        "start `switchboard serve` again"
+    ) in check.detail
+    # end M5 final fix B
 
 
 @pytest.mark.parametrize(
@@ -5172,3 +5188,179 @@ def test_m5_lines_come_after_m4r_lines_in_both_modes(host) -> None:
 
 
 # end M5 Task 5
+
+
+# M5 final fix B: the LangGraph lines' fix texts are commands to run (product
+# P2-2). Failure modes: a fix that is advice ("reinstall from the lock file",
+# "stop the daemon, move it aside, start"); a move-aside that leaves the -wal
+# and -shm beside the fresh file (SQLite would replay the old WAL into it) or
+# runs mv as root (root-owned files lock the daemon out); a suggested target
+# that already exists (mv would overwrite a kept copy); a tracing fix naming a
+# file that is not the one in use, or no restart; server commands on a laptop;
+# a PASS line that changed.
+
+
+def m5_server(config) -> None:
+    config.settings.worker_user = "sbworker"  # a server: systemd, sudo -u
+
+
+def m5_drift(monkeypatch) -> None:
+    real = graph_deps.installed_problems
+
+    class Drifted:
+        PackageNotFoundError = m5_md.PackageNotFoundError
+        distribution = staticmethod(m5_md.distribution)
+        distributions = staticmethod(m5_md.distributions)
+
+        @staticmethod
+        def version(name):
+            return "1.0.9" if name == "langgraph" else m5_md.version(name)
+
+    monkeypatch.setattr(
+        graph_deps, "installed_problems", lambda dists=None: real(Drifted)
+    )
+
+
+def m5_corrupt(config) -> Path:
+    path = graph_saves.saves_path(config.settings)
+    path.parent.chmod(0o700)
+    path.write_bytes(b"not a database" * 500)
+    path.chmod(0o600)
+    return path
+
+
+def test_m5_server_fix_texts_are_commands(config, monkeypatch) -> None:
+    m5_server(config)
+    m5_drift(monkeypatch)
+    path = m5_corrupt(config)
+    lines = m5(config, env={"LANGSMITH_API_KEY": "lsv2-m5-canary"})
+    where = graph_acceptance._install_dir()
+    assert lines["langgraph"].detail.endswith(
+        f"fix: reinstall from the lock file, as root: cd {where} && "
+        "UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv sync --frozen --no-dev"
+        " (it also removes any distribution the lock does not list), then "
+        "systemctl restart switchboard"
+    ), lines["langgraph"].detail
+    assert lines["graph saves"].detail.endswith(
+        f"fix: systemctl stop switchboard; "
+        f"sudo -u switchboard mv {path} {path}.aside; "
+        f"sudo -u switchboard mv {path}-wal {path}.aside-wal; "
+        f"sudo -u switchboard mv {path}-shm {path}.aside-shm; "
+        "systemctl start switchboard (a -wal or -shm that does not exist has "
+        "nothing to move; the threads restart from Core, the old file is kept)"
+    ), lines["graph saves"].detail
+    tracing = lines["langgraph tracing"]
+    assert not tracing.ok and tracing.detail.endswith(
+        "fix: remove LANGSMITH_API_KEY from the daemon's EnvironmentFile "
+        "(`systemctl cat switchboard` names it; pass it to doctor with "
+        "--env-file), then systemctl restart switchboard"
+    ), tracing.detail
+    assert "lsv2-m5-canary" not in tracing.detail
+
+
+def test_m5_the_install_dir_is_the_doctors_own_checkout(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "prefix", "/opt/switchboard/app/switchboard/.venv")
+    assert graph_acceptance._install_dir() == "/opt/switchboard/app/switchboard"
+    monkeypatch.setattr(sys, "prefix", "/usr")  # not a uv virtualenv
+    assert "switchboard/" in graph_acceptance._install_dir()
+
+
+@pytest.mark.parametrize("server", [False, True], ids=["laptop", "server"])
+def test_m5_tracing_names_the_env_file_in_use(config, server) -> None:
+    if server:
+        m5_server(config)
+    env = {"LANGSMITH_TRACING": "true", "LANGCHAIN_API_KEY": "lsv2-m5-canary"}
+    uids = {"switchboard": os.getuid(), "sbworker": WORKER_UID}
+    lines = by_name(
+        graph_acceptance.doctor_checks(
+            config, environ=env, daemon_user="switchboard",
+            uid_of=uids.__getitem__, env_file=Path("/srv/sb/daemon.env"),
+        )
+    )  # fmt: skip
+    check = lines["langgraph tracing"]
+    restart = (
+        "systemctl restart switchboard" if server else "restart `switchboard serve`"
+    )
+    assert not check.ok and check.detail.endswith(
+        "fix: remove LANGSMITH_TRACING, LANGCHAIN_API_KEY from "
+        f"/srv/sb/daemon.env, then {restart}"
+    ), check.detail
+    assert "/etc/switchboard/env" not in check.detail
+    assert "lsv2-m5-canary" not in check.detail
+
+
+def test_m5_a_tracing_switch_warning_names_it_and_the_restart(config) -> None:
+    check = m5(config, env={"LANGSMITH_TRACING": "true"})["langgraph tracing"]
+    assert check.ok and check.warn
+    assert check.detail == (
+        "LANGSMITH_TRACING=true enables tracing (forced off at start); fix: unset "
+        "LANGSMITH_TRACING in the environment `switchboard serve` runs in, then "
+        "restart `switchboard serve`"
+    )
+
+
+def test_m5_the_move_aside_never_names_a_file_that_exists(config) -> None:
+    m5_server(config)
+    path = m5_corrupt(config)
+    for kept in (f"{path}.aside", f"{path}.aside-2-wal"):  # earlier repairs
+        Path(kept).write_bytes(b"kept")
+    detail = m5(config)["graph saves"].detail
+    assert f"sudo -u switchboard mv {path} {path}.aside-3; " in detail, detail
+    assert f"mv {path}-wal {path}.aside-3-wal; " in detail
+    assert f"mv {path}-shm {path}.aside-3-shm; " in detail
+    assert Path(f"{path}.aside").read_bytes() == b"kept"  # nothing touched
+
+
+def test_m5_the_absent_saves_warning_restarts_with_a_command(config) -> None:
+    m5_server(config)
+    config.settings.delivery.executor = "langgraph"
+    check = m5(config)["graph saves"]
+    assert check.ok and check.warn
+    assert check.detail.endswith("fix: systemctl restart switchboard"), check.detail
+
+
+def test_m5_pass_lines_are_unchanged(config) -> None:
+    pins = ", ".join(f"{n} {v}" for n, v in graph_deps.PINS.items())
+    path = graph_saves.saves_path(config.settings)
+    lines = m5(config)
+    assert lines["langgraph"].detail == (
+        f"{pins} installed as pinned, MIT, no server parts"
+    )
+    assert lines["langgraph tracing"].detail == (
+        "off: no LangSmith tracing switch, key or endpoint"
+    )
+    assert lines["graph saves"].detail == f"absent ({path}): LangGraph is not in use"
+    m5_saves(config)
+    detail = m5(config)["graph saves"].detail
+    assert detail == f"{path}: {path.stat().st_size} bytes, quick_check ok, 0 threads"
+
+
+def test_m5_cli_doctor_names_the_env_file_it_was_given(
+    host, tmp_path, monkeypatch, capsys
+) -> None:
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    settings = host.settings.model_dump(mode="json")
+    (cfg / "switchboard.yaml").write_text(yaml.safe_dump(settings))
+    (cfg / "accounts.yaml").write_text(
+        yaml.safe_dump({"accounts": [a.model_dump(mode="json") for a in host.accounts]})
+    )
+    (cfg / "repos.yaml").write_text(
+        yaml.safe_dump({"repos": [r.model_dump(mode="json") for r in host.repos]})
+    )
+    env_file = tmp_path / "daemon.env"
+    env_file.write_text(
+        'SWITCHBOARD_TELEGRAM_TOKEN="1:abc"\nLANGSMITH_API_KEY=lsv2-m5-canary\n'
+    )
+    monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
+    monkeypatch.setattr(doctor, "run_command", FakeRunner())
+    assert main(["doctor", "--config", str(cfg), "--env-file", str(env_file)]) == 1
+    out = capsys.readouterr().out
+    assert (
+        f"fix: remove LANGSMITH_API_KEY from {env_file}, then systemctl restart "
+        "switchboard"
+    ) in out, out
+    assert "lsv2-m5-canary" not in out
+
+
+# end M5 final fix B

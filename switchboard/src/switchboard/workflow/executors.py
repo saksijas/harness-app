@@ -29,6 +29,25 @@ class ExecutorUnavailable(RuntimeError):
     graph saves store is closed or failing)."""
 
 
+# M5 final fix B (product P2-3): one sentence, said once. The dashboard used
+# to read "LangGraph unavailable: the langgraph executor is not available:
+# graph saves: ...".
+_DISPLAY = {"langgraph": "LangGraph", "python": "Python"}
+
+
+def unavailable_reason(name: str, cause: str) -> str:
+    """Why a workflow pinned to executor `name` waits (the engine's waiting
+    reason and the API's ``waiting_on``), pointing at the doctor's line."""
+    shown = _DISPLAY.get(name, name)
+    return (
+        f"the {shown} executor is unavailable: {cause}; "
+        "see `switchboard doctor` (executor)"
+    )
+
+
+# end M5 final fix B
+
+
 class WorkflowExecutor(Protocol):
     name: str
 

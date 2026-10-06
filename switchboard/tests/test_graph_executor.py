@@ -419,7 +419,12 @@ async def test_a_failed_acceptance_parks_langgraph_and_admits_python(world):
     path = saves.saves_path(w.config.settings)
     await w.advance(d.wf_id)
     reason = w.engine.waiting_reason(d.wf_id)
-    assert reason == f"the langgraph executor is not available: {status.reason}"
+    # M5 final fix B: the reason said once (P2-3)
+    assert reason == (
+        f"the LangGraph executor is unavailable: {status.reason}; "
+        "see `switchboard doctor` (executor)"
+    )
+    # end M5 final fix B
     assert w.step(d.first_step_id).state == "pending"
     assert failed_steps(w, d.wf_id) == [] and w.question(d.wf_id) is None
     assert thread(w, d.wf_id) is None
