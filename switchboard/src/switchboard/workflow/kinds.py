@@ -40,6 +40,10 @@ KIND_STEPS: dict[str, tuple[str, ...]] = {
 FAILURE_ACTIONS: dict[str, tuple[str, ...]] = {
     "review_stack": ("retry_step", "cancel"),
 }
+# M4R Task 12: a cap question's Extend on a kind's step is a retry of it
+# (the engine's plan entry) after the extension.
+FAILURE_ACTIONS["review_stack"] += ("extend_budget",)
+# end M4R Task 12
 # The `workflows.personas` slot of each agent step kind of a kind (M4's own
 # kinds are `engine.PERSONA_SLOT`).
 PERSONA_SLOTS: dict[str, str] = {"review_pr": "pr", "review_combined": "stack"}

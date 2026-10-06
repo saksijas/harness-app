@@ -26,6 +26,7 @@ from typing import Any
 
 from switchboard.config import RepoConfig
 from switchboard.core import (  # M4R Task 9: stalls
+    caps,  # M4R Task 12
     persona_store,
     session_move,
     stalls,
@@ -746,6 +747,11 @@ class AgentSteps:
         stall row (cause, Core's detail, the tool not to repeat), the stopped
         session's last context, the approved plan for a build, the note."""
         facts = stalls.restart_of(step) or {}
+        # M4R Task 12: a restart after a cap's Extend has no stall row: its
+        # facts name the stopped run and the cap (Core's numbers).
+        if facts.get("cause") == caps.CAUSE:
+            return self._cap_restart_composed(view, step, original, facts, diff=diff)
+        # end M4R Task 12
         stall = stalls.get(self.core, facts.get("stall_id"))
         if stall is None:
             raise InvariantBroken(
@@ -777,6 +783,52 @@ class AgentSteps:
         )
 
     # end M4R Task 9
+
+    # M4R Task 12: the checkpoint prompt of a step restarted after a cap.
+    def _cap_restart_composed(
+        self,
+        view: WorkflowView,
+        step: Step,
+        original: Composed,
+        facts: dict,
+        *,
+        diff: checkpoint.DiffFacts | None,
+    ) -> Composed:
+        """`prompting.restart_prompt` for cause `budget`: Core's cap line
+        (`caps.restart_detail`), the stopped run's last context, the
+        approved plan for a build, the note. A restart naming no stopped
+        run is never started without its checkpoint."""
+        run_id = facts.get("run_id")
+        if not isinstance(run_id, str) or not run_id:
+            raise InvariantBroken(
+                f"restart step {step.id} names no stopped run; it is never"
+                " started without its checkpoint"
+            )
+        prev = checkpoint.previous_session(self.core, run_id)
+        plan = (
+            checkpoint.approved_plan(self.core, view.workflow)
+            if step.kind == "build"
+            else None
+        )
+        head = original.text.split("<<<DATA", 1)[0]
+        return prompting.restart_prompt(
+            title=self._title(view),
+            step_id=step.id,
+            cause=caps.CAUSE,
+            detail=caps.restart_detail(facts),
+            last_tool=None,
+            original=original,
+            plan_md=plan.text if plan is not None else None,
+            criteria=plan.criteria if plan is not None else [],
+            diff=diff,
+            last_summary=prev.summary,
+            recent_tools=prev.tools,
+            operator_note=step.input.get("operator_note"),
+            routine=prompting.ROUTINE_ON in head,
+            brief_source=self._brief_source(view),
+        )
+
+    # end M4R Task 12
 
     async def _config_not_allowed(self, view: WorkflowView, step: Step) -> bool:
         """M4 Wave 3 review A (M1), defence in depth: whatever opened this

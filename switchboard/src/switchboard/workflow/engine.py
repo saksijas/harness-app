@@ -33,10 +33,12 @@ from typing import TYPE_CHECKING, Any, Protocol
 from switchboard.config import Config
 from switchboard.core import (  # M4R Task 8: hook_guard
     capacity,
+    caps,  # M4R Task 12
     cooldowns,  # M4R Task 9
     hook_guard,
     persona_store,
     stalls,  # M4R Task 9
+    usage,  # M4R Task 12
     worktrees,
 )
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
@@ -394,6 +396,11 @@ def _check_entry(action: str, entry: Any) -> None:
     before the compare-and-set; an answer is irrevocable)."""
     if not isinstance(entry, dict):
         raise ValueError(f"the plan for {action!r} is not an object")
+    # M4R Task 12: Extend names the extension it adds (a cap kind and a
+    # positive amount); a malformed one is refused like any plan entry.
+    if action == "extend_budget" or "extend" in entry:
+        caps.check_extend(entry.get("extend"))
+    # end M4R Task 12
     if "return_to_builder" in entry:
         spec = entry["return_to_builder"]
         if not isinstance(spec, dict) or not {"source", "source_id"} <= set(spec):
@@ -492,6 +499,9 @@ class DeliveryEngine:
         self.event_hooks: EventHookPool | None = None
         self._hooks: HookLifecycle | None = None
         # end M4R Task 11
+        # M4R Task 12: the tasks whose cap stop is in flight (one at a time).
+        self._capping: set[str] = set()
+        # end M4R Task 12
 
     # --- plug-ins --------------------------------------------------------
 
@@ -836,6 +846,12 @@ class DeliveryEngine:
                 actions=list(DEFAULT_FAILURE_ACTIONS),
             )
             return
+        # M4R Task 12: a step that would start over one of the task's caps
+        # does not start (no workspace, no reservation, no run): the cap
+        # question is raised on it instead (spec §7.4).
+        if await self._cap_at_start(view, step):
+            return
+        # end M4R Task 12
         try:
             starter = steps if steps is not None else self.agent_steps  # M4b T2
             await starter.start(view, step)
@@ -1150,13 +1166,15 @@ class DeliveryEngine:
         plan: dict[str, dict] | None = None,
         extra: dict | None = None,
         also: Callable[[], None] | None = None,  # M4R Task 8
+        question_id: str | None = None,  # M4R Task 12
     ) -> None:
         """Step `failed` and its failure question, in one transaction (the
         body from `failure_body`: an offered `retry_step` is answerable).
         A live run of the step is stopped first (its session closed, its
         reservation released), so a retry can claim the workspace. Conflict
         when the step is no longer open. M4R Task 8: `also` writes more rows
-        or events inside that transaction (after the question)."""
+        or events inside that transaction (after the question). M4R Task
+        12: `question_id`, the id a body's own plan names (publish_draft)."""
         run = records.run_for_step(self.core, step.id)
         if run is not None and run.status in _LIVE_RUN:
             await self.manager.stop(run.id, reason=STOP_REASON_STEP)
@@ -1175,7 +1193,12 @@ class DeliveryEngine:
             ):
                 raise Conflict(f"step {step.id} is not open")
             questions.raise_tx(
-                self.core, wf_id=wf_id, step_id=step.id, kind="failure", body=body
+                self.core,
+                wf_id=wf_id,
+                step_id=step.id,
+                kind="failure",
+                body=body,
+                question_id=question_id,  # M4R Task 12
             )
             # M4R Task 8
             if also is not None:
@@ -1431,6 +1454,27 @@ class DeliveryEngine:
                 },
             )
             return None
+        # M4R Task 12: any answer to the cap question frees the task's one
+        # cap question; Extend adds its `budget_extensions` row too, in this
+        # transaction, before its plan entry restarts or retries the step.
+        if caps.is_cap_question(q):
+            cap_plan = q.body.get("plan")
+            cap_entry = (
+                cap_plan.get(action)
+                if action == "extend_budget" and isinstance(cap_plan, dict)
+                else None
+            )
+            caps.answered_tx(
+                core,
+                task_id=view.task.id,
+                question=q,
+                extend=(
+                    cap_entry.get("extend") if isinstance(cap_entry, dict) else None
+                ),
+                by=questions.get(core, q.id).answered_by or "operator",
+                settings=self.config.settings.budget,
+            )
+        # end M4R Task 12
         if action == "cancel":
             self._close_open_step_tx(wf_id, "cancelled", "cancelled by the operator")
             if not transitions.set_status_tx(
@@ -2022,6 +2066,254 @@ class DeliveryEngine:
             log.exception("firing the stalled event hooks for %s failed", run_id)
 
     # end M4R Task 9
+
+    # M4R Task 12: the caps (spec §7.3, §7.4; R14, R15, F13, F14). A task's
+    # usage (Task 4) is checked against its caps every tick for a task with
+    # a running run, and before any agent step starts. Reaching one stops
+    # the work and asks ONE question (`task_budgets.cap_question_id`); while
+    # it waits, a second cap asks nothing. Nothing stops silently: a step
+    # fails with its cap question in one transaction; if that transaction
+    # does not land, the stopped run is asked about as any stopped run.
+    async def check_budgets(self) -> list[str]:
+        """The daemon's tick, after agent time: each task with a `running`
+        run that reached a cap, with no cap question waiting, gets its cap
+        stop in the background (the wait for the interrupted turn never
+        holds the tick; `settle` awaits it). The ids of those tasks."""
+        if self._stopped:
+            return []
+        settings = self.config.settings.budget
+        newest: dict[str, str] = {}
+        for row in self.core.conn.execute(
+            "SELECT id, task_id FROM runs WHERE status = 'running'"
+            " ORDER BY task_id, created_at DESC, rowid DESC"
+        ):
+            newest.setdefault(row["task_id"], row["id"])
+        acted: list[str] = []
+        for task_id, run_id in newest.items():
+            if task_id in self._capping:
+                continue
+            b = usage.budget(self.core, task_id, settings)
+            if usage.cap_reached(b) is None or caps.question_pending(self.core, b):
+                continue
+            self._capping.add(task_id)
+            acted.append(task_id)
+            self._spawn(self._cap_running(task_id, run_id))
+        return acted
+
+    async def _cap_running(self, task_id: str, run_id: str) -> None:
+        """One task's cap stop: a manual run's (RunManager: a run question),
+        or a step run's under its workflow's lock (the interrupted turn's
+        end is never read as the step's output). The workflow is kicked
+        whatever happened, so a stopped run is never left without a
+        question."""
+        wf_id: str | None = None
+        try:
+            run = self.core.get_run(run_id)
+            if run.step_id is None:
+                asked = await self.manager.cap_manual(run.id)
+                if asked is not None:
+                    self.hooks.fire_event(
+                        "cap_reached",
+                        self.core.get_task(run.task_id),
+                        workflow_id=None,
+                        step=None,
+                        run_id=run.id,
+                        cause=asked[1].kind,
+                    )
+                return
+            wf_id = records.get_step(self.core, run.step_id).workflow_id
+            async with self._wf_lock(wf_id):
+                await self._cap_step_run(wf_id, run_id)
+        except Exception:
+            log.exception("the cap stop of run %s failed", run_id)
+        finally:
+            self._capping.discard(task_id)
+            if wf_id is not None:
+                self._forget_lock(wf_id)
+                self.kick(wf_id)
+
+    async def _cap_step_run(self, wf_id: str, run_id: str) -> None:
+        """Under the workflow's lock: interrupt the step's run, wait for its
+        turn (at most `cap_interrupt_seconds`), stop it (`error_kind`
+        budget, no run question), then the cap question on the step. A step
+        that is closed, not this run's, or whose workflow already asks is
+        left alone."""
+        core, settings = self.core, self.config.settings.budget
+        view = records.load_view(core, wf_id)
+        step, run = view.open_step, core.get_run(run_id)
+        if (
+            step is None
+            or step.id != run.step_id
+            or step.run_id != run.id
+            or view.question is not None
+            or view.workflow.status != "active"
+            or run.status != "running"
+        ):
+            log.info("cap of run %s left alone: its step is not open here", run_id)
+            return
+        b = usage.budget(core, view.task.id, settings)
+        hit = usage.cap_reached(b)
+        if hit is None or caps.question_pending(core, b):
+            return
+        if not await self.manager.cap_stop(run.id, cap_kind=hit.kind):
+            return  # stopped meanwhile: another path owns it
+        # M4R Task 11: the stopped build run's after_run hooks (cap_stop
+        # notifies nothing), recorded only: the question below is the step's.
+        await self.hooks.after_run(core.get_run(run.id))
+        # The body counts the interrupted turn's last usage.
+        b = usage.budget(core, view.task.id, settings)
+        await self._ask_cap(
+            view, step, b, usage.cap_reached(b) or hit, reached="run", run=run
+        )
+
+    async def _cap_at_start(self, view: WorkflowView, step: Step) -> bool:
+        """`_start_agent_step`: True when the task is over a cap, after the
+        cap question was raised on the step (it never starts)."""
+        b = usage.budget(self.core, view.task.id, self.config.settings.budget)
+        hit = usage.cap_reached(b)
+        if hit is None:
+            return False
+        await self._ask_cap(view, step, b, hit, reached="start", run=None)
+        return True
+
+    async def _ask_cap(
+        self,
+        view: WorkflowView,
+        step: Step,
+        b: usage.Budget,
+        hit: usage.CapHit,
+        *,
+        reached: str,
+        run: Run | None,
+    ) -> None:
+        """Step `failed` + the cap question + `cap_question_id` +
+        `budget.cap_reached`, in one transaction (`fail_step`), then the
+        `cap_reached` event hooks. Extend (`extend_budget`) adds
+        `extend_percent` of the cap in force and restarts a stopped run's
+        step from a checkpoint (purpose `restart`, the lineage kept), or
+        retries a step that never started (or another kind's step);
+        `publish_draft` (M4's cycle-cap entry) only with a candidate."""
+        from switchboard.core.store import new_id
+
+        core, wf_id = self.core, view.workflow.id
+        percent = self.config.settings.budget.extend_percent
+        amount = caps.amount_of(hit.kind, hit.cap, percent)
+        extend = caps.extend_entry(hit.kind, amount)
+        qid = new_id("q")  # the publish_draft entry names its own question
+        latest = records.latest_candidate(core, wf_id)
+        actions = [
+            a
+            for a in questions.BUDGET_ACTIONS
+            if a != "publish_draft" or latest is not None
+        ]
+        if run is not None and kinds.kind_of_step(step.kind) is None:
+            restart = stalls.restart_input(
+                step,
+                stall_id=None,  # type: ignore[arg-type]  # no stall row
+                lineage=stalls.lineage_of(step),
+                cause=caps.CAUSE,
+                account=run.account,
+            )
+            restart["restart"].update(
+                run_id=run.id, cap=caps.cap_facts(hit), extend=amount
+            )
+            entry = {
+                "next": step.kind,
+                "purpose": "restart",
+                "input": restart,
+                "extend": extend,
+            }
+        else:
+            retried = {
+                **{k: v for k, v in step.input.items() if k not in LAUNCH_KEYS},
+                "retry_of": step.id,
+                "purpose_of_retry": step.input.get("purpose_of_retry", step.purpose),
+            }
+            entry = {
+                "next": step.kind,
+                "purpose": "retry",
+                "input": retried,
+                "extend": extend,
+            }
+        plan: dict[str, dict] = {"extend_budget": entry}
+        extra = caps.body_facts(
+            core, b, hit, amount=amount, percent=percent, reached=reached
+        )
+        if latest is not None:
+            plan["publish_draft"] = self._budget_draft(step, latest, qid, hit.kind)
+            extra["agent_config_paths"] = list(latest.agent_config_paths)
+        name = step.kind if step.kind in PERSONA_SLOT else stalls.step_label(step.kind)
+        raises = caps.raises(hit.kind, amount, percent)
+        if run is not None:
+            stopped = f"Switchboard stopped the {name} run"
+            then = f"Extend {raises} and continues from a checkpoint."
+        else:
+            stopped = f"Switchboard did not start the {name} step"
+            then = f"Extend {raises} and starts it."
+        detail = caps.detail(
+            hit=hit, note=extra["cost_note"], stopped=stopped, then=then
+        )
+        run_id = run.id if run is not None else None
+
+        def reached_row() -> None:
+            caps.reached_tx(
+                core,
+                task_id=view.task.id,
+                hit=hit,
+                question_id=qid,
+                reached=reached,
+                run_id=run_id,
+                workflow_id=wf_id,
+                step_id=step.id,
+            )
+
+        await self.fail_step(
+            view,
+            step,
+            error_kind=caps.CAUSE,
+            detail=detail,
+            actions=actions,
+            plan=plan,
+            extra=extra,
+            also=reached_row,
+            question_id=qid,
+        )
+        self.hooks.fire_event(
+            "cap_reached",
+            view.task,
+            workflow_id=wf_id,
+            step=step,
+            run_id=run_id,
+            cause=hit.kind,
+        )
+
+    def _budget_draft(
+        self, step: Step, latest: records.Candidate, qid: str, kind: str
+    ) -> dict[str, Any]:
+        """M4's cycle-cap `publish_draft` entry (core_steps), for a budget
+        cap: the latest candidate as a draft, not approved, naming this
+        question; the open corrections (the capped build's correction set)
+        go in the PR body, under a heading that names the cap."""
+        from switchboard.workflow.core_steps import allowed_by  # imports us
+
+        cs = step.input.get("correction_set") if step.kind == "build" else None
+        cs = cs if isinstance(cs, dict) else {}
+        return {
+            "next": "publish",
+            "purpose": "initial",
+            "input": {
+                "candidate_id": latest.id,
+                "not_approved": True,
+                "unresolved": list(cs.get("packets") or []),
+                "unresolved_source": str(cs.get("source") or "review"),
+                "cap_question": qid,
+                "agent_config_paths": list(latest.agent_config_paths),
+                "agent_config_allowed_by": allowed_by(self.core, latest),
+                "budget_cap": kind,
+            },
+        }
+
+    # end M4R Task 12
 
     # --- reading -----------------------------------------------------------
 
