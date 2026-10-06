@@ -57,6 +57,7 @@ from switchboard.core.runs import (
 )
 from switchboard.core.service import Core, NotFound, TaskClosedError
 from switchboard.workflow import (  # M4b Task 2: kinds
+    executors,  # M5 Task 3
     kinds,
     questions,
     records,
@@ -502,6 +503,14 @@ class DeliveryEngine:
         # M4R Task 12: the tasks whose cap stop is in flight (one at a time).
         self._capping: set[str] = set()
         # end M4R Task 12
+        # M5 Task 3: executors (built lazily), their startup status (Task 8:
+        # "langgraph" -> acceptance.Acceptance) and the workflows parked on an
+        # executor problem, with the executor they waited on (Task 18's tick
+        # re-kicks one once its executor changed).
+        self._executors: dict[str, Any] = {}
+        self.executor_status: dict[str, Any] = {}
+        self._executor_waits: dict[str, str] = {}
+        # end M5 Task 3
 
     # --- plug-ins --------------------------------------------------------
 
@@ -613,6 +622,13 @@ class DeliveryEngine:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # M5 Task 3: executors close what they opened (the graph saves store)
+        for ex in self._executors.values():
+            try:
+                await ex.stop()
+            except Exception:
+                log.exception("stopping the %s executor failed", ex.name)
+        # end M5 Task 3
 
     def notify_workflow_question(self, wf_id: str) -> "asyncio.Future[Any]":
         """After a transaction that may have raised a question: notify the
@@ -678,10 +694,83 @@ class DeliveryEngine:
 
     async def advance(self, wf_id: str) -> None:
         try:
+            # M5 Task 3: a LangGraph workflow runs on its executor, whose acting
+            # nodes take the workflow lock themselves (X1); everything else is
+            # M4's path, unchanged.
+            wf = self._pinned_elsewhere(wf_id)
+            if wf is not None:
+                await self._run_executor(wf)
+                return
+            # end M5 Task 3
             async with self._wf_lock(wf_id):
                 await self._advance(wf_id)
         finally:
             self._forget_lock(wf_id)
+
+    # M5 Task 3: the public names the graph executor uses (spec §1.2)
+    def decide_for(self, view: WorkflowView) -> Action:
+        return self._decide(view)
+
+    async def perform(self, view: WorkflowView, action: Action) -> None:
+        await self._perform(view, action)
+
+    async def fail_unexpected(self, wf_id: str, action: Any, exc: Exception) -> None:
+        await self._fail_unexpected(wf_id, action, exc)
+
+    def fingerprint(self, view: WorkflowView) -> tuple:
+        return _fingerprint(view, self._live_workspaces(view))
+
+    def workflow_lock(self, wf_id: str) -> contextlib.AbstractAsyncContextManager[None]:
+        return self._wf_lock(wf_id)
+
+    def executor_for(self, wf: records.Workflow) -> Any:
+        name = wf.executor or "python"
+        status = self.executor_status.get(name)
+        if status is not None and not status.passed:
+            raise executors.ExecutorUnavailable(
+                f"the {name} executor is not available: {status.reason}"
+            )
+        if name not in self._executors:
+            self._executors[name] = executors.load(self, name)
+        return self._executors[name]
+
+    def _pinned_elsewhere(self, wf_id: str) -> records.Workflow | None:
+        """The workflow when it is not a Python one (None: M4's path, which
+        also logs a workflow that does not exist)."""
+        try:
+            wf = records.get_workflow(self.core, wf_id)
+        except NotFound:
+            return None
+        return None if (wf.executor or "python") == "python" else wf
+
+    async def _run_executor(self, wf: records.Workflow) -> None:
+        """A non-Python workflow (spec §1.2): no workflow lock here (X1); a
+        terminal one only has its thread recorded ended (X3); executor and
+        kind problems wait with the reason; anything else is asked (E29)."""
+        if wf.status in TERMINAL:
+            transitions.end_graph_thread(self.core, wf.id, reason=wf.status)
+            self._waiting[wf.id] = wf.status
+            self._executor_waits.pop(wf.id, None)
+            return
+        try:
+            await self.executor_for(wf).run(self, wf.id)
+        except (
+            executors.ExecutorNotBuilt,
+            executors.ExecutorUnavailable,
+            kinds.KindNotBuilt,
+        ) as exc:
+            self._waiting[wf.id] = str(exc)
+            self._executor_waits[wf.id] = wf.executor
+            log.error("workflow %s: %s", wf.id, exc)
+            return
+        except Exception as exc:
+            log.exception("workflow %s: the %s executor failed", wf.id, wf.executor)
+            async with self._wf_lock(wf.id):
+                await self._fail_unexpected(wf.id, Wait("executor"), exc)
+            return
+        self._executor_waits.pop(wf.id, None)
+
+    # end M5 Task 3
 
     async def _advance(self, wf_id: str) -> None:
         before: tuple | None = None
@@ -2338,6 +2427,11 @@ class DeliveryEngine:
         """Why the workflow is not moving (API and dashboard; never Telegram,
         D15). A step waiting for capacity names its runtime and, per account,
         why it cannot take the step now (reset times included)."""
+        # M5 Task 3: a workflow parked on an executor problem says so first
+        # (a gate's Wait reason would hide it).
+        if wf_id in self._executor_waits and (why := self._waiting.get(wf_id)):
+            return why
+        # end M5 Task 3
         try:
             view = records.load_view(self.core, wf_id)
         except NotFound:
@@ -2490,6 +2584,15 @@ class DeliveryEngine:
                 self._spawn(self._close_cancelled(wf.task_id))
         for task_id, status in self._unreplayed_close_failures():
             self._spawn(self._replay_close(task_id, status))
+        # M5 Task 3 (X3): a terminal LangGraph workflow whose thread did not
+        # reach END (an R7 crash, an answer, a close) is recorded ended by Core.
+        for wf in records.workflows_with_status(self.core, TERMINAL):
+            if wf.executor == "langgraph":
+                try:
+                    transitions.end_graph_thread(self.core, wf.id, reason=wf.status)
+                except Exception:
+                    log.exception("recording workflow %s's graph thread ended", wf.id)
+        # end M5 Task 3
 
     async def _close_cancelled(self, task_id: str) -> None:
         try:
