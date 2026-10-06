@@ -670,6 +670,23 @@ CI_CONFIG_FILES = (
 GATED_DIRS = AGENT_CONFIG_DIRS + CI_CONFIG_DIRS
 GATED_FILES = AGENT_CONFIG_FILES + CI_CONFIG_FILES
 # end M4S Task 1
+# M4S final fix D (review minor): more agent and CI config. Cursor,
+# Continue and Windsurf rules and Gemini's instructions steer other agents;
+# Vercel and Netlify build commands, lefthook git hooks and a root
+# `action.yml` (the repository used as a GitHub Action) run code with
+# credentials outside Switchboard. `.github/copilot-instructions.md` is under
+# `.github` already. Compared casefolded, like the rest.
+AGENT_CONFIG_DIRS_D = (".cursor", ".continue")
+AGENT_CONFIG_FILES_D = ("gemini.md", ".cursorrules")
+CI_CONFIG_FILES_D = (
+    "vercel.json", "netlify.toml", "lefthook.yml", "lefthook.yaml",
+    ".lefthook.yml", ".lefthook.yaml", "lefthook-local.yml", "lefthook-local.yaml",
+)  # fmt: skip
+GATED_DIRS = GATED_DIRS + AGENT_CONFIG_DIRS_D
+GATED_FILES = GATED_FILES + AGENT_CONFIG_FILES_D + CI_CONFIG_FILES_D
+GATED_ROOT_FILES = ("action.yml", "action.yaml")  # at the root only
+GATED_PREFIXES = (".windsurf",)  # `.windsurf/`, `.windsurfrules`, any depth
+# end M4S final fix D
 SYMLINK_MODE = "120000"
 MAX_LINK_TARGET = 4096
 
@@ -679,6 +696,12 @@ def _is_agent_config(path: str) -> bool:
     # M4 Wave 3 review A (I1): a path that IS one of the directories (e.g. a
     # symlink committed in its place) counts too, hence parts[-1].
     # M4S Task 1: the agent set and the CI set (GATED_*).
+    # M4S final fix D: root-only files and name prefixes too.
+    if len(parts) == 1 and parts[0] in GATED_ROOT_FILES:
+        return True
+    if any(x.startswith(GATED_PREFIXES) for x in parts):
+        return True
+    # end M4S final fix D
     return any(x in GATED_DIRS for x in parts) or (
         bool(parts) and parts[-1] in GATED_FILES
     )

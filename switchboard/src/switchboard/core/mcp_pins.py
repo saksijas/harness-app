@@ -34,6 +34,7 @@ import hashlib
 import json
 import os
 import pwd
+import re  # M4S final fix D
 import stat
 import tomllib
 from collections.abc import Collection, Iterator, Sequence
@@ -78,6 +79,86 @@ LAUNCHERS = frozenset(
 # As the command only: runs whatever PATH finds first.
 INDIRECT = frozenset({"env"})
 LAUNCHER_FIX = "pin an installed server binary, not a launcher that downloads code"
+# M4S final fix D (review Important 4): an interpreter runs whatever its
+# arguments name, and a stdio server starts outside the sandbox. `python3 -m
+# srv`, `-c "import srv"` and `node --require ./run` pinned with no file
+# argument and then imported builder code from the worktree. An interpreter
+# pins only when it runs an absolute script outside every agent-writable
+# directory (hashed as a file argument), with nothing before the script but
+# the few flags below (no -m/-c/-e/--require/-r/--import/--eval/...). A
+# wrapper that runs another command (`nice`, `timeout`, ...) never pins, and
+# neither do env keys that load code. A server starts in FIXED_CWD (Claude:
+# to_sdk's wrapper; Codex: the thread's cwd override), never in the worktree.
+INDIRECT = INDIRECT | frozenset(
+    {
+        "nice", "nohup", "timeout", "stdbuf", "xargs", "sudo", "doas", "su",
+        "runuser", "time", "caffeinate", "arch", "setsid", "chrt", "ionice",
+        "taskset", "flock", "unbuffer", "script", "busybox", "exec", "command",
+        "builtin", "chroot", "unshare", "nsenter", "firejail", "bwrap",
+        "sandbox-exec", "open", "launchctl", "watch", "parallel", "strace",
+        "ltrace", "gdb", "lldb", "valgrind", "rlwrap", "proxychains",
+        "proxychains4", "torsocks", "tini", "dumb-init", "chpst", "setpriv",
+        "prlimit", "numactl", "faketime", "fakeroot", "eatmydata", "ccache",
+        "systemd-run", "make", "gmake", "just", "rake", "cargo", "go",
+        "gradle", "gradlew", "mvn", "mvnw", "dotnet", "swift", "poetry",
+        "pdm", "hatch", "pipenv", "conda", "mamba", "micromamba", "rye", "pixi",
+    }
+)  # fmt: skip
+# name pattern -> family (the flags allowed before the script).
+INTERPRETERS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(rx), family)
+    for rx, family in (
+        (r"(?:python|pythonw|pypy)[0-9.]*[tdm]?", "python"),
+        (r"(?:node|nodejs)[0-9.]*|tsx|ts-node|ts-node-esm", "node"),
+        (r"(?:sh|bash|zsh|dash|ksh|mksh|ash|yash|rbash|fish|csh|tcsh)", "shell"),
+        (r"(?:ruby|jruby|truffleruby)[0-9.]*|irb", "ruby"),
+        (r"perl[0-9.]*", "perl"),
+        (r"(?:java|jshell|kotlin|scala|groovy|clojure|jbang)[0-9.]*", "java"),
+        (r"php[0-9.]*(?:-cgi)?|lua[0-9.]*|luajit|rscript|r|julia|tclsh[0-9.]*"
+         r"|wish[0-9.]*|expect|osascript|(?:g|m|n)?awk|sed|pwsh|powershell"
+         r"|nu|elvish|xonsh|guile|racket|sbcl|ocaml|erl|escript|elixir|iex"
+         r"|swipl|gawk", "other"),
+    )
+)  # fmt: skip
+# Flags allowed before the script, per family (exact tokens); anything else
+# that starts with "-" or "@" before it is refused (fail closed).
+INTERPRETER_FLAGS: dict[str, frozenset[str]] = {
+    "python": frozenset({"-B", "-E", "-I", "-O", "-OO", "-P", "-q", "-s", "-S",
+                         "-u", "-b", "-bb", "-d", "-R", "-v", "--"}),
+    "node": frozenset({"--no-warnings", "--enable-source-maps", "--no-deprecation",
+                       "--trace-warnings", "--trace-uncaught", "--"}),
+    "shell": frozenset({"-e", "-u", "-eu", "-ue", "-x", "-f", "--norc",
+                        "--noprofile", "--"}),
+    "ruby": frozenset({"-w", "-W", "--disable-gems", "--"}),
+    "perl": frozenset({"-w", "-W", "-T", "-t", "--"}),
+    "java": frozenset(),
+    "other": frozenset({"--"}),
+}  # fmt: skip
+_JAVA_MEM = re.compile(r"-Xm[sx][0-9]+[kKmMgG]?|-Xss[0-9]+[kKmMgG]?")
+_NODE_HEAP = re.compile(r"--max-old-space-size=[0-9]+")
+# Env keys that make a program load code from elsewhere (a relative value
+# resolves in the server's cwd): never pinnable, for any stdio server.
+CODE_ENV = frozenset(
+    {
+        "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PYTHONUSERBASE",
+        "PYTHONINSPECT", "PYTHONEXECUTABLE", "PYTHONPLATLIBDIR",
+        "NODE_OPTIONS", "NODE_PATH", "NODE_REPL_EXTERNAL_MODULE",
+        "PERL5LIB", "PERLLIB", "PERL5OPT", "PERL5DB", "RUBYLIB", "RUBYOPT",
+        "GEM_HOME", "GEM_PATH", "BASH_ENV", "ENV", "ZDOTDIR",
+        "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH",
+        "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
+    }
+)  # fmt: skip
+CODE_ENV_PREFIXES = ("DYLD_", "BASH_FUNC_", "LD_")
+# Where every pinned stdio server starts: fixed, never a worktree.
+FIXED_CWD = "/"
+# Claude's stdio config has no cwd key: to_sdk starts the server through
+# /bin/sh with a fixed script; the command and its arguments stay
+# positional parameters (never parsed by the shell).
+CWD_SHELL = "/bin/sh"
+CWD_SCRIPT = f'cd {FIXED_CWD} || exit 126; exec "$@"'
+CWD_ARGV0 = "switchboard-mcp"
+# end M4S final fix D
 # Agent-writable on every host (tests replace this; Linux pytest temp dirs
 # live under /tmp).
 FIXED_ROOTS: tuple[Path, ...] = (Path("/tmp"), Path("/var/tmp"), Path("/dev/shm"))
@@ -570,6 +651,8 @@ def _candidates(arg: str) -> Iterator[str]:
 
 
 def _server_cwd(d: ServerDef, base: Path | None) -> Path | None:
+    """UNUSED since M4S final fix D (a server starts in FIXED_CWD or its own
+    absolute cwd: `_start_dir`); kept, never deleted."""
     if d.cwd is None:
         return base
     if os.path.isabs(d.cwd):
@@ -577,13 +660,125 @@ def _server_cwd(d: ServerDef, base: Path | None) -> Path | None:
     return base / d.cwd if base is not None else None
 
 
+# M4S final fix D: interpreters, code-loading env keys, the server's cwd.
+INTERPRETER_FIX = (
+    "an interpreter pins only to run an absolute script outside every "
+    "agent-writable directory, with no -m/-c/-e/--require/-r/--import/--eval "
+    "(or similar) before it"
+)
+
+
+def interpreter_family(name: str) -> str | None:
+    """The interpreter family of a command's file name, or None."""
+    low = name.lower()
+    return next((fam for rx, fam in INTERPRETERS if rx.fullmatch(low)), None)
+
+
+def _refuse_code_env(label: str, d: ServerDef) -> None:
+    for key in d.env:
+        if key in CODE_ENV or key.startswith(CODE_ENV_PREFIXES):
+            raise PinProblem(
+                f"{label}: its environment sets {q(key)}, which makes a program "
+                "load code from elsewhere (a relative value resolves in the "
+                "worktree); remove it from the server's env"
+            )
+
+
+def _script_index(label: str, shown: str, family: str, args: Sequence[str]) -> int:
+    """The index of the script an interpreter runs; PinProblem when anything
+    before it could make it run other code, or when there is none."""
+    allowed = INTERPRETER_FLAGS[family]
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if family == "java":
+            if a == "-jar" and i + 1 < len(args):
+                return i + 1
+            if _JAVA_MEM.fullmatch(a):
+                i += 1
+                continue
+        elif a == "--" and a in allowed:
+            if i + 1 < len(args):
+                return i + 1
+            break
+        elif not a.startswith(("-", "@", "+")):
+            return i
+        elif a in allowed or (family == "node" and _NODE_HEAP.fullmatch(a)):
+            i += 1
+            continue
+        raise PinProblem(
+            f"{label}: {q(shown)} is an interpreter and {q(a)} before its script "
+            f"could make it run code from the worktree; {INTERPRETER_FIX}"
+        )
+    raise PinProblem(
+        f"{label}: {q(shown)} is an interpreter with no script to run; "
+        f"{INTERPRETER_FIX}"
+    )
+
+
+def _check_script(label: str, shown: str, script: str, roots: Sequence[Path]) -> None:
+    if not os.path.isabs(script):
+        raise PinProblem(
+            f"{label}: {q(shown)} is an interpreter and its script {q(script)} "
+            f"is not an absolute path (it would resolve in the worktree); "
+            f"{INTERPRETER_FIX}"
+        )
+    path = Path(os.path.normpath(script))
+    target = _real(path, label) if os.path.lexists(path) else None
+    if target is not None and _under((path, target), roots):
+        raise PinProblem(
+            f"{label}: its script {q(script)} is inside an agent-writable directory"
+        )
+    if target is None or not target.is_file():
+        raise PinProblem(
+            f"{label}: {q(shown)} is an interpreter and its script {q(script)} "
+            f"is not a regular file; {INTERPRETER_FIX}"
+        )
+
+
+def _start_dir(label: str, d: ServerDef, roots: Sequence[Path]) -> Path:
+    """Where the server starts: its own absolute cwd (Codex) when no agent
+    can write it, else FIXED_CWD. A relative cwd would resolve in the
+    worktree: PinProblem."""
+    if d.cwd is None:
+        return Path(FIXED_CWD)
+    if not os.path.isabs(d.cwd):
+        raise PinProblem(
+            f"{label}: its cwd {q(d.cwd)} must be an absolute path (a relative "
+            "cwd starts the server in the worktree)"
+        )
+    cwd = Path(os.path.normpath(d.cwd))
+    real = _real(cwd, label) if os.path.lexists(cwd) else cwd
+    if _under((cwd, real), roots):
+        raise PinProblem(
+            f"{label}: its cwd {q(d.cwd)} is inside an agent-writable directory"
+        )
+    return cwd
+
+
+def codex_cwd_overrides(defs: Sequence[ServerDef]) -> dict[str, dict[str, Any]]:
+    """The thread's `mcp_servers` entries that start each checked stdio
+    server without a cwd of its own in FIXED_CWD (Codex would start it in
+    the thread's cwd, the worktree). Each repeats the command: an override
+    without a transport key fails the thread (fails closed)."""
+    return {
+        d.name: {"command": d.command, "cwd": FIXED_CWD}
+        for d in defs
+        if d.transport == "stdio" and d.command is not None and d.cwd is None
+    }
+
+
+# end M4S final fix D
+
+
 def hash_files(
     d: ServerDef, roots: Sequence[Path], *, base: Path | None = None
 ) -> tuple[str | None, str | None, list[dict[str, str]]]:
     """(command_path, command_sha256, file_args) of a server. `base` is the
-    directory the server starts in (the worktree or the repo), against which
-    relative arguments resolve. PinProblem for anything that cannot be
-    pinned. Blocking file IO."""
+    worktree or the repo: a relative argument that names a path there is
+    refused. The server itself starts in FIXED_CWD or its own absolute cwd,
+    where relative arguments resolve (M4S final fix D). PinProblem for
+    anything that cannot be pinned. Blocking file IO."""
     label = f"MCP server {q(d.name)} cannot be pinned"
     if d.name in RESERVED_NAMES:
         raise PinProblem(f"{label}: the name is reserved for Switchboard's own server")
@@ -591,6 +786,7 @@ def hash_files(
         return None, None, []
     all_roots = _with_real(roots)
     _refuse_launcher(label, d)
+    _refuse_code_env(label, d)  # M4S final fix D
     command = d.command
     if not os.path.isabs(command):
         raise PinProblem(
@@ -607,18 +803,34 @@ def hash_files(
             f"{label}: its command {q(command)} is inside an agent-writable directory"
         )
     digest = _hash(real, label, command)
-    cwd = _server_cwd(d, base)
+    # M4S final fix D: the start dir, and an interpreter's script.
+    cwd = _start_dir(label, d, all_roots)
+    family = interpreter_family(literal.name) or interpreter_family(real.name)
+    if family is not None:
+        at = _script_index(label, literal.name, family, d.args)
+        _check_script(label, literal.name, d.args[at], all_roots)
+    # end M4S final fix D
     files: dict[str, str] = {}
     for arg in d.args:
         for cand in _candidates(arg):
             if not cand:
                 continue
+            # M4S final fix D: a relative argument naming a path in the
+            # worktree (or the repo) is refused, wherever the server starts.
+            if base is not None and not os.path.isabs(cand):
+                there = Path(os.path.normpath(base / cand))
+                if os.path.lexists(there) and _under(
+                    (there, _real(there, label)), all_roots
+                ):
+                    raise PinProblem(
+                        f"{label}: its argument {q(arg)} names a path inside an "
+                        "agent-writable directory"
+                    )
+            # end M4S final fix D
             if os.path.isabs(cand):
                 path = Path(os.path.normpath(cand))
-            elif cwd is not None:
-                path = Path(os.path.normpath(cwd / cand))
             else:
-                continue
+                path = Path(os.path.normpath(cwd / cand))
             if not os.path.lexists(path):
                 continue
             target = _real(path, label)
@@ -658,7 +870,16 @@ def pin_command(repo: str, runtime: str) -> str:
 
 
 def refused(repo: str, runtime: str, reason: str) -> McpRefused:
-    return McpRefused(reason, f"review it, then run `{pin_command(repo, runtime)}`")
+    # M4S final fix D (product review): `repo mcp-pin` reads the default
+    # branch, so a server changed only in the task's branch is pinned by
+    # merging it first (or the run's change is reverted).
+    return McpRefused(
+        reason,
+        "review it; `repo mcp-pin` pins what the default branch holds, so "
+        "the server must be on the default branch first (or revert the "
+        f"change in the task's branch), then run `{pin_command(repo, runtime)}`",
+    )
+    # end M4S final fix D
 
 
 def _mismatch(
@@ -854,12 +1075,17 @@ def unpin(core: "Core", repo: str, runtime: str, name: str, by: str) -> Pin | No
 def to_sdk(d: ServerDef) -> dict[str, Any]:
     """The Claude Agent SDK's McpServerConfig for a checked server."""
     if d.transport == "stdio":
+        # M4S final fix D: Claude's stdio config has no cwd, and the CLI
+        # starts the server in the session's cwd (the worktree). /bin/sh
+        # with a fixed script changes to FIXED_CWD and execs the pinned
+        # command; command and arguments stay positional parameters.
         return {
             "type": "stdio",
-            "command": d.command,
-            "args": list(d.args),
+            "command": CWD_SHELL,
+            "args": ["-c", CWD_SCRIPT, CWD_ARGV0, d.command, *d.args],
             "env": dict(d.env),
         }
+        # end M4S final fix D
     out: dict[str, Any] = {"type": d.transport, "url": d.url}
     if d.headers:
         out["headers"] = dict(d.headers)

@@ -155,6 +155,21 @@ policy has no read paths), which is why server mode keeps Codex on its own user,
 Claude and Codex have separate OS users from M3a; per-account users within one runtime
 are later.
 
+<!-- M4S final fix D -->
+### Accepted risk: CI runs the builder's commits before you merge (M4S)
+
+Switchboard pushes `sb/<task>` to your repository and opens the PR there. A workflow
+that runs on `push` for that branch, or on `pull_request` / `pull_request_target` to the
+default branch, runs the builder's code with every secret it uses before anyone merges.
+The agent-config gate asks before a candidate changes CI config; it cannot stop CI that
+is already on the default branch. Use required reviews, give secrets to
+`pull_request` workflows from forks only, and keep deploy secrets in GitHub
+environments that need an approval. Doctor's `ci secrets` line (WARN) names each
+workflow at a repo's default branch that would run Switchboard's branches with secrets
+(a static parse of `.github/workflows/*.yml`, best effort); there is no line when no
+repo has a workflow.
+<!-- end M4S final fix D -->
+
 ### Accepted risk: validation runs candidate code (M4)
 
 A delivery's `validation:` commands (repo list, step 6 "Delivery repos") run the
@@ -216,9 +231,14 @@ on macOS that says so; validate untrusted code on a Linux server (`check-worker`
 `setsid` child of a command is found by its `SB_CHECK_ID` environment marker and killed
 when the command ends (M10; a child started with a scrubbed environment escapes that).
 The command still runs as you, can read the rest of your home directory and can talk to
-other local services over sockets. A
-`network: true` command is refused on a Mac (at admission, in doctor and in the runner)
-unless the repo sets `validation.macos_network: true`. There is no unsandboxed mode: with
+other local services over sockets.
+<!-- M4S final fix D: stale since M4S Task 9 (validation is always offline) -->
+Validation runs offline in every mode (M4S): a `network: true` command is refused at
+admission and by the validation step, whatever `validation.macos_network` or
+`linux_network` say (both are kept but unused); doctor's `validation network` FAILs and
+names it.
+<!-- end M4S final fix D -->
+There is no unsandboxed mode: with
 no sandbox available a delivery stops with an infrastructure error and doctor's
 `delivery sandbox` names the fix. `sandbox-exec` is deprecated by Apple; it still works
 on current macOS, which the live checklist (f) checks.
@@ -1728,6 +1748,16 @@ are immutable; on a laptop a Codex build run (which runs as you) can still write
 an accepted risk (making them read-only for Codex on a laptop is not feasible without a
 separate user): remote calls refuse the steering keys, every daemon git call forces
 `core.hooksPath=/dev/null` and `core.fsmonitor=false`, and reads go through the pin.
+<!-- M4S final fix D -->
+Since M4S final fix D a Codex build run's sandbox can write only the worktree and the
+`.git/objects`, `.git/refs`, `.git/logs` and `.git/worktrees/<task>` its commits need,
+never `.git/config` or `.git/hooks`; what can still write them is an approved escape,
+an `excluded_commands` entry or the CLIs' own processes. The laptop `.git/config` guard
+(M4S) refuses worktrees, agent starts, the freeze and the publish step after a change,
+and re-checks right before each of those steps' git calls; keys your own tools only
+bookkeep (`git push -u`, VS Code's merge base, `gh repo set-default`, a known remote's
+url) do not count.
+<!-- end M4S final fix D -->
 
 Deliveries on a laptop (M4): leave `delivery.check_worker_cli` unset. Validation
 commands run in bubblewrap started by the daemon on Linux, or under `sandbox-exec` with
@@ -1735,8 +1765,12 @@ commands run in bubblewrap started by the daemon on Linux, or under `sandbox-exe
 candidate code": the command runs as you, reads the rest of your home and can reach
 local services; credentials, account dirs, the gh dir, the state dir and Keychain
 lookups are denied; on macOS also LaunchServices, AppleEvents and every mach service
-outside a short allowlist, see section 4). A `network: true` command needs
-`validation.macos_network: true` on a Mac. Doctor's `delivery sandbox` says `laptop
+outside a short allowlist, see section 4).
+<!-- M4S final fix D: stale since M4S Task 9 -->
+Validation is offline (M4S): a `network: true` command is refused on every host, and
+`validation.macos_network` / `linux_network` no longer open it.
+<!-- end M4S final fix D -->
+Doctor's `delivery sandbox` says `laptop
 sandbox on linux` when it works, and on a Mac a WARN: `laptop sandbox on darwin
 (sandbox-exec), best effort` with the residual risk. M4 live check (f) has not been run on a Mac yet.
 

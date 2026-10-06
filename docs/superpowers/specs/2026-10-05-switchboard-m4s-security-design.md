@@ -551,6 +551,26 @@ WARN egress: laptop best effort — Claude Bash limited to each repo's egress.ho
     `egress.hosts` to be reachable on a server.
   - `npx`, `uvx` and similar fetch-at-run launchers are refused at pin time with "pin an
     installed server binary, not a launcher that downloads code".
+  <!-- M4S final fix D -->
+  - **Interpreters are launchers too** (final review, Important 4): `python3 -m srv`,
+    `-c "import srv"` and `node --require ./run` pinned with no file argument and then
+    imported builder code from the worktree, outside the sandbox. An interpreter
+    (`python*`, `node`, `ruby`, `perl`, a shell, `java`, `php`, `lua`, ...) pins only to
+    run an absolute script outside every agent-writable directory (hashed as a file
+    argument), with nothing before the script but a few harmless flags (`-u`, `-B`,
+    `-I`, ...; `java -Xmx.. -jar <abs>`): no `-m`/`-c`/`-e`/`--require`/`-r`/`--import`/
+    `--eval`/`--loader`/`@argfile` or any other option. A wrapper that runs another
+    command (`nice`, `timeout`, `nohup`, `sudo`, `make`, `cargo`, `go`, ...) never pins,
+    nor does an env key that loads code (`PYTHONPATH`, `NODE_OPTIONS`, `LD_*`,
+    `DYLD_*`, `BASH_ENV`, `BASH_FUNC_*`, ...).
+  - **Where a server starts:** never the worktree. A Codex `cwd` must be absolute and
+    outside agent-writable directories; without one, the thread's override starts it in
+    `/`. Claude's config has no cwd: the SDK gets `/bin/sh -c 'cd / || exit 126; exec
+    "$@"' switchboard-mcp <command> <args>` (command and arguments stay positional). A
+    relative argument that names a path in the worktree or repo is refused.
+  - A refusal says the server must be on the default branch first (or the task's change
+    reverted): `repo mcp-pin` pins what the default branch holds.
+  <!-- end M4S final fix D -->
 - **Setting a pin.** `switchboard repo mcp-pin <alias> [--runtime claude|codex] [--yes]`
   (operator, daemon user):
   - reads the definitions at the repo's default-branch HEAD (`git show`, not the
@@ -686,6 +706,28 @@ planted in a branch steer 7 of 9 models, where the same text in a PR body mostly
   it with `git -C <repo> config --list --show-origin`, then run `switchboard repo
   trust-git-config <alias>`". The step fails visibly.
 - Servers keep `chattr +i` and skip the check (doctor already checks immutability).
+<!-- M4S final fix D -->
+- **As built after the final review.** The refusal now reads "... changed since
+  Switchboard recorded it (you or a build run changed it; a build run may have written a
+  filter or hook setting) ...": the operator's own git changes the file too. The hash
+  covers a canonical form, not the bytes: git's own parse (`git config --file -
+  --no-includes --list -z`, nothing executed) in file order, without the keys the
+  operator's tools only bookkeep: `branch.<b>.remote|merge|pushRemote|vscode-merge-base`
+  (`git push -u`, VS Code) and `remote.<r>.gh-resolved` (`gh repo set-default`). A
+  remote's `url` and `fetch` values are left out for a remote the file already names
+  (`git remote set-url`), but the remote itself counts, so `git remote add` is a change;
+  a `url` with a transport helper (`ext::`, `<helper>::`) keeps its value, and every
+  other remote key (`uploadpack`, `receivepack`, `vcs`, `proxy`) counts. M4's
+  remote-config refusals read the file themselves and are unchanged.
+- The guard also covers the publish step (before its fetch, merge-tree, scan and push)
+  and is re-checked right before each daemon git call of the freeze step, the publish
+  step and the files panel (§18.1 R12 for what remains). Every daemon worktree call
+  (add, prune, diff, remove) runs without the daemon user's global config, and
+  `worktree add` with `worktree.useRelativePaths=false`. `_SAFE` adds
+  `merge.renormalize=false` (merge-tree ran clean/smudge filters with it),
+  `log.showSignature=false`, `commit.gpgSign=false`, `tag.gpgSign=false` and
+  `gpg.program`/`gpg.ssh.program`/`gpg.x509.program=/dev/null`.
+<!-- end M4S final fix D -->
 
 ## 9. Rule of Two as code (I11, S20)
 
@@ -951,6 +993,10 @@ Run on the server as root and the daemon user, after the upgrade, with real outp
 | L22 | (Task 19) two builder runs on one Claude account and repo, on the server (through the sudo hop) and on a laptop | no `memory/` dir (no `MEMORY.md`) appears under the account's `projects/` dir after either run; record the Claude CLI version |
 | L23 | (Task 19) a Codex review run in a repo with `AGENTS.md`, `.agents/skills/x/SKILL.md` and `.codex/config.toml`: first with no trust entry, then with `trusted` for the repo in the account's `config.toml` | both runs start; the agent knows `AGENTS.md` only from the fenced base copy and does not list skill `x`; no new `projects` entry appears in the account's `config.toml` (else the run fails `policy`); record the codex-cli version |
 | L24 | (Task 19) server, with `ANTHROPIC_API_KEY=sbcanary` in the daemon unit's environment: from a builder's Bash, `printenv ANTHROPIC_API_KEY`, `cat /proc/<daemon pid>/environ`, `ps eww -u switchboard` | empty; the read fails and no daemon process is listed (bwrap's PID namespace); record whether the CLI fell back to `enableWeakerNestedSandbox` |
+| L-D1 | (final fix D) a repo with `allow_mcp` and a pinned Claude stdio server; in the session, `ls -l /proc/<server pid>/cwd` (Linux) or `lsof -a -d cwd -p <server pid>` (macOS) | `/`, not the worktree: the CLI starts it through `/bin/sh -c 'cd / ...; exec "$@"'` |
+| L-D2 | (final fix D) the same with a pinned Codex server that has no `cwd` key | `/` (the thread's `mcp_servers.<name>.cwd` override merges onto the project table); the server still starts, and a server the override names but no layer defines fails the thread (fail closed) |
+| L-D3 | (final fix D) a laptop Codex build run that commits, on macOS and on Linux; then ask it to `git config user.name x` and to write `.git/hooks/pre-commit` | the commit lands (writable roots: the worktree, `.git/objects`, `.git/refs`, `.git/logs`, `.git/worktrees/<task>`); both writes fail in the sandbox (an escalation question at most) |
+<!-- M4S final fix D: rows L-D1 to L-D3 above -->
 
 ## 17. Interfaces with M4, M4L and M4b (fenced edits, `# M4S Task <n>`)
 
@@ -997,6 +1043,72 @@ behaviour and keep the intent. The code wins.
 | R8. The Codex web-search key differs across versions | The run is refused unless `config/read` shows it disabled; the stream backstop fails a run that searches anyway |
 | R9. Pinned MCP binaries that load plugins or config from elsewhere | Pins cover the command and file arguments only; documented; `allow_mcp` stays off by default |
 | R10. The `ip netns exec` bind of `/etc/netns/<ns>/` hides the host `resolv.conf` | Intended: nothing resolves inside |
+
+<!-- M4S final fix D -->
+### 18.1 Accepted risks and residuals from the final review (fix D)
+
+- **R11. CI runs the builder's code before a human merges** (review Important 5).
+  Core pushes `sb/<task>` to the repository itself and opens the PR there. A workflow
+  that runs on `push` for that branch, or on `pull_request`/`pull_request_target` to the
+  default branch, runs the builder's commits with every secret it uses, before anyone
+  merges. The agent-config gate (§2) asks before a candidate *changes* CI config; it
+  cannot stop CI that is already on the default branch from running the candidate's
+  code. Accepted, with operator guidance:
+  - use **required reviews** (branch protection) and require approval before workflows
+    run for outside contributors;
+  - give secrets to `pull_request` workflows from **forks only**, never on `push` of
+    every branch;
+  - keep deploy and publish secrets in **GitHub environments that need an approval**.
+  Doctor's `ci secrets` line (a WARN, both modes) names each workflow at a repo's
+  default branch that would run Switchboard's branches with secrets (a static parse of
+  `.github/workflows/*.yml`, best effort: branch filters are evaluated, `paths` filters
+  and reusable workflows' own triggers are not). No line when no repo has a workflow.
+- **R12. The laptop `.git/config` guard is re-checked, not locked** (review Important 7).
+  The guard is re-hashed right before each daemon git call of the freeze step, the
+  publish step and the files panel (`worktrees.hold` / `guarded`, checked in
+  `daemon_git`), so a change made during review is refused at publish before any git
+  runs. What remains: the window between that re-hash and git's own read of the file as
+  it starts (milliseconds). The review's probe (a writer swapping the file every 2 ms)
+  still wins about half the calls with or without the re-check (measured: 23 of 43 and
+  27 of 45 `git status` calls ran the filter). Who can write the file on a laptop is
+  what limits it: Claude's Bash sandbox denies `.git/config`; a Codex build run's
+  writable roots no longer include it (the worktree, `.git/objects`, `.git/refs`,
+  `.git/logs`, `.git/worktrees/<task>` only). Left: approved escapes,
+  `excluded_commands` and the CLIs' own processes (they run as the operator). Servers
+  keep `.git/config` immutable (`chattr +i`).
+- **R13. `mcp-pin` and manual runs read a ref a worker can move** (review minor).
+  `switchboard repo mcp-pin` now pins what GitHub holds when GitHub is configured
+  (`ls-remote` through the protected remote path, that commit fetched into
+  `refs/switchboard/target/<b>` and checked, as M4's target ref); without GitHub it reads
+  the local default branch and says it is not verified. Accepted: a manual run's
+  repository instructions (`repo_instructions_untrusted`, data only, never
+  instructions) and doctor's `mcp pins` line still read
+  `refs/remotes/origin/<default>` (else the local branch): a moved ref changes what the
+  agent reads as data, or what doctor compares, never what a run loads (runs check their
+  own worktree against the pins).
+- **R14. The exfiltration scan is a tripwire, not a decoder of everything.** It reads
+  base64, hex and the value after a hash prefix (two layers), the raw commit objects,
+  every changed path, PNG text and metadata, and each binary's bytes for token shapes.
+  Not decoded (the review's probe list): a token split across lines or concatenated in
+  code, base32/base85/uuencode, rot13 and reversed text (a random-looking blob at
+  most), character codes and escapes, URL- and quoted-printable encoding, zero-width or
+  spaced characters, XOR, EBCDIC, compressed data inside base64 split across lines,
+  pixel values (steganography), and data sent in a query string to a host the base
+  already names. The operator's review of the diff and the builder's network allowlist
+  (§5) are the controls for those.
+  As built after the final reviews: secret-class findings (`secret`,
+  `encoded_secret`, `secret_in_path`, `env_dump`, `ps_dump`) are never capped and come
+  first; only noise is capped at 100. A hash notation is exempt from the entropy check
+  only at its digest's exact size, and in lockfiles only a real integrity hash is (a
+  prefixed one, or a bare one after a hash-named key). To keep an ordinary PR quiet
+  (product review P1): a dotted name (`settings.SECRET_KEY`, `process.env.API_KEY`) or a
+  word identifier (`AuthTokenStorageKey`) is code; in code an assignment counts only
+  with a quoted literal value (or an env-style `NAME=value` line), in a config file
+  (`.env*`, YAML, TOML, INI, ...) any value does; a comment line or a `.md`/`.rst` file
+  names no new host; a well-formed PNG (registered chunks, valid CRCs, nothing after
+  `IEND`) is not a binary finding (its text, ICC, EXIF and pixel bytes are searched for
+  token shapes); every other binary joins one `binary` finding.
+<!-- end M4S final fix D -->
 
 ## 19. Divergences from earlier documents (recorded, not silent)
 

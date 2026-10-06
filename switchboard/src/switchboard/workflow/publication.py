@@ -588,10 +588,23 @@ class PublishStep:
             )
             return
         try:
-            receipt = await self._publish(view, step)
+            with worktrees.guard_scope():  # M4S final fix D: `_publish` holds
+                receipt = await self._publish(view, step)
         except _Gone:
             log.info("publication of %s stopped: the delivery closed", wf.id)
             return
+        # M4S final fix D (review Important 7): the laptop .git/config guard
+        # refused before, or right before one of, the step's git calls.
+        except worktrees.GitConfigRefused as exc:
+            await e.fail_step(
+                view,
+                step,
+                error_kind="publish_preconditions",
+                detail=f"publication stopped before its next git call: {exc}"[:1000],
+                actions=["retry_step", "manual", "cancel"],
+            )
+            return
+        # end M4S final fix D
         finally:
             core.release_workspace(view.task.id, run_id=None, reason="publication done")
         if receipt is None:
@@ -643,6 +656,13 @@ class PublishStep:
             await self._ask_agent_config_allow(view, step, cand)
             return None
         repo = e.config.repo(view.task.repo)
+        # M4S final fix D (review Important 7): the publish step's git (the
+        # fetch, merge-tree, the scan, the push) reads .git/config: the
+        # laptop guard first, then re-checked right before each call
+        # (worktrees.hold, scoped by `run`). GitConfigRefused fails the step
+        # with the trust fix (`run`).
+        worktrees.hold(repo, await worktrees.guard_git_config(core, repo, e.config))
+        # end M4S final fix D
         auth = await e.remote_auth()
         # Plan review C1: always fetch (the target SHA is ls-remote's) and
         # require the candidate's base in the fresh target; a rewritten
