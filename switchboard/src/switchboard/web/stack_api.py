@@ -51,6 +51,7 @@ from switchboard.web.stack_models import (
     StackSnapshotOut,
 )
 from switchboard.workflow import records
+from switchboard.workflow.graph import observe  # M5 Task 9
 from switchboard.workflow.stack import export, freshness
 from switchboard.workflow.stack import records as srec
 from switchboard.workflow.stack.types import (
@@ -317,6 +318,11 @@ def _snapshot_out(
             for p in view.prs
         ],
         combined=combined,
+        # M5 Task 9
+        executor=observe.executor_out(
+            engine, records.get_workflow(core, snap.workflow_id), core=core
+        ),
+        # end M5 Task 9
     )
 
 

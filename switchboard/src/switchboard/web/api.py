@@ -36,6 +36,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
+from switchboard.web import executor_api as xapi  # M5 Task 9
 from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import linear_api  # M4L Task 11
 from switchboard.web import stack_api as sapi  # M4b Task 12
@@ -797,6 +798,9 @@ def api_router(
     router.include_router(linear_api.linear_router(manager, linear))  # M4L Task 11
     router.include_router(sapi.stack_router(manager, engine))  # M4b Task 12
     router.include_router(hapi.health_router(manager))  # M4R Task 13
+    # M5 Task 9
+    router.include_router(xapi.executor_router(manager, engine))
+    # end M5 Task 9
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)
