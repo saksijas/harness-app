@@ -168,6 +168,22 @@ def fixed_clock(monkeypatch):
     monkeypatch.setattr(backup_cli, "_now", lambda: FIXED)
 
 
+# M5 final fix A
+RESTORE_LINE = "to restore: see switchboard backup --help"
+
+
+@pytest.fixture(autouse=True)
+def laptop_home(tmp_path, monkeypatch) -> Path:
+    """Laptop mode (no worker_user) refuses an --out outside $HOME, which
+    sandboxed agents can read: $HOME is the test's tmp dir, so every World
+    path is under it and `<tmp>/backups` is outside every sandbox allow."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    return tmp_path
+
+
+# end M5 final fix A
+
+
 # --- 1, 2, 10: a consistent online copy, saves first, an honest manifest ----
 
 
@@ -228,7 +244,11 @@ async def test_backup_while_core_is_written_opens_and_passes_integrity_check(
     )
     out = capsys.readouterr().out.splitlines()
     assert out[0] == str(backup)
-    assert len(out) == 1 + len(manifest["files"])
+    # M5 final fix A: one more line at the end, the restore pointer (was
+    # `1 + len(...)`).
+    assert len(out) == 2 + len(manifest["files"])
+    assert out[-1] == RESTORE_LINE
+    # end M5 final fix A
 
 
 async def test_manifest_records_versions_pins_sizes_and_hashes(
@@ -258,8 +278,12 @@ async def test_manifest_records_versions_pins_sizes_and_hashes(
         assert entry["bytes"] == len(data)
         assert entry["sha256"] == hashlib.sha256(data).hexdigest()
     lines = capsys.readouterr().out.splitlines()
-    for entry, line in zip(manifest["files"], lines[1:], strict=True):
+    # M5 final fix A: the file lines end before the restore pointer (was
+    # `lines[1:]`).
+    for entry, line in zip(manifest["files"], lines[1:-1], strict=True):
         assert entry["name"] in line
+    assert lines[-1] == RESTORE_LINE
+    # end M5 final fix A
 
 
 # --- 3: secrets at rest ------------------------------------------------------
@@ -442,3 +466,284 @@ def test_a_user_who_does_not_own_the_state_dir_is_refused_before_opening_anythin
     assert "run it as the daemon user: sudo -u " in err[0]
     assert " switchboard backup " in err[0]
     assert _tree(tmp_path) == before
+
+
+# M5 final fix A ---------------------------------------------------------------
+# Failure modes (final security review M2-M4, product review P1-2), written
+# before the code:
+#
+# 11. (S8, laptop) --out lands where sandboxed Bash can read it: inside the
+#     sandbox's read allowlist (a `home_read_allow` entry, a default toolchain
+#     dir such as ~/.cargo, worktree_root, a repo; also through a symlink or
+#     a differently-cased spelling on a case-insensitive volume), in
+#     `plugin_dir`, or anywhere outside $HOME (only $HOME is denied). Exit 2,
+#     one line with a fix, nothing written; still refused with
+#     `home_confinement: off` (the place must be private once it is on). A
+#     server (worker_user: the OS user is the boundary) may still back up
+#     outside $HOME; a laptop --out under $HOME outside every allow is taken.
+# 12. A backup copies itself: --out inside the state dir (`publication/`
+#     included, or through a symlink) puts the backup in what it walks, so
+#     `publication/bk/switchboard-backup-.../switchboard.db` lands in the
+#     backup. Exit 2, nothing written; and the walk never enters --out or the
+#     backup's own root, even when a check is bypassed (no nested copy, no
+#     older backup copied into a newer one).
+# 13. (S8) --out or its parent belongs to another (non-root) user, who can
+#     swap entries or read the backup: refused, exit 2. A root-owned parent
+#     is fine.
+# 14. (S8) --out is swapped for a symlink between the check and the mkdir
+#     (missing at the check, or moved aside after it): the backup follows it
+#     into an agent-readable place. Exit 2, nothing written through the link.
+# 15. (P1-2) `switchboard backup --help` does not say how to restore (stop
+#     the daemon; move aside, never delete, both databases with their
+#     -wal/-shm; copy both back 0600 owned by the daemon user; start; run
+#     doctor), does not name the deploy README section "Restoring from a
+#     backup (M5)", or does not explain the manifest's `order`; a successful
+#     backup does not end with the restore pointer line.
+
+
+def _set(world: World, **extra) -> None:
+    path = world.cfg / "switchboard.yaml"
+    data = yaml.safe_load(path.read_text())
+    data.update(extra)
+    path.write_text(yaml.safe_dump(data))
+
+
+def _one_line(text: str) -> str:
+    lines = text.strip().splitlines()
+    assert len(lines) == 1, text
+    return lines[0]
+
+
+def _fake_owner(monkeypatch, path: Path, uid: int) -> None:
+    """os.stat reports `uid` as the owner of `path` (that path only): a
+    directory another user owns, which a test cannot chown."""
+    real_stat = os.stat
+    target = os.path.realpath(path)
+
+    def fake(p, *args, **kwargs):
+        st = real_stat(p, *args, **kwargs)
+        if isinstance(p, str | os.PathLike) and os.path.realpath(p) == target:
+            fields = list(st)
+            fields[4] = uid
+            return os.stat_result(fields)
+        return st
+
+    monkeypatch.setattr(os, "stat", fake)
+
+
+# --- 11: on a laptop, never where sandboxed Bash reads ------------------------
+
+
+LAPTOP_CASES = [
+    "home_read_allow",
+    "home_read_allow_via_symlink",
+    "default_toolchain",
+    "plugin_dir",
+    "outside_home",
+    "outside_home_confinement_off",
+    "worktree_other_case",
+]
+
+
+@pytest.mark.parametrize("where", LAPTOP_CASES)
+def test_laptop_out_the_sandbox_can_read_is_refused(
+    tmp_path, capsys, monkeypatch, fixed_clock, where
+):
+    world = World(tmp_path)
+    allowed = tmp_path / "toolchain"
+    allowed.mkdir(mode=0o755)
+    plugins = tmp_path / "plugins"
+    plugins.mkdir(mode=0o700)
+    (tmp_path / ".cargo").mkdir(mode=0o755)
+    _set(world, home_read_allow=[str(allowed)], plugin_dir=str(plugins))
+    if where == "home_read_allow":
+        out = allowed / "backups"
+    elif where == "home_read_allow_via_symlink":
+        (tmp_path / "innocent").symlink_to(allowed)
+        out = tmp_path / "innocent" / "backups"
+    elif where == "default_toolchain":
+        out = tmp_path / ".cargo" / "backups"
+    elif where == "plugin_dir":
+        out = plugins / "backups"
+    elif where == "worktree_other_case":
+        from switchboard.runtimes.home_confine import case_insensitive
+
+        if not case_insensitive(tmp_path):
+            pytest.skip("a case-sensitive volume: WT is not wt")
+        out = tmp_path / "WT" / "backups"
+    else:
+        home = tmp_path / "home"
+        home.mkdir(mode=0o700)
+        monkeypatch.setenv("HOME", str(home))
+        if where == "outside_home_confinement_off":
+            _set(world, home_confinement="off")
+        out = world.out  # <tmp>/backups: outside <tmp>/home
+    before = _tree(tmp_path)
+    assert world.backup(out) == 2
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    err = _one_line(printed.err)
+    assert "agent" in err and "fix:" in err, err
+    assert _tree(tmp_path) == before
+
+
+def test_laptop_out_under_home_outside_every_allow_is_taken(tmp_path, fixed_clock):
+    world = World(tmp_path)
+    allowed = tmp_path / "toolchain"
+    allowed.mkdir(mode=0o755)
+    plugins = tmp_path / "plugins"
+    plugins.mkdir(mode=0o700)
+    (tmp_path / ".cargo").mkdir(mode=0o755)
+    _set(world, home_read_allow=[str(allowed)], plugin_dir=str(plugins))
+    assert world.backup() == 0
+    assert _only_backup(world).name == STAMP
+
+
+def test_server_mode_may_back_up_outside_home(tmp_path, monkeypatch, fixed_clock):
+    world = World(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("HOME", str(home))
+    _set(world, worker_user="sbworker", worker_cli="/usr/bin/true")
+    assert world.backup() == 0  # the worker OS user is the read boundary
+    assert _only_backup(world).name == STAMP
+
+
+# --- 12: a backup never copies itself -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "where", ["state", "state_subdir", "publication", "symlink_to_state"]
+)
+def test_out_inside_the_state_dir_is_refused(tmp_path, capsys, fixed_clock, where):
+    world = World(tmp_path)
+    targets = {
+        "state": world.state,
+        "state_subdir": world.state / "backups",
+        "publication": world.state / "publication" / "bk",
+    }
+    if where == "symlink_to_state":
+        (tmp_path / "innocent").symlink_to(world.state)
+        out = tmp_path / "innocent" / "bk"
+    else:
+        out = targets[where]
+    before = _tree(tmp_path)
+    assert world.backup(out) == 2
+    err = _one_line(capsys.readouterr().err)
+    assert "state dir" in err and "fix:" in err, err
+    assert _tree(tmp_path) == before
+
+
+async def test_the_walk_never_enters_out_or_the_backup_itself(
+    tmp_path, monkeypatch, fixed_clock
+):
+    world = World(tmp_path)
+    out = world.state / "publication" / "bk"
+    # Defence in depth: the state-dir refusal bypassed (as if the check lost
+    # a race), the walk still skips --out and the backup's own root.
+    monkeypatch.setattr(
+        backup_cli, "_check_out", lambda config, out: Path(os.path.realpath(out))
+    )
+    assert world.backup(out) == 0
+    assert world.backup(out) == 0  # the second must not copy the first
+    for backup in out.iterdir():
+        rels = [p.relative_to(backup) for p in backup.rglob("*")]
+        assert not [r for r in rels if "bk" in r.parts], rels
+        names = [f["name"] for f in _manifest(backup)["files"]]
+        assert "publication/op_1.md" in names
+        assert not [n for n in names if n.startswith("publication/bk")], names
+
+
+# --- 13: owners ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("which", ["parent", "out"])
+def test_out_or_its_parent_owned_by_another_user_is_refused(
+    tmp_path, capsys, monkeypatch, fixed_clock, which
+):
+    world = World(tmp_path)
+    world.out.mkdir(mode=0o700)
+    other = os.geteuid() + 1
+    _fake_owner(monkeypatch, tmp_path if which == "parent" else world.out, other)
+    before = _tree(tmp_path)
+    assert world.backup() == 2
+    err = _one_line(capsys.readouterr().err)
+    assert "belongs to" in err and "fix:" in err, err
+    assert _tree(tmp_path) == before
+
+
+def test_a_root_owned_parent_is_accepted(tmp_path, monkeypatch, fixed_clock):
+    world = World(tmp_path)
+    _fake_owner(monkeypatch, tmp_path, 0)
+    assert world.backup() == 0
+    assert _only_backup(world).name == STAMP
+
+
+# --- 14: the symlink race ------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", ["missing", "existing"])
+def test_out_swapped_for_a_symlink_after_the_check_is_refused(
+    tmp_path, capsys, monkeypatch, fixed_clock, case
+):
+    world = World(tmp_path)
+    bait = world.wt  # where every agent reads
+    if case == "existing":
+        world.out.mkdir(mode=0o700)
+    real_check = backup_cli._check_out
+
+    def racing_check(*args, **kwargs):
+        target = real_check(*args, **kwargs)
+        if case == "existing":
+            target.rename(tmp_path / "out-moved-aside")  # never deleted
+        target.symlink_to(bait)
+        return target
+
+    monkeypatch.setattr(backup_cli, "_check_out", racing_check)
+    before = _tree(bait)
+    assert world.backup() == 2
+    err = _one_line(capsys.readouterr().err)
+    assert "not a real directory" in err, err
+    assert _tree(bait) == before
+    if case == "existing":
+        assert list((tmp_path / "out-moved-aside").iterdir()) == []
+
+
+# --- 15: how to restore ----------------------------------------------------------
+
+
+def test_backup_help_says_how_to_restore(capsys):
+    with pytest.raises(SystemExit) as exited:
+        main(["backup", "--help"])
+    assert exited.value.code == 0
+    flat = " ".join(capsys.readouterr().out.split())
+    steps = [
+        "stop the daemon",
+        "move aside",
+        "never delete",
+        "copy both databases back",
+        "0600",
+        "owned by the daemon user",
+        "start the daemon",
+        "switchboard doctor",
+    ]
+    # in this order, each after the one before (from the restore heading on)
+    pos = flat.find("to restore")
+    assert pos != -1, flat
+    for step in steps:
+        pos = flat.find(step, pos)
+        assert pos != -1, (step, flat)
+    for name in (
+        "switchboard.db",
+        "switchboard.db-wal",
+        "switchboard.db-shm",
+        "graph-saves.sqlite",
+        "graph-saves.sqlite-wal",
+        "graph-saves.sqlite-shm",
+    ):
+        assert name in flat, name
+    assert 'deploy/README.md, "Restoring from a backup (M5)"' in flat
+    assert "order 1 is the graph saves file, 2 is Core's database" in flat
+
+
+# end M5 final fix A

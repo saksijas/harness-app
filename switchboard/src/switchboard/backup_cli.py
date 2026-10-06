@@ -23,6 +23,23 @@ run it (S4): SQLite may create `-wal`/`-shm` files next to a database it
 reads, and a root-owned one would lock the daemon out. A refusal is exit 2,
 one line, nothing written; a copy that fails half-way is exit 1 and is left
 as is, without a manifest.
+
+M5 final fix A (final security review M2-M4, product review P1-2):
+- On a laptop (no worker_user) agents run as the operator and their
+  sandboxed Bash reads everything outside $HOME plus the allow list
+  `home_confine.home_confinement` builds inside it (`home_read_allow`, the
+  default toolchain dirs, worktree_root, the repos). --out must be under
+  $HOME and outside that list, checked as if home confinement were on (so
+  the place is private once it is). `plugin_dir` is an agent place in both
+  modes. Paths are compared case-folded on a case-insensitive volume.
+- --out may not be inside the state dir (the backup would copy itself), and
+  the walk never enters --out or the new backup either way.
+- --out's parent, and --out when it exists, must belong to this user or
+  root. --out is made with mkdir (never follows a symlink), then opened
+  O_NOFOLLOW and checked by its fd; the backup directory is made relative
+  to that fd. A symlink swapped in after the check is refused.
+- `backup --help` says how to restore; a backup ends with one line saying
+  so.
 """
 
 from __future__ import annotations
@@ -43,6 +60,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 from switchboard.config import Config, add_config_argument
+from switchboard.runtimes.home_confine import (  # M5 final fix A
+    case_insensitive,
+    home_confinement,
+)
 from switchboard.workflow.graph import deps
 from switchboard.workflow.graph.saves import saves_path
 
@@ -58,9 +79,43 @@ DESCRIPTION = (
     "written 0700/0600 under --out, which may not be in a worktree, a repo\n"
     "or an account dir, nor in a group- or world-writable directory. Run it\n"
     "as the daemon user: sudo -u <user> switchboard backup --out DIR.\n\n"
+    # M5 final fix A
+    "--out may not be in the state dir (a backup would copy itself) or the\n"
+    "plugin dir, and it and its parent must be yours (or root's). On a\n"
+    "laptop it must be under $HOME and outside what sandboxed agents may\n"
+    "read there (home_read_allow, the toolchain dirs such as ~/.cargo, the\n"
+    "worktrees and repos), e.g. ~/switchboard-backups.\n\n"
+    # end M5 final fix A
     "exit codes: 0 taken; 1 failed half-way (the partial directory is kept,\n"
     "without manifest.json); 2 refused (nothing written)."
 )
+# M5 final fix A (P1-2): how to restore, in the command itself.
+EPILOG = (
+    "manifest.json lists every file with its bytes, sha256 and order, the\n"
+    "order it was copied in: order 1 is the graph saves file, 2 is Core's\n"
+    "database, then publication/ and repos.yaml. The saves are copied first,\n"
+    "so the copy of Core is never older than the copy of the saves (Core is\n"
+    "authoritative); restore both databases from the same backup. Status\n"
+    '"absent": there was no saves file.\n\n'
+    'to restore (deploy/README.md, "Restoring from a backup (M5)"):\n'
+    "  1. stop the daemon (server: sudo systemctl stop switchboard; laptop:\n"
+    "     stop switchboard serve).\n"
+    "  2. move aside, never delete, these files in the state dir (db_path's\n"
+    "     directory): switchboard.db, switchboard.db-wal, switchboard.db-shm,\n"
+    "     graph-saves.sqlite, graph-saves.sqlite-wal, graph-saves.sqlite-shm\n"
+    "     (e.g. mv switchboard.db switchboard.db.before-restore).\n"
+    "  3. copy both databases back from the backup into the state dir at\n"
+    "     0600, owned by the daemon user, e.g.\n"
+    "     sudo install -m 0600 -o <user> -g <group> BACKUP/switchboard.db STATE/\n"
+    "     sudo install -m 0600 -o <user> -g <group> BACKUP/graph-saves.sqlite STATE/\n"
+    '     (no saves file when the manifest says "absent").\n'
+    "  4. start the daemon (server: sudo systemctl start switchboard).\n"
+    "  5. run switchboard doctor (server: sudo -u <user> switchboard doctor).\n"
+    "The names are the defaults; manifest.json names the files this install\n"
+    "uses."
+)
+RESTORE_LINE = "to restore: see switchboard backup --help"
+# end M5 final fix A
 
 
 class BackupRefused(Exception):
@@ -99,6 +154,7 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         "backup",
         help="back up the daemon's state (online, allowlisted, 0700/0600)",
         description=DESCRIPTION,
+        epilog=EPILOG,  # M5 final fix A
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     add_config_argument(p)
@@ -106,8 +162,11 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         "--out",
         type=Path,
         required=True,
+        # M5 final fix A: owners too
         help="the directory to put the backup directory in (created 0700 "
-        "when missing; its parent must not be group- or world-writable)",
+        "when missing; it and its parent must be yours or root's and not "
+        "group- or world-writable)",
+        # end M5 final fix A
     )
 
 
@@ -136,6 +195,7 @@ def run(args: argparse.Namespace, config: Config) -> int:
             )
     for entry in manifest["skipped"]:
         print(f"skipped {entry['name']}: {entry['reason']}", file=sys.stderr)
+    print(RESTORE_LINE)  # M5 final fix A
     return 0
 
 
@@ -173,7 +233,8 @@ def take_backup(config: Config, out: Path, *, now: datetime) -> Path:
         name = _rel(core_db, state)
         manifest.schema_version = _sqlite_copy(core_db, _dest(backup, name))
         manifest.files.append(_entry(backup, name, 2))
-        for name, skipped in _allowlisted(config, state):
+        # M5 final fix A: never --out or this backup (defence in depth)
+        for name, skipped in _allowlisted(config, state, skip=(target, backup)):
             if skipped:
                 manifest.skipped.append({"name": name, "reason": skipped})
                 continue
@@ -221,19 +282,92 @@ def _agent_places(config: Config) -> list[tuple[str, Path]]:
         places.append(("gh_config_dir", settings.gh_config_dir))
     if settings.linear_config_dir is not None:
         places.append(("linear_config_dir", settings.linear_config_dir))
+    # M5 final fix A: every run loads its plugins from here
+    if settings.plugin_dir is not None:
+        places.append(("plugin_dir", settings.plugin_dir))
+    # end M5 final fix A
     return places
+
+
+# M5 final fix A
+def _inside(real: Path, place: Path, fold: bool) -> bool:
+    """`real` (a resolved path) is `place` or under it, `place` resolved
+    too; compared case-folded on a case-insensitive volume (`~/WT` is
+    `~/wt` there)."""
+    where = Path(os.path.realpath(place)).parts
+    parts = real.parts
+    if fold:
+        where = tuple(p.casefold() for p in where)
+        parts = tuple(p.casefold() for p in parts)
+    return parts[: len(where)] == where
+
+
+def _check_laptop(config: Config, out: Path, real: Path, fold: bool) -> None:
+    """Laptop mode (no worker_user): agents run as the operator, and their
+    sandboxed Bash reads everything outside $HOME plus home_confine's allow
+    list inside it. Checked as if home confinement were on (sandbox enabled,
+    `home_confinement: auto`), so the place is private once it is."""
+    home = Path.home().absolute()
+    fix = (
+        f"fix: pick a directory under {home} that no agent reads, e.g."
+        f" {home / 'switchboard-backups'}"
+    )
+    if not _inside(real, home, fold):
+        raise BackupRefused(
+            f"--out {out} is outside $HOME ({home}); on a laptop every agent's"
+            f" sandboxed Bash can read outside $HOME, and a backup holds secrets;"
+            f" {fix}"
+        )
+    s = config.settings
+    on = s.model_copy(
+        update={
+            "home_confinement": "auto",
+            "sandbox": s.sandbox.model_copy(update={"enabled": True}),
+        }
+    )
+    try:
+        policy = home_confinement(config.model_copy(update={"settings": on}), home)
+    except ValueError as exc:
+        raise BackupRefused(
+            f"cannot tell where sandboxed agents may read ({exc}); fix: correct"
+            " switchboard.yaml (switchboard doctor shows the problem)"
+        ) from None
+    for place in policy.allow if policy is not None else ():
+        if _inside(real, place, fold):
+            raise BackupRefused(
+                f"--out {out} is inside {place}, which every agent's sandboxed"
+                " Bash may read (the sandbox read allowlist: home_read_allow,"
+                " toolchain dirs, worktrees, repos); a backup holds secrets;"
+                f" {fix}"
+            )
+
+
+# end M5 final fix A
 
 
 def _check_out(config: Config, out: Path) -> Path:
     real = Path(os.path.realpath(out))
+    # M5 final fix A: never in what a backup copies (M3); folded compares
+    fold = case_insensitive(real)
+    state = config.settings.db_path.parent
+    if _inside(real, state, fold):
+        raise BackupRefused(
+            f"--out {out} is inside the state dir {state}, which a backup"
+            f" copies (it would copy itself); fix: pick a directory outside {state}"
+        )
+    # end M5 final fix A
     for label, place in _agent_places(config):
-        where = Path(os.path.realpath(place))
-        if real == where or where in real.parents:
+        if _inside(real, place, fold):  # M5 final fix A: case-folded
             raise BackupRefused(
                 f"--out {out} is inside {label} ({place}), which an agent can"
-                " read; a backup holds secrets: pick a directory outside every"
-                " worktree, repo and account dir"
+                " read; a backup holds secrets; fix: pick a directory outside"
+                " every worktree, repo, account, plugin, gh and Linear dir"
             )
+    # M5 final fix A (M2): on a laptop, never where sandboxed Bash reads
+    if not config.settings.worker_user:
+        _check_laptop(config, out, real, fold)
+    euid = os.geteuid()  # M4: owners, below
+    # end M5 final fix A
     parent = real.parent
     try:
         pst = os.stat(parent)
@@ -246,6 +380,13 @@ def _check_out(config: Config, out: Path) -> Path:
             f"--out's parent {parent} is group- or world-writable; a backup"
             f" holds secrets: chmod go-w {parent}, or pick another --out"
         )
+    # M5 final fix A (M4): its owner could swap --out or read the backup
+    if pst.st_uid not in (euid, 0):
+        raise BackupRefused(
+            f"--out's parent {parent} belongs to {_user(pst.st_uid)}, who could"
+            " swap --out or read the backup; fix: pick a directory you own"
+        )
+    # end M5 final fix A
     try:
         ost = os.stat(real)
     except FileNotFoundError:
@@ -257,27 +398,87 @@ def _check_out(config: Config, out: Path) -> Path:
             f"--out {out} is group- or world-writable; a backup holds secrets:"
             f" chmod go-w {real}, or pick another --out"
         )
+    # M5 final fix A (M4)
+    if ost.st_uid not in (euid, 0):
+        raise BackupRefused(
+            f"--out {out} belongs to {_user(ost.st_uid)}, who could read the"
+            " backup; fix: pick a directory you own"
+        )
+    # end M5 final fix A
     return real
 
 
 # --- writing ------------------------------------------------------------------
 
 
+# M5 final fix A (M4): never through a symlink. --out is made with mkdir
+# (which never follows one) or must already be a real directory; either way
+# it is opened O_NOFOLLOW and checked by its fd (a directory, this user's or
+# root's, not group- or world-writable), and the backup directory is made
+# and checked relative to that fd. A symlink swapped in after `_check_out`
+# is refused with nothing written through it.
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
 def _make_dir(target: Path, now: datetime) -> Path:
-    if not target.exists():
+    euid = os.geteuid()
+    swapped = BackupRefused(
+        f"--out {target} is not a real directory of yours (a symlink swapped in"
+        " after the check?); no backup was written; fix: look at it, then run"
+        " the backup again"
+    )
+    try:
         os.mkdir(target, 0o700)
-        os.chmod(target, 0o700)
-    base = PREFIX + now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
-    n = 1
-    while True:
-        path = target / (base if n == 1 else f"{base}-{n}")
+        made = True
+    except FileExistsError:
+        made = False
+    except OSError as exc:
+        raise BackupRefused(
+            f"cannot create --out {target} ({exc.strerror}); fix: pick a"
+            " directory you own"
+        ) from None
+    try:
+        fd = os.open(target, _DIR_FLAGS)
+    except OSError:
+        raise swapped from None
+    try:
+        st = os.fstat(fd)
+        if (
+            not stat.S_ISDIR(st.st_mode)
+            or st.st_uid not in ((euid,) if made else (euid, 0))
+            or (not made and stat.S_IMODE(st.st_mode) & 0o022)
+        ):
+            raise swapped
+        if made:
+            os.fchmod(fd, 0o700)  # whatever the umask
+        base = PREFIX + now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+        n = 1
+        while True:
+            name = base if n == 1 else f"{base}-{n}"
+            try:
+                os.mkdir(name, 0o700, dir_fd=fd)
+            except FileExistsError:
+                n += 1
+                continue
+            except OSError as exc:
+                raise BackupRefused(
+                    f"cannot create a directory in --out {target}"
+                    f" ({exc.strerror}); fix: pick a directory you own"
+                ) from None
+            break
+        sub = os.open(name, _DIR_FLAGS, dir_fd=fd)
         try:
-            os.mkdir(path, 0o700)
-        except FileExistsError:
-            n += 1
-            continue
-        os.chmod(path, 0o700)  # whatever the umask
-        return path
+            if os.fstat(sub).st_uid != euid:
+                raise swapped
+            os.fchmod(sub, 0o700)  # whatever the umask
+        finally:
+            os.close(sub)
+        return target / name
+    finally:
+        os.close(fd)
+
+
+# end M5 final fix A
 
 
 def _dest(backup: Path, name: str) -> Path:
@@ -341,13 +542,48 @@ def _copy_file(src: Path, dest: Path) -> bool:
     return True
 
 
-def _allowlisted(config: Config, state: Path) -> list[tuple[str, str]]:
+# M5 final fix A
+_OWN = "--out or this backup (a backup never copies itself)"
+
+
+def _ids(paths: tuple[Path, ...]) -> set[tuple[int, int]]:
+    found = set()
+    for path in paths:
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        found.add((st.st_dev, st.st_ino))
+    return found
+
+
+def _is_one_of(path: Path, ids: set[tuple[int, int]]) -> bool:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return (st.st_dev, st.st_ino) in ids
+
+
+# end M5 final fix A
+
+
+def _allowlisted(
+    config: Config,
+    state: Path,
+    skip: tuple[Path, ...] = (),  # M5 final fix A: --out and the backup
+) -> list[tuple[str, str]]:
     """(name relative to the state dir, "" or why it is skipped), sorted."""
     found: list[tuple[str, str]] = []
+    own = _ids(skip)  # M5 final fix A
     pub = state / "publication"
     if os.path.lexists(pub):
         if os.path.islink(pub) or not pub.is_dir():
             found.append(("publication", "not a plain directory (never followed)"))
+        # M5 final fix A
+        elif _is_one_of(pub, own):
+            found.append(("publication", _OWN))
+        # end M5 final fix A
         else:
             for dirpath, dirnames, filenames in os.walk(pub):
                 folder = Path(dirpath)
@@ -355,8 +591,15 @@ def _allowlisted(config: Config, state: Path) -> list[tuple[str, str]]:
                     if os.path.islink(folder / d):
                         rel = _rel(folder / d, state)
                         found.append((rel, "a symlink (never followed)"))
+                    # M5 final fix A
+                    elif _is_one_of(folder / d, own):
+                        found.append((_rel(folder / d, state), _OWN))
+                    # end M5 final fix A
                 dirnames[:] = sorted(
-                    d for d in dirnames if not os.path.islink(folder / d)
+                    d
+                    for d in dirnames
+                    if not os.path.islink(folder / d)
+                    and not _is_one_of(folder / d, own)  # M5 final fix A
                 )
                 for f in sorted(filenames):
                     path = folder / f

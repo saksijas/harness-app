@@ -33,6 +33,7 @@ Failure modes, written down before the code:
 """
 
 import os
+import sqlite3  # M5 final fix A
 import time
 from pathlib import Path
 
@@ -207,6 +208,55 @@ async def test_an_id_with_terminal_escapes_is_not_echoed_raw(world, cfg, capsys)
     err = capsys.readouterr().err
     assert "\x1b" not in err and "‮" not in err and "\r" not in err
     one_line(err)
+
+
+# M5 final fix A
+# (5) (product review P2-1) the repair's write stays in the WAL while the
+#     daemon holds the database open, so doctor's immutable read (the
+#     `graph threads` line) still shows the workflow on LangGraph right after
+#     the repair and keeps telling the operator to run it.
+
+
+def _graph_threads_line(cfg: Path) -> str:
+    from switchboard.config import load_config
+    from switchboard.workflow.graph import acceptance
+
+    checks = acceptance.doctor_checks(
+        load_config(cfg), environ={}, daemon_user="me", uid_of=None
+    )
+    (line,) = [c.detail for c in checks if c.name == "graph threads"]
+    return line
+
+
+async def test_doctor_sees_the_repair_while_the_daemon_holds_the_wal(
+    world, cfg, capsys
+):
+    wf = lg_delivery(world)
+    db = world.config.settings.db_path
+    # doctor has seen the workflow on LangGraph (the daemon checkpointed)
+    world.core.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+    assert _graph_threads_line(cfg).startswith("1 active workflow on langgraph")
+    # the daemon's connection (world.core.conn) stays open across the repair
+    assert run_cli(cfg, wf, "python") == 0
+    capsys.readouterr()
+    assert _graph_threads_line(cfg).startswith("0 active workflows on langgraph")
+    ro = sqlite3.connect(f"{db.absolute().as_uri()}?mode=ro&immutable=1", uri=True)
+    try:
+        row = ro.execute(
+            "SELECT executor, executor_version FROM workflows WHERE id = ?", (wf,)
+        ).fetchone()
+        changed = ro.execute(
+            "SELECT count(*) FROM events WHERE subject_id = ?"
+            " AND kind = 'workflow.executor_changed'",
+            (wf,),
+        ).fetchone()[0]
+    finally:
+        ro.close()
+    assert tuple(row) == ("python", None)
+    assert changed == 1
+
+
+# end M5 final fix A
 
 
 async def test_the_repair_command_is_one_way(world, cfg, capsys):
