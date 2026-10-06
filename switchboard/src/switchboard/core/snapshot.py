@@ -224,6 +224,61 @@ def _stack_reviews(core: Core) -> dict[str, Any]:
 # end M4b Task 13
 
 
+# M4S final fix C
+# What workers wrote, for the orchestrator's user-message wakes only (their
+# prompt's snapshot and the `status` tool in them): every other wake runs in
+# a fresh session (orchestrator/agent.py), so this is how the user's own
+# session learns what runs did. Always fenced as data, never in
+# `status_snapshot` (which rides in other wakes and in /status).
+SUMMARY_CAP = 600  # characters of one run's latest idle summary
+NOTE_MESSAGES = 5  # the newest messages the orchestrator sent the user
+NOTE_MESSAGE_CAP = 500
+
+
+def idle_summary(core: Core, run_id: str) -> str:
+    """The summary of the run's latest turn ("" when it never went idle)."""
+    for event in reversed(core.events_for("run", run_id)):
+        if event["kind"] == "run.status" and event.get("status") == "idle":
+            return str(event.get("summary", ""))
+    return ""
+
+
+def worker_notes(core: Core) -> dict[str, str | None]:
+    """`run_summaries`: each idle manual run's latest summary (step runs are
+    the delivery engine's; the deliveries block follows them).
+    `messages_to_user`: the newest messages sent to the user, which other
+    sessions wrote after reading worker text. Each fenced as data (one
+    line per item, whitespace collapsed); None when there is nothing."""
+    from switchboard.workflow.prompting import fence
+
+    def line(text: str, cap: int) -> str:
+        return " ".join(text.split())[:cap]
+
+    runs = [r for r in core.list_runs(statuses=("idle",)) if r.step_id is None]
+    summaries = [
+        f"run {r.id}: {text}"
+        for r in runs[:LIST_CAP]
+        if (text := line(idle_summary(core, r.id), SUMMARY_CAP))
+    ]
+    rows = core.conn.execute(
+        "SELECT text FROM messages WHERE direction = 'orch_to_user'"
+        " ORDER BY rowid DESC LIMIT ?",
+        (NOTE_MESSAGES,),
+    ).fetchall()
+    sent = [line(str(row["text"]), NOTE_MESSAGE_CAP) for row in reversed(rows)]
+    return {
+        "run_summaries": fence("run_summaries", "\n".join(summaries))
+        if summaries
+        else None,
+        "messages_to_user": fence("messages_to_user", "\n".join(sent))
+        if sent
+        else None,
+    }
+
+
+# end M4S final fix C
+
+
 def _more(total: int, shown: int) -> str:
     return f" +{total - shown} more" if total > shown else ""
 

@@ -327,7 +327,12 @@ async def test_answer_and_escalate_routine_questions(world, tools):
     await ask  # the worker got its answer
     # An escalated routine question is the operator's.
     q2 = await world.raise_routine_question(escalated=False)
-    r2 = payload(await t.escalate_question({"question_id": q2.id, "note": "scope"}))
+    # M4S final fix C, a deliberate change: escalated inside its own routine
+    # wake (outside any wake it is refused, as answering is).
+    with t.in_wake("routine_question", question_ids=(q2.id,)):
+        r2 = payload(
+            await t.escalate_question({"question_id": q2.id, "note": "scope"})
+        )
     assert r2["escalated"] is True
     text = error_text(await t.answer_question({"question_id": q2.id, "text": "x"}))
     assert "escalated" in text
@@ -683,7 +688,9 @@ async def test_snapshot_fences_routine_question_text(world):
 #     server shadows Switchboard's, and its `ask_orchestrator` is
 #     auto-allowed as ours.
 
-ROUTINE_ONLY = ("status", "answer_question", "escalate_question", "reply_to_user")
+# M4S final fix C, a deliberate change: reply_to_user is refused there too
+# (a question's session sees its question, status and the answering tools).
+ROUTINE_ONLY = ("status", "answer_question", "escalate_question")
 
 
 def _blocked_calls(task_id: str, run_id: str) -> dict:
@@ -701,6 +708,8 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # M4b Task 13, a deliberate change: the stack tools are refused too.
         "create_stack_review": {"pr_urls": ["https://github.com/o/r/pull/1"]},
         "rerun_stack_review": {"review_id": "sr_1"},
+        # M4S final fix C, a deliberate change: the user's phone too.
+        "reply_to_user": {"text": "on it"},
     }
 
 
@@ -719,7 +728,8 @@ async def test_a_routine_wake_allows_only_answering_tools(world, tools, kind):
             text = error_text(await getattr(t, name)(args))
             assert "routine question" in text, (name, text)
         payload(await t.status({}))
-        assert (await t.reply_to_user({"text": "on it"})).get("is_error") is not True
+        # M4S final fix C, a deliberate change: reply_to_user is refused (in
+        # the loop above; was: it ran here).
     assert (deliveries(world), len(world.core.list_tasks())) == before
     assert world.core.get_run(run.id).status not in ("stopped", "done")
     assert world.core.get_task(manual.id).status == "draft"

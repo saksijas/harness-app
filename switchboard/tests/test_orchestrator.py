@@ -148,11 +148,16 @@ async def test_two_errors_reset_the_session_and_warn(core) -> None:
         ]
     )
     orch, warnings = make(core, brain)
-    await orch.handle(WakeEvent("run_idle", "Run r_1 finished"))
+    # M4S final fix C, a deliberate change: a user message (was run_idle).
+    # Only the user's own session is resumed and reset; a non-user wake runs
+    # in fresh sessions (tests/test_m4s_wake_sessions.py).
+    await orch.handle(WakeEvent("user_message", "Run r_1 finished"))
     assert brain.opened == ["s-old", None]
-    assert brain.prompts[1].startswith(RETRY_NOTE + "[run_idle] Run r_1 finished")
+    assert brain.prompts[1].startswith(
+        RETRY_NOTE + "[user_message] Run r_1 finished"
+    )
     assert brain.prompts[2].startswith(
-        RESET_NOTE + RETRY_NOTE + "[run_idle] Run r_1 finished"
+        RESET_NOTE + RETRY_NOTE + "[user_message] Run r_1 finished"
     )
     assert core.get_kv(SESSION_KEY) == "s-new"
     [event] = core.events_for("orchestrator", "orchestrator")
@@ -195,11 +200,16 @@ async def test_degraded_mode_warns_once_and_reports_recovery(core) -> None:
     assert "unavailable" in warnings[0] and "dropped" in warnings[0]
     await orch.handle(WakeEvent("run_idle", "second"))  # 1 error, no reset
     assert len(brain.prompts) == 4 and len(warnings) == 1
+    # M4S final fix C, a deliberate change: a run_idle wake's three attempts
+    # are fresh sessions, so nothing is reset (was: one session_reset) and
+    # the user's session id is never replaced by a non-user wake's (was:
+    # "s-up"). The user wake's reset: test_two_errors_reset_the_session_and_warn.
     resets = core.events_for("orchestrator", "orchestrator")
-    assert [e["kind"] for e in resets] == ["orchestrator.session_reset"]
+    assert [e["kind"] for e in resets] == []
     await orch.handle(WakeEvent("run_idle", "third"))
     assert len(warnings) == 2 and "recovered" in warnings[1]
-    assert core.get_kv(SESSION_KEY) == "s-up"
+    assert core.get_kv(SESSION_KEY) == "s-old"
+    # end M4S final fix C
     await orch.handle(WakeEvent("run_idle", "fourth"))
     assert len(warnings) == 2
 
@@ -224,7 +234,9 @@ async def test_failed_session_bookkeeping_still_resets_and_warns(
         [RuntimeError("1"), RuntimeError("2"), BrainReply("s-new", False, "ok")]
     )
     orch, warnings = make(core, brain)
-    await orch.handle(WakeEvent("run_idle", "x"))
+    # M4S final fix C, a deliberate change: a user message (was run_idle);
+    # only the user's session is resumed and reset.
+    await orch.handle(WakeEvent("user_message", "x"))
     # reopened after each crash; after the reset the old session is not resumed
     assert brain.opened == ["s-old", "s-old", None]
     assert len(warnings) == 1 and "reset" in warnings[0]
@@ -239,7 +251,9 @@ async def test_session_id_write_failure_is_an_error_not_a_silent_drop(
 
     monkeypatch.setattr(core, "set_kv", set_kv)
     orch, warnings = make(core, FakeBrain())
-    await orch.handle(WakeEvent("run_idle", "x"))
+    # M4S final fix C, a deliberate change: a user message (was run_idle):
+    # only the user's session id is ever written.
+    await orch.handle(WakeEvent("user_message", "x"))
     assert len(warnings) == 1 and "unavailable" in warnings[0]
 
 
