@@ -1,6 +1,6 @@
 # 012 — Tool gateway: one host-side door for every external tool (CLI first)
 
-**Status:** idea. It builds on M4S (005). Research-checked 2026-10-06; the new items are under "Next".
+**Status:** ready. It builds on M4S (005). Research-checked 2026-10-06; the new items are under "Next".
 **Added:** 2026-10-05, by the operator. Sources:
 - Uber Engineering, "Designing MCP Gateway: Uber's MCP Management Platform", https://www.uber.com/us/en/blog/designing-mcp-gateway/ . The operator pasted the full text. Uber reports "over 800 MCP servers and over 5000 tools".
 - An X thread: "I've changed all the MCPs for a CLI, much faster" and "one CLI replaces 10 MCPs… token usage is much lower".
