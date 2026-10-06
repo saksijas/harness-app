@@ -105,9 +105,9 @@
     ],
     "packet": {
       "ref": "q1/c1",
-      "required_correction": "revert the agent-configuration changes (.codex/config.toml); keep the rest of the work",
+      "required_correction": "revert the agent or CI configuration changes (.codex/config.toml); keep the rest of the work",
       "severity": "Critical",
-      "summary_plain": "The operator did not allow this change to agent configuration; undo it."
+      "summary_plain": "The operator did not allow this change to agent or CI configuration; undo it."
     },
     "prs": [
       [
@@ -419,7 +419,7 @@
           "agent_config_paths": [
             ".codex/config.toml"
           ],
-          "detail": "You denied the agent-configuration change; 1 correction is still required after 1 correction cycle.",
+          "detail": "You denied the agent or CI configuration change; 1 correction is still required after 1 correction cycle.",
           "error_kind": "cycle_cap"
         },
         "cap_packets": [

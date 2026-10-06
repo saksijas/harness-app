@@ -6,6 +6,12 @@ product decision taken without the operator is listed in "Decisions made unatten
 review" with its alternatives. The implementation plan is
 [`plans/2026-10-05-switchboard-m4s-security.md`](../plans/2026-10-05-switchboard-m4s-security.md).
 
+As built (2026-10-06): see the
+[execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md). Migration
+numbers below are the as-built ones: M4b's final fix round took migration 7, so **M4S
+takes migration 8, M4R takes 9 and M5 takes 10**. Tasks 19-21 were added during the build
+(§7.5, the pre-PR exfiltration scan, the orchestrator's queue and close gates).
+
 Inputs:
 - the read-only Rule-of-Two audit of `switchboard-m4b` at `5b4ad16` (kept in the session
   scratchpad as `ro2-audit.md`; its rows are quoted below as **A-1a … A-6c** with their
@@ -97,7 +103,7 @@ operator installs as root. The others are code or settings and are cheap to chan
 | S2 | Default Bash egress for Claude | **Empty.** No default domains. Each repo names its hosts in `repos.yaml` `egress.hosts` (exact hostnames). `DEFAULT_SANDBOX_DOMAINS` becomes `()`. | (b) keep `pypi.org`/`files.pythonhosted.org`/`registry.npmjs.org` by default: npm's registry accepts `npm publish` with any token, so it is an upload channel nobody chose; (c) registries only for install commands: the network cannot tell which command opened a connection, so this would rest on matching command strings, which E3 forbids. | §5.4 |
 | S3 | Which orchestrator tools need a user-message wake? | `send_to_run` (I4), plus `interrupt_run` and `stop_run`. All three act on a run because of text the orchestrator read, and worker text can arrive in a non-user wake. `answer_question` keeps its M4 rule (routine questions in their own wake). | (b) `send_to_run` only: the audit's minimum, but leaves two state changes steerable by worker text; (c) gate every tool: `answer_question` would break routine questions. | §3 |
 | S4 | Web tools | WebFetch and WebSearch are **removed for every worker role, builders included**, with no opt-in in M4S. Codex web search is disabled for every role. Backstops: `decide` denies both tools, and a Codex `webSearch` item in a run's stream fails the run. | (b) builders keep WebFetch behind "ask": on a server it would go through the builder's proxy, but WebSearch runs at the model provider and cannot be confined at all; the ask prompt is a human gate that operators learn to click through; (c) a per-repo opt-in: a follow-up if builders need docs, then with WebFetch only. | §4.2 |
-| S5 | Build-run permission hook | The same in-process `PreToolUse` hook as read-only runs, calling `decide` with `capability="build"`. `deny` and `ask` beat the repo's allow rules; `ask` reaches the operator through `can_use_tool`. | (b) `setting_sources=[]` for build runs: also drops the repo's CLAUDE.md and skills, which builders need; (c) strip `permissions` from the repo settings: rewriting the operator's files. | §4.3 |
+| S5 | Build-run permission hook | The same in-process `PreToolUse` hook as read-only runs, calling `decide` with `capability="build"`. `deny` and `ask` beat the repo's allow rules; `ask` reaches the operator through `can_use_tool`. | (b) `setting_sources=[]` for build runs: also drops the repo's CLAUDE.md and skills, which builders need; (c) strip `permissions` from the repo settings: rewriting the operator's files. As built: Task 19 adopted `setting_sources=[]` for every role after the research report (§7.5, divergence 7); builders get CLAUDE.md and skills as fenced data from a trusted commit, and this hook stays as defence in depth. | §4.3 |
 | S6 | Validation network | **Offline only, in every mode.** A `network: true` command is refused at admission (with a fix line) and by the validation step. The server's `check-worker` refuses `network=1` (exit 64). `validation.macos_network` and `linux_network` are kept but marked UNUSED. | (b) I7's per-repo opt-in plus an allowlist: E4 rules it out; (c) a networked "prepare" phase in the builder's namespace: a follow-up if a repo needs it. | §5.7 |
 | S7 | **(root)** Server egress mechanism | **One network namespace per role class**, with only `lo` inside, and **one socket-activated allowlisting proxy per namespace**. systemd creates the proxy's listening socket *inside* the namespace (`NetworkNamespacePath=` on the `.socket` unit), and the proxy process runs outside as user `sbproxy`. Namespaces: `sb-ro` (planner, reviewer, stack reviewer, orchestrator brain, account probes) and `sb-b-<alias>` (one per delivery repo, builders). Validation keeps its own per-command `--unshare-net` (no proxy). A root launcher, `sb-netns-exec`, enters the namespace and drops to the worker user. An nft rule in the host namespace drops any egress by `sbworker`/`sbcodex` as a backstop. | (b) an nft owner match per uid plus a redirect proxy: per user, not per role, and one host firewall (E1 says no); (c) a per-run bwrap namespace with a Unix-socket bridge: no root code, but it nests the agent CLIs' own sandboxes (bwrap, landlock) inside another bwrap, which may not start on hardened kernels; (d) named namespaces with veth pairs and routing: works, but needs addresses, routes and per-namespace nft rules, so more root state; (e) Squid or tinyproxy: large config surfaces, and they cannot refuse a name that resolves to a private address. | §5.2, §5.3 |
 | S8 | The proxy | Switchboard's own: about 200 lines of stdlib asyncio (`sb/egress/proxy.py`). It accepts `CONNECT host:443` only and matches hosts exactly (casefolded, trailing dot removed). It refuses IP literals, other ports, plain-HTTP requests, and names that resolve to loopback, private, link-local, CGNAT (Tailscale) or ULA addresses. No TLS interception, no credentials, no upstream proxy. One decision log line per connection, with no payload. | (b) tinyproxy with `FilterDefaultDeny`: no resolved-address check, regex filters invite wildcards; (c) Squid: far too large for this. | §5.3 |
@@ -105,13 +111,13 @@ operator installs as root. The others are code or settings and are cheap to chan
 | S10 | Model endpoints | Fixed per runtime in code, overridable per server in `egress.model_hosts`. Claude: `api.anthropic.com`, `console.anthropic.com`, `claude.ai`. Codex: `chatgpt.com`, `auth.openai.com`, `api.openai.com`. Every namespace gets the union (any role may run either runtime). The launcher sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. Live checklist item L2 confirms the exact names. | (b) per-runtime namespaces (`sb-ro-claude`, `sb-ro-codex`): twice the units for a small gain; (c) let the CLIs reach anything Anthropic or OpenAI own: needs wildcards (E3). | §5.4 |
 | S11 | Upload-capable hosts | Allowed when a repo lists them, because that is the operator's choice. Doctor WARNs and names them (`github.com`, `api.github.com`, `uploads.github.com`, `gitlab.com`, `registry.npmjs.org`, `upload.pypi.org`, `bitbucket.org`). | (b) refuse them outright: breaks git dependencies and npm installs that some repos need; (c) say nothing: hides a known channel. | §5.6 |
 | S12 | Laptop egress | Best effort. Claude's Bash sandbox gets the repo's hosts (none by default). The CLI process has no web tools. Codex keeps `networkAccess: false`, and its approved command escapes stay a human decision. Doctor prints a WARN line `egress: laptop best effort` that lists what is enforced and what is not. | (b) macOS `pf` anchors or Linux nft per uid on laptops: needs root on the operator's machine and a second user; (c) refuse laptop mode: the operator runs it. | §5.5, §10 |
-| S13 | MCP | Claude runs always get `strict_mcp_config=True`. With `allow_mcp`, Switchboard passes the pinned servers itself, after checking them. Codex: every `mcp_servers` entry from any layer except Switchboard's own session flags is turned off, the account's `user` layer included, unless it is pinned. A pin is the canonical server definition plus the sha256 of the command file and of every argument that names an existing file. Commands must be absolute paths outside any agent-writable directory. Pins are stored in the database (migration 7) and set by the operator with `switchboard repo mcp-pin`. A mismatch refuses the start with the reason and the fix. A re-pin supersedes the old row and never deletes it. | (b) pins in `repos.yaml`: no audit trail, and the file is hand-edited; (c) pin the definition only: a swapped binary at the same path would pass; (d) leave the account layer on and only report it: an account's own server loads into read-only roles, which is the audit's 4b gap. | §6 |
+| S13 | MCP | Claude runs always get `strict_mcp_config=True`. With `allow_mcp`, Switchboard passes the pinned servers itself, after checking them. Codex: every `mcp_servers` entry from any layer except Switchboard's own session flags is turned off, the account's `user` layer included, unless it is pinned. A pin is the canonical server definition plus the sha256 of the command file and of every argument that names an existing file. Commands must be absolute paths outside any agent-writable directory. Pins are stored in the database (migration 8) and set by the operator with `switchboard repo mcp-pin`. A mismatch refuses the start with the reason and the fix. A re-pin supersedes the old row and never deletes it. | (b) pins in `repos.yaml`: no audit trail, and the file is hand-edited; (c) pin the definition only: a swapped binary at the same path would pass; (d) leave the account layer on and only report it: an account's own server loads into read-only roles, which is the audit's 4b gap. | §6 |
 | S14 | Per-role tool allowlists | Fixed profiles in code (`sb/runtimes/tool_profiles.py`), recorded in `PersonaSnapshot.tools` and passed to Claude as `tools=`. The **Task** tool (subagents) is in no profile in M4S. Personas cannot edit profiles. | (b) persona-editable profiles: a persona edit could hand a reviewer Bash with network; (c) `disallowed_tools` only: a new CLI tool would be on by default. | §4.1 |
 | S15 | Credentials | Server: doctor FAILs when `sbworker` or `sbcodex` has `~/.ssh` keys, `~/.git-credentials`, `~/.netrc`, `~/.config/gh`, or a `credential.*` entry in their global or the system git config. Everywhere: `SSH_AUTH_SOCK`, `SSH_ASKPASS` and `GIT_ASKPASS` are scrubbed from worker environments, and the build git pin gains `credential.helper=` (empty, which resets the helper list). Laptop: doctor WARNs when the osxkeychain helper is configured and a repo lists a git host. | (b) a sandbox rule denying `git-credential-osxkeychain`: Claude's sandbox settings cannot deny execution, and `security` reaches the Keychain over mach-lookup anyway; (c) refuse to run on a laptop with a Keychain helper: almost every Mac has one. | §7 |
 | S16 | Laptop `.git/config` tampering (A-1b) | Core records the sha256 of each repo's `.git/config` at registration (or at first use after the upgrade). Before every daemon `git worktree add` on a laptop it compares the hash and refuses on a mismatch. `switchboard repo trust-git-config <alias>` re-records it after the operator has looked. | (b) chattr-like immutability on macOS (`chflags uchg`): the operator's own git would fail too; (c) accept the risk as M4 did. | §8 |
 | S17 | `sandbox.enabled: false` on a server | Refused when the config loads in server mode. Laptops keep the current doctor FAIL. | (b) doctor FAIL only (today): the daemon still runs builders without a Bash sandbox. | §5.3 |
 | S18 | Tracker secrets per intake source | `IntakeSource` gains `secret_envs` and `secret_dirs`. The tracker-token test is parametrized over `intake.SOURCES` and over every secret the config knows (gh, Linear, Telegram). A source without the attributes fails the test. | (b) a hand-written list in the test: a new source (010, GitHub Issues) would be missed. | §7.4 |
-| S19 | Migration number | **M4S takes migration 7. M5 shifts to 8.** | — | §11 |
+| S19 | Migration number | As built: **M4S takes migration 8** (M4b's final fix round took 7, after this table was written); **M4R takes 9 and M5 takes 10.** | — | §11 |
 | S20 | Rule of Two as code | `sb/security/rule_of_two.py` derives each role's A, B and C legs from the effective run options the real runtimes build, the egress plan, the tool profile and the orchestrator's wake table. The per-role tests and a doctor line both use it. | (b) a static table in a test: it would pass after a regression in the code it describes. | §9 |
 | S21 | Dashboard | No new pages. Doctor and the CLI carry M4S. The existing setup panel shows `tools` and `egress` because they are fields of the stored snapshot and setup. | (b) a Security page: useful later, not needed to close the gaps. | §13 |
 
@@ -280,10 +286,13 @@ capability gets the `PreToolUse` hook, which calls `decide(..., spec.capability,
   `Bash(curl:*)`, `WebFetch`) can no longer approve the call before `can_use_tool` runs. The
   CLI routes the ask to `can_use_tool`, and that asks the operator.
 
-`setting_sources=["project"]` stays, so CLAUDE.md, skills and the repo's `env` check
-(`agent_setup.claude_env_problem`) still apply. Repo *hooks* in `.claude/settings.json` still
-run (`agent_setup.py:342-383` describes them). Their policy belongs to M4R, see Non-goals. On
-a server they run inside the builder's namespace like everything else.
+As planned, `setting_sources=["project"]` was to stay, so that CLAUDE.md, skills and the
+repo's `env` check (`agent_setup.claude_env_problem`) still applied and repo *hooks* in
+`.claude/settings.json` still ran (their policy belonging to M4R). **As built (Task 19), every
+Claude session of every role passes `setting_sources=[]`**: no CLAUDE.md, `.claude/rules`,
+skills, project settings `env` or hooks load from a checkout, and auto-memory is off. Core
+gives the repo's instructions to the agent as fenced data read at a trusted commit (§7.5).
+This hook stays on every capability as defence in depth (divergence 7, §19).
 
 ## 5. Egress
 
@@ -676,7 +685,7 @@ planted in a branch steer 7 of 9 models, where the same text in a PR body mostly
 
 ## 8. Laptop `.git/config` guard (A-1b, S16)
 
-- `repo_guards(repo, git_config_sha256, recorded_at, recorded_by)` (migration 7). It is
+- `repo_guards(repo, git_config_sha256, recorded_at, recorded_by)` (migration 8). It is
   recorded by `switchboard repo add` and, for repos registered earlier, on the first daemon
   start after the upgrade (recorded_by `upgrade`).
 - On a laptop (no `worker_user`), every daemon `git worktree add` (`core/worktrees.py`
@@ -748,10 +757,11 @@ fakes and no agent started, and FAILs on any violation.
 | Workers cannot read Core's secrets | **Enforced** (0700 dirs, `denyRead`, masks) | Claude Bash `denyRead` + home confinement; **Codex reads everything** (accepted, unchanged, doctor WARN) |
 | `.git/config` cannot be tampered with between runs | `chattr +i` (doctor) | Hash guard before every `git worktree add` (§8) |
 
-## 11. Data model: migration 7
+## 11. Data model: migration 8
 
-Additive, on the M3a mechanism, after M4b's version 6. **M4S takes 7; the M5 plan, when
-written, uses 8.** The roadmap and the plans README note the shift.
+Additive, on the M3a mechanism, after M4b's versions 6 and 7 (M4b's final fix round took 7
+for `stack_snapshots.trusted_base_sha`). **M4S takes migration 8; M4R takes 9 and M5
+takes 10.** The roadmap and the plans README note the shift.
 
 ```sql
 CREATE TABLE mcp_pins (
@@ -844,11 +854,21 @@ sandbox:
 | `git config guard` | laptop | every repo has a guard and it matches | `switchboard repo trust-git-config <alias>` |
 | `rule of two` | both | the evaluator finds no role with all three legs | names the role and the legs |
 
-**API:** `GET /api/doctor` already shows these lines. `RunSetupOut` gains `tools` and
-`egress` (namespace, hosts sha), read from the stored snapshot and setup. There are no new
-routes.
+**API:** no doctor route exists. This section first claimed a doctor route (`GET
+/api/doctor`) showing these lines; there is none (it answers 404), and M4S did not build
+one: the doctor lines are on the CLI only (`switchboard doctor`). The run detail's `setup`
+(`SetupOut`; the plan's name was `RunSetupOut`) gains `tools` and `egress` (namespace,
+hosts sha), read from the stored snapshot and setup. There are no new routes.
 
 ## 14. Upgrade and deploy steps (server)
+
+As built (Task 10), the order differs from the list below: the nft backstop is loaded
+**last**, after `switchboard egress status` shows every namespace ready (loaded earlier, it
+cuts off the old daemon's runs, which still start in the host namespace); the proxy unit
+reads its hosts file through `LoadCredential=` (systemd 248 or later), and the staging dir
+is created before `egress render`. `switchboard/deploy/README.md`, "Upgrading to M4S", has
+the ten as-built steps and the rollback (`systemctl disable --now
+'switchboard-egress@*.socket'`).
 
 Before upgrading:
 1. `switchboard doctor` on the old version. Then
@@ -856,8 +876,14 @@ Before upgrading:
    will be refused. Make their checks offline first (§5.7).
 2. Decide each delivery repo's `egress.hosts`, starting from the hosts its lockfiles fetch
    from. Add them to `repos.yaml`. Builders that need no network need none.
+3. (As built) `sandbox.network_allowed_domains` takes exact hostnames only, like
+   `egress.hosts`: an old wildcard (`*.npmjs.org`), IP, port or scheme there now fails the
+   config load. Move each host to the repos that need it and empty the list.
 
 Upgrade (root unless noted):
+0. (As built) Back up the database before anything else (the online backup of
+   `/var/lib/switchboard/switchboard.db`, deploy README "Upgrading to M4S", step 0): the
+   daemon migrates it to schema 8 at its first start, and a rollback needs this copy.
 1. Create the proxy user: `useradd --system --no-create-home --shell /usr/sbin/nologin
    sbproxy`.
 2. Install the new deploy files (root:root 0755 unless stated):
@@ -872,7 +898,7 @@ Upgrade (root unless noted):
 3. `install -d -m 0755 /etc/switchboard/egress`, and
    `install -d -m 0750 -o switchboard -g switchboard /srv/switchboard/egress-staging`.
 4. Upgrade the package (`/opt/switchboard/venv`) and run the migration (the daemon runs
-   migration 7 at start).
+   migration 8 at start).
 5. As the daemon user: `sudo -u switchboard switchboard egress render`.
 6. `sudo /usr/local/libexec/switchboard/egress-setup`. It creates the namespaces, installs
    the hosts files and starts the sockets and proxies.
@@ -888,7 +914,13 @@ render`, then `sudo …/egress-setup`. Until then, builder runs of that repo ref
 with that fix line.
 
 **Rollback:**
-- The old package ignores migration 7's tables.
+- **Rollback needs the pre-upgrade database backup (step 0).** This section first said the
+  old package ignores migration 8's tables; it does not: an older build refuses a database
+  whose schema is newer than it knows (`SchemaTooNew`, "database is at schema version 8;
+  this build knows up to 7"). Roll back by stopping the daemon, moving the schema-8 file
+  (with its `-wal` and `-shm`) aside, never deleting it, and putting the step-0 backup in
+  its place. What the new build recorded after the upgrade stays only in the moved-aside
+  file.
 - The old wrappers still work: `sudoers` keeps the direct lines.
 - `systemctl disable --now 'switchboard-egress@*'` stops the proxies. Namespaces are left in
   place (never deleted).
@@ -960,7 +992,7 @@ Run on the server as root and the daemon user, after the upgrade, with real outp
 | `workflow/publication.py` | question text "agent or CI configuration" |
 | `orchestrator/tools.py`, `orchestrator/policy.py` | wake gate on three tools; `USER_WAKE_TOOLS`, `UNGATED_TOOLS` |
 | `config.py` | `DEFAULT_SANDBOX_DOMAINS = ()`; `EgressSettings`; `RepoConfig.egress`; server-mode sandbox refusal; `CORE_SECRETS` |
-| `core/migrations.py` | version 7 |
+| `core/migrations.py` | version 8 |
 | `core/personas.py`, `core/persona_resolve.py` | `PersonaSnapshot.tools`, `.codex`; defaults in `from_json` |
 | `runtimes/tool_profiles.py` (new) | the profiles |
 | `runtimes/policy.py` | web tools denied first |
@@ -1016,7 +1048,8 @@ behaviour and keep the intent. The code wins.
 5. **M4's macOS and Linux network opt-ins** (`validation.macos_network`, `linux_network`)
    are UNUSED (S6).
 6. **The roadmap** had M5 next after M4b and migration 7 unassigned. It now reads M4b → M4S
-   → M4R → M5, and M5 uses migration 8.
+   → M4R → M5. As built, M4b's final fix round took migration 7, so M4S takes 8, M4R 9
+   and M5 10.
 7. **S5 (b) and §4.3.** S5 rejected `setting_sources=[]` because builders need CLAUDE.md
    and skills, and §4.3 kept `["project"]`. Task 19 adopts `[]` for every role after the
    research report and gives the files back as fenced data from a trusted commit (§7.5).

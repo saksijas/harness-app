@@ -118,7 +118,10 @@ def test_m4_agent_config(tmp_path, monkeypatch):
         assert w.fake("codex").started == []
         _, prompt = w.fake("claude").resumed[-1]
         assert f"[{q['id']}/c1]" in prompt
-        assert "the operator, who denied the change to agent configuration" in prompt
+        # M4S Task 18 (deliberate change: agent or CI configuration wording)
+        assert (
+            "the operator, who denied the change to agent or CI configuration" in prompt
+        )
 
         # The builder reverts the file; c2 has no agent-config paths.
         ws = a.workspace(crun)

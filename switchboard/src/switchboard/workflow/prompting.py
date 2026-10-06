@@ -116,7 +116,9 @@ FIXUP_KINDS["linear_refs"] = (
 CORRECTION_SOURCES = {
     "review": "the independent review",
     "validation": "Core's validation of the required commands",
-    "agent_config": "the operator, who denied the change to agent configuration",
+    # M4S Task 18: the gate covers CI config too (spec §2 wording).
+    "agent_config": "the operator, who denied the change to agent or CI configuration",
+    # end M4S Task 18
     # M4S Task 20
     "exfil_scan": (
         "the operator, who sent the change back after the pre-PR scan found a "

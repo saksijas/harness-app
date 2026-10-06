@@ -138,17 +138,20 @@ class StackKind:
         bottom = prs[0].number if prs else 0
         paths += [f"below #{bottom} {x}" for x in below]
         parts = []
+        # M4S Task 18: the gate covers CI config too (spec §2 wording).
         if changed:
             parts.append(
-                f"PR {nums} of this stack changes {n} agent-configuration"
+                f"PR {nums} of this stack changes {n} agent or CI configuration"
                 f" file{'s' if n != 1 else ''}."
             )
         if below:
             k = len(below)
             parts.append(
-                f"The base branch below PR #{bottom} carries {k} agent-configuration"
-                f" file{'s' if k != 1 else ''} that the default branch does not."
+                f"The base branch below PR #{bottom} carries {k} agent or CI"
+                f" configuration file{'s' if k != 1 else ''} that the default"
+                " branch does not."
             )
+        # end M4S Task 18
         slug = facts.repo_slug
         body = {
             "gate": "stack_config",

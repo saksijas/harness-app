@@ -31,7 +31,7 @@
       {
         "packet": {
           "ref": "q1/c1",
-          "required_correction": "revert the agent-configuration changes (.github/workflows/ci.yml); keep the rest of the work"
+          "required_correction": "revert the agent or CI configuration changes (.github/workflows/ci.yml); keep the rest of the work"
         },
         "pushed": {
           "branch": null,

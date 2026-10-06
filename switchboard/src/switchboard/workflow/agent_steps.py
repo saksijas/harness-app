@@ -697,11 +697,13 @@ class AgentSteps:
             view,
             step,
             error_kind="agent_config_not_allowed",
+            # M4S Task 18: the gate covers CI config too (spec §2 wording).
             detail=(
-                f"candidate c{cand.seq} changes agent configuration "
+                f"candidate c{cand.seq} changes agent or CI configuration "
                 f"({', '.join(cand.agent_config_paths[:10])}) that the operator "
                 "has not allowed; no reviewer was started"
             ),
+            # end M4S Task 18
             actions=["retry_validation", "manual", "cancel"],
             plan={
                 "retry_validation": {

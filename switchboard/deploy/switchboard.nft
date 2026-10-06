@@ -1,5 +1,8 @@
-# Fallback only (see README, "Tailscale serve"): when the API listens on
-# 127.0.0.1:8700 instead of the Unix socket, the worker user must not reach it.
+# M4S Task 18 (was "Fallback only"): load this file on every server
+# (deploy/README.md, step 10). The first rule is for the fallback (README,
+# "Tailscale serve"): when the API listens on 127.0.0.1:8700 instead of the
+# Unix socket, the worker user must not reach it.
+# end M4S Task 18
 # drop, not reject: `switchboard doctor` counts a timed-out connection as
 # DENIED, while "connection refused" reads as "nothing is listening" (FAIL).
 # M4S Task 10: the second rule (the egress backstop) is not a fallback: load

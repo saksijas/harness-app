@@ -116,12 +116,43 @@ sandbox:
   enabled: true
   # M4S: empty. Each repo lists the exact hosts its builder may reach in
   # repos.yaml (`egress: {hosts: [pypi.org, files.pythonhosted.org]}`).
-  # Anything listed here is added to every builder run; exact hostnames
-  # only (a wildcard is a config error). github.com and registry.npmjs.org
-  # accept uploads: add one only if a build truly needs it; doctor warns.
+  # Anything listed here is added to every builder run's Claude sandbox
+  # (doctor WARNs `sandbox domains`; on a server the namespace's proxy still
+  # refuses a host the repo does not list); exact hostnames only (a wildcard
+  # is a config error). github.com and registry.npmjs.org accept uploads:
+  # add one only if a build truly needs it; doctor warns.
   network_allowed_domains: []
   excluded_commands: []
 #
+# --- Egress (M4S) -------------------------------------------------------------
+# Server mode: every agent CLI runs in its role's network namespace, whose
+# only way out is that namespace's allowlisting proxy (CONNECT host:443 to
+# exact hosts): sb-ro (planner, reviewers, stack reviewer, orchestrator,
+# account probes and logins) reaches the model hosts below; sb-b-<alias>
+# (builders of a repo with a validation block) reaches them plus the repo's
+# own `egress.hosts` (repos.yaml). Nothing else is reachable by default.
+# Laptop: best effort, the Claude Bash sandbox only (doctor's `egress` line
+# says what holds). After any change to a host list, as the daemon user
+# `switchboard egress render`, then as root
+# `sudo /usr/local/libexec/switchboard/egress-setup` (deploy/README.md, step
+# 6d). Every key below has a working default: uncomment `egress:` and the
+# keys you change.
+# egress:
+#   # auto: namespaces and proxies in server mode, best effort on a laptop.
+#   # off: laptop only (a config error in server mode); every run's Claude
+#   # sandbox then gets sandbox.network_allowed_domains, as before M4S.
+#   mode: auto
+#   # Where `switchboard egress render` writes the hosts files (absolute;
+#   # unset: /srv/switchboard/egress-staging, egress-setup's default; any
+#   # other dir needs `egress-setup --staging DIR`).
+#   staging_dir: /srv/switchboard/egress-staging
+#   # Model API and login hosts per runtime: exact hostnames, no wildcard.
+#   # Every namespace reaches the union of both lists; a runtime left out
+#   # keeps these defaults. Live check L2 records what the CLIs contact.
+#   model_hosts:
+#     claude: [api.anthropic.com, console.anthropic.com, claude.ai]
+#     codex: [chatgpt.com, auth.openai.com, api.openai.com]
+
 # --- Deliveries (M4) ----------------------------------------------------------
 # chat -> plan -> plan gate -> build -> validate -> review -> PR. Every key
 # below has a working default: uncomment `delivery:` and the keys you change.

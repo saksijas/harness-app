@@ -211,7 +211,9 @@ def cap_detail(source: str, corrections: int, cycles: int) -> str:
     after = f"after {_count(cycles, 'correction cycle')}"
     still = f"{n} {'is' if corrections == 1 else 'are'} still required {after}"
     if source == "agent_config":
-        return f"You denied the agent-configuration change; {still}."
+        # M4S Task 18: the gate covers CI config too (spec §2 wording).
+        return f"You denied the agent or CI configuration change; {still}."
+        # end M4S Task 18
     if source == "validation":
         return f"Required validation still fails; {still}."
     who = CORRECTION_SOURCES.get(source, source)

@@ -38,8 +38,39 @@ repos: []
 #     # a worker finds here and FAILs a mapping to a skill the repo lacks.
 #     # roles: {plan: platform-spec, build: platform-implement, review: platform-review, qa: platform-qa}
 #     # Repo MCP servers are off by default: Claude runs use --strict-mcp-config,
-#     # Codex runs turn off every project-layer server (and say which).
-#     # allow_mcp: false  # true lets this repo's .mcp.json / .codex MCP servers run
+#     # Codex runs turn off every server of every config layer, a Codex
+#     # account's own config.toml included (and say which).
+#     # M4S: with allow_mcp: true only the servers you pinned load: run
+#     # `switchboard repo mcp-pin <alias>` (it reads .mcp.json and
+#     # .codex/config.toml at the default branch, shows each command and its
+#     # sha256, and asks). Every start re-checks the definition and the command
+#     # file; a change refuses the run until you pin again. An npx/uvx launcher
+#     # or a command inside a worktree or /tmp cannot be pinned.
+#     # allow_mcp: false  # true lets this repo's pinned MCP servers run
+#     # --- Egress (M4S) ------------------------------------------------------
+#     # The exact hosts this repo's builder may reach besides the model hosts:
+#     # its namespace's proxy on a server, its Claude Bash sandbox everywhere.
+#     # Empty (the default): none, so a build that installs packages needs its
+#     # index here. Exact hostnames only: a wildcard (*.npmjs.org), an IP, a
+#     # port or a scheme is a config error; at most 32. Hosts that accept
+#     # uploads (github.com, registry.npmjs.org, ...) work, but doctor WARNs
+#     # (`upload-capable hosts`): prefer a read-only mirror. After a change, as
+#     # the daemon user `switchboard egress render`, then as root
+#     # `sudo /usr/local/libexec/switchboard/egress-setup` (until then this
+#     # repo's builder runs refuse to start on a server, with that fix).
+#     egress:
+#       hosts: [pypi.org, files.pythonhosted.org]
+#     # --- Exfiltration scan (M4S) -------------------------------------------
+#     # Before the first push, Core scans everything the push would upload
+#     # (each new commit's added lines, messages and paths) for secrets,
+#     # encoded secrets, high-entropy blobs, new URL hosts and env or ps dumps.
+#     # A finding stops publication with a question: Allow publish, Back to
+#     # the builder or Cancel. Paths matching these patterns are skipped (test
+#     # fixtures with fake secrets): relative, `**` spans directories; a
+#     # pattern matching every path, an absolute one or one with `..` is a
+#     # config error. Operator config only: nothing in the repo can set it.
+#     exfil_scan:
+#       ignore_paths: [tests/fixtures/**]
 #     # --- Deliveries (M4) ---------------------------------------------------
 #     # A repo can be delivered to (chat "deliver: ...", the dashboard's Deliver
 #     # mode) once it has `github:` and a `validation:` block; without them its
@@ -53,25 +84,28 @@ repos: []
 #     # as sbworker in bubblewrap (deploy/check-worker); laptop: bwrap on
 #     # Linux, sandbox-exec on macOS (best effort). The command gets a fixed
 #     # environment (PATH=/usr/local/bin:/usr/bin:/bin, CI=1, HOME and TMPDIR
-#     # inside the checkout's .switchboard/), no credentials and no network
-#     # unless `network: true`. `commands: []` is allowed (nothing to run).
+#     # inside the checkout's .switchboard/), no credentials and no network.
+#     # M4S: validation is always offline. A command with `network` set to true
+#     # is refused: the repo's deliveries are refused at admission, and doctor
+#     # FAILs `validation network`. Make the checks work without the network
+#     # (commit a lockfile and a vendored or cached dependency set; run tools
+#     # with their offline flag). `commands: []` is allowed (nothing to run).
 #     validation:
 #       commands:
-#         - name: deps            # lowercase, digits, '-', '_'; at most 32
-#           run: [uv, sync, --frozen]   # an argv list, never a shell string
-#           network: true         # this one downloads
-#           timeout_seconds: 600  # 1..7200, default 1200
-#         - name: tests
-#           run: [uv, run, --offline, pytest, -q]
+#         - name: tests           # lowercase, digits, '-', '_'; at most 32
+#           run: [uv, run, --offline, pytest, -q]   # an argv list, never a shell string
 #           cwd: .                # relative to the checkout, no '..'
 #           required: true        # default; a failure sends the builder back
+#           timeout_seconds: 600  # 1..7200, default 1200
+#           network: false        # the default; M4S: true is refused
 #         - name: lint
 #           run: [uv, run, --offline, ruff, check, .]
 #           required: false       # advisory: recorded, never fails validation
-#       # macOS laptops refuse `network: true` commands unless this is true
-#       # (sandbox-exec cannot confine an open network the way bwrap does).
-#       macos_network: false
-#       linux_network: false   # a Linux laptop's own opt-in (M4 final security review)
+#       # UNUSED since M4S: macos_network and linux_network (the old laptop
+#       # opt-ins) are ignored; an old repo list that sets them still loads, and
+#       # doctor's `validation network` WARNs until they are taken out.
+#       # macos_network: false
+#       # linux_network: false
 #     # A checklist file the reviewer must apply, read at the candidate's base
 #     # commit on the target branch (never from the candidate, which the
 #     # builder wrote). Relative to the repo root; doctor checks it exists.
