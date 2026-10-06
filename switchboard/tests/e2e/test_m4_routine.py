@@ -586,7 +586,15 @@ def _codex_plan(w: World) -> dict:
     tid = w.admit(
         "Queue 409", "Make POST /queue answer 409 for a locked task.", plan=pid
     )
-    plan = w.wait(lambda: w.step("plan", "running"), "the plan run", 60)
+    # M5 Task 12: under LangGraph the scripted plan run (one instant turn) can
+    # finish before the admission settles (a graph invocation pauses after
+    # its saves; the fake run is quicker): its step is then already succeeded.
+    plan = w.wait(
+        lambda: w.step("plan", "running") or w.step("plan", "succeeded"),
+        "the plan run",
+        60,
+    )
+    # end M5 Task 12
     prun = w.wait(lambda: w.run_of(plan), "the plan run row")
     assert prun["runtime"] == "codex" and prun["account"] == "codex-a"
     gate = w.wait(w.question, "the plan gate", 60)

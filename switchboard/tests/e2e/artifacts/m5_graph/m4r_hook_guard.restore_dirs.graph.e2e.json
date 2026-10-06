@@ -1,0 +1,128 @@
+{
+  "diverged": 0,
+  "interrupts": [
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        "st2",
+        "running",
+        null,
+        null,
+        "q1"
+      ],
+      "question_id": "q1",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": "st2"
+    },
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        null,
+        null,
+        null,
+        null,
+        "q2"
+      ],
+      "question_id": "q2",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": null
+    },
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        null,
+        null,
+        null,
+        null,
+        "q3"
+      ],
+      "question_id": "q3",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": null
+    }
+  ],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "plan",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "await_outcome",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "plan",
+      "st1",
+      "ReadOutput:st1"
+    ],
+    [
+      "plan_gate",
+      "st2",
+      "RaiseGate:st2"
+    ],
+    [
+      "await_outcome",
+      "st2",
+      "RaiseGate:st2"
+    ],
+    [
+      "build",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "await_outcome",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "build",
+      "st3",
+      "ReadOutput:st3"
+    ],
+    [
+      "freeze",
+      "st4",
+      "RunCoreStep:st4"
+    ],
+    [
+      "validate",
+      "st5",
+      "RunCoreStep:st5"
+    ],
+    [
+      "await_outcome",
+      "st5",
+      "RunCoreStep:st5"
+    ],
+    [
+      "build",
+      "st6",
+      "StartAgentStep:st6"
+    ],
+    [
+      "await_outcome",
+      "st6",
+      "StartAgentStep:st6"
+    ],
+    [
+      "build",
+      "st7",
+      "StartAgentStep:st7"
+    ]
+  ]
+}

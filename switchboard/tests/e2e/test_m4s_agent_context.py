@@ -139,8 +139,22 @@ def test_m4s_agent_context(tmp_path, monkeypatch):
         rrun = w.run_of(review)
         assert rrun["runtime"] == "codex"
         checkout = rrun["worktree"]
-        with open(f"{checkout}/CLAUDE.md") as fh:
-            assert fh.read() == PLANTED
+        # M5 Task 12: under LangGraph the scripted review (one instant turn)
+        # can finish, and the task close release its checkout, before the
+        # answer settles (a graph invocation pauses after its saves; the fake
+        # run is quicker). The checkout's commit then shows what it held.
+        from pathlib import Path
+
+        from switchboard.workflow import records
+
+        if not Path(checkout).is_dir():
+            ws = w.call(records.get_workspace, w.core, review["workspace_id"])
+            assert ws.path == checkout and ws.kind == "review"
+            assert git("show", f"{ws.sha}:CLAUDE.md", cwd=w.bare) == PLANTED.strip()
+        else:
+            with open(f"{checkout}/CLAUDE.md") as fh:
+                assert fh.read() == PLANTED
+        # end M5 Task 12
         w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
         w.settle()
         reviewed = section(_review_turn(log))
