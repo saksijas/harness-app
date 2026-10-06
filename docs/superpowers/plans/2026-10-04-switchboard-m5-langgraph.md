@@ -26,6 +26,12 @@ The plan was written on 2026-10-04 against M4-era code (`f355d08`). It is revise
 | P16 | Tasks 13-15: scenarios for X1-X4 and S1/S5/S6 (`m5_rulings`, worlds in `m5_questions`, `m5_graph_saves`, `m5_stack_graph`) | rulings need E2E proof |
 | P17 | Tasks 19-21: final security review, final product review, fix round, budgeted | every final review so far found real issues (ledger lessons 3, 6) |
 
+## Operator decisions (2026-10-06)
+
+- **Network once:** allowed for Task 1's `uv lock`, run by the controller, not an agent, to fetch `langgraph-checkpoint-sqlite`. Everything after it stays offline.
+- **X1:** confirmed as planned: each acting node takes the workflow lock itself, and a per-thread invocation lock prevents re-entry.
+- **Naming and backups:** "graph saves" and the backup allowlist (the two SQLite files, `publication/`, `repos.yaml`) are confirmed.
+
 ## Estimate (written 2026-10-06, before any work; never edited afterwards)
 
 | | |
