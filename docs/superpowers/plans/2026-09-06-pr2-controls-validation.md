@@ -36,7 +36,7 @@ No extra scheduler, polling model, custom build system or new telemetry database
 
 ## Task 3: Live evidence and disposition
 
-Evidence destination: [PR2 controls Task 3 evidence](2026-09-06-pr2-controls-validation-evidence.md). The [archived throughput plan](../../archive/plans/2026-09-06-pr2-throughput-experiments.md) and its trial identities remain unchanged.
+Evidence destination: [PR2 controls Task 3 evidence](2026-09-06-pr2-controls-validation-evidence.md). The archived throughput plan (`docs/archive/plans/2026-09-06-pr2-throughput-experiments.md`) and its trial identities remain unchanged.
 
 - [ ] Record exact ordinary sample counts and runtime/model/package/policy/Commit attribution.
 - [ ] Retain >=90% automatic eligible useful dispatch within two minutes and the four continuity transition SLOs.

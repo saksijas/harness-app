@@ -7,7 +7,7 @@
 > setting exists; the configurable bounds are the light/heavy descendant-tree RSS classification),
 > and the [publication record](../plans/2026-09-12-design-publication.md) now says these documents
 > were merged. Issue dispositions and the [audit](../plans/2026-09-12-harness-implementation-refactoring-audit.md)'s
-> measurements stay a 2026-09-12 snapshot; [adoption notes](../../infra-418-candidate-notes.md)
+> measurements stay a 2026-09-12 snapshot; adoption notes (`docs/infra-418-candidate-notes.md`)
 > record what has landed since. One operator-directed amendment was made the same day: six
 > sub-agents is the target occupancy whenever that much useful independent work exists (it
 > previously read "never a target occupancy"), matching the INFRA-407 lead prompt.
@@ -22,7 +22,7 @@ Status: Target design for implementation and independent review; not deployed be
 
 Harness gives an intelligent agent a reliable place to understand a goal, act within its authority, and continue until the result is verified. It supplies durable memory of commitments and effects, enforceable resource boundaries, and tools that make the next useful action apparent. The model supplies interpretation, decomposition, investigation, prioritization within authorized scope, and judgment.
 
-This is the controlling **target design** for new Harness work. It supersedes conflicting architecture and future implementation requirements in the [2026-08-26 system design](../../archive/specs/2026-08-26-hermes-orchestration-system-design.md) (archived, INFRA-548), [2026-09-06 role design](2026-09-06-role-runtime-experimentation-design.md), and [v1 canonical contract](2026-09-08-harness-canonical-contract.md). Those documents remain historical sources. The [migration plan](../plans/2026-09-12-agent-centered-harness-migration.md) maps every open Agent Orchestration issue and defines cutover evidence.
+This is the controlling **target design** for new Harness work. It supersedes conflicting architecture and future implementation requirements in the 2026-08-26 system design (`docs/archive/specs/2026-08-26-hermes-orchestration-system-design.md`) (archived, INFRA-548), [2026-09-06 role design](2026-09-06-role-runtime-experimentation-design.md), and [v1 canonical contract](2026-09-08-harness-canonical-contract.md). Those documents remain historical sources. The [migration plan](../plans/2026-09-12-agent-centered-harness-migration.md) maps every open Agent Orchestration issue and defines cutover evidence.
 
 This revision changes plans, not live authority. Existing operator restrictions, retired identities, immutable Candidates, leases, active assignments, secrets policy, and deployed commands remain binding until their supported migration. In particular, PR2 observation remains through durable Harness state; this design does not authorize direct access to its worker tasks, panes, or processes. No historical outcome is retroactively declared accepted.
 

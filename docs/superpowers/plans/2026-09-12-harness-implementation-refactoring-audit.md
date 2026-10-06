@@ -16,7 +16,7 @@ The most useful refactor is to complete authority consolidation already begun in
 
 ### R1. Compose one usable Reviewer owner capability
 
-**Evidence:** [merge_flow.py](../../../src/hermes_orchestrator/merge_flow.py), `build_merge_flow`, lines 469–516, independently configures `rpc_factory` from `owner_control_command()` and `owner_start` from the Desktop IPC socket. [codex_queue.py](../../../src/hermes_orchestrator/codex_queue.py), `deliver`, line 792, refuses admission when `rpc_factory` is absent, while `owner_endpoint_available`, line 1605, returns true when either start or RPC capability exists. [merger_turns.py](../../../src/hermes_orchestrator/merger_turns.py), `_owner_endpoint_blocked_reason`, line 1610, consumes the broader availability predicate.
+**Evidence:** `merge_flow.py`, `build_merge_flow`, lines 469–516, independently configures `rpc_factory` from `owner_control_command()` and `owner_start` from the Desktop IPC socket. `codex_queue.py`, `deliver`, line 792, refuses admission when `rpc_factory` is absent, while `owner_endpoint_available`, line 1605, returns true when either start or RPC capability exists. `merger_turns.py`, `_owner_endpoint_blocked_reason`, line 1610, consumes the broader availability predicate.
 
 **Consequence:** The system can correctly report that an owner start endpoint exists while still being unable to prove admission. Each local component is defensible; their composed promise is incomplete. The September 12 retry's `admission_unprovable` result is consistent with this exact split. This review does not claim that every configured deployment hits it.
 
@@ -24,13 +24,13 @@ The most useful refactor is to complete authority consolidation already begun in
 
 **Delete after proof:** Independent availability decisions and repeated fallback selection inside delivery/retry callers. Reuse the current native IPC/RPC implementations behind the one owner boundary.
 
-**Verification:** Instantiate `build_merge_flow` using production capability discovery and fake native I/O only. Cover IPC-only, RPC-only, complete owner, unavailable owner, and receipt-loss shapes through ordinary delivery and retry. Many [test_codex_queue.py](../../../tests/test_codex_queue.py) fixtures explicitly inject `rpc_factory`; they test adapter logic but cannot alone prove production assembly. Existing composition tests remain valuable and should be extended, not replaced.
+**Verification:** Instantiate `build_merge_flow` using production capability discovery and fake native I/O only. Cover IPC-only, RPC-only, complete owner, unavailable owner, and receipt-loss shapes through ordinary delivery and retry. Many `test_codex_queue.py` fixtures explicitly inject `rpc_factory`; they test adapter logic but cannot alone prove production assembly. Existing composition tests remain valuable and should be extended, not replaced.
 
 **Plan owner:** INFRA-318 is the newly recorded narrow production repair; reuse it under INFRA-282 with INFRA-283/280, migration M1. Incident bridges INFRA-314/316/317 retain their bounded scope. Do not implement a competing admission path.
 
 ### R2. Make review continuation one operation, not a chain of repair classifications
 
-**Evidence:** [codex_queue.py](../../../src/hermes_orchestrator/codex_queue.py) has separate `deliver` (652–1226) and `deliver_ci_repair` (1228–1598) implementations of receipt-before-send, downstream proof, start and commit. [merger_turns.py](../../../src/hermes_orchestrator/merger_turns.py) separately handles orphaned submissions, settled/superseded wakes, stalled wakes, duplicate submissions and settlement. [reviews.py](../../../src/hermes_orchestrator/reviews.py) owns further acceptance, merge, lease, outcome and projection reconciliation.
+**Evidence:** `codex_queue.py` has separate `deliver` (652–1226) and `deliver_ci_repair` (1228–1598) implementations of receipt-before-send, downstream proof, start and commit. `merger_turns.py` separately handles orphaned submissions, settled/superseded wakes, stalled wakes, duplicate submissions and settlement. `reviews.py` owns further acceptance, merge, lease, outcome and projection reconciliation.
 
 The active repair branch adds `PendingWakeAdmissions.reconcile` and `CompletedTurnStalls.release`. Relative to main, INFRA-316/317 add 3,688 lines across nine files, including 1,776 test lines, 145 documentation lines and 1,767 source lines. The repair modules themselves are 541 and 670 lines. This is evidence of the integration burden of two exceptional transitions, not a license to remove their safety checks.
 
@@ -44,7 +44,7 @@ The active repair branch adds `PendingWakeAdmissions.reconcile` and `CompletedTu
 
 ### R3. Resolve authenticated Seat identity independently of checkout custody
 
-**Evidence:** [lead_children.py](../../../src/hermes_orchestrator/lead_children.py), `bound_seat_at_explained`, line 240, resolves surface bindings, falls back through process-lease cwd, and proves a trust anchor. [cli.py](../../../src/hermes_orchestrator/cli.py), `_work_context`, line 9849, adds canonical session and staged-handoff permit logic. [channel_reconnect.py](../../../src/hermes_orchestrator/channel_reconnect.py), `durable_lead_cwds`, line 521, permits the newest lead process cwd plus live `fable` writer worktree paths. Channel restore/recovery and capacity observation consume this locator.
+**Evidence:** `lead_children.py`, `bound_seat_at_explained`, line 240, resolves surface bindings, falls back through process-lease cwd, and proves a trust anchor. `cli.py`, `_work_context`, line 9849, adds canonical session and staged-handoff permit logic. `channel_reconnect.py`, `durable_lead_cwds`, line 521, permits the newest lead process cwd plus live `fable` writer worktree paths. Channel restore/recovery and capacity observation consume this locator.
 
 **Consequence:** A legitimate session's discoverability is coupled to temporary process records and who currently writes the checkout. A custody transfer or missing launch association can remove the only acceptable location without changing the agent's logical responsibility. Relaxing the cwd comparison alone would weaken proof and is not the proposed fix.
 
@@ -58,7 +58,7 @@ The active repair branch adds `PendingWakeAdmissions.reconcile` and `CompletedTu
 
 ### R4. Finish the separation of ownership from assignment delivery
 
-**Evidence:** [work_claims.py](../../../src/hermes_orchestrator/work_claims.py) already explicitly separates `WorkClaims` and `WorkerBindings` from packet delivery. Yet [cli.py](../../../src/hermes_orchestrator/cli.py), `continue_work`, line 5906, queries claims directly and falls back to assignments when no claim row exists. [work_context.py](../../../src/hermes_orchestrator/work_context.py), line 373, still enumerates work through live assignment rows. [cells.py](../../../src/hermes_orchestrator/cells.py) owns activation, dispatch and worker transfer; [project_teams.py](../../../src/hermes_orchestrator/project_teams.py) has separate team reconciliation. INFRA-288/293 document actual duplicate-claim/provenance consequences.
+**Evidence:** `work_claims.py` already explicitly separates `WorkClaims` and `WorkerBindings` from packet delivery. Yet `cli.py`, `continue_work`, line 5906, queries claims directly and falls back to assignments when no claim row exists. `work_context.py`, line 373, still enumerates work through live assignment rows. `cells.py` owns activation, dispatch and worker transfer; `project_teams.py` has separate team reconciliation. INFRA-288/293 document actual duplicate-claim/provenance consequences.
 
 **Refactor:** Use existing claim/binding services for ownership, keep assignments as delivery revisions, and compose foreground claim, writer lease and package binding changes in one transaction. Explicitly distinguish the foreground claim from optional child claims. Make consumers ask the owner service instead of repeating SQL state predicates. Resolve provenance contradictions before authority cutover; preserve immutable partial Candidates rather than silently filling their fields.
 
@@ -70,7 +70,7 @@ The active repair branch adds `PendingWakeAdmissions.reconcile` and `CompletedTu
 
 ### R5. Parse a Verdict once; retain original input separately
 
-**Evidence:** [merger_turns.py](../../../src/hermes_orchestrator/merger_turns.py), lines 121–213, defines `_settlement_ready_verdict_json`, `_original_label_verdict_json`, and `_normalize_verdict_json_best_effort`. Their docstrings describe stripping marker fields so a strict parser accepts its own persisted output, rebuilding the original label for duplicate comparison, and duplicating normalization before validation. [verdicts.py](../../../src/hermes_orchestrator/verdicts.py) owns the actual Verdict parser.
+**Evidence:** `merger_turns.py`, lines 121–213, defines `_settlement_ready_verdict_json`, `_original_label_verdict_json`, and `_normalize_verdict_json_best_effort`. Their docstrings describe stripping marker fields so a strict parser accepts its own persisted output, rebuilding the original label for duplicate comparison, and duplicating normalization before validation. `verdicts.py` owns the actual Verdict parser.
 
 **Refactor:** Define one validated internal Verdict representation with durable outcome, original label, reviewer-fix metadata and schema version. Parse the submitted wire document once; store original bytes/digest for provenance and a canonical semantic representation for replay. Settlement consumes the typed representation rather than treating a stored record as fresh wire input. Keep a versioned legacy decoder at the storage boundary.
 
@@ -82,7 +82,7 @@ The active repair branch adds `PendingWakeAdmissions.reconcile` and `CompletedTu
 
 ### R6. Make CLI handlers thin callers of complete service operations
 
-**Evidence:** [cli.py](../../../src/hermes_orchestrator/cli.py) includes a 1,665-line parser, a 2,897-line `main`, an 885-line `_hermes_handlers`, nested lifecycle operations, direct database queries and production collaborator construction. `continue_work` and `retry` combine authorization, lifecycle selection, effect dispatch and metrics. [runtime.py](../../../src/hermes_orchestrator/runtime.py), `open_runtime`, lines 1184–2212, and [merge_flow.py](../../../src/hermes_orchestrator/merge_flow.py), `build_merge_flow`, lines 324–793, provide existing composition roots.
+**Evidence:** `cli.py` includes a 1,665-line parser, a 2,897-line `main`, an 885-line `_hermes_handlers`, nested lifecycle operations, direct database queries and production collaborator construction. `continue_work` and `retry` combine authorization, lifecycle selection, effect dispatch and metrics. `runtime.py`, `open_runtime`, lines 1184–2212, and `merge_flow.py`, `build_merge_flow`, lines 324–793, provide existing composition roots.
 
 **Refactor:** Move each migrated operation into its owning service so CLI, daemon and remote commands call the same behavior. Keep argument parsing and rendering at the edge. Construct native adapters once in an explicit composition function per actual subsystem. Start with review continuation and authenticated orientation, where this removes demonstrated divergence.
 
@@ -94,7 +94,7 @@ The active repair branch adds `PendingWakeAdmissions.reconcile` and `CompletedTu
 
 ### R7. Finish one eligibility projection and expose deltas
 
-**Evidence:** [scheduler.py](../../../src/hermes_orchestrator/scheduler.py), `graph_snapshot`, line 414, and `select_dispatch`, line 282, already provide shared graph/selection behavior used by the dashboard. [work_context.py](../../../src/hermes_orchestrator/work_context.py), lines 452–558, separately derives `ready_backlog`, released packets, capacity and `wait_reason`, then adds graph-derived `dispatch`. Graph failures become `None` through a broad catch. [dashboard_sources.py](../../../src/hermes_orchestrator/dashboard_sources.py) also retains independent issue-summary queries alongside its graph projection.
+**Evidence:** `scheduler.py`, `graph_snapshot`, line 414, and `select_dispatch`, line 282, already provide shared graph/selection behavior used by the dashboard. `work_context.py`, lines 452–558, separately derives `ready_backlog`, released packets, capacity and `wait_reason`, then adds graph-derived `dispatch`. Graph failures become `None` through a broad catch. `dashboard_sources.py` also retains independent issue-summary queries alongside its graph projection.
 
 **Refactor:** Have the shared snapshot return eligibility and reasons, with clearly distinct dependency-ready and effect-admissible states. Orientation, graph and summaries consume those facts; native resource facts retain freshness. Add an event cursor and compact delta to the existing context response. Return a typed unknown reason when part of the view is unavailable. Do not persist a second readiness flag solely for presentation.
 
@@ -106,7 +106,7 @@ The active repair branch adds `PendingWakeAdmissions.reconcile` and `CompletedTu
 
 ### R8. Reuse verification machinery and existing knowledge stores
 
-**Evidence:** [verifier.py](../../../src/hermes_orchestrator/verifier.py) already has signed receipts, measured tree/dirty/dependency/runner bindings, `find_fresh` (414), and `validate_for_tree` (456). Its current context is tree-based, so INFRA-315's exact Candidate-SHA/runtime/package requirements are not satisfied by merely renaming the receipt. [stalls.py](../../../src/hermes_orchestrator/stalls.py) already has versioned playbooks, consultations, approvals, evidence predicates and recorded execution results.
+**Evidence:** `verifier.py` already has signed receipts, measured tree/dirty/dependency/runner bindings, `find_fresh` (414), and `validate_for_tree` (456). Its current context is tree-based, so INFRA-315's exact Candidate-SHA/runtime/package requirements are not satisfied by merely renaming the receipt. `stalls.py` already has versioned playbooks, consultations, approvals, evidence predicates and recorded execution results.
 
 **Refactor:** Extend the existing verifier's applicability record for the required final Candidate gate and make reuse the ordinary path before scheduling tests. Preserve the distinction between evidence reuse and authority to skip a required gate. Add concise evidence-backed lessons and scope/invalidation metadata to existing docs/evidence/playbooks; keep non-authoritative investigation notes separate. Simplify fixed consultation-count behavior only through explicit policy revision.
 

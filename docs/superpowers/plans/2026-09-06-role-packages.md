@@ -4,7 +4,7 @@ Updated: 2026-09-12. Governed by the [agent-centered contract](../specs/2026-09-
 
 ## Goal and existing implementation
 
-Preserve exact producing authority while making each new Run better informed by prior verified work. Reuse [role_packages.py](../../../src/hermes_orchestrator/role_packages.py), [work_claims.py](../../../src/hermes_orchestrator/work_claims.py), [work_context.py](../../../src/hermes_orchestrator/work_context.py), the existing evidence store and [stalls.py](../../../src/hermes_orchestrator/stalls.py). Do not create another snapshot registry or generic memory service.
+Preserve exact producing authority while making each new Run better informed by prior verified work. Reuse `role_packages.py`, `work_claims.py`, `work_context.py`, the existing evidence store and `stalls.py`. Do not create another snapshot registry or generic memory service.
 
 Relevant owners: INFRA-281/293/288 for attribution and continuity; INFRA-285 for ordinary variant evidence. Existing historical package bindings and producing Candidates remain immutable.
 
