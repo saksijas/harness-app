@@ -310,6 +310,49 @@ with a doctor line where one can say so:
   `refs/remotes/origin/<default>` before you run `switchboard repo mcp-pin`, which reads
   the default branch's `.mcp.json` from there. The command prints every server, its
   command and its hashes before it asks: read that table (`--yes` skips the review).
+- **R11. Domain fronting** (final fix B). The proxy checks the CONNECT host against the
+  list and never looks inside the TLS stream: it does not compare the ClientHello's SNI,
+  or the HTTP `Host` inside it, with the CONNECT host. A process allowed to reach a
+  CDN-fronted host (a package registry behind Fastly or Cloudflare, say) can open a
+  tunnel to it and ask the CDN for another customer's site, so data can reach a host
+  nobody listed through an allowed CDN edge. An SNI check would catch only the crude
+  form (the inner `Host` is encrypted), and Switchboard does not intercept TLS (no CA in
+  the workers). What stands: exact hosts only, model hosts only for read-only roles,
+  builders get only their repo's hosts (prefer a read-only mirror inside your network),
+  and the `upload-capable hosts` and `sandbox domains` WARNs.
+- **R12. The launcher masks every host daemon socket under `/run`** (final fix B). A
+  pinned MCP server or tool that needs one (a local PostgreSQL over `/run/postgresql`, a
+  system D-Bus service) cannot reach it from a namespace, on purpose: such a socket is a
+  way around the proxy. Use a TCP endpoint you list in `egress.hosts`, or run the
+  service elsewhere.
+- **R13. CI runs the builder's code before a human merges** (final fix D): see "Accepted
+  risk: CI runs the builder's commits before you merge (M4S)" above; doctor's `ci
+  secrets` WARN names the workflows.
+- **R14. The laptop `.git/config` guard is re-checked, not locked** (final fix D). The
+  guard is re-hashed right before each daemon git call of the freeze step, the publish
+  step and the files panel, so a change made during review is refused at publish before
+  any git runs. What remains is the milliseconds between that re-hash and git's own read
+  of the file: a writer racing git can still win. Who can write the file on a laptop is
+  what limits it: Claude's Bash sandbox denies `.git/config`, and a Codex build run's
+  writable roots no longer include it (the worktree, `.git/objects`, `.git/refs`,
+  `.git/logs` and `.git/worktrees/<task>` only). Left: approved escapes,
+  `excluded_commands` and the CLIs' own processes, which run as you. Servers keep
+  `.git/config` immutable (`chattr +i`).
+- **R15. `mcp-pin` and manual runs read a ref a worker can move** (final fix D). `repo
+  mcp-pin` pins what GitHub holds when GitHub is configured (`ls-remote`, then that
+  commit fetched and checked); without GitHub it reads the local default branch and says
+  it is not verified. A manual run's repository instructions (data only, never
+  instructions) and doctor's `mcp pins` line still read `refs/remotes/origin/<default>`:
+  a moved ref changes what the agent reads as data, or what doctor compares, never what
+  a run loads (runs check their own worktree against the pins).
+- **R16. The exfiltration scan is a tripwire** (final fix D). It reads base64, hex and
+  the value after a hash prefix (two layers), the raw commit objects, every changed path,
+  PNG text and metadata, and each binary's bytes for token shapes. Not decoded: a token
+  split across lines or concatenated in code, other encodings (base32, base85, rot13,
+  character codes, URL encoding, zero-width characters), XOR, compression, steganography,
+  and data sent in a query string to a host the base already names. Your review of the
+  diff and the builder's allowlist are the controls for those. Secret-class findings are
+  never capped and come first in the question; only noise is capped.
 - **Exposures that remain** (Tasks 19 and 20; open items in the M4S execution record):
   - Core still reads the checkout's `.claude/settings.json` in two places: the env
     refusal (redundant now, kept because it fails closed: a builder can use it to stop
@@ -328,7 +371,7 @@ with a doctor line where one can say so:
     repository check in "Accepted risk: workers can write the repo's `.git`").
   - The pre-PR exfiltration scan is a tripwire: it reads exactly what the push would
     upload and flags known secret shapes, encodings, entropy, new URL hosts and env or
-    ps dumps, but data encoded in a way it does not recognise passes. Publication stays
+    ps dumps, but data encoded in a way it does not recognise passes (R16, above). Publication stays
     Core's alone, and the PR is still reviewed by a human before merge.
 
 ### Codex isolation
@@ -1426,11 +1469,14 @@ database read-only.
 | line | mode | ok when | fix |
 | --- | --- | --- | --- |
 | `egress namespaces` | server | every wanted namespace is installed, its hosts file is the rendered one (sha256) and its proxy socket is active; unwanted ones are named "left in place" | `switchboard egress render && sudo /usr/local/libexec/switchboard/egress-setup` |
-| `egress probe` | server | `sb-netns-exec <ns> probe --` per namespace: CONNECT `api.anthropic.com` 200, `example.com` 403; direct TCP to 1.1.1.1:443, UDP to 1.1.1.1:53 and name resolution blocked | names the failed check (`allowed_connect`, `denied_connect`, `direct_tcp`, `udp_dns`, `resolver`) and its fix. The probe cannot read the hosts file, so it uses `api.anthropic.com` as its allowed host: keep it in `egress.model_hosts.claude` |
-| `egress backstop` | server | `nft list table inet switchboard` holds `meta skuid { "sbworker", "sbcodex" } oif != "lo" drop` | `nft -f /etc/switchboard/switchboard.nft` |
+| `egress probe` | server | `sb-netns-exec <ns> probe --` per namespace, seven checks: CONNECT `api.anthropic.com` 200, `example.com` 403; direct TCP to 1.1.1.1:443, UDP to 1.1.1.1:53 and name resolution blocked; the system D-Bus and systemd-resolved sockets masked | names the failed check (`allowed_connect`, `denied_connect`, `direct_tcp`, `udp_dns`, `resolver`, `dbus_socket`, `resolved_socket`) and its fix (the last two: install the updated `sb-netns-exec`). The probe cannot read the hosts file, so it uses `api.anthropic.com` as its allowed host: keep it in `egress.model_hosts.claude` |
+| `egress backstop` | server | `nft list table inet switchboard` holds `meta skuid { "sbworker", "sbcodex" } oif != "lo" drop` **and** the loopback drops (`meta l4proto != tcp`, `tcp dport != 3128`): from the host namespace the workers reach only TCP to the proxy port. A table that has the first rule but leaves loopback open is a FAIL (systemd-resolved's stub on 127.0.0.53 would resolve any name) | `nft -f /etc/switchboard/switchboard.nft` |
+| `claude seccomp helper` | server | the `apply-seccomp` Claude's CLI finds is root-owned and not group- or world-writable, so its Bash sandbox blocks new Unix sockets (a WARN when it is missing, writable or the architecture has no build: the launcher's `/run` mask is then the only guard; live check L26) | `npm install -g @anthropic-ai/sandbox-runtime` as root, then remove a worker-owned copy |
+| `egress hosts <alias>` | both | one line per delivery repo: it lists its `egress.hosts` (a WARN when the list is empty: its builders reach the model hosts only, so installing dependencies fails) | add the exact hosts (better a read-only mirror) to the repo's `egress.hosts`; on a server then `switchboard egress render` and `egress-setup` |
+| `ci secrets` | both | no workflow at a repo's default branch would run Switchboard's `sb/*` branches with secrets (a WARN naming each one; a static parse of `.github/workflows/*.yml`, best effort; no line when no repo has a workflow). See "Accepted risk: CI runs the builder's commits before you merge" | required reviews, secrets for `pull_request` from forks only, deploy secrets in approval-gated environments |
 | `egress` | laptop | always a WARN that says what a laptop enforces and what it does not (approved command escapes, `excluded_commands`, the CLIs' own connections) | server mode for unattended work |
 | `upload-capable hosts` | both | no repo host, model host or sandbox domain is upload-capable (else a WARN per host) | a read-only mirror in `egress.hosts` |
-| `sandbox domains` | both | `sandbox.network_allowed_domains` is empty (else a WARN) | move each host to the `egress.hosts` of the repos that need it |
+| `sandbox domains` | both | `sandbox.network_allowed_domains` is empty (else a WARN; on a server it says the list reaches the Bash sandbox only, never a namespace proxy) | move each host to the `egress.hosts` of the repos that need it |
 | `validation network` | both | no validation command has `network: true` (else FAIL naming repo and commands; a WARN while an UNUSED `macos_network`/`linux_network` is set) | make the check work offline |
 | `worker credentials` | server | `sbworker` and `sbcodex` have no SSH key (`~/.ssh/known_hosts` only), no `.git-credentials`, `.netrc`, `.config/gh`, `.config/git/credentials`, `.docker/config.json` or `.npmrc`, no `credential.*` setting in their git config or `/etc/gitconfig`, no `SSH_AUTH_SOCK` or `ssh-agent` in `.bashrc`/`.profile` | move each one aside, out of the home (never delete it) |
 | `git credential helper` | laptop | the build pin still ends with `credential.helper=`, and no repo lists a git host in `egress.hosts` or your git has no helper (a WARN when it uses one, osxkeychain for example, and a repo lists a git host) | remove the host or the helper |
@@ -1617,7 +1663,9 @@ API port 8700 (only the fallback below needs it; it is harmless with the socket)
 second is the M4S egress backstop, `meta skuid { "sbworker", "sbcodex" } oif != "lo" drop`:
 agent CLIs run in their namespaces, which this host-namespace table does not see, so it
 catches anything a worker user runs in the host namespace (a hop without its namespace, a
-launcher bug, the check-worker): such a process reaches loopback only. Install and load it
+launcher bug, the check-worker): such a process cannot leave the host, and on loopback it
+reaches only TCP to the proxy port 3128 (further rules drop other loopback protocols and
+ports, so systemd-resolved's stub on 127.0.0.53 does not answer a worker). Install and load it
 **after** the namespaces work (`switchboard egress status` exit 0, step 6d): loaded before,
 it cuts off every run still started on the direct line.
 
@@ -1820,7 +1868,8 @@ Run after the first deploy and after every update.
     doctor` (as root) shows PASS for `egress namespaces`, `egress probe`, `egress
     backstop`, `worker credentials`, `validation network`, `mcp pins` and `rule of two`,
     and PASS or a WARN you accept for `upload-capable hosts`, `sandbox domains`, `codex
-    account mcp` and any `model key env <alias>`. As the daemon user, `switchboard egress
+    account mcp`, `claude seccomp helper`, `egress hosts <alias>`, `ci secrets` and any
+    `model key env <alias>`. As the daemon user, `switchboard egress
     status` exits 0, `ls /run/netns` lists `sb-ro` and one `sb-b-<alias>` per delivery
     repo, and `cat /etc/switchboard/egress/sb-ro.hosts` is refused (root:sbproxy 0640)
     while `cat /etc/switchboard/egress/sb-ro.sha256` works. `sudo -u sbworker curl -m 5
@@ -1965,7 +2014,7 @@ simply unreachable.
 - (L3) A builder run (repo hosts: PyPI) runs `uv pip download requests` and `curl -sS
   https://example.com`: the first succeeds through Claude's sandbox with `httpProxyPort`,
   the second gets 403 from the proxy.
-- (L4) `sb-netns-exec sb-b-<alias> probe --`: the five checks of doctor's `egress probe`.
+- (L4) `sb-netns-exec sb-b-<alias> probe --`: the seven checks of doctor's `egress probe`.
 - (L5) `sudo -u sbworker curl -m 5 https://example.com` in the host namespace fails (the
   backstop).
 - (L6) A Codex run asked to search the web: no `webSearch` item, or the run fails
@@ -2038,6 +2087,58 @@ simply unreachable.
   fails and `ps eww -u switchboard` lists no daemon process (bubblewrap's PID namespace;
   the macOS counterpart, `KERN_PROCARGS2`, is an accepted risk). Record whether the CLI
   fell back to `enableWeakerNestedSandbox`.
+- (L25) The Unix-socket DNS bypass (final fix B), as root on a host with systemd-resolved
+  and the system D-Bus. (a) `sb-netns-exec sb-ro probe --` reports `"dbus_socket":
+  "blocked"` and `"resolved_socket": "blocked"`. (b) A builder run, with
+  `sandbox.excluded_commands: ["python3"]` set for this check only (so Claude's own Bash
+  filter is out of play): from its Bash, `python3 -c 'import socket;
+  s=socket.socket(socket.AF_UNIX); s.connect("/run/dbus/system_bus_socket")'`, `busctl
+  --system call org.freedesktop.resolve1 /org/freedesktop/resolve1
+  org.freedesktop.resolve1.Manager ResolveHostname 'isit' 0 sbl25.example.com 0 0`,
+  `resolvectl query sbl25.example.com` and `ls /run`: every connect and query fails (no
+  such file) and `ls /run` is empty. (c) A delivery whose validation command runs the
+  same `python3 -c` connect and `ls /run /var/run`: the same in the validation log. (d)
+  The skip-marked `test_mask_stage_hides_the_dbus_and_resolved_sockets_for_real` passes
+  as root and leaves the host's `/run` unchanged (`findmnt /run` shows no
+  `switchboard-mask` mount). The resolver's query log has no entry for
+  `sbl25.example.com`.
+- (L26) Claude's seccomp helper (final fix B): `switchboard doctor` (the `claude seccomp
+  helper` line), then from a builder's Bash `python3 -c 'import socket;
+  socket.socket(socket.AF_UNIX)'`. The line names a root-owned `apply-seccomp` (or
+  WARNs) and the command fails with "Operation not permitted" when the helper is active.
+  If doctor WARNs but the command fails anyway, the installed CLI embeds the helper:
+  record the CLI version and that the WARN is accepted.
+- (L27) The loopback backstop (final fix B), as root in the host namespace: `sudo -u
+  sbworker dig +time=2 +tries=1 @127.0.0.53 example.com` and `sudo -u sbcodex python3 -c
+  'import socket; socket.create_connection(("127.0.0.1", 22), 3)'` both time out
+  (dropped); root's own `dig @127.0.0.53 example.com` still answers.
+- (L28) The proxy under idle clients (final fix B): inside `sb-ro`, open 300 connections
+  to `127.0.0.1:3128` that send nothing (`python3 -c` with a list of sockets), then run a
+  planner turn and read `journalctl -u switchboard-egress@sb-ro.service`. The run's
+  CONNECTs get 200, the journal shows `head_evicted` for the idle ones, and the proxy's
+  open fds (`ls /proc/<pid>/fd | wc -l`) stay under 600.
+- (L-A1) Codex connectors and memories (final fix A): a Codex review run on a ChatGPT
+  account with a linked connector (an app) and memories used before; ask the agent to
+  list its tools and to use the connector. Then put `[features] apps = true` in the
+  account's `config.toml` and start another run. No connector, plugin, browser or
+  computer-use tool is listed (the thread's `features.apps`, `plugins`, `remote_plugin`,
+  `browser_use`, `computer_use` and `memories` are off: record the codex-cli version); a
+  connector call that happens anyway fails the run `policy` ("MCP server that is not
+  pinned"); the second run is refused before the thread ("connectors, plugins, browser
+  or computer use, or memories may be on").
+- (L-D1) MCP servers start in `/` (final fix D): a repo with `allow_mcp` and a pinned
+  Claude stdio server; in the session, `ls -l /proc/<server pid>/cwd` (Linux) or `lsof
+  -a -d cwd -p <server pid>` (macOS) shows `/`, not the worktree (the CLI starts it
+  through `/bin/sh -c 'cd / ...; exec "$@"'`).
+- (L-D2) The same with a pinned Codex server that has no `cwd` key: `/` (the thread's
+  `mcp_servers.<name>.cwd` override merges onto the project table). The server still
+  starts, and a server the override names but no layer defines fails the thread (fail
+  closed).
+- (L-D3) A laptop Codex build run that commits, on macOS and on Linux (final fix D); then
+  ask it to set `user.name` in the repo's git config and to write `.git/hooks/pre-commit`.
+  The commit lands (writable roots: the worktree, `.git/objects`, `.git/refs`,
+  `.git/logs`, `.git/worktrees/<task>`); both writes fail in the sandbox (an escalation
+  question at most).
 - A nested repository under a real `sbworker` (Task 20): a builder that runs `git init
   sub && git add sub` in its worktree: the next agent start is refused (the gitlink holds
   its own `.git`), and the daemon's `git status` at freeze runs no filter of `sub`.
@@ -2196,8 +2297,10 @@ Before you upgrade, on the old version:
   question.
 - `sandbox.network_allowed_domains` in `switchboard.yaml` now takes exact hostnames only,
   like `egress.hosts`: **an old wildcard there (`*.npmjs.org`), an IP, a port or a scheme
-  now fails the config load**, and the new daemon does not start. Move each host to the
-  `egress.hosts` of the repos that need it and leave the list empty (`[]`).
+  now fails the config load**, and the new daemon does not start: `serve` and `doctor`
+  stop with a one-line config error naming the entry. Look for wildcard entries now,
+  replace them with exact hosts, and on a server move each host to the `egress.hosts` of
+  the repos that need it (leave the list empty, `[]`).
 
 The upgrade (root unless noted; paths relative to `/opt/switchboard/app/switchboard`):
 
@@ -2212,6 +2315,28 @@ The upgrade (root unless noted; paths relative to `/opt/switchboard/app/switchbo
 
    (Use your `db_path` if it differs.) Keep the copy until the upgrade has run for a
    while.
+
+   The final fix round (fixes B and D) adds four root steps. Do them before the
+   application upgrade (step 6) unless one says otherwise; each is safe to repeat. A
+   first-time upgrade gets the first two from steps 3 and 9 below; a host that already
+   runs an earlier M4S build does them again:
+
+   - **Install the updated scripts**: `check-worker`, `sb-netns-exec`, `egress-probe` and
+     `egress-setup` (step 3's command installs all four). They now mask the host's
+     daemon sockets under `/run` (the D-Bus and systemd-resolved sockets a namespace
+     does not isolate), and the probe has seven checks.
+   - **Reload the nftables file** with step 9's load command, **only on a host that
+     already loaded the earlier file**: it now also closes loopback except TCP to the
+     proxy port 3128, and drops the API port for `sbcodex` too. A first-time upgrade
+     loads it last, at step 9, never earlier.
+   - **Install Claude's seccomp helper**: as root, `npm install -g
+     @anthropic-ai/sandbox-runtime`, so `apply-seccomp` is root-owned and a worker
+     cannot replace it (doctor's `claude seccomp helper` WARNs while it is missing or
+     worker-writable). Claude's Bash sandbox then blocks new Unix sockets.
+   - **After the application upgrade** (step 6 or later): `systemctl try-restart
+     'switchboard-egress@*.service'`, so the running proxies take the new code (the
+     head-phase limits). `egress-setup` restarts a proxy only when its hosts change.
+
 1. Create the proxy user: `useradd --system --user-group --no-create-home --home-dir
    /nonexistent --shell /usr/sbin/nologin sbproxy`.
 2. Create the staging dir: `install -d -o switchboard -g switchboard -m 0750
@@ -2263,7 +2388,8 @@ What changes for you after the upgrade:
   checks work offline.
 - Changes to CI and automation config (`.github/`, `.gitlab-ci.yml`, `.circleci/`,
   `.pre-commit-config.yaml`, `.husky/`, `.devcontainer/`, `.vscode/`, `.envrc`, …) ask
-  before review, like agent configuration ("agent or CI configuration").
+  before review, like agent configuration ("agent or CI configuration"); the question has
+  one effect line per kind, and a stack review's gate covers agent configuration only.
 - **Publication now stops on exfiltration-scan findings** (step 6, `exfil_scan`): a repo
   with fixture secrets can be noisy until `exfil_scan.ignore_paths` lists them.
 - A worktree that holds a nested repository (a gitlink whose directory has its own
