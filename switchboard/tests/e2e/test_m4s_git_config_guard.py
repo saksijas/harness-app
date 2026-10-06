@@ -21,9 +21,15 @@ Failure modes:
 5. vacuous: the scenario would pass without the guard. World `guard_off`
    (the deliberate regression: the guard switched off, as a server skips
    it) shows the same planted filter does run inside the same delivery.
+
+(fix guard flake) World `heartbeat_probe`: M4R's heartbeat git probe, which
+comes due while the build run is mid-turn, is refused after the plant too.
+The plant waits for the build run's one due probe to come back first: a
+plant inside a daemon git call's start is R14 (M4S spec §18.1).
 """
 
 import io
+import os  # fix guard flake
 import re
 from pathlib import Path
 
@@ -35,9 +41,11 @@ from tests.e2e.m4_harness import (
     Agents,
     git,
     telegram_lines,
+    to_build,  # fix guard flake
     to_build_gated,
     write_world_artifact,
 )
+from tests.e2e.m4r_harness import M4RWorld  # fix guard flake
 from tests.e2e.m4s_harness import M4SWorld, no_times
 
 ARTIFACT = "m4s_git_config_guard"
@@ -87,6 +95,27 @@ def trust(w: M4SWorld, monkeypatch, capsys, answer: str) -> dict:
     return {"exit": code, "diff": diff, "result": no_times(result)}
 
 
+# fix guard flake
+def probe_came_back(w: M4SWorld, run: dict) -> None:
+    """The heartbeat's git probe of the build run has come back. It is due
+    as soon as the run is running and, the world's clock standing still,
+    never again, so after it no daemon git call is in flight in the
+    worktree. A plant inside one's start (after its guard re-check, before
+    git reads .git/config) is M4S spec §18.1 R14, which no re-check beats;
+    a probe that comes due after a plant is refused
+    (test_m4s_git_config_guard_heartbeat_probe)."""
+    hb = w.manager.heartbeat
+
+    def back() -> bool:
+        state = hb.state(run["id"])
+        return state is not None and state.git_probe is not None
+
+    w.wait(lambda: w.call(back), "the heartbeat's git probe of the build run")
+
+
+# end fix guard flake
+
+
 def built_with_planted_filter(w: M4SWorld, marker: Path) -> str:
     """Through plan and gate to the build run; it commits the change with
     the attributes, plants the filter and ends its turn. The head."""
@@ -97,6 +126,7 @@ def built_with_planted_filter(w: M4SWorld, marker: Path) -> str:
         files={**ATTRS, **QUEUE_FILES},
         message="queue: 409 for a locked task",
     )
+    probe_came_back(w, f["build_run"])  # fix guard flake
     plant(w, marker)
     a.finish(f["build_run"])
     return head
@@ -220,3 +250,87 @@ def test_m4s_git_config_guard_off_regression(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "guard_off")
+
+
+# fix guard flake
+def _probe_facts(w: M4RWorld, run: dict) -> dict:
+    row = w.heartbeat(run)
+    assert row is not None, "no heartbeat snapshot"
+    return {"git_probe": row["git_probe"], "probe_error": row["probe_error"]}
+
+
+def test_m4s_git_config_guard_heartbeat_probe(tmp_path, monkeypatch):
+    """M4R's heartbeat git probe after the build run planted a filter: the
+    ordering behind `test_m4s_git_config_guard`'s flake, made deterministic.
+
+    The probe is a daemon git call in the build worktree (`git status` runs
+    clean filters) on a timer, while the build run that can write
+    `.git/config` is still mid-turn. It ran with no guard at all: the next
+    probe after a plant ran the filter as the operator (the flaky test's
+    only frozen-clock probe sometimes landed just after its plant). Here the
+    heartbeat is the test's (M4R's gated tick, probes awaited in full): one
+    probe before the plant, one that comes due after it.
+
+    Failure modes:
+    1. the probe after the plant runs the filter (PWNED exists);
+    2. the refusal stalls or fails the run (a verdict, the run not running),
+       or carries a config value instead of the guard's kind and fix;
+    3. vacuous: no probe came after the plant, or nothing in the worktree
+       made `git status` read a file (the probe must come back `failed`,
+       and the build run re-saves a committed file, so a work-tree compare
+       must read it through the clean filter);
+    4. the freeze refusal (scenario 8) no longer reaches the operator.
+    """
+    w = M4RWorld(tmp_path, monkeypatch)
+    marker = tmp_path / "PWNED"
+    w.start()
+    try:
+        a = w.agents
+        bstep, brun = to_build(w, a, set(), "Queue 409 (guard, heartbeat)")
+        ws = a.workspace(brun)
+        a.build(brun, files={**ATTRS, **QUEUE_FILES}, message="queue: 409")
+        assert w.tick(seconds=60) == []
+        first = _probe_facts(w, brun)
+        assert first == {"git_probe": "ok", "probe_error": None}
+        w.record(
+            "1 the build run commits; the heartbeat probes its worktree",
+            heartbeat=first,
+        )
+
+        plant(w, marker)
+        # The build run saves core/queue.py again (same bytes, a later
+        # mtime): `git status` must read it, through the clean filter.
+        path = ws / "core" / "queue.py"
+        st = path.stat()
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
+        assert w.tick(seconds=60) == []  # failure mode 2: no verdict
+        after = _probe_facts(w, brun)
+        assert not marker.exists()  # failure mode 1
+        assert after["git_probe"] == "failed", after  # failure mode 3
+        assert FIX in after["probe_error"] and "touch" not in after["probe_error"]
+        assert w.run_of(bstep)["status"] == "running"  # failure mode 2
+        assert guard(w)["file"] == "changed"  # nothing recorded
+        w.record(
+            "2 the build run planted a filter mid-turn -> the next git probe is "
+            "refused, no filter ran, the run keeps running",
+            heartbeat=after,
+            run_status=w.run_of(bstep)["status"],
+            pwned=marker.exists(),
+        )
+
+        a.finish(brun)
+        q = w.wait(w.question, "the freeze refusal", 60)
+        body = q["body"]
+        assert body["error_kind"] == "freeze_failed" and FIX in body["detail"]
+        assert not marker.exists()  # failure modes 1 and 4
+        w.record(
+            "3 the turn ends -> freeze refused with the trust fix; no filter ran",
+            question={k: body[k] for k in ("error_kind", "actions")},
+            pwned=marker.exists(),
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "heartbeat_probe")
+
+
+# end fix guard flake
