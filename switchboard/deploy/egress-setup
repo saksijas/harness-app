@@ -23,6 +23,10 @@
 #    the hosts changed (try-restart: only a running one), and last
 #    <ns>.sha256 (0644): the daemon starts runs in <ns> only once that file
 #    matches what `egress render` writes now (runtimes/egress.check_ready).
+#    (M4S final fix B) "Changed" means the installed <ns>.sha256 is not the
+#    new sha; a changed namespace's sha is first overwritten with `pending`,
+#    so an aborted run leaves no sha a run starts against and the next run
+#    restarts its proxy.
 # 4. Prints each installed namespace no longer listed as "no longer
 #    wanted: <ns> (left in place)".
 #
@@ -161,10 +165,26 @@ for i in "${!spaces[@]}"; do
   install -d -m 0755 -o root -g root -- "$NETNS_ETC/$ns"
   install -m 0644 -o root -g root -- /dev/null "$NETNS_ETC/$ns/resolv.conf"
   printf '%s' "${texts[$i]}" > "$WORK/$ns.hosts"
+  # M4S final fix B: "changed" is decided by the installed <ns>.sha256 (what
+  # runs start against), not by comparing hosts files: a run that installed
+  # a hosts file and then aborted (the lo check below, a unit that would
+  # not start) left the file current but its proxy unrestarted. A changed
+  # namespace's sha is overwritten with `pending` before anything else, so
+  # an abort from here on leaves no sha a run starts against, and the next
+  # run sees it changed again (and restarts its proxy, which may have
+  # loaded the aborted file meanwhile: socket activation, a crash restart).
   changed=1
-  if [[ -f $EGRESS_DIR/$ns.hosts ]] && cmp -s -- "$WORK/$ns.hosts" "$EGRESS_DIR/$ns.hosts"; then
-    changed=0
+  if [[ -f $EGRESS_DIR/$ns.sha256 && ! -L $EGRESS_DIR/$ns.sha256 ]]; then
+    installed=$(head -c 66 -- "$EGRESS_DIR/$ns.sha256") || installed=
+    if [[ $installed == "${shas[$i]}" ]]; then
+      changed=0
+    fi
   fi
+  if (( changed )); then
+    printf 'pending\n' > "$WORK/$ns.sha256"
+    install -m 0644 -o root -g root -- "$WORK/$ns.sha256" "$EGRESS_DIR/$ns.sha256"
+  fi
+  # end M4S final fix B
   install -m 0640 -o root -g sbproxy -- "$WORK/$ns.hosts" "$EGRESS_DIR/$ns.hosts"
   systemctl enable --now "switchboard-netns@$ns.service" "switchboard-egress@$ns.socket"
   links=$(ip -n "$ns" -o link show) || refuse "cannot list the interfaces of namespace $ns"

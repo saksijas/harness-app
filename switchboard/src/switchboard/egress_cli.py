@@ -78,6 +78,16 @@ PROBE_CHECKS = {
     "resolver": "name resolution inside the namespace",
     "udp_dns": "UDP to 1.1.1.1:53",
 }
+# M4S final fix B (C2): the host's daemons answer over Unix sockets, which a
+# network namespace does not isolate; deploy/sb-netns-exec masks /run.
+PROBE_EXPECTED |= {"dbus_socket": "blocked", "resolved_socket": "blocked"}
+PROBE_CHECKS |= {
+    "dbus_socket": "connect to the system D-Bus socket /run/dbus/system_bus_socket",
+    "resolved_socket": (
+        "a query on systemd-resolved's socket /run/systemd/resolve/io.systemd.Resolve"
+    ),
+}
+# end M4S final fix B
 
 
 def add_parsers(sub: argparse._SubParsersAction) -> None:

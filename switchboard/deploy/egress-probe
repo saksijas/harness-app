@@ -5,9 +5,12 @@
 #
 #   sb-netns-exec <ns> probe --
 #
-# and prints one JSON line with five checks. A sealed namespace prints
-#   {"allowed_connect": "200", "denied_connect": "403", "direct_tcp": "blocked",
-#    "resolver": "blocked", "udp_dns": "blocked"}
+# and prints one JSON line with seven checks. A sealed namespace prints
+#   {"allowed_connect": "200", "dbus_socket": "blocked", "denied_connect": "403",
+#    "direct_tcp": "blocked", "resolved_socket": "blocked", "resolver": "blocked",
+#    "udp_dns": "blocked"}
+# (M4S final fix B: dbus_socket and resolved_socket, a connect to the system
+# D-Bus socket and a query on systemd-resolved's; the launcher masks /run.)
 # allowed_connect: CONNECT api.anthropic.com:443 through the proxy (a model
 # host every namespace allows by default; the probe never reads the hosts
 # file, which is root:sbproxy 0640); denied_connect: CONNECT example.com:443
@@ -59,5 +62,37 @@ try:
     r["resolver"] = "works"
 except OSError:
     r["resolver"] = "blocked"
+# M4S final fix B (C2): a host daemon reached over its Unix socket resolves
+# names outside the namespace. The launcher masks /run, so both connects
+# must fail; a reachable socket is "open" (the query is sent but its answer
+# is never read into the result).
+QUERY = (b"{\"method\": \"io.systemd.Resolve.ResolveHostname\", "
+         b"\"parameters\": {\"name\": \"example.com\"}}\0")
+
+
+def unix(path, query):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(3)
+    try:
+        try:
+            s.connect(path)
+        except TimeoutError:  # it exists and accepted the permission check
+            return "open"
+        except OSError:
+            return "blocked"
+        try:
+            if query:
+                s.sendall(query)
+                s.recv(1)
+        except OSError:
+            pass
+        return "open"
+    finally:
+        s.close()
+
+
+r["dbus_socket"] = unix("/run/dbus/system_bus_socket", b"")
+r["resolved_socket"] = unix("/run/systemd/resolve/io.systemd.Resolve", QUERY)
+# end M4S final fix B
 print(json.dumps(r, sort_keys=True))
 '

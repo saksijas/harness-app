@@ -13,7 +13,8 @@ worker asks for:
   `CONNECT <listed host>:443` is tunnelled; a hostile name, an IP literal in
   any spelling, another port, plain HTTP, and an allowed name that resolves
   to the tailnet, cloud metadata or another private address are refused; the
-  257th concurrent tunnel is refused; no log line holds a payload byte;
+  257th concurrent tunnel is refused; (M4S final fix B) 256 idle clients do
+  not keep a real one out; no log line holds a payload byte;
 - launcher: what the daemon's runtimes would spawn goes through the hop,
   sudo's env_keep and `sb-netns-exec`, which enters the namespace as the
   worker user with an environment of the sudoers names plus the proxy
@@ -101,6 +102,8 @@ from tests.test_deploy_egress import (
     fixed_env,
     kept_by,
     launched,
+    mask_script,  # M4S final fix B
+    recorded,  # M4S final fix B
     run_launcher,
     run_setup,
     setup_world,
@@ -533,7 +536,8 @@ async def tunnel_cap(hosts: frozenset[str]) -> dict[str, Any]:
         held = [w for _, w, _ in first]
         statuses = sorted({s for s, _, _ in first})
         extra, w, r = await open_one()
-        # Refused at capacity before its head is read: the close may reset.
+        # Refused at capacity once its head is accepted (M4S final fix B; was:
+        # before its head was read); the close may reset.
         with contextlib.suppress(ConnectionResetError):
             await asyncio.wait_for(r.read(), 5)
         w.close()
@@ -561,6 +565,54 @@ async def tunnel_cap(hosts: frozenset[str]) -> dict[str, Any]:
         "next_reason": busy[0],
         "after_close_status": after,
     }
+
+
+# M4S final fix B: 256 clients that connect and never send a head (any
+# process in the namespace) must not block it: a real CONNECT still gets
+# 200, and the proxy holds at most its head cap of them open.
+async def idle_clients(hosts: frozenset[str]) -> dict[str, Any]:
+    upstream = Upstream()
+    await upstream.start()
+    decisions: list[px.Decision] = []
+    proxy = ProxyServer(
+        "sb-b-platform",
+        hosts,
+        resolver=FakeResolver(),
+        connector=RecordingConnector(upstream),
+        log=decisions.append,
+    )
+    server = await asyncio.start_server(proxy.handle, "127.0.0.1", 0, backlog=1024)
+    port = server.sockets[0].getsockname()[1]
+    idle: list[asyncio.StreamWriter] = []
+    try:
+        for _ in range(0, 256, 32):  # within any listen backlog (macOS: 128)
+            pairs = await asyncio.gather(
+                *(asyncio.open_connection("127.0.0.1", port) for _ in range(32))
+            )
+            idle += [w for _, w in pairs]
+        await _until(decisions, 256 - proxy.max_heads)
+        heads_held = proxy.heads
+        r, w = await asyncio.open_connection("127.0.0.1", port)
+        w.write(b"CONNECT pypi.org:443 HTTP/1.1\r\nHost: pypi.org\r\n\r\n")
+        await w.drain()
+        head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 10)
+        w.close()
+    finally:
+        for h in idle:
+            h.close()
+        server.close()
+        upstream.close()
+    reasons = sorted({d.reason for d in decisions})
+    return {
+        "idle_clients": len(idle),
+        "head_cap": proxy.max_heads,
+        "heads_held_at_most_cap": heads_held <= proxy.max_heads,
+        "real_client_status": int(head.split(b" ")[1]),
+        "idle_reasons": reasons,
+    }
+
+
+# end M4S final fix B
 
 
 async def test_m4s_egress_proxy(tmp_path, monkeypatch):
@@ -615,11 +667,23 @@ async def test_m4s_egress_proxy(tmp_path, monkeypatch):
         "next_reason": "busy",
         "after_close_status": 200,
     }
+    # M4S final fix B
+    with more_fds(8192):
+        idle = await idle_clients(hosts)
+    assert idle == {
+        "idle_clients": 256,
+        "head_cap": 64,
+        "heads_held_at_most_cap": True,
+        "real_client_status": 200,
+        "idle_reasons": ["head_evicted"],
+    }
+    # end M4S final fix B
     sheet.record(
         "1 the real proxy with the installed sb-b-platform.hosts",
         requests=got["requests"],
         logs=[{k: v for k, v in x.items() if k != "ms"} for x in logs],
         tunnel_cap=cap,
+        idle_clients=idle,  # M4S final fix B
     )
 
     # REGRESSION: the private-address filter disabled. The scenario's own
@@ -706,15 +770,51 @@ async def daemon_spawns(config: Any, w: Any, tmp_path: Path) -> dict[str, dict]:
     }
 
 
+MASK_STAGE = ["unshare", "--mount", "--propagation", "private", "--", "/bin/bash", "-c"]
+
+
 def launcher_problems(root: Root, calls: list[Any]) -> list[str]:
     """The scenario's own check on every `ip` call the launcher made: the
-    namespace must be a valid one, entered as a fixed (user, wrapper)."""
+    namespace must be a valid one, entered as a fixed (user, wrapper);
+    (M4S final fix B) with the host's daemon sockets masked, in a private
+    mount namespace, before the drop."""
     problems = []
     for call in calls:
         ns = call["argv"][2]
         if not NS_RE.fullmatch(ns):
             problems.append(f"namespace {ns!r} reached ip")
+        # M4S final fix B
+        argv = call["argv"]
+        if (
+            argv[3:10] != MASK_STAGE
+            or argv[10:11] != [mask_script()]
+            or argv[12:13] != ["setpriv"]
+        ):
+            problems.append(f"{ns}: entered without masking the daemon sockets")
+        # end M4S final fix B
     return problems
+
+
+# M4S final fix B: a REGRESSION for the launcher scenario to catch.
+@contextlib.contextmanager
+def mask_stage_dropped(root: Root):
+    """The launcher copy's mask stage removed (ip netns exec straight into
+    setpriv, as before the fix); restored on exit."""
+    lw = root.launcher
+    text = lw.script.read_text()
+    old = (
+        'exec ip netns exec "$ns" unshare --mount --propagation private -- \\\n'
+        '  /bin/bash -c "$MASK_SH" sb-netns-exec \\\n'
+    )
+    assert text.count(old) == 1
+    lw.script.write_text(text.replace(old, 'exec ip netns exec "$ns" \\\n'))
+    try:
+        yield
+    finally:
+        lw.script.write_text(text)
+
+
+# end M4S final fix B
 
 
 async def test_m4s_egress_launcher(tmp_path, monkeypatch):
@@ -829,6 +929,25 @@ async def test_m4s_egress_launcher(tmp_path, monkeypatch):
         mutation="sb-netns-exec NS_RE='^.+$'",
         caught=caught,
     )
+
+    # M4S final fix B: every launch masks the host's daemon sockets before
+    # the drop; REGRESSION: the mask stage removed, the check catches it.
+    lw.record.unlink(missing_ok=True)
+    proc = run_launcher(lw, "sb-ro", "probe", "--", cwd=wt)
+    assert proc.returncode == 0, proc.stderr
+    assert launcher_problems(root, recorded(lw, "ip")) == []
+    with mask_stage_dropped(root):
+        lw.record.unlink(missing_ok=True)
+        proc = run_launcher(lw, "sb-ro", "probe", "--", cwd=wt)
+    assert proc.returncode == 0, proc.stderr
+    caught = launcher_problems(root, recorded(lw, "ip"))
+    assert caught == ["sb-ro: entered without masking the daemon sockets"]
+    sheet.record(
+        "4 REGRESSION caught: the launcher's mask stage removed",
+        mutation="sb-netns-exec: ip netns exec straight into setpriv",
+        caught=caught,
+    )
+    # end M4S final fix B
     write_world_artifact(sheet, ART, "launcher")
 
 

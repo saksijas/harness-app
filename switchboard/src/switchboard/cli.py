@@ -5,7 +5,14 @@ import sqlite3  # M3c final review
 import sys
 from pathlib import Path
 
-from switchboard.config import Config, add_config_argument, load_config
+from pydantic import ValidationError  # M4S final fix B
+
+from switchboard.config import (
+    Config,
+    add_config_argument,
+    config_error_text,  # M4S final fix B
+    load_config,
+)
 from switchboard.core import persona_seed, persona_store
 from switchboard.core.agent_setup import codex_trust_toml, describe_setup, detect_setup
 from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
@@ -183,7 +190,25 @@ def main(argv: list[str] | None = None) -> int:
         return egress_cli.run_proxy(args)
     # end M4S Task 10
 
-    config = load_config(args.config)
+    # M4S final fix B: a refused config (an old wildcard in
+    # sandbox.network_allowed_domains is the usual case after the upgrade)
+    # is one clean line with its fix, never a traceback; doctor reports it
+    # as its FAIL line (it cannot check anything else without a config).
+    try:
+        config = load_config(args.config)
+    except ValidationError as exc:
+        text = config_error_text(exc)
+        if args.command == "doctor":
+            from switchboard import doctor
+
+            print(doctor.format_report([doctor.Check("config", False, text)]))
+            return 1
+        print(
+            f"switchboard: the configuration in {args.config} is invalid: {text}",
+            file=sys.stderr,
+        )
+        return 2
+    # end M4S final fix B
 
     if args.command == "serve":
         from switchboard import app as app_module

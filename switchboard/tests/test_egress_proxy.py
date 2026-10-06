@@ -51,8 +51,10 @@ touches the real network; the real resolver is only asked for `localhost`.
 """
 
 import asyncio
+import contextlib  # M4S final fix B
 import json
 import os
+import resource  # M4S final fix B
 import socket
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -520,7 +522,10 @@ async def test_the_default_limits_are_the_spec_values():
         "sb-ro", HOSTS, resolver=FakeResolver(), connector=None, log=lambda d: None
     )
     assert p.max_tunnels == 256
-    assert (p.head_timeout, p.resolve_timeout, p.connect_timeout) == (10, 5, 10)
+    # M4S final fix B, a deliberate change: a short head timeout (was 10 s)
+    # and a separate cap on connections still sending their head.
+    assert p.max_heads == 64
+    assert (p.head_timeout, p.resolve_timeout, p.connect_timeout) == (5, 5, 10)
     assert p.idle_timeout == 600 and p.cap_bytes == 2 << 30
     assert px.MAX_HEAD == 8192
 
@@ -528,12 +533,17 @@ async def test_the_default_limits_are_the_spec_values():
 async def test_one_past_max_tunnels_gets_503_and_a_closed_tunnel_frees_a_slot():
     async with running(max_tunnels=3) as env:
         open_ = [await tunnel(env) for _ in range(3)]
-        status, _ = await refused(env, b"")  # refused before any request
+        # M4S final fix B, a deliberate change: a client is refused for a
+        # full proxy once its request is accepted, not on connect (was:
+        # `refused(env, b"")`, Decision host "" port 0): idle clients
+        # without a head no longer hold or need a tunnel slot.
+        status, _ = await refused(env, head("pypi.org:443"))
         assert status == 503
         await settled(env)
         assert only(env) == Decision(
-            "sb-b-platform", "", 0, "deny", "busy", ms=only(env).ms
+            "sb-b-platform", "pypi.org", 443, "deny", "busy", ms=only(env).ms
         )
+        assert env.connector.opened == [(PUBLIC, 443)] * 3  # never dialled
         open_[0][1].close()
         for _ in range(300):
             if env.proxy.active == 2:
@@ -543,6 +553,100 @@ async def test_one_past_max_tunnels_gets_503_and_a_closed_tunnel_frees_a_slot():
         assert env.proxy.active == 3
         for _, writer in [*open_[1:], (r, w)]:
             writer.close()
+
+
+# M4S final fix B. Failure modes, written before the code:
+# 8b. a connection that never sends its head holds a tunnel slot for the
+#     whole head timeout, so 256 idle clients (any process in the namespace,
+#     reconnecting) refuse every real tunnel with 503;
+# 8c. head-phase connections are unbounded instead (fd exhaustion), or the
+#     newest client is refused when they are at their cap (the idle ones
+#     keep the namespace blocked); an evicted client is not closed, not
+#     logged, or leaks its count;
+# 8d. a refused request (403/405/408) or a busy one counts as a tunnel.
+@contextlib.contextmanager
+def more_fds(n: int):
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    want = n if hard == resource.RLIM_INFINITY else min(n, hard)
+    if soft < want:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+    try:
+        yield
+    finally:
+        if soft < want:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+async def until(cond, tries=500):
+    for _ in range(tries):
+        if cond():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition never held")
+
+
+async def test_256_idle_clients_cannot_block_a_namespace():  # 8b, 8c
+    with more_fds(4096):
+        async with running() as env:  # the default limits
+            idle = []
+            for _ in range(0, 256, 32):
+                idle += await asyncio.gather(*(send(env, b"") for _ in range(32)))
+            await until(lambda: len(env.decisions) >= 256 - env.proxy.max_heads)
+            assert env.proxy.heads <= env.proxy.max_heads
+            _r, w = await tunnel(env)  # a real client still gets through
+            assert env.proxy.active == 1
+            w.close()
+            evicted = [d for d in env.decisions if d.reason == "head_evicted"]
+            assert len(evicted) >= 256 - env.proxy.max_heads
+            assert all(d.verdict == "deny" and d.host == "" for d in evicted)
+            for _r, iw in idle:
+                iw.close()
+            await until(lambda: env.proxy.heads == 0 and env.proxy.active == 0)
+
+
+async def test_an_evicted_head_is_closed_and_its_count_freed():  # 8c
+    async with running(max_heads=2) as env:
+        r1, w1 = await send(env, b"CONNECT pypi")  # half a head, then silence
+        _r2, w2 = await send(env, b"")
+        await until(lambda: env.proxy.heads == 2)
+        _r3, w3 = await send(env, b"")  # the oldest (1) makes room
+        assert await asyncio.wait_for(r1.read(), 3) == b""  # closed, no answer
+        await settled(env)
+        assert only(env).reason == "head_evicted" and env.proxy.heads == 2
+        assert env.resolver.asked == []
+        for w in (w1, w2, w3):
+            w.close()
+        await until(lambda: env.proxy.heads == 0)
+
+
+async def test_heads_and_tunnels_are_counted_apart():  # 8b, 8d
+    async with running(max_tunnels=1, max_heads=2) as env:
+        _r, w = await tunnel(env)
+        assert (env.proxy.active, env.proxy.heads) == (1, 0)
+        status, _ = await refused(env, head("example.com:443"))  # 403
+        assert status == 403
+        status, _ = await refused(env, head("pypi.org:443"))  # busy
+        assert status == 503
+        await settled(env, 2)
+        assert [d.reason for d in env.decisions] == ["not_allowed", "busy"]
+        await until(lambda: env.proxy.heads == 0)
+        assert env.proxy.active == 1
+        w.close()
+        await until(lambda: env.proxy.active == 0)
+        _r, w = await tunnel(env)
+        w.close()
+
+
+async def test_head_limits_must_be_positive():  # 8c
+    for kw in ({"max_heads": 0}, {"head_timeout": 0}):
+        with pytest.raises(ValueError, match="positive"):
+            ProxyServer(
+                "sb-ro", HOSTS, resolver=FakeResolver(), connector=None,
+                log=lambda d: None, **kw,
+            )  # fmt: skip
+
+
+# end M4S final fix B
 
 
 # --- (9) idle timeout and byte cap ---------------------------------------------

@@ -232,6 +232,10 @@ def test_isolated_host_passes(host) -> None:
         "upload-capable hosts", "sandbox domains", "validation network",
         "worker credentials", "mcp pins", "rule of two",
         # end M4S Task 14
+        # M4S final fix B: a server reports Claude's seccomp helper (a WARN
+        # when it is missing, as on this test host)
+        "claude seccomp helper",
+        # end M4S final fix B
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail
@@ -2735,12 +2739,16 @@ M4S_BOTH_LINES = (
 M4S_CODEX_LINE = "codex account mcp"  # both modes, with a Codex account only
 CANARY = "m4s-t14-canary-5d1e"
 SEALED = json.dumps(egress_cli.PROBE_EXPECTED, sort_keys=True) + "\n"
+# M4S final fix B, a deliberate change: the loaded table of the current
+# deploy/switchboard.nft (was: the sbworker-only API rule and the oif rule).
 BACKSTOP = (
     "table inet switchboard {\n"
     "\tchain output {\n"
     "\t\ttype filter hook output priority filter; policy accept;\n"
-    '\t\tmeta skuid "sbworker" tcp dport 8700 drop\n'
+    '\t\tmeta skuid { "sbworker", "sbcodex" } tcp dport 8700 drop\n'
     '\t\tmeta skuid { "sbworker", "sbcodex" } oif != "lo" drop\n'
+    '\t\tmeta skuid { "sbworker", "sbcodex" } meta l4proto != tcp drop\n'
+    '\t\tmeta skuid { "sbworker", "sbcodex" } tcp dport != 3128 drop\n'
     "\t}\n"
     "}\n"
 )
@@ -3611,3 +3619,195 @@ def test_no_m4s_line_holds_a_secret(host, tmp_path, own_git) -> None:
 
 
 # end M4S Task 14
+
+
+# M4S final fix B. Failure modes, written before the code:
+# 15. `egress probe` passes a namespace where the system D-Bus or
+#     systemd-resolved's socket answers (the Unix-socket DNS bypass), or a
+#     probe installed before the fix (no socket keys), or FAILs without the
+#     launcher fix.
+# 16. `egress backstop` passes a table whose worker users still reach
+#     loopback (systemd-resolved's stub 127.0.0.53, any local port): the
+#     loopback rules missing, an accept instead of a drop, another port; the
+#     pre-fix file passes.
+# 17. `claude seccomp helper` (server) is silent when Claude's apply-seccomp
+#     is missing (the CLI only logs it and then runs Bash without its
+#     Unix-socket filter), or passes a helper the worker user can replace;
+#     a laptop gets the line.
+# 18. (P4) a delivery repo with an empty egress.hosts gets no WARN naming
+#     the repo and the fix (exact hosts, then render and egress-setup on a
+#     server); a non-delivery repo gets one.
+# 19. (P4) on a server, `sandbox domains` and `upload-capable hosts` do not
+#     say that sandbox.network_allowed_domains never reaches the namespace
+#     proxy, or do not tell the operator to move the hosts to egress.hosts.
+@pytest.mark.parametrize(
+    ("answer", "named"),
+    [
+        (_probe_out(dbus_socket="open"), "dbus_socket"),
+        (_probe_out(resolved_socket="open"), "resolved_socket"),
+        (
+            CommandResult(0, json.dumps({
+                k: v for k, v in egress_cli.PROBE_EXPECTED.items()
+                if not k.endswith("_socket")
+            }) + "\n", ""),
+            "dbus_socket",
+        ),
+    ],
+)  # fmt: skip
+def test_a_reachable_daemon_socket_fails_the_probe(host, tmp_path, answer, named):
+    builder_repo(host)
+    runner = SealedRunner({("probe", "sb-b-app"): answer})
+    sec = sealed_host(host, tmp_path / "m4s", runner=runner)
+    probe = m4s(host, sec)["egress probe"]
+    assert not probe.ok, probe.detail
+    assert f"sb-b-app {named}" in probe.detail
+    assert "deploy/sb-netns-exec" in probe.detail  # the fix: the masking launcher
+    assert "sb-ro:" not in probe.detail
+
+
+def test_a_sealed_probe_line_names_the_socket_checks(host, tmp_path) -> None:
+    probe = m4s(host, sealed_host(host, tmp_path / "m4s"))["egress probe"]
+    assert probe.ok and "D-Bus and systemd-resolved sockets" in probe.detail
+
+
+def _drop(listing: str, needle: str) -> str:
+    return "".join(ln for ln in listing.splitlines(True) if needle not in ln)
+
+
+PRE_FIX_TABLE = (
+    "table inet switchboard {\n"
+    "\tchain output {\n"
+    "\t\ttype filter hook output priority filter; policy accept;\n"
+    '\t\tmeta skuid "sbworker" tcp dport 8700 drop\n'
+    '\t\tmeta skuid { "sbworker", "sbcodex" } oif != "lo" drop\n'
+    "\t}\n"
+    "}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("listing", "ok"),
+    [
+        (BACKSTOP, True),
+        (BACKSTOP.replace('{ "sbworker", "sbcodex" }', "{ 1001, 1002 }"), True),
+        (BACKSTOP.replace("l4proto != tcp", "l4proto != 6"), True),
+        (PRE_FIX_TABLE, False),
+        (_drop(BACKSTOP, "l4proto"), False),
+        (_drop(BACKSTOP, "dport != 3128"), False),
+        (BACKSTOP.replace("dport != 3128 drop", "dport != 3128 accept"), False),
+        (BACKSTOP.replace("dport != 3128", "dport != 8080"), False),
+        (BACKSTOP.replace('{ "sbworker", "sbcodex" } meta l4proto',
+                          '"sbworker" meta l4proto'), False),
+    ],
+)  # fmt: skip
+def test_the_backstop_must_close_loopback_too(codex_host, tmp_path, listing, ok):
+    runner = SealedRunner({"nft": CommandResult(0, listing, "")})
+    sec = sealed_host(codex_host, tmp_path / "m4s", runner=runner)
+    uids = {"sbworker": WORKER_UID, "sbcodex": CODEX_UID}
+    line = m4s(codex_host, sec, uid_of=uids.__getitem__)["egress backstop"]
+    assert line.ok is ok, (listing, line.detail)
+    if ok:
+        assert "127.0.0.1:3128" in line.detail
+    else:
+        assert "fix: nft -f /etc/switchboard/switchboard.nft" in line.detail
+        assert "loopback" in line.detail
+
+
+def _helper(root: Path, arch: str = "x64") -> Path:
+    path = root / "@anthropic-ai/sandbox-runtime/vendor/seccomp" / arch
+    path = path / "apply-seccomp"
+    path.parent.mkdir(parents=True)
+    path.write_text("#!/bin/true\n")
+    path.chmod(0o755)
+    return path
+
+
+def _seccomp(config, tmp_path, monkeypatch, *, roots, arch="x64", stat=None):
+    monkeypatch.setattr(doctor, "SECCOMP_ROOTS", tuple(str(r) for r in roots))
+    monkeypatch.setattr(doctor, "seccomp_arch", lambda: arch)
+    if stat is not None:
+        monkeypatch.setattr(doctor, "stat_helper", stat)
+    sec = sealed_host(config, tmp_path / "m4s")
+    return m4s(config, sec).get("claude seccomp helper"), sec
+
+
+def _root_owned(path) -> os.stat_result:
+    st = os.stat(path)
+    return os.stat_result((st.st_mode & ~0o022, *st[1:4], 0, 0, *st[6:]))
+
+
+def test_a_root_owned_seccomp_helper_passes(host, tmp_path, monkeypatch) -> None:
+    lib, local = tmp_path / "usr-lib", tmp_path / "usr-local-lib"
+    found = _helper(local)
+    line, _ = _seccomp(host, tmp_path, monkeypatch, roots=(lib, local),
+                       stat=_root_owned)  # fmt: skip
+    assert line.ok and not line.warn, line.detail
+    assert str(found) in line.detail
+
+
+def test_a_missing_seccomp_helper_is_a_warn(host, tmp_path, monkeypatch) -> None:
+    lib = tmp_path / "usr-lib"
+    _helper(lib, "arm64")  # another architecture's does not count
+    line, _ = _seccomp(host, tmp_path, monkeypatch, roots=(lib,))
+    assert line.ok and line.warn, line.detail
+    assert "apply-seccomp" in line.detail and str(lib) in line.detail
+    assert "Unix socket" in line.detail
+    assert "fix: npm install -g @anthropic-ai/sandbox-runtime" in line.detail
+
+
+def test_a_worker_writable_seccomp_helper_is_a_warn(host, tmp_path, monkeypatch):
+    # In the worker's own ~/.npm-global: the worker can swap it for a no-op.
+    home = tmp_path / "m4s" / "homes" / "sbworker"
+    found = _helper(home / ".npm-global/lib/node_modules")
+    line, _ = _seccomp(host, tmp_path, monkeypatch, roots=(tmp_path / "none",))
+    assert line.ok and line.warn, line.detail
+    assert str(found) in line.detail and "can replace it" in line.detail
+
+
+def test_an_unknown_architecture_is_a_warn(host, tmp_path, monkeypatch) -> None:
+    line, _ = _seccomp(host, tmp_path, monkeypatch, roots=(), arch=None)
+    assert line.ok and line.warn and "architecture" in line.detail
+
+
+def test_a_laptop_has_no_seccomp_line(config, tmp_path) -> None:
+    assert "claude seccomp helper" not in m4s(config, sealed_host(config, tmp_path))
+
+
+def test_a_delivery_repo_without_egress_hosts_is_a_warn(host, tmp_path) -> None:
+    builder_repo(host, hosts=())
+    lines = m4s(host, sealed_host(host, tmp_path / "m4s"))
+    line = lines["egress hosts app"]
+    assert line.ok and line.warn, line.detail
+    assert "app" in line.detail and "egress.hosts is empty" in line.detail
+    assert "fix: " in line.detail and "repos.yaml" in line.detail
+    assert "switchboard egress render" in line.detail
+    assert egress_cli.SETUP in line.detail
+    builder_repo(host, hosts=("pypi.org",))
+    line = m4s(host, sealed_host(host, tmp_path / "m4s2"))["egress hosts app"]
+    assert line.ok and not line.warn and "pypi.org" in line.detail
+
+
+def test_only_delivery_repos_get_an_egress_hosts_line(config, tmp_path) -> None:
+    lines = m4s(config, sealed_host(config, tmp_path / "m4s"))
+    assert not [n for n in lines if n.startswith("egress hosts")]
+    builder_repo(config, hosts=())
+    line = m4s(config, sealed_host(config, tmp_path / "m4s2"))["egress hosts app"]
+    assert line.warn and "egress render" not in line.detail  # a laptop: no setup
+
+
+def test_server_sandbox_domains_never_reach_the_proxy(host, tmp_path) -> None:
+    host.settings.sandbox.network_allowed_domains = ["pypi.org", "github.com"]
+    lines = m4s(host, sealed_host(host, tmp_path / "m4s"))
+    for name in ("sandbox domains", "upload-capable hosts"):
+        line = lines[name]
+        assert line.ok and line.warn, (name, line.detail)
+        assert "does not reach the namespace proxy" in line.detail, name
+        assert "move" in line.detail and "egress.hosts" in line.detail, name
+    assert "pypi.org" in lines["sandbox domains"].detail
+    assert "github.com" in lines["upload-capable hosts"].detail
+    assert "every builder can upload to github.com" not in (
+        lines["upload-capable hosts"].detail
+    )
+
+
+# end M4S final fix B

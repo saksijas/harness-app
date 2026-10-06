@@ -1238,3 +1238,61 @@ def test_linux_laptop_network_needs_the_repo_opt_in(tmp_path, config):
 
 
 # end M4 final security review (C1, I4, M10)
+
+
+# M4S final fix B (C2, the Unix-socket DNS bypass), the Linux laptop's
+# bubblewrap. Failure modes (written before the code; argv-level, there is
+# no Linux host here): (1) `--unshare-net` leaves every Unix socket with a
+# filesystem path reachable, so a validation command asks the system D-Bus
+# or systemd-resolved (/run/dbus, /run/systemd/resolve) to resolve
+# `<data>.attacker.tld`; only /run/user/<uid> was masked; (2) a real
+# /var/run directory (not the usual link to /run) keeps its sockets; (3) a
+# socket dir outside /run (LXD, Incus) or a docker socket a VM manager puts
+# under $HOME (Colima, Lima, Rancher Desktop) stays reachable; (4) a
+# symlink in the list is mounted over, or a missing entry breaks the
+# command; (5) the masks follow the checkout bind; (6) the list drifts from
+# deploy/check-worker's (tests/test_deploy.py pins the two equal).
+def test_linux_laptop_bwrap_masks_daemon_socket_dirs(tmp_path, config, monkeypatch):
+    separate_state(config, tmp_path)
+    run = tmp_path / "run"
+    run.mkdir()
+    var_run = tmp_path / "var-run"
+    var_run.symlink_to(run)
+    lxd = tmp_path / "lxd"
+    lxd.mkdir()
+    afile = tmp_path / "a-file"
+    afile.write_text("")
+    home = tmp_path / "home"
+    (home / ".colima").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(
+        v,
+        "SOCKET_DIRS",
+        (str(run), str(var_run), str(lxd), str(afile), str(tmp_path / "none")),
+    )
+    monkeypatch.setattr(v, "HOME_SOCKET_DIRS", (".colima", ".lima"))
+    checkout = tmp_path / "chk"
+    checkout.mkdir()
+    runner = v.SandboxCheckRunner(config, mode="linux")
+    spec = v.CommandSpec("u", ("true",), ".", 10, True, False)
+    for launch in (runner.preflight(checkout, spec), runner.launch(checkout, spec)):
+        text = " ".join(launch.argv)
+        for masked in (run, lxd, home / ".colima"):
+            assert f"--tmpfs {masked} " in text, masked
+            assert text.index(f"--tmpfs {masked} ") < text.index("--bind ")
+        for kept in (var_run, afile, tmp_path / "none", home / ".lima"):
+            assert f"--tmpfs {kept} " not in text, kept
+        assert "--unshare-net" in launch.argv and "--tmpfs /tmp" in text
+
+
+def test_socket_dirs_cover_run_var_run_and_container_hosts():  # 1-3
+    assert v.SOCKET_DIRS[:2] == ("/run", "/var/run")
+    for d in ("/var/lib/lxd", "/var/snap/lxd/common/lxd", "/var/lib/incus"):
+        assert d in v.SOCKET_DIRS, d
+    assert {".colima", ".lima", ".rd"} <= set(v.HOME_SOCKET_DIRS)
+    # /run covers /run/user/<uid> and the container sockets I3 masks one by
+    # one; those masks stay (they cost nothing).
+    assert v.RUN_USER_DIR.startswith("/run/")
+
+
+# end M4S final fix B

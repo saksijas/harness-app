@@ -21,7 +21,12 @@ Rules, per client connection:
    more than `cap_bytes` in one direction closes it;
 7. one JSON log line per connection, never a request byte beyond the parsed
    host and port (and the host only when it is shaped like one);
-8. at most `max_tunnels` connections at once (503 beyond).
+8. at most `max_tunnels` tunnels at once (503 beyond). (M4S final fix B) A
+   connection takes a tunnel slot only once its request is accepted (rules
+   1-4); until then it counts as a head, at most `max_heads` of them, each
+   for `head_timeout` at most: a new connection over that cap closes the
+   oldest head (logged `head_evicted`), so idle clients can neither hold the
+   tunnels nor keep a real client out.
 
 No TLS interception, no credentials, no upstream proxy, no added headers:
 the request head is never forwarded, only what follows it.
@@ -93,6 +98,7 @@ class Decision:
     # "ok" | "not_connect" | "head_too_large" | "head_timeout" | "client_closed"
     # | "bad_host" | "ip_literal" | "port" | "not_allowed" | "private_address"
     # | "resolve_failed" | "connect_failed" | "busy" | "internal_error"
+    # | "head_evicted" (M4S final fix B)
     reason: str
     bytes_up: int = 0
     bytes_down: int = 0
@@ -133,6 +139,20 @@ class _Tunnel:
         self.last, self.up, self.down = now, 0, 0
 
 
+# M4S final fix B
+class _Conn:
+    """One client connection: a head until its request is accepted, then a
+    tunnel (it holds a slot); `evicted` when a newer head closed it."""
+
+    __slots__ = ("evicted", "tunnel", "writer")
+
+    def __init__(self, writer) -> None:
+        self.writer, self.tunnel, self.evicted = writer, False, False
+
+
+# end M4S final fix B
+
+
 def _dialable(answer: object) -> str | None:
     """The address to dial, or None: blocked, or not an address at all."""
     if not isinstance(answer, str):
@@ -166,11 +186,12 @@ class ProxyServer:
         connector: Connector,
         log: Callable[[Decision], None],
         max_tunnels: int = 256,
-        head_timeout: float = 10.0,
+        head_timeout: float = 5.0,  # M4S final fix B: short (was 10.0)
         idle_timeout: float = 600.0,
         cap_bytes: int = 2 << 30,
         resolve_timeout: float = 5.0,
         connect_timeout: float = 10.0,
+        max_heads: int = 64,  # M4S final fix B
     ) -> None:
         if not NS_RE.fullmatch(ns):
             raise ValueError(
@@ -182,12 +203,33 @@ class ProxyServer:
         timeouts = (head_timeout, idle_timeout, resolve_timeout, connect_timeout)
         if max_tunnels < 1 or cap_bytes < 1 or min(timeouts) <= 0:
             raise ValueError("egress proxy: limits must be positive")
+        if max_heads < 1:  # M4S final fix B
+            raise ValueError("egress proxy: limits must be positive")
         self.ns, self.hosts = ns, frozenset(hosts)
         self.resolver, self.connector, self.log = resolver, connector, log
         self.max_tunnels, self.cap_bytes = max_tunnels, cap_bytes
         self.head_timeout, self.idle_timeout = head_timeout, idle_timeout
         self.resolve_timeout, self.connect_timeout = resolve_timeout, connect_timeout
-        self.active = 0
+        self.active = 0  # tunnels: accepted requests (resolving, dialling, open)
+        # M4S final fix B: connections still sending their head, oldest
+        # first (a dict keeps insertion order).
+        self.max_heads = max_heads
+        self._heads: dict[int, _Conn] = {}
+
+    @property
+    def heads(self) -> int:
+        """Connections in their head phase (M4S final fix B)."""
+        return len(self._heads)
+
+    def _evict_oldest_head(self) -> None:
+        """Close the oldest head-phase connection to make room (M4S final
+        fix B): its reader sees EOF, its handler logs `head_evicted`."""
+        conn = self._heads.pop(next(iter(self._heads)))
+        conn.evicted = True
+        with suppress(Exception):
+            conn.writer.transport.abort()
+
+    # end M4S final fix B
 
     async def serve(self, sock: socket.socket) -> None:
         """Serve the listening socket until cancelled."""
@@ -201,21 +243,30 @@ class ProxyServer:
     async def handle(self, reader, writer) -> None:
         loop = asyncio.get_running_loop()
         start = loop.time()
-        if self.active >= self.max_tunnels:
-            d = await self._refuse(writer, Decision(self.ns, "", 0, "deny", "busy"))
-        else:
-            self.active += 1
-            try:
-                d = await self._one(reader, writer)
-            except Exception:  # a bug costs this connection, never the server
-                d = Decision(self.ns, "", 0, "deny", "internal_error")
-            finally:
+        # M4S final fix B: no tunnel slot until the request is accepted (was:
+        # every connection took one on accept, so idle clients held them
+        # all); a head over max_heads closes the oldest head instead of
+        # being refused.
+        while len(self._heads) >= self.max_heads:
+            self._evict_oldest_head()
+        conn = _Conn(writer)
+        self._heads[id(conn)] = conn
+        try:
+            d = await self._one(reader, writer, conn)
+        except Exception:  # a bug costs this connection, never the server
+            d = Decision(self.ns, "", 0, "deny", "internal_error")
+        finally:
+            self._heads.pop(id(conn), None)
+            if conn.tunnel:
                 self.active -= 1
-                writer.close()
+            writer.close()
+        if conn.evicted and d.reason == "client_closed":
+            d = replace(d, reason="head_evicted")
+        # end M4S final fix B
         with suppress(Exception):
             self.log(replace(d, ms=int((loop.time() - start) * 1000)))
 
-    async def _one(self, reader, writer) -> Decision:
+    async def _one(self, reader, writer, conn: _Conn) -> Decision:
         def deny(reason: str, host: str = "", port: int = 0) -> Decision:
             return Decision(self.ns, host, port, "deny", reason)
 
@@ -244,6 +295,13 @@ class ProxyServer:
             reason = ""
         if reason:
             return await self._refuse(writer, deny(reason, shown, port), reader)
+        # M4S final fix B: the accepted request takes a tunnel slot now.
+        if self.active >= self.max_tunnels:
+            return await self._refuse(writer, deny("busy", host, 443), reader)
+        self._heads.pop(id(conn), None)
+        self.active += 1
+        conn.tunnel = True
+        # end M4S final fix B
         try:
             answers = await asyncio.wait_for(
                 self.resolver.resolve(host), self.resolve_timeout
