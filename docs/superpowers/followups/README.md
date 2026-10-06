@@ -33,6 +33,7 @@ drops ideas here, and each one waits until it is picked into a milestone.
 | [013](013-parallel-plan-execution.md) | Parallel plan execution: tasks with dependencies run in parallel waves, light checks per task, a full gate per wave, Core merges, overlapping reviews, one PR | ready | operator, 2026-10-05 |
 | [014](014-injection-hardening-after-m4s.md) | Prompt-injection hardening beyond M4S (from the 2026-10-05 radar): reviewer narrative isolation, hidden-content stripping, hash-bound approvals, audit log, MCP drift, install quarantine, per-PR tokens, injection replay suite | idea | operator research, 2026-10-05 |
 | [015](015-port-harness-prompts.md) | Port the useful Harness prompts and agent roles: a verdict per Harness file, and eight improvements (the Builder sees the review contract and checklist, a starter checklist, Builder turn discipline, a sharper plan, model tiers, target documents, orchestrator sequencing, an optional critic). The files stay in `../reference/harness/` | ready | operator, 2026-10-06, during the cleanup |
+| [016](016-harness-salvage.md) | Harness salvage: what the cleanup removed that Switchboard can still use (usage census, job table, notifications, drain and reboot recovery, host pressure, self-update rollback, test selection, eval design, `explain` and `stuck`); 45 docs restored under `reference/harness/docs/`, the rest mapped to git | ready | operator, 2026-10-06, during the Harness cleanup |
 
 ## Order (operator, 2026-10-05)
 
