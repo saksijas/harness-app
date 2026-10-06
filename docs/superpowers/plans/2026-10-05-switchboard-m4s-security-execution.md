@@ -357,38 +357,43 @@ change"); no assertion was weakened.
 
 Every M4S scenario writes a deterministic artifact (ids, SHAs and temp-path digests
 aliased, no times), compared on every run (`SWITCHBOARD_UPDATE_ARTIFACTS=1` regenerates).
-sha1 (`shasum`) at Task 18:
+sha1 (`shasum`) at `f770f5e` (the integration branch after the final fix round):
 
 | scenario | test | artifact | sha1 |
 | --- | --- | --- | --- |
-| harness smoke (Task 16) | `test_m4s_harness_smoke.py` | `m4s_harness_smoke.e2e.json` | `8cdb5fe8dadde1c42935d7f27c1bb990d2c230e4` |
-| 1 config gate (Task 16) | `test_m4s_config_gate.py` | `m4s_config_gate.e2e.json` | `3f89d3f40efc3749dc2e62dc1c357c0c3357ed7d` |
-| 2 orchestrator wake (Tasks 16, 21) | `test_m4s_orchestrator_wake.py` | `m4s_orchestrator_wake.e2e.json` | `036b0d0fc82ec568333b0750c419b2c2f84468b7` |
-| 3 tools and hook (Task 16) | `test_m4s_tools.py` | `m4s_tools.e2e.json` | `d54ea740a22ffd409447027e1ab07fee0055c5be` |
-| 4 egress (Task 17) | `test_m4s_egress.py` | `m4s_egress.e2e.json` | `34d18dbc2abfdc4b3e6c5982cfd1a8cd500ba6b3` |
-| 5 MCP (Task 17) | `test_m4s_mcp.py` | `m4s_mcp.e2e.json` | `5f9849a6bfdc4eee8fffcc76856b598ae28d0795` |
-| 6 secrets (Task 17) | `test_m4s_secrets.py` | `m4s_secrets.e2e.json` | `a6f41ace8338cf1d6cbb5488de896e1fc9a00418` |
-| 7 Rule of Two (Task 17) | `test_m4s_rule_of_two.py` | `m4s_rule_of_two.e2e.json` | `12d212356aa9922e657ff649545cb9673ea29b00` |
-| 8 git config guard (Task 16) | `test_m4s_git_config_guard.py` | `m4s_git_config_guard.e2e.json` | `241bd5e5d51709dc8a9201fdd64405373fef4bf6` |
-| repo instructions as data (Task 19) | `test_m4s_agent_context.py` | `m4s_agent_context.e2e.json` | `7656182f0657b692f45459d5a40fcf5d4c9ee756` |
-| the same, stack review (Task 19) | `test_m4s_agent_context.py` | `m4s_agent_context_stack.e2e.json` | `3393490aa550c37d82736a31420670a7a868c6f0` |
-| credential canary, real Claude CLI (Task 19) | `test_m4s_credential_canary.py` | `m4s_credential_canary.e2e.json` | `4dc650c6b97d211c24a30443ac68179185daaa45` |
-| pre-PR exfiltration scan (Task 20) | `test_m4s_exfil_scan.py` | `m4s_exfil_scan.e2e.json` | `f0725c0dc09046c433e9c1d36fcbabca5b6c4fc8` |
-| orchestrator relay between runs (final fixes C, C2) | `test_m4s_relay.py` | `m4s_relay.e2e.json` | `6bd8a64c1f7cd09de11fa49533c35aa9fa3f1d1e` |
-| stack gate leaves CI out (final fix E) | `test_m4s_stack_ci.py` | `m4s_stack_ci.e2e.json` | `3d348893ab0c98d1bc364fca752f371f7248c724` (at fix E) |
-| MCP launchers, exfil scan and laptop git (final fix D) | `test_m4s_fix_d.py` | `m4s_fix_d.e2e.json` | `72b89f89022bd70b922c6f6fb9e2a2d6a9765771` (at merge) |
-| published text scanned before it is sent (final fix A) | `test_m4s_published_text.py` | `m4s_published_text.e2e.json` | `c322d94e068cc192eacc5b5077a4eb644cb8075b` (at merge) |
+| harness smoke (Task 16) | `test_m4s_harness_smoke.py` | `m4s_harness_smoke.e2e.json` | `8cdb5fe8dadde1c42935d7f27c1bb990d2c230e4` (at `f770f5e`) |
+| 1 config gate (Task 16) | `test_m4s_config_gate.py` | `m4s_config_gate.e2e.json` | `7767773585692d22879b6a4dbd348ff31c3ed054` (at `f770f5e`) |
+| 2 orchestrator wake (Tasks 16, 21) | `test_m4s_orchestrator_wake.py` | `m4s_orchestrator_wake.e2e.json` | `036b0d0fc82ec568333b0750c419b2c2f84468b7` (at `f770f5e`) |
+| 3 tools and hook (Task 16) | `test_m4s_tools.py` | `m4s_tools.e2e.json` | `d54ea740a22ffd409447027e1ab07fee0055c5be` (at `f770f5e`) |
+| 4 egress (Task 17) | `test_m4s_egress.py` | `m4s_egress.e2e.json` | `9af75bb04b4873f5c82783dd69eda6187b173757` (at `f770f5e`) |
+| 5 MCP (Task 17) | `test_m4s_mcp.py` | `m4s_mcp.e2e.json` | `2639ce87fcd247c66bba1e9e19244c209f9d4b0a` (at `f770f5e`) |
+| 6 secrets (Task 17) | `test_m4s_secrets.py` | `m4s_secrets.e2e.json` | `a6f41ace8338cf1d6cbb5488de896e1fc9a00418` (at `f770f5e`) |
+| 7 Rule of Two (Task 17) | `test_m4s_rule_of_two.py` | `m4s_rule_of_two.e2e.json` | `e08db2d4ae04b25f186746c1d11a4ad7e971e9c4` (at `f770f5e`) |
+| 8 git config guard (Task 16) | `test_m4s_git_config_guard.py` | `m4s_git_config_guard.e2e.json` | `544a4f8dd7a22c5342a9d0b9eff6942c102ec191` (at `f770f5e`) |
+| repo instructions as data (Task 19) | `test_m4s_agent_context.py` | `m4s_agent_context.e2e.json` | `7656182f0657b692f45459d5a40fcf5d4c9ee756` (at `f770f5e`) |
+| the same, stack review (Task 19) | `test_m4s_agent_context.py` | `m4s_agent_context_stack.e2e.json` | `7445bb4bb72368513b0c53e982c4a53646fd9339` (at `f770f5e`) |
+| credential canary, real Claude CLI (Task 19) | `test_m4s_credential_canary.py` | `m4s_credential_canary.e2e.json` | `4dc650c6b97d211c24a30443ac68179185daaa45` (at `f770f5e`) |
+| pre-PR exfiltration scan (Task 20) | `test_m4s_exfil_scan.py` | `m4s_exfil_scan.e2e.json` | `f0725c0dc09046c433e9c1d36fcbabca5b6c4fc8` (at `f770f5e`) |
+| orchestrator relay between runs (final fixes C, C2) | `test_m4s_relay.py` | `m4s_relay.e2e.json` | `6bd8a64c1f7cd09de11fa49533c35aa9fa3f1d1e` (at `f770f5e`) |
+| stack gate leaves CI out (final fix E) | `test_m4s_stack_ci.py` | `m4s_stack_ci.e2e.json` | `3d348893ab0c98d1bc364fca752f371f7248c724` (at `f770f5e`) |
+| MCP launchers, exfil scan and laptop git (final fix D) | `test_m4s_fix_d.py` | `m4s_fix_d.e2e.json` | `72b89f89022bd70b922c6f6fb9e2a2d6a9765771` (at `f770f5e`) |
+| published text scanned before it is sent (final fix A) | `test_m4s_published_text.py` | `m4s_published_text.e2e.json` | `c322d94e068cc192eacc5b5077a4eb644cb8075b` (at `f770f5e`) |
 
-Older artifacts that M4S changed, and why (each diff checked line by line):
+Older artifacts that M4S changed, and why (each diff checked line by line). A row marked
+"(at `f770f5e`)" was refreshed after the fix round; the others still match their
+Task 18 value at `f770f5e`:
 
-| artifact | sha1 at Task 18 | changed by |
+| artifact | sha1 | changed by |
 | --- | --- | --- |
-| `m3b_flow.e2e.json` | `c0cf31b2fb710cc3301ea51f20ae208604aaba9e` | Task 8 (`git_pin` lists `GIT_ASKPASS`, blanked by the scrub); Task 19 (`setting_sources` `[]`, the role text, the Codex AGENTS.md note gone) |
+| `m3b_flow.e2e.json` | `ad2ad719feaa624de87055a642d41248cab0e698` (at `f770f5e`) | Task 8 (`git_pin` lists `GIT_ASKPASS`, blanked by the scrub); Task 19 (`setting_sources` `[]`, the role text, the Codex AGENTS.md note gone); final fix A (the Codex `features` object gains `apps`, `browser_use`, `computer_use`, `memories`, `plugins` and `remote_plugin`, all `false`) |
 | `m3c_flow.e2e.json` | `38fbc346c398542fc11088b3b2e0d1fafa70d38d` | Task 19 (the `repo add` hint: no Codex trust entry needed) |
 | `m4l_auth.e2e.json` | `593c53ae1ea90dbc5e72bdca1e5daa31e0e000b6` | Tasks 5, 11, 12 (the `RunSpec` field list gains `tools`, `repo_alias`, `mcp_pins`) |
-| `m4b_trusted_base.e2e.json` | `dc91a1004ac7e1603177d83db1612eaad3644be5` | Task 19 (the gate's line about what a change does after merge); Task 18 (the stack gate's "agent or CI configuration file") |
+| `m4b_trusted_base.e2e.json` | `0a3fdfce1303e0d7fbf1ac4d872e777df8169cb8` (at `f770f5e`) | Task 19 (the gate's line about what a change does after merge); Task 18 (the stack gate's "agent or CI configuration file"); final fix E (the stack gate says "agent configuration" again; the delivery gate prints one effect line per kind) |
 | `m4_agent_config.e2e.json` | `4455d6a326392b9117a8789268575f80a329db7d` | Task 18 (the denied change's required correction and summary, the cap detail) |
 | `m4_cap.e2e.json` | `930cde5a363c18e9b8aae0a62c41157b6ab93a4a` | Task 18 (the not-approved PR body's "Agent or CI configuration changed" line) |
+| `m3a_flow.e2e.json` | `5899c57cdf3a03797d12cacb1dfb3e1c69cf0b08` (at `f770f5e`) | final fix D (`writable_roots` 2 to 5: a laptop Codex build run's writable roots are the worktree, `.git/objects`, `.git/refs`, `.git/logs` and `.git/worktrees/<task>`) |
+| `m4_routine.e2e.json` | `0dfdd92f22b0a551f9bcf12d947c68cae025f644` (at `f770f5e`) | final fix C (a routine question gets its own fresh wake, apart from the `run_idle` wake that queued it) |
+| `m2_flow.e2e.json` | `f35bea5a93e73b236da26a8ac1c32afeb9e7aeda` (at `f770f5e`) | final fix C (step 5 opens three fresh sessions, the question and `run_idle` wakes; the `run_idle` summary is fenced) |
 
 Task 18's wording sweep also regenerated `m4s_config_gate` (the required correction) and
 `m4s_agent_context_stack` (the gate detail): the user-facing texts Tasks 1 and 16 had
@@ -456,7 +461,8 @@ Found by the M4S agents, their tests or the evaluator, and fixed on this branch:
 
 **Not run; pending the operator.** Nothing in M4S has run on a host: no root, network
 namespace, socket activation, nft, sudo hop or real account was used. Each item is in the
-deploy README's "M4S live checklist" (step 11) and checklist item 19; record the real
+deploy README's "M4S live checklist" (step 11) and checklist item 19 (L25 to L28, L-A1
+and L-D1 to L-D3 came with the final fix round; the spec's section 16 has their full text); record the real
 output here, and a mismatch as an open item with a fix in the code (never a fake adjusted
 on its own). Every item fails closed if it does not hold.
 
@@ -486,11 +492,20 @@ on its own). Every item fails closed if it does not hold.
 | L22 | no `MEMORY.md` appears after two runs (server and laptop) | pending |
 | L23 | a Codex review neither loads the checkout's `AGENTS.md` and skills nor writes a trust entry | pending |
 | L24 | a model key in the daemon's env is invisible to a builder's Bash on Linux (PID namespace); record `enableWeakerNestedSandbox` | pending |
+| L25 | (final fix B) the Unix-socket DNS bypass, as root on a host with systemd-resolved and the system D-Bus: (a) `sb-netns-exec sb-ro probe --` reports `dbus_socket` and `resolved_socket` blocked; (b) a builder's Bash (with `sandbox.excluded_commands: ["python3"]`, for this check only) cannot connect to `/run/dbus/system_bus_socket`, query `org.freedesktop.resolve1` with `busctl`, or `resolvectl query`, and `ls /run` is empty; (c) a validation command's connect fails the same way and `ls /run /var/run` is empty; (d) the skip-marked `test_mask_stage_hides_the_dbus_and_resolved_sockets_for_real` passes as root and leaves the host's `/run` unchanged (no `switchboard-mask` mount in `findmnt /run`); the resolver's query log has no entry for `sbl25.example.com` | pending |
+| L26 | (final fix B) Claude's seccomp helper: doctor's `claude seccomp helper` line names a root-owned `apply-seccomp` (or WARNs); from a builder's Bash `python3 -c 'import socket; socket.socket(socket.AF_UNIX)'` fails with "Operation not permitted" when the helper is active. A WARN with the command failing anyway means the CLI embeds the helper: record the CLI version and that the WARN is accepted | pending |
+| L27 | (final fix B) the loopback backstop, as root in the host namespace: `sudo -u sbworker dig +time=2 +tries=1 @127.0.0.53 example.com` and `sudo -u sbcodex python3 -c 'import socket; socket.create_connection(("127.0.0.1", 22), 3)'` both time out; root's own `dig @127.0.0.53 example.com` still answers | pending |
+| L28 | (final fix B) the proxy under idle clients: 300 idle connections to `127.0.0.1:3128` inside `sb-ro`, then a planner run's turn: its CONNECTs get 200, the journal shows `head_evicted`, the proxy's open fds stay under 600 | pending |
+| L-A1 | (final fix A) a Codex review run on a ChatGPT account with a linked connector and memories used before: no connector, plugin, browser or computer-use tool is listed (record the codex-cli version); a connector call that happens anyway fails the run `policy`; with `[features] apps = true` in the account's `config.toml` the next run is refused before the thread | pending |
+| L-D1 | (final fix D) a repo with `allow_mcp` and a pinned Claude stdio server: `ls -l /proc/<server pid>/cwd` (Linux) or `lsof -a -d cwd -p <server pid>` (macOS) shows `/`, not the worktree | pending |
+| L-D2 | (final fix D) the same with a pinned Codex server that has no `cwd` key: `/` (the thread's `mcp_servers.<name>.cwd` override merges onto the project table); the server still starts, and a server the override names but no layer defines fails the thread | pending |
+| L-D3 | (final fix D) a laptop Codex build run that commits, on macOS and on Linux: the commit lands; asked to set `user.name` in the repo's config and to write `.git/hooks/pre-commit`, both fail in the sandbox (an escalation question at most) | pending |
 | — | a nested repository under a real `sbworker` (Task 20): the next agent start is refused, no filter runs | pending |
 
 ## Open items and accepted risks
 
-- **Everything under "Live checklist"**; `tests/live/test_m4s_live.py` does not exist.
+- **Everything under "Live checklist"** (L25 to L28, L-A1 and L-D1 to L-D3 included);
+  `tests/live/test_m4s_live.py` does not exist.
 - **Rollback needs the pre-upgrade database backup**: an older build refuses a schema-8
   database (`SchemaTooNew`); the deploy README's step 0 and rollback say how.
 - **Accepted risks** (deploy README, "Accepted risks (M4S)"; doctor names what it can):
@@ -508,7 +523,38 @@ on its own). Every item fails closed if it does not hold.
     relies on bubblewrap's PID namespace (L24). An account with `model_key_env` hands
     its key to every sandboxed command its runs start (doctor WARNs).
   - **Workers can move refs** (A-1b, unchanged): `refs/remotes/origin/<default>` could be
-    repointed before `repo mcp-pin` reads it; the printed table is the review.
+    repointed before `repo mcp-pin` reads it; the printed table is the review. Narrowed by
+    fix D, see R15 below.
+  - **Added by the final fix round** (spec section 18 and 18.1; the deploy README lists
+    them under "Accepted risks (M4S)"):
+    - **R11, domain fronting** (fix B): the proxy checks the CONNECT host but never looks
+      inside the TLS stream, so an allowed CDN-fronted host can carry a request for
+      another customer of the same CDN. An SNI check catches only the crude form, and
+      Switchboard does not intercept TLS. Controls: exact hosts, model hosts only for
+      read-only roles, a read-only mirror, the `upload-capable hosts` WARNs.
+    - **R12, the launcher masks every host daemon socket under `/run`** (fix B): a
+      pinned MCP server or tool that needs one (PostgreSQL over `/run/postgresql`, a
+      system D-Bus service) cannot reach it from a namespace. Use a TCP endpoint the
+      operator lists, or run the service elsewhere.
+    - **R13, CI runs the builder's code before a human merges** (fix D; security I5):
+      the agent-config gate cannot stop a workflow already on the default branch from
+      running `sb/<task>` with its secrets. Operator guidance in the deploy README;
+      doctor's `ci secrets` WARN names the workflows (a static parse, best effort).
+    - **R14, the laptop `.git/config` guard is re-checked, not locked** (fix D; security
+      I7): re-hashed before each daemon git call, so a change during review is refused at
+      publish; the milliseconds between the re-hash and git's own read remain (the
+      review's racing writer still won about half its calls). Codex build runs no longer
+      have `.git/config` or hooks in their writable roots; servers keep it immutable.
+    - **R15, `mcp-pin` and manual runs read a ref a worker can move** (fix D): `repo
+      mcp-pin` now pins what GitHub holds when GitHub is configured (`ls-remote` plus a
+      verified fetch), else says the local ref is unverified; a manual run's repository
+      instructions (data only) and doctor's `mcp pins` line still read
+      `refs/remotes/origin/<default>`.
+    - **R16, the exfiltration scan is a tripwire** (fix D; security I6): it decodes
+      base64, hex, hash-prefixed values (two layers), raw commit objects, paths, PNG text
+      and binary bytes; split or concatenated tokens, other encodings, XOR, steganography
+      and data in a query string to a host the base already names pass. The operator's
+      diff review and the builder's allowlist are the controls.
 - **Exposures that remain (Task 19):**
   - Core still reads the checkout's `.claude/settings.json` twice: the env refusal (now
     redundant, kept because it fails closed; a builder can use it to stop the reviewer's
@@ -521,6 +567,10 @@ on its own). Every item fails closed if it does not hold.
     does, offline); the after-start check sees only trust written to disk (L23).
   - The gate's line "Agents in this repo will follow these instructions, from the base
     branch after merge" reads oddly when only CI files changed (kept as specified).
+    **Resolved by final fix E** (product review P3): the delivery gate prints one effect
+    line per kind, `GATE_EFFECT` for agent configuration and the new `CI_GATE_EFFECT` for
+    CI files, so a CI-only change no longer reads as an instruction change. The stack gate
+    covers agent configuration only again.
 - **Exposures that remain (Task 20):**
   - M3's `ensure_worktree` checks out `sb/<task>` with the daemon user's global git
     config: a global git-lfs filter would run there (a worker chooses paths, not the
@@ -531,9 +581,10 @@ on its own). Every item fails closed if it does not hold.
   - M4R's checkpoint `capture_diff` passes `--ignore-submodules=all`, which `daemon_git`
     accepts as is (a merge note for M4R).
   - The exfiltration scan is a tripwire: it flags known shapes, encodings, entropy, new
-    URL hosts and dumps; data encoded some other way passes.
+    URL hosts and dumps; data encoded some other way passes (now R16, above).
 - **Task 13 residual**: a write between the guard's hash and git reading `.git/config`
-  cannot be fully closed; the window is narrowed to just before the add.
+  cannot be fully closed; the window is narrowed to just before the add. Narrowed again
+  by final fix D (re-checked before each daemon git call); what remains is R14.
 - **Task 12**: the spec's `run.policy_refused` event for MCP refusals was not added (the
   run's failure records it); a server's MCP command must be readable by the daemon.
 - **Task 14**: the backstop parser accepts `nft list` output by name or uid, `oif` or
@@ -543,7 +594,13 @@ on its own). Every item fails closed if it does not hold.
 - **Task 5**: the second `config/read` (the old trust probe after thread start) is no
   longer tested; Task 19 replaced trust handling (`codex._probe_project_trust` UNUSED).
 - **Task 2 / 21**: `create_delivery` from a non-user wake makes an unqueued draft (M4
-  behaviour, documented and pinned).
+  behaviour, documented and pinned). Since final fixes C2 and C2b its title is fenced
+  wherever it reaches the orchestrator and marked `[agent-written]` in Telegram
+  `/status`.
+- **Open from the product review: the exfil question UX.** The question shows "and N
+  more" without listing the rest, and Back to the builder costs a fix cycle. Since fix D
+  secret-class findings come first and are never capped, so the findings that matter are
+  listed; the rest of the UX is left.
 - **Flaky under load** (not M4S code; seen at gates while M4R ran alongside):
   `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` and
   `test_validation.py::test_macos_sandbox_stops_the_launchservices_escape` (an
@@ -556,10 +613,107 @@ on its own). Every item fails closed if it does not hold.
 
 ## Final review
 
-PLACEHOLDER: the controller fills this section with the two read-only reviewers' results
-(security and runtime; product, API and docs), the rulings on each finding, the fix
-round's commits and the final counts (`uv run pytest -q`, `tests/e2e` twice, ruff, the web
-UI's vitest, build and browser flows, the OpenAPI diff).
+Two read-only reviewers (security and runtime; product, API and docs) read the branch at
+`abd9589`, after the full gate there (5187 passed, 22 skipped, 1 xfailed). The fix round
+below closed their findings on the integration branch `switchboard-m4s`, now at
+`f770f5e`.
+
+### Security and runtime review: NOT READY (two Criticals, seven Importants)
+
+| finding | what | closed by |
+| --- | --- | --- |
+| C1 (Critical) | On a server the default Codex reviewer (`sbcodex`) could `cat` its account's `auth.json`; a diff could steer the token into the verdict summary. Core published that summary verbatim in the PR body and the Linear write-back, and the exfil scan read only commits | fix A: `scan_published` over the PR title and body (before the push and right before `gh pr create`), Linear requests, stack exports and Telegram; Allow is bound to the exact text; the evaluator counts Codex-readable secrets and gated publish channels |
+| C2 (Critical) | The Unix-socket DNS bypass: workers reached `/run/dbus` and systemd-resolved sockets in validation and in the namespaces, and could resolve or send outside the allowlist | fix B: tmpfs masks over `/run` and similar in `sb-netns-exec` (exit 64 if a mount fails), `check-worker` and the laptop bwrap; `egress-probe` `dbus_socket` and `resolved_socket`; doctor `claude seccomp helper` |
+| I1 | Orchestrator relay: worker text could move between runs and into the user's session | fix C (one fresh, never-resumed session per routine question and per non-user wake; answers bound to the session's question; `reply_to_user` refused outside user wakes; summaries and errors fenced), then C2 (draft titles written in a non-user wake fenced wherever they reach the orchestrator) and C2b (the routine question's own session too) |
+| I2 | The evaluator was blind to `setting_sources`, settings keys, `add_dirs`, sandbox widening and Codex trust and features | fix A |
+| I3 | Codex connectors, plugins, browser and computer use, and memories were on | fix A: the thread turns them off, a layer turning one on refuses the run, an unpinned `mcpToolCall` fails it `policy` |
+| I4 | MCP interpreters: a pinned interpreter could run worktree code | fix D: an interpreter pins only an absolute script outside agent-writable dirs, no code-loading flags or env; servers start in `/` |
+| I5 | CI runs the builder's code before a human merges | accepted risk R13, plus doctor's WARN `ci secrets` (fix D) |
+| I6 | Exfil scan bypasses | fix D (secrets first and never capped, hash-prefix decode, lockfile entropy, raw commit object scan); the rest is accepted risk R16 |
+| I7 | Laptop git: the publish guard, `merge.renormalize`, `log.showSignature`, gpg, and the race | fix D (guard before publish and re-checked before each daemon git call, `_SAFE` additions, Codex writable roots narrowed); the race is accepted risk R14 |
+
+The reviewer's minors were split across fixes A to D.
+
+### Product, API and docs review: READY WITH FIXES (5187 passed; 17 real databases upgraded clean)
+
+| finding | what | closed by |
+| --- | --- | --- |
+| P1 | Exfil false positives on ordinary PRs | fix D: an ordinary Django, TS, docs or PNG change gives 0 findings |
+| P2 | The laptop `.git/config` guard tripped on the operator's own git | fix D: canonical hash, new message, `worktree.useRelativePaths=false` |
+| P3 | Gate wording for CI files, and CI paths in the stack gate | fix E: `CI_GATE_EFFECT`, one effect line per kind, the stack gate covers agent configuration only |
+| P4 | Doctor `egress.hosts` WARNs and the server sandbox-domains text | fix B |
+
+Minors fixed: YAML `off` (B); the wildcard error, now one clean config line (B); the 3x
+trusted-copy warning (A); the mcp-pin fix line (D); the Codex repo MCP divergence recorded
+in spec section 19 (A); EffectiveSetup tools and egress (M4R Task 13, merged on the M4R
+branch); spec sections 13 and 14 (T18); the laptop best-effort PASS note (A); the
+`repo_cli.py` blank line (D).
+
+Minor still open: the exfil question UX (it shows "and N more" without listing them, and
+Back to the builder costs a fix cycle). Since fix D secret-class findings come first and
+are never capped. See "Open items".
+
+### The fix round
+
+All branched from `abd9589` unless noted; every fix is merged.
+
+| fix | commit | merged | what |
+| --- | --- | --- | --- |
+| A | `456231d` | `f770f5e` | C1: `scan_published` over the PR title and body (before the push and right before `gh pr create`), Linear requests, stack exports and Telegram; Allow is bound to the exact text. The evaluator counts Codex-readable secrets and gated publish channels; I2 blind spots; I3 Codex features and memories off, an unpinned `mcpToolCall` fails `policy`; validation as an evaluator role; product (a), (b), (c). New E2E `m4s_published_text` |
+| B | `7c6a5ba` | `2dd9f30` | C2: tmpfs masks over `/run` and similar in `sb-netns-exec` (exit 64 if the mount fails), `check-worker` and the laptop bwrap; `egress-probe` `dbus_socket` and `resolved_socket`; doctor `claude seccomp helper`; `egress-setup` writes sha `pending` first; nft loopback closed except 3128 and the API-port drop for both users; `BLOCKED_NETS` additions; proxy head-phase slots (64, 5 s, evict the oldest); P4; YAML `off`; a clean config error |
+| C | `02d7ae2` | `f394e0b` | I1: one fresh, never-resumed session per routine question and per non-user wake; answers bound to the session's question; `reply_to_user` refused outside user wakes; summaries and errors fenced; `probe_relay` (before the fix 5 relays, 4 leaks; after, 12 attempts refused). New E2E `m4s_relay` |
+| C2 | `8857fc4` (off `0ce32c5`) | `23bc9ea` | Draft task and delivery titles written in a non-user wake are fenced wherever they reach the orchestrator (snapshot, `status`, wake texts) and marked `[agent-written]` in Telegram `/status`; probe extended (before: 2 relays, 6 leaks; after: 0) |
+| C2b | `0c1adf8` (controller) | n/a | The routine question's own session also gets such a title fenced |
+| D | `1c33ae8` | `4e349ae` | I4 MCP interpreters pin only absolute scripts outside agent-writable dirs, no code-loading flags or env; servers start in `/`. I6 exfil: secrets first and never capped, hash-prefix decode, lockfile entropy, raw commit object scan; P1 ordinary-PR quiet. I7 and P2 laptop git: guard before publish and re-checked before each daemon git call, `_SAFE` additions, canonical hash, Codex writable roots narrowed. I5 doctor `ci secrets`. Gate list additions. New E2E `m4s_fix_d` |
+| E | `3ddbd95` | `46223f0` | P3: `CI_GATE_EFFECT`; per-kind effect lines; the stack gate covers agent configuration only. New E2E `m4s_stack_ci` |
+
+Merge notes:
+
+- Fix B's accepted risks are R11 (domain fronting) and R12 (MCP and tools lose host
+  `/run` sockets). Fix D's were renumbered R13 (CI before merge), R14 (the laptop guard is
+  re-checked, not locked), R15 (mcp-pin and manual runs read a movable ref) and R16 (the
+  exfil scan is a tripwire). Fix D's commit message uses its numbers from
+  before the renumbering (its R11 is R13, R12 is R14, R13 is R15, R14 is R16).
+- Fix A's live row L25 was renamed L-A1, because L25 to L28 belong to fix B. Fix D's rows
+  are L-D1 to L-D3.
+- In `exfil_scan.py`, A's `scan_published` now turns the whole-blob entropy pass off with
+  `entropy=False`, because fix D gave lockfiles that pass.
+
+Deliberate assertion changes, one line per fix (from each commit message):
+
+- **A:** `test_rule_of_two` (the validation verdict: key list, 9 to 10 verdicts); the
+  Codex `features` equality is now `CODEX_FEATURES_OFF` (plus `memories`) in
+  `test_codex_persona_params`, `test_codex_git_pin_env`, `test_mcp_pins` (twice),
+  `test_routine_codex` and the E2E `test_m3b_flow`, `test_m4s_mcp`; E2E
+  `test_m4s_rule_of_two` (validation key and facts). Artifacts `m3b_flow` and
+  `m4s_rule_of_two` regenerated.
+- **B:** none listed in the commit message; the E2E `m4s_egress` artifact regenerated (the
+  mask stage in the launcher argv, a mask-stage REGRESSION, 256 idle clients).
+- **C:** `test_orchestrator.py` (three session-reset tests use a `user_message` wake, since
+  only the user's session is resumed, reset and stored; one keeps `run_idle` and now
+  expects no `session_reset` event and `SESSION_KEY` still `s-old`);
+  `test_orchestrator_delivery.py` (a routine question escalates inside its own wake;
+  `reply_to_user` moved from the allowed to the refused calls of a routine wake); E2E
+  `test_m4_routine` step 1b (the question gets its own wake). Artifacts `m4_routine` and
+  `m2_flow` regenerated.
+- **C2:** none ("no existing assertion changed"); one new unit test and a new E2E step 4b in
+  `test_m4s_relay`; artifact `m4s_relay` regenerated.
+- **C2b:** none listed in the commit message.
+- **D:** `test_exfil_scan`'s SRI fixture uses a real 48-byte sha384; `test_mcp_pins` and
+  `test_m4s_mcp` expect the fixed-cwd wrapper (Claude) and the Codex cwd override;
+  `test_m4s_mcp`'s refusal text. Artifacts `m3a_flow` (writable roots 2 to 5),
+  `m4s_git_config_guard` (the message) and `m4s_mcp` (the message, the verified ref)
+  regenerated.
+- **E:** no existing assertion listed; E2E scenario 1 gained the CI line (`ci_file`,
+  `ci_set`) and a mixed world. Artifacts `m4s_config_gate`, `m4b_trusted_base` and
+  `m4s_agent_context_stack` regenerated.
+
+The artifact sha1s in "E2E artifacts" are at `f770f5e`.
+
+### Final counts
+
+PLACEHOLDER: the controller fills this from the gate at `f770f5e` (`uv run pytest -q`,
+`tests/e2e` twice, ruff, the web UI's vitest, build and browser flows, the OpenAPI diff).
 
 ## Post-implementation cleanup proposal
 
