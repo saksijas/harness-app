@@ -1685,6 +1685,12 @@ Lower the thresholds where noted (`heartbeat.tool_idle_minutes: 3`) and put them
   row on the Health card.
 - (L12) **Doctor.** `switchboard doctor` on the server and on the laptop. Expected: every
   M4R line PASS or an accepted WARN, each WARN with its fix.
+- (L13) **What a laptop Claude run leaves behind** (M4R final fix S-B). Ask a manual
+  Claude run to run `sleep 600 &` and then `nohup sleep 600 &` in Bash, and note the
+  CLI's pid from `ps -o pid,pgid,sess,command -ax | grep -i claude`. Expected: both
+  sleeps show the CLI's pid as their PGID. Stop the run: neither sleep is left
+  (`pgrep -f "sleep 600"` prints nothing). Repeat with `kill -9 <cli pid>` instead of the
+  stop: neither is left either. Record any command that showed a PGID of its own.
 
 ## Updating
 

@@ -105,6 +105,12 @@ def cli_pid(client: Any) -> int | None:
     obj = client
     for name in CLI_PROCESS_PATH:
         obj = getattr(obj, name, None)
+    # M4R final fix S-B (finding 5): a CLI that exited and was reaped has no
+    # pid any more (the OS may reuse it), as Codex nulls its pgid; a process
+    # without `returncode` (a test fake) keeps its pid.
+    if getattr(obj, "returncode", None) is not None:
+        return None
+    # end M4R final fix S-B
     pid = getattr(obj, "pid", None)
     if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
         return pid

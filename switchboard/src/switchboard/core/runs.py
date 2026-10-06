@@ -606,17 +606,21 @@ class RunManager:
                     capability = self._snapshot(run).capability
                     text = f"{build_prompt(task, capability)}\n\n{text}"
                 # end M4 Task 8
-            # M4R Task 8: a session reopening in a build worktree meets the
-            # worktree hook guard first (spec §10): no CLI on a refusal.
-            if (refusal := await self._hook_refusal(run)) is not None:
-                await self._refuse_reopen(run, refusal)
-                return
-            # end M4R Task 8
             if not self.core.claim_workspace(
                 run.task_id, holder="resume", run_id=run.id
             ):
                 held = self.core.held_reservation(run.task_id)
                 raise WorkspaceBusy(run.task_id, held.run_id if held else None)
+            # M4R Task 8: a session reopening in a build worktree meets the
+            # worktree hook guard first (spec §10): no CLI on a refusal.
+            # M4R final fix S-B (finding 3): after the claim, so no other
+            # holder enters the worktree between the guard and the CLI; a busy
+            # workspace fails `workspace busy` before anything is compared.
+            if (refusal := await self._hook_refusal(run)) is not None:
+                await self._refuse_reopen(run, refusal)
+                return
+            # end M4R final fix S-B
+            # end M4R Task 8
             # M3c Task 7 fixes: counted from before the first await.
             self._opening[run.id] = self._opening.get(run.id, 0) + 1
             try:
@@ -681,7 +685,13 @@ class RunManager:
         )
         return None if result.ok else result
 
-    async def _refuse_reopen(self, run: Run, result: "hook_guard.GuardResult") -> None:
+    async def _refuse_reopen(
+        self,
+        run: Run,
+        result: "hook_guard.GuardResult",
+        *,
+        opened: str = "reopened",  # M4R final fix S-B: "started" at a start
+    ) -> None:
         """A step run: its workflow asks (`hook_config`). A manual run (or no
         engine): the run fails with a question offering `stop` only (see
         `failed`), until the operator fixes the files."""
@@ -693,7 +703,7 @@ class RunManager:
             "hook_config",
             "the agent hook files in the build worktree differ from the"
             f" delivery's base ({hook_guard.summary(result)}), so the session"
-            " was not reopened. Restore them (git checkout <base> -- <file>,"
+            f" was not {opened}. Restore them (git checkout <base> -- <file>,"
             " or move a new file aside), then stop this run and start a new one",
         )
 
@@ -976,6 +986,27 @@ class RunManager:
             refused=_reason_rows(selection.refusals),
             over_limit=_reason_rows(selection.over_limit),
         )
+        # M4R final fix S-B (finding 2): a manual start in the delivery's
+        # build worktree (after Take over, or "Stop: the worktree is kept for
+        # you") meets the worktree hook guard, as a reopen does: after the
+        # claim (bound to this run), before any CLI. A refusal fails the run
+        # with the stop-only `hook_config` question; a guard that raises fails
+        # it `crash` (no CLI either way). A step's start is guarded by its
+        # workflow (engine `_guard_hooks`), which holds the workflow lock that
+        # `hook_config_refused` would take.
+        if launch is None:
+            try:
+                refusal = await self._hook_refusal(run)
+            except Exception as exc:
+                log.exception("the hook guard failed for run %s", run.id)
+                await self.failed(
+                    run.id, "crash", f"the worktree hook guard failed: {exc}"
+                )
+                return self.core.get_run(run.id)
+            if refusal is not None:
+                await self._refuse_reopen(run, refusal, opened="started")
+                return self.core.get_run(run.id)
+        # end M4R final fix S-B
         self.core.set_run_status(run.id, "running")
         # M4 Task 8: a step resumes the previous session only when it landed
         # on the account that holds it; elsewhere it starts fresh with the

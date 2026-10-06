@@ -1,6 +1,9 @@
 import asyncio
 import contextlib
 import logging
+import os  # M4R final fix S-B
+import signal  # M4R final fix S-B
+import sys  # M4R final fix S-B
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -21,6 +24,14 @@ from claude_agent_sdk import (
     ToolUseBlock,
 )
 
+# M4R final fix S-B: the laptop CLI leads its own session (pinned against the
+# locked SDK by tests/test_claude_session_group.py).
+from claude_agent_sdk._internal.transport.subprocess_cli import (
+    SubprocessCLITransport,
+)
+from claude_agent_sdk.types import _configure_can_use_tool
+
+# end M4R final fix S-B
 from switchboard.config import Config, SandboxConfig
 from switchboard.core import (
     agent_setup,
@@ -48,6 +59,93 @@ log = logging.getLogger(__name__)
 class _Session:
     client: Any
     pump: asyncio.Task[None]
+    # M4R final fix S-B: the process group the CLI leads (laptop), signalled
+    # once when the session ends; None: no group of ours to end.
+    pgid: int | None = None
+    # end M4R final fix S-B
+
+
+# M4R final fix S-B (finding 3): on the laptop there is no PID namespace per
+# run, so the CLI leads its own session (setsid, then exec: pid == pgid ==
+# sid) and the end of its session signals the whole group, SIGTERM first and
+# SIGKILL after GROUP_GRACE, as codex_rpc's `_shutdown` does. A process the
+# CLI left behind (a backgrounded command) cannot outlive the run and write
+# hook files after the guard read them. `-I`: the operator's PYTHON*
+# variables and user site never load into the launcher.
+SESSION_LEADER = (
+    sys.executable,
+    "-I",
+    "-c",
+    "import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])",
+)
+GROUP_GRACE = 3.0
+
+
+class _SessionLeaderTransport(SubprocessCLITransport):
+    """The SDK's subprocess transport, with the CLI command run through
+    SESSION_LEADER: the same command, CLI resolution and environment."""
+
+    def _build_command(self) -> list[str]:
+        return [*SESSION_LEADER, *super()._build_command()]
+
+
+def session_leader_client(options: ClaudeAgentOptions) -> ClaudeSDKClient:
+    """A ClaudeSDKClient whose CLI leads its own session (the laptop's
+    `client_factory`). The transport gets the options the client would give
+    its own (`can_use_tool` routed over stdio)."""
+    transport = _SessionLeaderTransport(
+        prompt="", options=_configure_can_use_tool(options)
+    )
+    return ClaudeSDKClient(options=options, transport=transport)
+
+
+def leader_pgid(pid: int | None) -> int | None:
+    """`pid` when it leads its own process group (the launcher's setsid), and
+    that group is not the daemon's; None otherwise (a fake, a process that is
+    gone, a CLI spawned without its own session): never signalled."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    try:
+        if os.getpgid(pid) != pid:
+            return None
+    except OSError:
+        return None
+    return None if pid == os.getpgrp() else pid
+
+
+def _group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+async def end_group(pgid: int, grace: float = GROUP_GRACE) -> None:
+    """SIGTERM the group, SIGKILL what is left after `grace`. Never raises."""
+
+    def signal_group(sig: int) -> None:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, sig)
+
+    async def gone(within: float) -> bool:
+        deadline = asyncio.get_running_loop().time() + within
+        while _group_alive(pgid):
+            if asyncio.get_running_loop().time() >= deadline:
+                return False
+            await asyncio.sleep(0.02)
+        return True
+
+    if not _group_alive(pgid):
+        return
+    signal_group(signal.SIGTERM)
+    if not await gone(grace):
+        log.warning("process group %s outlived SIGTERM: killing it", pgid)
+        signal_group(signal.SIGKILL)
+        await gone(grace)
+
+
+# end M4R final fix S-B
 
 
 def _error_kind(msg: ResultMessage) -> str:
@@ -112,6 +210,7 @@ class ClaudeRuntime:
         deny_read: Sequence[Path] = (),
         home_policy: Callable[[], HomeConfinement | None] | None = None,
         egress: RunEgress | None = None,  # M4S Task 11
+        own_session: bool = False,  # M4R final fix S-B
     ) -> None:
         self.client_factory = client_factory
         # worker_cli: runs the CLI as worker_user through sudo (see deploy/).
@@ -128,6 +227,11 @@ class ClaudeRuntime:
         self.egress = egress
         self.callbacks: RuntimeCallbacks | None = None
         self._sessions: dict[str, _Session] = {}
+        # M4R final fix S-B: True on the laptop (no PID namespace per run):
+        # the CLI's process group ends with its session.
+        self.own_session = own_session
+        self.group_grace = GROUP_GRACE
+        # end M4R final fix S-B
 
     @classmethod
     def for_config(
@@ -140,6 +244,13 @@ class ClaudeRuntime:
     ) -> "ClaudeRuntime":
         """The worker runtime as the daemon builds it (app.build, doctor)."""
         s = config.settings
+        # M4R final fix S-B: the laptop (no worker_user, so no sudo hop and no
+        # PID namespace per run) runs the real client's CLI as a session
+        # leader; a test's fake factory is kept.
+        own_session = s.worker_user is None
+        if own_session and client_factory is ClaudeSDKClient:
+            client_factory = session_leader_client
+        # end M4R final fix S-B
         return cls(
             client_factory,
             cli_path=s.worker_cli,
@@ -149,6 +260,7 @@ class ClaudeRuntime:
             # M3c Task 11 (None in server mode: nothing changes there)
             home_policy=lambda: home_confinement(config, home),
             egress=egress or RunEgress(config),  # M4S Task 11
+            own_session=own_session,  # M4R final fix S-B
         )
 
     def isolation(
@@ -212,12 +324,35 @@ class ClaudeRuntime:
             # would abort the failure handling mid-way.
             if session.pump is not asyncio.current_task():
                 session.pump.cancel()
+            await self._end_group(session)  # M4R final fix S-B
 
-    def _drop(self, run_id: str, client: Any) -> None:
-        """Forget the session only if it is still this client's (not a newer one)."""
+    def _drop(self, run_id: str, client: Any) -> "_Session | None":
+        """Forget the session only if it is still this client's (not a newer
+        one). M4R final fix S-B: returns the session it forgot."""
         session = self._sessions.get(run_id)
         if session is not None and session.client is client:
             del self._sessions[run_id]
+            return session
+        return None
+
+    # M4R final fix S-B
+    async def _end_group(self, session: _Session) -> None:
+        """The process group the session's CLI led, signalled once (laptop);
+        nothing for a session without one."""
+        pgid, session.pgid = session.pgid, None
+        if pgid is not None:
+            await end_group(pgid, self.group_grace)
+
+    async def _stream_ended(self, session: "_Session | None", client: Any) -> None:
+        """The CLI exited by itself: reap it (the SDK waits for it, so the
+        group check never counts the exited CLI), then end what it left."""
+        if session is None or session.pgid is None:
+            return
+        with contextlib.suppress(Exception):
+            await client.disconnect()
+        await self._end_group(session)
+
+    # end M4R final fix S-B
 
     async def _open(self, spec: RunSpec, resume: str | None) -> None:
         if spec.run_id in self._sessions:
@@ -323,8 +458,21 @@ class ClaudeRuntime:
         )
         client = self.client_factory(options=options)
         await client.connect()
+        # M4R final fix S-B: the group the CLI leads, read once it is up.
+        pgid: int | None = None
+        if self.own_session:
+            pid = cli_pid(client)
+            pgid = leader_pgid(pid)
+            if pgid is None and pid is not None:
+                log.warning(
+                    "run %s: the Claude CLI (pid %s) does not lead its own process"
+                    " group; what it spawns is not stopped with its session",
+                    spec.run_id,
+                    pid,
+                )
+        # end M4R final fix S-B
         pump = asyncio.create_task(self._pump(spec.run_id, client))
-        self._sessions[spec.run_id] = _Session(client=client, pump=pump)
+        self._sessions[spec.run_id] = _Session(client=client, pump=pump, pgid=pgid)
 
     async def _pump(self, run_id: str, client: Any) -> None:
         assert self.callbacks
@@ -359,13 +507,16 @@ class ClaudeRuntime:
                         await cb.turn_finished(run_id, msg.result or "")
             # The stream ended (CLI exited): the session is gone; the next
             # send reopens it by session id.
-            self._drop(run_id, client)
+            # M4R final fix S-B: and what the CLI left behind ends with it.
+            await self._stream_ended(self._drop(run_id, client), client)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            self._drop(run_id, client)
+            dropped = self._drop(run_id, client)
             with contextlib.suppress(Exception):
                 await client.disconnect()
+            if dropped is not None:  # M4R final fix S-B: reaped just above
+                await self._end_group(dropped)
             await cb.failed(run_id, "crash", repr(exc))
 
     @staticmethod

@@ -929,6 +929,7 @@ noted. Real output only.
 | L10 | A token cap set to 50 000 on a small delivery | the cap question arrives on Telegram; Extend continues from the checkpoint |
 | L11 | A Slack-style event hook (a script writing its stdin to a file) | payload exactly §9.5; a failing script leaves the delivery green |
 | L12 | Doctor on the server and the laptop | every M4R line ok or an accepted WARN |
+| L13 | Laptop (M4R final fix S-B): a Claude builder runs `sleep 600 &` and `nohup sleep 600 &` in Bash; then the run is stopped; again with the CLI killed (`kill -9`) mid-turn | before the stop both commands share the CLI's process group (`ps -o pid,pgid,sess`); nothing of either is left after the stop or the kill. A command in a group of its own is recorded as an open item (the group signal does not reach it) |
 
 ## 17. Interfaces with M4, M4L, M4b and M4S (fenced edits, `# M4R Task <n>`)
 
