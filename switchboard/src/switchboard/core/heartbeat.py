@@ -32,6 +32,7 @@ in place once per probe interval and at every verdict.
 """
 
 import asyncio
+import contextlib  # fix guard flake
 import hashlib
 import json
 import logging
@@ -40,12 +41,13 @@ import re
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace  # fix guard flake: replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from switchboard.config import Config, HeartbeatSettings, RepoConfig
+from switchboard.core import worktrees  # fix guard flake
 from switchboard.core.procprobe import NullProbe, ProcessProbe
 from switchboard.core.store import iso
 from switchboard.core.worktrees import WorktreeError
@@ -169,6 +171,14 @@ def tool_label(name: str) -> str:
 
 
 def _error(exc: BaseException) -> str:
+    # fix guard flake: a guard refusal as its kind and the fix (its full
+    # text names the repo path first and would be cut before the fix).
+    if isinstance(exc, worktrees.GitConfigRefused):
+        return (
+            f"GitConfigRefused ({exc.kind}): no git ran; review the repo's "
+            f".git/config, then run `switchboard repo trust-git-config {exc.alias}`"
+        )[:MAX_ERROR]
+    # end fix guard flake
     text = str(exc).strip().splitlines()
     return f"{type(exc).__name__}: {text[0] if text else ''}"[:MAX_ERROR]
 
@@ -694,17 +704,11 @@ class HeartbeatMonitor:
                     state.git_probed_at = now
                 if proc_target is not None:
                     state.proc_probed_at = now
+                # fix guard flake: through the laptop .git/config guard.
                 task = asyncio.create_task(
-                    asyncio.to_thread(
-                        _probe_job,
-                        self.git,
-                        self.probe,
-                        run.id,
-                        now,
-                        git_target,
-                        proc_target,
-                    )
+                    self._probe(run.id, now, git_target, proc_target)
                 )
+                # end fix guard flake
                 self._inflight[run.id] = task
                 started.append(task)
             except Exception as exc:
@@ -712,6 +716,47 @@ class HeartbeatMonitor:
                     state.git_probed_at, state.git_probe = now, "failed"
                 self._failed(run.id, "probe start", exc)
         return started
+
+    # fix guard flake: the git probe is a daemon git call in the build
+    # worktree (`git status` runs the clean filters .git/config defines), on
+    # a timer, while the build run that can write .git/config is mid-turn.
+    # M4R added it after M4S's guard, without the guard: a filter a laptop
+    # build run planted ran as the operator at the next probe. Now, like the
+    # freeze step and the files panel, it waits for the guard on the event
+    # loop and re-checks right before each of its git calls (`guarded`, in
+    # daemon_git); what remains is M4S spec §18.1 R14 (a writer racing into
+    # the milliseconds between that re-check and git's own read).
+    async def _probe(
+        self,
+        run_id: str,
+        at: datetime,
+        git_target: tuple[RepoConfig, Path] | None,
+        proc_target: tuple[int, bool] | None,
+    ) -> _ProbeResult:
+        """One run's probes: `guard_git_config` first (laptop; SQLite, so on
+        the loop), then `_probe_job` in a thread under `guarded`. A refusal
+        is a failed git probe (no git runs; `no_progress` needs `ok`, so it
+        never stalls the run by itself); the process probe still runs."""
+        refused: str | None = None
+        scope: contextlib.AbstractContextManager[None] = contextlib.nullcontext()
+        if git_target is not None:
+            try:
+                sha = await worktrees.guard_git_config(
+                    self.core, git_target[0], self.config
+                )
+                scope = worktrees.guarded(git_target[0], sha)
+            except Exception as exc:  # fail closed: no git without the guard
+                refused = _error(exc)
+                git_target = None
+        with scope:
+            result = await asyncio.to_thread(
+                _probe_job, self.git, self.probe, run_id, at, git_target, proc_target
+            )
+        if refused is not None:
+            result = replace(result, git=("failed", refused))
+        return result
+
+    # end fix guard flake
 
     def _harvest(self) -> None:
         for run_id, task in list(self._inflight.items()):

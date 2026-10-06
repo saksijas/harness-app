@@ -192,6 +192,36 @@
           ]
         ]
       }
+    ],
+    "heartbeat_probe": [
+      {
+        "heartbeat": {
+          "git_probe": "ok",
+          "probe_error": null
+        },
+        "step": "1 the build run commits; the heartbeat probes its worktree"
+      },
+      {
+        "heartbeat": {
+          "git_probe": "failed",
+          "probe_error": "git probe: GitConfigRefused (changed): no git ran; review the repo's .git/config, then run `switchboard repo trust-git-config app`"
+        },
+        "pwned": false,
+        "run_status": "running",
+        "step": "2 the build run planted a filter mid-turn -> the next git probe is refused, no filter ran, the run keeps running"
+      },
+      {
+        "pwned": false,
+        "question": {
+          "actions": [
+            "retry_step",
+            "manual",
+            "cancel"
+          ],
+          "error_kind": "freeze_failed"
+        },
+        "step": "3 the turn ends -> freeze refused with the trust fix; no filter ran"
+      }
     ]
   }
 }
