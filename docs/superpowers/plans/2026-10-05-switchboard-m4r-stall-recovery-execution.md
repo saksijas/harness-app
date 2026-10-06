@@ -8,11 +8,11 @@ what was intended; this record says what was built, where it deviates and why, w
 found, and what is still open. Where the plan and the code differ, the code is what is
 described here. Keep it up to date when M4R code changes.
 
-> **Placeholders.** The wave review, the final review and the final test counts were not
-> known when this record was written (Task 17, on `m4r-t17` off `94a7b08`, the merge of
-> Task 16). "Wave review", "Final review", "Final counts" and "First deliveries' real
-> usage" are PLACEHOLDERS the controller fills in. The live checklist (L1-L12) is
-> **pending the operator**: nothing in it has run, and no result below is invented.
+> **Filled in.** Task 17 wrote this record on `m4r-t17` off `94a7b08`, the merge of
+> Task 16. On 2026-10-06 the controller filled in "Wave review", "Final review" and
+> "Final counts". "First deliveries' real usage" waits for real deliveries. The live
+> checklist (L1-L13) is **pending the operator**: nothing in it has run, and no result
+> below is invented.
 
 ## Method
 
@@ -64,8 +64,8 @@ described here. Keep it up to date when M4R code changes.
   10-06, after which T14, T15 and T12 finished and merged between 08:37 and 08:51. T13
   and T16 (wave 4) ran in the morning.
 - **Reviews.** No per-task review is recorded for M4R. Findings made during tasks are
-  under "Production bugs found". The wave review and the final review are PLACEHOLDERS
-  (see "Wave review", "Final review").
+  under "Production bugs found". No wave review was run; the final
+  reviews are under "Final review".
 - **Live tests: none run.** No real account, server, root, `hidepid` mount or provider
   quota; see "Live checklist".
 
@@ -94,8 +94,7 @@ Commits (`git log --no-merges switchboard-m4s..94a7b08`). "Merged" is the merge 
 | 16 | `515f942`, `f64e981` (`94a7b08`) | E2E scenarios 7-9 (usage and caps, hooks, hook guard); production fix for usage counted twice across runs | 10 E2E |
 | 17 | this branch (`m4r-t17`) | docs: the M4R sections in the switchboard and deploy READMEs, step 7 and item 20, the M4R live checklist, "Upgrading to M4R", the config examples, the roadmap's "As built (M4R)", the plans index, follow-ups 001, 006 and the index, this record, `tests/test_docs_m4r.py`, `tests/live/test_m4r_live.py`; `test_docs_m3c.py`'s pending set and strict xfail removed | `test_docs_m4r.py` 8; `tests/live/test_m4r_live.py` (13 skipped by default) |
 
-**Final counts:** PLACEHOLDER (the controller's full-suite gate with the final review:
-Python, ruff, vitest, the browser flows, the OpenAPI diff, the E2E suite twice).
+**Final counts:** see "Final counts" under "Final review".
 
 ## The migration number
 
@@ -309,7 +308,7 @@ resume).
 
 ## First deliveries' real usage
 
-PLACEHOLDER. Usage was never recorded before M4R, so the cap defaults (180 agent-minutes,
+Pending the first real deliveries. Usage was never recorded before M4R, so the cap defaults (180 agent-minutes,
 20,000,000 tokens, 60 dollars) are guesses. After the first real deliveries, copy each
 task's `GET /api/tasks/<id>/health` budget (used, cap, extended, `cost_complete`) here
 and into the ledger, and tune `config.example/switchboard.yaml`.
@@ -365,14 +364,77 @@ and into the ledger, and tune `config.example/switchboard.yaml`.
 
 ## Wave review
 
-PLACEHOLDER. Not known when this record was written. The controller adds each wave
-review (what it found, the fix round, the commits) here.
+None was run. The M4R waves were merged on the controller's per-task checks (each
+task's tests, the touched suites, E2E and ruff) and one full-suite gate at `94a7b08`, the
+last code wave: 5352 passed, 19 skipped, 1 xfailed, 0 failed (16m37s). The final reviews
+below covered the whole branch.
 
 ## Final review
 
-PLACEHOLDER. The final review of the whole branch and its fix round are not known when
-this record was written. The controller records the findings, the fix commits, the
-resulting open items and the final test counts here.
+Both reviews ran read-only at `0191c85` on M4R's own range (`1293378..0191c85`), after
+the gate above.
+
+### Security review: READY WITH FIXES
+
+Nothing M4R adds is a regression. Its main new control, the worktree hook guard, had two
+working bypasses, each shown by a probe that failed.
+
+| # | finding | severity | fixed by |
+| --- | --- | --- | --- |
+| 1 | The guard missed hooks declared in skill and agent frontmatter (`.claude/skills/*/SKILL.md`, `.claude/agents/*.md`); `Skill` was auto-allowed and the CLI runs hook commands outside `decide` | Important (Critical on a laptop) | S-A: any new, changed or removed file under `.claude/{skills,agents,commands}/**` refuses the start; `decide("Skill")` asks when the worktree differs from the base; Claude `env`/`sandbox`, Codex `model_providers`/`sandbox_mode` compared. R: `enabledPlugins` and `extraKnownMarketplaces` compared; nested skill folders are not loaded at all, because every session passes `--setting-sources=` (M4S Task 19), now pinned by a test against the bundled CLI |
+| 2 | A fresh manual start after Take over was not guarded | Important | S-B: `_start` guards the task's live build worktree and refuses with the stop-only `hook_config` question |
+| 3 | The guard ran before the workspace claim; Claude runs had no process-group kill on a laptop | Minor | S-B: claim first, then guard; laptop Claude CLIs lead their own process group, killed (TERM, then KILL) when the session ends (live check L13) |
+| 4 | Telegram offered "Allow these hooks" without showing them | Minor | P: Allow is on the dashboard only; a forged tap answers nothing |
+| 5 | `cli_pid` returned a reaped pid, which PID reuse could keep "alive" | Minor | S-B: `None` once the process has exited |
+
+Checked and fine: who can register hooks, event hooks (absolute, root-owned, `env -i`,
+`cwd=/`, nine Core-written stdin fields), the guard's symlink, FIFO and hard-link rules,
+the heartbeat and process probe, restart prompts (fenced, template hash), usage scoping
+per task, `/api/tasks/{id}/health`, and `check-worker`'s hook mode.
+
+### Product review: READY WITH FIXES
+
+The product reviewer ran 20 M4R E2E scenarios, vitest (301), migration 9 on a v8
+database, and doctor on fresh and upgraded configs. Fixed by P:
+
+- **P1:** the rollback claim was false (`SchemaTooNew`); step 0 is now a database backup.
+- **P2:** the cleanup proposal named the live `labelled` as UNUSED.
+- **P3:** long Telegram labels shared one row; a label over 16 characters now gets its own
+  row, and Cancel and Stop are alone.
+- **P4:** a hook fix needs a daemon restart; the `hook_failed` detail and the README say so.
+- **P5:** a finished run's heartbeat kept counting.
+- **P6:** a stall question asked for a note Telegram cannot take.
+- **P7:** a logged-out account read as a usage limit.
+- **Minors:** the expired window text, tokens in millions only from 1,000,000, the
+  restart template wording, README fixes, and the health card's error state.
+
+### Fix round
+
+| fix | commit | merged | what |
+| --- | --- | --- | --- |
+| P | `5ea19c7` | `6a6ef3b` | product P1-P7, the minors, security finding 4 |
+| S-A | `11588f3` | `cea63b9` | security finding 1 (skills, agents, commands; `decide("Skill")`) |
+| S-B | `f13c521` | `d57b59d` | security findings 2, 3, 5 |
+| R | `eb86126` | `cf35f57` | the restore regression below; Restore covers skills, agents and commands; plugins compared; nested skills pinned off |
+
+**M4S merged in** at `4c3e892` (M4S final, PR #20). Conflicts:
+- `publication.py`: M4S's exfil scans run before M4R's `before_publish` hooks, so an
+  Allow-and-retry does not run the hooks twice.
+- `claude.py`: both `model_key_envs` and `own_session`.
+- Labels and test blocks: both sides kept.
+- READMEs: a three-way merge.
+
+**A regression the merge exposed:** "Restore hook files" ran `git checkout <base> --
+<file>` in the build worktree. M4S Task 20's `daemon_git` refuses any command that writes
+a task worktree, so Restore failed and no build run started.
+`test_m4r_hook_guard_restore` caught it, and a bisect put it at `4c3e892`. Fix R:
+- Restore now writes the base content through the guard's verified object reads.
+- It never follows a symlink and replaces a hard link.
+- A restored file now shows as an unstaged change.
+
+### Final counts
+
+PENDING_GATE
 
 ## Post-implementation cleanup proposal
 
