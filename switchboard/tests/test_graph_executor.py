@@ -36,6 +36,8 @@ Failure modes, written down before the code (plan Task 8, the as-built notes):
     keeps later kicks from retrying: reservations are not in the
     fingerprint, so the busy timer's re-kick must retry (one node execution,
     at most two saves) and start the step once the holder released;
+    (M5 wave review fix: the re-kick reads the reservation first and resumes
+    only once it is free: no node and no save while the holder holds);
 14. (T1 FM3b) a resume sent to a thread with no save runs the graph from
     START: the executor resumes only a pending interrupt;
 15. (T7) ``await_outcome`` has no side effect, so the executor must set the
@@ -672,10 +674,17 @@ async def test_x1_a_kick_spawned_inside_a_node_waits_for_the_invocation(
 # --- 13 -----------------------------------------------------------------------
 
 
+# M5 wave review fix (finding 4): a busy hold is resumed only once the
+# workspace is free (read without writing), so a busy timer's kick costs no
+# node execution and no save on LangGraph while the holder holds; the Python
+# twin still retries its start per kick (M4, unchanged). Both start once the
+# holder released.
 async def test_x2_a_busy_workspace_retries_once_per_kick(lg, monkeypatch):
-    """Each kick retries the start once, as M4's `_advance` does (a parked
-    hold is never compared across kicks: the holder's release is not in the
-    fingerprint), and parks after one node; the Python twin moves alike."""
+    """The first kick tries the start once, as M4's `_advance` does, and
+    parks after one node; while the holder holds, each busy timer's kick
+    reads the reservation, re-arms the timer and resumes nothing (no node,
+    no save, no Core row); the Python twin retries its start per kick. Once
+    the holder released, both start their step once."""
     w = lg
     d = lg_deliver(w, title="on langgraph")
     py = w.deliver(title="on python")
@@ -692,19 +701,24 @@ async def test_x2_a_busy_workspace_retries_once_per_kick(lg, monkeypatch):
         await w.advance(x.wf_id)
     assert performed[d.wf_id] == performed[py.wf_id]
     assert set(performed[d.wf_id]) == {"StartAgentStep"}
+    first = list(performed[d.wf_id])
     assert "workspace busy" in w.engine.waiting_reason(d.wf_id)
     assert thread(w, d.wf_id).position["interrupt"]["key"][0] == "hold"
     for _ in range(2):  # the busy timers fire while the holder still holds
         saves_before = await n_saves(w, d.wf_id)
+        rows_before = counts(w.core)
         n = {k: len(v) for k, v in performed.items()}
         await w.fire_busy_timers()
         assert {k: len(v) - n[k] for k, v in performed.items()} == {
-            d.wf_id: 1,
+            d.wf_id: 0,
             py.wf_id: 1,
         }
-        assert await n_saves(w, d.wf_id) - saves_before <= 2
+        assert await n_saves(w, d.wf_id) == saves_before
+        assert counts(w.core) == rows_before
+        assert d.wf_id in w.engine._busy_timers  # re-armed: the release is seen
         assert w.step(d.first_step_id).state == "pending"
         assert "workspace busy" in w.engine.waiting_reason(d.wf_id)
+        assert w.engine.waiting_reason(d.wf_id) == w.engine.waiting_reason(py.wf_id)
     for x in (d, py):
         assert w.core.release_workspace(x.task_id, run_id=None, reason="test")
     await w.fire_busy_timers()
@@ -712,7 +726,12 @@ async def test_x2_a_busy_workspace_retries_once_per_kick(lg, monkeypatch):
         assert w.step(x.first_step_id).state == "running"
         assert len(runs_of_step(w, x.first_step_id)) == 1
         assert failed_steps(w, x.wf_id) == [] and w.question(x.wf_id) is None
-    assert performed[d.wf_id] == performed[py.wf_id]
+    assert performed[d.wf_id] == [*first, "StartAgentStep"]  # the start, once
+    # Python: the same, after its two busy retries
+    assert performed[py.wf_id] == [*first, *["StartAgentStep"] * 3]
+
+
+# end M5 wave review fix
 
 
 # --- 16 -----------------------------------------------------------------------

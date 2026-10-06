@@ -29,6 +29,10 @@ STEP_ACTIONS = (StartAgentStep, ReadOutput, RaiseGate, StepRunEnded, RunCoreStep
 
 
 class GraphState(TypedDict, total=False):
+    # M5 wave review fix: a label only (S1). Nodes and the router read the
+    # workflow from config["configurable"]["workflow_id"]; the executor
+    # starts a new generation when a save's label names another workflow.
+    # end M5 wave review fix
     workflow_id: str  # the thread's workflow (thread id = wf id, §3.3)
     task_id: str
     kind: str  # "deliver" | "review_stack"

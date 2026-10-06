@@ -515,6 +515,12 @@ class DeliveryEngine:
         self.executor_status: dict[str, Any] = {}
         self._executor_waits: dict[str, str] = {}
         # end M5 Task 3
+        # M5 wave review fix: the executor waits that are ExecutorUnavailable
+        # (a store that may come back: the tick retries them once its probe
+        # passes) and the workflows whose retry is in flight.
+        self._unavailable_waits: set[str] = set()
+        self._executor_retries: set[str] = set()
+        # end M5 wave review fix
 
     # --- plug-ins --------------------------------------------------------
 
@@ -827,6 +833,7 @@ class DeliveryEngine:
             transitions.end_graph_thread(self.core, wf.id, reason=wf.status)
             self._waiting[wf.id] = wf.status
             self._executor_waits.pop(wf.id, None)
+            self._unavailable_waits.discard(wf.id)  # M5 wave review fix
             return
         try:
             await self.executor_for(wf).run(self, wf.id)
@@ -837,6 +844,12 @@ class DeliveryEngine:
         ) as exc:
             self._waiting[wf.id] = str(exc)
             self._executor_waits[wf.id] = wf.executor
+            # M5 wave review fix
+            if isinstance(exc, executors.ExecutorUnavailable):
+                self._unavailable_waits.add(wf.id)
+            else:
+                self._unavailable_waits.discard(wf.id)
+            # end M5 wave review fix
             log.error("workflow %s: %s", wf.id, exc)
             return
         except Exception as exc:
@@ -845,6 +858,7 @@ class DeliveryEngine:
                 await self._fail_unexpected(wf.id, Wait("executor"), exc)
             return
         self._executor_waits.pop(wf.id, None)
+        self._unavailable_waits.discard(wf.id)  # M5 wave review fix
 
     # end M5 Task 3
 
@@ -861,16 +875,48 @@ class DeliveryEngine:
                 wf = records.get_workflow(self.core, wf_id)
             except NotFound:
                 self._executor_waits.pop(wf_id, None)
+                self._unavailable_waits.discard(wf_id)  # M5 wave review fix
                 continue
             if wf.status in TERMINAL:
                 self._executor_waits.pop(wf_id, None)
+                self._unavailable_waits.discard(wf_id)  # M5 wave review fix
             elif wf.executor != waited_on:
                 self._executor_waits.pop(wf_id, None)
+                self._unavailable_waits.discard(wf_id)  # M5 wave review fix
                 self.kick(wf_id)
                 kicked.append(wf_id)
+            # M5 wave review fix (E29): an ExecutorUnavailable wait on the same
+            # executor is retried once its store probe passes, at most one
+            # retry per workflow in flight (so at most one per tick).
+            elif wf_id in self._unavailable_waits:
+                self._retry_unavailable(wf_id, waited_on)
+            # end M5 wave review fix
         return kicked
 
     # end M5 Task 18
+
+    # M5 wave review fix
+    def _retry_unavailable(self, wf_id: str, executor: str) -> None:
+        """Spawn one retry of a workflow parked on ExecutorUnavailable: the
+        executor's `_store_alive()` probe (a read), then an `advance` only
+        when it passes. Nothing when there is no store to probe (a failed
+        acceptance: only the operator's repair moves it), or when a retry of
+        this workflow is still in flight."""
+        alive = getattr(self._executors.get(executor), "_store_alive", None)
+        if alive is None or wf_id in self._executor_retries or self._stopped:
+            return
+        self._executor_retries.add(wf_id)
+
+        async def retry() -> None:
+            try:
+                if await alive():
+                    await self.advance(wf_id)
+            finally:
+                self._executor_retries.discard(wf_id)
+
+        self._spawn(retry())
+
+    # end M5 wave review fix
 
     async def _advance(self, wf_id: str) -> None:
         before: tuple | None = None
@@ -2686,13 +2732,34 @@ class DeliveryEngine:
             self._spawn(self._replay_close(task_id, status))
         # M5 Task 3 (X3): a terminal LangGraph workflow whose thread did not
         # reach END (an R7 crash, an answer, a close) is recorded ended by Core.
-        for wf in records.workflows_with_status(self.core, TERMINAL):
-            if wf.executor == "langgraph":
-                try:
-                    transitions.end_graph_thread(self.core, wf.id, reason=wf.status)
-                except Exception:
-                    log.exception("recording workflow %s's graph thread ended", wf.id)
+        # M5 wave review fix: only threads not already at END are selected,
+        # so a boot's work no longer grows with every finished workflow.
+        for wf_id, status in self._unended_terminal_threads():
+            try:
+                transitions.end_graph_thread(self.core, wf_id, reason=status)
+            except Exception:
+                log.exception("recording workflow %s's graph thread ended", wf_id)
+        # end M5 wave review fix
         # end M5 Task 3
+
+    # M5 wave review fix
+    def _unended_terminal_threads(self) -> list[tuple[str, str]]:
+        """(workflow id, status) of each terminal LangGraph workflow whose
+        thread's position is not END (an unparsable position is selected:
+        `end_graph_thread` reports it). One read; oldest first."""
+        marks = ",".join("?" * len(TERMINAL))
+        rows = self.core.conn.execute(
+            "SELECT w.id, w.status FROM workflows w"
+            " JOIN graph_threads g ON g.workflow_id = w.id"
+            f" WHERE w.executor = 'langgraph' AND w.status IN ({marks})"
+            " AND (NOT json_valid(g.position_json)"
+            " OR json_extract(g.position_json, '$.node') IS NOT ?)"
+            " ORDER BY w.created_at, w.rowid",
+            (*TERMINAL, transitions.END_NODE),
+        ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    # end M5 wave review fix
 
     async def _close_cancelled(self, task_id: str) -> None:
         try:

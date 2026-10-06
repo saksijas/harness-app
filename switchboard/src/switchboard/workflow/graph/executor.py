@@ -17,6 +17,20 @@ As built (the Task 1, 5 and 7 notes):
   execution and at most two saves;
 - ``NotFound`` from ``await_outcome`` or the router is M4's logged "does not
   exist", never a failure question.
+
+M5 wave review fix:
+- S1: the invocation's config carries ``workflow_id`` (the nodes and the
+  router read it there, never from state); a save whose ``workflow_id`` label
+  names another workflow is superseded by a new generation, as an unreadable
+  save is (E6);
+- a "workspace busy" hold is resumed only once the task's reservation is
+  free, read without writing (as M4's ``_still_waiting`` reads capacity);
+  until then a kick re-arms M4's busy timer and writes nothing, so the busy
+  timer no longer adds two saves every 5 seconds;
+- a workflow Core moved to Python (the operator's repair) is never invoked:
+  ``_invoke`` returns at once and hands it to Python with a kick, as it does
+  when the repair lands during an invocation (the graph ends without acting).
+end M5 wave review fix
 """
 
 from __future__ import annotations
@@ -26,6 +40,7 @@ import logging
 import sqlite3
 from typing import Any
 
+from switchboard.core.runs import WorkspaceBusy  # M5 wave review fix
 from switchboard.core.service import NotFound
 from switchboard.workflow import kinds, records, transitions
 from switchboard.workflow.executors import ExecutorNotBuilt, ExecutorUnavailable
@@ -145,15 +160,38 @@ class LangGraphExecutor:
             transitions.end_graph_thread(core, wf_id, reason=wf.status)
             engine._waiting[wf_id] = wf.status
             return
+        # M5 wave review fix: repaired to Python while this kick waited (or
+        # before it reached here): never invoked; Python's path takes it.
+        if wf.executor != self.name:
+            engine.kick(wf_id)
+            return
+        # end M5 wave review fix
         spec, graph = self._graph(wf.executor_version)
         thread = records.graph_thread(core, wf_id)
         if thread is None:
             thread = transitions.ensure_graph_thread(core, wf_id, graph=spec.name)
+        # M5 wave review fix: the nodes and the router read the workflow here
         cfg: dict[str, Any] = {
-            "configurable": {"thread_id": thread.thread_id},
+            "configurable": {"thread_id": thread.thread_id, "workflow_id": wf_id},
             "recursion_limit": RECURSION_LIMIT,
         }
+        # end M5 wave review fix
         snap = await self._state(graph, wf_id, cfg)
+        # M5 wave review fix: a save labelled with another workflow (S1)
+        label = (snap.values or {}).get("workflow_id")
+        if label is not None and label != wf_id:
+            log.error(
+                "workflow %s: save of %s names workflow %r",
+                wf_id,
+                cfg["configurable"]["thread_id"],
+                label,
+            )
+            thread = transitions.reset_graph_thread(
+                core, wf_id, error=f"the save names workflow {label!r}"
+            )
+            cfg["configurable"]["thread_id"] = thread.thread_id
+            snap = await self._state(graph, wf_id, cfg, reset=False)
+        # end M5 wave review fix
         view = records.load_view(core, wf_id)
         action = engine.decide_for(view)  # KindNotBuilt: advance waits with it
         key = st.current_key(engine, view, action)
@@ -164,6 +202,10 @@ class LangGraphExecutor:
             if same and isinstance(action, Wait):  # nothing Core recorded changed
                 engine._waiting[wf_id] = action.reason
                 return  # no resume, no save
+            # M5 wave review fix
+            if same and self._still_busy(engine, wf_id, view, parked):
+                return  # no resume, no save: the busy timer kicks again
+            # end M5 wave review fix
             graph_input = Command(resume={"cause": "kick"})
         elif snap.next:  # a node was pending at a crash: replay it
             graph_input = None
@@ -191,6 +233,30 @@ class LangGraphExecutor:
         after = await self._state(graph, wf_id, cfg, reset=False)
         transitions.record_graph_position(core, wf_id, st.position_from(after))
         self._settle_reason(engine, wf_id, after)
+        # M5 wave review fix: the repair landed during this invocation (the
+        # graph ended without acting): Python's path takes the workflow on.
+        if records.get_workflow(core, wf_id).executor != self.name:
+            engine.kick(wf_id)
+        # end M5 wave review fix
+
+    # M5 wave review fix
+    def _still_busy(
+        self, engine: Any, wf_id: str, view: records.WorkflowView, parked: dict
+    ) -> bool:
+        """A "workspace busy" hold whose workspace is still reserved, read
+        without writing (M4's `_still_waiting` reads capacity the same way):
+        M4's busy timer is re-armed (with the holder's reason) and nothing is
+        resumed or saved. False for any other hold, or once it is free."""
+        reason = parked.get("reason")
+        if not (isinstance(reason, str) and reason.startswith("workspace busy")):
+            return False
+        held = engine.core.held_reservation(view.task.id)
+        if held is None:
+            return False
+        engine._busy_wait(wf_id, WorkspaceBusy(view.task.id, held.run_id))
+        return True
+
+    # end M5 wave review fix
 
     def _settle_reason(self, engine: Any, wf_id: str, after: Any) -> None:
         """The waiting reason the invocation ends with, as M4's `_advance`
