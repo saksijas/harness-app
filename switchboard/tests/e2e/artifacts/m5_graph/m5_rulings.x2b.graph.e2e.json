@@ -1,0 +1,93 @@
+{
+  "diverged": 0,
+  "interrupts": [
+    {
+      "key": [
+        "agent working",
+        "active",
+        "st2",
+        "running",
+        "r1",
+        "running",
+        null
+      ],
+      "question_id": null,
+      "reason": "agent working",
+      "run_id": "r1",
+      "step_id": "st2"
+    },
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        "st3",
+        "running",
+        null,
+        null,
+        "q1"
+      ],
+      "question_id": "q1",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": "st3"
+    },
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        null,
+        null,
+        null,
+        null,
+        "q2"
+      ],
+      "question_id": "q2",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": null
+    }
+  ],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st2",
+      null
+    ],
+    [
+      "plan",
+      "st2",
+      "StartAgentStep:st2"
+    ],
+    [
+      "await_outcome",
+      "st2",
+      "StartAgentStep:st2"
+    ],
+    [
+      "plan",
+      "st2",
+      "ReadOutput:st2"
+    ],
+    [
+      "plan_gate",
+      "st3",
+      "RaiseGate:st3"
+    ],
+    [
+      "await_outcome",
+      "st3",
+      "RaiseGate:st3"
+    ],
+    [
+      "build",
+      "st3",
+      "RaiseGate:st3"
+    ],
+    [
+      "build",
+      "st1",
+      "StartAgentStep:st1"
+    ]
+  ]
+}

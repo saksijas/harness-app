@@ -967,3 +967,228 @@ def wait_parked(world: Any, seconds: float = 30, **match: Any) -> dict:
 
 
 # end M5 Task 15
+
+
+# M5 Task 13
+# Task 13's helpers (the restart points R1-R9 and R12, the X1/X2 rulings):
+# - `play_delivery`: the operator and the agents until the delivery is done,
+#   restarting the daemon once after an armed crash fired (`on_crash` reads
+#   Core first, while the "dead" daemon still answers); every daemon's
+#   runtimes are kept, so `run_starts` counts each run's CLI starts across the
+#   restart;
+# - `graph_starts`: how many saves start the thread from START (the T10
+#   finding: an R2, R3 or R9 crash leaves `next=()`, so the executor starts
+#   the thread again from Core's initial state rather than replaying a node);
+# - `write_group_artifact`: one world's transcript under `<group>.<key>` of
+#   `artifacts/<name>.e2e.json`, as `m4_harness.write_world_artifact` does
+#   for `worlds`;
+# - `settle_within`: the engine's settle, bounded and never cancelling (a
+#   deadlock fails the test instead of hanging it);
+# - `SaveGate` / `use_save_gate`: a saver that, once, holds the invocation
+#   right after a save whose state matches (between two nodes), until the
+#   test releases it;
+# - `save_count`, `thread_position`: the thread's saves and Core's position.
+import threading  # noqa: E402
+import time  # noqa: E402
+
+DEFAULT_CRITERIA = ["POST /queue answers 409 for a locked task"]
+
+
+def play_delivery(
+    world: Any,
+    agents: Any,
+    *,
+    on_crash: Callable[[], None] | None = None,
+    seconds: float = 150.0,
+) -> dict:
+    """Approve the plan gate; plan, build (`commit_build`) and approve the
+    review, each run once; after an armed crash fired, `on_crash()` then one
+    `World.restart()`. Returns {"restarted": bool, "runtimes": [each
+    daemon's runtimes]}."""
+    seen: set[str] = set()
+    restarted = False
+    runtimes = [world.runtimes]
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if crashed(world) and not restarted:
+            world.settle()
+            if on_crash is not None:
+                on_crash()
+            world.restart()
+            runtimes.append(world.runtimes)
+            restarted = True
+            continue
+        if world.workflow()["status"] == "delivered" and (
+            restarted or not crashed(world)
+        ):
+            return {"restarted": restarted, "runtimes": runtimes}
+        q = world.question()
+        if q is not None and q["body"].get("gate") == "plan" and q["id"] not in seen:
+            seen.add(q["id"])
+            assert world.answer(q["id"], {"action": "approve"}).status_code == 200
+        for kind in ("plan", "build", "review"):
+            step = world.step(kind, "running")
+            run = step and world.run_of(step)
+            if run and run["status"] == "running" and run["id"] not in seen:
+                seen.add(run["id"])
+                # the graph parks at await_outcome first ("agent working"),
+                # so its saves do not depend on how fast the agent answers
+                world.settle()
+                if crashed(world) and not restarted:  # it died: restart first
+                    seen.discard(run["id"])
+                    break
+                if kind == "plan":
+                    agents.plan(run, criteria=DEFAULT_CRITERIA)
+                elif kind == "build":
+                    m4_harness.commit_build(agents, run)
+                else:
+                    agents.review(run, verdict="approved")
+                agents.finish(run)
+        time.sleep(0.05)
+    raise AssertionError("the delivery did not finish")
+
+
+def run_starts(world: Any, runtimes: list[dict]) -> dict[str, dict[str, int]]:
+    """`{"<seq>:<kind>": {"started": n, "resumed": n}}`: the CLI starts and
+    resumes of each step's runs, over every daemon's fake runtimes."""
+    started: dict[str, int] = {}
+    resumed: dict[str, int] = {}
+    for rts in runtimes:
+        for rt in rts.values():
+            for spec, _ in getattr(rt, "started", ()):
+                started[spec.run_id] = started.get(spec.run_id, 0) + 1
+            for spec, _ in getattr(rt, "resumed", ()):
+                resumed[spec.run_id] = resumed.get(spec.run_id, 0) + 1
+
+    def read() -> dict[str, dict[str, int]]:
+        out: dict[str, dict[str, int]] = {}
+        for step in records.steps_of(world.core, _wf_id(world)):
+            ids = [
+                r[0]
+                for r in world.core.conn.execute(
+                    "SELECT id FROM runs WHERE step_id = ?", (step.id,)
+                )
+            ]
+            if ids:
+                out[f"{step.seq}:{step.kind}"] = {
+                    "started": sum(started.get(i, 0) for i in ids),
+                    "resumed": sum(resumed.get(i, 0) for i in ids),
+                }
+        return out
+
+    return world.call(read)
+
+
+def graph_starts(world: Any) -> int:
+    """Saves that start the thread at START (every one, not distinct)."""
+    facts = _facts(world) or {"trace": []}
+    return sum(1 for node, _, _ in facts["trace"] if node == "__start__")
+
+
+def write_group_artifact(world: Any, name: str, group: str, key: str) -> None:
+    """The world's transcript under `<group>.<key>` of
+    `artifacts/<name>.e2e.json`: written with SWITCHBOARD_UPDATE_ARTIFACTS=1
+    (the other keys kept), otherwise compared with the committed entry."""
+    path = m4_harness.ARTIFACTS / f"{name}.e2e.json"
+    steps = json.loads(json.dumps(world.transcript.steps))
+    if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
+        data = json.loads(path.read_text()) if path.exists() else {group: {}}
+        data.setdefault(group, {})[key] = steps
+        path.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n")
+    assert path.exists(), f"{path} missing: run with SWITCHBOARD_UPDATE_ARTIFACTS=1"
+    committed = json.loads(path.read_text()).get(group, {})
+    assert key in committed, f"{name}: no committed {group}.{key}"
+    assert json.dumps(committed[key], sort_keys=True) == json.dumps(
+        steps, sort_keys=True
+    ), f"{name}: {group}.{key} differs from the committed artifact"
+
+
+def settle_within(world: Any, seconds: float = 30.0) -> bool:
+    """True when every piece of kicked work finished within `seconds`; never
+    cancels the engine's tasks (a deadlock leaves them, and fails the test)."""
+
+    async def go() -> bool:
+        idle = asyncio.ensure_future(world.engine.settle())
+        done, _ = await asyncio.wait({idle}, timeout=seconds)
+        return bool(done)
+
+    return world.call(go)
+
+
+class SaveGate:
+    """Holds the workflow thread's invocation once, right after the first
+    save whose state `when(values)` accepts (the next node has not started),
+    until `release`. `held` is set when it holds (any thread can wait on it)."""
+
+    def __init__(self, when: Callable[[dict], bool]) -> None:
+        self.when = when
+        self.fired = False
+        self.held = threading.Event()
+        self._open: asyncio.Event | None = None
+
+    async def after_save(self, values: dict) -> None:
+        if self.fired or not self.when(values):
+            return
+        self.fired = True
+        self._open = asyncio.Event()
+        self.held.set()
+        await self._open.wait()
+
+    def release(self, world: Any) -> None:
+        opened = self._open
+        assert opened is not None, "the gate never held"
+        world.call(opened.set)
+
+
+def gated_saver_factory(world: Any, gate: SaveGate) -> Callable[..., Any]:
+    base = crashing_saver_factory(WorldArm(world))
+
+    class GatedSaver(base):  # type: ignore[misc, valid-type]
+        async def aput(self, config, checkpoint, metadata, new_versions):
+            out = await super().aput(config, checkpoint, metadata, new_versions)
+            if _workflow_thread(config):
+                await gate.after_save(dict(checkpoint.get("channel_values") or {}))
+            return out
+
+    return GatedSaver
+
+
+def use_save_gate(world: Any, gate: SaveGate, monkeypatch: Any) -> None:
+    """`world`'s daemons save through `gated_saver_factory` (before start)."""
+    module = sys.modules[__name__]
+    real = module.build_kwargs
+
+    def kwargs(w: Any) -> dict[str, Any]:
+        got = real(w)
+        if w is world:
+            got["saver_factory"] = gated_saver_factory(w, gate)
+        return got
+
+    monkeypatch.setattr(module, "build_kwargs", kwargs)
+
+
+async def thread_saves(world: Any) -> int:
+    """The saves of the delivery's graph thread (its current generation); on
+    the daemon's loop."""
+    thread = records.graph_thread(world.core, _wf_id(world))
+    if thread is None:
+        return 0
+    ex = world.engine._executors["langgraph"]
+    _, graph = ex._graph(thread.graph)
+    cfg = {"configurable": {"thread_id": thread.thread_id}}
+    return len([s async for s in graph.aget_state_history(cfg)])
+
+
+def save_count(world: Any) -> int:
+    """`thread_saves` from the test's thread."""
+    return world.call(thread_saves, world)
+
+
+def thread_position(world: Any) -> dict:
+    """Core's record of where the delivery's graph thread stands."""
+    thread = world.call(records.graph_thread, world.core, _wf_id(world))
+    assert thread is not None, "the delivery has no graph thread"
+    return dict(thread.position)
+
+
+# end M5 Task 13

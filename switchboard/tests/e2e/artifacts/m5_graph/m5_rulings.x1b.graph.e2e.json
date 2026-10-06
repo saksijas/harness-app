@@ -1,0 +1,58 @@
+{
+  "diverged": 0,
+  "interrupts": [
+    {
+      "key": [
+        "agent working",
+        "active",
+        "st1",
+        "running",
+        "r1",
+        "running",
+        null
+      ],
+      "question_id": null,
+      "reason": "agent working",
+      "run_id": "r1",
+      "step_id": "st1"
+    },
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        null,
+        null,
+        null,
+        null,
+        "q1"
+      ],
+      "question_id": "q1",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": null
+    }
+  ],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "plan",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "await_outcome",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "plan",
+      "st1",
+      "ReadOutput:st1"
+    ]
+  ]
+}
