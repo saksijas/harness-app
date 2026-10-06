@@ -8,7 +8,9 @@ pull request. While agents work, every question or permission request they raise
 your phone as a message with buttons.
 
 Switchboard lives in [`switchboard/`](switchboard/), and its documentation lives in
-[`docs/superpowers/`](docs/superpowers/).
+[`docs/superpowers/`](docs/superpowers/). For a detailed walk-through of how the platform
+works (every step of a delivery, the safety model, stall recovery, the engine and its
+executors, and what each milestone built), read **[HOW-IT-WORKS.md](HOW-IT-WORKS.md)**.
 
 ## Contents
 
@@ -263,6 +265,7 @@ Markdown export. It never pushes, comments, approves or merges.
 
 More detail:
 
+- **[HOW-IT-WORKS.md](HOW-IT-WORKS.md): the full explanation of the platform**
 - [Deliveries](switchboard/README.md#deliveries-m4)
 - [Linear intake](switchboard/README.md#linear-intake-m4l)
 - [Stack review](switchboard/README.md#stack-review-m4b)
