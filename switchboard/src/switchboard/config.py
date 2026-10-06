@@ -229,6 +229,20 @@ class DeliverySettings(BaseModel):
 
     # end M4 Task 1 fixes
 
+    # M5 Task 2: the executor for newly admitted workflows (spec §7.1, E10)
+    # and the graph saves file (None: <db dir>/graph-saves.sqlite).
+    executor: Literal["python", "langgraph"] = "python"
+    graph_saves: Path | None = None
+
+    @field_validator("graph_saves")
+    @classmethod
+    def _graph_saves_absolute(cls, v: Path | None) -> Path | None:
+        if v is not None and not v.is_absolute():
+            raise ValueError("delivery.graph_saves must be an absolute path")
+        return v
+
+    # end M5 Task 2
+
 
 # end M4 Task 1
 
@@ -920,6 +934,26 @@ class Settings(BaseModel):
         if self.worker_user and self.worker_cli is None:
             raise ValueError("worker_cli is required when worker_user is set")
         return self
+
+    # M5 Task 2 (spec S5): the graph saves file lives in the state dir (0700,
+    # denied to sandboxed commands), never where an agent could write it.
+    @model_validator(mode="after")
+    def _graph_saves_in_state_dir(self) -> Self:
+        p = self.delivery.graph_saves
+        if p is not None:
+            state = self.db_path.parent.resolve()
+            real = p.resolve()
+            if real == state:
+                raise ValueError(
+                    "delivery.graph_saves must be a file, not the state dir"
+                )
+            if real.parent != state and state not in real.parents:
+                raise ValueError(
+                    f"delivery.graph_saves must be a file under the state dir {state}"
+                )
+        return self
+
+    # end M5 Task 2
 
     def default_model(self, runtime: str) -> str | None:
         """The model a new run of `runtime` uses until personas choose one (M3b)."""

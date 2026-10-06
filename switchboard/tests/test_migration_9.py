@@ -167,7 +167,9 @@ def test_version_8_database_with_m4s_rows_migrates_to_9_intact(tmp_path):
     # (4) pinned to this build's migrations (up to 9) on a raw connection, as
     # M4L, M4b and M4S did for their predecessors.
     m9 = _upto(9)
-    assert m4r_version() == 9 and MIGRATIONS[-1][0] == 9 and m9[-1][0] == 9
+    # M5 Task 2 (deliberate): migration 10 exists now, so M4R is 9 but not last.
+    assert m4r_version() == 9 and MIGRATIONS[-1][0] == 10 and m9[-1][0] == 9
+    # end M5 Task 2
     path = tmp_path / "s.db"
     old = _v8_db(path)
     rows = {t: _dump(old, t) for t in OLD_TABLES}
@@ -189,13 +191,22 @@ def test_version_8_database_with_m4s_rows_migrates_to_9_intact(tmp_path):
     assert _objects(conn) == after
     conn.close()
     again = connect(path)  # the daemon's own open
-    assert {t: _dump(again, t) for t in OLD_TABLES} == rows
+    # M5 Task 2 (deliberate): migration 10 appends workflows.executor_version
+    # (NULL on a pre-M5 row), so the latest build reads one more column; every
+    # older column must read exactly as before.
+    got = {t: _dump(again, t) for t in OLD_TABLES}
+    assert all(r[-1] is None for r in got["workflows"])
+    got["workflows"] = [r[:-1] for r in got["workflows"]]
+    assert got == rows
+    # end M5 Task 2
 
 
 def test_fresh_database_has_every_table_column_and_index_of_spec_11(tmp_path):
     # (2)
     conn = connect(tmp_path / "s.db")
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+    # M5 Task 2 (deliberate): the latest build is 10 now.
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+    # end M5 Task 2
     for table, columns in NEW_TABLES.items():
         got = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
         assert got == columns, table
@@ -218,16 +229,21 @@ def test_fresh_database_has_every_table_column_and_index_of_spec_11(tmp_path):
 
 def test_an_m4s_build_refuses_a_version_9_database(tmp_path):
     # (3)
-    conn = connect(tmp_path / "s.db")
+    # M5 Task 2 (deliberate): `connect` migrates to 10 now, so the version-9
+    # database is built on a raw connection with this build's migrations up to 9.
+    conn = _raw(tmp_path / "s.db")
+    conn.executescript(SCHEMA)
+    assert migrate(conn, _upto(9)) == 9
+    # end M5 Task 2
     with pytest.raises(SchemaTooNew, match="version 9"):
         migrate(conn, _upto(8))
 
 
-def test_this_build_refuses_a_version_10_database(tmp_path):
-    # (3)
+def test_this_build_refuses_a_version_11_database(tmp_path):
+    # (3) M5 Task 2 (deliberate): this build is 10 now; a future build is 11.
     path = tmp_path / "s.db"
-    connect(path).execute("PRAGMA user_version = 10")
-    with pytest.raises(SchemaTooNew, match="version 10"):
+    connect(path).execute("PRAGMA user_version = 11")
+    with pytest.raises(SchemaTooNew, match="version 11"):
         connect(path)
 
 
