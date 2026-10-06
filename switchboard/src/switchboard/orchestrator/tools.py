@@ -61,6 +61,7 @@ from switchboard.linear.brief import ISSUE_URL_RE  # M4L Task 10
 from switchboard.linear.outbox import LinearConflict  # M4L Task 10
 from switchboard.linear.records import LinearPickRefused  # M4L Task 10
 from switchboard.orchestrator.agent import WakeContext  # M4 Task 16
+from switchboard.orchestrator.drafts import create_non_user_draft  # M4S fix C2
 from switchboard.orchestrator.policy import MCP_PREFIX, SERVER_NAME, TOOL_NAMES
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
 from switchboard.workflow import intake, records, routine  # M4 Task 16
@@ -670,15 +671,31 @@ class OrchestratorTools:
         # The runtime the persona runs on, not the one the model passed.
         if reason := self.manager.unavailable_reason(runtime):
             return _error(reason)
-        task = self.core.create_task(
-            title,
-            repo,
-            body=body,
-            runtime=runtime,
-            mode=mode,
-            persona_id=persona.id if persona else None,
-            queued=queue and not start,
-        )
+        # M4S final fix C2: outside a user wake (an unqueued draft, refused
+        # otherwise above) the task and its NON_USER_DRAFT record, in one
+        # transaction: its title is fenced wherever an orchestrator sees it.
+        if self._user_wake() is None:
+            task = create_non_user_draft(
+                self.core,
+                title,
+                repo,
+                wake=self.wake.kind,
+                body=body,
+                runtime=runtime,
+                mode=mode,
+                persona_id=persona.id if persona else None,
+            )
+        else:  # a user wake, as before (indented only)
+            task = self.core.create_task(
+                title,
+                repo,
+                body=body,
+                runtime=runtime,
+                mode=mode,
+                persona_id=persona.id if persona else None,
+                queued=queue and not start,
+            )
+        # end M4S final fix C2
         extra = {"mode": task.mode, "persona": persona.name if persona else None}
         if not start:
             return _ok({"task_id": task.id, "status": task.status, **extra})
