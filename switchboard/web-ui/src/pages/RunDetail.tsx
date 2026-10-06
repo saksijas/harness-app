@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useActivity, useFiles, useInbox, useRun, useTask } from "../api/queries";
 import type { ActivityPage, ApiEvent, Files, Question } from "../api/types";
+import type { RunHeartbeat } from "../api/types"; // M4R Task 13
 import { ActivityFeed } from "../components/ActivityFeed";
 import { EffectiveSetup } from "../components/EffectiveSetup";
 import { QuestionCard, answerErrorMessage, questionLabel } from "../components/QuestionCard";
@@ -186,6 +187,13 @@ function RunView({ runId }: { runId: string }) {
         <p className="muted small" aria-label="Worker">
           {r.runtime} · {r.account} · {r.role} · branch <code>{r.branch ?? "—"}</code>
         </p>
+        {/* M4R Task 13: the heartbeat line (Core's clock, spec §12). */}
+        {r.heartbeat && (
+          <p className="muted small" aria-label="Heartbeat">
+            {heartbeatLine(r.heartbeat)}
+          </p>
+        )}
+        {/* end M4R Task 13 */}
 
         {notice && (
           <div className="card row">
@@ -338,3 +346,25 @@ function FileList({ files }: { files: Files }) {
     </>
   );
 }
+
+// M4R Task 13: "last output 9 min ago · last tool 2 min ago · last change
+// 14 min ago · running: Bash 6 min, CPU advancing · 1 stall". The minutes
+// are the server's (Core's clock); a part with nothing measured is left out.
+function heartbeatLine(hb: RunHeartbeat): string {
+  const ago = (what: string, minutes: number | null) =>
+    minutes === null ? [] : [`last ${what} ${minutes} min ago`];
+  const parts = [
+    ...ago("output", hb.minutes_since_output),
+    ...ago("tool", hb.minutes_since_tool),
+    ...ago("change", hb.minutes_since_git_change),
+  ];
+  if (hb.open_tool) {
+    const cpu = hb.cpu === "unknown" ? "" : `, CPU ${hb.cpu}`;
+    parts.push(`running: ${hb.open_tool.name} ${hb.open_tool.minutes} min${cpu}`);
+  } else {
+    parts.push("no tool running");
+  }
+  if (hb.stalls > 0) parts.push(`${hb.stalls} stall${hb.stalls === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+// end M4R Task 13

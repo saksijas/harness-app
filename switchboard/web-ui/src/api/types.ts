@@ -79,3 +79,14 @@ export type StackFinding = Schemas["StackFindingOut"];
 export type StackRefusal = Schemas["StackRefusalOut"];
 export type NewStackReview = Schemas["NewStackReviewIn"];
 // end M4b Task 16
+
+// M4R Task 13: a task's Health (usage against caps, stalls, hook runs) and
+// a run's heartbeat line.
+export type TaskHealth = Schemas["TaskHealthOut"];
+export type TaskBudget = Schemas["TaskBudgetOut"];
+export type BudgetPart = Schemas["BudgetPartOut"];
+export type TopRun = Schemas["TopRunOut"];
+export type StallRow = Schemas["StallOut"];
+export type HookRun = Schemas["HookRunOut"];
+export type RunHeartbeat = Schemas["RunHeartbeatOut"];
+// end M4R Task 13

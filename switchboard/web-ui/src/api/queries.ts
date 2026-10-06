@@ -491,3 +491,17 @@ export const useStackExport = (id: string, snapshot: string, pr: number | null, 
     enabled,
   });
 // end M4b Task 16
+
+// M4R Task 13: a task's Health. Its key starts with `keys.task(id)`, so the
+// live events that refresh the task page (run, task, workflow) refresh it too.
+export const taskHealthKey = (id: string) => ["task", id, "health"] as const;
+
+export const useTaskHealth = (taskId: string) =>
+  useQuery({
+    queryKey: taskHealthKey(taskId),
+    queryFn: () =>
+      unwrap(api.GET("/api/tasks/{task_id}/health", { params: { path: { task_id: taskId } } })),
+    enabled: taskId !== "",
+    retry: false,
+  });
+// end M4R Task 13

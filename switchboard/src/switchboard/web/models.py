@@ -160,6 +160,9 @@ class RunDetailOut(RunOut):
     events: list[dict[str, Any]]
     persona: "PersonaSnapshotOut"  # the legacy snapshot for a pre-M3b run
     setup: "SetupOut | None" = None  # None: the run started before M3b
+    # M4R Task 13: the run page's heartbeat line (None: no snapshot, no stall).
+    heartbeat: "RunHeartbeatOut | None" = None
+    # end M4R Task 13
 
 
 class SentOut(BaseModel):
@@ -738,6 +741,98 @@ class LinearDeliverIn(BaseModel):
 
 
 # end M4L Task 11
+
+
+# M4R Task 13: a task's Health (spec §12, R25) and a run's heartbeat. Every
+# value is Core's: numbers, identifiers, Core-written stall details and the
+# hooks' operator-given names. A hook's output tail is the stored one
+# (normalised and redacted by Task 7); the dashboard renders it as text.
+class BudgetPartOut(BaseModel):
+    used: int | float  # minutes of agent time, tokens, dollars
+    cap: int | float | None  # in force (the setting + extensions); None: off
+    extended: int | float  # what Extend added to the cap so far
+
+
+class TaskBudgetOut(BaseModel):
+    minutes: BudgetPartOut
+    tokens: BudgetPartOut
+    cost_usd: BudgetPartOut
+    cost_complete: bool  # False: some usage had no price (Codex unpriced)
+    cost_note: str | None  # what the cost misses, when incomplete
+    extend_percent: int  # what Extend adds to a reached cap
+    cap_question_id: str | None  # the task's cap question while it waits
+
+
+class TopRunOut(BaseModel):
+    run_id: str
+    step_kind: str | None  # None: a manual run
+    runtime: str
+    account: str | None
+    tokens: int
+    cost_usd: float | None  # None: none of it was priced
+
+
+class StallOut(BaseModel):
+    id: str
+    run_id: str
+    step_id: str | None  # None: a manual run
+    lineage: str
+    seq: int
+    cause: str
+    underlying: str | None  # the heartbeat's cause under a usage limit
+    detail: str  # Core-written
+    recommended: str
+    outcome: str  # restarted | asked | restart_refused
+    question_id: str | None
+    restart_step_id: str | None
+    created_at: str
+
+
+class HookRunOut(BaseModel):
+    id: str
+    hook: str
+    phase: str  # a workspace phase, or event:<event>
+    fatal: bool
+    outcome: str  # ok | failed | timeout | refused | infra
+    exit_code: int | None
+    duration_ms: int | None
+    output_tail: str | None  # builder-influenced: text, never HTML
+    step_id: str | None
+    run_id: str | None
+    started_at: str
+    finished_at: str | None
+
+
+class TaskHealthOut(BaseModel):
+    task_id: str
+    budget: TaskBudgetOut
+    top_runs: list[TopRunOut]  # by tokens, at most 3
+    stalls: list[StallOut]  # oldest first
+    hook_runs: list[HookRunOut]  # the newest HOOK_RUNS_SHOWN, oldest first
+    hook_runs_total: int
+
+
+class OpenToolOut(BaseModel):
+    name: str  # a plain tool name (heartbeat.tool_label), else "tool"
+    minutes: int
+
+
+class RunHeartbeatOut(BaseModel):
+    last_output_at: str | None
+    last_tool_at: str | None
+    last_git_change_at: str | None
+    minutes_since_output: int | None  # against Core's clock
+    minutes_since_tool: int | None
+    minutes_since_git_change: int | None
+    open_tool: OpenToolOut | None  # the oldest open tool call
+    open_tools: int
+    cpu: Literal["advancing", "flat", "unknown"]
+    git_probe: str | None  # ok | failed | skipped
+    stalls: int  # stall rows of this run
+    updated_at: str | None  # when the snapshot was written
+
+
+# end M4R Task 13
 
 
 RunDetailOut.model_rebuild()
