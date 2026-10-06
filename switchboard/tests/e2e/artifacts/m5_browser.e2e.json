@@ -1,0 +1,512 @@
+[
+  {
+    "conversation": [
+      "deliver: make queueing a locked task a 409 in app",
+      "Started the delivery. A planner writes the plan first; nothing is built until you approve it."
+    ],
+    "step": "1 the chat request starts a delivery and the orchestrator answers"
+  },
+  {
+    "after_finish": {
+      "open": [
+        "plan_gate",
+        "running"
+      ],
+      "workflow": "waiting_operator"
+    },
+    "needs_you": [
+      "Plan approval"
+    ],
+    "needs_you_detail": [
+      "approval \u00b7 make queueing a locked task a 409 in app"
+    ],
+    "step": "2 plan v1 is handed in and the gate waits under Needs you"
+  },
+  {
+    "approved_meta": "by agent \u00b7 Approved",
+    "bar_on_screen": true,
+    "step": "3 the plan renders as text; v1 approved on the phone"
+  },
+  {
+    "after_finish": {
+      "open": [
+        "review",
+        "running"
+      ],
+      "workflow": "active"
+    },
+    "build": {
+      "purpose": "initial"
+    },
+    "headings": [
+      "Brief",
+      "Plan v1",
+      "Plan approval",
+      "Build #1",
+      "Candidate c1",
+      "Validation of c1",
+      "Review r1"
+    ],
+    "step": "4 build #1 -> candidate c1 -> validation \u2713 -> review r1 starts",
+    "validation": [
+      "succeeded",
+      "\u2713 1/1",
+      "evidence dig1:12"
+    ]
+  },
+  {
+    "chip": "LangGraph \u00b7 deliver/1 \u00b7 at await_outcome \u00b7 waiting: agent working",
+    "current": "await_outcome",
+    "current_line": [
+      "await_outcome next: await_outcome",
+      "Waiting: agent working"
+    ],
+    "graph_name": "deliver/1",
+    "graph_requested_before_open": 0,
+    "history": [
+      "await_outcome \u00b7 st6 \u00b7 <save>",
+      "review \u00b7 st5 \u00b7 <save>",
+      "validate \u00b7 st4 \u00b7 <save>",
+      "freeze \u00b7 st3 \u00b7 <save>",
+      "build \u00b7 st3 \u00b7 <save>",
+      "await_outcome \u00b7 st3 \u00b7 <save>",
+      "build \u00b7 st2 \u00b7 <save>",
+      "await_outcome \u00b7 st2 \u00b7 <save>",
+      "plan_gate \u00b7 st1 \u00b7 <save>",
+      "plan \u00b7 st1 \u00b7 <save>"
+    ],
+    "nodes": [
+      "plan",
+      "plan_gate",
+      "build",
+      "freeze",
+      "validate",
+      "review",
+      "publish",
+      "await_outcome",
+      "failure",
+      "finish",
+      "close"
+    ],
+    "step": "5 the chip and the opened panel show the graph paused at await_outcome",
+    "waiting_line": "Waiting: agent working"
+  },
+  {
+    "acceptance": [
+      [
+        "import",
+        "pass"
+      ],
+      [
+        "pins",
+        "pass"
+      ],
+      [
+        "licences",
+        "pass"
+      ],
+      [
+        "tracing",
+        "pass"
+      ],
+      [
+        "graph saves",
+        "pass"
+      ],
+      [
+        "self-test",
+        "pass"
+      ]
+    ],
+    "executor_requests": true,
+    "facts": [
+      [
+        "Setting",
+        "langgraph"
+      ],
+      [
+        "New deliveries get",
+        "langgraph (setting)"
+      ]
+    ],
+    "step": "6 Settings shows the acceptance table, every check passed"
+  },
+  {
+    "chip": "LangGraph \u00b7 deliver/1 \u00b7 at await_outcome \u00b7 waiting: agent working",
+    "long_chip_has_the_long_version": true,
+    "step": "7 on the phone the panel and Settings fit, and long ids wrap"
+  },
+  {
+    "after_finish": {
+      "open": null,
+      "workflow": "delivered"
+    },
+    "chip": "LangGraph \u00b7 deliver/1 \u00b7 finished",
+    "current": [
+      "finished"
+    ],
+    "delivery": "Delivery delivered",
+    "pr": {
+      "badges": [
+        "ready for review"
+      ],
+      "href": "https://github.com/octo/app/pull/1",
+      "text": "PR #1"
+    },
+    "step": "8 the review is approved: the chip reads finished, the PR is in the timeline"
+  },
+  {
+    "delivered": [
+      "make queueing a locked task a 409 in app",
+      "PR #1"
+    ],
+    "needs_you": [
+      "Nothing waits on you."
+    ],
+    "pr_href": "https://github.com/octo/app/pull/1",
+    "pr_line": "PR #1 \u00b7 ready for review",
+    "ready_to_inspect": [
+      "Nothing to inspect."
+    ],
+    "step": "9 the inbox lists the PR under Delivered, ready for review"
+  },
+  {
+    "dialogs": [],
+    "graph_requested_after_open": true,
+    "pages": {
+      "chat": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "inbox delivered": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "inbox with the gate": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "plan v1": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "settings desktop": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "settings phone": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page delivered": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page desktop, panel open": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page phone, long ids": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      },
+      "task page phone, panel open": {
+        "injected": {
+          "iframe": 0,
+          "img": 0,
+          "ran": null,
+          "script": 0
+        },
+        "overflow_px": 0
+      }
+    },
+    "step": "10 every page fits the screen and kept agent HTML as text"
+  },
+  {
+    "brain_calls": [
+      [
+        "create_delivery",
+        false
+      ],
+      [
+        "reply_to_user",
+        false
+      ]
+    ],
+    "candidates": [
+      [
+        1,
+        "published",
+        "sha1"
+      ]
+    ],
+    "cycles": [
+      0,
+      5
+    ],
+    "executor": {
+      "acceptance": [
+        [
+          "import",
+          true
+        ],
+        [
+          "pins",
+          true
+        ],
+        [
+          "licences",
+          true
+        ],
+        [
+          "tracing",
+          true
+        ],
+        [
+          "graph saves",
+          true
+        ],
+        [
+          "self-test",
+          true
+        ]
+      ],
+      "acceptance_passed": true,
+      "diverged": 0,
+      "graph_trace": [
+        [
+          "__start__",
+          "st1",
+          null
+        ],
+        [
+          "plan",
+          "st1",
+          "StartAgentStep:st1"
+        ],
+        [
+          "await_outcome",
+          "st1",
+          "StartAgentStep:st1"
+        ],
+        [
+          "plan",
+          "st1",
+          "ReadOutput:st1"
+        ],
+        [
+          "plan_gate",
+          "st2",
+          "RaiseGate:st2"
+        ],
+        [
+          "await_outcome",
+          "st2",
+          "RaiseGate:st2"
+        ],
+        [
+          "build",
+          "st3",
+          "StartAgentStep:st3"
+        ],
+        [
+          "await_outcome",
+          "st3",
+          "StartAgentStep:st3"
+        ],
+        [
+          "build",
+          "st3",
+          "ReadOutput:st3"
+        ],
+        [
+          "freeze",
+          "st4",
+          "RunCoreStep:st4"
+        ],
+        [
+          "validate",
+          "st5",
+          "RunCoreStep:st5"
+        ],
+        [
+          "review",
+          "st6",
+          "StartAgentStep:st6"
+        ],
+        [
+          "await_outcome",
+          "st6",
+          "StartAgentStep:st6"
+        ],
+        [
+          "review",
+          "st6",
+          "ReadOutput:st6"
+        ],
+        [
+          "publish",
+          "st7",
+          "RunCoreStep:st7"
+        ]
+      ],
+      "outbound_connections": [],
+      "pinned": [
+        "langgraph",
+        "deliver/1"
+      ],
+      "thread_graph": "deliver/1"
+    },
+    "ops": [
+      [
+        "push",
+        "succeeded",
+        1
+      ],
+      [
+        "pr",
+        "succeeded",
+        1
+      ]
+    ],
+    "prs": [
+      [
+        1,
+        false,
+        "sha1",
+        "sb-bot"
+      ]
+    ],
+    "receipts": [
+      [
+        "unit",
+        "passed",
+        0,
+        "..                                                                       [100%]\n2 passed <duration>"
+      ]
+    ],
+    "remote_branch": "sha1",
+    "step": "server facts",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        7,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "task": [
+      "t1",
+      "make queueing a locked task a 409 in app",
+      "done"
+    ],
+    "telegram": [
+      [
+        "Started the delivery. A planner writes the plan first; nothing is built until you approve it."
+      ],
+      [
+        "\ud83e\udded make queueing a locked task a 409 in app \u00b7 delivery",
+        "https://box.ts.net/app/tasks/t1/plan"
+      ],
+      [
+        "PR opened: make queueing a locked task a 409 in app https://github.com/octo/app/pull/1",
+        "https://github.com/octo/app/pull/1"
+      ]
+    ],
+    "validations": [
+      [
+        1,
+        "passed",
+        "dig1"
+      ]
+    ],
+    "verdicts": [
+      [
+        "approved",
+        "accepted"
+      ]
+    ],
+    "workflow": "delivered"
+  }
+]
