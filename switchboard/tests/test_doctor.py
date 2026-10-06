@@ -57,8 +57,10 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
     must FAIL and say which.
 """
 
+import argparse
 import os
 import socket
+import sqlite3
 import stat as stat_module
 import subprocess
 import sys
@@ -3457,7 +3459,7 @@ import json  # noqa: E402
 from dataclasses import replace as dc_replace  # noqa: E402
 from types import SimpleNamespace as NS  # noqa: E402
 
-from switchboard import egress_cli  # noqa: E402
+from switchboard import egress_cli, repo_cli  # noqa: E402
 from switchboard.config import EgressSettings, RepoEgress  # noqa: E402
 from switchboard.core import mcp_pins as mp  # noqa: E402
 from switchboard.core import worktrees as wt_module  # noqa: E402
@@ -4061,6 +4063,15 @@ def test_no_codex_config_and_a_bad_one(config, tmp_path) -> None:
 # --- 8: mcp pins --------------------------------------------------------------------
 
 
+def merge_wal(core) -> None:
+    """Doctor reads the database file alone (`immutable=1`: it never creates
+    a -wal/-shm), so a test that keeps the daemon's connection open merges
+    what its setup wrote (the migrated schema) into the file, as the daemon's
+    own checkpoint does. Pins and guard hashes need no call: Core merges those
+    itself (`checkpoint_passive`)."""
+    core.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
 @pytest.fixture
 def mcp_repo(config, tmp_path, monkeypatch):
     """repos[0] with allow_mcp and one committed .mcp.json server whose
@@ -4080,6 +4091,7 @@ def mcp_repo(config, tmp_path, monkeypatch):
             cwd=repo_path)  # fmt: skip
     config.repos[0] = config.repos[0].model_copy(update={"allow_mcp": True})
     core = Core(connect(config.settings.db_path))
+    merge_wal(core)
     yield NS(core=core, srv=srv)
     core.conn.close()
 
@@ -4301,6 +4313,7 @@ def test_the_git_config_guard_line(config, tmp_path) -> None:
     nodb = m4s(config, sec)["git config guard"]
     assert nodb.ok and nodb.warn and "no database" in nodb.detail
     core = Core(connect(config.settings.db_path))
+    merge_wal(core)
     try:
         unrecorded = m4s(config, sec)["git config guard"]
         assert unrecorded.ok and unrecorded.warn
@@ -4321,6 +4334,206 @@ def test_the_git_config_guard_line(config, tmp_path) -> None:
         assert not (repo.path / "PWNED").exists()
     finally:
         core.conn.close()
+
+
+# --- the read-only database open never creates WAL side files -------------------------
+#
+# Failure modes (written down before the fix):
+# 1. A WAL-mode database closed cleanly has no -wal/-shm. A plain `mode=ro`
+#    open makes SQLite create both next to it; doctor often runs as root, so
+#    they end up root-owned in the daemon's state dir and the daemon (another
+#    user) cannot open its own database. Opening must leave the dir as found.
+# 2. The daemon is running (or died with unmerged writes): a non-empty -wal.
+#    An open that ignores it must not crash, must not raise anything but
+#    sqlite3.Error, and must not touch the -wal or -shm.
+# 3. A line built from the database file alone can then miss the newest
+#    writes (a pin or guard still in the -wal) and show a false FAIL or WARN:
+#    with a non-empty -wal the line says so; with none, the line is unchanged.
+# 4. A path with URI metacharacters (space ? # %) opens some other file or
+#    none, once it is a URI with parameters.
+# 5. No database file: None, and nothing is created. A file that is not a
+#    database: sqlite3.Error (at the open or the first query), no side files.
+
+WAL_NOTE = "the newest writes are not shown"
+
+
+def side_files(path: Path) -> list[str]:
+    return [s for s in ("-wal", "-shm") if Path(f"{path}{s}").exists()]
+
+
+def file_states(path: Path) -> dict:
+    out = {}
+    for s in ("-wal", "-shm"):
+        p = Path(f"{path}{s}")
+        if p.exists():
+            st = p.stat()
+            out[s] = (st.st_size, st.st_mtime_ns, p.read_bytes()[:4096])
+    return out
+
+
+def test_the_read_only_open_of_a_closed_wal_database_creates_no_side_files(
+    tmp_path,
+) -> None:
+    path = tmp_path / "state dir ?#%" / "switchboard.db"  # failure mode 4
+    path.parent.mkdir()
+    connect(path).close()
+    assert path.read_bytes()[18:20] == b"\x02\x02"  # WAL mode (file format header)
+    assert side_files(path) == []  # closed cleanly: the precondition
+    db = doctor._read_only_db(path)
+    assert db is not None
+    try:
+        row = db.conn.execute(
+            "SELECT key FROM kv WHERE key = 'install_secret'"
+        ).fetchone()
+        assert row is not None and row["key"] == "install_secret"
+        with pytest.raises(sqlite3.OperationalError):  # it is read-only
+            db.conn.execute("DELETE FROM kv")
+    finally:
+        db.conn.close()
+    assert side_files(path) == []
+
+
+def test_no_database_and_a_file_that_is_not_one(tmp_path) -> None:
+    path = tmp_path / "switchboard.db"
+    assert doctor._read_only_db(path) is None
+    assert list(tmp_path.iterdir()) == []
+    path.write_bytes(b"this is not a database " * 100)
+    with pytest.raises(sqlite3.Error):
+        db = doctor._read_only_db(path)
+        assert db is not None
+        try:
+            db.conn.execute("SELECT * FROM kv").fetchall()
+        finally:
+            db.conn.close()
+    assert side_files(path) == []
+
+
+def test_a_live_wal_still_opens_and_is_left_untouched(tmp_path) -> None:
+    path = tmp_path / "switchboard.db"
+    writer = connect(path)  # the daemon's own connection, kept open
+    try:
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the tables are in the file
+        writer.execute(
+            "INSERT INTO kv (key, value, updated_at) VALUES ('only-in-wal', 'x', 'now')"
+        )
+        wal = Path(f"{path}-wal")
+        assert wal.exists() and wal.stat().st_size > 0  # a non-empty live -wal
+        before = file_states(path)
+        db = doctor._read_only_db(path)
+        assert db is not None
+        try:
+            keys = {r["key"] for r in db.conn.execute("SELECT key FROM kv")}
+            assert "install_secret" in keys  # what the file holds is read
+            assert "only-in-wal" not in keys  # the newest writes are not
+        finally:
+            db.conn.close()
+        assert file_states(path) == before  # neither -wal nor -shm touched
+    finally:
+        writer.close()
+
+
+def pin_and_record(config, core) -> None:
+    repo = config.repos[0]
+    defs = mp.read_claude_defs_at(repo, "refs/heads/main")
+    mp.pin(core, "app", "claude", defs, "test", roots=mp.forbidden_roots(config),
+           base=repo.path)  # fmt: skip
+    sha = wt_module.git_config_sha256(repo.path / ".git")
+    wt_module.record_git_config(core, "app", sha, "repo_add")
+
+
+def test_the_mcp_pins_and_guard_lines_leave_no_side_files(
+    config, tmp_path, mcp_repo
+) -> None:
+    pin_and_record(config, mcp_repo.core)
+    mcp_repo.core.conn.close()  # the daemon is stopped
+    path = config.settings.db_path
+    assert side_files(path) == []
+    sec = sealed_host(config, tmp_path / "m4s")
+    lines = m4s(config, sec)
+    assert lines["mcp pins"].ok
+    assert "app: 1 server(s) pinned and matching" in lines["mcp pins"].detail
+    assert lines["git config guard"].ok and not lines["git config guard"].warn
+    assert "is what Switchboard recorded" in lines["git config guard"].detail
+    assert side_files(path) == []
+    for name in ("mcp pins", "git config guard"):
+        assert WAL_NOTE not in lines[name].detail  # the normal case is unchanged
+
+
+def test_a_live_wal_adds_the_note_to_both_lines(config, tmp_path, mcp_repo) -> None:
+    core = mcp_repo.core
+    core.conn.execute("PRAGMA wal_autocheckpoint=0")
+    core.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    pin_and_record(config, core)  # Core merges them, but the -wal stays non-empty
+    path = config.settings.db_path
+    assert Path(f"{path}-wal").stat().st_size > 0
+    before = file_states(path)
+    sec = sealed_host(config, tmp_path / "m4s")
+    lines = m4s(config, sec)
+    assert WAL_NOTE in lines["mcp pins"].detail
+    assert WAL_NOTE in lines["git config guard"].detail
+    assert file_states(path) == before
+
+
+# Core merges the pin and guard writes doctor reads into the database file
+# itself (a PASSIVE checkpoint right after), so doctor's file-only read does
+# not show a false FAIL or WARN for a pin the operator has just made. No
+# `merge_wal` below: the daemon's connection (`mcp_repo.core`) stays open
+# and the writes go through the real code paths.
+
+
+def seen_by_doctor(config, fn):
+    """`fn(db)` on doctor's own immutable open of the database."""
+    db = doctor._read_only_db(config.settings.db_path)
+    assert db is not None
+    try:
+        return fn(db)
+    finally:
+        db.conn.close()
+
+
+def mcp_pin_args(**over) -> argparse.Namespace:
+    args = {"alias": "app", "runtime": None, "list": False, "unpin": None, "yes": True}
+    return argparse.Namespace(**{**args, **over})
+
+
+def test_a_pin_and_an_unpin_are_in_the_database_file_while_the_daemon_runs(
+    config, tmp_path, mcp_repo
+) -> None:
+    assert repo_cli.run_mcp_pin(mcp_pin_args(), config) == 0  # `repo mcp-pin app`
+    pins = seen_by_doctor(config, lambda db: set(mp.live_pins(db, "app", "claude")))
+    assert pins == {"db"}
+    line = m4s(config, sealed_host(config, tmp_path / "m4s"))["mcp pins"]
+    assert line.ok and "app: 1 server(s) pinned and matching" in line.detail
+    assert repo_cli.run_mcp_pin(mcp_pin_args(unpin="db"), config) == 0
+    pins = seen_by_doctor(config, lambda db: set(mp.live_pins(db, "app", "claude")))
+    assert pins == set()
+
+
+def test_a_trusted_git_config_is_in_the_database_file_while_the_daemon_runs(
+    config, mcp_repo
+) -> None:
+    repo = config.repos[0]
+    sha = wt_module.git_config_sha256(repo.path / ".git")
+    cli = Core(connect(config.settings.db_path))  # `repo trust-git-config app`
+    try:
+        code = repo_cli.trust_git_config(
+            config, cli, "app", yes=True, out=lambda s: None, err=lambda s: None
+        )
+        assert code == 0
+    finally:
+        cli.conn.close()
+    row = seen_by_doctor(config, lambda db: wt_module.guard_row(db, "app"))
+    assert row is not None and (row.sha256, row.recorded_by) == (sha, "operator")
+
+
+def test_an_upgrade_recorded_guard_is_in_the_database_file_while_the_daemon_runs(
+    config, mcp_repo
+) -> None:
+    # The daemon's own connection records it at start (app.build), then stays open.
+    assert wt_module.record_missing_guards(mcp_repo.core, config) == ["app"]
+    row = seen_by_doctor(config, lambda db: wt_module.guard_row(db, "app"))
+    assert row is not None and row.recorded_by == "upgrade"
 
 
 # --- 12: no secret in any line -------------------------------------------------------
