@@ -231,13 +231,50 @@ def _imports(path: Path) -> list[str]:
     return out
 
 
+# M5 final gate (controller): the one LangChain import Switchboard allows.
+# deps.py imports LangChain's warning *class* only, to silence the deprecation
+# warning langgraph's serializer triggers at import (product review minor);
+# it revives nothing and traces nothing. Any other name or module still fails.
+ALLOWED_LANGCHAIN = {
+    ("workflow/graph/deps.py", "langchain_core._api.deprecation"): {
+        "LangChainPendingDeprecationWarning"
+    }
+}
+
+
+def _allowed(path: Path, node: ast.ImportFrom) -> bool:
+    rel = path.relative_to(SRC).as_posix()
+    names = ALLOWED_LANGCHAIN.get((rel, node.module or ""))
+    return names is not None and {a.name for a in node.names} <= names
+
+
+def test_the_langchain_allowlist_is_one_warning_class():
+    [(key, names)] = ALLOWED_LANGCHAIN.items()
+    assert key == ("workflow/graph/deps.py", "langchain_core._api.deprecation")
+    assert names == {"LangChainPendingDeprecationWarning"}
+
+
+# end M5 final gate
+
+
 def test_no_langchain_langsmith_sdk_or_pickle_imports():
     prefixes = ("langchain", "langsmith", "langgraph_sdk", "langgraph_api")
     modules = {"pickle", "marshal", "shelve"}  # S2
     for path in SRC.rglob("*.py"):
-        for name in _imports(path):
-            assert not name.startswith(prefixes), f"{path}: {name}"
-            assert name.split(".")[0] not in modules, f"{path}: {name}"
+        # M5 final gate: skip only the allowlisted ImportFrom (see above)
+        tree = ast.parse(path.read_text(), str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and _allowed(path, node):
+                continue
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
+            for name in names:
+                assert not name.startswith(prefixes), f"{path}: {name}"
+                assert name.split(".")[0] not in modules, f"{path}: {name}"
 
 
 def test_langgraph_is_imported_only_inside_workflow_graph():
