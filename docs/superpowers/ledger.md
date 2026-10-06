@@ -35,7 +35,7 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M4L Linear intake | 16 | 16 | shipped (PR #12) |
 | M4b PR-stack review | 21 | 21 | shipped (PR #13) |
 | M4S security hardening | 21 (18 planned + 3 added) | 21 | shipped (PR #20) |
-| M4R stall recovery | 17 | 17 | final fixes merged; PR open |
+| M4R stall recovery | 17 | 17 | PR #21 open |
 | M5 LangGraph | 18 | 0 | planned |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
 | **total** | **~204** | **181** | **≈ 89%** of tasks (2026-10-06; M4S grew by 3 tasks) |
