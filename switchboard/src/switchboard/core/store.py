@@ -1,3 +1,4 @@
+import contextlib
 import secrets  # M4L wave-1 fixes (I4)
 import sqlite3
 import uuid
@@ -78,6 +79,17 @@ def connect(path: Path | str) -> sqlite3.Connection:
     migrate(conn)
     ensure_install_secret(conn)  # M4L wave-1 fixes (I4)
     return conn
+
+
+def checkpoint_passive(conn: sqlite3.Connection) -> None:
+    """Merge the WAL into the database file as far as the readers allow.
+    Called right after a write that `switchboard doctor` reads from the file
+    alone (it opens the database `immutable=1`, so it cannot see the WAL):
+    an MCP pin, a trusted `.git/config` hash. PASSIVE never waits for a
+    reader or a writer. Best effort: a failure is not the write's failure.
+    Not inside a transaction."""
+    with contextlib.suppress(sqlite3.Error):
+        conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
 
 
 # M4L wave-1 fixes (I4)

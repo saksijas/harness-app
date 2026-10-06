@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any  # M4S Task 13; fix D: Any
 
 from switchboard.config import Config, RepoConfig  # M4S Task 13: Config
+from switchboard.core.store import checkpoint_passive
 from switchboard.runtimes.env import is_scrubbed
 
 # M4S Task 13
@@ -1276,6 +1277,7 @@ def record_git_config(
             previous=old[0] if old is not None else None,
             by=by,
         )
+    checkpoint_passive(core.conn)  # doctor reads the file, not the WAL
     return True
 
 
