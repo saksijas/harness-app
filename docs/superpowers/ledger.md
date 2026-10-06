@@ -34,8 +34,8 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M4 delivery | 27 | 27 | shipped (PR #8 plan, #9 build) |
 | M4L Linear intake | 16 | 16 | shipped (PR #12) |
 | M4b PR-stack review | 21 | 21 | shipped (PR #13) |
-| M4S security hardening | 21 (18 planned + 3 added) | 21 | final fixes merged; PR open |
-| M4R stall recovery | 17 | 17 | final fix round |
+| M4S security hardening | 21 (18 planned + 3 added) | 21 | shipped (PR #20) |
+| M4R stall recovery | 17 | 17 | final fixes merged; PR open |
 | M5 LangGraph | 18 | 0 | planned |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
 | **total** | **~204** | **181** | **≈ 89%** of tasks (2026-10-06; M4S grew by 3 tasks) |
@@ -127,8 +127,8 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | basis | waves: 0 ~35m (migration, settings, protocol), 1 ~1h (7 parallel tasks: runtime signals, usage, heartbeat, checkpoint, hook runner with a root-script mode, hook guard), 2 ~1h (step stall policy, M4-sized engine work; manual stalls; hook lifecycle), 3 ~1h (caps, doctor, first E2E batch), 4 ~1h (Telegram and dashboard surfaces with a phone flow, second E2E batch), 5 ~25m (docs); starting tasks on their own dependencies (lesson 4) takes ~6.9h down to the band |
 | not included | the live checklist (real accounts, the server, a 25-minute test run); waiting for M4S to land if it has not; stalls |
 | weight | 17 of ~201 tasks (≈ 8.5%) |
-| actual | |
-| gap and cause | |
+| actual | **~22h calendar** (first commit 2026-10-05 14:36 EDT → PR 2026-10-06 ~12:45 EDT). It overlapped M4S the whole way: both ran on one machine and one account, so they share the same stalls (1.7h, 4.2h, and 9.2h usage limit plus overnight sleep on Oct 5, and a usage limit and an operator pause on Oct 6). **~6.7h active** by commit gaps over the combined range (understates parallel work). Per stretch: waves 0–3 Oct 5 14:36 → Oct 6 08:51 (Tasks 1–12, 14, 15); wave 4 (Tasks 13, 16) and Task 17 by ~10:15; full gate at `94a7b08` 16m37s; final reviews ~1h; fix round P, S-A, S-B ~35m in parallel; M4S merge, its regression and fix R ~1h; final gate ~25m. **Tokens: ~610M across 27 agents.** |
+| gap and cause | ~3.4x the estimate in calendar time; active time in the band. Causes: (1) the shared stalls (~15h idle); (2) merging M4S in late exposed one real regression (Restore used `git checkout`, which M4S forbids in task worktrees), which cost a bisect and a fix; (3) the final security review found two guard bypasses (Important), so the fix round had three agents, not one. Cheaper than M4S per task (~36M vs ~48M tokens per task) after the switch to slim briefs and Sonnet for docs and UX fixes. |
 
 ### M5 LangGraph
 
@@ -156,3 +156,4 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 6. **Final reviews keep finding real issues even after wave reviews**: M4L 0 Critical but 4 Important, M4b 1 Critical. Keep budgeting a fix round.
 7. **Token cost is context size × calls, not the number of parallel agents.** Give each agent only its plan section and the notes it needs, put docs, E2E-only and mechanical work on a cheaper model, and start a fresh agent instead of resuming a bloated one (M4S: ~1.0B tokens; a docs task alone cost 77M).
 8. **Merging parallel fix agents needs a check of shared helpers.** M4S fix A's published-text scan relied on a flag that fix D changed; the merge's touched-suite run caught it. Run each fix's own tests after merging the next one.
+9. **Merge an earlier milestone's final fixes into a later one before the later one's gate, not after.** M4R's Restore called `git checkout` in a task worktree, which a late M4S fix forbids; the M4R tests caught it only after the merge. Merge as each fix group lands.
