@@ -772,6 +772,30 @@ class DeliveryEngine:
 
     # end M5 Task 3
 
+    # M5 Task 18
+    def rekick_executor_waits(self) -> list[str]:
+        """The tick's re-kick (E27): a workflow parked on an executor problem
+        whose executor changed (the operator's repair to Python) is dropped
+        from the table and kicked, once. A missing or terminal workflow is
+        dropped without a kick; one still on the executor it waited on stays
+        parked. One Core read per entry; returns the kicked ids."""
+        kicked: list[str] = []
+        for wf_id, waited_on in list(self._executor_waits.items()):
+            try:
+                wf = records.get_workflow(self.core, wf_id)
+            except NotFound:
+                self._executor_waits.pop(wf_id, None)
+                continue
+            if wf.status in TERMINAL:
+                self._executor_waits.pop(wf_id, None)
+            elif wf.executor != waited_on:
+                self._executor_waits.pop(wf_id, None)
+                self.kick(wf_id)
+                kicked.append(wf_id)
+        return kicked
+
+    # end M5 Task 18
+
     async def _advance(self, wf_id: str) -> None:
         before: tuple | None = None
         conflicted: tuple | None = None  # Task 11b review I1

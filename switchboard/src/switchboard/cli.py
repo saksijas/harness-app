@@ -149,6 +149,11 @@ def main(argv: list[str] | None = None) -> int:
 
     github_cli.add_parsers(sub)
     # end M3c github login
+    # M5 Task 18: workflow executor <wf_id> python (workflow_cli.py).
+    from switchboard import workflow_cli
+
+    workflow_cli.add_parsers(sub)
+    # end M5 Task 18
     # M4L Task 3: linear login|status|logout (linear_cli.py).
     from switchboard import linear_cli
 
@@ -319,6 +324,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "github":
         return github_cli.run(args, config, os.path.abspath(args.config))
     # end M3c github login
+
+    # M5 Task 18
+    if args.command == "workflow":
+        return workflow_cli.run(args, config)
+    # end M5 Task 18
 
     # M4L Task 3
     if args.command == "linear":
