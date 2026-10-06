@@ -148,7 +148,14 @@ def test_stack_migration_is_version_6_last_and_additive(tmp_path):
     conn.close()
     # end M4S Task 4
     again = connect(path)
-    assert {t: _dump(again, t) for t in OLD_TABLES} == before
+    # M5 Task 2 (deliberate): migration 10 appends workflows.executor_version
+    # (NULL on a pre-M5 row), so the latest build reads one more column; every
+    # older column must read exactly as before.
+    got = {t: _dump(again, t) for t in OLD_TABLES}
+    assert all(r[-1] is None for r in got["workflows"])
+    got["workflows"] = [r[:-1] for r in got["workflows"]]
+    assert got == before
+    # end M5 Task 2
 
 
 def test_migration_7_adds_a_null_trusted_base_to_old_snapshots(tmp_path):
