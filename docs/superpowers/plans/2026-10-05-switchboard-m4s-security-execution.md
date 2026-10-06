@@ -758,6 +758,5 @@ Nothing below has been deleted.
 - The merged task branches (`m4s-t1` .. `m4s-t21`, `m4s-t19b`) and their worktrees,
   `switchboard-m4s-plan`, and the session scratchpad (`m4s-briefing.md`, `m4s-notes.md`,
   `ro2-audit.md`, the research copies).
-- The research report at the repository root
-  (`switchboard-radar-prompt-injection-mcp-security-2026-10-05.md`): move it (`git mv`) to
-  `docs/superpowers/research/reports/2026-10-05-prompt-injection-mcp-security.md`.
+- ~~The research report at the repository root: move it to `research/reports/`.~~ Done on
+  `main` (PR #19, `docs/superpowers/research/reports/2026-10-05-prompt-injection-mcp-security.md`).
