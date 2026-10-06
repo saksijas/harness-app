@@ -313,6 +313,14 @@ def assert_hook_failed(
     assert body["detail"] and OUTPUT not in body["detail"]
     assert hook in body["detail"]
     assert phase.removeprefix("event:") in body["detail"]
+    # M4R final fix P (P4): an open task keeps the repo's old hooks until the
+    # daemon restarts (config.py `_merge_repos`), so editing the file alone
+    # fixes nothing: the detail says how (an event hook is switchboard.yaml's).
+    where = "switchboard.yaml" if phase.startswith("event:") else "repos.yaml"
+    assert body["detail"].endswith(
+        f" To fix it: edit {where}, restart the daemon, then Retry."
+    )
+    # end M4R final fix P
     assert OUTPUT not in w.first_line(q)
     assert all(OUTPUT not in m["text"] for m in w.telegram.sent)
 

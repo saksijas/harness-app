@@ -92,6 +92,18 @@ class DashboardOnly(ValueError):
     """The button's action happens on the dashboard only (plan editing)."""
 
 
+# M4R final fix P (security review 4)
+class HooksDashboardOnly(DashboardOnly):
+    """`allow` of a hook_config question: reviewed and allowed on the
+    dashboard only (a forged or stale tap; Telegram offers no such button)."""
+
+
+HOOK_ALLOW_LINE = (
+    "To allow these hooks, review them on the dashboard: Telegram shows counts only."
+)
+# end M4R final fix P
+
+
 GATE_TOKENS = {"a": "approve", "r": "request_changes", "e": "edit", "c": "cancel"}
 MAX_SUMMARY = 800
 MAX_PACKETS = 5
@@ -122,19 +134,61 @@ def action_label(action: Any, workflow: str | None = None) -> str:
     return _ACTION_LABELS.get(a, a.capitalize())
 
 
-def _action_buttons(q: Question, workflow: str | None = None) -> Buttons:
-    row: list[dict[str, str]] = []
-    own_rows: Buttons = []
+# M4R final fix P (P3): the one keyboard rule for failure and gate questions.
+# A button whose label is longer than LONG_LABEL characters gets a row of its
+# own; short ones share a row (the first one's place), in `actions` order, so
+# the recommended action stays first. Cancel and Stop are never on a shared
+# row (a destructive tap next to Take over or Continue is a mis-tap): always
+# on a workflow question, and on a run question once its body names a label
+# set (stall, budget; an M1-shaped failure keeps its one short row). The
+# actions in `_OWN_ROW` (retry_other_account, publish_draft) stay last on
+# their own row, as before. The callback token is the index in `actions`,
+# whatever the row.
+LONG_LABEL = 16
+_DESTRUCTIVE = frozenset({"cancel", "stop"})
+
+
+def _hidden_on_telegram(q: Question, action: Any) -> bool:
+    """M4R final fix P (security review 4): `allow` of a `hook_config`
+    question is answered on the dashboard only. Telegram shows counts and
+    file names, never the hooks, so an Allow tap there would bind a set the
+    operator never saw. The body keeps `allow` in `actions` (the dashboard
+    reads it), and the buttons keep their index."""
+    return str(action) == "allow" and q.body.get("error_kind") == "hook_config"
+
+
+def _action_rows(q: Question, workflow: str | None = None) -> Buttons:
+    alone = q.run_id is None or label_set(q.body) is not None
+    rows: Buttons = []
+    shared: list[dict[str, str]] | None = None
+    last: Buttons = []
     for i, a in enumerate(q.body.get("actions", [])):
+        if _hidden_on_telegram(q, a):
+            continue
         # M4R Task 13: the body's label set (`labels`) too, and Extend's
         # percent filled in.
-        b = _button(labelled(a, workflow=workflow, body=q.body), q.id, str(i))
+        label = labelled(a, workflow=workflow, body=q.body)
         # end M4R Task 13
+        b = _button(label, q.id, str(i))
         if str(a) in _OWN_ROW:
-            own_rows.append([b])
+            last.append([b])
+        elif len(label) > LONG_LABEL or (alone and str(a) in _DESTRUCTIVE):
+            rows.append([b])
+        elif shared is None:
+            shared = [b]
+            rows.append(shared)
         else:
-            row.append(b)
-    return ([row] if row else []) + own_rows
+            shared.append(b)
+    return rows + last
+
+
+# end M4R final fix P
+
+
+def _action_buttons(q: Question, workflow: str | None = None) -> Buttons:
+    # M4R final fix P (P3): see `_action_rows`.
+    return _action_rows(q, workflow)
+    # end M4R final fix P
 
 
 def _packet_lines(packets: Any) -> list[str]:
@@ -216,6 +270,12 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
         # M4R Task 13: a stall or cap question reads its own facts.
         lines = failure_lines(q.body) or lines
         # end M4R Task 13
+        # M4R final fix P (security review 4): Allow is the dashboard's.
+        if q.body.get("error_kind") == "hook_config" and any(
+            _hidden_on_telegram(q, a) for a in q.body.get("actions", [])
+        ):
+            lines.append(HOOK_ALLOW_LINE)
+        # end M4R final fix P
         body = "\n".join(lines)
         # M4R Task 9: a body's own label set (`labels: "stall"` reads
         # `stall.<action>` in the shared table: Continue / Take over / Scrap).
@@ -347,6 +407,10 @@ def _workflow_callback(
         raise ValueError(f"bad button token {token!r}")
     actions = q.body.get("actions", [])
     action = actions[_index(token, len(actions))]
+    # M4R final fix P (security review 4): no Allow from Telegram.
+    if _hidden_on_telegram(q, action):
+        raise HooksDashboardOnly("review and allow the hooks on the dashboard")
+    # end M4R final fix P
     # M4R Task 13: the label of the button tapped: the workflow kind's own
     # (M4b final fix 6), the body's label set, the shared one; an unknown
     # action reads capitalised for a workflow kind, else as sent (as before).
@@ -389,17 +453,10 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
             # retry_other_account gets its own row: its label is long and four
             # buttons on one row are truncated on a phone. The callback token
             # stays the index into `actions`.
-            row: list[dict[str, str]] = []
-            own_rows: Buttons = []
-            for i, a in enumerate(actions):
-                # M4R Task 13: the body's label set (stall, budget).
-                b = _button(labelled(a, body=q.body), q.id, str(i))
-                # end M4R Task 13
-                if str(a) in _OWN_ROW:
-                    own_rows.append([b])
-                else:
-                    row.append(b)
-            buttons = ([row] if row else []) + own_rows
+            # M4R final fix P (P3): the body's label set (stall, budget) and
+            # the one row rule, `_action_rows`.
+            buttons = _action_rows(q)
+            # end M4R final fix P
     elif q.kind == "decision":
         lines: list[str] = []
         items = _items(q)
@@ -551,7 +608,9 @@ _CAP_WORDS = {
     "cost_usd": "Cost cap",
 }
 _OTHER_CAPS = (("minutes", "Agent time"), ("tokens", "tokens"), ("cost_usd", "cost"))
-_TOKENS_IN_MILLIONS = 100_000
+# M4R final fix P: millions only from 1,000,000 (100,000 read "0.1M of 0.1M").
+_TOKENS_IN_MILLIONS = 1_000_000
+# end M4R final fix P
 
 
 def label_set(body: dict[str, Any]) -> str | None:

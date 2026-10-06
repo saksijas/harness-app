@@ -27,7 +27,7 @@ from fastapi import APIRouter, HTTPException
 
 from switchboard.config import Settings
 from switchboard.core import caps, usage
-from switchboard.core.heartbeat import tool_label
+from switchboard.core.heartbeat import JUDGED, tool_label  # M4R final fix P: JUDGED
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core, NotFound
 from switchboard.web.models import (
@@ -150,6 +150,20 @@ def _cpu(row: Any, now: datetime, settings: Settings) -> str:
     return "advancing" if now - changed <= recent else "flat"
 
 
+# M4R final fix P (P5): the statuses the heartbeat judges (core.heartbeat.JUDGED).
+LIVE_STATUSES = JUDGED
+
+
+def _is_live(core: Core, run_id: str) -> bool:
+    row = core.conn.execute(
+        "SELECT status FROM runs WHERE id = ?", (run_id,)
+    ).fetchone()
+    return row is not None and row["status"] in LIVE_STATUSES
+
+
+# end M4R final fix P
+
+
 def run_heartbeat(
     core: Core, settings: Settings, run_id: str
 ) -> RunHeartbeatOut | None:
@@ -179,7 +193,13 @@ def run_heartbeat(
             updated_at=None,
         )
     now = core.clock()
-    tools = _open_tools(row["open_tools_json"])
+    # M4R final fix P (P5): the open tool and the CPU are live facts. A run
+    # that is not starting or running (done, stopped, failed, waiting, idle)
+    # leaves its last snapshot behind, and counted against now it reads
+    # "running: Bash 1,500 min". Only the heartbeat's own statuses return them.
+    live = _is_live(core, run_id)
+    tools = _open_tools(row["open_tools_json"]) if live else []
+    # end M4R final fix P
     oldest = None
     if tools:
         opened, name = tools[0]
@@ -194,7 +214,7 @@ def run_heartbeat(
         minutes_since_git_change=minutes_between(row["last_git_change_at"], now),
         open_tool=oldest,
         open_tools=len(tools),
-        cpu=_cpu(row, now, settings),  # type: ignore[arg-type]
+        cpu=_cpu(row, now, settings) if live else "unknown",  # type: ignore[arg-type]
         git_probe=row["git_probe"],
         stalls=int(stalls),
         updated_at=row["updated_at"],

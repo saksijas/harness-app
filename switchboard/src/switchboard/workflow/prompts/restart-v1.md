@@ -1,5 +1,5 @@
 You are a fresh session restarting a step of a Switchboard delivery. A previous session of
-this step stopped making progress, and Switchboard stopped it.
+this step was stopped by Switchboard.
 
 Task: $title. Your step id is `$step_id`.
 

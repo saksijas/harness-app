@@ -8,6 +8,11 @@
  *    `minutes_since_*` as given.
  * 3. A run with no open tool says "running: null"; the CPU trend or the
  *    stall count is dropped.
+ * 4. (M4R final fix P) A run that ended keeps its last snapshot, and the
+ *    line reads "running: Bash 1,500 min, CPU advancing" for a stopped run:
+ *    the open tool and the CPU show only while the run is starting or
+ *    running (the API sends none for others; the page does not trust that
+ *    alone: an older server still does).
  */
 import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -34,9 +39,9 @@ function beat(overrides: Partial<RunHeartbeat> = {}): RunHeartbeat {
   };
 }
 
-function open(heartbeat: RunHeartbeat | null) {
+function open(heartbeat: RunHeartbeat | null, status = "running") {
   mockApi({
-    "GET /api/runs/r_1": () => json({ ...run(), events: [], heartbeat }),
+    "GET /api/runs/r_1": () => json({ ...run({ status }), events: [], heartbeat }),
     "GET /api/tasks/t_1": () => json({ ...task({ status: "active" }), runs: [run()], events: [] }),
     "GET /api/runs/r_1/activity": () => json({ events: [], next_before: null }),
     "GET /api/runs/r_1/files": () => json({ base: null, total: 0, error: null, files: [] }),
@@ -73,4 +78,19 @@ test("a run with no heartbeat has no line", async () => {
   open(null);
   expect(await screen.findByLabelText("Worker")).toBeInTheDocument();
   expect(screen.queryByLabelText("Heartbeat")).toBeNull();
+});
+
+test("a finished run shows no open tool and no CPU, only what it last did", async () => {
+  for (const status of ["done", "stopped", "failed", "waiting", "idle"]) {
+    const view = open(beat({ open_tool: { name: "Bash", minutes: 1500 }, cpu: "advancing" }), status);
+    const line = await screen.findByLabelText("Heartbeat");
+    expect(line).toHaveTextContent("last output 9 min ago · last tool 2 min ago · last change 14 min ago · 1 stall");
+    expect(line.textContent).not.toMatch(/running|Bash|CPU|1,?500|no tool/);
+    view.unmount();
+  }
+});
+
+test("a starting run shows its open tool and CPU like a running one", async () => {
+  open(beat(), "starting");
+  expect(await screen.findByLabelText("Heartbeat")).toHaveTextContent("running: Bash 6 min, CPU advancing");
 });

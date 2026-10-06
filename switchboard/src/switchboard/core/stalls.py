@@ -94,8 +94,12 @@ _UNBLOCK: dict[str, tuple[str, str]] = {
         "retry_step",
         "If it repeats, run `switchboard doctor` (account login).",
     ),
-    "no_progress": ("retry_step", "Say what to do differently in the note."),
-    "tool_loop": ("retry_step", "Say what to do differently in the note."),
+    # M4R final fix P (P6): Telegram cannot take a note (a failure question
+    # is answered with its buttons only), so the sentence sends the operator
+    # to Details, where Continue takes one.
+    "no_progress": ("retry_step", "Open Details to add a note for the restart."),
+    "tool_loop": ("retry_step", "Open Details to add a note for the restart."),
+    # end M4R final fix P
 }
 
 
@@ -122,6 +126,10 @@ class RateLimit:
     """A rejected rate limit on the run's account (Task 2's event)."""
 
     resets_at: datetime | None
+    # M4R final fix P (P7): the account is logged out (switched off as
+    # unusable), not limited: there is no reset time to wait for.
+    logged_out: bool = False
+    # end M4R final fix P
 
 
 @dataclass(frozen=True)
@@ -312,13 +320,16 @@ def account_limit(core: "Core", run: "Run") -> RateLimit | None:
         state = account_state.get_state(core, run.account)
     except KeyError:
         return None
+    # M4R final fix P (P7): a logout first: waiting does not end it, and
+    # the sentence names `switchboard account login`, not a reset time.
+    if account_state.logged_out(state):
+        return RateLimit(None, logged_out=True)
+    # end M4R final fix P
     if state.cooldown_until and state.cooldown_until > core.now():
         try:
             return RateLimit(datetime.fromisoformat(state.cooldown_until))
         except ValueError:
             return RateLimit(None)
-    if not state.usable:
-        return RateLimit(None)
     return None
 
 
@@ -448,16 +459,44 @@ def _when(resets_at: datetime | None) -> str:
     return resets_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
 
+# M4R final fix P: a reset time that is not in the future.
+def window_passed(resets_at: datetime | None, now: datetime | None) -> bool:
+    return resets_at is not None and now is not None and resets_at <= now
+
+
+# end M4R final fix P
+
+
 def unblock(
     cause: str,
     *,
     account: str | None = None,
     free_account: str | None = None,
     resets_at: datetime | None = None,
+    logged_out: bool = False,  # M4R final fix P (P7)
+    now: datetime | None = None,  # M4R final fix P: with `resets_at`
 ) -> Unblock:
     """spec §6.3, filled from recorded facts only (aliases, a reset time)."""
     if cause == "usage_limit":
         who = account or "the account"
+        # M4R final fix P (P7): a logged-out account has no reset to wait
+        # for; the fix is the login. (P, expired window): a limit whose reset
+        # time has passed is over, whoever else is free.
+        if logged_out:
+            login = f"{who} is logged out: run `switchboard account login {who}`"
+            if free_account:
+                return Unblock(
+                    "retry_other_account",
+                    f"{login}. {free_account} is free: Continue runs the step there.",
+                    exclude_account=account,
+                )
+            return Unblock("wait", f"{login}, then Continue.")
+        if window_passed(resets_at, now):
+            return Unblock(
+                "retry_step",
+                f"{who}'s limit window has passed; Continue should work now.",
+            )
+        # end M4R final fix P
         if free_account:
             return Unblock(
                 "retry_other_account",
@@ -496,11 +535,24 @@ def question_detail(
     account: str | None,
     resets_at: datetime | None,
     sentence: str,
+    logged_out: bool = False,  # M4R final fix P (P7)
+    now: datetime | None = None,  # M4R final fix P: with `resets_at`
 ) -> str:
     """The question's `detail` (Telegram's first lines until Task 13
     renders the stall body): Core values only."""
     what = f"{step_label(kind)} stalled{' again' if seq > 1 else ''}"
-    if cause == "usage_limit":
+    # M4R final fix P: a logout and an expired window are not "at its usage
+    # limit (until ...)".
+    who = account or "its account"
+    if cause == "usage_limit" and logged_out:
+        head = f"{what} ({underlying}: {_one_line(detail)}) while {who} was logged out."
+    elif cause == "usage_limit" and window_passed(resets_at, now):
+        head = (
+            f"{what} ({underlying}: {_one_line(detail)}); {who}'s limit window"
+            " has passed."
+        )
+    # end M4R final fix P
+    elif cause == "usage_limit":
         head = (
             f"{what} ({underlying}: {_one_line(detail)}) while"
             f" {account or 'its account'} was at its usage limit (until"

@@ -16,7 +16,7 @@
           "kind": "failure",
           "labels": "stall",
           "recommended": "retry_step",
-          "sentence": "Say what to do differently in the note.",
+          "sentence": "Open Details to add a note for the restart.",
           "stall": {
             "cause": "tool_loop",
             "previous": [
@@ -415,7 +415,7 @@
           "kind": "failure",
           "labels": "stall",
           "recommended": "retry_step",
-          "sentence": "Say what to do differently in the note.",
+          "sentence": "Open Details to add a note for the restart.",
           "stall": {
             "cause": "no_progress",
             "previous": [

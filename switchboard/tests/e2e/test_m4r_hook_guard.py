@@ -265,6 +265,22 @@ def test_m4r_hook_guard_allow(tmp_path, monkeypatch):
         fixup = w.step("build", "failed", purpose="fixup")
         assert fixup is not None and fixup["run_id"] is None
 
+        # M4R final fix P (security review 4): Telegram shows counts, never
+        # the hooks, so it offers no Allow (a forged tap on its index
+        # answers nothing); the dashboard, which lists them, still offers it.
+        keyboard = w.keyboard(q)
+        assert keyboard == [
+            ["Restore hook files"],
+            ["Take over manually"],
+            ["Cancel delivery"],
+        ]
+        assert q["body"]["actions"] == ["restore_hooks", "allow", "manual", "cancel"]
+        forged = w.tap(q, "1")  # `allow`'s index in the body
+        assert forged.startswith("Review and allow these hooks on the dashboard.")
+        assert w.question()["id"] == q["id"]  # still waiting
+        assert w.rows("SELECT * FROM hook_allows") == []
+        # end M4R final fix P
+
         # (4) allow: the exact set is recorded; the session loads it
         r = w.answer(q["id"], {"action": "allow"})
         assert r.status_code == 200, r.text
@@ -290,6 +306,10 @@ def test_m4r_hook_guard_allow(tmp_path, monkeypatch):
                 "files": q["body"]["files"],
                 "hooks": q["body"]["hooks"],
             },
+            # M4R final fix P (security review 4)
+            telegram_keyboard=keyboard,
+            forged_allow_tap=forged.split(" http")[0],
+            # end M4R final fix P
             allow_row={
                 "task_id": row["task_id"],
                 "question_id": row["question_id"],

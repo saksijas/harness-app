@@ -219,11 +219,21 @@ def test_m4r_hang(tmp_path, monkeypatch):
         assert facts2["actions"] == ["retry_step", "manual", "cancel"]
         assert facts2["labels"] == "stall" and facts2["recommended"] == "retry_step"
         assert facts2["stall"]["previous"] == [{"seq": 1, "cause": "silent"}]
+        # M4R final fix P (P3): the keyboard Telegram was sent: one long label
+        # per row, Scrap alone, the recommended Continue first.
+        keyboard2 = w.keyboard(q2)
+        assert keyboard2 == [
+            ["Continue (restart from checkpoint)"],
+            ["Take over"],
+            ["Scrap the delivery"],
+        ]
+        # end M4R final fix P
         w.record(
             "2 the restart hangs: one workflow question, asked once",
             verdict={"minute": minute2, "cause": verdict2[1]},
             stalls=[_row(r) for r in rows],
             question=facts2,
+            telegram_keyboard=keyboard2,  # M4R final fix P
             pending_questions=len(pending),
             run_questions=_run_questions(w, task_id),
             verdicts_in_the_45_minutes_after=[],

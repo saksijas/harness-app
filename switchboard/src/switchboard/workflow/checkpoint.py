@@ -441,8 +441,11 @@ def manual_checkpoint(
     account, the fenced diff and last context, Core's closing instruction."""
     cause_text, detail_line = stall_account(cause, detail)
     head = (
-        "A previous session of this run stopped making progress, and "
-        f"Switchboard stopped it. What happened, as Switchboard measured it: "
+        # M4R final fix P: no cause in the opening (a cap restart is not "no
+        # progress"); Core's account of the cause follows.
+        "A previous session of this run was stopped by Switchboard. "
+        f"What happened, as Switchboard measured it: "
+        # end M4R final fix P
         f"{cause_text} ({detail_line}). Its conversation does not carry over, "
         f"so the task is restated above. {SAME_WORKTREE} "
         f"{_advice(cause, last_tool)}"

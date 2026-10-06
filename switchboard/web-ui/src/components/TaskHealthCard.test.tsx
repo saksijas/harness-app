@@ -11,6 +11,9 @@
  * 4. A hook's output tail (builder-influenced) or a stall detail becomes
  *    HTML; a long tail has no place to wrap.
  * 5. An older server (404 on /health) puts an alert on the task page.
+ * 6. (M4R final fix P) A real API error (500, a dropped connection) reads as
+ *    no card at all, as if the task had no health: it must say "Could not
+ *    load health" (and keep 5: a 404 stays silent).
  */
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -108,9 +111,11 @@ test("used, caps in force, extensions, an off cap and an incomplete cost", async
   const link = within(card).getByRole("link", { name: "The cap question is waiting" });
   expect(link).toHaveAttribute("href", "/questions/q_9");
   const top = within(card).getByRole("list", { name: "Top runs by tokens" });
+  // M4R final fix P (deliberate change): under a million is a whole number
+  // ("900,000"), no longer "0.9M".
   expect(within(top).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "Build · claude-a · 0.9M tokens · r_1",
-    "Manual run · codex-a · 0.4M tokens · r_2",
+    "Build · claude-a · 900,000 tokens · r_1",
+    "Manual run · codex-a · 360,000 tokens · r_2",
   ]);
 });
 
@@ -173,4 +178,23 @@ test("an older server without the health route shows nothing", async () => {
   expect(calls.some((c) => c.path === "/api/tasks/t_1/health")).toBe(true);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(container.querySelector("section")).toBeNull();
+});
+
+test("an API error says it could not load health, not nothing", async () => {
+  mockApi({ [PATH]: () => json({ detail: "boom" }, 500) });
+  renderPage(<TaskHealthCard taskId="t_1" />);
+  const card = await screen.findByRole("region", { name: "Health" });
+  expect(within(card).getByText("Could not load health")).toBeInTheDocument();
+  expect(card.textContent).not.toMatch(/No stalls|No hook runs|Agent time|no data/i);
+  expect(screen.queryByRole("meter")).toBeNull();
+});
+
+test("a dropped connection says it could not load health too", async () => {
+  mockApi({
+    [PATH]: () => {
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  renderPage(<TaskHealthCard taskId="t_1" />);
+  expect(await screen.findByText("Could not load health")).toBeInTheDocument();
 });

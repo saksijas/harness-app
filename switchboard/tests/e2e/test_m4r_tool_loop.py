@@ -206,7 +206,8 @@ def test_m4r_tool_loop(tmp_path, monkeypatch):
         assert q is not None
         facts = _question(q)
         assert facts["actions"] == ["retry_step", "manual", "cancel"]
-        assert facts["sentence"] == "Say what to do differently in the note."
+        # M4R final fix P (deliberate change, P6): Telegram cannot take a note.
+        assert facts["sentence"] == "Open Details to add a note for the restart."
         assert w.tick(minutes=30) == []
         pending = [x for x in w.questions_for(task_id) if x["status"] == "pending"]
         assert [x["id"] for x in pending] == [q["id"]]
@@ -309,7 +310,8 @@ def test_m4r_no_progress_counts_agent_time_only(tmp_path, monkeypatch):
         assert q is not None
         facts = _question(q)
         assert facts["actions"] == ["retry_step", "manual", "cancel"]
-        assert facts["sentence"] == "Say what to do differently in the note."
+        # M4R final fix P (deliberate change, P6): Telegram cannot take a note.
+        assert facts["sentence"] == "Open Details to add a note for the restart."
         assert w.tick(minutes=30) == []
         pending = [x for x in w.questions_for(task_id) if x["status"] == "pending"]
         assert [x["id"] for x in pending] == [q["id"]]

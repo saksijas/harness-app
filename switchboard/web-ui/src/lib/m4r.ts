@@ -74,9 +74,11 @@ export function num(value: unknown): number | undefined {
 const en = (value: number, digits: number, min = 0) =>
   value.toLocaleString("en-US", { minimumFractionDigits: min, maximumFractionDigits: digits });
 
-/** Tokens: millions with one decimal from 100,000 ("1.3M"), else whole. */
+/** Tokens: millions with one decimal from 1,000,000 ("1.3M"), else whole with
+ * separators ("100,000"). M4R final fix P: from 100,000 a 100k cap read
+ * "0.1M of 0.1M". Keep in sync with `_TOKENS_IN_MILLIONS` in render.py. */
 export function tokens(value: number): string {
-  return value >= 100_000 ? `${en(value / 1_000_000, 1, 1)}M` : en(Math.round(value), 0);
+  return value >= 1_000_000 ? `${en(value / 1_000_000, 1, 1)}M` : en(Math.round(value), 0);
 }
 
 /** Minutes with at most one decimal ("42.5", "180"). */

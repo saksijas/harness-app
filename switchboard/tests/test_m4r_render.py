@@ -24,7 +24,7 @@ Ways it can fail, written down before the code:
    it ("Most likely fix"), or takes the sentence from anywhere but the
    body's Core-written `unblock.sentence` / `sentence`; the earlier stalls
    are not named.
-5. The cap question's values have no units, tokens are not in millions with
+5. The cap question's values have no units, tokens are not in millions (from 1M) with
    one decimal (dollars with two), "cost incomplete" is missing when the
    cost is incomplete, or the top runs show anything but the step, the
    account and the tokens.
@@ -41,8 +41,12 @@ Ways it can fail, written down before the code:
 
 import json
 
+import pytest
+
 from switchboard.channels import action_labels
 from switchboard.channels.render import (
+    DashboardOnly,
+    amount,
     callback_to_answer,
     render_question,
     render_workflow_question,
@@ -404,12 +408,12 @@ def test_the_cap_question_shows_units_the_cost_note_and_where_it_went():
     lines = r.text.splitlines()
     assert lines[2] == "⛔ Token cap reached: 1.3M of 1.0M tokens."
     assert "The run was stopped; its worktree is kept." in r.text
-    assert "Extend adds 0.5M tokens (50%)." in r.text
+    assert "Extend adds 500,000 tokens (50%)." in r.text
     assert "Agent time: 42.5 of 180 min · cost: $6.20 of $60.00 (cost incomplete:" \
         " Codex unpriced)" in r.text  # fmt: skip
     assert "Top runs by tokens:" in r.text
-    assert "• Build · claude-a · 0.9M tokens" in r.text
-    assert "• Review · codex-a · 0.4M tokens" in r.text
+    assert "• Build · claude-a · 900,000 tokens" in r.text
+    assert "• Review · codex-a · 360,000 tokens" in r.text
     assert "r_aaaaaaaaaaaa" not in r.text  # ids are the dashboard's
     assert labels(r) == [
         "Extend by 50% and continue",
@@ -488,14 +492,15 @@ def test_a_manual_runs_cap_question_reads_the_budget_labels():
                          "requeue", "retry_other_account"],
                           "other_accounts": ["claude-b"]})  # fmt: skip
     got = render_question(other, RUN, TASK, BASE)
+    # M4R final fix P (deliberate change): the three long labels shared one
+    # row; each is on its own row now (a label over 16 characters is alone).
     assert [[b["text"] for b in row] for row in got.buttons] == [
-        [
-            "Continue (restart from checkpoint)",
-            "Stop: the worktree is kept for you",
-            "Back to the queue",
-        ],
+        ["Continue (restart from checkpoint)"],
+        ["Stop: the worktree is kept for you"],
+        ["Back to the queue"],
         ["Continue on another account"],
     ]
+    # end M4R final fix P
 
 
 def test_an_m1_run_failure_without_labels_is_unchanged():
@@ -523,13 +528,20 @@ def test_hook_questions_show_names_counts_and_files_only():
     refused = wf_question(hook_config_body())
     r = render_workflow_question(refused, TASK, BASE)
     assert "1 added, 0 removed in .claude/settings.json" in r.text
+    # M4R final fix P (deliberate change, security review 4): Telegram shows
+    # counts, never the hooks, so "Allow these hooks" is the dashboard's.
     assert labels(r) == [
         "Restore hook files",
-        "Allow these hooks",
         "Take over manually",
         "Cancel delivery",
     ]
-    assert taps(refused, "deliver") == labels(r)
+    # end M4R final fix P
+    shown = [
+        callback_to_answer(refused, b["callback_data"].rsplit(":", 1)[1], "deliver")[1]
+        for row in r.buttons
+        for b in row
+    ]
+    assert shown == labels(r)
 
 
 # --- (1) no agent text on Telegram ----------
@@ -565,3 +577,185 @@ def test_no_agent_text_reaches_telegram():
         assert canary not in text, name
     for marker in ("CANARY", "<img", "onerror"):
         assert marker not in text
+
+
+# --- M4R final fix P: keyboards, hook allow, tokens ----------
+#
+# Ways it can fail, written down before the code (fix group P):
+# 10. Long labels share a keyboard row (three long labels in one Telegram
+#     row, "Continue (restart from checkpoint)", "Take over", "Scrap the
+#     delivery"), a button with more than 16 characters is not alone on its
+#     row, or Scrap / Stop / Cancel sits on the row of Take over or Continue.
+#     Short buttons must still be allowed to share, and a regrouped keyboard
+#     must not move a callback: a tap still answers the action at its index.
+# 11. The hook_config question offers "Allow these hooks" on Telegram, which
+#     shows counts, never the hooks themselves; or a forged tap on the allow
+#     index answers it anyway; or the dashboard loses Allow (the body's
+#     `actions` must keep it).
+# 12. A cap of 100,000 tokens reads "0.1M of 0.1M": millions only from
+#     1,000,000, whole numbers with separators below.
+
+
+def rows(rendered) -> list[list[str]]:
+    return [[b["text"] for b in row] for row in rendered.buttons or []]
+
+
+def keyboards() -> dict[str, tuple[Question, object, str | None]]:
+    """Every stall, cap and hook keyboard Telegram gets, rendered."""
+    out: dict[str, tuple[Question, object, str | None]] = {}
+    for name, body in (
+        ("stall tool_hung", stall_body()),
+        ("stall silent", stall_body(cause="silent")),
+        ("cap", cap_body()),
+        ("hook_failed", hook_failed_body()),
+        ("hook_config", hook_config_body()),
+    ):
+        q = wf_question(body)
+        out[name] = (q, render_workflow_question(q, TASK, BASE), "deliver")
+    for name, body in (
+        ("manual stall", manual_stall_body()),
+        ("manual cap", cap_body(workflow=False)),
+        (
+            "manual stall, another account",
+            {
+                **manual_stall_body(),
+                "actions": ["retry", "stop", "requeue", "retry_other_account"],
+                "other_accounts": ["claude-b"],
+            },
+        ),
+    ):
+        q = run_question(body)
+        out[name] = (q, render_question(q, RUN, TASK, BASE), None)
+    return out
+
+
+def test_the_stall_cap_and_hook_keyboards_have_one_long_label_per_row():
+    got = {name: rows(r) for name, (_, r, _) in keyboards().items()}
+    assert got["stall tool_hung"] == [
+        ["Take over"],
+        ["Continue (restart from checkpoint)"],
+        ["Scrap the delivery"],
+    ]
+    assert got["stall silent"] == [
+        ["Continue (restart from checkpoint)"],
+        ["Take over"],
+        ["Scrap the delivery"],
+    ]
+    assert got["cap"] == [
+        ["Extend by 50% and continue"],
+        ["Take over"],
+        ["Cancel delivery"],
+        ["Publish draft (not approved)"],
+    ]
+    assert got["hook_failed"] == [
+        ["Retry this step"],
+        ["Take over manually"],
+        ["Cancel delivery"],
+    ]
+    assert got["hook_config"] == [
+        ["Restore hook files"],
+        ["Take over manually"],
+        ["Cancel delivery"],
+    ]
+    assert got["manual stall"] == [
+        ["Stop: the worktree is kept for you"],
+        ["Continue (restart from checkpoint)"],
+        ["Back to the queue"],
+    ]
+    assert got["manual cap"] == [
+        ["Extend by 50% and continue"],
+        ["Stop: the worktree is kept for you"],
+    ]
+    assert got["manual stall, another account"] == [
+        ["Continue (restart from checkpoint)"],
+        ["Stop: the worktree is kept for you"],
+        ["Back to the queue"],
+        ["Continue on another account"],
+    ]
+
+
+def test_no_row_mixes_a_long_label_or_a_destructive_one_with_another_button():
+    for name, (q, r, workflow) in keyboards().items():
+        for row in r.buttons or []:
+            if len(row) == 1:
+                continue
+            for button in row:
+                token = button["callback_data"].rsplit(":", 1)[1]
+                action = callback_to_answer(q, token, workflow)[0]["action"]
+                assert len(button["text"]) <= 16, (name, button["text"])
+                assert action not in ("cancel", "stop"), (name, button["text"])
+
+
+def test_short_labels_may_share_a_row_and_sixteen_characters_is_short():
+    body = {"error_kind": "validation", "detail": "pytest failed",
+            "actions": ["retry_validation", "publish_anyway", "rebuild"],
+            "plan": {}}  # fmt: skip
+    got = rows(render_workflow_question(wf_question(body), TASK, BASE))
+    # "Retry validation" is exactly 16, "Publish anyway" 14: one row; "Rebuild
+    # on new base" is 19: its own.
+    assert got == [["Retry validation", "Publish anyway"], ["Rebuild on new base"]]
+    long_one = {**body, "actions": ["retry_validation", "allow"]}
+    assert len("Allow these changes") > 16
+    got = rows(render_workflow_question(wf_question(long_one), TASK, BASE))
+    assert got == [["Retry validation"], ["Allow these changes"]]
+
+
+def test_a_regrouped_keyboard_keeps_every_callback_on_its_own_action():
+    for name, (q, r, workflow) in keyboards().items():
+        for row in r.buttons or []:
+            for button in row:
+                token = button["callback_data"].rsplit(":", 1)[1]
+                answer, shown = callback_to_answer(q, token, workflow)
+                assert shown == button["text"], (name, token)
+                assert answer == {"action": q.body["actions"][int(token)]}
+
+
+def test_the_m1_run_failure_keyboard_is_still_one_short_row():
+    q = run_question({"error_kind": "stalled", "detail": "no activity",
+                      "actions": ["retry", "requeue", "stop"]})  # fmt: skip
+    assert rows(render_question(q, RUN, TASK, BASE)) == [["Retry", "Requeue", "Stop"]]
+
+
+def test_hook_config_offers_allow_on_the_dashboard_only():
+    q = wf_question(hook_config_body())
+    r = render_workflow_question(q, TASK, BASE)
+    assert "Allow these hooks" not in labels(r)
+    assert labels(r) == ["Restore hook files", "Take over manually", "Cancel delivery"]
+    assert (
+        "To allow these hooks, review them on the dashboard: Telegram shows"
+        " counts only." in r.text
+    )
+    assert r.text.splitlines()[-1] == f"Details: {BASE}/app/tasks/{TASK.id}"
+    # The dashboard reads the body, which still offers Allow.
+    assert q.body["actions"] == ["restore_hooks", "allow", "manual", "cancel"]
+    assert action_labels.ACTION_LABELS["hook_config.allow"] == "Allow these hooks"
+    # A forged tap on the allow index answers nothing.
+    allow_at = q.body["actions"].index("allow")
+    with pytest.raises(DashboardOnly):
+        callback_to_answer(q, str(allow_at), "deliver")
+    # The buttons that remain still answer their own action.
+    answers = [callback_to_answer(q, b["callback_data"].rsplit(":", 1)[1], "deliver")
+               for row in r.buttons for b in row]  # fmt: skip
+    assert [a[0]["action"] for a in answers] == ["restore_hooks", "manual", "cancel"]
+
+
+def test_a_hook_config_body_with_no_allow_adds_no_review_line():
+    body = {**hook_config_body(), "actions": ["restore_hooks", "manual", "cancel"]}
+    r = render_workflow_question(wf_question(body), TASK, BASE)
+    assert "To allow these hooks" not in r.text
+    assert labels(r) == ["Restore hook files", "Take over manually", "Cancel delivery"]
+
+
+def test_tokens_are_millions_only_from_a_million_up():
+    assert amount("tokens", 100_000) == "100,000 tokens"
+    assert amount("tokens", 999_999) == "999,999 tokens"
+    assert amount("tokens", 1_000_000) == "1.0M tokens"
+    assert amount("tokens", 1_260_000) == "1.3M tokens"
+    b = budget(tokens=120_000, cap_tokens=100_000)
+    hit = usage.cap_reached(b)
+    assert hit is not None and hit.kind == "tokens"
+    body = {**cap_body(), "cap": caps.cap_facts(hit), "budget": caps.budget_facts(b)}
+    body["extend"] = {"kind": "tokens", "amount": 50_000, "percent": 50}
+    r = render_workflow_question(wf_question(body), TASK, BASE)
+    assert "Token cap reached: 120,000 of 100,000 tokens." in r.text
+    assert "0.1M" not in r.text

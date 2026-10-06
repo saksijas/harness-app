@@ -58,7 +58,7 @@
     "health": {
       "bars": [
         "Agent time: 41.5 of 600 min",
-        "Tokens: 0.9M of 2.0M",
+        "Tokens: 900,000 of 2.0M",
         "Cost: $4.20 of $50.00"
       ],
       "hooks": [
@@ -125,8 +125,8 @@
         ]
       ],
       "top_runs": [
-        "Build \u00b7 claude-a \u00b7 0.6M tokens \u00b7 r2",
-        "Build \u00b7 claude-a \u00b7 0.3M tokens \u00b7 r3"
+        "Build \u00b7 claude-a \u00b7 600,000 tokens \u00b7 r2",
+        "Build \u00b7 claude-a \u00b7 300,000 tokens \u00b7 r3"
       ]
     },
     "step": "4 the Health card: bars, stalls, hook runs"
@@ -167,8 +167,8 @@
       "title": "Budget cap reached",
       "top_runs": [
         "Build \u00b7 claude-a \u00b7 1.3M tokens",
-        "Build \u00b7 claude-a \u00b7 0.6M tokens",
-        "Build \u00b7 claude-a \u00b7 0.3M tokens"
+        "Build \u00b7 claude-a \u00b7 600,000 tokens",
+        "Build \u00b7 claude-a \u00b7 300,000 tokens"
       ]
     },
     "step": "6 the cap card; Extend by 50% restarts",
@@ -186,8 +186,8 @@
         "Agent time: 42 of 600 min \u00b7 cost: $8.20 of $50.00",
         "Top runs by tokens:",
         "\u2022 Build \u00b7 claude-a \u00b7 1.3M tokens",
-        "\u2022 Build \u00b7 claude-a \u00b7 0.6M tokens",
-        "\u2022 Build \u00b7 claude-a \u00b7 0.3M tokens",
+        "\u2022 Build \u00b7 claude-a \u00b7 600,000 tokens",
+        "\u2022 Build \u00b7 claude-a \u00b7 300,000 tokens",
         "Details: https://box.ts.net/app/tasks/t1"
       ]
     }
@@ -471,8 +471,8 @@
           "Agent time: 42 of 600 min \u00b7 cost: $8.20 of $50.00",
           "Top runs by tokens:",
           "\u2022 Build \u00b7 claude-a \u00b7 1.3M tokens",
-          "\u2022 Build \u00b7 claude-a \u00b7 0.6M tokens",
-          "\u2022 Build \u00b7 claude-a \u00b7 0.3M tokens",
+          "\u2022 Build \u00b7 claude-a \u00b7 600,000 tokens",
+          "\u2022 Build \u00b7 claude-a \u00b7 300,000 tokens",
           "Details: https://box.ts.net/app/tasks/t1"
         ]
       }

@@ -1943,9 +1943,17 @@ class DeliveryEngine:
         core = self.core
         resets = limit.resets_at if limit is not None else None
         free = self._free_account(run) if cause == "usage_limit" else None
+        # M4R final fix P: a logout and an expired window read as such.
+        logged_out = bool(limit is not None and limit.logged_out)
         unblock = stalls.unblock(
-            cause, account=run.account, free_account=free, resets_at=resets
+            cause,
+            account=run.account,
+            free_account=free,
+            resets_at=resets,
+            logged_out=logged_out,
+            now=core.clock(),
         )
+        # end M4R final fix P
         actions, _ = kinds.filter_failure(
             step.kind, stalls.ordered_actions(unblock.answer), None
         )
@@ -1990,6 +1998,8 @@ class DeliveryEngine:
             account=run.account,
             resets_at=resets,
             sentence=unblock.sentence,
+            logged_out=logged_out,  # M4R final fix P
+            now=core.clock(),  # M4R final fix P
         )
         wf_id = view.workflow.id
 

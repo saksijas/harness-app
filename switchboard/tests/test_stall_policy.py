@@ -875,3 +875,147 @@ def test_an_unusable_account_is_usage_limit(tmp_path, monkeypatch):
 
 
 # end M4R Task 15 fix
+
+
+# M4R final fix P (P6, P7, expired window). Ways it can fail, written down
+# before the code:
+# 19. no_progress and tool_loop say "Say what to do differently in the note",
+#     but Telegram cannot take a note (`text_reply_to_answer` is None for a
+#     failure question): the sentence must send the operator to Details.
+# 20. A logged-out (unusable) account reads as a usage limit: "at its usage
+#     limit until its reset time", a reset that never comes. It must say the
+#     account is logged out and the exact login command; a real limit keeps
+#     its words and its reset time. The stall's stored cause stays
+#     `usage_limit` (a new cause would need a migration and the UI's table).
+# 21. A limit whose reset time has passed reads "until <past time>"; it must
+#     say the window has passed and Continue should work now, and must not
+#     exclude the account it says is fine.
+def test_the_note_sentences_send_the_operator_to_details():
+    for cause in ("no_progress", "tool_loop"):
+        sentence = stalls.unblock(cause).sentence
+        assert sentence == "Open Details to add a note for the restart."
+
+
+def test_a_logged_out_account_says_so_and_names_the_login_command():
+    free = stalls.unblock(
+        "usage_limit", account="claude-a", free_account="claude-b", logged_out=True
+    )
+    assert free.action == "retry_other_account" and free.exclude_account == "claude-a"
+    assert free.sentence == (
+        "claude-a is logged out: run `switchboard account login claude-a`."
+        " claude-b is free: Continue runs the step there."
+    )
+    none = stalls.unblock("usage_limit", account="claude-a", logged_out=True)
+    assert none.action == "wait" and none.answer == "retry_step"
+    assert none.sentence == (
+        "claude-a is logged out: run `switchboard account login claude-a`,"
+        " then Continue."
+    )
+    for text in (free.sentence, none.sentence):
+        assert "usage limit" not in text and "reset" not in text
+    head = stalls.question_detail(
+        kind="build", seq=2, cause="usage_limit", underlying="silent",
+        detail="no output", account="claude-a", resets_at=None,
+        sentence=none.sentence, logged_out=True,
+    )  # fmt: skip
+    assert head.startswith(
+        "Build stalled again (silent: no output) while claude-a was logged out."
+    )
+    assert "usage limit" not in head
+
+
+def test_a_real_limit_keeps_its_words_and_its_reset_time():
+    until = datetime(2026, 10, 6, 9, 30, tzinfo=UTC)
+    got = stalls.unblock("usage_limit", account="claude-a", resets_at=until)
+    assert got.sentence == (
+        "claude-a is at its usage limit until 2026-10-06 09:30 UTC and no other"
+        " account is free: Continue then (or now, and the step waits for an"
+        " account)."
+    )
+    other = stalls.unblock(
+        "usage_limit", account="claude-a", free_account="claude-b", resets_at=until
+    )
+    assert other.sentence == (
+        "claude-a is at its usage limit; claude-b is free: Continue runs the"
+        " step there."
+    )
+
+
+def test_an_expired_limit_window_says_continue_should_work_now():
+    now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
+    past = now - timedelta(minutes=5)
+    for free in (None, "claude-b"):
+        got = stalls.unblock(
+            "usage_limit", account="claude-a", free_account=free, resets_at=past,
+            now=now,
+        )  # fmt: skip
+        assert got.sentence == (
+            "claude-a's limit window has passed; Continue should work now."
+        )
+        assert got.answer == "retry_step" and got.exclude_account is None
+        assert "until" not in got.sentence and "2026" not in got.sentence
+    # not yet reached: the reset time is still the news
+    soon = stalls.unblock(
+        "usage_limit", account="claude-a", resets_at=now + timedelta(minutes=5),
+        now=now,
+    )  # fmt: skip
+    assert "until 2026-10-06 12:05 UTC" in soon.sentence
+
+
+def logged_out_world(tmp_path, monkeypatch, *, other_usable: bool):
+    """A build stalled on an account that is logged out."""
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    a, seen = Agents(w), set()
+    _, brun = to_build(w, a, seen)
+    account = brun["account"]
+    other = next(x for x in ("claude-a", "claude-b") if x != account)
+    reason = "login check: not logged in"
+    w.call(account_state.set_usable, w.core, account, False, reason)
+    if not other_usable:
+        w.call(account_state.set_usable, w.core, other, False, reason)
+    return w, brun, account, other
+
+
+def test_a_logged_out_step_account_says_logged_out_not_a_reset(tmp_path, monkeypatch):
+    w, brun, account, other = logged_out_world(tmp_path, monkeypatch, other_usable=True)
+    try:
+        stall(w, brun, "tool_hung")
+        q = w.wait(w.question, "the question")
+        body = q["body"]
+        assert body["stall"]["cause"] == "usage_limit"  # the stored cause stays
+        login = f"`switchboard account login {account}`"
+        assert body["unblock"]["sentence"] == (
+            f"{account} is logged out: run {login}."
+            f" {other} is free: Continue runs the step there."
+        )
+        assert "usage limit" not in body["detail"]
+        assert f"while {account} was logged out." in body["detail"]
+        assert "usage limit" not in body["unblock"]["sentence"]
+    finally:
+        w.stop()
+
+
+def test_a_logged_out_step_account_with_none_free_promises_no_reset(
+    tmp_path, monkeypatch
+):
+    w, brun, account, _ = logged_out_world(tmp_path, monkeypatch, other_usable=False)
+    try:
+        stall(w, brun, "tool_hung")
+        q = w.wait(w.question, "the question")
+        body = q["body"]
+        assert body["unblock"]["action"] == "wait"
+        assert body["unblock"]["sentence"] == (
+            f"{account} is logged out: run `switchboard account login {account}`,"
+            " then Continue."
+        )
+        text = body["detail"] + body["unblock"]["sentence"]
+        for word in ("reset", "until", "usage limit"):
+            assert word not in text
+        assert body["unblock"]["resets_at"] is None
+        assert body["actions"][0] == "retry_step"
+    finally:
+        w.stop()
+
+
+# end M4R final fix P

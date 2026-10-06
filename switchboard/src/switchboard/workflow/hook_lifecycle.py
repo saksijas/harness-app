@@ -90,7 +90,13 @@ def hook_detail(o: operator_hooks.HookOutcome) -> str:
         what = f"the {o.phase} hook {o.hook}"
         then = _STOPPED.get(o.phase, "the step was stopped")
     how = _HOW.get(o.outcome) or f"failed (exit {o.exit_code})"
-    return f"{what} {how}, so {then}; its output is on the dashboard"
+    # M4R final fix P (P4): a task that is open keeps its repo's old hooks
+    # (`Config._merge_repos`) until the daemon restarts, so a fix in the file
+    # is picked up only after a restart; an event hook is the same.
+    where = "switchboard.yaml" if o.phase.startswith("event:") else "repos.yaml"
+    fix = f" To fix it: edit {where}, restart the daemon, then Retry."
+    # end M4R final fix P
+    return f"{what} {how}, so {then}; its output is on the dashboard.{fix}"
 
 
 def identifier(value: Any) -> str | None:

@@ -108,7 +108,9 @@ test("the cap card: used of allowed with units, the cost note, Extend, top runs"
   const card = screen.getByRole("article", { name: "Budget cap reached question" });
   expect(within(card).getByText("⛔ Token cap reached: 1.3M of 1.0M tokens.")).toBeInTheDocument();
   expect(within(card).getByText("The run was stopped; its worktree is kept.")).toBeInTheDocument();
-  expect(within(card).getByText("Extend adds 0.5M tokens (50%).")).toBeInTheDocument();
+  // M4R final fix P (deliberate change): under a million tokens are whole
+  // numbers ("500,000"), as on Telegram; no longer "0.5M".
+  expect(within(card).getByText("Extend adds 500,000 tokens (50%).")).toBeInTheDocument();
   expect(
     within(card).getByText(
       "Agent time: 42.5 of 180 min · cost: $6.20 of $60.00 (cost incomplete: Codex unpriced)",
@@ -116,8 +118,8 @@ test("the cap card: used of allowed with units, the cost note, Extend, top runs"
   ).toBeInTheDocument();
   const top = within(card).getByRole("list", { name: "Top runs by tokens" });
   expect(within(top).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "Build · claude-a · 0.9M tokens",
-    "Review · codex-a · 0.4M tokens",
+    "Build · claude-a · 900,000 tokens",
+    "Review · codex-a · 360,000 tokens",
   ]);
   expect(buttons()).toEqual([
     "Extend by 50% and continue",
@@ -222,4 +224,30 @@ test("hook questions: the output tail and the planted hooks are text", () => {
   expect(hooks).toHaveTextContent(".claude/settings.json · PostToolUse · Bash");
   expect(buttons()).toEqual(["Restore hook files", "Allow these hooks", "Take over manually", "Cancel delivery"]);
   expect(document.querySelector("img, script")).toBeNull();
+});
+
+// M4R final fix P (security review 4): Telegram offers no Allow for hooks it
+// never lists, so the dashboard, which lists them, is the one place to allow:
+// the body keeps `allow` in `actions` and the card keeps its button.
+test("the dashboard still offers Allow these hooks and answers allow", async () => {
+  const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
+  const body = {
+    error_kind: "hook_config",
+    detail: "the agent hook files in the build worktree differ from the delivery's base",
+    actions: ["restore_hooks", "allow", "manual", "cancel"],
+    plan: {},
+    labels: "hook_config",
+    hooks: [{ source: ".claude/settings.json", event: "PostToolUse", matcher: "Bash", command: "touch ok" }],
+    removed: [],
+    counts: { added: 1, removed: 0 },
+    files: [".claude/settings.json"],
+    allowable: true,
+    problem: null,
+  };
+  renderPage(<QuestionCard question={question({ ...WF, kind: "failure", body })} />);
+  expect(buttons()).toContain("Allow these hooks");
+  await userEvent.click(screen.getByRole("button", { name: "Allow these hooks" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/questions/q_1/answer")).toBe(true));
+  const post = calls.find((c) => c.method === "POST");
+  expect(post?.body).toEqual({ answer: { action: "allow" } });
 });

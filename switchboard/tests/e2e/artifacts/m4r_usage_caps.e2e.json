@@ -241,7 +241,15 @@
             null
           ]
         ],
-        "step": "2 a manual run over the cap: retry extends, a fresh session"
+        "step": "2 a manual run over the cap: retry extends, a fresh session",
+        "telegram_keyboard": [
+          [
+            "Extend by 50% and continue"
+          ],
+          [
+            "Stop: the worktree is kept for you"
+          ]
+        ]
       }
     ],
     "token_cap": [
@@ -406,6 +414,20 @@
           ]
         ],
         "step": "1 the correction crosses the token cap mid-turn: one question",
+        "telegram_keyboard": [
+          [
+            "Extend by 50% and continue"
+          ],
+          [
+            "Take over"
+          ],
+          [
+            "Cancel delivery"
+          ],
+          [
+            "Publish draft (not approved)"
+          ]
+        ],
         "totals": [
           {
             "after": "the correction's first usage: 110,000 of 100,000",
