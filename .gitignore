@@ -14,3 +14,6 @@ build/
 .env.*
 # Local config left over from the removed Harness project: never commit it.
 /config/
+
+# Claude Code agent worktrees (local only)
+/.claude/worktrees/
