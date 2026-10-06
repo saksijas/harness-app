@@ -1,1 +1,0 @@
-{"agentType":"fork","isFork":true,"description":"INFRA-378 P4 fixture: nested child settled via the user/isMeta envelope","toolUseId":"toolu_01NestedIsMetaChild002","parentAgentId":"5f2a1c9e8b34d0716","spawnDepth":2,"requestShape":"background","requestNonInteractive":true,"model":"inherit"}
