@@ -290,6 +290,7 @@ All links are relative to the repository root.
 | [switchboard/deploy/README.md](switchboard/deploy/README.md) | Server install step by step, isolation model, upgrades per milestone, live checklists, laptop-mode appendix | whoever deploys |
 | [switchboard/config.example/](switchboard/config.example/) | Commented examples of `switchboard.yaml`, `accounts.yaml` and `repos.yaml` | setup |
 | [switchboard/web-ui/package.json](switchboard/web-ui/package.json) | Dashboard scripts: build, tests, browser E2E | UI developers |
+| [HOW-IT-WORKS.md](HOW-IT-WORKS.md) | Detailed walk-through: every step of a delivery, the safety model, stall recovery, the engine and its executors, what each milestone built | anyone new |
 | [Design spec](docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md) | The original goal, requirements, architecture and "As built" notes for M1–M3a | anyone new |
 | [Roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md) | Milestones M2b–M5, ownership model and "As built" summaries; it overrides the design spec where they differ | planning |
 | Milestone designs: [M4](docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md), [M4L](docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md), [M4b](docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md), [M4S](docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md), [M4R](docs/superpowers/specs/2026-10-05-switchboard-m4r-stall-recovery-design.md) | Detailed designs, including the decisions made during unattended runs | reviewers |
@@ -297,7 +298,7 @@ All links are relative to the repository root.
 | [Delivery ledger](docs/superpowers/ledger.md) | Estimated time compared with actual time per milestone, and lessons learned | planning |
 | [Follow-ups](docs/superpowers/followups/README.md) | Feature ideas after the first release, one file each, with a status | operator |
 | [Research radar](docs/superpowers/research/README.md) | How to track what the wider agent ecosystem adopts; prompt and report template | operator, agents |
-| [AGENTS.md](AGENTS.md) | Rules for coding agents in this repo (E2E-first testing) | agents |
+| [AGENTS.md](AGENTS.md) | Rules for coding agents in this repo (E2E-first testing, parallel execution of milestone builds) | agents |
 
 Plans and execution records per milestone:
 
@@ -368,7 +369,7 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
 
 ```text
 .
-├── switchboard/              Switchboard (the active product)
+├── switchboard/              Switchboard
 │   ├── src/switchboard/      core/, workflow/ (delivery + stack review), runtimes/,
 │   │                         orchestrator/, channels/ (Telegram), linear/, web/, CLI
 │   ├── web-ui/               React + Vite dashboard (PWA)
@@ -378,7 +379,12 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
 ├── docs/superpowers/
 │   ├── specs/                design spec, roadmap, milestone designs
 │   ├── plans/                milestone plans and execution records
-│   └── (on main)             ledger.md, followups/, research/
+│   ├── followups/            feature ideas after the first release, one file each
+│   ├── research/             research radar: prompt and report template
+│   └── ledger.md             estimated vs actual time per milestone
+├── .claude/skills/           delivery-ledger: how milestone work is planned and reported
+├── HOW-IT-WORKS.md           detailed walk-through of the platform
+├── README.md                 this file
 └── AGENTS.md                 agent rules for this repo
 ```
 
