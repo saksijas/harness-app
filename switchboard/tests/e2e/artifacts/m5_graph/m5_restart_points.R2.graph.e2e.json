@@ -1,0 +1,143 @@
+{
+  "diverged": 0,
+  "interrupts": [
+    {
+      "key": [
+        "agent working",
+        "active",
+        "st1",
+        "running",
+        "r1",
+        "running",
+        null
+      ],
+      "question_id": null,
+      "reason": "agent working",
+      "run_id": "r1",
+      "step_id": "st1"
+    },
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        "st2",
+        "running",
+        null,
+        null,
+        "q1"
+      ],
+      "question_id": "q1",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": "st2"
+    },
+    {
+      "key": [
+        "agent working",
+        "active",
+        "st3",
+        "running",
+        "r2",
+        "running",
+        null
+      ],
+      "question_id": null,
+      "reason": "agent working",
+      "run_id": "r2",
+      "step_id": "st3"
+    },
+    {
+      "key": [
+        "agent working",
+        "active",
+        "st6",
+        "running",
+        "r3",
+        "running",
+        null
+      ],
+      "question_id": null,
+      "reason": "agent working",
+      "run_id": "r3",
+      "step_id": "st6"
+    }
+  ],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "plan",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "await_outcome",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "plan",
+      "st1",
+      "ReadOutput:st1"
+    ],
+    [
+      "plan_gate",
+      "st2",
+      "RaiseGate:st2"
+    ],
+    [
+      "await_outcome",
+      "st2",
+      "RaiseGate:st2"
+    ],
+    [
+      "build",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "await_outcome",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "__start__",
+      "st4",
+      null
+    ],
+    [
+      "freeze",
+      "st4",
+      "RunCoreStep:st4"
+    ],
+    [
+      "validate",
+      "st5",
+      "RunCoreStep:st5"
+    ],
+    [
+      "review",
+      "st6",
+      "StartAgentStep:st6"
+    ],
+    [
+      "await_outcome",
+      "st6",
+      "StartAgentStep:st6"
+    ],
+    [
+      "review",
+      "st6",
+      "ReadOutput:st6"
+    ],
+    [
+      "publish",
+      "st7",
+      "RunCoreStep:st7"
+    ]
+  ]
+}

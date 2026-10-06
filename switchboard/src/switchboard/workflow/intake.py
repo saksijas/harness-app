@@ -44,7 +44,14 @@ from switchboard.core.models import Message, Task
 from switchboard.core.persona_resolve import PersonaMismatch
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import iso, new_id
-from switchboard.workflow import github_pr, gitops, records, transitions, validation
+from switchboard.workflow import (  # M5 Task 3: executors
+    executors,
+    github_pr,
+    gitops,
+    records,
+    transitions,
+    validation,
+)
 from switchboard.workflow.transitions import Conflict
 
 if TYPE_CHECKING:
@@ -808,6 +815,10 @@ async def start_delivery(
             f"could not fetch origin/{wf.base_ref}: {str(exc)[:300]}",
             f"check `switchboard doctor` (github auth, delivery {task.repo})",
         ) from None
+    # M5 Task 3: the executor is chosen at the start (a draft takes the
+    # setting in force now) and pinned in admission's compare-and-set.
+    choice = executors.choose_for_admission(engine, wf.kind)
+    # end M5 Task 3
     try:
         transitions.admit(
             core,
@@ -816,6 +827,11 @@ async def start_delivery(
             via=via,
             start_sha=fetched.target_sha,
             message_id=message_id,
+            # M5 Task 3
+            executor=choice.executor,
+            executor_version=choice.version,
+            executor_reason=choice.reason,
+            # end M5 Task 3
         )
     except Conflict:
         raise AdmissionRefused(

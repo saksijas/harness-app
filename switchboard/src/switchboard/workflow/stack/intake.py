@@ -44,7 +44,12 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
 from switchboard.core.worktrees import WorktreeError
 from switchboard.runtimes.env import GITHUB_ENVS  # M4S Task 4
-from switchboard.workflow import gitops, records, transitions
+from switchboard.workflow import (  # M5 Task 3: executors
+    executors,
+    gitops,
+    records,
+    transitions,
+)
 from switchboard.workflow import intake as m4_intake
 from switchboard.workflow.stack import github_read, snapshot, urls
 from switchboard.workflow.stack import records as srec
@@ -486,6 +491,9 @@ def _admit_snapshot_tx(
     by: str,
     via: str,
     message_id: str | None,
+    # M5 Task 3: the executor choice (None: python, "default")
+    choice: executors.ExecutorChoice | None = None,
+    # end M5 Task 3
 ) -> str:
     ss = stx.insert_snapshot_tx(
         core,
@@ -506,6 +514,11 @@ def _admit_snapshot_tx(
         message_id=message_id,
         first_step=first,
         first_input=first_input,
+        # M5 Task 3
+        executor=choice.executor if choice else "python",
+        executor_version=choice.version if choice else None,
+        executor_reason=choice.reason if choice else "default",
+        # end M5 Task 3
     )
     return ss
 
@@ -577,6 +590,7 @@ async def create_stack_review(
             return _draft_tx(core, adm, by=by, via=via, message_id=message_id)
     taken = await take_snapshot(engine, adm, new_id("ss"))
     max_body = engine.config.settings.stack_review.max_body_excerpt
+    choice = executors.choose_for_admission(engine, "review_stack")  # M5 Task 3
     with core.tx():
         if (dup := _duplicate_create(core, message_id)) is not None:
             return dup  # a parallel call from the same message won
@@ -602,6 +616,7 @@ async def create_stack_review(
             by=by,
             via=via,
             message_id=message_id,
+            choice=choice,  # M5 Task 3
         )
     engine.kick(wf_id)
     return StackCreated(review_id, task_id, wf_id, ss, True)
@@ -696,6 +711,7 @@ async def start_stack_review(
             _refused_start_tx(core, review_id, out)
         raise out from None
     max_body = engine.config.settings.stack_review.max_body_excerpt
+    choice = executors.choose_for_admission(engine, "review_stack")  # M5 Task 3
     with core.tx():
         if (dup := _duplicate_admit(core, review_id, message_id)) is not None:
             return dup
@@ -717,6 +733,7 @@ async def start_stack_review(
             by=by,
             via=via,
             message_id=message_id,
+            choice=choice,  # M5 Task 3
         )
     engine.kick(wf.id)
     return StackCreated(review_id, task_id, wf.id, ss, True)
@@ -759,6 +776,7 @@ async def rerun_stack_review(
     except StackRefused as exc:
         raise _way_out(rv, exc) from None  # M4b final fix 7
     max_body = engine.config.settings.stack_review.max_body_excerpt
+    choice = executors.choose_for_admission(engine, "review_stack")  # M5 Task 3
     with core.tx():
         if (dup := _duplicate_admit(core, review_id, message_id)) is not None:
             return dup
@@ -781,6 +799,7 @@ async def rerun_stack_review(
             by=by,
             via=via,
             message_id=message_id,
+            choice=choice,  # M5 Task 3
         )
         stx.supersede_snapshot_tx(core, latest.id, ss)
     engine.kick(wf_id)

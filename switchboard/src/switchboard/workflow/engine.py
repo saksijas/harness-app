@@ -57,6 +57,7 @@ from switchboard.core.runs import (
 )
 from switchboard.core.service import Core, NotFound, TaskClosedError
 from switchboard.workflow import (  # M4b Task 2: kinds
+    executors,  # M5 Task 3
     kinds,
     questions,
     records,
@@ -444,6 +445,10 @@ class DeliveryEngine:
     """Drives delivery workflows and implements RunManager's WorkflowGuard."""
 
     MAX_STEPS_PER_ADVANCE = 25  # a bug cannot spin forever
+    # M5 Task 8: the graph saves store's saver class (`build()` sets it;
+    # None: AsyncSqliteSaver; the E2E harness injects a crashing one).
+    saver_factory: Any = None
+    # end M5 Task 8
 
     def __init__(
         self,
@@ -502,6 +507,20 @@ class DeliveryEngine:
         # M4R Task 12: the tasks whose cap stop is in flight (one at a time).
         self._capping: set[str] = set()
         # end M4R Task 12
+        # M5 Task 3: executors (built lazily), their startup status (Task 8:
+        # "langgraph" -> acceptance.Acceptance) and the workflows parked on an
+        # executor problem, with the executor they waited on (Task 18's tick
+        # re-kicks one once its executor changed).
+        self._executors: dict[str, Any] = {}
+        self.executor_status: dict[str, Any] = {}
+        self._executor_waits: dict[str, str] = {}
+        # end M5 Task 3
+        # M5 wave review fix: the executor waits that are ExecutorUnavailable
+        # (a store that may come back: the tick retries them once its probe
+        # passes) and the workflows whose retry is in flight.
+        self._unavailable_waits: set[str] = set()
+        self._executor_retries: set[str] = set()
+        # end M5 wave review fix
 
     # --- plug-ins --------------------------------------------------------
 
@@ -613,6 +632,85 @@ class DeliveryEngine:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # M5 Task 3: executors close what they opened (the graph saves store)
+        for ex in self._executors.values():
+            try:
+                await ex.stop()
+            except Exception:
+                log.exception("stopping the %s executor failed", ex.name)
+        # end M5 Task 3
+
+    # M5 Task 8
+    async def start_executors(self, *, env: Any = None) -> None:
+        """Daemon start (before `recover` kicks anything): LangGraph's
+        acceptance, only when needed (E25: the setting is langgraph or a live
+        workflow is pinned to it). On a pass the LangGraph executor gets the
+        open graph saves store; otherwise `executor_status["langgraph"]` says
+        why, new deliveries are Python and pinned workflows wait. Never
+        raises: a broken LangGraph never stops the daemon."""
+        import os
+        from functools import partial
+        from types import SimpleNamespace
+
+        settings = self.config.settings
+        try:  # no LangGraph module: both import it lazily
+            from switchboard.workflow.graph import acceptance, saves
+        except ImportError as exc:
+            self.executor_status["langgraph"] = SimpleNamespace(
+                passed=False, reason=f"import: {exc}", checks=(), at=self.core.now()
+            )
+            log.error("the langgraph executor cannot be imported: %s", exc)
+            return
+        try:
+            if not acceptance.needed(self.core, settings):
+                self.executor_status["langgraph"] = acceptance.not_started()
+                return
+            result, store = await acceptance.run_acceptance(
+                saves.saves_path(settings),
+                env=os.environ if env is None else env,
+                state_dir=settings.db_path.parent,
+                store_factory=partial(
+                    saves.SaveStore.open, saver_factory=self.saver_factory
+                ),
+            )
+        except Exception as exc:
+            log.exception("the langgraph acceptance failed to run")
+            check = acceptance.AcceptanceCheck(
+                "import", False, f"the acceptance raised {type(exc).__name__}: {exc}"
+            )
+            result, store = acceptance.Acceptance((check,), at=self.core.now()), None
+        try:
+            self.core.record_event(
+                *acceptance.EVENT_SUBJECT, acceptance.EVENT_KIND, **result.as_event()
+            )
+            # Task 5: the doctor reads the database immutable (no WAL), so
+            # the event goes to the main file now.
+            self.core.conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+        except Exception:
+            log.exception("recording the langgraph acceptance failed")
+        self.executor_status["langgraph"] = result
+        if not result.passed or store is None:
+            log.error("the langgraph executor is not available: %s", result.reason)
+            if store is not None:
+                await store.close()
+            return
+        try:
+            from switchboard.workflow.graph.executor import LangGraphExecutor
+
+            graph_ex = LangGraphExecutor(self)
+        except Exception as exc:
+            log.exception("the langgraph executor cannot be built")
+            await store.close()
+            check = acceptance.AcceptanceCheck("import", False, f"executor: {exc}")
+            self.executor_status["langgraph"] = acceptance.Acceptance(
+                (check,), at=self.core.now()
+            )
+            return
+        graph_ex.store = store
+        self._executors["langgraph"] = graph_ex
+        log.info("the langgraph executor is available (saves: %s)", store.path)
+
+    # end M5 Task 8
 
     def notify_workflow_question(self, wf_id: str) -> "asyncio.Future[Any]":
         """After a transaction that may have raised a question: notify the
@@ -678,10 +776,147 @@ class DeliveryEngine:
 
     async def advance(self, wf_id: str) -> None:
         try:
+            # M5 Task 3: a LangGraph workflow runs on its executor, whose acting
+            # nodes take the workflow lock themselves (X1); everything else is
+            # M4's path, unchanged.
+            wf = self._pinned_elsewhere(wf_id)
+            if wf is not None:
+                await self._run_executor(wf)
+                return
+            # end M5 Task 3
             async with self._wf_lock(wf_id):
                 await self._advance(wf_id)
         finally:
             self._forget_lock(wf_id)
+
+    # M5 Task 3: the public names the graph executor uses (spec §1.2)
+    def decide_for(self, view: WorkflowView) -> Action:
+        return self._decide(view)
+
+    async def perform(self, view: WorkflowView, action: Action) -> None:
+        await self._perform(view, action)
+
+    async def fail_unexpected(self, wf_id: str, action: Any, exc: Exception) -> None:
+        await self._fail_unexpected(wf_id, action, exc)
+
+    def fingerprint(self, view: WorkflowView) -> tuple:
+        return _fingerprint(view, self._live_workspaces(view))
+
+    def workflow_lock(self, wf_id: str) -> contextlib.AbstractAsyncContextManager[None]:
+        return self._wf_lock(wf_id)
+
+    def executor_for(self, wf: records.Workflow) -> Any:
+        name = wf.executor or "python"
+        status = self.executor_status.get(name)
+        if status is not None and not status.passed:
+            raise executors.ExecutorUnavailable(
+                executors.unavailable_reason(name, status.reason)  # M5 final fix B
+            )
+        if name not in self._executors:
+            self._executors[name] = executors.load(self, name)
+        return self._executors[name]
+
+    def _pinned_elsewhere(self, wf_id: str) -> records.Workflow | None:
+        """The workflow when it is not a Python one (None: M4's path, which
+        also logs a workflow that does not exist)."""
+        try:
+            wf = records.get_workflow(self.core, wf_id)
+        except NotFound:
+            return None
+        return None if (wf.executor or "python") == "python" else wf
+
+    async def _run_executor(self, wf: records.Workflow) -> None:
+        """A non-Python workflow (spec §1.2): no workflow lock here (X1); a
+        terminal one only has its thread recorded ended (X3); executor and
+        kind problems wait with the reason; anything else is asked (E29)."""
+        if wf.status in TERMINAL:
+            transitions.end_graph_thread(self.core, wf.id, reason=wf.status)
+            self._waiting[wf.id] = wf.status
+            self._executor_waits.pop(wf.id, None)
+            self._unavailable_waits.discard(wf.id)  # M5 wave review fix
+            return
+        try:
+            await self.executor_for(wf).run(self, wf.id)
+        except (
+            executors.ExecutorNotBuilt,
+            executors.ExecutorUnavailable,
+            kinds.KindNotBuilt,
+        ) as exc:
+            self._waiting[wf.id] = str(exc)
+            self._executor_waits[wf.id] = wf.executor
+            # M5 wave review fix
+            if isinstance(exc, executors.ExecutorUnavailable):
+                self._unavailable_waits.add(wf.id)
+            else:
+                self._unavailable_waits.discard(wf.id)
+            # end M5 wave review fix
+            log.error("workflow %s: %s", wf.id, exc)
+            return
+        except Exception as exc:
+            log.exception("workflow %s: the %s executor failed", wf.id, wf.executor)
+            async with self._wf_lock(wf.id):
+                await self._fail_unexpected(wf.id, Wait("executor"), exc)
+            return
+        self._executor_waits.pop(wf.id, None)
+        self._unavailable_waits.discard(wf.id)  # M5 wave review fix
+
+    # end M5 Task 3
+
+    # M5 Task 18
+    def rekick_executor_waits(self) -> list[str]:
+        """The tick's re-kick (E27): a workflow parked on an executor problem
+        whose executor changed (the operator's repair to Python) is dropped
+        from the table and kicked, once. A missing or terminal workflow is
+        dropped without a kick; one still on the executor it waited on stays
+        parked. One Core read per entry; returns the kicked ids."""
+        kicked: list[str] = []
+        for wf_id, waited_on in list(self._executor_waits.items()):
+            try:
+                wf = records.get_workflow(self.core, wf_id)
+            except NotFound:
+                self._executor_waits.pop(wf_id, None)
+                self._unavailable_waits.discard(wf_id)  # M5 wave review fix
+                continue
+            if wf.status in TERMINAL:
+                self._executor_waits.pop(wf_id, None)
+                self._unavailable_waits.discard(wf_id)  # M5 wave review fix
+            elif wf.executor != waited_on:
+                self._executor_waits.pop(wf_id, None)
+                self._unavailable_waits.discard(wf_id)  # M5 wave review fix
+                self.kick(wf_id)
+                kicked.append(wf_id)
+            # M5 wave review fix (E29): an ExecutorUnavailable wait on the same
+            # executor is retried once its store probe passes, at most one
+            # retry per workflow in flight (so at most one per tick).
+            elif wf_id in self._unavailable_waits:
+                self._retry_unavailable(wf_id, waited_on)
+            # end M5 wave review fix
+        return kicked
+
+    # end M5 Task 18
+
+    # M5 wave review fix
+    def _retry_unavailable(self, wf_id: str, executor: str) -> None:
+        """Spawn one retry of a workflow parked on ExecutorUnavailable: the
+        executor's `_store_alive()` probe (a read), then an `advance` only
+        when it passes. Nothing when there is no store to probe (a failed
+        acceptance: only the operator's repair moves it), or when a retry of
+        this workflow is still in flight."""
+        alive = getattr(self._executors.get(executor), "_store_alive", None)
+        if alive is None or wf_id in self._executor_retries or self._stopped:
+            return
+        self._executor_retries.add(wf_id)
+
+        async def retry() -> None:
+            try:
+                if await alive():
+                    await self.advance(wf_id)
+            finally:
+                self._executor_retries.discard(wf_id)
+
+        self._spawn(retry())
+
+    # end M5 wave review fix
 
     async def _advance(self, wf_id: str) -> None:
         before: tuple | None = None
@@ -2338,6 +2573,11 @@ class DeliveryEngine:
         """Why the workflow is not moving (API and dashboard; never Telegram,
         D15). A step waiting for capacity names its runtime and, per account,
         why it cannot take the step now (reset times included)."""
+        # M5 Task 3: a workflow parked on an executor problem says so first
+        # (a gate's Wait reason would hide it).
+        if wf_id in self._executor_waits and (why := self._waiting.get(wf_id)):
+            return why
+        # end M5 Task 3
         try:
             view = records.load_view(self.core, wf_id)
         except NotFound:
@@ -2490,6 +2730,36 @@ class DeliveryEngine:
                 self._spawn(self._close_cancelled(wf.task_id))
         for task_id, status in self._unreplayed_close_failures():
             self._spawn(self._replay_close(task_id, status))
+        # M5 Task 3 (X3): a terminal LangGraph workflow whose thread did not
+        # reach END (an R7 crash, an answer, a close) is recorded ended by Core.
+        # M5 wave review fix: only threads not already at END are selected,
+        # so a boot's work no longer grows with every finished workflow.
+        for wf_id, status in self._unended_terminal_threads():
+            try:
+                transitions.end_graph_thread(self.core, wf_id, reason=status)
+            except Exception:
+                log.exception("recording workflow %s's graph thread ended", wf_id)
+        # end M5 wave review fix
+        # end M5 Task 3
+
+    # M5 wave review fix
+    def _unended_terminal_threads(self) -> list[tuple[str, str]]:
+        """(workflow id, status) of each terminal LangGraph workflow whose
+        thread's position is not END (an unparsable position is selected:
+        `end_graph_thread` reports it). One read; oldest first."""
+        marks = ",".join("?" * len(TERMINAL))
+        rows = self.core.conn.execute(
+            "SELECT w.id, w.status FROM workflows w"
+            " JOIN graph_threads g ON g.workflow_id = w.id"
+            f" WHERE w.executor = 'langgraph' AND w.status IN ({marks})"
+            " AND (NOT json_valid(g.position_json)"
+            " OR json_extract(g.position_json, '$.node') IS NOT ?)"
+            " ORDER BY w.created_at, w.rowid",
+            (*TERMINAL, transitions.END_NODE),
+        ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    # end M5 wave review fix
 
     async def _close_cancelled(self, task_id: str) -> None:
         try:

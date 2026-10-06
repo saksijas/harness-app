@@ -17,13 +17,15 @@ request; see [Deliveries](#deliveries-m4)), M3c's account login, health checks, 
 "retry on another account", GitHub repo registration and laptop home read confinement,
 M3b's personas, task modes and repo-native agent setup, M3a's runtime foundation (Codex
 workers, one writer per task workspace, versioned schema migrations) and M2b's
-dashboard, Telegram, orchestrator, worker isolation and deployment. Stall recovery (M4R)
-and LangGraph execution (M5) come later.
+dashboard, Telegram, orchestrator, worker isolation and deployment. M4R's stall recovery,
+caps and hooks (see [Stalls, caps and hooks](#stalls-caps-and-hooks-m4r)) and M5's opt-in
+LangGraph executor (see [Workflow executor](#workflow-executor-m5); the default stays
+Python) sit on top of those.
 
-- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md); M4L: [Linear intake design](../docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md); M4b: [stack review design](../docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md); M4S: [security design](../docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md)
-- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md), [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security.md)
+- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md); M4L: [Linear intake design](../docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md); M4b: [stack review design](../docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md); M4S: [security design](../docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md); M5: [LangGraph design](../docs/superpowers/specs/2026-10-04-switchboard-m5-langgraph-design.md)
+- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md), [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security.md), [M5](../docs/superpowers/plans/2026-10-04-switchboard-m5-langgraph.md)
 - Roadmap: [docs/superpowers/specs/2026-10-01-switchboard-roadmap.md](../docs/superpowers/specs/2026-10-01-switchboard-roadmap.md)
-- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md) and [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md), [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security-execution.md) and [M5](../docs/superpowers/plans/2026-10-04-switchboard-m5-langgraph-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works
@@ -903,6 +905,83 @@ M4's agent-config gate). A fresh manual run's start is not guarded. Account-leve
 (`CLAUDE_CONFIG_DIR/settings.json`, `CODEX_HOME/config.toml`) are operator config; doctor
 lists any hooks in them as INFO.
 
+## Workflow executor (M5)
+
+M5 adds a second executor for deliveries and stack reviews: **LangGraph**, used as a
+library inside the daemon (no LangGraph server, no new listener, no telemetry). **The
+default is `python`, M4's own loop, and nothing changes unless you opt in**: set
+`delivery.executor: langgraph` in `switchboard.yaml` and restart. Migration 10 adds
+`workflows.executor_version`, the `graph_threads` table and one index (additive). The code
+is in `workflow/executors.py` (the seam and `PythonExecutor`), `workflow/graph/` (`deps`,
+`saves`, `acceptance`, `spec`, `state`, `build`, `executor`, `observe`), `backup_cli.py`,
+`workflow_cli.py` and `web/executor_api.py`. Nothing has run on a real host yet (deploy/README.md,
+step 6e and the "M5 live checklist").
+
+**What LangGraph changes.** A delivery's recipe (plan, gate, build, validate, review,
+publish) or a stack review's is drawn as a graph: one node per phase, routed by what Core
+has recorded. The graph's position is saved after every node in its own SQLite file,
+`graph-saves.sqlite` (the **graph saves**, `delivery.graph_saves`, always inside the state
+dir). A question that waits for you is a pause in the graph; your answer is validated and
+applied by Core first, and only then does the graph move. The dashboard shows an executor
+chip on a workflow and, for a LangGraph one, a collapsed graph panel (the current node and
+the history of saves); `GET /api/executor` and `GET /api/workflows/<id>/graph` serve them,
+and Settings shows the executor and the acceptance result.
+
+**What it does not change.** Core (`switchboard.db`) stays the only writer of workflow
+state and the only thing that decides an action. Graph state holds ids only; no node and
+no router reads it to choose what to do, each one asks Core. A save that is lost, older
+or newer than Core changes nothing Core has recorded. The same performers run the same
+operations, so a delivery's git calls, publication, Telegram messages, questions, runtime
+policy, egress, scans, hooks and caps are exactly M3's to M4R's: M5 adds no git call, no
+orchestrator wake, tool or text, no Telegram message and no question kind. After a crash
+the graph decides again from Core and nothing is done twice (one run per step, one push,
+one PR, one notice; the `m5_restart_points` scenarios).
+
+**Pinned.** A workflow keeps the executor it was admitted with, and a LangGraph one its
+graph version (`deliver/1`, `review_stack/1`), for life. Changing the setting affects new
+workflows only. A Python workflow is never touched by the graph executor, and a LangGraph
+one is never run by Python on its own: if its executor or graph version is unavailable it
+waits, and the reason shows on the dashboard and in doctor.
+
+**Acceptance, only when needed.** At start the daemon checks LangGraph (the import, the
+exact pins, MIT licences and no server distribution, tracing off, a usable graph saves
+file, and a self-test on an in-memory graph), but only when the setting is `langgraph` or
+an active workflow is pinned to it; otherwise LangGraph is not even imported. If the
+acceptance fails, new workflows are admitted on Python with the failed check as the
+reason, and a delivery is never refused because LangGraph is unavailable. **Known gap:**
+that fallback is quiet: the failure shows in Settings (the executor section) and in
+doctor's `executor` line, but not on the task's executor chip (which says Python, as for
+any Python workflow) and not in Telegram. After setting `langgraph` and after every
+upgrade, read the `executor` line once.
+
+**On and off.** On: set `delivery.executor: langgraph`, restart, and check doctor's
+`executor` line says new deliveries use LangGraph. Off: set `delivery.executor: python`
+and restart; workflows already pinned to LangGraph keep their executor and finish on it.
+
+**The repair.** `sudo -u switchboard switchboard workflow executor <wf_id> python` moves
+one LangGraph workflow to the Python executor (one way, never back; the daemon picks it up
+within one tick). Use it when doctor says workflows pinned to LangGraph are waiting and you
+would rather finish them on Python than fix LangGraph first. It exits 2 with one line
+unless run as the state dir's owner.
+
+**Backups.** `sudo -u switchboard switchboard backup --config DIR --out DIR` copies, while
+the daemon runs, the graph saves, then Core's database (SQLite's online backup, never
+`cp`), then `publication/` and `repos.yaml`, with a `manifest.json`; nothing else, so no
+`gh` token, Linear key or git credential. A backup is a secret (0700/0600). `--out` must
+belong to you (or root), may not be inside the state dir or a worktree, and on a laptop must
+be under `$HOME` and outside what sandboxed agents can read; a refused `--out` prints one
+line with the fix. Any pair of
+graph saves and Core database is restorable, because Core is authoritative. To restore:
+stop the daemon, move `switchboard.db` and `graph-saves.sqlite` aside **with their `-wal`
+and `-shm` files** (never delete), copy both back from the backup at 0600 owned by the
+daemon user, start, run `switchboard doctor`. Copying only `switchboard.db` over a live one
+while a stale `-wal` remains gives a mixed restore with no error. After restoring a backup
+taken before a PR was opened, Telegram sends "PR opened" a second time for that PR (it is
+created once). The full steps (deploy/README.md, "Restoring from a backup (M5)"), the upgrade order (back up after installing and before the
+restart; an M4R build refuses a schema-10 database) and the five doctor lines (`langgraph`,
+`langgraph tracing`, `graph saves`, `executor`, `graph threads`) are in deploy/README.md,
+step 6e and "Upgrading to M5".
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -1075,6 +1154,8 @@ switchboard linear logout --yes                     # move the key aside (never 
 switchboard stack-review add URL... [--repo A] [--persona-pr N] [--persona-stack N]  # a draft (M4b)
 switchboard stack-review list [--limit N]           # stack reviews, newest first
 switchboard stack-review export ID [--snapshot SS] [--pr N] [--out FILE] [--allow-findings]  # Markdown
+switchboard backup --config DIR --out DIR          # online backup of Core and the graph saves (M5; as the daemon user)
+switchboard workflow executor WF_ID python          # move a LangGraph workflow to python, one way (M5; as the daemon user)
 switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH] [--canary]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
 ```
@@ -1098,6 +1179,11 @@ export's freshness line says when GitHub was last checked); every line they prin
 control and bidi characters removed. `repo add` needs `gh_config_dir`,
 `repos_root` (and `worker_group` on a server); it prints the root `chattr +i` steps and,
 with Codex accounts, a note that no Codex trust entry is needed (M4S).
+
+`backup` and `workflow executor` (M5) open Core or its copy, so each refuses with one
+line and exit 2, writing nothing, unless run as the state dir's owner (a root-run open
+of a WAL database would leave root-owned `-wal` and `-shm` files the daemon cannot
+write); `backup` also refuses an `--out` an agent can read.
 
 `task add` resolves the persona like the API (any case; an active persona wins over an
 archived one of the same name) and refuses, creating nothing, a persona that does not fit
@@ -1372,6 +1458,21 @@ and Extend, on a phone-sized screen. `tests/test_docs_m4r.py` checks these docs 
 config examples. The M4R live checklist (deploy/README.md, item 20) has an opt-in
 `tests/live/test_m4r_live.py` for the items a test can drive (`-m live`, spends no quota
 unless run); nothing has run against real accounts or the server yet.
+
+M5's scenarios (`tests/e2e/test_m5_*.py`: restart points R1 to R9 and R12, the lock and
+progress rulings X1 and X2, executor pinning, the question bridge, capacity waits, graph
+saves lost, tampered or restored, and the stack-review graph, plus a harness smoke;
+artifacts `tests/e2e/artifacts/m5_*.e2e.json`) run on `tests/e2e/m5_harness.py`: M4's
+world with `World(executor="langgraph")`, the real graph saves file, in-process crash
+arms and a guard that fails any non-loopback socket. Each LangGraph run also writes a
+graph companion, `tests/e2e/artifacts/m5_graph/<name>.graph.e2e.json`. **Parity:**
+`SWITCHBOARD_E2E_EXECUTOR=langgraph uv run pytest -q tests/e2e` runs every M4 to M4R
+scenario under LangGraph, and each must reproduce its committed Core artifact byte for
+byte. `npm run e2e:m5` runs the M5 browser flow (`tests/e2e/m5_server.py`, artifact
+`m5_browser.e2e.json`). `tests/test_docs_m5.py` checks these docs and the config example.
+The M5 live checklist (deploy/README.md, step 11) has an opt-in
+`tests/live/test_m5_live.py` for the items a test can drive (`-m live`); nothing has run
+on a real host yet.
 
 Dashboard tests (from `web-ui/`):
 

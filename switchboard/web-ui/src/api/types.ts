@@ -90,3 +90,14 @@ export type StallRow = Schemas["StallOut"];
 export type HookRun = Schemas["HookRunOut"];
 export type RunHeartbeat = Schemas["RunHeartbeatOut"];
 // end M4R Task 13
+
+// M5 Task 11: the executor of a delivery, its graph position and the
+// acceptance table (web/models.py, Task 9). All fields are Core's rows.
+export type Executor = Schemas["ExecutorOut"];
+export type WaitingOn = Schemas["WaitingOnOut"];
+export type GraphOut = Schemas["GraphOut"];
+export type GraphNode = Schemas["GraphNodeOut"];
+export type GraphPoint = Schemas["GraphPointOut"];
+export type ExecutorStatus = Schemas["ExecutorStatusOut"];
+export type AcceptanceCheck = Schemas["AcceptanceCheckOut"];
+// end M5 Task 11

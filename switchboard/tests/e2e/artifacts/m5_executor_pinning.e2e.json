@@ -1,0 +1,486 @@
+{
+  "worlds": {
+    "langgraph_unavailable": [
+      {
+        "a": {
+          "admitted": {
+            "executor": "python",
+            "executor_reason": "setting",
+            "executor_version": null
+          },
+          "api": {
+            "available": true,
+            "name": "python",
+            "reason": "setting",
+            "version": null
+          },
+          "pinned": [
+            "python",
+            null
+          ],
+          "runs": {
+            "1:plan": 1,
+            "3:build": 1
+          },
+          "thread": null
+        },
+        "b": {
+          "admitted": {
+            "executor": "langgraph",
+            "executor_reason": "setting",
+            "executor_version": "deliver/1"
+          },
+          "api": {
+            "available": true,
+            "name": "langgraph",
+            "reason": "setting",
+            "version": "deliver/1"
+          },
+          "pinned": [
+            "langgraph",
+            "deliver/1"
+          ],
+          "runs": {
+            "1:plan": 1,
+            "3:build": 1
+          },
+          "thread": [
+            "deliver/1",
+            1,
+            0
+          ]
+        },
+        "parked": {
+          "node": "await_outcome",
+          "run": "build"
+        },
+        "saves": {
+          "saves": 8,
+          "writes": 59
+        },
+        "step": "1 A on python, B pinned to langgraph deliver/1"
+      },
+      {
+        "acceptance": {
+          "passed": false,
+          "reason": "import: langgraph: No module named 'langgraph'"
+        },
+        "b_executor": {
+          "available": false,
+          "name": "langgraph",
+          "version": "deliver/1",
+          "waiting_on": "the LangGraph executor is unavailable: import: langgraph: No module named 'langgraph'; see `switchboard doctor` (executor)"
+        },
+        "b_steps": [
+          [
+            1,
+            "plan",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "running"
+          ]
+        ],
+        "new_admissions": {
+          "new_admissions": "python",
+          "reason": "langgraph unavailable: import: langgraph: No module named 'langgraph'",
+          "setting": "langgraph"
+        },
+        "questions": [
+          [
+            "workflow",
+            "approval",
+            "answered"
+          ]
+        ],
+        "step": "2 langgraph cannot import: B waits with the reason",
+        "waiting_reason": "the LangGraph executor is unavailable: import: langgraph: No module named 'langgraph'; see `switchboard doctor` (executor)",
+        "workflow": "active"
+      },
+      {
+        "candidates": 0,
+        "saves_unchanged": true,
+        "step": "3 B's build turn ends while waiting: nothing is read or failed",
+        "steps_unchanged": true,
+        "waiting_reason_unchanged": true
+      },
+      {
+        "a": {
+          "admitted": {
+            "executor": "python",
+            "executor_reason": "setting",
+            "executor_version": null
+          },
+          "api": {
+            "available": true,
+            "name": "python",
+            "reason": "setting",
+            "version": null
+          },
+          "pinned": [
+            "python",
+            null
+          ],
+          "runs": {
+            "1:plan": 1,
+            "3:build": 1,
+            "6:review": 1
+          },
+          "thread": null
+        },
+        "prs": 1,
+        "step": "4 A (python) finishes with one PR"
+      },
+      {
+        "d": {
+          "admitted": {
+            "executor": "python",
+            "executor_reason": "langgraph unavailable: import: langgraph: No module named 'langgraph'",
+            "executor_version": null
+          },
+          "api": {
+            "available": true,
+            "name": "python",
+            "reason": "langgraph unavailable: import: langgraph: No module named 'langgraph'",
+            "version": null
+          },
+          "pinned": [
+            "python",
+            null
+          ],
+          "runs": {
+            "1:plan": 1
+          },
+          "thread": null
+        },
+        "gate": "plan",
+        "step": "5 D admitted on python with the reason, and runs"
+      },
+      {
+        "b_pinned": [
+          "python",
+          null
+        ],
+        "candidate_frozen": true,
+        "executor_changed": [
+          [
+            "operator",
+            "langgraph",
+            "python"
+          ]
+        ],
+        "exit_code": 0,
+        "kicked_once": true,
+        "message": "workflow <wf> now runs on the python executor; the daemon picks it up within 10 s",
+        "step": "6 the repair: B on python, picked up by the tick"
+      },
+      {
+        "b": {
+          "admitted": {
+            "executor": "langgraph",
+            "executor_reason": "setting",
+            "executor_version": "deliver/1"
+          },
+          "api": {
+            "available": true,
+            "name": "python",
+            "reason": "setting",
+            "version": null
+          },
+          "pinned": [
+            "python",
+            null
+          ],
+          "runs": {
+            "1:plan": 1,
+            "3:build": 1,
+            "6:review": 1
+          },
+          "thread": [
+            "deliver/1",
+            1,
+            0
+          ]
+        },
+        "outbound_connections": [],
+        "pr_create_calls": 2,
+        "prs": 2,
+        "saves_unchanged": true,
+        "step": "7 B delivered under Python: one PR, its graph thread kept",
+        "thread_kept": true,
+        "threads": 1
+      }
+    ],
+    "python_then_langgraph": [
+      {
+        "a": {
+          "admitted": {
+            "executor": "python",
+            "executor_reason": "setting",
+            "executor_version": null
+          },
+          "api": {
+            "available": true,
+            "name": "python",
+            "reason": "setting",
+            "version": null
+          },
+          "pinned": [
+            "python",
+            null
+          ],
+          "runs": {
+            "1:plan": 1,
+            "3:build": 1
+          },
+          "thread": null
+        },
+        "c_draft": {
+          "admitted_events": 0,
+          "status": "draft",
+          "thread": null
+        },
+        "setting": {
+          "new_admissions": "python",
+          "reason": "setting",
+          "setting": "python"
+        },
+        "step": "1 python world: A to its build, C a draft",
+        "threads": 0
+      },
+      {
+        "a": {
+          "admitted": {
+            "executor": "python",
+            "executor_reason": "setting",
+            "executor_version": null
+          },
+          "api": {
+            "available": true,
+            "name": "python",
+            "reason": "setting",
+            "version": null
+          },
+          "pinned": [
+            "python",
+            null
+          ],
+          "runs": {
+            "1:plan": 1,
+            "3:build": 1
+          },
+          "thread": null
+        },
+        "a_build_run_resumed": true,
+        "acceptance": true,
+        "setting": {
+          "new_admissions": "langgraph",
+          "reason": "setting",
+          "setting": "langgraph"
+        },
+        "step": "2 the setting is langgraph: restart; A stays on python",
+        "threads": 0
+      },
+      {
+        "a": {
+          "admitted": {
+            "executor": "python",
+            "executor_reason": "setting",
+            "executor_version": null
+          },
+          "api": {
+            "available": true,
+            "name": "python",
+            "reason": "setting",
+            "version": null
+          },
+          "pinned": [
+            "python",
+            null
+          ],
+          "runs": {
+            "1:plan": 1,
+            "3:build": 1
+          },
+          "thread": null
+        },
+        "b": {
+          "admitted": {
+            "executor": "langgraph",
+            "executor_reason": "setting",
+            "executor_version": "deliver/1"
+          },
+          "api": {
+            "available": true,
+            "name": "langgraph",
+            "reason": "setting",
+            "version": "deliver/1"
+          },
+          "pinned": [
+            "langgraph",
+            "deliver/1"
+          ],
+          "runs": {
+            "1:plan": 1,
+            "3:build": 1,
+            "6:review": 1
+          },
+          "thread": [
+            "deliver/1",
+            1,
+            0
+          ]
+        },
+        "c": {
+          "admitted": {
+            "executor": "langgraph",
+            "executor_reason": "setting",
+            "executor_version": "deliver/1"
+          },
+          "api": {
+            "available": true,
+            "name": "langgraph",
+            "reason": "setting",
+            "version": "deliver/1"
+          },
+          "pinned": [
+            "langgraph",
+            "deliver/1"
+          ],
+          "runs": {
+            "1:plan": 1
+          },
+          "thread": [
+            "deliver/1",
+            1,
+            0
+          ]
+        },
+        "step": "3 B admitted and C started under langgraph: one thread each",
+        "threads": 2
+      },
+      {
+        "executors": {
+          "a": {
+            "available": true,
+            "name": "python",
+            "reason": "setting",
+            "version": null
+          },
+          "b": {
+            "available": true,
+            "name": "langgraph",
+            "reason": "setting",
+            "version": "deliver/1"
+          },
+          "c": {
+            "available": true,
+            "name": "langgraph",
+            "reason": "setting",
+            "version": "deliver/1"
+          }
+        },
+        "saves_kept": {
+          "b": true,
+          "c": true
+        },
+        "step": "4 restart while B's review runs: every pin survives",
+        "threads": 2
+      },
+      {
+        "deliveries": {
+          "a": {
+            "admitted": {
+              "executor": "python",
+              "executor_reason": "setting",
+              "executor_version": null
+            },
+            "api": {
+              "available": true,
+              "name": "python",
+              "reason": "setting",
+              "version": null
+            },
+            "pinned": [
+              "python",
+              null
+            ],
+            "runs": {
+              "1:plan": 1,
+              "3:build": 1,
+              "6:review": 1
+            },
+            "thread": null
+          },
+          "b": {
+            "admitted": {
+              "executor": "langgraph",
+              "executor_reason": "setting",
+              "executor_version": "deliver/1"
+            },
+            "api": {
+              "available": true,
+              "name": "langgraph",
+              "reason": "setting",
+              "version": "deliver/1"
+            },
+            "pinned": [
+              "langgraph",
+              "deliver/1"
+            ],
+            "runs": {
+              "1:plan": 1,
+              "3:build": 1,
+              "6:review": 1
+            },
+            "thread": [
+              "deliver/1",
+              1,
+              0
+            ]
+          },
+          "c": {
+            "admitted": {
+              "executor": "langgraph",
+              "executor_reason": "setting",
+              "executor_version": "deliver/1"
+            },
+            "api": {
+              "available": true,
+              "name": "langgraph",
+              "reason": "setting",
+              "version": "deliver/1"
+            },
+            "pinned": [
+              "langgraph",
+              "deliver/1"
+            ],
+            "runs": {
+              "1:plan": 1,
+              "3:build": 1,
+              "6:review": 1
+            },
+            "thread": [
+              "deliver/1",
+              1,
+              0
+            ]
+          }
+        },
+        "outbound_connections": [],
+        "pr_create_calls": 3,
+        "pr_opened_notices": 3,
+        "prs": 3,
+        "step": "5 all three delivered: one PR each",
+        "threads": 2
+      }
+    ]
+  }
+}

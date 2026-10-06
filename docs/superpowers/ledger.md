@@ -35,10 +35,10 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M4L Linear intake | 16 | 16 | shipped (PR #12) |
 | M4b PR-stack review | 21 | 21 | shipped (PR #13) |
 | M4S security hardening | 21 (18 planned + 3 added) | 21 | shipped (PR #20) |
-| M4R stall recovery | 17 | 17 | PR #21 open |
-| M5 LangGraph | 19 (18 planned + 1 split out; plus 3 budgeted review and fix tasks) | 0 | planned (revised 2026-10-06 after M4S and M4R) |
+| M4R stall recovery | 17 | 17 | shipped (PR #21) |
+| M5 LangGraph | 19 (18 planned + 1 split out; plus 3 budgeted review and fix tasks) | 19 | final fixes merged; PR open (plan PR #22) |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
-| **total** | **~205** | **181** | **≈ 88%** of tasks (2026-10-06; M4S grew by 3 tasks; M5's revision split out the repair command) |
+| **total** | **~205** | **200** | **≈ 98%** of tasks (2026-10-06, M5 built; cleanup and release left) |
 
 ## Milestones
 
@@ -139,8 +139,8 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | basis (2026-10-06) | critical path T2 30m → T4 40m (after T1) → T7 60m → T8 75m → T10 45m → T12 parity 90m (two passes over every `test_m4*` E2E, now including M4S and M4R) → reviews 60m → fix round 105m → final gate 40m ≈ 9.1h. Larger than the first estimate because the drift audit added three design rulings in the engine (node-scoped locks, a no-progress guard, Core-recorded thread ends), a `close` node, eight security requirements, a parity pass over twice as many scenarios, and a budgeted fix round (rates: every final security review so far found real issues). Starting on own dependencies (T7 without T3, T14/T15 early) is already in the path. |
 | not included (2026-10-06) | the network fetch Task 1 needs (`langgraph-checkpoint-sqlite` is not in the uv cache); the live checklist (the host); an overnight sleep; a second fix round if the security review finds a Critical (+1–2h) |
 | weight (2026-10-06) | 19 of ~205 tasks (≈ 9%) |
-| actual | |
-| gap and cause | |
+| actual | **~4.1h wall-clock** for the whole build, both final reviews and the fix round: 2026-10-06 12:54 EDT (pins, `3a5e7fb`) → ~17:00 (fix round merged, `95a335c`). One sitting, no gap over 90 min, with one usage-limit pause inside it. The final gate (~45 min) and the PR come on top. Per stretch: wave 0 (T0–T2, controller ran `uv lock` online once) 12:55–13:25; waves 1–2 (T3–T7, T18) to ~14:25; wave 3 (T8) and the engine wave review with its fix (5 findings) to ~15:15; wave 4 (T9–T11) and wave 5 (T12–T16) to ~16:20 (with the pause); T17 docs, the security and product reviews and fix groups A/B/C in parallel to ~17:00. **Tokens: ~325M across 29 agents**, the planning agents included (re-plan 27M, drift audit 22M). The biggest agent was 27M; build agents averaged ~11M. |
+| gap and cause | **About half the estimate in time, and about half to two thirds of it in tokens.** Causes: (1) **slim briefs.** Each agent got the 79-line shared context, its own task section and the as-built notes, never the 2,800-line plan; per-agent tokens fell from ~30M (M4S) to ~11M. (2) **Sonnet** for 12 of 29 agents: docs, E2E-only, dashboard and mechanical work. (3) **Waves merged on a side branch** (`m5-w1`) while the gate ran on the integration branch, so no wave waited on a gate. (4) **Bugs found early:** the wave review after T8 and the controller's single fix agent kept the E2E tasks free of engine edits, and no E2E task found an engine bug. (5) **Fewer stalls:** one usage-limit pause, resumed cleanly. The estimate's 3h stall buffer and the second fix round were not needed. |
 
 ## Rates (update as data comes in)
 
@@ -149,6 +149,7 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 - **Stalls:** **~2–3h** lost in one overnight run (M4). Without a stall watch, a stall lasts until a human notices. M4S: ~15h idle across two usage limits and one overnight sleep.
 - **Security fix round:** M4S's took **~2h with 5 parallel fix agents** after a NOT READY verdict; budget 2–3h when the review finds a Critical.
 - **Tokens per task agent:** **35–80M** (120–220 calls, each re-reading a 300–450k context) with full-document briefs on Opus; slim briefs on Sonnet ran **140–280k** reported tokens for a docs task (M4R Task 17, M4S final docs).
+- **M5 (slim briefs, Sonnet for 12 of 29 agents, waves merged on a side branch):** ~11M tokens per agent on average; 19 build tasks plus a wave review, two final reviews and a 3-group fix round in **~4h** wall-clock. Use this as the rate for well-planned milestones: about **13 minutes and 11M tokens per task**.
 
 ## Lessons
 
@@ -161,3 +162,5 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 7. **Token cost is context size × calls, not the number of parallel agents.** Give each agent only its plan section and the notes it needs, put docs, E2E-only and mechanical work on a cheaper model, and start a fresh agent instead of resuming a bloated one (M4S: ~1.0B tokens; a docs task alone cost 77M).
 8. **Merging parallel fix agents needs a check of shared helpers.** M4S fix A's published-text scan relied on a flag that fix D changed; the merge's touched-suite run caught it. Run each fix's own tests after merging the next one.
 9. **Merge an earlier milestone's final fixes into a later one before the later one's gate, not after.** M4R's Restore called `git checkout` in a task worktree, which a late M4S fix forbids; the M4R tests caught it only after the merge. Merge as each fix group lands.
+10. **Brief the agents slim, and keep engine fixes with one agent.** Give every agent the shared context, its own task section and the as-built notes. E2E agents report engine bugs and never patch them, and one agent fixes them all. M5 ran at about half the estimate in time and a third of M4S's tokens per agent.
+11. **Merge waves on a side branch while the gate runs on the integration branch,** then fast-forward. No wave waits for a 20–30 minute gate.

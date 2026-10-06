@@ -119,6 +119,10 @@ def build(
     # pid); None: the host's (/proc on Linux, ps on macOS, else none).
     process_probe: ProcessProbe | None = None,
     # end M4R Task 5
+    # M5 Task 8: the graph saves store's saver class (tests: a crashing one);
+    # None: AsyncSqliteSaver.
+    saver_factory: Any | None = None,
+    # end M5 Task 8
 ) -> tuple[FastAPI, RunManager]:
     settings = config.settings
     env = os.environ if environ is None else environ
@@ -210,6 +214,9 @@ def build(
     )
     manager.workflow_guard = engine
     # end M4 Task 11b
+    # M5 Task 8
+    engine.saver_factory = saver_factory
+    # end M5 Task 8
 
     # M4R Task 9: the stall policy takes every heartbeat verdict (spec §4):
     # a manual run's stall is Task 10's, a step run's its workflow's
@@ -407,6 +414,10 @@ def build(
                 # a run reaching one is stopped in the background.
                 await engine.check_budgets()
                 # end M4R Task 12
+                # M5 Task 18: a workflow parked on an executor problem whose
+                # executor changed (`workflow executor <id> python`) is kicked.
+                engine.rekick_executor_waits()
+                # end M5 Task 18
             except Exception:
                 log.exception("switchboard tick failed; will retry")
             # M4 Task 13a: its own try, so a failed tick above never keeps a
@@ -434,6 +445,10 @@ def build(
         # with every clock at now: a restart never fires a stall by itself.
         manager.heartbeat.resume_from_snapshots(core.clock())
         # end M4R Task 5
+        # M5 Task 8: LangGraph's acceptance, only when needed (E25), before
+        # any workflow is kicked; engine.stop() closes its store.
+        await engine.start_executors(env=env)
+        # end M5 Task 8
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b

@@ -18,6 +18,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from switchboard.web.models import (
+    ExecutorOut,  # M5 Task 9
     PersonaRefOut,
     StackSnapshotSummaryOut,
 )
@@ -132,6 +133,10 @@ class StackSnapshotOut(BaseModel):
     run_id: str | None = None
     prs: list[StackPrOut]
     combined: StackCombinedOut | None  # None for a single-PR review
+    # M5 Task 9: the executor of this snapshot's workflow (a stack task's
+    # TaskDetailOut.delivery is None, so it is carried here).
+    executor: ExecutorOut | None = None
+    # end M5 Task 9
 
 
 class StackReviewOut(BaseModel):

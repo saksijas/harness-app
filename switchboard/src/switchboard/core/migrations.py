@@ -395,6 +395,26 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end M4R Task 1
+    # M5 Task 2: LangGraph executor (M5 spec §8). Additive: one column, one
+    # table, one index. Version 10: M4b's fix C1 took 7, M4S 8, M4R 9.
+    # workflows.executor already exists (migration 4, 'python').
+    (
+        10,
+        (
+            "ALTER TABLE workflows ADD COLUMN executor_version TEXT",
+            "CREATE TABLE graph_threads ("
+            " workflow_id TEXT PRIMARY KEY REFERENCES workflows(id),"
+            " thread_id TEXT NOT NULL UNIQUE,"
+            " graph TEXT NOT NULL,"
+            " generation INTEGER NOT NULL DEFAULT 1,"
+            " position_json TEXT NOT NULL DEFAULT '{}',"
+            " invocations INTEGER NOT NULL DEFAULT 0,"
+            " diverged INTEGER NOT NULL DEFAULT 0,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX workflows_executor ON workflows(executor, status)",
+        ),
+    ),
+    # end M5 Task 2
 ]
 
 

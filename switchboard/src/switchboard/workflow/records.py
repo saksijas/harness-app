@@ -80,6 +80,7 @@ class Workflow:
     admitted_via: str | None
     created_at: str
     updated_at: str
+    executor_version: str | None = None  # M5 Task 2 (migration 10)
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
@@ -591,3 +592,46 @@ def get_validation(core: Core, validation_id: str) -> Validation:
 
 
 # end M4 Task 14
+
+
+# M5 Task 2
+@dataclass(frozen=True)
+class GraphThread:
+    workflow_id: str
+    thread_id: str
+    graph: str
+    generation: int
+    position: dict[str, Any]
+    invocations: int
+    diverged: int
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        return cls(**_decode(row, json_cols={"position_json": "position"}))
+
+
+def graph_thread(core: Core, wf_id: str) -> GraphThread | None:
+    row = _one(core, "SELECT * FROM graph_threads WHERE workflow_id = ?", (wf_id,))
+    return GraphThread.from_row(row) if row else None
+
+
+def accepted_output_ids(core: Core, wf_id: str) -> dict[str, str]:
+    """Latest accepted output id per kind (graph state's output references)."""
+    out: dict[str, str] = {}
+    for row in core.conn.execute(
+        "SELECT o.kind, o.id FROM step_outputs o"
+        " JOIN workflow_steps s ON s.id = o.step_id"
+        " WHERE s.workflow_id = ? AND o.status = 'accepted'"
+        " ORDER BY o.created_at, o.id",
+        (wf_id,),
+    ):
+        out[row[0]] = row[1]
+    wf = get_workflow(core, wf_id)
+    if wf.approved_plan_id:
+        out["approved_plan"] = wf.approved_plan_id
+    return out
+
+
+# end M5 Task 2

@@ -105,7 +105,14 @@ def test_version_7_database_with_m4b_rows_migrates_to_8_intact(tmp_path):
     assert migrate(conn, m8) == 8  # (2) a second process: no-op
     conn.close()
     again = connect(path)
-    assert {t: _dump(again, t) for t in OLD_TABLES} == before
+    # M5 Task 2 (deliberate): migration 10 appends workflows.executor_version
+    # (NULL on a pre-M5 row), so the latest build reads one more column; every
+    # older column must read exactly as before.
+    got = {t: _dump(again, t) for t in OLD_TABLES}
+    assert all(r[-1] is None for r in got["workflows"])
+    got["workflows"] = [r[:-1] for r in got["workflows"]]
+    assert got == before
+    # end M5 Task 2
 
 
 def test_an_m4b_final_build_refuses_a_version_8_database(tmp_path):

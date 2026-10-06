@@ -1,6 +1,6 @@
 # 005 — Security hardening (M4S): the Rule of Two
 
-**Status:** ready. Next milestone after M4b, before M5.
+**Status:** shipped (M4S, PR #20). Next milestone after M4b, before M5.
 **Added:** 2026-10-05, by the operator ("ship before more features").
 
 ## Asked for

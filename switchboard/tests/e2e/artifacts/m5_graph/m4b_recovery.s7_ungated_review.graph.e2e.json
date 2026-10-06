@@ -1,0 +1,33 @@
+{
+  "diverged": 0,
+  "interrupts": [
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        null,
+        null,
+        null,
+        null,
+        "q1"
+      ],
+      "question_id": "q1",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": null
+    }
+  ],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "review_pr",
+      "st1",
+      "StartAgentStep:st1"
+    ]
+  ]
+}

@@ -149,6 +149,11 @@ def main(argv: list[str] | None = None) -> int:
 
     github_cli.add_parsers(sub)
     # end M3c github login
+    # M5 Task 18: workflow executor <wf_id> python (workflow_cli.py).
+    from switchboard import workflow_cli
+
+    workflow_cli.add_parsers(sub)
+    # end M5 Task 18
     # M4L Task 3: linear login|status|logout (linear_cli.py).
     from switchboard import linear_cli
 
@@ -159,6 +164,11 @@ def main(argv: list[str] | None = None) -> int:
 
     egress_cli.add_parsers(sub)
     # end M4S Task 10
+    # M5 Task 6: backup (backup_cli.py).
+    from switchboard import backup_cli
+
+    backup_cli.add_parsers(sub)
+    # end M5 Task 6
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -251,6 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             daemon_user=args.daemon_user,
             python=args.python,
             canary=canary,
+            env_file=args.env_file,  # M5 final fix B: the tracing fix names it
         )
         print(doctor.format_report(checks))
         return 0 if all(c.ok for c in checks) else 1
@@ -320,6 +331,11 @@ def main(argv: list[str] | None = None) -> int:
         return github_cli.run(args, config, os.path.abspath(args.config))
     # end M3c github login
 
+    # M5 Task 18
+    if args.command == "workflow":
+        return workflow_cli.run(args, config)
+    # end M5 Task 18
+
     # M4L Task 3
     if args.command == "linear":
         return linear_cli.run(args, config, os.path.abspath(args.config))
@@ -334,6 +350,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "egress":
         return egress_cli.run(args, config)
     # end M4S Task 10
+
+    # M5 Task 6
+    if args.command == "backup":
+        return backup_cli.run(args, config)
+    # end M5 Task 6
 
     # M4 final product: a deliver-mode task made here was a plain task (a
     # manual builder), never a delivery; refused before anything is written.

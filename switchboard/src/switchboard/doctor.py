@@ -3926,3 +3926,32 @@ def run_checks(  # the checks above, then the M4R lines (see this block's top)
 
 
 # end M4R Task 14
+
+
+# M5 Task 5: the LangGraph lines (M5 spec §9.3): `langgraph`, `langgraph
+# tracing`, `graph saves`, `executor`, `graph threads`. Appended after M4R's
+# block and rebinding run_checks the same way, so neither block is edited;
+# both modes, after any early return. Both SQLite files are opened only
+# read-only and immutable (S4; see graph/acceptance.py).
+from switchboard.workflow.graph import acceptance as graph_acceptance  # noqa: E402
+
+_run_checks_before_m5 = run_checks
+
+
+def run_checks(  # the checks above, then the M5 lines
+    config: Config, environ: Mapping[str, str], runner: Runner, **kwargs: Any
+) -> list[Check]:
+    """All checks (see `_run_checks_before_m5`), then the LangGraph lines.
+    `env_file` (M5 final fix B): the file `doctor --env-file` read, named by
+    the tracing line's fix."""
+    env_file = kwargs.pop("env_file", None)  # M5 final fix B
+    checks = _run_checks_before_m5(config, environ, runner, **kwargs)
+    return checks + graph_acceptance.doctor_checks(
+        config, environ=environ,
+        daemon_user=kwargs.get("daemon_user", "switchboard"),
+        uid_of=kwargs.get("uid_of"),
+        env_file=env_file,  # M5 final fix B
+    )  # fmt: skip
+
+
+# end M5 Task 5

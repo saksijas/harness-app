@@ -505,3 +505,28 @@ export const useTaskHealth = (taskId: string) =>
     retry: false,
   });
 // end M4R Task 13
+
+// M5 Task 11: a delivery's graph (asked for only while its panel is open) and
+// the executor status for Settings. The graph key starts with
+// `keys.workflow(id)`, so the workflow events that refresh the timeline
+// refresh an open panel too. No retry: a 404/409 is an answer (an older
+// server; deliveries off), not a blip.
+export const graphKey = (wfId: string) => ["workflow", wfId, "graph"] as const;
+export const executorStatusKey = ["executor"] as const;
+
+export const useWorkflowGraph = (wfId: string) =>
+  useQuery({
+    queryKey: graphKey(wfId),
+    queryFn: () =>
+      unwrap(api.GET("/api/workflows/{wf_id}/graph", { params: { path: { wf_id: wfId } } })),
+    enabled: wfId !== "",
+    retry: false,
+  });
+
+export const useExecutorStatus = () =>
+  useQuery({
+    queryKey: executorStatusKey,
+    queryFn: () => unwrap(api.GET("/api/executor")),
+    retry: false,
+  });
+// end M5 Task 11

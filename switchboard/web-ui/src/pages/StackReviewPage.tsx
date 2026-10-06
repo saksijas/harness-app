@@ -10,6 +10,7 @@ import {
   useStartStackReview,
 } from "../api/queries";
 import type { StackCombined, StackPr, StackReview, StackSnapshot } from "../api/types";
+import { ExecutorChip } from "../components/ExecutorChip"; // M5 Task 11
 import { QuestionCard } from "../components/QuestionCard";
 import { GhLink, StackFinding } from "../components/StackFinding";
 import { stackRefusalOf } from "../components/StackRequestForm";
@@ -119,6 +120,13 @@ function StackHeader({
         </p>
       )}
       {reviewers.length > 0 && <p className="muted small plain">Reviewers: {reviewers.join(" · ")}</p>}
+      {/* M5 Task 11 */}
+      {s?.executor && (
+        <p className="small executor-line">
+          <ExecutorChip executor={s.executor} />
+        </p>
+      )}
+      {/* end M5 Task 11 */}
       {s && (
         <p className="small">
           <Link to={`/tasks/${s.task_id}`}>Open the task (runs and activity)</Link>

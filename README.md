@@ -88,17 +88,23 @@ Each milestone has a spec, a plan and an execution record (see the
   MCP servers, repo instructions as data from a trusted commit, no credentials in worker
   environments, a pre-PR exfiltration scan, and a Rule-of-Two check per role in the tests
   and in `switchboard doctor`.
+- **M4R Stall recovery:** a Core-measured heartbeat, one automatic restart from a
+  checkpoint, a question on the second stall, caps on agent time, tokens and cost, and
+  operator hooks that agents cannot register
+  ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#as-built-m4r)).
+- **M5 LangGraph executor (opt-in):** the same deliveries and stack reviews can run as a
+  LangGraph graph inside the daemon, with Core still in charge and the graph's position in
+  its own file (the "graph saves"). The default stays the Python executor; a workflow keeps
+  the executor it was admitted with; `switchboard backup` and a one-way repair back to
+  Python come with it
+  ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#as-built-m5)).
 
 **Next:**
 
-- **M4R:** stall recovery: a Core-measured heartbeat, one automatic restart from a
-  checkpoint, and caps on agent time, tokens and cost
-  ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#m4r--stall-recovery)).
-- **M5:** run the same workflows on LangGraph, with Core still in charge
-  ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#m5--langgraph-workflow-execution)).
 - **Follow-ups:** a work report, self-improvement, self-maintenance and items deferred from
   M4 ([follow-ups](docs/superpowers/followups/README.md)).
-- **Cleanup:** a pass after M5 that proposes what to remove from the repo.
+- **Cleanup:** a pass after M5 that proposes what to remove from the repo (each execution
+  record ends with its proposal; nothing is deleted without your approval).
 
 ## Quick start: run locally
 
@@ -229,9 +235,12 @@ section for each milestone you cross
 ([M4](switchboard/deploy/README.md#upgrading-to-m4),
 [M4L](switchboard/deploy/README.md#upgrading-to-m4l),
 [M4b](switchboard/deploy/README.md#upgrading-to-m4b),
-[M4S](switchboard/deploy/README.md#upgrading-to-m4s)). The database migrates itself. M4S
+[M4S](switchboard/deploy/README.md#upgrading-to-m4s),
+[M5](switchboard/deploy/README.md#upgrading-to-m5)). The database migrates itself. M4S
 needs root steps in a fixed order (a database backup first, then a new user, the units,
-sudoers, `egress-setup`, the nftables backstop last); a rollback needs that backup.
+sudoers, `egress-setup`, the nftables backstop last); a rollback needs that backup. M5
+needs only the new code and environment, then `switchboard backup` **before** the
+restart (an M4R build refuses the schema-10 database, so a rollback needs that backup).
 
 ## How it works
 
@@ -304,6 +313,8 @@ Plans and execution records per milestone:
 | M4L Linear intake | [plan](docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md) |
 | M4b stack review | [plan](docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md) |
 | M4S security hardening | [plan](docs/superpowers/plans/2026-10-05-switchboard-m4s-security.md) | [record](docs/superpowers/plans/2026-10-05-switchboard-m4s-security-execution.md) |
+| M4R stall recovery | [plan](docs/superpowers/plans/2026-10-05-switchboard-m4r-stall-recovery.md) | [record](docs/superpowers/plans/2026-10-05-switchboard-m4r-stall-recovery-execution.md) |
+| M5 LangGraph executor | [plan](docs/superpowers/plans/2026-10-04-switchboard-m5-langgraph.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m5-langgraph-execution.md) |
 
 ## Development
 
@@ -375,7 +386,7 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
 
 - **Not deployed live yet.** Every milestone is built and green in its E2E suite, but none
   has run on the real server or against real GitHub or Linear. The deploy guide has a live
-  checklist for [M4, M4L, M4b and M4S](switchboard/deploy/README.md#11-verification-checklist),
+  checklist for [M4, M4L, M4b, M4S, M4R and M5](switchboard/deploy/README.md#11-verification-checklist),
   and each execution record lists what is still unverified.
 - **Agents can run arbitrary code** (tests run repo code). On a server this is contained:
   separate OS users, the Claude Code sandbox, per-role network namespaces whose only exit

@@ -1,6 +1,34 @@
 {
   "components": {
     "schemas": {
+      "AcceptanceCheckOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "fix": {
+            "default": "",
+            "title": "Fix",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "detail"
+        ],
+        "title": "AcceptanceCheckOut",
+        "type": "object"
+      },
       "AccountOut": {
         "properties": {
           "active_runs": {
@@ -850,6 +878,16 @@
             "title": "Events Truncated",
             "type": "boolean"
           },
+          "executor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -1086,6 +1124,161 @@
         "title": "EventOut",
         "type": "object"
       },
+      "ExecutorOut": {
+        "properties": {
+          "available": {
+            "default": true,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "diverged": {
+            "default": 0,
+            "title": "Diverged",
+            "type": "integer"
+          },
+          "invocations": {
+            "default": 0,
+            "title": "Invocations",
+            "type": "integer"
+          },
+          "name": {
+            "enum": [
+              "python",
+              "langgraph"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "next": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Next",
+            "type": "array"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "waiting_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingOnOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ExecutorOut",
+        "type": "object"
+      },
+      "ExecutorStatusOut": {
+        "properties": {
+          "acceptance": {
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceCheckOut"
+            },
+            "title": "Acceptance",
+            "type": "array"
+          },
+          "new_admissions": {
+            "enum": [
+              "python",
+              "langgraph"
+            ],
+            "title": "New Admissions",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "saves_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saves Bytes"
+          },
+          "setting": {
+            "enum": [
+              "python",
+              "langgraph"
+            ],
+            "title": "Setting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "setting",
+          "new_admissions",
+          "reason",
+          "acceptance"
+        ],
+        "title": "ExecutorStatusOut",
+        "type": "object"
+      },
       "FileChangeOut": {
         "properties": {
           "added": {
@@ -1292,6 +1485,124 @@
           "fix"
         ],
         "title": "GithubStatusOut",
+        "type": "object"
+      },
+      "GraphNodeOut": {
+        "properties": {
+          "edges": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "phase",
+              "await",
+              "failure",
+              "finish",
+              "close"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "edges"
+        ],
+        "title": "GraphNodeOut",
+        "type": "object"
+      },
+      "GraphOut": {
+        "properties": {
+          "graph": {
+            "title": "Graph",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/GraphPointOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNodeOut"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "position": {
+            "$ref": "#/components/schemas/ExecutorOut"
+          }
+        },
+        "required": [
+          "graph",
+          "nodes",
+          "position",
+          "history"
+        ],
+        "title": "GraphOut",
+        "type": "object"
+      },
+      "GraphPointOut": {
+        "properties": {
+          "next": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Next",
+            "type": "array"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          },
+          "save_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Save Id"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "required": [
+          "node",
+          "step_id",
+          "save_id",
+          "next"
+        ],
+        "title": "GraphPointOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -5058,6 +5369,16 @@
             "title": "Digest",
             "type": "string"
           },
+          "executor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "freshness": {
             "title": "Freshness",
             "type": "string"
@@ -6193,6 +6514,41 @@
         ],
         "title": "VerdictRowOut",
         "type": "object"
+      },
+      "WaitingOnOut": {
+        "properties": {
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WaitingOnOut",
+        "type": "object"
       }
     }
   },
@@ -6513,6 +6869,55 @@
           }
         },
         "summary": "Event Stream"
+      }
+    },
+    "/api/executor": {
+      "get": {
+        "operationId": "get_executor_api_executor_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutorStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "delivery workflows are not running"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Executor"
       }
     },
     "/api/github": {
@@ -9213,6 +9618,67 @@
           }
         },
         "summary": "Get Candidates"
+      }
+    },
+    "/api/workflows/{wf_id}/graph": {
+      "get": {
+        "operationId": "get_graph_api_workflows__wf_id__graph_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such workflow"
+          },
+          "409": {
+            "description": "delivery workflows are not running"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Graph"
       }
     },
     "/api/workflows/{wf_id}/outputs/{output_id}": {

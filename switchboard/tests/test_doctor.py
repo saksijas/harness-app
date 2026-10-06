@@ -243,6 +243,10 @@ def test_isolated_host_passes(host) -> None:
         # when it is missing, as on this test host)
         "claude seccomp helper",
         # end M4S final fix B
+        # M5 Task 5: the LangGraph lines (python install, no state yet)
+        "langgraph", "langgraph tracing", "graph saves", "executor",
+        "graph threads",
+        # end M5 Task 5
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail
@@ -4775,3 +4779,588 @@ def test_server_sandbox_domains_never_reach_the_proxy(host, tmp_path) -> None:
 
 
 # end M4S final fix B
+
+
+# M5 Task 5: the LangGraph lines (M5 spec §9.3). Failure modes (written
+# before the code):
+# 9. a broken case reads PASS, or a WARN/FAIL lacks its fix: drifted pins,
+#    a LangSmith key, a corrupt or loose saves file, `executor: langgraph`
+#    whose last startup acceptance failed (WARN: new deliveries use python),
+#    a diverged thread (WARN naming the workflow), a workflow pinned to a
+#    graph this build lacks (FAIL with the one-way repair command); or a
+#    terminal workflow is warned about (X3), or `graph saves` complains
+#    while the setting is python and there is no file;
+# 10. (S4) the doctor, run as root, opens either SQLite file in a way that
+#    creates a root-owned -wal/-shm (store.connect migrates and writes the
+#    install secret; SaveStore.open writes PRAGMAs and the schema; even a
+#    plain mode=ro open of a stopped WAL database creates both side files);
+# 11. the lines are missing in one mode, come before M4R's, or the double
+#    rebinding of run_checks drops a keyword (the tests above still pass);
+# and a line that raises shows the exception's message (it names the type).
+import importlib.metadata as m5_md  # noqa: E402
+import sqlite3 as m5_sqlite3  # noqa: E402
+
+from switchboard.core import store as core_store  # noqa: E402
+from switchboard.workflow import transitions as m5_transitions  # noqa: E402
+from switchboard.workflow.graph import acceptance as graph_acceptance  # noqa: E402
+from switchboard.workflow.graph import deps as graph_deps  # noqa: E402
+from switchboard.workflow.graph import saves as graph_saves  # noqa: E402
+from switchboard.workflow.graph.acceptance import (  # noqa: E402
+    Acceptance,
+    AcceptanceCheck,
+)
+from tests.test_migration_10 import _admit as m5_admit  # noqa: E402
+from tests.test_migration_10 import _draft as m5_draft  # noqa: E402
+
+M5_LINES = (
+    "langgraph",
+    "langgraph tracing",
+    "graph saves",
+    "executor",
+    "graph threads",
+)
+M5_CHECKS = ("import", "pins", "licences", "tracing", "graph saves", "self-test")
+M5_KNOWN = frozenset({"deliver/1", "stack/1"})
+
+
+@pytest.fixture(autouse=True)
+def m5_known_graphs(monkeypatch):
+    """The graphs this build has (graph/spec.py GRAPHS, Task 7)."""
+    monkeypatch.setattr(graph_acceptance, "_known_graphs", lambda: M5_KNOWN)
+
+
+def m5(config, env=None, uid=None) -> dict[str, Check]:
+    """The M5 lines alone; the daemon user owns what this test user made."""
+    uids = {"switchboard": os.getuid() if uid is None else uid, "sbworker": WORKER_UID}
+    return by_name(
+        graph_acceptance.doctor_checks(
+            config, environ=env or {}, daemon_user="switchboard",
+            uid_of=uids.__getitem__,
+        )
+    )  # fmt: skip
+
+
+def m5_state(config, *, wfs=(), events=(), keep_open=False):
+    """switchboard.db in the state dir: workflows given as
+    (executor, version, status, diverged) and executor.acceptance events in
+    order; closed (a clean stop) unless keep_open. Returns (core, ids)."""
+    config.settings.db_path.parent.chmod(0o700)
+    core = Core(core_store.connect(config.settings.db_path))
+    ids = []
+    for executor, version, status, diverged in wfs:
+        wf = m5_draft(core)
+        if executor == "langgraph":
+            m5_admit(core, wf, executor="langgraph", executor_version=version)
+            m5_transitions.ensure_graph_thread(core, wf, graph=version)
+            for _ in range(diverged):
+                m5_transitions.mark_diverged(
+                    core, wf, src="review", dst="plan", step_id=None, action="x"
+                )
+        else:
+            m5_admit(core, wf)
+        if status != "active":
+            core.conn.execute("UPDATE workflows SET status = ? WHERE id = ?",
+                              (status, wf))  # fmt: skip
+        ids.append(wf)
+    for acceptance in events:
+        subject = graph_acceptance.EVENT_SUBJECT
+        kind = graph_acceptance.EVENT_KIND
+        core.record_event(*subject, kind, **acceptance.as_event())
+    if not keep_open:
+        core.conn.close()
+    return core, ids
+
+
+def m5_saves(config) -> Path:
+    """A healthy graph saves file, closed."""
+    path = graph_saves.saves_path(config.settings)
+    path.parent.chmod(0o700)
+
+    async def make():
+        store = await graph_saves.SaveStore.open(path)
+        await store.close()
+
+    asyncio.run(make())
+    return path
+
+
+def m5_acc(*failed: tuple[str, str, str]) -> Acceptance:
+    """A recorded acceptance: every check passed but `failed` (name, detail, fix)."""
+    bad = {name: (detail, fix) for name, detail, fix in failed}
+    checks = tuple(
+        AcceptanceCheck(n, n not in bad, *bad.get(n, ("ok", ""))) for n in M5_CHECKS
+    )
+    return Acceptance(checks, at="2026-10-06T08:00:00+00:00")
+
+
+def assert_fixed_m5(check: Check) -> None:
+    assert not check.ok or check.warn, check
+    assert "fix:" in check.detail, check.detail
+
+
+# --- 9: PASS on a healthy state dir --------------------------------------------
+
+
+def test_m5_lines_pass_on_a_python_install(config) -> None:
+    lines = m5(config)
+    assert list(lines) == list(M5_LINES)
+    for name in M5_LINES:
+        assert lines[name].ok and not lines[name].warn, lines[name]
+    assert "absent" in lines["graph saves"].detail
+    assert "python" in lines["executor"].detail
+
+
+def test_m5_lines_pass_on_a_healthy_langgraph_install(config) -> None:
+    config.settings.delivery.executor = "langgraph"
+    m5_state(config, wfs=[("langgraph", "deliver/1", "active", 0)], events=[m5_acc()])
+    path = m5_saves(config)
+    lines = m5(config)
+    for name in M5_LINES:
+        assert lines[name].ok and not lines[name].warn, lines[name]
+    assert str(path) in lines["graph saves"].detail
+    assert "quick_check ok" in lines["graph saves"].detail
+    assert "2026-10-06T08:00:00+00:00" in lines["executor"].detail
+    assert "1 active" in lines["graph threads"].detail
+
+
+# --- 9: FAIL or WARN, each with its fix ----------------------------------------
+
+
+def test_m5_a_drifted_pin_fails_langgraph(config, monkeypatch) -> None:
+    real = graph_deps.installed_problems
+
+    class Drifted:
+        PackageNotFoundError = m5_md.PackageNotFoundError
+        distribution = staticmethod(m5_md.distribution)
+        distributions = staticmethod(m5_md.distributions)
+
+        @staticmethod
+        def version(name):
+            return "1.0.9" if name == "langgraph" else m5_md.version(name)
+
+    monkeypatch.setattr(
+        graph_deps, "installed_problems", lambda dists=None: real(Drifted)
+    )
+    check = m5(config)["langgraph"]
+    assert not check.ok
+    assert "langgraph 1.0.9 is installed; this build pins 1.0.10" in check.detail
+    assert_fixed_m5(check)
+    # M5 final fix B: the fix is the lock-file reinstall command (P2-2)
+    assert "uv sync --frozen" in check.detail
+    assert "restart `switchboard serve`" in check.detail
+    # end M5 final fix B
+
+
+def test_m5_a_langsmith_key_fails_tracing_without_its_value(config) -> None:
+    env = {"LANGSMITH_API_KEY": "lsv2-m5-canary"}
+    check = m5(config, env=env)["langgraph tracing"]
+    assert not check.ok and "LANGSMITH_API_KEY" in check.detail
+    # M5 final fix B: no hard-coded env file; the variable named, then the
+    # restart (P2-2). Was: "fix: remove it from /etc/switchboard/env" in detail.
+    assert "fix: unset LANGSMITH_API_KEY in the environment" in check.detail
+    assert "/etc/switchboard/env" not in check.detail
+    assert check.detail.endswith("then restart `switchboard serve`")
+    # end M5 final fix B
+    assert "lsv2-m5-canary" not in check.detail
+
+
+def test_m5_a_tracing_switch_warns(config) -> None:
+    check = m5(config, env={"LANGSMITH_TRACING": "true"})["langgraph tracing"]
+    assert check.ok and check.warn and "LANGSMITH_TRACING" in check.detail
+    assert_fixed_m5(check)
+
+
+def test_m5_a_corrupt_saves_file_fails_with_the_move_aside_fix(config) -> None:
+    path = graph_saves.saves_path(config.settings)
+    path.parent.chmod(0o700)
+    path.write_bytes(b"not a database" * 500)
+    path.chmod(0o600)
+    check = m5(config)["graph saves"]
+    assert not check.ok and str(path) in check.detail
+    assert "move" in check.detail and "aside" in check.detail
+    assert_fixed_m5(check)
+    # M5 final fix B: the exact steps, the side files with the main file (P2-2)
+    assert (
+        f"fix: stop `switchboard serve`; mv {path} {path}.aside; "
+        f"mv {path}-wal {path}.aside-wal; mv {path}-shm {path}.aside-shm; "
+        "start `switchboard serve` again"
+    ) in check.detail
+    # end M5 final fix B
+
+
+@pytest.mark.parametrize(
+    ("loosen", "words"),
+    [
+        (lambda p: p.parent.chmod(0o770), "group- or world-writable"),
+        (lambda p: p.chmod(0o644), "readable by others"),
+    ],
+    ids=["parent", "file"],
+)
+def test_m5_a_loose_saves_file_or_parent_fails(config, loosen, words) -> None:
+    loosen(m5_saves(config))
+    check = m5(config)["graph saves"]
+    assert not check.ok and words in check.detail
+    assert_fixed_m5(check)
+
+
+def test_m5_a_saves_file_the_daemon_does_not_own_fails(config) -> None:
+    m5_saves(config)
+    config.settings.worker_user = "sbworker"  # a server: the daemon is a user
+    check = m5(config, uid=os.getuid() + 1)["graph saves"]
+    assert not check.ok and "not owned by the daemon user" in check.detail
+    assert_fixed_m5(check)
+
+
+def test_m5_python_ignores_an_absent_file_but_langgraph_warns(config) -> None:
+    assert "absent" in m5(config)["graph saves"].detail
+    config.settings.delivery.executor = "langgraph"
+    check = m5(config)["graph saves"]
+    assert check.ok and check.warn and "absent" in check.detail
+    assert_fixed_m5(check)
+
+
+def test_m5_executor_warns_when_langgraph_failed_its_acceptance(config) -> None:
+    config.settings.delivery.executor = "langgraph"
+    reason = "langgraph 1.0.9 is installed; this build pins 1.0.10"
+    m5_state(config, events=[m5_acc(("pins", reason, "reinstall from the lock"))])
+    check = m5(config)["executor"]
+    assert check.ok and check.warn
+    assert f"new deliveries use python: pins: {reason}" in check.detail
+    assert "fix: reinstall from the lock" in check.detail
+
+
+def test_m5_executor_warns_when_no_acceptance_is_recorded(config) -> None:
+    config.settings.delivery.executor = "langgraph"
+    check = m5(config)["executor"]
+    assert check.ok and check.warn and "new deliveries use python" in check.detail
+    assert_fixed_m5(check)
+
+
+def test_m5_executor_reads_the_latest_acceptance(config) -> None:
+    config.settings.delivery.executor = "langgraph"
+    m5_state(config, events=[m5_acc(("pins", "old", "x")), m5_acc()])
+    check = m5(config)["executor"]
+    assert check.ok and not check.warn, check.detail
+
+
+def test_m5_executor_warns_about_pinned_workflows_that_wait(config) -> None:
+    _, (wf,) = m5_state(
+        config,
+        wfs=[("langgraph", "deliver/1", "active", 0)],
+        events=[m5_acc(("self-test", "resume did not re-run", "reinstall"))],
+    )
+    check = m5(config)["executor"]
+    assert check.ok and check.warn
+    assert "1 workflow pinned to langgraph waits" in check.detail
+    assert "resume did not re-run" in check.detail
+    assert f"sudo -u switchboard switchboard workflow executor {wf} python" in (
+        check.detail
+    )
+
+
+def test_m5_graph_threads_warns_naming_a_diverged_workflow(config) -> None:
+    _, (quiet, loud) = m5_state(
+        config,
+        wfs=[("langgraph", "deliver/1", "active", 0),
+             ("langgraph", "deliver/1", "active", 2)],
+    )  # fmt: skip
+    check = m5(config)["graph threads"]
+    assert check.ok and check.warn
+    assert loud in check.detail and quiet not in check.detail
+    assert_fixed_m5(check)
+
+
+def test_m5_graph_threads_fails_a_workflow_on_an_unknown_graph(config) -> None:
+    _, (wf,) = m5_state(config, wfs=[("langgraph", "deliver/9", "active", 0)])
+    check = m5(config)["graph threads"]
+    assert not check.ok and wf in check.detail and "deliver/9" in check.detail
+    assert f"fix: sudo -u switchboard switchboard workflow executor {wf} python" in (
+        check.detail
+    )
+
+
+def test_m5_terminal_workflows_are_never_warned_about(config) -> None:
+    m5_state(
+        config,
+        wfs=[("langgraph", "deliver/9", "delivered", 3),
+             ("langgraph", "deliver/1", "cancelled", 1),
+             ("langgraph", "stack/1", "completed", 5)],
+        events=[m5_acc(("pins", "drift", "x"))],
+    )  # fmt: skip
+    lines = m5(config)
+    for name in ("graph threads", "executor"):
+        assert lines[name].ok and not lines[name].warn, lines[name]
+
+
+def test_m5_a_line_that_raises_names_only_the_exception_type(
+    config, monkeypatch
+) -> None:
+    def boom(env=None):
+        raise ValueError("m5-secret-canary")
+
+    monkeypatch.setattr(graph_deps, "tracing_problems", boom)
+    lines = m5(config)
+    check = lines["langgraph tracing"]
+    assert not check.ok and "ValueError" in check.detail
+    assert "m5-secret-canary" not in check.detail
+    assert set(lines) == set(M5_LINES)  # the other lines still ran
+
+
+# --- 10: S4, read-only and immutable ---------------------------------------------
+
+
+def m5_db_files(state: Path) -> dict[str, tuple[int, int]]:
+    return {
+        p.name: (p.stat().st_uid, p.stat().st_ino)
+        for p in state.iterdir()
+        if p.name.startswith(("sb.db", "graph-saves.sqlite"))
+    }
+
+
+def m5_refuse_writers(monkeypatch) -> list[str]:
+    """store.connect and SaveStore.open raise (and are recorded) if called."""
+    calls: list[str] = []
+
+    def refuse(name):
+        def call(*a, **k):
+            calls.append(name)
+            raise RuntimeError(f"{name} called by the doctor")
+
+        return call
+
+    monkeypatch.setattr(core_store, "connect", refuse("store.connect"))
+    monkeypatch.setattr(graph_saves.SaveStore, "open", refuse("SaveStore.open"))
+    return calls
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["stopped", "live-wal"])
+def test_m5_doctor_opens_neither_database_for_writing(host, live, monkeypatch) -> None:
+    host.settings.delivery.executor = "langgraph"
+    path = m5_saves(host)
+    core, _ = m5_state(
+        host, wfs=[("langgraph", "deliver/1", "active", 1)], events=[m5_acc()],
+        keep_open=live,
+    )  # fmt: skip
+    keep = None
+    if live:  # the daemon running: both files in WAL with unmerged writes
+        core.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the rows above
+        core.conn.execute("PRAGMA wal_autocheckpoint=0")
+        m5_admit(core, m5_draft(core))
+        keep = m5_sqlite3.connect(path)
+        keep.execute("PRAGMA wal_autocheckpoint=0")
+        keep.execute("CREATE TABLE IF NOT EXISTS m5_probe (x)")
+        keep.execute("INSERT INTO m5_probe VALUES (1)")
+        keep.commit()
+    state = host.settings.db_path.parent
+    before = m5_db_files(state)
+    assert any(n.endswith("-wal") for n in before) is live
+    calls = m5_refuse_writers(monkeypatch)
+    try:
+        uids = {"sbworker": WORKER_UID, "switchboard": os.getuid()}
+        lines = by_name(run_checks(host, TOKEN, FakeRunner(), uid_of=uids.__getitem__))
+        after = m5_db_files(state)
+    finally:
+        if keep is not None:
+            keep.close()
+        if live:
+            core.conn.close()
+    assert calls == []
+    assert after == before  # no new side file, owners and inodes unchanged
+    for name in M5_LINES:
+        assert "RuntimeError" not in lines[name].detail, lines[name]
+    assert lines["graph saves"].ok and not lines["graph saves"].warn, lines[
+        "graph saves"
+    ]
+    assert lines["graph threads"].warn  # the diverged thread was read
+    assert ("not shown" in lines["graph threads"].detail) is live
+
+
+# --- 11: both modes, after M4R's lines --------------------------------------------
+
+
+def test_m5_lines_come_after_m4r_lines_in_both_modes(host) -> None:
+    server = [c.name for c in run_checks(host, TOKEN, FakeRunner())]
+    host.settings.worker_user = host.settings.worker_cli = None
+    laptop = [c.name for c in run_checks(host, TOKEN, FakeRunner())]
+    for names in (server, laptop):
+        assert names[-len(M5_LINES) :] == list(M5_LINES), names
+        assert max(names.index(n) for n in M4R_LINES) < names.index(M5_LINES[0])
+
+
+# end M5 Task 5
+
+
+# M5 final fix B: the LangGraph lines' fix texts are commands to run (product
+# P2-2). Failure modes: a fix that is advice ("reinstall from the lock file",
+# "stop the daemon, move it aside, start"); a move-aside that leaves the -wal
+# and -shm beside the fresh file (SQLite would replay the old WAL into it) or
+# runs mv as root (root-owned files lock the daemon out); a suggested target
+# that already exists (mv would overwrite a kept copy); a tracing fix naming a
+# file that is not the one in use, or no restart; server commands on a laptop;
+# a PASS line that changed.
+
+
+def m5_server(config) -> None:
+    config.settings.worker_user = "sbworker"  # a server: systemd, sudo -u
+
+
+def m5_drift(monkeypatch) -> None:
+    real = graph_deps.installed_problems
+
+    class Drifted:
+        PackageNotFoundError = m5_md.PackageNotFoundError
+        distribution = staticmethod(m5_md.distribution)
+        distributions = staticmethod(m5_md.distributions)
+
+        @staticmethod
+        def version(name):
+            return "1.0.9" if name == "langgraph" else m5_md.version(name)
+
+    monkeypatch.setattr(
+        graph_deps, "installed_problems", lambda dists=None: real(Drifted)
+    )
+
+
+def m5_corrupt(config) -> Path:
+    path = graph_saves.saves_path(config.settings)
+    path.parent.chmod(0o700)
+    path.write_bytes(b"not a database" * 500)
+    path.chmod(0o600)
+    return path
+
+
+def test_m5_server_fix_texts_are_commands(config, monkeypatch) -> None:
+    m5_server(config)
+    m5_drift(monkeypatch)
+    path = m5_corrupt(config)
+    lines = m5(config, env={"LANGSMITH_API_KEY": "lsv2-m5-canary"})
+    where = graph_acceptance._install_dir()
+    assert lines["langgraph"].detail.endswith(
+        f"fix: reinstall from the lock file, as root: cd {where} && "
+        "UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv sync --frozen --no-dev"
+        " (it also removes any distribution the lock does not list), then "
+        "systemctl restart switchboard"
+    ), lines["langgraph"].detail
+    assert lines["graph saves"].detail.endswith(
+        f"fix: systemctl stop switchboard; "
+        f"sudo -u switchboard mv {path} {path}.aside; "
+        f"sudo -u switchboard mv {path}-wal {path}.aside-wal; "
+        f"sudo -u switchboard mv {path}-shm {path}.aside-shm; "
+        "systemctl start switchboard (a -wal or -shm that does not exist has "
+        "nothing to move; the threads restart from Core, the old file is kept)"
+    ), lines["graph saves"].detail
+    tracing = lines["langgraph tracing"]
+    assert not tracing.ok and tracing.detail.endswith(
+        "fix: remove LANGSMITH_API_KEY from the daemon's EnvironmentFile "
+        "(`systemctl cat switchboard` names it; pass it to doctor with "
+        "--env-file), then systemctl restart switchboard"
+    ), tracing.detail
+    assert "lsv2-m5-canary" not in tracing.detail
+
+
+def test_m5_the_install_dir_is_the_doctors_own_checkout(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "prefix", "/opt/switchboard/app/switchboard/.venv")
+    assert graph_acceptance._install_dir() == "/opt/switchboard/app/switchboard"
+    monkeypatch.setattr(sys, "prefix", "/usr")  # not a uv virtualenv
+    assert "switchboard/" in graph_acceptance._install_dir()
+
+
+@pytest.mark.parametrize("server", [False, True], ids=["laptop", "server"])
+def test_m5_tracing_names_the_env_file_in_use(config, server) -> None:
+    if server:
+        m5_server(config)
+    env = {"LANGSMITH_TRACING": "true", "LANGCHAIN_API_KEY": "lsv2-m5-canary"}
+    uids = {"switchboard": os.getuid(), "sbworker": WORKER_UID}
+    lines = by_name(
+        graph_acceptance.doctor_checks(
+            config, environ=env, daemon_user="switchboard",
+            uid_of=uids.__getitem__, env_file=Path("/srv/sb/daemon.env"),
+        )
+    )  # fmt: skip
+    check = lines["langgraph tracing"]
+    restart = (
+        "systemctl restart switchboard" if server else "restart `switchboard serve`"
+    )
+    assert not check.ok and check.detail.endswith(
+        "fix: remove LANGSMITH_TRACING, LANGCHAIN_API_KEY from "
+        f"/srv/sb/daemon.env, then {restart}"
+    ), check.detail
+    assert "/etc/switchboard/env" not in check.detail
+    assert "lsv2-m5-canary" not in check.detail
+
+
+def test_m5_a_tracing_switch_warning_names_it_and_the_restart(config) -> None:
+    check = m5(config, env={"LANGSMITH_TRACING": "true"})["langgraph tracing"]
+    assert check.ok and check.warn
+    assert check.detail == (
+        "LANGSMITH_TRACING=true enables tracing (forced off at start); fix: unset "
+        "LANGSMITH_TRACING in the environment `switchboard serve` runs in, then "
+        "restart `switchboard serve`"
+    )
+
+
+def test_m5_the_move_aside_never_names_a_file_that_exists(config) -> None:
+    m5_server(config)
+    path = m5_corrupt(config)
+    for kept in (f"{path}.aside", f"{path}.aside-2-wal"):  # earlier repairs
+        Path(kept).write_bytes(b"kept")
+    detail = m5(config)["graph saves"].detail
+    assert f"sudo -u switchboard mv {path} {path}.aside-3; " in detail, detail
+    assert f"mv {path}-wal {path}.aside-3-wal; " in detail
+    assert f"mv {path}-shm {path}.aside-3-shm; " in detail
+    assert Path(f"{path}.aside").read_bytes() == b"kept"  # nothing touched
+
+
+def test_m5_the_absent_saves_warning_restarts_with_a_command(config) -> None:
+    m5_server(config)
+    config.settings.delivery.executor = "langgraph"
+    check = m5(config)["graph saves"]
+    assert check.ok and check.warn
+    assert check.detail.endswith("fix: systemctl restart switchboard"), check.detail
+
+
+def test_m5_pass_lines_are_unchanged(config) -> None:
+    pins = ", ".join(f"{n} {v}" for n, v in graph_deps.PINS.items())
+    path = graph_saves.saves_path(config.settings)
+    lines = m5(config)
+    assert lines["langgraph"].detail == (
+        f"{pins} installed as pinned, MIT, no server parts"
+    )
+    assert lines["langgraph tracing"].detail == (
+        "off: no LangSmith tracing switch, key or endpoint"
+    )
+    assert lines["graph saves"].detail == f"absent ({path}): LangGraph is not in use"
+    m5_saves(config)
+    detail = m5(config)["graph saves"].detail
+    assert detail == f"{path}: {path.stat().st_size} bytes, quick_check ok, 0 threads"
+
+
+def test_m5_cli_doctor_names_the_env_file_it_was_given(
+    host, tmp_path, monkeypatch, capsys
+) -> None:
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    settings = host.settings.model_dump(mode="json")
+    (cfg / "switchboard.yaml").write_text(yaml.safe_dump(settings))
+    (cfg / "accounts.yaml").write_text(
+        yaml.safe_dump({"accounts": [a.model_dump(mode="json") for a in host.accounts]})
+    )
+    (cfg / "repos.yaml").write_text(
+        yaml.safe_dump({"repos": [r.model_dump(mode="json") for r in host.repos]})
+    )
+    env_file = tmp_path / "daemon.env"
+    env_file.write_text(
+        'SWITCHBOARD_TELEGRAM_TOKEN="1:abc"\nLANGSMITH_API_KEY=lsv2-m5-canary\n'
+    )
+    monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
+    monkeypatch.setattr(doctor, "run_command", FakeRunner())
+    assert main(["doctor", "--config", str(cfg), "--env-file", str(env_file)]) == 1
+    out = capsys.readouterr().out
+    assert (
+        f"fix: remove LANGSMITH_API_KEY from {env_file}, then systemctl restart "
+        "switchboard"
+    ) in out, out
+    assert "lsv2-m5-canary" not in out
+
+
+# end M5 final fix B

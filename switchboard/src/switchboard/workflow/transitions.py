@@ -11,6 +11,7 @@ from typing import Any
 from switchboard.core.models import WORKFLOW_KINDS  # M4b Task 1
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
+from switchboard.workflow import records  # M5 Task 2
 from switchboard.workflow.records import (
     CLOSED_STATES,
     OPEN_STATES,
@@ -142,6 +143,11 @@ def admit_tx(
     message_id: str | None,
     first_step: str = "plan",  # M4b Task 1
     first_input: dict[str, Any] | None = None,  # M4b Task 1
+    # M5 Task 2: the executor is pinned here, in the same compare-and-set.
+    executor: str = "python",
+    executor_version: str | None = None,
+    executor_reason: str = "default",
+    # end M5 Task 2
 ) -> str:
     """`draft -> active` and step 1 (`plan` for a delivery; a stack review
     opens with `stack_gate` or `review_pr` and its input); returns the first
@@ -155,12 +161,14 @@ def admit_tx(
     if first_input is not None and not isinstance(first_input, dict):
         raise TypeError("first_input must be a dict")
     # end M4b Task 1
+    _check_executor(executor, executor_version)  # M5 Task 2: before any write
     now = core.now()
     cur = core.conn.execute(
         "UPDATE workflows SET status = 'active', admitted_at = ?, admitted_by = ?,"
-        " admitted_via = ?, start_sha = ?, updated_at = ?"
+        " admitted_via = ?, start_sha = ?, updated_at = ?,"
+        " executor = ?, executor_version = ?"  # M5 Task 2
         " WHERE id = ? AND status = 'draft'",
-        (now, by, via, start_sha, now, wf_id),
+        (now, by, via, start_sha, now, executor, executor_version, wf_id),
     )
     if cur.rowcount != 1:
         raise Conflict(f"workflow {wf_id} is not a draft")
@@ -172,6 +180,9 @@ def admit_tx(
         via=via,
         message_id=message_id,
         start_sha=start_sha,
+        executor=executor,  # M5 Task 2
+        executor_version=executor_version,  # M5 Task 2
+        executor_reason=executor_reason,  # M5 Task 2
     )
     return insert_step_tx(core, wf_id, first_step, input=first_input)  # M4b Task 1
 
@@ -829,8 +840,6 @@ set_candidate_status = _wrap(set_candidate_status_tx)
 # end M4 Task 14
 
 
-
-
 # M4 Task 15
 # The publication journal (spec §8.3): every external effect is a
 # `publication_ops` row, inserted `pending` with its full request, set
@@ -1016,3 +1025,153 @@ def deliver_tx(
 
 
 # end M4 Task 15
+
+
+# M5 Task 2
+EXECUTORS = ("python", "langgraph")
+END_NODE = "__end__"
+
+
+def _check_executor(executor: str, version: str | None) -> None:
+    if executor not in EXECUTORS:
+        raise ValueError(f"unknown executor {executor!r}")
+    if (executor == "langgraph") != (version is not None):
+        raise ValueError("a langgraph workflow needs a graph version; python has none")
+
+
+def set_executor_tx(core: Core, wf_id: str, *, to: str, by: str) -> None:
+    """The operator's one-way repair (spec §7.4): langgraph -> python only."""
+    _in_tx(core)
+    if to != "python":
+        raise ValueError("a workflow can only be moved to the python executor")
+    cur = core.conn.execute(
+        "UPDATE workflows SET executor = 'python', executor_version = NULL,"
+        " updated_at = ? WHERE id = ? AND executor = 'langgraph'",
+        (core.now(), wf_id),
+    )
+    if cur.rowcount != 1:
+        raise Conflict(f"workflow {wf_id} is not on the langgraph executor")
+    core._event(
+        "workflow",
+        wf_id,
+        "workflow.executor_changed",
+        to="python",
+        frm="langgraph",
+        by=by,
+    )
+
+
+def _primitive(value: Any) -> bool:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return True
+    if isinstance(value, list):
+        return all(_primitive(v) for v in value)
+    if isinstance(value, dict):
+        return all(isinstance(k, str) and _primitive(v) for k, v in value.items())
+    return False
+
+
+def ensure_graph_thread_tx(
+    core: Core, wf_id: str, *, graph: str
+) -> records.GraphThread:
+    _in_tx(core)
+    if (existing := records.graph_thread(core, wf_id)) is not None:
+        return existing
+    wf = records.get_workflow(core, wf_id)
+    if wf.executor != "langgraph":
+        raise ValueError(f"workflow {wf_id} runs on {wf.executor}, not langgraph")
+    now = core.now()
+    core.conn.execute(
+        "INSERT INTO graph_threads (workflow_id, thread_id, graph, created_at,"
+        " updated_at) VALUES (?, ?, ?, ?, ?)",
+        (wf_id, wf_id, graph, now, now),
+    )
+    core._event("workflow", wf_id, "graph.thread_created", thread_id=wf_id, graph=graph)
+    thread = records.graph_thread(core, wf_id)
+    assert thread is not None
+    return thread
+
+
+def reset_graph_thread_tx(core: Core, wf_id: str, *, error: str) -> records.GraphThread:
+    _in_tx(core)
+    old = records.graph_thread(core, wf_id)
+    if old is None:
+        raise ValueError(f"workflow {wf_id} has no graph thread")
+    gen = old.generation + 1
+    new_id = f"{wf_id}:g{gen}"
+    cur = core.conn.execute(
+        "UPDATE graph_threads SET thread_id = ?, generation = ?, position_json = '{}',"
+        " updated_at = ? WHERE workflow_id = ? AND generation = ?",
+        (new_id, gen, core.now(), wf_id, old.generation),
+    )
+    if cur.rowcount != 1:
+        raise Conflict(f"graph thread of {wf_id} changed meanwhile")
+    core._event(
+        "workflow",
+        wf_id,
+        "graph.thread_reset",
+        old_thread_id=old.thread_id,
+        thread_id=new_id,
+        error=error[:500],
+    )
+    thread = records.graph_thread(core, wf_id)
+    assert thread is not None
+    return thread
+
+
+def record_graph_position_tx(core: Core, wf_id: str, position: dict[str, Any]) -> None:
+    _in_tx(core)
+    if not _primitive(position):
+        raise TypeError("a graph position holds JSON primitives only")
+    core.conn.execute(
+        "UPDATE graph_threads SET position_json = ?, invocations = invocations + 1,"
+        " updated_at = ? WHERE workflow_id = ?",
+        (json.dumps(position, sort_keys=True), core.now(), wf_id),
+    )
+
+
+def mark_diverged_tx(
+    core: Core, wf_id: str, *, src: str, dst: str, step_id: str | None, action: str
+) -> None:
+    _in_tx(core)
+    core.conn.execute(
+        "UPDATE graph_threads SET diverged = diverged + 1, updated_at = ?"
+        " WHERE workflow_id = ?",
+        (core.now(), wf_id),
+    )
+    core._event(
+        "workflow",
+        wf_id,
+        "graph.diverged",
+        src=src,
+        dst=dst,
+        step_id=step_id,
+        action=action,
+    )
+
+
+def end_graph_thread_tx(core: Core, wf_id: str, *, reason: str) -> bool:
+    """X3: Core records a terminal workflow's thread as ended (no LangGraph
+    call). False when there is no thread or it already ended."""
+    _in_tx(core)
+    thread = records.graph_thread(core, wf_id)
+    if thread is None or thread.position.get("node") == END_NODE:
+        return False
+    now = core.now()
+    ended = {"node": END_NODE, "reason": reason, "at": now}
+    core.conn.execute(
+        "UPDATE graph_threads SET position_json = ?, updated_at = ?"
+        " WHERE workflow_id = ?",
+        (json.dumps(ended, sort_keys=True), now, wf_id),
+    )
+    core._event("workflow", wf_id, "graph.thread_ended", by="core", reason=reason)
+    return True
+
+
+set_executor = _wrap(set_executor_tx)
+ensure_graph_thread = _wrap(ensure_graph_thread_tx)
+reset_graph_thread = _wrap(reset_graph_thread_tx)
+record_graph_position = _wrap(record_graph_position_tx)
+mark_diverged = _wrap(mark_diverged_tx)
+end_graph_thread = _wrap(end_graph_thread_tx)
+# end M5 Task 2

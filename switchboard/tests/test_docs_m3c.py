@@ -266,6 +266,18 @@ DOCUMENTED_CHECKS = (
         )
     ),
     # end M4S Task 14
+    # M5 Task 5: the LangGraph lines (M5 spec §9.3), produced in both modes.
+    # Task 17 documents them in deploy/README.md.
+    *(
+        M5_DOCTOR_LINES := (
+            "langgraph",
+            "langgraph tracing",
+            "graph saves",
+            "executor",
+            "graph threads",
+        )
+    ),
+    # end M5 Task 5
 )
 # M4S Task 14: Task 18 documents the M4S lines. Until then the loop below
 # checks that doctor produces each of them, and the strict xfail at the end
@@ -276,6 +288,12 @@ DOCUMENTED_CHECKS = (
 DOCS_PENDING_M4S_T18: frozenset[str] = frozenset()
 # end M4S Task 18
 # end M4S Task 14
+# M5 Task 5: Task 17 documents the M5 lines.
+# M5 Task 17: documented (deploy/README.md "Doctor lines (M5)", README
+# "Workflow executor (M5)"); the set is empty and the marker is gone.
+DOCS_PENDING_M5_T17: frozenset[str] = frozenset()
+# end M5 Task 17
+# end M5 Task 5
 
 
 def test_documented_doctor_checks_are_ones_doctor_produces(
@@ -328,10 +346,12 @@ def test_documented_doctor_checks_are_ones_doctor_produces(
     )
     names |= {c.name for c in laptop}
     deploy, readme = DEPLOY.read_text(), (ROOT / "README.md").read_text()
+    # M5 Task 5: the M5 lines wait for Task 17's docs (as M4S's did for 18)
     for name in DOCUMENTED_CHECKS:
-        if name not in DOCS_PENDING_M4S_T18:  # M4S Task 14 (Task 18 docs)
+        if name not in DOCS_PENDING_M4S_T18 | DOCS_PENDING_M5_T17:
             assert f"`{name}`" in deploy + readme, f"{name} is not documented"
         assert name in names, f"doctor does not produce {name!r}"
+    # end M5 Task 5
 
 
 # M4R Task 14: the M4R lines' clean world (injected probes, no real /proc).
@@ -372,3 +392,18 @@ def test_the_m4s_doctor_lines_are_documented() -> None:
 
 
 # end M4S Task 14
+
+
+# M5 Task 5: Task 17 documents the M5 lines, empties DOCS_PENDING_M5_T17
+# and removes the strict xfail marker.
+# M5 Task 17: the marker is removed (the lines are documented), and the test
+# checks every M5 line, not the (now empty) pending set.
+def test_the_m5_doctor_lines_are_documented() -> None:
+    text = DEPLOY.read_text() + (ROOT / "README.md").read_text()
+    assert not DOCS_PENDING_M5_T17
+    missing = [n for n in sorted(M5_DOCTOR_LINES) if f"`{n}`" not in text]
+    assert not missing, f"not documented yet: {missing}"
+
+
+# end M5 Task 17
+# end M5 Task 5

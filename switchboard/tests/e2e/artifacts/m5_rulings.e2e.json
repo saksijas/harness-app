@@ -1,0 +1,271 @@
+{
+  "worlds": {
+    "x1a": [
+      {
+        "chain": [
+          [
+            "finish_delivered",
+            true
+          ],
+          [
+            "after_close",
+            "done",
+            true
+          ],
+          [
+            "_close_workflow",
+            "done",
+            true
+          ],
+          [
+            "_close_workflow completed"
+          ]
+        ],
+        "diverged": 0,
+        "position": "__end__",
+        "step": "x1a: the publish node closes the task (the node owns the lock)",
+        "task": "done",
+        "workflow": "delivered"
+      }
+    ],
+    "x1b": [
+      {
+        "diverged": 0,
+        "invocations": [
+          [
+            "arrive",
+            0
+          ],
+          [
+            "enter",
+            1
+          ],
+          [
+            "arrive",
+            1
+          ],
+          [
+            "exit",
+            0
+          ],
+          [
+            "enter",
+            1
+          ],
+          [
+            "exit",
+            0
+          ]
+        ],
+        "parked": {
+          "key": [
+            "waiting for the operator"
+          ],
+          "node": "await_outcome",
+          "question_id": "q1",
+          "reason": "waiting for the operator",
+          "run_id": null,
+          "step_id": null
+        },
+        "peak_in_flight": 1,
+        "plan_run": "stopped",
+        "questions": [
+          {
+            "error_kind": "internal",
+            "gate": null,
+            "id": "q1",
+            "kind": "failure",
+            "status": "pending"
+          }
+        ],
+        "step": "x1b: fail_step stops the run inside the plan node; its kick waits"
+      }
+    ],
+    "x1c": [
+      {
+        "build_run": "stopped",
+        "build_step": "failed",
+        "cli_reopened": 0,
+        "diverged": 0,
+        "parked": {
+          "key": [
+            "waiting for the operator"
+          ],
+          "node": "await_outcome",
+          "question_id": "q2",
+          "reason": "waiting for the operator",
+          "run_id": null,
+          "step_id": null
+        },
+        "questions": [
+          {
+            "error_kind": null,
+            "gate": "plan",
+            "id": "q1",
+            "kind": "approval",
+            "status": "answered"
+          },
+          {
+            "error_kind": "hook_config",
+            "gate": null,
+            "id": "q2",
+            "kind": "failure",
+            "status": "pending"
+          }
+        ],
+        "refused": [
+          [
+            "hook_config_refused",
+            true
+          ]
+        ],
+        "step": "x1c: the follow-up's reopen is refused inside the build node"
+      }
+    ],
+    "x1d": [
+      {
+        "builds": [
+          [
+            "initial",
+            "failed",
+            "stalled: silent"
+          ],
+          [
+            "restart",
+            "running",
+            null
+          ]
+        ],
+        "diverged": 0,
+        "invocations_waiting_while_held": 2,
+        "parked": {
+          "key": [
+            "agent working"
+          ],
+          "node": "await_outcome",
+          "question_id": null,
+          "reason": "agent working",
+          "run_id": "r2",
+          "step_id": "st1"
+        },
+        "runs_per_build": [
+          1,
+          1
+        ],
+        "stalls": [
+          [
+            1,
+            "silent",
+            "restarted"
+          ]
+        ],
+        "step": "x1d: the stall is handled while the invocation is between nodes",
+        "steps_while_held": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "failed"
+          ],
+          [
+            4,
+            "build",
+            "restart",
+            "pending"
+          ]
+        ],
+        "verdict": [
+          "r1",
+          "silent"
+        ]
+      }
+    ],
+    "x2a": [
+      {
+        "build_run": "running",
+        "diverged": 0,
+        "live_workspaces_at_park": [
+          "plan",
+          "build"
+        ],
+        "node_executions_after_release": [
+          "StartAgentStep"
+        ],
+        "node_executions_at_answer": [
+          "StartAgentStep",
+          "StartAgentStep"
+        ],
+        "node_executions_while_held": 0,
+        "parked_while_held": {
+          "key": [
+            "hold"
+          ],
+          "node": "await_outcome",
+          "question_id": null,
+          "reason": "workspace busy (a start in flight)",
+          "run_id": null,
+          "step_id": "st1"
+        },
+        "recursion_limit_hit": false,
+        "rekicks_while_held_at_least_3": true,
+        "resumed_after_release": [
+          true
+        ],
+        "saves_at_answer": 3,
+        "saves_while_held": 0,
+        "step": "x2a: a held workspace parks the thread; the release resumes it once"
+      }
+    ],
+    "x2b": [
+      {
+        "build_step": "failed",
+        "detail": "step st1 moved (patched: nothing changed)",
+        "diverged": 0,
+        "parked": {
+          "key": [
+            "waiting for the operator"
+          ],
+          "node": "await_outcome",
+          "question_id": "q2",
+          "reason": "waiting for the operator",
+          "run_id": null,
+          "step_id": null
+        },
+        "pending_at_each_call": [
+          null,
+          null
+        ],
+        "performer_calls": 2,
+        "questions": [
+          {
+            "error_kind": null,
+            "gate": "plan",
+            "id": "q1",
+            "kind": "approval",
+            "status": "answered"
+          },
+          {
+            "error_kind": "internal",
+            "gate": null,
+            "id": "q2",
+            "kind": "failure",
+            "status": "pending"
+          }
+        ],
+        "step": "x2b: two Conflicts on unchanged rows ask once"
+      }
+    ]
+  }
+}

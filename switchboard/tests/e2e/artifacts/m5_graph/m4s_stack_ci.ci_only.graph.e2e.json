@@ -1,0 +1,32 @@
+{
+  "diverged": 0,
+  "interrupts": [],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "review_pr",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "await_outcome",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "review_pr",
+      "st1",
+      "ReadOutput:st1"
+    ],
+    [
+      "finish",
+      null,
+      "Finish:completed"
+    ]
+  ]
+}

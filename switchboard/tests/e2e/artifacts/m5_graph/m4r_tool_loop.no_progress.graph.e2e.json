@@ -1,0 +1,68 @@
+{
+  "diverged": 0,
+  "interrupts": [
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        "st2",
+        "running",
+        null,
+        null,
+        "q1"
+      ],
+      "question_id": "q1",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": "st2"
+    }
+  ],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "plan",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "await_outcome",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "plan",
+      "st1",
+      "ReadOutput:st1"
+    ],
+    [
+      "plan_gate",
+      "st2",
+      "RaiseGate:st2"
+    ],
+    [
+      "await_outcome",
+      "st2",
+      "RaiseGate:st2"
+    ],
+    [
+      "build",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "await_outcome",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "build",
+      "st4",
+      "StartAgentStep:st4"
+    ]
+  ]
+}

@@ -1,0 +1,185 @@
+[
+  {
+    "invocations": 4,
+    "parked": {
+      "node": "await_outcome",
+      "question_id": null,
+      "reason": "capacity",
+      "run_id": null,
+      "step_id": "st1"
+    },
+    "saves": {
+      "saves": 13,
+      "writes": 99
+    },
+    "step": "1 the only Codex account cools: the review waits, the graph parks",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "waiting_capacity"
+      ]
+    ],
+    "task": "t1",
+    "threads": 1,
+    "waiting": {
+      "codex_started": 0,
+      "executor": "langgraph",
+      "reason": "Review waiting for a codex account: codex-a: weekly cooldown until 2026-10-05 12:05Z",
+      "review_run": null,
+      "step": [
+        6,
+        "review",
+        "waiting_capacity"
+      ]
+    }
+  },
+  {
+    "invocations": [
+      4,
+      4
+    ],
+    "saves": {
+      "added": 0,
+      "after": {
+        "saves": 13,
+        "writes": 99
+      },
+      "before": {
+        "saves": 13,
+        "writes": 99
+      }
+    },
+    "simulated_minutes": 180,
+    "step": "2 three simulated hours of ten-minute ticks: nothing written",
+    "telegram_count": 1,
+    "ticks": 18,
+    "waiting": {
+      "events_added": 0,
+      "reason_unchanged": true,
+      "reservations_added": 0,
+      "step_events_added": 0,
+      "step_unchanged": true
+    }
+  },
+  {
+    "invocations": 5,
+    "parked": {
+      "node": "await_outcome",
+      "question_id": null,
+      "reason": "agent working",
+      "run_id": "r1",
+      "step_id": "st1"
+    },
+    "review_run": {
+      "account": "codex-a",
+      "id": "r1",
+      "runtime": "codex",
+      "status": "running"
+    },
+    "saves": {
+      "saves": 15,
+      "writes": 112
+    },
+    "step": "3 the cooldown ends: the review starts on codex-a"
+  },
+  {
+    "effects": {
+      "diverged": 0,
+      "prs": 1,
+      "runs_per_step": {
+        "1:plan": 1,
+        "3:build": 1,
+        "6:review": 1
+      }
+    },
+    "outbound_connections": [],
+    "step": "4 approved -> delivered with one PR",
+    "steps": [
+      [
+        1,
+        "plan",
+        "initial",
+        "succeeded"
+      ],
+      [
+        2,
+        "plan_gate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        3,
+        "build",
+        "initial",
+        "succeeded"
+      ],
+      [
+        4,
+        "freeze",
+        "initial",
+        "succeeded"
+      ],
+      [
+        5,
+        "validate",
+        "initial",
+        "succeeded"
+      ],
+      [
+        6,
+        "review",
+        "initial",
+        "succeeded"
+      ],
+      [
+        7,
+        "publish",
+        "initial",
+        "succeeded"
+      ]
+    ],
+    "thread": [
+      "deliver/1",
+      "__end__",
+      0
+    ],
+    "verdicts": [
+      [
+        "approved",
+        "accepted"
+      ]
+    ]
+  }
+]
