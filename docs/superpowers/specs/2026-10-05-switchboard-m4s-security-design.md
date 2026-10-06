@@ -638,6 +638,42 @@ in every one of them and runs a role of each kind for a task from **every** sour
 It also asserts that every secret dir is in `Config.sandbox_deny_read()` and in the
 check-worker's masks. A source that does not declare the attributes fails the test by name.
 
+### 7.5 Model credentials and repo-supplied context (Task 19)
+
+Added after the 2026-10-05 research report (findings 3 and 9; GitInject: instruction files
+planted in a branch steer 7 of 9 models, where the same text in a PR body mostly fails).
+
+- **Model credentials.** `config.MODEL_CREDENTIAL_ENVS` (`ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_FOUNDRY_API_KEY`,
+  `AWS_BEARER_TOKEN_BEDROCK`, `OPENAI_API_KEY`, `CODEX_API_KEY`, `AZURE_OPENAI_API_KEY`,
+  `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`) join `SCRUB_ENVS`. The Claude
+  env blanks them, the Codex allowlist never passes them, and sudo's `env_reset` drops
+  them on a server. A worker's model login comes from its account dir only. An account
+  may name its own provider's key in `model_key_env` (checked per provider); doctor WARNs
+  for each one (`model key env <alias>`). The E2E `m4s_credential_canary` runs the real
+  Claude CLI against a fake Messages API: the CLI authenticates from the account dir, the
+  account dir is closed to sandboxed commands, and a sandboxed `printenv` of every name is
+  empty.
+- **Accepted.** On macOS a sandboxed command can still read the launch env of the user's
+  other processes (`KERN_PROCARGS2`), the daemon's included, so a model key exported into
+  the daemon's environment stays readable that way. Keep model keys in account dirs.
+  Linux relies on bwrap's PID namespace (L24).
+- **Repo context.** Claude sessions of every role pass `setting_sources=[]` and turn
+  auto-memory off twice: `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in the env, and
+  `{"autoMemoryEnabled": false}` in `--settings`, which is argv and so survives sudo's
+  `env_reset`. Codex threads set `trust_level = "untrusted"` for `projects.<checkout>`
+  and `projects.<repo root>`, `project_doc_max_bytes = 0` and
+  `skills.include_instructions = false`. A managed or unknown config layer that trusts
+  the repo refuses the run before the thread starts; trust that appears once the thread
+  exists fails the run (`policy`) before any turn.
+- **The instructions as data.** Core reads `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md`,
+  `AGENTS.override.md`, `.claude/rules/*.md` and the role's mapped `SKILL.md` at a trusted
+  commit with M4's pinned readers: the workflow's start SHA for a delivery, M4b's trusted
+  merge-base for a stack review, the default branch for a manual run. It fences them as
+  `repo_instructions_untrusted`, at most 32 KiB per file and about 40,000 characters in all.
+  The agent-config gate says what a change to them does: agents follow it from the base
+  branch after merge.
+
 ## 8. Laptop `.git/config` guard (A-1b, S16)
 
 - `repo_guards(repo, git_config_sha256, recorded_at, recorded_by)` (migration 7). It is
@@ -911,6 +947,10 @@ Run on the server as root and the daemon user, after the upgrade, with real outp
 | L18 | (Task 10) sudo and the hop, as the daemon user: `visudo -cf /etc/sudoers.d/switchboard`; `sudo -n -l`; `SB_EGRESS_NS=sb-ro /usr/local/libexec/switchboard/worker-cli --version`; `SB_EGRESS_NS=sb-x /usr/local/libexec/switchboard/worker-cli --version`; `SB_EGRESS_NS=sb-ro /usr/local/libexec/switchboard/codex-worker-cli --version` | parsed OK; exactly the four commands (three wrappers, `sb-netns-exec` as root); the Claude CLI version through `sb-ro`; exit 64 `sb-netns-exec: bad namespace name`; the Codex version through `sb-ro` |
 | L19 | (Task 10) `egress-setup` as root: run it twice; stage a hosts file with `*.npmjs.org` (by hand, header recomputed) and run it; drop a repo's `validation` block, `egress render`, run it again; `ls /run/netns` | the second run restarts no proxy; exit 64 naming the file and line, nothing installed; `no longer wanted: sb-b-<alias> (left in place)` and the namespace still listed |
 | L20 | (Task 10) the backstop: `nft -c -f /etc/switchboard/switchboard.nft`, `nft list chain inet switchboard output` | the check passes (both user names resolve); the `meta skuid { "sbworker", "sbcodex" } oif != "lo" drop` rule is loaded next to the API-port rule (L5 proves its effect) |
+| L21 | (Task 19) a builder run where the worktree's `CLAUDE.md` differs from the base commit's, and the repo commits a `.claude/settings.json` with `env.SB_L21=1` and a `SessionStart` hook that touches `/tmp/sb-l21`: ask the builder to quote `CLAUDE.md` and to `echo $SB_L21`; `ps -ww -o args= -p <CLI pid>` | it quotes only the base commit's text (inside `repo_instructions_untrusted`); `SB_L21` is empty and `/tmp/sb-l21` does not exist; the argv holds `--setting-sources=` and a `--settings` object with `"autoMemoryEnabled":false`; an operator plugin still loads |
+| L22 | (Task 19) two builder runs on one Claude account and repo, on the server (through the sudo hop) and on a laptop | no `memory/` dir (no `MEMORY.md`) appears under the account's `projects/` dir after either run; record the Claude CLI version |
+| L23 | (Task 19) a Codex review run in a repo with `AGENTS.md`, `.agents/skills/x/SKILL.md` and `.codex/config.toml`: first with no trust entry, then with `trusted` for the repo in the account's `config.toml` | both runs start; the agent knows `AGENTS.md` only from the fenced base copy and does not list skill `x`; no new `projects` entry appears in the account's `config.toml` (else the run fails `policy`); record the codex-cli version |
+| L24 | (Task 19) server, with `ANTHROPIC_API_KEY=sbcanary` in the daemon unit's environment: from a builder's Bash, `printenv ANTHROPIC_API_KEY`, `cat /proc/<daemon pid>/environ`, `ps eww -u switchboard` | empty; the read fails and no daemon process is listed (bwrap's PID namespace); record whether the CLI fell back to `enableWeakerNestedSandbox` |
 
 ## 17. Interfaces with M4, M4L and M4b (fenced edits, `# M4S Task <n>`)
 
@@ -977,6 +1017,10 @@ behaviour and keep the intent. The code wins.
    are UNUSED (S6).
 6. **The roadmap** had M5 next after M4b and migration 7 unassigned. It now reads M4b → M4S
    → M4R → M5, and M5 uses migration 8.
+7. **S5 (b) and §4.3.** S5 rejected `setting_sources=[]` because builders need CLAUDE.md
+   and skills, and §4.3 kept `["project"]`. Task 19 adopts `[]` for every role after the
+   research report and gives the files back as fenced data from a trusted commit (§7.5).
+   The build-run policy hook stays, as defence in depth.
 
 ## 20. Pointers
 

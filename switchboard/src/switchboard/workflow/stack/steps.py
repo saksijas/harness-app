@@ -25,7 +25,14 @@ from typing import Any
 from switchboard.core import persona_store
 from switchboard.core.runs import StepLaunch
 from switchboard.core.worktrees import _DIFF, _numstat
-from switchboard.workflow import gitops, kinds, outputs, records, transitions
+from switchboard.workflow import (  # M4S Task 19: repo_instructions
+    gitops,
+    kinds,
+    outputs,
+    records,
+    repo_instructions,
+    transitions,
+)
 from switchboard.workflow.agent_steps import CHECKLIST_CAP, AgentSteps, _fresh_detached
 from switchboard.workflow.engine import InvariantBroken
 from switchboard.workflow.prompting import Composed
@@ -209,6 +216,27 @@ class StackSteps(AgentSteps):
             )
         return checklist, files
 
+    # M4S Task 19
+    async def _repo_instructions(self, view: WorkflowView, step: Step) -> str | None:
+        """The repository's instruction files at M4b's trusted merge-base
+        (never a PR head, never the bottom PR's base branch; a snapshot
+        without one gets no section), for the step's reviewer persona. In
+        a thread; None: no section."""
+        snap = self._snapshot(step)
+        persona = persona_store.get_persona(
+            self.core, view.workflow.personas[kinds.PERSONA_SLOTS[step.kind]]
+        )
+        repo = self.repo(view)
+        return await asyncio.to_thread(
+            repo_instructions.read_at,
+            repo,
+            snap.trusted_base_sha,
+            skills=repo_instructions.skills_for(repo, str(persona.role)),
+            runtime=str(persona.runtime),
+        )
+
+    # end M4S Task 19
+
     def launch_for(
         self,
         view: WorkflowView,
@@ -217,6 +245,7 @@ class StackSteps(AgentSteps):
         *,
         checklist: str | None = None,
         delta: list[Any] | None = None,
+        repo_text: str | None = None,  # M4S Task 19: from _repo_instructions
     ) -> tuple[StepLaunch, Composed]:
         """The step's StepLaunch and prompt (SQLite reads only). `delta`:
         the combined review's file list from `_git_facts`."""
@@ -240,6 +269,7 @@ class StackSteps(AgentSteps):
                 checklist=checklist,
                 max_body=self.settings.stack_review.max_body_excerpt,
                 routine=routine,
+                repo_instructions=repo_text,  # M4S Task 19
             )
         elif step.kind == "review_combined":
             if delta is None:
@@ -254,6 +284,7 @@ class StackSteps(AgentSteps):
                 checklist=checklist,
                 findings=srec.findings_of(core, snap.id),
                 routine=routine,
+                repo_instructions=repo_text,  # M4S Task 19
             )
         else:
             raise ValueError(f"{step.kind} is not a stack review step")

@@ -220,6 +220,11 @@ def _labels(*composed: Any) -> set[str]:
     return {m for c in composed for m in LABEL_RE.findall(c.text)}
 
 
+# M4S Task 19: every worker composer is given the repository's instructions
+# (workflow/repo_instructions), so their label is emitted too.
+RI = "repo notes"
+
+
 def _role_labels() -> dict[str, set[str]]:
     follow = p.followup_prompt(
         step_id="st_r", expected=[".switchboard/out/st_r/x.json"], problems=["bad"]
@@ -231,36 +236,37 @@ def _role_labels() -> dict[str, set[str]]:
         out["planner"] |= _labels(
             p.plan_prompt(
                 title=title, repo="app", task_id="t_1", step_id="st_p",
-                routine=True, operator_note="n", **brief,
+                routine=True, operator_note="n", repo_instructions=RI, **brief,
             ),
             p.revision_prompt(
                 title=title, step_id="st_p", feedback="f", previous_plan_md="P",
-                routine=True, operator_note="n", **brief,
+                routine=True, operator_note="n", repo_instructions=RI, **brief,
             ),
         )  # fmt: skip
         out["builder"] |= _labels(
             p.build_prompt(
                 title=title, branch="sb/t_1", step_id="st_b", plan_md="P",
                 criteria=["c"], qa_skill=None, routine=True, operator_note="n",
-                **brief,
+                repo_instructions=RI, **brief,
             ),
         )  # fmt: skip
         out["reviewer"] |= _labels(
             p.review_prompt(
                 binding=BINDING, step_id="st_r", plan_md="P", criteria=["c"],
                 receipts=[{"name": "tests"}], checklist="C", routine=False,
-                operator_note="n", **brief,
+                operator_note="n", repo_instructions=RI, **brief,
             ),
         )  # fmt: skip
     out["builder"] |= _labels(
         p.fixup_prompt(
             step_id="st_b", branch="sb/t_1", kind="conflicts", reason="r",
             paths=["a.py"], target_ref="main", target_sha="c" * 40,
-            operator_note="n", pushed=False,
+            operator_note="n", pushed=False, repo_instructions=RI,
         ),
         p.correction_prompt(
             title="T", branch="sb/t_1", step_id="st_b", packets=[PACKET],
             source="review", cycle=1, cap=5, routine=True, operator_note="n",
+            repo_instructions=RI,
         ),
     )  # fmt: skip
     out["reviewer"] |= _labels(
@@ -269,12 +275,15 @@ def _role_labels() -> dict[str, set[str]]:
             dispositions=[{"packet_id": "p1", "status": "fixed"}],
             delta_range="a" * 40 + ".." + "b" * 40, delta_files=["a.py"],
             delta_kind="semantic", receipts=[], checklist="C",
-            routine=False, operator_note="n",
+            routine=False, operator_note="n", repo_instructions=RI,
         ),
     )  # fmt: skip
     from tests.test_stack_prompts import combined, per_pr
 
-    out["stack_reviewer"] = _labels(per_pr(checklist="C"), combined(checklist="C"))
+    out["stack_reviewer"] = _labels(
+        per_pr(checklist="C", repo_instructions=RI),  # M4S Task 19: RI
+        combined(checklist="C", repo_instructions=RI),
+    )
     for role in out:
         out[role] |= _labels(follow)  # every step's output follow-up
     return out

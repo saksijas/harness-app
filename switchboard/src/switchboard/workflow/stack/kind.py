@@ -39,6 +39,7 @@ from switchboard.workflow.engine import (
     Wait,
 )
 from switchboard.workflow.records import Step, WorkflowView
+from switchboard.workflow.repo_instructions import GATE_EFFECT  # M4S Task 19
 from switchboard.workflow.stack import freshness
 from switchboard.workflow.stack import records as srec
 from switchboard.workflow.stack import transitions as stx
@@ -155,9 +156,9 @@ class StackKind:
             "repo_slug": slug,
             "prs": list(facts.order),
             "config_prs": [p.number for p in changed],
-            "detail": " ".join(
-                [*parts, "The reviewer would load them from the PR heads. Allow?"]
-            ),
+            # M4S Task 19 (was: "The reviewer would load them from the PR
+            # heads."): agents follow them from the base branch after merge.
+            "detail": " ".join([*parts, f"{GATE_EFFECT} Allow?"]),
             "summary_plain": (
                 "A PR in this stack changes files that configure the reviewing"
                 " agent (settings, hooks or instructions)."

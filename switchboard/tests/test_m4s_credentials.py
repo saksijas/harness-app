@@ -74,7 +74,8 @@ def test_codex_env_has_no_agent_socket(tmp_path) -> None:
     source = {"PATH": "/usr/bin", "HOME": "/h", **AGENT}
     assert not set(AGENT) & set(codex_env(tmp_path, source))
     # The runtime as the daemon builds it.
-    config = SimpleNamespace(codex_cli_prefix=lambda: ["codex"])
+    # M4S Task 19: for_config also reads the accounts' model_key_env.
+    config = SimpleNamespace(codex_cli_prefix=lambda: ["codex"], accounts=[])
     rt = CodexRuntime.for_config(config, source)
     assert not set(AGENT) & set(rt.env_for(tmp_path / "acct"))
 

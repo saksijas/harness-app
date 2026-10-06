@@ -146,7 +146,7 @@
       0,
       [
         "registered lib at <tmp>/home/Repos/lib (default branch main)",
-        "Codex accounts: trust <tmp>/home/Repos/lib in each account's config.toml: `switchboard codex-trust --config <tmp>/cfg` prints the blocks (as the Codex user on a server; Codex also trusts it after a first build run)",
+        "Codex accounts: no trust entry is needed for <tmp>/home/Repos/lib: every Codex thread marks it untrusted, so its checkout's AGENTS.md, .codex/ and skills never load; agents get the base branch's AGENTS.md as data",
         "a running daemon picks it up within 10 seconds"
       ]
     ],

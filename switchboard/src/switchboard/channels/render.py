@@ -12,6 +12,7 @@ from switchboard.text import MAX_UNITS as MAX_UNITS  # re-exported
 from switchboard.text import truncate as truncate
 from switchboard.text import utf16_len as utf16_len
 from switchboard.workflow.body import _CONTROL  # M4b final fix M3
+from switchboard.workflow.repo_instructions import GATE_EFFECT  # M4S Task 19
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,11 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
             "This change edits agent or CI configuration:",
             # end M4S Task 16
             *_path_lines(q.body.get("paths")),
-            "The reviewer will load them.",
+            # M4S Task 19 (was "The reviewer will load them."): no agent
+            # loads its checkout's files any more; after merge, agents follow
+            # them from the base branch.
+            GATE_EFFECT,
+            # end M4S Task 19
         ]
         if q.body.get("detail"):
             lines.append(str(q.body["detail"]))
@@ -292,7 +297,7 @@ def _render_stack_question(q: Question, task: Task, link: str) -> Rendered:
             "A PR in this stack changes files that configure the reviewing agent"
             " (settings, hooks or instructions):",
             *_flat_paths(q.body.get("paths")),
-            "The reviewer would load them from the PR heads. Allow?",
+            f"{GATE_EFFECT} Allow?",  # M4S Task 19 (was: "The reviewer would load")
         ]
         body = "\n".join(lines)
         buttons = _action_buttons(q, kind)

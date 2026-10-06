@@ -121,6 +121,12 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
         "repo",
     ),
 }
+# M4S Task 19: the repository's instruction files, read at a trusted commit
+# but written by whoever merged them (workflow/repo_instructions), reach
+# every worker role as this fenced section.
+for _role in ("planner", "builder", "reviewer", "stack_reviewer"):
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "repo_instructions_untrusted")
+# end M4S Task 19
 # Inputs that are not a composer's fence label.
 UNFENCED_INPUTS = frozenset(
     {

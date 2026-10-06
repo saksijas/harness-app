@@ -90,7 +90,8 @@ async def test_build_runs_have_the_capability_hook(tmp_path) -> None:
     _, client, _ = await open_run(tmp_path, "build")
     [matcher] = client.options.hooks["PreToolUse"]
     assert matcher.matcher is None
-    assert client.options.setting_sources == ["project"]
+    # M4S Task 19 (deliberate change; was ["project"]): no setting source.
+    assert client.options.setting_sources == []
 
 
 # end M4S Task 6

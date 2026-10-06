@@ -59,6 +59,13 @@ def test_scrubbed_overrides_default_is_exactly_the_secrets_and_github_names() ->
     expected |= {"SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_ASKPASS", "GIT_ASKPASS",
                  "GPG_AGENT_INFO"}  # fmt: skip
     # end M4S Task 8
+    # M4S Task 19 (deliberate change): and the model-provider credentials;
+    # a worker's model login comes from its account dir only.
+    expected |= {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+                 "ANTHROPIC_FOUNDRY_API_KEY", "AWS_BEARER_TOKEN_BEDROCK",
+                 "OPENAI_API_KEY", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY",
+                 "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"}  # fmt: skip
+    # end M4S Task 19
     assert scrubbed_overrides({}) == {name: "" for name in expected}
 
 
