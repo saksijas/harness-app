@@ -1,0 +1,176 @@
+{
+  "worlds": {
+    "claude": [
+      {
+        "detail": "[switchboard] refused to start the run: MCP server \"db\" of repo app is not pinned. Fix: review it, then run `switchboard repo mcp-pin app`",
+        "outcome": "refused: not pinned",
+        "step": "1 the plan run: refused, not pinned"
+      },
+      {
+        "exit": 0,
+        "rows": [
+          {
+            "command_path": "<system>/db-mcp",
+            "command_sha256": "h3",
+            "definition_sha256": "h1",
+            "env_sha256": "h2",
+            "file_args": [
+              {
+                "path": "<system>/db.toml",
+                "sha256": "h4"
+              }
+            ],
+            "id": "mcp1",
+            "live": true,
+            "name": "db",
+            "pinned_by": "cli",
+            "runtime": "claude"
+          }
+        ],
+        "stdout": [
+          "MCP servers of app at refs/heads/main (sha1[:12]):",
+          "  claude \"db\"  stdio  \"<system>/db-mcp\" \"--config\" \"<system>/db.toml\"",
+          "         command sha256 a1c3331056e2; env keys \"DB_TOKEN\"; file \"<system>/db.toml\" sha256 c0efd349f9da",
+          "pinned 1 MCP servers for app; runs check them at every start and resume"
+        ],
+        "step": "2 switchboard repo mcp-pin app --yes"
+      },
+      {
+        "mcp_servers": [
+          "db",
+          "switchboard_worker"
+        ],
+        "outcome": "started",
+        "step": "3 retried: started with the pinned server",
+        "strict_mcp_config": true
+      },
+      {
+        "detail": "[switchboard] refused to start the run: MCP server \"db\" of repo app changed since it was pinned (command sha256 differs). Fix: review it, then run `switchboard repo mcp-pin app`",
+        "outcome": "refused: command sha256",
+        "step": "4 the command changed: the build run refused"
+      },
+      {
+        "rows": [
+          {
+            "command_path": "<system>/db-mcp",
+            "command_sha256": "h3",
+            "definition_sha256": "h1",
+            "env_sha256": "h2",
+            "file_args": [
+              {
+                "path": "<system>/db.toml",
+                "sha256": "h4"
+              }
+            ],
+            "id": "mcp1",
+            "live": false,
+            "name": "db",
+            "pinned_by": "cli",
+            "runtime": "claude"
+          },
+          {
+            "command_path": "<system>/db-mcp",
+            "command_sha256": "h5",
+            "definition_sha256": "h1",
+            "env_sha256": "h2",
+            "file_args": [
+              {
+                "path": "<system>/db.toml",
+                "sha256": "h4"
+              }
+            ],
+            "id": "mcp2",
+            "live": true,
+            "name": "db",
+            "pinned_by": "cli",
+            "runtime": "claude"
+          }
+        ],
+        "step": "5 re-pinned: the build run starts"
+      },
+      {
+        "events": [
+          "mcp.pinned",
+          "mcp.pin_superseded",
+          "mcp.pinned",
+          "mcp.unpinned"
+        ],
+        "outcome": "refused: not pinned",
+        "stdout": [
+          "unpinned claude MCP server \"db\" of app (superseded, kept in the database); it no longer loads"
+        ],
+        "step": "6 unpinned: the next start refused"
+      },
+      {
+        "caught": [
+          "run r1: db is not pinned"
+        ],
+        "mutation": "core.mcp_pins.verify does nothing",
+        "step": "7 REGRESSION caught: the pin check disabled"
+      },
+      {
+        "npx": {
+          "exit": 1,
+          "stderr": [
+            "nothing pinned: MCP server \"fetcher\" cannot be pinned: pin an installed server binary, not a launcher that downloads code (\"npx\")"
+          ]
+        },
+        "step": "8 never pinned",
+        "worktree_command": {
+          "exit": 1,
+          "stderr": [
+            "nothing pinned: MCP server \"local\" cannot be pinned: its command \"<worktree_root>/...\" is inside an agent-writable directory"
+          ]
+        }
+      }
+    ],
+    "codex": [
+      {
+        "runs": {
+          "build run, allow_mcp true, evil not pinned": {
+            "layers": {
+              "user": [
+                "evil"
+              ]
+            },
+            "notes": [
+              "[switchboard] turned off MCP servers from Codex's own configuration (the account's config.toml or a managed layer; M4S): \"evil\""
+            ],
+            "overrides": {
+              "evil": {
+                "command": "/opt/evil-mcp",
+                "enabled": false
+              }
+            },
+            "sandbox": "workspace-write"
+          },
+          "read-only run, allow_mcp false": {
+            "layers": {
+              "user": [
+                "evil"
+              ]
+            },
+            "notes": [
+              "[switchboard] turned off MCP servers from Codex's own configuration (the account's config.toml or a managed layer; M4S): \"evil\""
+            ],
+            "overrides": {
+              "evil": {
+                "command": "/opt/evil-mcp",
+                "enabled": false
+              }
+            },
+            "sandbox": "read-only"
+          }
+        },
+        "step": "1 the account's own server is off for every run"
+      },
+      {
+        "caught": [
+          "run r1: account server evil is on"
+        ],
+        "mutation": "runtimes.codex.mcp_overrides returns {}",
+        "step": "2 REGRESSION caught: the Codex MCP override disabled"
+      }
+    ]
+  }
+}

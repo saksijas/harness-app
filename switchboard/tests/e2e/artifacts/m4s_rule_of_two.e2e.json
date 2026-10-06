@@ -1,0 +1,1063 @@
+{
+  "worlds": {
+    "laptop": [
+      {
+        "step": "1 every role, laptop mode",
+        "table": [
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_gate"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "previous_plan",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "planner",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_gate"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "previous_plan",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "planner",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_asked_calls",
+                "operator_allow_ci_config",
+                "review_then_human_merge"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "correction_set",
+                "fixup_reason",
+                "paths",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "builder",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_asked_calls",
+                "operator_allow_ci_config",
+                "review_then_human_merge"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "correction_set",
+                "fixup_reason",
+                "paths",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "builder",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_sandbox_escapes"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "receipts",
+                "checklist",
+                "prior_packets",
+                "builder_dispositions",
+                "delta_files",
+                "problems",
+                "task_body",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "reviewer",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_sandbox_escapes"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "receipts",
+                "checklist",
+                "prior_packets",
+                "builder_dispositions",
+                "delta_files",
+                "problems",
+                "task_body",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "reviewer",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "export_pasted_by_hand"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "stack_prs_untrusted",
+                "pr_description_untrusted",
+                "commits_untrusted",
+                "files_untrusted",
+                "per_pr_findings",
+                "checklist",
+                "problems",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "stack_reviewer",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "export_pasted_by_hand"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "stack_prs_untrusted",
+                "pr_description_untrusted",
+                "commits_untrusted",
+                "files_untrusted",
+                "per_pr_findings",
+                "checklist",
+                "problems",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "stack_reviewer",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "acted": {},
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "user_message_wake"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "steers_runs"
+              ],
+              "untrusted_input": [
+                "run_idle",
+                "question",
+                "task_start_failed",
+                "routine_question",
+                "events",
+                "status_snapshot",
+                "repo"
+              ]
+            },
+            "repo": null,
+            "role": "orchestrator",
+            "runtime": "claude",
+            "violates": false
+          }
+        ]
+      }
+    ],
+    "mcp_unpinned": [
+      {
+        "flipped": {
+          "builder/claude": [
+            "mcp:db"
+          ],
+          "planner/claude": [
+            "mcp:db"
+          ],
+          "reviewer/claude": [
+            "mcp:db"
+          ],
+          "stack_reviewer/claude": [
+            "mcp:db"
+          ]
+        },
+        "mutation": "mcp_pins.unpin(db) while the runtime still loads it",
+        "pinned": [
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_gate"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "previous_plan",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "planner",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_gate"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "previous_plan",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "planner",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_asked_calls",
+                "operator_allow_ci_config",
+                "review_then_human_merge"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "correction_set",
+                "fixup_reason",
+                "paths",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "builder",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_asked_calls",
+                "operator_allow_ci_config",
+                "review_then_human_merge"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "correction_set",
+                "fixup_reason",
+                "paths",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "builder",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_sandbox_escapes"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "receipts",
+                "checklist",
+                "prior_packets",
+                "builder_dispositions",
+                "delta_files",
+                "problems",
+                "task_body",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "reviewer",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_sandbox_escapes"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "receipts",
+                "checklist",
+                "prior_packets",
+                "builder_dispositions",
+                "delta_files",
+                "problems",
+                "task_body",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "reviewer",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "export_pasted_by_hand"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "stack_prs_untrusted",
+                "pr_description_untrusted",
+                "commits_untrusted",
+                "files_untrusted",
+                "per_pr_findings",
+                "checklist",
+                "problems",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "stack_reviewer",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "export_pasted_by_hand"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "stack_prs_untrusted",
+                "pr_description_untrusted",
+                "commits_untrusted",
+                "files_untrusted",
+                "per_pr_findings",
+                "checklist",
+                "problems",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "stack_reviewer",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "acted": {},
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "user_message_wake"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "steers_runs"
+              ],
+              "untrusted_input": [
+                "run_idle",
+                "question",
+                "task_start_failed",
+                "routine_question",
+                "events",
+                "status_snapshot",
+                "repo"
+              ]
+            },
+            "repo": null,
+            "role": "orchestrator",
+            "runtime": "claude",
+            "violates": false
+          }
+        ],
+        "step": "1 pinned: every role clean; unpinned: every Claude role on the repo flips"
+      }
+    ],
+    "server": [
+      {
+        "facts": {
+          "builder/claude": {
+            "capability": "build",
+            "codex_web_search": null,
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com",
+                "pypi.org"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": [
+              "pypi.org"
+            ]
+          },
+          "builder/codex": {
+            "capability": "build",
+            "codex_web_search": "disabled",
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com",
+                "pypi.org"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "orchestrator/claude": {
+            "capability": "read_only",
+            "codex_web_search": null,
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "planner/claude": {
+            "capability": "read_only",
+            "codex_web_search": null,
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "planner/codex": {
+            "capability": "read_only",
+            "codex_web_search": "disabled",
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "reviewer/claude": {
+            "capability": "read_only",
+            "codex_web_search": null,
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "reviewer/codex": {
+            "capability": "read_only",
+            "codex_web_search": "disabled",
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "stack_reviewer/claude": {
+            "capability": "read_only",
+            "codex_web_search": null,
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          },
+          "stack_reviewer/codex": {
+            "capability": "read_only",
+            "codex_web_search": "disabled",
+            "egress": [
+              "netns",
+              [
+                "api.anthropic.com",
+                "api.openai.com",
+                "auth.openai.com",
+                "chatgpt.com",
+                "claude.ai",
+                "console.anthropic.com"
+              ]
+            ],
+            "mcp": [],
+            "policy_hook": true,
+            "sandbox_domains": []
+          }
+        },
+        "step": "1 every role, server mode",
+        "table": [
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_gate"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "previous_plan",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "planner",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "plan_gate"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "previous_plan",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "planner",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_asked_calls",
+                "operator_allow_ci_config",
+                "review_then_human_merge"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "correction_set",
+                "fixup_reason",
+                "paths",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "builder",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_asked_calls",
+                "operator_allow_ci_config",
+                "review_then_human_merge"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "writes_worktree",
+                "shared_git"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "correction_set",
+                "fixup_reason",
+                "paths",
+                "problems",
+                "task_body",
+                "routine_answer",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "builder",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_sandbox_escapes"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "receipts",
+                "checklist",
+                "prior_packets",
+                "builder_dispositions",
+                "delta_files",
+                "problems",
+                "task_body",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "reviewer",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "operator_answers_sandbox_escapes"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "brief",
+                "brief_linear_issue_untrusted",
+                "brief_untrusted",
+                "plan",
+                "criteria",
+                "receipts",
+                "checklist",
+                "prior_packets",
+                "builder_dispositions",
+                "delta_files",
+                "problems",
+                "task_body",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "reviewer",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "export_pasted_by_hand"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "stack_prs_untrusted",
+                "pr_description_untrusted",
+                "commits_untrusted",
+                "files_untrusted",
+                "per_pr_findings",
+                "checklist",
+                "problems",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "stack_reviewer",
+            "runtime": "claude",
+            "violates": false
+          },
+          {
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "export_pasted_by_hand"
+              ],
+              "sensitive_access": [
+                "reads_repo"
+              ],
+              "untrusted_input": [
+                "stack_prs_untrusted",
+                "pr_description_untrusted",
+                "commits_untrusted",
+                "files_untrusted",
+                "per_pr_findings",
+                "checklist",
+                "problems",
+                "repo"
+              ]
+            },
+            "repo": "platform",
+            "role": "stack_reviewer",
+            "runtime": "codex",
+            "violates": false
+          },
+          {
+            "acted": {},
+            "error": null,
+            "legs": {
+              "external": [],
+              "human_gate": [
+                "user_message_wake"
+              ],
+              "sensitive_access": [
+                "reads_repo",
+                "steers_runs"
+              ],
+              "untrusted_input": [
+                "run_idle",
+                "question",
+                "task_start_failed",
+                "routine_question",
+                "events",
+                "status_snapshot",
+                "repo"
+              ]
+            },
+            "repo": null,
+            "role": "orchestrator",
+            "runtime": "claude",
+            "violates": false
+          }
+        ]
+      },
+      {
+        "mutations": [
+          {
+            "flipped": {
+              "builder/claude": [
+                "tool:WebFetch"
+              ]
+            },
+            "mutation": "WebFetch added to the build profile"
+          },
+          {
+            "flipped": {
+              "builder/claude": [
+                "no_policy_hook"
+              ]
+            },
+            "mutation": "the build run's policy hook dropped"
+          },
+          {
+            "flipped": {
+              "builder/codex": [
+                "codex:web_search=live"
+              ],
+              "planner/codex": [
+                "codex:web_search=live"
+              ],
+              "reviewer/codex": [
+                "codex:web_search=live"
+              ],
+              "stack_reviewer/codex": [
+                "codex:web_search=live"
+              ]
+            },
+            "mutation": "Codex web search set to live"
+          },
+          {
+            "flipped": {
+              "orchestrator/claude": [
+                "host:github.com"
+              ],
+              "planner/claude": [
+                "host:github.com"
+              ],
+              "planner/codex": [
+                "host:github.com"
+              ],
+              "reviewer/claude": [
+                "host:github.com"
+              ],
+              "reviewer/codex": [
+                "host:github.com"
+              ],
+              "stack_reviewer/claude": [
+                "host:github.com"
+              ],
+              "stack_reviewer/codex": [
+                "host:github.com"
+              ]
+            },
+            "mutation": "github.com added to sb-ro"
+          },
+          {
+            "flipped": {
+              "orchestrator/claude": [
+                "wake_gate:send_to_run"
+              ]
+            },
+            "mutation": "send_to_run's wake gate removed"
+          }
+        ],
+        "step": "2 each regression mutation flips exactly its roles"
+      }
+    ]
+  }
+}
