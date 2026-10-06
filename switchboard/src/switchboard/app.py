@@ -407,6 +407,10 @@ def build(
                 # a run reaching one is stopped in the background.
                 await engine.check_budgets()
                 # end M4R Task 12
+                # M5 Task 18: a workflow parked on an executor problem whose
+                # executor changed (`workflow executor <id> python`) is kicked.
+                engine.rekick_executor_waits()
+                # end M5 Task 18
             except Exception:
                 log.exception("switchboard tick failed; will retry")
             # M4 Task 13a: its own try, so a failed tick above never keeps a
