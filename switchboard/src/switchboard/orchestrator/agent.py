@@ -29,6 +29,7 @@ from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.service import Core
 from switchboard.core.snapshot import (  # M4S final fix C: idle_summary, notes
     idle_summary,
+    orchestrator_title,  # M4S final fix C2
     status_snapshot,
     worker_notes,
 )
@@ -289,23 +290,23 @@ class Orchestrator:
                 return None
             # end M4 Task 16
             task = self.core.get_task(run.task_id)
-            title = agent_title(task)  # M4L Task 6 (ruling D2)
+            title = self._named(task)  # M4L Task 6; M4S final fix C2
             # M4S final fix C: the worker's summary, fenced as data.
             summary = fence("run_summary", self._idle_summary(run.id))
             return WakeEvent(
                 "run_idle",
-                f"Run {run.id} of task {task.id} ({title!r}) finished its turn "
+                f"Run {run.id} of task {task.id} ({title}) finished its turn "
                 f"and is idle. Its summary:\n{summary}",
             )
         if kind == "task_start_failed":
             task = self.core.get_task(data["task_id"])
-            title = agent_title(task)  # M4L Task 6 (ruling D2)
+            title = self._named(task)  # M4L Task 6; M4S final fix C2
             # M4S final fix C: the error can quote git or a worktree's
             # contents: fenced as data.
             error = fence("start_error", str(data.get("error", "")))
             return WakeEvent(
                 "task_start_failed",
-                f"Task {task.id} ({title!r}) could not start and is a draft "
+                f"Task {task.id} ({title}) could not start and is a draft "
                 f"again:\n{error}",
             )
         if kind == "question":
@@ -330,14 +331,24 @@ class Orchestrator:
             if run.step_id is not None:
                 return None
             task = self.core.get_task(run.task_id)
-            title = agent_title(task)  # M4L Task 6 (ruling D2)
+            title = self._named(task)  # M4L Task 6; M4S final fix C2
             return WakeEvent(
                 "question",
-                f"A {q.kind} question {q.id} from run {run.id} (task {title!r}) "
+                f"A {q.kind} question {q.id} from run {run.id} (task {title}) "
                 "was sent to the user directly. You cannot answer it; do not relay "
                 "it again.",
             )
         return None
+
+    # M4S final fix C2
+    def _named(self, task: Any) -> str:
+        """How a wake text names `task`: its title quoted (`agent_title`),
+        or fenced as data when a non-user wake wrote it."""
+        title = agent_title(task)
+        shown = orchestrator_title(self.core, task)
+        return repr(title) if shown == title else shown
+
+    # end M4S final fix C2
 
     def _idle_summary(self, run_id: str) -> str:
         return idle_summary(self.core, run_id)[:1500]  # M4S final fix C: shared

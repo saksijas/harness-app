@@ -1,5 +1,6 @@
 """Read-only status snapshot shared by /status and the orchestrator."""
 
+from collections.abc import Container, Iterable  # M4S final fix C2
 from datetime import timedelta  # M4b Task 13
 from typing import Any
 
@@ -14,9 +15,83 @@ OPEN_RUN_STATUSES = ("starting", "running", "waiting", "idle", "failed")
 LIST_CAP = 20
 
 
-def _task_row(task: Any) -> dict[str, str]:
+def _task_row(task: Any, non_user: Container[str] = ()) -> dict[str, str]:
     # M4L Task 6 (ruling D2): a Linear task shows `Linear issue ENG-1`.
-    return {"task_id": task.id, "title": agent_title(task), "repo": task.repo}
+    # M4S final fix C2: a title a non-user wake wrote, fenced (shown_title).
+    return {"task_id": task.id, "title": shown_title(task, non_user), "repo": task.repo}
+
+
+# M4S final fix C2
+# A non-user wake may still write a draft (create_task, create_delivery:
+# draft only, M4S Task 21), and its session wrote the title after reading
+# worker text. Such a title is data wherever it reaches an orchestrator
+# session: fenced in `status_snapshot` (the queue, drafts, runs and
+# deliveries lists: every wake's prompt, `status`, `reorder_queue`) and in
+# the wake texts that name the task (orchestrator/agent.py). It stays fenced
+# for the task's life, queued or started later. Titles from a user wake,
+# the operator and Linear (`agent_title`) are unchanged.
+TITLE_LABEL = "task_title"
+# On the task, written in the task's own transaction by the orchestrator's
+# create_task outside a user wake (orchestrator/drafts.py); data: `wake`.
+NON_USER_DRAFT = "task.non_user_draft"
+_ID_CHUNK = 400  # SQLite's parameter limit, with room
+
+
+def non_user_titles(core: Core, task_ids: Iterable[str]) -> set[str]:
+    """Of `task_ids`, the tasks whose title a non-user wake's session wrote:
+    - create_task: the task's NON_USER_DRAFT event;
+    - create_delivery: its `intake.brief` event says the orchestrator
+      admitted it and names no user message (M4 Wave 3 review B wrote
+      `message_id` for that; a user wake whose message id is unknown counts
+      too, which only fences more)."""
+    ids = list(dict.fromkeys(task_ids))
+    found: set[str] = set()
+    for at in range(0, len(ids), _ID_CHUNK):
+        chunk = ids[at : at + _ID_CHUNK]
+        marks = ",".join("?" * len(chunk))
+        rows = core.conn.execute(
+            "SELECT subject_id AS task_id FROM events"
+            f" WHERE subject_type = 'task' AND subject_id IN ({marks})"
+            " AND kind = ?"
+            " UNION SELECT w.task_id FROM workflows w JOIN events e"
+            " ON e.subject_type = 'workflow' AND e.subject_id = w.id"
+            f" WHERE w.task_id IN ({marks}) AND e.kind = 'intake.brief'"
+            " AND json_extract(e.data_json, '$.admitted_by') = 'orchestrator'"
+            " AND json_extract(e.data_json, '$.message_id') IS NULL",
+            (*chunk, NON_USER_DRAFT, *chunk),
+        ).fetchall()
+        found.update(str(row["task_id"]) for row in rows)
+    return found
+
+
+def shown_title(task: Any, non_user: Container[str]) -> str:
+    """The title an orchestrator session sees: `agent_title`, fenced as data
+    (one line) when the task is in `non_user` and not a Linear task (whose
+    title is Switchboard's own)."""
+    from switchboard.workflow.prompting import fence
+
+    title = agent_title(task)
+    if task.id not in non_user or task.linear_id is not None:
+        return title
+    return fence(TITLE_LABEL, " ".join(title.split()))
+
+
+def orchestrator_title(core: Core, task: Any) -> str:
+    """`shown_title` for one task."""
+    return shown_title(task, non_user_titles(core, (task.id,)))
+
+
+def _operator_title(title: str) -> str:
+    """Telegram's /status: a fenced title on one line, marked as an agent's
+    text (the fence's markers are for the model)."""
+    if not title.startswith(f"<<<DATA {TITLE_LABEL}: "):
+        return title
+    lines = title.split("\n")
+    body = lines[1] if len(lines) > 2 else ""
+    return f"[agent-written] {body}"
+
+
+# end M4S final fix C2
 
 
 def _run_persona(run: Any) -> str | None:
@@ -41,23 +116,33 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
     queue = core.list_tasks(("queued",))
     drafts = core.list_tasks(("draft",))
     pending = core.pending_questions()
+    # M4S final fix C2: the shown tasks whose title a non-user wake wrote
+    non_user = non_user_titles(
+        core,
+        [t.id for t in (*queue[:LIST_CAP], *drafts[:LIST_CAP])]
+        + [r.task_id for r in runs[:max_runs]],
+    )
+    # end M4S final fix C2
     return {
         "queue": [
             {
-                **_task_row(t),
+                **_task_row(t, non_user),  # M4S final fix C2
                 "mode": t.mode,
                 "persona": names.get(t.persona_id) if t.persona_id else None,
             }
             for t in queue[:LIST_CAP]
         ],
         "queue_total": len(queue),
-        "drafts": [_task_row(t) for t in drafts[:LIST_CAP]],
+        "drafts": [_task_row(t, non_user) for t in drafts[:LIST_CAP]],  # C2
         "drafts_total": len(drafts),
         "runs": [
             {
                 "run_id": r.id,
                 "task_id": r.task_id,
-                "title": agent_title(t) if (t := tasks.get(r.task_id)) else "",
+                # M4S final fix C2: shown_title (was agent_title)
+                "title": shown_title(t, non_user)
+                if (t := tasks.get(r.task_id))
+                else "",
                 "status": r.status,
                 "runtime": r.runtime,
                 "mode": t.mode if t else None,
@@ -136,6 +221,7 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
     # M4b Task 13: a stack review is not a delivery (stack_reviews below).
     wfs = [wf for wf in wfs if wf.kind == "deliver"]
     # end M4b Task 13
+    non_user = non_user_titles(core, [wf.task_id for wf in wfs[:LIST_CAP]])  # C2
     rows = []
     for wf in wfs[:LIST_CAP]:
         task = core.get_task(wf.task_id)
@@ -143,7 +229,8 @@ def _deliveries(core: Core, pending: list[Any]) -> dict[str, Any]:
         rows.append(
             {
                 "task_id": task.id,
-                "title": agent_title(task),  # M4L Task 6
+                # M4L Task 6; M4S final fix C2: shown_title (was agent_title)
+                "title": shown_title(task, non_user),
                 "repo": task.repo,
                 "status": wf.status,
                 "step": step.kind if step else None,
@@ -292,8 +379,10 @@ def format_status(snapshot: dict[str, Any]) -> str:
     lines: list[str] = []
     if runs:
         lines.append("Runs:")
+        # M4S final fix C2: _operator_title (an agent's title, one line)
         lines += [
-            f"• {r['run_id']} {r['status']} — {r['title']} ({r['runtime']})"
+            f"• {r['run_id']} {r['status']} — {_operator_title(r['title'])}"
+            f" ({r['runtime']})"
             for r in runs
         ]
         if runs_total > len(runs):
@@ -301,7 +390,9 @@ def format_status(snapshot: dict[str, Any]) -> str:
     if queue:
         lines.append(
             "Queue: "
-            + "; ".join(f"{t['task_id']} {t['title']}" for t in queue)
+            + "; ".join(  # M4S final fix C2: _operator_title
+                f"{t['task_id']} {_operator_title(t['title'])}" for t in queue
+            )
             + _more(queue_total, len(queue))
         )
     if drafts_total:
