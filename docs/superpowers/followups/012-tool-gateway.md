@@ -1,11 +1,18 @@
 # 012 — Tool gateway: one host-side door for every external tool (CLI first)
 
-**Status:** idea. It builds on M4S (005).
+**Status:** idea. It builds on M4S (005). Research-checked 2026-10-06; the new items are under "Next".
 **Added:** 2026-10-05, by the operator. Sources:
-- Uber Engineering, "Designing MCP Gateway: Uber's MCP Management Platform" (@UberEng, 2026-10-02). The operator pasted the full text. Uber reports 800+ MCP servers and 5,000+ tools.
+- Uber Engineering, "Designing MCP Gateway: Uber's MCP Management Platform", https://www.uber.com/us/en/blog/designing-mcp-gateway/ . The operator pasted the full text. Uber reports "over 800 MCP servers and over 5000 tools".
 - An X thread: "I've changed all the MCPs for a CLI, much faster" and "one CLI replaces 10 MCPs… token usage is much lower".
 
-These are third-party claims and are not verified here.
+**Verified 2026-10-06** ([radar report](../research/reports/2026-10-06-symphony-and-uber-gateway.md)):
+- The Uber article exists at that URL and is dated **2026-10-01** on the page (this file first said 2026-10-02, probably the date of the @UberEng post, which was not re-checked). Eight named authors.
+- The 800 and 5,000 figures are Uber's own, from one post; other outlets repeat them. They are a vendor claim.
+- Every Uber design point used below was found in the page text: tools disabled by default, owner-approved description diffs with rollback, Access Control System charter policies per caller actor type with per-tool overrides, PII redaction, rate limiting, user-token relay and third-party token exchange, Omni MCP's four tools, Response Projection, and `aifx` Code Mode as "the company default for MCP tool use in coding agents".
+- **Two differences from how this file reads.** (1) The article has no audit log: it says only "built-in observability and security". The audit line per call below is Switchboard's own requirement, not Uber's. (2) Uber's policy is per caller actor type (human, service, agent), set per server with per-tool overrides. It never says "role"; per-role is Switchboard's refinement.
+- The article does not mention prompt injection or sandboxing. It trusts tool responses apart from PII redaction. Switchboard keeps its own rule below: responses from outside are untrusted and fenced.
+
+Still unverified: the X thread's claims ("much faster", "token usage is much lower"), and the "1,000 tools / 40% fewer tokens" figures that some third-party pages quote (not on Uber's page).
 
 ## The idea in Switchboard terms
 
@@ -42,7 +49,7 @@ This follow-up makes the pattern general and explicit:
 | **Redaction of PII and sensitive data in tool responses.** | **Yes:** reuse `activity` redaction on every gateway response before the agent sees it. Responses from outside systems are treated as untrusted and fenced. |
 | **Response Projection:** the agent asks for only the fields it needs, and the gateway trims the response. | **Later.** Cheap token savings once tools return large objects. Start with file output plus grep. |
 | **Third-party servers:** the gateway relays the user token and exchanges it for the third-party token. The agent never holds either. | **Already our rule.** GitHub and Linear tokens stay with Core. The gateway generalises it: every credential lives on the host. |
-| **Hot config reload:** the data plane refreshes from the registry with no restarts. | **Yes:** the registry is Core data, read per call. |
+| **Hot config reload:** the data plane refreshes from the registry with no restarts. | **Yes:** the registry is Core data, read per call. A running session should still keep the version it started with (see "Next", item 1). |
 | **AutoCrawler:** IDL scanning plus LLM-written descriptions. | **No.** Switchboard has a handful of tools, so a hand-written registry is enough. |
 
 ## Revised first slice
@@ -84,3 +91,14 @@ Take the idea, not Uber's platform. Uber built theirs for hundreds of teams and 
 This is Uber's "Code Mode" at a personal scale.
 
 **Open:** which external tools does the operator actually use? Those become the first registry entries.
+
+## Next
+
+From the 2026-10-06 radar check, which compared 012 with Uber's article and with the host-side tool model in OpenAI's Symphony (`SPEC.md` §10.5, at commit `be10a1b`; [report](../research/reports/2026-10-06-symphony-and-uber-gateway.md)). Symphony runs tracker tools in the host and hides the token from the agent, as 012 does. In what I read it has no per-role policy, no per-call audit and no discovery step (not searched exhaustively), and its tools are broad passthroughs such as raw GraphQL (`linear_graphql`). Gaps worth adopting, each small:
+
+1. **Pin the registry per run (S).** Symphony binds tool specs and settings "to one session snapshot"; a reload applies only to future sessions (`SPEC.md:1096-1098`). Uber puts every description change behind an approved diff. Record the registry version and hash in the persona snapshot when a run starts and use that version for the whole run. This replaces "read per call" above for running sessions. A policy edit then never changes what a running agent may call, and each audit line can name the version.
+2. **Tool metadata (S).** Each registry entry states whether the tool can change external state, its scope, and its error behaviour (`SPEC.md:1115-1120`). The first tools are all read-only, so start with that flag; it gives the operator and the reviewer a one-glance view.
+3. **Fail fast on an unknown tool (S).** `sb-tool call <unknown>` returns a structured error at once and the run continues, so a typo cannot stall a run (`SPEC.md:1083-1089`, `1113-1114`). Cheap.
+4. **Server-level default with per-tool overrides (S, optional).** Uber sets policy per server, with per-tool overrides. A "linear: read" group enabled for a role in one setting keeps the config short as tools grow. Skip until the registry has more than a handful of entries.
+
+Not adopted: Uber's AutoCrawler (already ruled out above), and its trust in tool responses (Switchboard fences them). Response Projection stays "Later". Uber describes it as the model adding a field of nested paths that the gateway uses to trim the response, which probably adds schema tokens to every call (my inference, not Uber's figure); file output plus grep avoids that.
