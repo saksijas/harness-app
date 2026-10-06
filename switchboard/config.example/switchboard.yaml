@@ -188,6 +188,12 @@ sandbox:
 #   # Validation logs (first 5 MB of each command's output, kept). Absolute;
 #   # unset: <directory of db_path>/validation.
 #   validation_log_dir: /var/lib/switchboard/validation
+#   # M5: which executor runs newly admitted workflows (python, the default, or
+#   # langgraph); a workflow keeps the executor it was admitted with.
+#   executor: python
+#   # M5: the LangGraph "graph saves" file. Absolute, inside the state dir;
+#   # unset: <directory of db_path>/graph-saves.sqlite.
+#   graph_saves: /var/lib/switchboard/graph-saves.sqlite
 #
 # --- Linear intake (M4L) ------------------------------------------------------
 # Linear issues become deliveries (the M4 pipeline above). Off unless
