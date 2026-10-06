@@ -373,6 +373,52 @@ async def test_the_run_heartbeat_is_cores_and_names_tools_only(api, world):
     )
 
 
+# M4R final fix P (P5). Ways it can fail, written down before the code:
+# 8. A run that ended keeps an open tool call in its last snapshot (nothing
+#    closes it), and the minutes count against now: a stopped run reads
+#    "running: Bash 1,500 min, CPU advancing". The open tool and the CPU are
+#    live facts: only a starting or running run returns them. What the run
+#    last did (the minutes since output, tool and change) stays.
+async def test_a_finished_runs_heartbeat_has_no_open_tool_and_no_cpu(api, world):
+    core, clock = world.core, world.clock
+    t = core.create_task("Finished", "app", body="x")
+    run = core.create_run(t.id, "claude", "build", "claude-a", "/w", "sb/t")
+    opened = core.now()
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO run_heartbeats (run_id, last_output_at, last_tool_at,"
+            " last_git_change_at, git_fingerprint, git_probe, open_tools_json,"
+            " recent_tools_json, agent_seconds_since_git, pid, cpu_seconds,"
+            " cpu_changed_at, probe_error, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                run.id, opened, opened, opened, "f" * 40, "ok",
+                json.dumps([{"id": "tu_1", "name": "Bash", "opened_at": opened}]),
+                "[]", 0.0, 4242, 12.5, opened, None, opened,
+            ),
+        )  # fmt: skip
+    clock.tick(60)
+    for status in ("starting", "running"):
+        core.set_run_status(run.id, status)
+        hb = (await api.get(f"/api/runs/{run.id}")).json()["heartbeat"]
+        assert hb["open_tool"] == {"name": "Bash", "minutes": 1}, status
+        assert (hb["open_tools"], hb["cpu"]) == (1, "advancing"), status
+    clock.tick(25 * 60 * 60)  # a day later, the run ended meanwhile
+    for status in ("done", "stopped", "failed", "waiting", "idle"):
+        core.set_run_status(run.id, status)
+        r = await api.get(f"/api/runs/{run.id}")
+        hb = r.json()["heartbeat"]
+        assert hb["open_tool"] is None, status
+        assert (hb["open_tools"], hb["cpu"]) == (0, "unknown"), status
+        # what the run last did is still true, counted on Core's clock
+        assert hb["minutes_since_output"] == 25 * 60 + 1, status
+        assert hb["git_probe"] == "ok" and hb["stalls"] == 0, status
+        assert "Bash" not in r.text.split('"heartbeat"')[1], status
+    core.set_run_status(run.id, "running")  # a run reopened shows it again
+    hb = (await api.get(f"/api/runs/{run.id}")).json()["heartbeat"]
+    assert hb["open_tool"] == {"name": "Bash", "minutes": 25 * 60 + 1}
+
+
 # --- (6) the guard ----------
 
 

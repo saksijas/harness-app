@@ -1607,6 +1607,24 @@ class RunManager:
                 )
             case "no_progress" | "tool_loop":
                 return "retry", "Continue, then tell the run what to do differently."
+            # M4R final fix P (P7, expired window)
+            case "usage_limit" if facts.get("logged_out"):
+                login = (
+                    f"{account} is logged out: run `switchboard account login"
+                    f" {account}`"
+                )
+                if facts["others"]:
+                    free = facts["others"][0]
+                    return (
+                        "retry_other_account",
+                        f"{login}. {free} is free: retry the run there.",
+                    )
+                return "wait", f"{login}, then Continue."
+            case "usage_limit" if facts.get("window_passed"):
+                return "retry", (
+                    f"{account}'s limit window has passed; Continue should work now."
+                )
+            # end M4R final fix P
             case "usage_limit" if facts["others"]:
                 free = facts["others"][0]
                 return "retry_other_account", f"{free} is free: retry the run there."
@@ -1669,6 +1687,15 @@ class RunManager:
         if cause == "usage_limit":
             until = f" until {facts['resets_at']}" if facts["resets_at"] else ""
             detail = f"the account {run.account} is limited{until}; {detail}"
+            # M4R final fix P: say what it is (a logout, an expired window).
+            if facts.get("logged_out"):
+                detail = f"the account {run.account} is logged out; {verdict.detail}"
+            elif facts.get("window_passed"):
+                detail = (
+                    f"the account {run.account}'s limit window has passed;"
+                    f" {verdict.detail}"
+                )
+            # end M4R final fix P
         stall_id = new_id("stl")
         stall = {
             "id": stall_id,
@@ -1731,7 +1758,37 @@ class RunManager:
         if not limited:
             return verdict.cause, None, facts
         facts["others"] = self._other_accounts(run, "rate_limit")
+        # M4R final fix P: a logged-out account (P7) and a limit whose reset
+        # time has passed read as such, not as "limited until ...".
+        facts["logged_out"] = self._account_logged_out(run)
+        facts["window_passed"] = (
+            not facts["logged_out"]
+            and self._reset_has_passed(facts["resets_at"])
+        )
+        # end M4R final fix P
         return "usage_limit", verdict.cause, facts
+
+    # M4R final fix P
+    def _account_logged_out(self, run: Run) -> bool:
+        """The run's account is switched off as unusable: it is logged out,
+        and no reset time ends that."""
+        if not run.account:
+            return False
+        try:
+            return st.logged_out(st.get_state(self.core, run.account))
+        except KeyError:
+            return False
+
+    def _reset_has_passed(self, resets_at: str | None) -> bool:
+        """`resets_at` (a UTC ISO string) is not in the future."""
+        if not resets_at:
+            return False
+        try:
+            return datetime.fromisoformat(resets_at) <= self.core.clock()
+        except ValueError:
+            return False
+
+    # end M4R final fix P
 
     def _account_limited(self, run: Run) -> tuple[bool, str | None]:
         """(limited, reset time as a UTC ISO string or None)."""

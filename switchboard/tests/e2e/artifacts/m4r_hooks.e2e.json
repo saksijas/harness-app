@@ -20,14 +20,25 @@
             "manual",
             "cancel"
           ],
-          "detail": "the after_create hook setup failed (exit 3), so the build run was not started; its output is on the dashboard",
+          "detail": "the after_create hook setup failed (exit 3), so the build run was not started; its output is on the dashboard. To fix it: edit repos.yaml, restart the daemon, then Retry.",
           "exit_code": 3,
           "fatal": true,
           "hook": "setup",
           "outcome": "failed",
           "phase": "after_create"
         },
-        "step": "1 after_create fails: the build never starts"
+        "step": "1 after_create fails: the build never starts",
+        "telegram_keyboard": [
+          [
+            "Retry this step"
+          ],
+          [
+            "Take over manually"
+          ],
+          [
+            "Cancel delivery"
+          ]
+        ]
       },
       {
         "hooks_called": [
@@ -76,7 +87,7 @@
             "manual",
             "cancel"
           ],
-          "detail": "the before_publish hook check failed (exit 3), so nothing was pushed; its output is on the dashboard",
+          "detail": "the before_publish hook check failed (exit 3), so nothing was pushed; its output is on the dashboard. To fix it: edit repos.yaml, restart the daemon, then Retry.",
           "exit_code": 3,
           "fatal": true,
           "hook": "check",

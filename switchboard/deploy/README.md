@@ -1232,6 +1232,19 @@ string.
   `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME` and `LANG`. No Switchboard secret is passed.
   A script that posts to Slack reads its own token from its own file (for example
   `/etc/switchboard/hooks/slack.token`, `root:switchboard 0640`) and calls the API itself.
+  <!-- M4R final fix P -->
+  That directory does not exist yet; create it root-owned, so the daemon user can read
+  the token but never change the directory:
+
+  ```bash
+  install -d -o root -g root -m 0755 /etc/switchboard/hooks
+  ```
+
+  <!-- end M4R final fix P -->
+- **Changing one.** Editing `switchboard.yaml` (the `hooks.events` list) or the script's
+  path takes effect after `systemctl restart switchboard`: the daemon reads event hooks at
+  start. Editing the script's own file is read at the next run. A fatal event hook that
+  failed leaves a `hook_failed` question: fix it, restart the daemon, then Retry.
 - **How it ends.** A non-zero exit or `timeout_seconds` (default 30, at most 120) is a
   failure: recorded in `hook_runs` with the output's tail, shown on the task's Health
   card, and the work goes on. Set `fatal: true` only on `stalled`, `cap_reached` or
@@ -1824,6 +1837,19 @@ existing `env_keep` names), and there is no new doctor line.
 Reinstall `check-worker` first. The sudoers file, `check-worker-cli` and the other
 wrappers are unchanged: the new hook mode is the same wrapper with one more mode.
 
+<!-- M4R final fix P (P1) -->
+0. **Back up the database before the restart** (the daemon may keep running; this uses
+   SQLite's online backup, which is safe with the daemon's WAL). The new daemon migrates
+   the database to schema 9 at its first start, and an older build refuses a schema-9
+   database, so a rollback needs this copy:
+
+   ```bash
+   sudo -u switchboard /usr/bin/python3 -I -c 'import sqlite3; s = sqlite3.connect("/var/lib/switchboard/switchboard.db"); d = sqlite3.connect("/var/lib/switchboard/switchboard.db.pre-m4r"); s.backup(d); d.close()'
+   ```
+
+   (Use your `db_path` if it differs.) Keep the copy until the upgrade has run for a
+   while.
+<!-- end M4R final fix P -->
 1. Get the code without restarting: `cd /opt/switchboard/app && git pull`.
 2. The wrapper (step 4), the daemon still running the old code:
 
@@ -1852,7 +1878,8 @@ wrappers are unchanged: the new hook mode is the same wrapper with one more mode
    as before). Runs that were open keep running with fresh heartbeat clocks, so nothing
    stalls at boot; tasks that ran before the upgrade have no recorded usage. M5
    therefore takes migration 10.
-6. `switchboard doctor`. Eight new lines:
+6. `switchboard doctor`. Up to eight new lines (`codex cost` only with a Codex account,
+   `config ownership` only on a server):
 
    | line | OK when | WARN or FAIL, and the fix |
    | --- | --- | --- |
@@ -1870,9 +1897,25 @@ wrappers are unchanged: the new hook mode is the same wrapper with one more mode
 7. Checklist items 1 and 20, then the "M4R live checklist" (step 11) once, before you
    rely on it.
 
-Rollback: the old package ignores migration 9's tables (nothing is dropped). With the old
-`check-worker` the hook mode is refused (exit 64), so a fatal hook fails visibly instead
-of running unsandboxed.
+<!-- M4R final fix P (P1): an earlier text said a rollback needed nothing; it needs the backup -->
+**Rollback needs the step-0 backup.** An older build refuses the migrated database
+(`SchemaTooNew`: "database is at schema version 9; this build knows up to 8. Upgrade
+Switchboard."), so it cannot run on what the new daemon wrote. To roll back:
+
+1. `systemctl stop switchboard`, then move the schema-9 database aside, never deleting
+   it: `mv /var/lib/switchboard/switchboard.db /var/lib/switchboard/switchboard.db.m4r`,
+   and the same for its `switchboard.db-wal` and `switchboard.db-shm` files if they exist.
+2. Put the backup in its place: `install -m 0600 -o switchboard -g switchboard
+   /var/lib/switchboard/switchboard.db.pre-m4r /var/lib/switchboard/switchboard.db`.
+   Everything recorded after the upgrade (tasks, runs, stalls, usage, hook runs) stays
+   only in the moved-aside file.
+3. Put the previous release's code back (in `/opt/switchboard/app`: check out the commit
+   you upgraded from, then `uv sync`) and `systemctl start switchboard`.
+
+With the old `check-worker` the hook mode is refused (exit 64), so a fatal hook fails
+visibly instead of running unsandboxed.
+<!-- end M4R final fix P -->
+
 
 ## Appendix: laptop mode
 

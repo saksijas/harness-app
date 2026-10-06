@@ -431,6 +431,97 @@ async def test_a_later_allowed_rate_limit_is_not_a_usage_limit(env):
     assert stalls(env, run.id)[0]["cause"] == "silent"
 
 
+# M4R final fix P (P7, expired window). Ways it can fail, written down before
+# the code:
+# 15. A manual run on a logged-out (unusable) account reads "limited" and
+#     promises "retry once it can run again", a reset that never comes: it
+#     must say the account is logged out and the login command, and offer
+#     another account when one is free.
+# 16. A rejected rate limit whose reset time has passed reads "limited until
+#     <past time>" / "resets at <past time>: retry then": it must say the
+#     window has passed and Continue should work now.
+# 17. A real, future limit loses its reset time.
+async def test_a_logged_out_account_says_logged_out_and_names_the_login(env):
+    _, run = await start(env, work=False)
+    other = ({"claude-a", "claude-b"} - {run.account}).pop()
+    st.set_usable(env.core, run.account, False, "login check: not logged in")
+    assert await tick(env) == [run.id]
+    [q] = env.core.pending_questions()
+    login = f"`switchboard account login {run.account}`"
+    assert q.body["stall"]["cause"] == "usage_limit"  # the stored cause stays
+    assert q.body["recommended"] == "retry_other_account"
+    assert q.body["sentence"] == (
+        f"{run.account} is logged out: run {login}. {other} is free: retry the"
+        " run there."
+    )
+    assert f"the account {run.account} is logged out;" in q.body["detail"]
+    assert "limited" not in q.body["detail"] + q.body["sentence"]
+
+
+async def test_a_logged_out_account_with_none_free_promises_no_reset(env):
+    _, run = await start(env, work=False)
+    for alias in ("claude-a", "claude-b"):
+        st.set_usable(env.core, alias, False, "login check: not logged in")
+    assert await tick(env) == [run.id]
+    [q] = env.core.pending_questions()
+    assert q.body["recommended"] == "wait"
+    assert q.body["sentence"] == (
+        f"{run.account} is logged out: run `switchboard account login"
+        f" {run.account}`, then Continue."
+    )
+    text = q.body["detail"] + q.body["sentence"]
+    for word in ("limited", "resets", "until"):
+        assert word not in text
+    assert "other_accounts" not in q.body
+
+
+async def test_an_expired_rate_limit_window_says_continue_should_work_now(env):
+    _, run = await start(env, work=False)
+    other = ({"claude-a", "claude-b"} - {run.account}).pop()
+    st.set_typed_cooldown(env.core, other, T0 + timedelta(hours=5), "weekly", "x")
+    env.clock.t += timedelta(minutes=10)
+    passed = T0 + timedelta(minutes=5)
+    await env.manager.record_runtime_event(
+        run.id,
+        "run.runtime.rate_limit",
+        {"status": "rejected", "resets_at": int(passed.timestamp())},
+    )
+    assert await tick(env, minutes=11) == [run.id]
+    [q] = env.core.pending_questions()
+    assert q.body["recommended"] == "retry" and q.body["actions"][0] == "retry"
+    assert q.body["sentence"] == (
+        f"{run.account}'s limit window has passed; Continue should work now."
+    )
+    assert f"the account {run.account}'s limit window has passed;" in q.body["detail"]
+    assert st.utc_iso(passed) not in q.body["detail"] + q.body["sentence"]
+    assert "limited until" not in q.body["detail"]
+    assert "resets at" not in q.body["sentence"]
+
+
+async def test_a_future_rate_limit_keeps_its_reset_time(env):
+    _, run = await start(env, work=False)
+    other = ({"claude-a", "claude-b"} - {run.account}).pop()
+    st.set_typed_cooldown(env.core, other, T0 + timedelta(hours=5), "weekly", "x")
+    env.clock.t += timedelta(minutes=10)
+    later = T0 + timedelta(hours=2)
+    await env.manager.record_runtime_event(
+        run.id,
+        "run.runtime.rate_limit",
+        {"status": "rejected", "resets_at": int(later.timestamp())},
+    )
+    assert await tick(env, minutes=11) == [run.id]
+    [q] = env.core.pending_questions()
+    assert q.body["sentence"] == (
+        f"{run.account} resets at {st.utc_iso(later)}: retry then."
+    )
+    assert f"the account {run.account} is limited until {st.utc_iso(later)};" in (
+        q.body["detail"]
+    )
+
+
+# end M4R final fix P
+
+
 # --- 8: an account move or a reopen in flight ---------------------------------
 
 

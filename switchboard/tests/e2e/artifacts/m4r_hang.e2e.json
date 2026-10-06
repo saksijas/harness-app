@@ -173,6 +173,17 @@
           }
         ],
         "step": "2 the restart hangs: one workflow question, asked once",
+        "telegram_keyboard": [
+          [
+            "Continue (restart from checkpoint)"
+          ],
+          [
+            "Take over"
+          ],
+          [
+            "Scrap the delivery"
+          ]
+        ],
         "verdict": {
           "cause": "silent",
           "minute": 20.0

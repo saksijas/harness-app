@@ -94,6 +94,12 @@ def hook_failed_facts(w: M4R16World, q: dict) -> dict:
     assert body["labels"] == "hook_failed"
     assert HOOK_OUTPUT not in body["detail"] and HOOK_OUTPUT not in w.first_line(q)
     assert HOOK_OUTPUT in body["output_tail"]  # for the dashboard only
+    # M4R final fix P (P4): an open task keeps the repo's old hooks until the
+    # daemon restarts, so the detail says how to fix a hook.
+    assert body["detail"].endswith(
+        " To fix it: edit repos.yaml, restart the daemon, then Retry."
+    )
+    # end M4R final fix P
     return {
         "hook": body["hook"],
         "phase": body["phase"],
@@ -175,9 +181,18 @@ def test_m4r_hooks_lifecycle(tmp_path, monkeypatch):
         assert starts(w) == 1  # the planner only
         failed = w.step("build", "failed")
         assert failed is not None and failed["run_id"] is None
+        # M4R final fix P (P3): the keyboard Telegram was sent.
+        keyboard1 = w.keyboard(q1)
+        assert keyboard1 == [
+            ["Retry this step"],
+            ["Take over manually"],
+            ["Cancel delivery"],
+        ]
+        # end M4R final fix P
         w.record(
             "1 after_create fails: the build never starts",
             question=f1,
+            telegram_keyboard=keyboard1,  # M4R final fix P
             agent_sessions=starts(w),
             build_step=[failed["purpose"], failed["state"], failed["run_id"]],
             hooks_called=[[c["name"], c["phase"]] for c in w.hook_calls()],

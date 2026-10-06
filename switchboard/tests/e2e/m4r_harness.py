@@ -72,6 +72,7 @@ from switchboard.runtimes.base import UsageSample
 from switchboard.runtimes.fake import FakeRuntime
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import Agents, World
+from tests.telegram_fakes import CHAT  # M4R final fix P
 
 # tick_forever's sleep in an M4R world: held by the gate, never slept.
 GATED_SECONDS = 86_400.0
@@ -492,6 +493,58 @@ class M4RWorld(World):
             else "message"
             for m in self.telegram.sent
         ]
+
+    # M4R final fix P: the captured Telegram keyboard of a question, and a tap.
+    def _message_of(self, question: dict | str) -> dict | None:
+        """The Telegram message sent for the question: the one whose buttons'
+        callback data names it (`a:<question id>:<token>`)."""
+        qid = question if isinstance(question, str) else question["id"]
+        for m in self.telegram.sent:
+            for row in m.get("buttons") or []:
+                if any(f":{qid}:" in str(b.get("callback_data", "")) for b in row):
+                    return m
+        return None
+
+    def keyboard(self, question: dict | str, seconds: float = 10) -> list[list[str]]:
+        """The button labels, row by row, of the keyboard Telegram was sent
+        for the question (waits for the message)."""
+        message = self.wait(
+            lambda: self._message_of(question),
+            "the question's Telegram message",
+            seconds,
+        )
+        return [[b["text"] for b in row] for row in message["buttons"]]
+
+    def tap(self, question: dict | str, token: str, seconds: float = 10) -> str:
+        """Press the button with callback `token` of the question's Telegram
+        message (a callback update the channel polls) and return the answer
+        the channel gave the tap."""
+        qid = question if isinstance(question, str) else question["id"]
+        message = self.wait(
+            lambda: self._message_of(question),
+            "the question's Telegram message",
+            seconds,
+        )
+        before = len(self.telegram.acks)
+        self.telegram.updates.append(
+            [
+                {
+                    "update_id": 7000 + before,
+                    "callback_query": {
+                        "id": f"cb-final-p-{before}",
+                        "from": {"id": CHAT},
+                        "data": f"a:{qid}:{token}",
+                        "message": {
+                            "message_id": message["message_id"],
+                            "chat": {"id": CHAT, "type": "private"},
+                        },
+                    },
+                }
+            ]
+        )
+        self.wait(lambda: len(self.telegram.acks) > before, "the tap's answer", seconds)
+        return self.telegram.acks[before][1]
+    # end M4R final fix P
 
     def runs_of_step(self, step_id: str) -> list[dict]:
         return self.rows(

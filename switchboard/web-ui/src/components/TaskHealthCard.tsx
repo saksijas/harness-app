@@ -4,6 +4,7 @@
 // detail is Core-written; a hook's output tail is builder-influenced: both
 // are plain text, and the tail wraps inside its own box (phone width).
 import { Link } from "react-router";
+import { ApiError } from "../api/client";
 import { useTaskHealth } from "../api/queries";
 import type { BudgetPart, HookRun, StallRow, TaskBudget, TaskHealth, TopRun } from "../api/types";
 import { type CapKind, alias, amount, pair, stepWord, tokens } from "../lib/m4r";
@@ -19,9 +20,22 @@ const at = (iso: string | null | undefined) => (iso ? `${iso.slice(0, 16).replac
 
 export function TaskHealthCard({ taskId }: { taskId: string }) {
   const health = useTaskHealth(taskId);
-  // Loading, or a server without the route: the task page goes on without it.
-  if (!health.data) return null;
-  return <Health health={health.data} />;
+  if (health.data) return <Health health={health.data} />;
+  // M4R final fix P: a real error (a 500, a dropped connection) says so
+  // instead of leaving no card, which reads as a task with nothing to show.
+  if (health.isError && !(health.error instanceof ApiError && health.error.status === 404)) {
+    return (
+      <section className="card health" aria-labelledby="health-heading">
+        <h3 id="health-heading">Health</h3>
+        <p className="muted small" role="status">
+          Could not load health
+        </p>
+      </section>
+    );
+  }
+  // end M4R final fix P
+  // Loading, or a server without the route (404): the task page goes on without it.
+  return null;
 }
 
 function Health({ health }: { health: TaskHealth }) {

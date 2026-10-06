@@ -200,24 +200,32 @@ Each is a place where the code differs from the spec or the plan, or fills a gap
 | assertions on Claude usage segment names | `r_1:s-1` became `s-1` (Task 16) | the segment is the session id, so a resumed session in a later run continues its totals; see the first bug below |
 | `test_docs_m3c.py::test_the_m4r_doctor_lines_are_documented` | the strict xfail and `DOCS_PENDING_M4R_T17` removed (Task 17) | Task 14 had counted the eight lines as documented until the docs existed; they are documented now, so the test is a plain guard |
 | Claude per-turn usage cases | the reconcile commit (`bafd51f`, Task 4) pins the real sample shapes and counts a per-turn delta once | a turn was counted twice |
+| `test_m4r_render.py` manual cap and stall keyboards (final review fix P) | three long labels in one row became one row each, `[["Continue ..."], ["Stop ..."], ["Back to the queue"], ["Continue on another account"]]` | a label over 16 characters gets its own row; Scrap and Stop never share a row with Take over or Continue |
+| `test_m4r_render.py` hook questions (fix P, security review 4) | "Allow these hooks" is no longer a Telegram button of the `hook_config` question | Telegram shows counts, never the hooks; Allow is the dashboard's (its test is unchanged) |
+| `test_m4r_render.py`, `TaskHealthCard.test.tsx`, `QuestionCardM4r.test.tsx` token text (fix P) | "0.5M", "0.9M", "0.4M" became "500,000", "900,000", "360,000" tokens | millions only from 1,000,000 (a 100k cap read "0.1M of 0.1M") |
+| `test_checkpoint.py` (two assertions, fix P) | `stopped making progress` became `was stopped by Switchboard` | a cap restart is not "no progress"; the opening names no cause |
+| `tests/e2e/test_m4r_tool_loop.py` (two assertions, fix P) | the sentence "Say what to do differently in the note." became "Open Details to add a note for the restart." | Telegram cannot take a note |
 
 ## E2E artifacts
 
 `tests/e2e/artifacts/m4r_*.e2e.json`, sha1 prefixes at `94a7b08` (they do not change in
-Task 17):
+Task 17). Final review fix P regenerated six: `m4r_hang`, `m4r_tool_loop`,
+`m4r_usage_caps`, `m4r_hooks`, `m4r_hook_guard` and `m4r_browser` (the keyboards Telegram
+was sent, the hook fix line, the note sentence, token numbers under a million, the forged
+Allow tap); the rows below are the regenerated ones:
 
 | scenario | test | artifact | sha1 |
 | --- | --- | --- | --- |
-| 1 hang | `test_m4r_hang.py` (2) | `m4r_hang` | `694678b42e3e` |
+| 1 hang | `test_m4r_hang.py` (2) | `m4r_hang` | `0fca9ad4f443` |
 | 2 long command (Codex) | `test_m4r_long_command.py` (2) | `m4r_long_command` | `152d210129b3` |
-| 3 tool loop and no progress | `test_m4r_tool_loop.py` (2) | `m4r_tool_loop` | `20dada3f5e62` |
+| 3 tool loop and no progress | `test_m4r_tool_loop.py` (2) | `m4r_tool_loop` | `f0166ebfbc7c` |
 | 4 session gone and usage limit | `test_m4r_session_gone.py` (1) | `m4r_session_gone` | `232d30ac47ee` |
 | 5 manual run | `test_m4r_manual.py` (1) | `m4r_manual` | `5da561f6078f` |
 | 6 recovery | `test_m4r_recovery.py` (2) | `m4r_recovery` | `cae9d293560a` |
-| 7 usage and caps | `test_m4r_usage_caps.py` (5) | `m4r_usage_caps` | `76218d2a65a6` |
-| 8 hooks | `test_m4r_hooks.py` (2) | `m4r_hooks` | `89ff3e6f6647` |
-| 9 hook guard | `test_m4r_hook_guard.py` (3) | `m4r_hook_guard` | `64000e80dfb0` |
-| 10 phone (Playwright) | `web-ui/e2e/m4r.spec.ts`, `tests/e2e/m4r_server.py` | `m4r_browser` | `bc954bc42168` |
+| 7 usage and caps | `test_m4r_usage_caps.py` (5) | `m4r_usage_caps` | `f992abc8d3af` |
+| 8 hooks | `test_m4r_hooks.py` (2) | `m4r_hooks` | `6049056b9a8f` |
+| 9 hook guard | `test_m4r_hook_guard.py` (3) | `m4r_hook_guard` | `9864e38734b2` |
+| 10 phone (Playwright) | `web-ui/e2e/m4r.spec.ts`, `tests/e2e/m4r_server.py` | `m4r_browser` | `cac918267a4a` |
 | harness smoke | `test_m4r_harness_smoke.py` (1) | `m4r_harness_smoke` | `e7da37598684` |
 
 Scenarios 1-6 use `FakeRuntime`, a fake process probe and the scripted clock (the test
@@ -302,16 +310,23 @@ and into the ledger, and tune `config.example/switchboard.yaml`.
    (Task 16's finding; L1 shows what the real CLI does).
 4. **Flaky tests:** `test_stack_kind::test_a_crash_inside_the_findings_write_leaves_nothing`,
    and one E2E after the Task 12 merge that passed on rerun twice.
-5. **Wording for cap restarts.** `restart-v1` and the manual checkpoint say "stopped
-   making progress" for a restart after a cap (Task 12's gap).
-6. **A manual run is capped again after Take over.** After Take over on a capped delivery
-   the manual run is over the same cap at the next tick (Task 12's gap).
-7. **An expired rate-limit window still counts** within `silent_minutes` in the manual
-   policy (Task 15, not fixed).
-8. **A logged-out (unusable) account is labelled `usage_limit`**, so the question says
-   "at its usage limit", which is misleading (Task 15, not fixed).
-9. **`channels/render.action_label` and `labelled` are UNUSED** since Task 13 (kept, per
-   the no-delete rule; see the cleanup proposal).
+5. **Wording for cap restarts: fixed in the final review (fix P).** `restart-v1` and the
+   manual checkpoint no longer name a cause in their opening ("was stopped by
+   Switchboard"); Core's account of the cause follows (Task 12's gap).
+6. **A manual run is capped again after Take over (by design: the budget is cumulative).**
+   After Take over on a capped delivery the manual run is over the same cap at the next
+   tick (Task 12's gap); the cap's Extend, or raising `budget:`, is the way on.
+7. **An expired rate-limit window: reworded in the final review (fix P).** The manual
+   policy still labels the stall `usage_limit` within `silent_minutes` (Task 15), but the
+   question says "its limit window has passed; Continue should work now" instead of
+   "limited until <past time>".
+8. **A logged-out (unusable) account: reworded in the final review (fix P).** The question
+   says "<account> is logged out: run `switchboard account login <account>`" and promises
+   no reset; the stored stall cause is still `usage_limit` (a `logged_out` cause would
+   need a migration and the dashboard's tables).
+9. **`channels/render.action_label` is UNUSED** since Task 13 (kept, per the no-delete
+   rule; see the cleanup proposal). `labelled` is live: five call sites in
+   `channels/render.py` use it.
 10. **Doctor leaves `_doctor/` on the server**, a root-owned directory under the worktree
     root (`hook sandbox`).
 11. **Laptop event hooks need a non-group-writable directory chain** (decision 10).
@@ -321,6 +336,13 @@ and into the ledger, and tune `config.example/switchboard.yaml`.
     overrides, networked setup hooks in the builder's namespace, a Codex price table so
     dollar caps need no configuration, an orchestrator digest of stalls (follow-up 001's
     read model and digest).
+15. **Scrap has no confirmation step.** "Scrap the delivery" (and Cancel on the cap and
+    hook questions) cancels at one tap, on Telegram and the dashboard (final review; not
+    built).
+16. **Reset times are shown in UTC only** ("2026-10-06 09:30 UTC"), never in the
+    operator's zone (final review; not built).
+17. **Spec §6.1's "(plan, N changed files)" is not built.** The first-stall notice does not
+    say what the step had produced (final review; not built).
 
 ## Wave review
 
@@ -342,9 +364,8 @@ only after the operator approves.
   branch `switchboard-m4r`, `switchboard-m4r-plan`, and the matching directories under
   `.claude/worktrees/` (git shows that directory untracked). Everything on them is in
   `switchboard-m4r`'s history.
-- **UNUSED code:** `channels/render.py`'s `labelled` and `action_label` (marked UNUSED
-  since Task 13) and their tests, once the dashboard and Telegram have run a release on the
-  shared labels.
+- **UNUSED code:** `channels/render.py`'s `action_label` (marked UNUSED since Task 13) and
+  its tests, once the dashboard and Telegram have run a release on the shared labels.
 - **Fences:** the `# M4R Task <n>` comment fences in shared files can stay until M5 has
   rebuilt the engine around them; remove them with M5's own cleanup.
 - **Scratch:** `/tmp/m4r-openapi.json` (the OpenAPI diff), the controller's briefing and

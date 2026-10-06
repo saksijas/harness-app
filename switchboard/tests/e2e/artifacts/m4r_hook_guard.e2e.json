@@ -17,6 +17,7 @@
           "task_id": "t1"
         },
         "allowed_event_question": "q1",
+        "forged_allow_tap": "Review and allow these hooks on the dashboard.",
         "hooks_loaded_by_the_session": [
           {
             "command": "touch formatted",
@@ -49,7 +50,18 @@
           "retry",
           "fixup"
         ],
-        "step": "allow: the operator registers the exact set; the session loads it"
+        "step": "allow: the operator registers the exact set; the session loads it",
+        "telegram_keyboard": [
+          [
+            "Restore hook files"
+          ],
+          [
+            "Take over manually"
+          ],
+          [
+            "Cancel delivery"
+          ]
+        ]
       }
     ],
     "regression": [

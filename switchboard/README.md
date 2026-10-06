@@ -762,14 +762,20 @@ daemon restart does not reset it. The step closes and ONE workflow question asks
 to unblock it, listed first. **Take over** makes the task manual and keeps the worktree.
 **Continue (restart from checkpoint)** restarts again and takes an optional note that goes
 into the checkpoint; another stall asks again. **Scrap the delivery** cancels it. For a
-`usage_limit`, Continue becomes **Continue on another account** when one is free, or the
-question says when the limit resets; a limited account never restarts by itself. A manual
-run's second stall offers Continue, **Stop: the worktree is kept for you** and **Back to
-the queue**. `heartbeat.auto_restart: false` makes every stall ask.
+`usage_limit`, a delivery's question names the free account and its Continue runs the step
+there (never on the limited one), or says when the limit resets when none is free; a
+limited account never restarts by itself. A limit whose reset time has passed says "its
+limit window has passed; Continue should work now". An account that is logged out is not
+a limit: the question says "<account> is logged out: run `switchboard account login
+<account>`" and promises no reset (the stall row's cause still reads `usage_limit`). A
+manual run's second stall offers Continue, **Stop: the worktree is kept for you** and
+**Back to the queue**, and a manual run's question adds **Continue on another account**
+when one is free. `heartbeat.auto_restart: false` makes every stall ask.
 
 **Where to look.** The task page has a Health card: three bars against the caps, the stall
 list (cause, detail, outcome) and the hook runs; the run page has one heartbeat line ("last
-tool 2 min ago · last change 14 min ago · running: Bash 6 min, CPU advancing").
+tool 2 min ago · last change 14 min ago · running: Bash 6 min, CPU advancing"; the
+open tool and the CPU show only while the run is starting or running).
 `GET /api/tasks/<id>/health` returns the same (budget, stalls, the newest 50 hook runs
 with their output fenced) and the run's detail has its `heartbeat`. Telegram never gets
 tool summaries or arguments, file names, agent text or Linear titles: only the task's
@@ -805,7 +811,12 @@ key, and no orchestrator tool writes config. A hook is an argv list, never a she
 A fatal hook that fails fails the step with a `hook_failed` question (`retry_step`,
 `manual`, `cancel`; `retry_validation` for `before_publish`) and the run does not start or
 the push does not happen. A non-fatal one is recorded in `hook_runs`, shows a warning on the
-Health card, and the work goes on. The defaults follow one policy:
+Health card, and the work goes on. <!-- M4R final fix P (P4) -->To fix a failed hook: edit
+the config, restart the daemon, then Retry (the question's detail says "To fix it: edit
+repos.yaml, restart the daemon, then Retry."). An open task keeps its repo's hooks until
+the daemon restarts (a changed `repos.yaml` entry reaches only repos with no open task),
+so the restart is not optional; event-hook edits also need a restart (`switchboard.yaml`
+is read at start). <!-- end M4R final fix P -->The defaults follow one policy:
 
 | point | what runs | fatal? | configurable |
 | --- | --- | --- | --- |
@@ -841,8 +852,9 @@ file bytes). If they differ, nothing starts and a `hook_config` question lists t
 changed hooks (the command cut to 200 characters on the dashboard, counts only on
 Telegram): **Restore hook files** (`git checkout <base> -- <file>`, and a new file is moved
 aside as `<file>.switchboard-moved-<n>`, never deleted), **Allow these hooks** (records the
-fingerprint for this task: you registered the hook, the agent did not), Take over or
-Cancel. Read-only runs are unchanged (their checkouts are the base, or a candidate behind
+fingerprint for this task: you registered the hook, the agent did not; on the dashboard
+only, because Telegram shows counts and never the hooks, so Telegram has Restore, Take
+over, Cancel and the Details link), Take over or Cancel. Read-only runs are unchanged (their checkouts are the base, or a candidate behind
 M4's agent-config gate). A fresh manual run's start is not guarded. Account-level hook files
 (`CLAUDE_CONFIG_DIR/settings.json`, `CODEX_HOME/config.toml`) are operator config; doctor
 lists any hooks in them as INFO.

@@ -563,6 +563,16 @@ def test_m4r_usage_caps_token_cap_mid_run(tmp_path, monkeypatch):
         assert [r[3] for r in facts["top_runs"]] == [89_000, 24_000, 5_000]
         assert facts["plan"]["extend_budget"] == ["build", "restart"]
         assert facts["plan"]["publish_draft"] == ["publish", "initial"]
+        # M4R final fix P (P3): the keyboard Telegram was sent for the cap
+        # question: Take over and Cancel on rows of their own, Extend first.
+        keyboard = w.keyboard(q)
+        assert keyboard == [
+            ["Extend by 50% and continue"],
+            ["Take over"],
+            ["Cancel delivery"],
+            ["Publish draft (not approved)"],
+        ]
+        # end M4R final fix P
         stopped = w.run_of(cstep)
         assert stopped["status"] == "stopped"
         assert w.call(w.runtimes["codex"].session_pid, crun["id"]) is None
@@ -578,6 +588,7 @@ def test_m4r_usage_caps_token_cap_mid_run(tmp_path, monkeypatch):
             rows=rows,
             totals=led.after,
             question=facts,
+            telegram_keyboard=keyboard,  # M4R final fix P
             run=[stopped["status"], stopped["runtime"]],
             run_status_events=[
                 [e.get("status"), e.get("error_kind")]
@@ -836,6 +847,13 @@ def test_m4r_usage_caps_start_over_cap_and_manual_run(tmp_path, monkeypatch):
         mfacts = cap_facts(mq)
         assert mfacts["actions"] == ["retry", "stop"] and mfacts["plan"] == {}
         assert mfacts["cap"] == {"kind": "tokens", "used": 10_500, "cap": 10_000}
+        # M4R final fix P (P3): a manual run's cap keyboard, one label a row.
+        mkeyboard = w.keyboard(rq.id)
+        assert mkeyboard == [
+            ["Extend by 50% and continue"],
+            ["Stop: the worktree is kept for you"],
+        ]
+        # end M4R final fix P
         assert interrupted == [run.id] and run.id in claude.closed
         statuses = [
             [e.get("status"), e.get("error_kind")]
@@ -858,6 +876,7 @@ def test_m4r_usage_caps_start_over_cap_and_manual_run(tmp_path, monkeypatch):
         w.record(
             "2 a manual run over the cap: retry extends, a fresh session",
             question=mfacts,
+            telegram_keyboard=mkeyboard,  # M4R final fix P
             run_status_events=statuses,
             extensions=exts,
             fresh_session=spec.session_id is None,

@@ -317,6 +317,29 @@ def test_agent_text_is_only_inside_its_fences():
     assert c.text.index("operator_note") > c.text.index("previous_session_untrusted")
 
 
+# M4R final fix P (deliberate change of two assertions: this file's first
+# `stopped making progress` pins now read `was stopped by Switchboard`): a
+# restart after a cap, a usage limit or a hung tool is not "no progress". The
+# opening names no cause; Core's account after it does.
+def test_the_restart_opening_does_not_claim_the_session_made_no_progress():
+    for cause, detail in (
+        ("budget", "the token cap of 1,000,000 tokens was extended to 1,500,000"),
+        ("usage_limit", "the account reached its usage limit"),
+        ("tool_hung", "a Bash call ran 32 min with no CPU for 15 min"),
+        ("silent", "no output for 20 min"),
+    ):
+        step = restart(cause=cause, detail=detail)
+        head = outside_fences(step.text)
+        assert "making progress" not in head, cause
+        assert "was stopped by Switchboard" in head, cause
+        manual = cp.manual_checkpoint(
+            cause=cause, detail=detail, diff=facts(), last_summary="",
+            recent_tools=[], last_tool=None,
+        )  # fmt: skip
+        assert "making progress" not in outside_fences(manual), cause
+        assert "was stopped by Switchboard" in manual, cause
+
+
 # --- (5) a correction restart keeps its packets (F11) ------------------------
 
 
@@ -338,7 +361,7 @@ def test_a_correction_restart_carries_the_correction_whole():
     assert "vd_0123456789ab/p1" in head and "correction cycle 2 of 5" in head
     # Core's restart account first, then the step's own instructions, then
     # the restart's data.
-    assert c.text.index("stopped making progress") < c.text.index(original.text)
+    assert c.text.index("was stopped by Switchboard") < c.text.index(original.text)
     assert c.text.index(original.text) < c.text.index("<<<DATA diff_stat_untrusted")
 
 
@@ -592,7 +615,7 @@ def test_manual_checkpoint_shape():
         recent_tools=[{"tool": "Read", "summary": "a.py"}],
         last_tool="Read",
     )
-    assert text.startswith("A previous session of this run stopped making progress")
+    assert text.startswith("A previous session of this run was stopped by Switchboard")
     assert "# Task:" not in text and "approved_plan" not in text
     assert "<<<DATA plan" not in text and "<<<DATA criteria" not in text
     assert evil not in outside_fences(text)

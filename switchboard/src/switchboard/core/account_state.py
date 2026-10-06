@@ -291,6 +291,20 @@ def set_usable(core: Core, alias: str, usable: bool, reason: str = "") -> None:
     )
 
 
+# M4R final fix P (P7): a limit and a logout are different: a limit ends
+# (`cooldown_until`), a logout needs `switchboard account login`.
+def logged_out(state: AccountState) -> bool:
+    """The account is switched off as unusable. Only a login problem does
+    that: `set_usable(..., False)` is called for the health monitor's
+    LOGGED_OUT and `capacity.mark_unusable` for a run's `auth` failure (the
+    operator's `disable` is the separate `disabled` flag). A cooldown alone
+    is a limit, not a logout."""
+    return not state.usable
+
+
+# end M4R final fix P
+
+
 def last_unusable_reason(core: Core, alias: str) -> str | None:
     """The `reason` of the alias's latest `account.unusable` event ("" when
     it had none, e.g. a run that failed with `auth`); None when there is no
