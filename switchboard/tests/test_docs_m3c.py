@@ -222,7 +222,7 @@ DOCUMENTED_CHECKS = (
     "claude keychain",
     # M4R Task 14: the stall, cap and hook lines (M4R spec §13), produced in
     # server mode (codex_host; `config ownership` is server-only) and laptop
-    # mode below. Task 17 documents them (DOCS_PENDING_M4R_T17).
+    # mode below. Task 17 documents them in deploy/README.md.
     *(
         M4R_DOCTOR_LINES := (
             "heartbeat settings",
@@ -298,34 +298,21 @@ def test_documented_doctor_checks_are_ones_doctor_produces(
     )
     names |= {c.name for c in laptop}
     deploy, readme = DEPLOY.read_text(), (ROOT / "README.md").read_text()
-    # M4R Task 14: until Task 17 documents the M4R lines they count as
-    # documented here (doctor must still produce each); the strict xfail
-    # below fails as soon as they are, so Task 17 empties the set.
-    readme += "".join(f"`{n}`" for n in DOCS_PENDING_M4R_T17)
-    # end M4R Task 14
     for name in DOCUMENTED_CHECKS:
         assert f"`{name}`" in deploy + readme, f"{name} is not documented"
         assert name in names, f"doctor does not produce {name!r}"
 
 
-# M4R Task 14: the M4R lines' clean world (injected probes, no real /proc),
-# and the docs Task 17 owes.
-from pytest import mark as pytest_mark  # noqa: E402
-
+# M4R Task 14: the M4R lines' clean world (injected probes, no real /proc).
 from tests.test_doctor import m4r_stall_world  # noqa: E402, F401
 
-DOCS_PENDING_M4R_T17 = frozenset(M4R_DOCTOR_LINES)
 
-
-@pytest_mark.xfail(
-    strict=True,
-    reason="M4R Task 17 documents the M4R doctor lines; then empty "
-    "DOCS_PENDING_M4R_T17 and drop this marker",
-)
+# M4R Task 17: the M4R doctor lines are documented (the pending set and its
+# strict xfail from Task 14 are gone).
 def test_the_m4r_doctor_lines_are_documented() -> None:
     text = DEPLOY.read_text() + (ROOT / "README.md").read_text()
-    missing = [n for n in sorted(DOCS_PENDING_M4R_T17) if f"`{n}`" not in text]
-    assert not missing, f"not documented yet: {missing}"
+    missing = [n for n in sorted(M4R_DOCTOR_LINES) if f"`{n}`" not in text]
+    assert not missing, f"not documented: {missing}"
 
 
 # end M4R Task 14

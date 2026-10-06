@@ -1,6 +1,6 @@
 # 006 — Stall recovery (M4R)
 
-**Status:** planned (M4R): [design](../specs/2026-10-05-switchboard-m4r-stall-recovery-design.md), [plan](../plans/2026-10-05-switchboard-m4r-stall-recovery.md). It follows M4S and comes before M5. It takes over the stall half of 001.
+**Status:** shipped (M4R, PR pending): [design](../specs/2026-10-05-switchboard-m4r-stall-recovery-design.md), [plan](../plans/2026-10-05-switchboard-m4r-stall-recovery.md), [execution record](../plans/2026-10-05-switchboard-m4r-stall-recovery-execution.md). It followed M4S and comes before M5. It took over the stall half of 001. The live checklist (L1-L12) is pending the operator; the open items are in the execution record.
 **Added:** 2026-10-05, by the operator.
 
 ## Asked for

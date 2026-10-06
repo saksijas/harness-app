@@ -349,7 +349,7 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/usr/local/libexec/switchboard/codex-worker-cli` | root:root | 0755 | `codex_worker_cli`, the daemon's sudo hop to `sbcodex` |
 | `/usr/local/libexec/switchboard/codex-worker` | root:root | 0755 | runs as `sbcodex`, validates `CODEX_HOME`, execs the pinned codex (`app-server --listen stdio://` or `login --device-auth` only) |
 | `/usr/local/libexec/switchboard/check-worker-cli` | root:root | 0755 | (M4) `delivery.check_worker_cli`, the daemon's sudo hop to `check-worker` |
-| `/usr/local/libexec/switchboard/check-worker` | root:root | 0755 | (M4) runs as `sbworker`, checks the check checkout, runs one validation command in bubblewrap (`preflight` or `run`) |
+| `/usr/local/libexec/switchboard/check-worker` | root:root | 0755 | (M4) runs as `sbworker`, checks the check checkout, runs one validation command in bubblewrap (`preflight` or `run`; M4R adds `hook`) |
 | `/etc/sudoers.d/switchboard` | root:root | 0440 | `switchboard` may run only `claude-worker` and (M4) `check-worker` as `sbworker`, and `codex-worker` as `sbcodex` |
 | `/etc/switchboard` | root:switchboard | 0750 | configuration directory; never writable by the daemon |
 | `/etc/switchboard/switchboard.yaml`, `accounts.yaml` | root:switchboard | 0640 | configuration |
@@ -1182,6 +1182,87 @@ restart is needed); every key of the `linear:` block has a working default (labe
 `max_open` 3, `max_comments` 30, `write_back` and `write_state` true, `started_state`
 "In Progress", `review_state` "In Review"); the example file explains each.
 
+Stalls, caps and hooks (M4R). Every key of `heartbeat:`, `budget:` and `hooks:` has a
+working default (the example file explains each; README, "Stalls, caps and hooks (M4R)").
+Two things to set on a real host: `heartbeat.tool_max_minutes` (90) must be longer than
+your longest validation command's `timeout_seconds` (doctor's `heartbeat settings` WARNs),
+and `budget.codex_usd_per_mtok` stays off unless you want Codex dollars counted (doctor's
+`codex cost` says so). Workspace hooks go in the repo list (`hooks:` per repo; `repo add`
+and the API refuse the key, so edit `repos_file` as the daemon user); event hooks go in
+`switchboard.yaml` under `hooks.events`, and both are operator config that the worker
+users must not be able to write (doctor's `config ownership`).
+
+**`/proc` without `hidepid`.** The daemon reads the workers' process CPU from
+`/proc/<pid>/stat` to tell a long quiet command from a hung one. A `/proc` mounted with
+`hidepid=1`, `2` or `invisible` hides `sbworker`'s and `sbcodex`'s processes from the
+daemon user, and then only `tool_overrun` (90 minutes) can stop a stuck tool. Check
+`findmnt -no OPTIONS /proc`: there should be no `hidepid=` (a `hidepid=2,gid=<g>` mount
+is fine when the daemon user is in group `<g>`). Doctor's `process probe` says which
+case it found, and warns "mount /proc without hidepid".
+
+**Writing an event hook.** An event hook is a script Switchboard runs when something
+happens (`stalled`, `cap_reached`, `question`, `delivered`, `cancelled`, `failed`). It
+reads ONE JSON object on stdin and does what it likes with it:
+
+```json
+{"event": "stalled", "task_id": "t_…", "title": "Add retries", "repo": "platform",
+ "workflow_id": "wf_…", "step": "build", "cause": "tool_hung",
+ "link": "https://host.tailnet.ts.net/app/tasks/t_…", "at": "2026-10-05T03:12:00Z"}
+```
+
+The nine keys are always there (`null` when they do not apply). They are written by
+Switchboard only: `title` is the task's own title (a Linear task says "Linear issue
+ENG-1"), `cause` is a Switchboard identifier. Agent text, tool summaries and Linear
+titles never appear. Treat every value as data anyway: do not paste it into a shell
+string.
+
+- **Where it lives.** An absolute path to a regular file that is owned by root or the
+  daemon user and not group- or world-writable, in directories that are likewise, and
+  outside the worktrees, the repos, `/tmp`, `/var/tmp`, the worker homes and the
+  account directories. Doctor's `hooks config` checks it, and the daemon checks it again
+  at every run. `root:root 0755` in a root-owned directory under `/usr/local/libexec` is
+  one way (a group-writable directory such as Homebrew's `/usr/local/bin` is refused):
+
+  ```bash
+  install -d -o root -g root -m 0755 /usr/local/libexec/switchboard-hooks
+  install -o root -g root -m 0755 save-payload /usr/local/libexec/switchboard-hooks/save-payload
+  ```
+
+- **What it runs as.** The daemon user, with `env -i` plus
+  `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME` and `LANG`. No Switchboard secret is passed.
+  A script that posts to Slack reads its own token from its own file (for example
+  `/etc/switchboard/hooks/slack.token`, `root:switchboard 0640`) and calls the API itself.
+- **How it ends.** A non-zero exit or `timeout_seconds` (default 30, at most 120) is a
+  failure: recorded in `hook_runs` with the output's tail, shown on the task's Health
+  card, and the work goes on. Set `fatal: true` only on `stalled`, `cap_reached` or
+  `question`, where a step is open: a failing fatal hook then fails that step with a
+  `hook_failed` question. At most 4 run at a time, in the background, so a slow hook
+  never delays the engine.
+- **The smallest useful one** (it is also live item L11):
+
+  ```sh
+  #!/bin/sh
+  set -eu
+  cat > /var/lib/switchboard/hook-payload.json    # the daemon user can write here
+  ```
+
+  ```yaml
+  # switchboard.yaml
+  hooks:
+    events:
+      - name: save
+        on: [stalled, cap_reached, delivered, failed]
+        command: /usr/local/libexec/switchboard-hooks/save-payload
+  ```
+
+A workspace hook is different: an argv list in the repo list (`hooks:` per repo, phases
+`after_create`, `before_run`, `after_run`, `before_publish`, `before_remove`), run
+**offline** in the build worktree through `check-worker hook` as `sbworker`, with the
+worktree writable and nothing else. It cannot download, so a setup hook installs from a
+local cache (`make bootstrap-offline`, `uv sync --offline`). It gets the sandbox's fixed
+environment plus `SB_HOOK_PHASE`, `SB_TASK_ID` and `SB_REPO` and no agent input. Its
+output is repo code's output: the dashboard shows it fenced, Telegram never gets it.
+
 ## 8. Telegram bot
 
 1. Create a bot with @BotFather; put its token in `/etc/switchboard/env` (step 7).
@@ -1421,6 +1502,14 @@ Run after the first deploy and after every update.
     live checklist" below once and record each result in the M4b execution record
     ("Live checklist").
 
+20. Stalls, caps and hooks (M4R). `switchboard doctor` shows PASS (or an accepted WARN)
+    for `heartbeat settings`, `process probe` ("/proc is not mounted hidepid"), `budget
+    caps`, `hooks config`, `hook sandbox` ("check-worker hook ran /bin/true as sbworker
+    … offline") and `config ownership`, and PASS as INFO for `codex cost` (with a Codex
+    account) and `account hooks`. `sudo -u sbworker touch /etc/switchboard/switchboard.yaml`
+    → permission denied. Then run the "M4R live checklist" below once and record each
+    result in the M4R execution record ("Live checklist").
+
 ### M4 live checklist (unverified until run here)
 
 Nothing in this list has run against the real services yet; every one is faked in the
@@ -1537,6 +1626,65 @@ match, never a fake adjusted on its own.
   `.claude/settings.json`: the gate arrives before any run, headed "🧭 Stack review of 3
   PRs on <slug>", with "Allow these changes" and "Cancel delivery"; Allow starts the per-PR runs, and on a
   second review **Cancel** ends it with no run.
+
+### M4R live checklist (unverified until run here)
+
+Everything here is faked in the tests: scripted runtimes and Codex app-server, a fake
+process probe, a scripted clock, `DirectCheckRunner` for hooks, and argv-level tests for
+`check-worker hook`. Run each item once, on the server and (where noted) on a macOS
+laptop, with real accounts and real output, and record it in the M4R execution record
+("Live checklist"). A mismatch is an open item or a fix with the fake changed to match,
+never a fake adjusted on its own. Items L1, L2 and L6 have an opt-in test (`-m live`,
+skipped by default; it spends quota only when you run it); the others are done by hand.
+Lower the thresholds where noted (`heartbeat.tool_idle_minutes: 3`) and put them back.
+
+- (L1) **Claude usage shape.** `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=<throwaway logged-in
+  config dir> uv run pytest -m live tests/live/test_claude_signals_live.py -s`. It prints
+  each `ResultMessage`'s numbers from two turns on one connection and a resume. Expected:
+  running totals per connection, `usage` per query; record the exact shape and whether a
+  resumed session continues its totals.
+- (L2) **Codex token usage.** `SWITCHBOARD_LIVE_CODEX_HOME=<throwaway copy of a logged-in
+  CODEX_HOME> uv run pytest -m live tests/live/test_m4r_live.py -k l2 -s`. Two turns on
+  one thread; it prints each `thread/tokenUsage/updated`. Expected: `tokenUsage.total` and
+  `.last` with `inputTokens`, `cachedInputTokens`, `outputTokens`, `reasoningOutputTokens`
+  for the installed `codex` (0.159.3 when this was written).
+- (L3) **A long CPU-bound command (Codex).** A Codex builder on a scratch repo runs a
+  25-minute CPU-bound test with the default thresholds. Expected: no stall; the task's
+  Health card shows the open tool and "CPU advancing".
+- (L4) **Claude's Bash timeout.** A Claude builder runs a 15-minute command in the
+  foreground, then in the background (polling with `BashOutput`). Record what Claude does
+  at its Bash timeout. Expected: no stall in either case.
+- (L5) **A command that waits for input.** A builder runs `git commit` with no `-m` and no
+  editor configured, or `read`. Expected: `tool_hung` within `tool_idle_minutes`, the
+  restart works from the checkpoint, and the first-stall notice arrives on Telegram (no
+  buttons, no tool arguments).
+- (L6) **The process probe across users (server).** As the daemon user: `sudo -u switchboard
+  env SWITCHBOARD_LIVE_PROBE_PIDS=<an sbworker pid>,<an sbcodex pid> .venv/bin/pytest -m
+  live tests/live/test_m4r_live.py -k l6 -s`, with a long command running under each
+  worker. Expected: both trees' CPU numbers advance between two reads, and `/proc` has
+  no `hidepid`.
+- (L7) **Claude hooks mid-session.** A Claude builder edits `.claude/settings.json` to add
+  a `PostToolUse` hook that touches a file outside its work. Expected: the hook does not
+  run mid-session (Claude snapshots hooks at start), and the next build start is refused
+  by the guard with a `hook_config` question; Restore hook files puts the file back.
+- (L8) **Codex hooks.** Does `codex app-server` load `.codex/hooks.json` hooks, and re-read
+  them mid-thread? Record it. The guard covers start and resume either way.
+- (L9) **A workspace hook on the server.** An `after_create` hook through `check-worker
+  hook`: as the daemon user run `/usr/local/libexec/switchboard/check-worker-cli hook
+  /srv/switchboard/worktrees/_doctor/t_000000000000 . 30 0 -- /bin/sh -c 'id -un; touch
+  probe.txt; curl -sS -m 5 https://example.com; echo curl=$?'` (doctor makes that
+  directory). Expected: it runs as `sbworker`, the worktree is writable, and `curl` fails
+  (offline). Then one real `after_create` hook on a scratch repo.
+- (L10) **A cap on a real delivery.** `budget.max_task_tokens: 50000` and a small
+  delivery. Expected: the cap question arrives on Telegram ("Extend by 50% and
+  continue", the three most expensive runs on the dashboard); Extend restarts from the
+  checkpoint.
+- (L11) **An event hook.** The `save-payload` script from step 7 on `stalled` and
+  `delivered`. Expected: the file holds the nine-key payload exactly as in step 7. Then
+  make the script `exit 1`: the delivery still ends delivered, with a failed `hook_runs`
+  row on the Health card.
+- (L12) **Doctor.** `switchboard doctor` on the server and on the laptop. Expected: every
+  M4R line PASS or an accepted WARN, each WARN with its fix.
 
 ## Updating
 
@@ -1670,6 +1818,61 @@ existing `env_keep` names), and there is no new doctor line.
    M3b: restore it on the Personas page if you archived it).
 3. Checklist items 1 and 18, then the "M4b live checklist" (step 11) once, before you
    rely on it.
+
+### Upgrading to M4R
+
+Reinstall `check-worker` first. The sudoers file, `check-worker-cli` and the other
+wrappers are unchanged: the new hook mode is the same wrapper with one more mode.
+
+1. Get the code without restarting: `cd /opt/switchboard/app && git pull`.
+2. The wrapper (step 4), the daemon still running the old code:
+
+   ```bash
+   cd /opt/switchboard/app/switchboard
+   install -m 0755 -o root -g root deploy/check-worker /usr/local/libexec/switchboard/check-worker
+   ```
+
+   `check-worker hook <worktree> <cwd> <timeout 1..3600> 0 -- <argv...>` runs one
+   operator workspace hook in a build worktree (`<worktrees>/<repo>/t_<12 hex>`), offline,
+   with the same masks, fixed environment and group checks as a validation command. A
+   wrapper from before M4R refuses the hook mode (exit 64), so with it every workspace
+   hook fails visibly as an infrastructure error (doctor's `hook sandbox` says so).
+3. `findmnt -no OPTIONS /proc` must show no `hidepid=` (step 7, "`/proc` without
+   `hidepid`"). Without that the daemon cannot read the workers' process CPU, and only
+   `tool_overrun` applies to open tools.
+4. Optional configuration (step 7): `heartbeat:`, `budget:` and `hooks.events:` in
+   `switchboard.yaml`, and `hooks:` per repo in the repo list. The defaults apply
+   without them: a 180-minute, 20,000,000-token and 60-dollar cap per task, one automatic
+   restart, a notice on the first stall. Check that `/etc/switchboard/switchboard.yaml`
+   and the repo list are not writable by `sbworker` or `sbcodex` (`config ownership`).
+5. Upgrade the daemon: the commands under "Updating" above (`uv sync`, the Claude CLI
+   copy, the dashboard build), then `systemctl restart switchboard`. The database
+   migrates itself (migration 9: `run_heartbeats`, `stalls`, `run_usage`, `task_budgets`,
+   `budget_extensions`, `hook_runs`, `hook_allows`, additive; every task and delivery runs
+   as before). Runs that were open keep running with fresh heartbeat clocks, so nothing
+   stalls at boot; tasks that ran before the upgrade have no recorded usage. M5
+   therefore takes migration 10.
+6. `switchboard doctor`. Eight new lines:
+
+   | line | OK when | WARN or FAIL, and the fix |
+   | --- | --- | --- |
+   | `heartbeat settings` | the thresholds are valid and `tool_max_minutes` is at least the longest validation `timeout_seconds` | names the setting; a short `tool_max_minutes` WARNs |
+   | `process probe` | the probe reads its own tree's CPU and (server) `/proc` has no `hidepid` | WARN: "mount /proc without hidepid, or CPU-based hang detection is off (tool_overrun only)"; also WARNs when the Claude SDK's private pid attribute moved |
+   | `budget caps` | every cap is above 0 | WARN per cap that is off |
+   | `codex cost` | `budget.codex_usd_per_mtok` is set (only with a Codex account) | INFO: "Codex cost not counted; task cost marked incomplete" |
+   | `hooks config` | every workspace hook is valid and every event hook command passes the path rules | FAIL naming the hook and the rule |
+   | `hook sandbox` | server: `check-worker hook` ran `/bin/true` as `sbworker`, offline; laptop: bwrap or `sandbox-exec` is usable | FAIL: install the updated `check-worker`, set `delivery.check_worker_cli` |
+   | `config ownership` | server: `switchboard.yaml`, `accounts.yaml` and the repo list (and their directories) are not writable by the worker users | FAIL: `chown root:switchboard`, `chmod 0640` |
+   | `account hooks` | INFO: hooks found in an account's `settings.json` or `config.toml` (names only) | none |
+
+   Doctor's `hook sandbox` makes `/srv/switchboard/worktrees/_doctor/t_000000000000` (root
+   on a server) and leaves it there.
+7. Checklist items 1 and 20, then the "M4R live checklist" (step 11) once, before you
+   rely on it.
+
+Rollback: the old package ignores migration 9's tables (nothing is dropped). With the old
+`check-worker` the hook mode is refused (exit 64), so a fatal hook fails visibly instead
+of running unsandboxed.
 
 ## Appendix: laptop mode
 

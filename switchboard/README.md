@@ -712,6 +712,141 @@ non-delivery workflow; every M4b E2E artifact records no forbidden `gh` call and
 unchanged remote refs. Nothing in the live checklist has run against real GitHub yet
 (deploy/README.md, step 11).
 
+## Stalls, caps and hooks (M4R)
+
+A run that stops making progress is found by Core from facts it measured itself, never
+from the agent's own story. A stalled step restarts once from a checkpoint and then asks.
+A task that uses too much time, too many tokens or too much money stops and asks. The
+operator can run their own scripts at fixed points of a delivery, and
+agents cannot register hooks. Migration 9 adds `run_heartbeats`, `stalls`, `run_usage`, `task_budgets`,
+`budget_extensions`, `hook_runs` and `hook_allows` (additive). The code is in
+`core/heartbeat.py`, `procprobe.py`, `stalls.py`, `usage.py`, `caps.py`, `hooks.py`,
+`hook_guard.py` and `workflow/checkpoint.py`. Every threshold below is a setting with
+the default shown; the keys are in `config.example/switchboard.yaml`. Nothing has run
+against real accounts or the server yet (deploy/README.md, item 20 and the "M4R live
+checklist").
+
+**What counts as a stall.** Every tick (10 seconds) Core judges each running run from
+what it measured: the last output, the last tool call, which tools are open and the CPU
+of their processes, and the last change in the worktree (git, probed every 60 seconds,
+ignoring `.switchboard/`). The first match wins:
+
+| cause | when | what to do |
+| --- | --- | --- |
+| `session_gone` | the agent process is gone, or the runtime has no session, for 120 s mid-turn | Continue; if it repeats, `switchboard doctor` |
+| `tool_overrun` | a tool has been open for 90 min (`tool_max_minutes`), whatever its CPU | Take over; for a long suite, raise `tool_max_minutes` |
+| `tool_hung` | a tool is open and its processes used no CPU for 15 min (`tool_idle_minutes`) | Take over: it likely waits for input or a lock |
+| `silent` | no open tool, and no output, tool call or change for 20 min (`silent_minutes`, else `stall_minutes`) | Continue |
+| `tool_loop` | the last 12 tool calls (`loop_window`) hold at most 2 distinct actions (`loop_distinct_max`), with no change and no agent message | Continue, with a note |
+| `no_progress` | a build run has had 45 agent-minutes (`no_progress_minutes`) with no change to the worktree; time inside an open tool does not count | Continue, with a note |
+
+A command that is quiet but still using CPU is not a stall. If the account has an active
+cooldown, is unusable or reported a rejected rate limit in the last `silent_minutes`, the
+label becomes `usage_limit` and the measured cause is kept as `underlying`. Where the
+host cannot measure process CPU (no `/proc`, a `/proc` mounted with `hidepid`, or Claude's
+private pid attribute moved), only `tool_overrun` applies to open tools; doctor says so.
+
+**First stall.** It is recorded (a `stalls` row, `run.stalled`), the run is stopped and the
+step restarts once, in the same worktree, in a fresh session (purpose `restart`, template
+`restart-v1`). The prompt carries what happened, the approved plan, the current diff
+(`git diff --stat` in full, `git status`, and at most 24 KiB of diff) and the stalled
+step's own prompt, last summary and last ten tool names; everything the agent wrote is
+fenced as untrusted. Telegram gets one notice with no buttons ("⏸ Build of "<title>"
+stalled: … Restarted once from the checkpoint"). A restart that cannot start (a fatal
+hook, the hook guard) is recorded as `restart_refused` and asks. A manual run restarts
+once the same way, from its task's prompt, the worktree diff and its last summary.
+
+**Second stall.** The count is in the database per lineage (a chain of restarts), so a
+daemon restart does not reset it. The step closes and ONE workflow question asks
+(`error_kind: stalled`): the cause, the numbers Core measured and the action most likely
+to unblock it, listed first. **Take over** makes the task manual and keeps the worktree.
+**Continue (restart from checkpoint)** restarts again and takes an optional note that goes
+into the checkpoint; another stall asks again. **Scrap the delivery** cancels it. For a
+`usage_limit`, Continue becomes **Continue on another account** when one is free, or the
+question says when the limit resets; a limited account never restarts by itself. A manual
+run's second stall offers Continue, **Stop: the worktree is kept for you** and **Back to
+the queue**. `heartbeat.auto_restart: false` makes every stall ask.
+
+**Where to look.** The task page has a Health card: three bars against the caps, the stall
+list (cause, detail, outcome) and the hook runs; the run page has one heartbeat line ("last
+tool 2 min ago · last change 14 min ago · running: Bash 6 min, CPU advancing").
+`GET /api/tasks/<id>/health` returns the same (budget, stalls, the newest 50 hook runs
+with their output fenced) and the run's detail has its `heartbeat`. Telegram never gets
+tool summaries or arguments, file names, agent text or Linear titles: only the task's
+title, tool names, counts, durations, account aliases and times.
+
+**Caps and Extend.** Usage is recorded from both runtimes as deltas per session segment
+(a total that goes down is never subtracted; a resumed session's totals are not counted
+twice). Claude reports cost; Codex reports tokens only, so a task's dollar figure is
+complete only when `budget.codex_usd_per_mtok` prices Codex, and the Health card marks
+it incomplete otherwise. The caps are per task, all its runs together:
+
+| setting | default | counts |
+| --- | --- | --- |
+| `budget.max_task_minutes` | 180 | agent time (a run starting or running; waiting on you is not counted) |
+| `budget.max_task_tokens` | 20,000,000 | input, output and cache-write tokens |
+| `budget.max_task_cost_usd` | 60.0 | Claude's reported cost plus Codex's estimate |
+| `budget.extend_percent` | 50 | what Extend adds to the cap that was reached |
+
+A cap of 0 is off (doctor WARNs). The defaults are guesses; the execution record lists the
+first deliveries' real usage for tuning them. Caps are checked every tick and before an
+agent step starts. At a cap Core interrupts the run (up to 30 seconds), stops it and asks
+one question per task (a second cap reached meanwhile adds nothing new). It names the cap,
+what was used and allowed, and the three most expensive runs. **Extend by 50% and
+continue** adds a `budget_extensions` row for the kind that was reached and restarts the
+step from the checkpoint; **Publish the draft** appears only when a candidate exists;
+**Take over** and **Cancel** are there too. A manual run gets Extend or Stop. Nothing
+stops silently.
+
+**Hooks.** Operator config only: workspace hooks in `repos.yaml` (per repo, `hooks:`) and
+event hooks in `switchboard.yaml` (`hooks.events`). Switchboard reads no hook from a repo
+file, the database, an API body or an orchestrator tool; `POST /repos` refuses a `hooks`
+key, and no orchestrator tool writes config. A hook is an argv list, never a shell string.
+A fatal hook that fails fails the step with a `hook_failed` question (`retry_step`,
+`manual`, `cancel`; `retry_validation` for `before_publish`) and the run does not start or
+the push does not happen. A non-fatal one is recorded in `hook_runs`, shows a warning on the
+Health card, and the work goes on. The defaults follow one policy:
+
+| point | what runs | fatal? | configurable |
+| --- | --- | --- | --- |
+| checkout (build worktree, detached checkouts) | Core | fatal | no |
+| `after_create` | workspace hooks, once after the build worktree is created | fatal by default | yes |
+| `before_run` | workspace hooks, before every build run starts, restarts and correction cycles included | fatal by default | yes |
+| required checks | validation `required: true` | gate: a failure is a correction cycle and the candidate cannot publish | M4, unchanged |
+| optional lint | validation `required: false` | non-fatal: advisory | M4, unchanged |
+| `after_run` | workspace hooks, after a build run ends (done, failed or stopped) | non-fatal by default | yes |
+| `before_publish` | workspace hooks, on the frozen candidate's check checkout, before Core pushes | fatal by default | yes |
+| push and PR | Core | fatal | no |
+| `before_remove` | workspace hooks, before a worktree is released | non-fatal by default | yes |
+| events `stalled`, `cap_reached`, `question`, `delivered`, `cancelled`, `failed` | event hooks | non-fatal by default; `fatal: true` only on `stalled`, `cap_reached`, `question` (a step is open) | yes |
+
+Workspace hooks run in the offline validation sandbox (server: `check-worker hook`, as
+`sbworker`; laptop: bwrap or `sandbox-exec`), with the build worktree writable, while no
+agent run is in it, and with a fixed environment plus `SB_HOOK_PHASE`, `SB_TASK_ID` and
+`SB_REPO`. A missing sandbox fails the hook's step as `infra`, fatal or not. A failed hook's
+output is repo code's output: the dashboard shows it fenced, Telegram never gets it. Event
+hooks run your script as the daemon user with a near-empty environment and ONE JSON object
+on stdin written by Switchboard (never agent text, tool summaries or a Linear title), in
+the background, at most 4 at a time, so a slow hook never delays the engine; how to write
+one is in deploy/README.md ("Writing an event hook"). A fatal `delivered`, `cancelled` or
+`failed` hook is a config error.
+
+**Agents cannot register hooks.** Claude and Codex read hook definitions from the working
+directory when a session starts (`.claude/settings.json`, `.claude/settings.local.json`,
+`.codex/hooks.json`, the `hooks` table of `.codex/config.toml`), so a builder that writes
+one would run it in its next session: a correction cycle, a retry, a restart. Before every
+start or resume in a build worktree Core compares the hook definitions in those four files
+with the same files at the base commit (the canonical event, matcher and command, not the
+file bytes). If they differ, nothing starts and a `hook_config` question lists the added or
+changed hooks (the command cut to 200 characters on the dashboard, counts only on
+Telegram): **Restore hook files** (`git checkout <base> -- <file>`, and a new file is moved
+aside as `<file>.switchboard-moved-<n>`, never deleted), **Allow these hooks** (records the
+fingerprint for this task: you registered the hook, the agent did not), Take over or
+Cancel. Read-only runs are unchanged (their checkouts are the base, or a candidate behind
+M4's agent-config gate). A fresh manual run's start is not guarded. Account-level hook files
+(`CLAUDE_CONFIG_DIR/settings.json`, `CODEX_HOME/config.toml`) are operator config; doctor
+lists any hooks in them as INFO.
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -853,9 +988,9 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`) and `hooks.events` (operator event hooks) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs |
-| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`, `network`; `macos_network`), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`. `switchboard repo add` appends to it (at `repos_file` when set) |
+| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`, `network`; `macos_network`), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase). `switchboard repo add` appends to it (at `repos_file` when set) |
 
 ## Command line
 
@@ -1016,6 +1151,20 @@ forbidden, and every scenario asserts there was none and that the remote refs di
 change) and scripted stack reviewers. `npm run e2e:m4b` runs the M4b browser flow
 (`tests/e2e/m4b_server.py`, artifact `m4b_browser.e2e.json`). Nothing has run against
 real GitHub yet: the M4b live checklist is in deploy/README.md (step 11).
+
+M4R's nine scenarios (`tests/e2e/test_m4r_*.py`: hang, long command, tool loop, session
+gone, manual run, recovery, usage and caps, hooks, hook guard, plus a harness smoke;
+artifacts `tests/e2e/artifacts/m4r_*.e2e.json`) run on `tests/e2e/m4r_harness.py`: M4's
+world with a scripted clock that a test advances (the tick is called by the test, never
+by wall time), a fake process probe with scripted CPU per pid, scripted agents, and hook
+commands through `DirectCheckRunner`; the usage and caps scenario runs the real Claude
+runtime against a scripted SDK client and the real Codex app-server path. `npm run
+e2e:m4r` runs the M4R browser flow (`tests/e2e/m4r_server.py`, artifact
+`m4r_browser.e2e.json`): the second-stall card, Continue with a note, the Health card
+and Extend, on a phone-sized screen. `tests/test_docs_m4r.py` checks these docs and the
+config examples. The M4R live checklist (deploy/README.md, item 20) has an opt-in
+`tests/live/test_m4r_live.py` for the items a test can drive (`-m live`, spends no quota
+unless run); nothing has run against real accounts or the server yet.
 
 Dashboard tests (from `web-ui/`):
 

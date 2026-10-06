@@ -226,3 +226,73 @@ sandbox:
 #   # Characters of each PR description the reviewer gets, inside a data
 #   # fence (0: none). 0..32000.
 #   max_body_excerpt: 8000
+
+# --- Stalls, caps and hooks (M4R) ---------------------------------------------
+# Core measures each run's heartbeat (last output, last tool call, running
+# tools and their CPU, last worktree change), restarts a stalled step once
+# from a checkpoint and asks on the second stall; per-task caps stop a runaway
+# and ask; operator hooks run at fixed points (README, "Stalls, caps and
+# hooks (M4R)"). Every key below has a working default: uncomment the blocks
+# and the keys you change.
+# heartbeat:
+#   # Minutes with no output, tool call or worktree change before a run is
+#   # `silent`. null: stall_minutes above (20). 5..1440.
+#   silent_minutes: null
+#   # Agent minutes of a build run with no change to the worktree (open tool
+#   # time not counted) before `no_progress`. 5..1440.
+#   no_progress_minutes: 45
+#   # The last `loop_window` tool calls with at most `loop_distinct_max`
+#   # distinct (tool, summary) pairs and no change: `tool_loop`. The max must
+#   # be less than the window. 4..100 and 1..20.
+#   loop_window: 12
+#   loop_distinct_max: 2
+#   # A running tool whose processes used no CPU for tool_idle_minutes is
+#   # `tool_hung`; one open for tool_max_minutes is `tool_overrun` whatever
+#   # its CPU. idle must be less than max; keep max above your longest
+#   # validation timeout (doctor's `heartbeat settings`). 1..1440, 5..1440.
+#   tool_idle_minutes: 15
+#   tool_max_minutes: 90
+#   # The agent process gone (or the runtime has no session) for this long
+#   # mid-turn: `session_gone`. 10..3600.
+#   session_gone_seconds: 120
+#   # How often the worktree is probed with git (and process CPU read). 15..600.
+#   git_probe_seconds: 60
+#   # true: the first stall of a step restarts it by itself (one notice).
+#   # false: every stall asks.
+#   auto_restart: true
+#   # Send the "restarted once" notice on the first stall.
+#   notify_first_stall: true
+# budget:
+#   # Per task, all runs together. 0 turns that cap off (doctor WARNs).
+#   # Agent time: minutes with a run starting or running; time waiting on you
+#   # is not counted.
+#   max_task_minutes: 180
+#   # Input + output + cache-write tokens.
+#   max_task_tokens: 20000000
+#   # Claude's reported cost plus Codex's estimate (when priced, below).
+#   max_task_cost_usd: 60.0
+#   # What "Extend" adds to the cap that was reached, in percent. 10..500.
+#   extend_percent: 50
+#   # Codex reports tokens, not dollars. Price them here (USD per million
+#   # tokens) to count Codex cost toward the cap; without it a task's cost is
+#   # marked incomplete. Off by default:
+#   # codex_usd_per_mtok: {input: 1.25, cached_input: 0.125, output: 10.0}
+# hooks:
+#   # Event hooks run your script when something happens. The command is an
+#   # absolute path to a regular file owned by root or the daemon user, not
+#   # group- or world-writable, outside the worktrees, repos, /tmp, the worker
+#   # homes and the account dirs (doctor's `hooks config` checks it). It gets
+#   # one JSON object on stdin, no agent text and no Switchboard secret: read
+#   # your own token from your own file.
+#   events:
+#     - name: slack
+#       # stalled, cap_reached, question, delivered, cancelled, failed
+#       on: [stalled, cap_reached, delivered, failed]
+#       command: /usr/local/libexec/switchboard-hooks/slack-notify
+#       timeout_seconds: 30   # 1..120
+#       # true only for stalled, cap_reached and question (a step is open): a
+#       # failing fatal hook then fails that step with a question. Default
+#       # false: a failure is recorded and the work goes on.
+#       # fatal: false
+# Workspace hooks (after_create, before_run, after_run, before_publish,
+# before_remove) are per repo, in repos.yaml.
