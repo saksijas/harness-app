@@ -449,8 +449,9 @@ function PrCard({ pr }: { pr: StackPr }) {
         </span>
       </p>
       {pr.agent_config_paths.length > 0 && (
-        // M4S Task 18: agent or CI configuration wording (spec §2)
-        <p className="small warn plain">Changes agent or CI configuration: {pr.agent_config_paths.join(", ")}</p>
+        // M4S final fix E (was M4S Task 18's "agent or CI configuration"): a
+        // stack snapshot keeps the reviewing agent's configuration only.
+        <p className="small warn plain">Changes agent configuration: {pr.agent_config_paths.join(", ")}</p>
       )}
       <details>
         <summary>

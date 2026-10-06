@@ -159,13 +159,14 @@ class StackSteps(AgentSteps):
             view,
             step,
             error_kind="agent_config_not_allowed",
-            # M4S Task 18: the gate covers CI config too (spec §2 wording).
+            # M4S final fix E (was M4S Task 18's "agent or CI configuration"):
+            # the stack gate holds the reviewing agent's configuration only.
             detail=(
-                f"PR {prs} changes agent or CI configuration that the operator"
-                " has not allowed; no reviewer was started. Cancel, then rerun"
-                " the review to be asked again."
+                f"PR {prs} changes agent configuration that the operator has not"
+                " allowed; no reviewer was started. Cancel, then rerun the"
+                " review to be asked again."
             ),
-            # end M4S Task 18
+            # end M4S final fix E
             actions=["cancel"],
         )
         return True

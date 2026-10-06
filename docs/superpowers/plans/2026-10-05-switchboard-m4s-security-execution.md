@@ -375,6 +375,7 @@ sha1 (`shasum`) at Task 18:
 | credential canary, real Claude CLI (Task 19) | `test_m4s_credential_canary.py` | `m4s_credential_canary.e2e.json` | `4dc650c6b97d211c24a30443ac68179185daaa45` |
 | pre-PR exfiltration scan (Task 20) | `test_m4s_exfil_scan.py` | `m4s_exfil_scan.e2e.json` | `f0725c0dc09046c433e9c1d36fcbabca5b6c4fc8` |
 | orchestrator relay between runs (final fix C) | `test_m4s_relay.py` | `m4s_relay.e2e.json` | `d90c9c60fcc585f3be05ec8e989141aecb74856b` |
+| stack gate leaves CI out (final fix E) | `test_m4s_stack_ci.py` | `m4s_stack_ci.e2e.json` | `3d348893ab0c98d1bc364fca752f371f7248c724` (at fix E) |
 
 Older artifacts that M4S changed, and why (each diff checked line by line):
 

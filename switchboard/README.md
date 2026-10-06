@@ -382,7 +382,8 @@ Switchboard (`.github/`, `.gitlab/`, `.gitlab-ci.yml`, `.circleci/`, `.buildkite
 any letter case), committed symlinks into them included, is not reviewed until you answer
 **Allow**, **Deny** (back to the Builder, a cycle), take over or cancel. Agents follow the
 repo's instruction files from the base branch after merge, and CI runs the rest with its
-own secrets.
+own secrets: after merge, and on the pushed branch as well when CI triggers on pushes or
+pull requests. The question prints one line for each kind it holds.
 
 **Codex review.** The Reviewer (Codex by default; a persona override may pick another,
 but never the Builder's session or account, and an unavailable runtime is never swapped
@@ -669,11 +670,12 @@ it (the bottom PR against its merge base with the base branch); the whole-stack 
 covers the bottom's diff base to the top and gets the per-PR findings as data. PR
 titles, descriptions (the first `max_body_excerpt` characters), authors, branch names,
 commit subjects and file paths are the PR authors' text: agents see them only inside
-data fences. A stack that changes agent or CI configuration (`.claude/`, `.codex/`,
-`.agents/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, and since M4S `.github/` and the other
-CI paths of [Deliveries](#deliveries-m4)) asks first, on Telegram and the
-dashboard: **Allow these changes** or **Cancel delivery** (M4's shared labels; Cancel
-ends the review). No review run starts without that allow. Verdicts
+data fences. A stack that changes agent configuration (`.claude/`, `.codex/`,
+`.agents/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, symlinks into them included) asks
+first, on Telegram and the dashboard: **Allow these changes** or **Cancel delivery**
+(M4's shared labels; Cancel ends the review). No review run starts without that allow.
+CI and automation paths (`.github/` and the rest of [Deliveries](#deliveries-m4)' CI
+list) do not ask here: a stack review never runs CI. Verdicts
 are `switchboard.stack_verdict/1`; Core checks the binding to the snapshot, that each
 file and line exists at that PR's head, and that each commit is in the PR's range.
 
@@ -1073,8 +1075,10 @@ with capturing fakes; no CLI starts.
 - **Changes to agent or CI configuration need your Allow.** Besides M4's set (`.claude/`,
   `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, …), `.github/`, `.gitlab-ci.yml` and the other CI
   systems' files, `.pre-commit-config.yaml`, `.husky/`, `.devcontainer/`, `.vscode/` and
-  `.envrc` (any depth, symlinks into them included) stop a delivery before review and a
-  stack review before any run.
+  `.envrc` (any depth, symlinks into them included) stop a delivery before review; the
+  question says what follows for each kind (agents follow instructions after merge, CI
+  runs its files). M4's agent set alone stops a stack review before any run: a stack
+  review never runs CI.
 - **Tools per role.** Fixed profiles in code, recorded in each run's persona snapshot
   and passed as `tools=`: WebFetch, WebSearch and the Task tool are in none, and the
   policy denies the web tools as a backstop. Codex web search is disabled on every

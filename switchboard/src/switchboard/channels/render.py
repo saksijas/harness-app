@@ -12,7 +12,10 @@ from switchboard.text import MAX_UNITS as MAX_UNITS  # re-exported
 from switchboard.text import truncate as truncate
 from switchboard.text import utf16_len as utf16_len
 from switchboard.workflow.body import _CONTROL  # M4b final fix M3
-from switchboard.workflow.repo_instructions import GATE_EFFECT  # M4S Task 19
+from switchboard.workflow.repo_instructions import (
+    GATE_EFFECT,  # M4S Task 19
+    gate_effects,  # M4S final fix E
+)
 
 
 @dataclass(frozen=True)
@@ -198,7 +201,10 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
             # M4S Task 19 (was "The reviewer will load them."): no agent
             # loads its checkout's files any more; after merge, agents follow
             # them from the base branch.
-            GATE_EFFECT,
+            # M4S final fix E (was GATE_EFFECT for every path): one line per
+            # kind present; CI and automation files are run, not followed.
+            *gate_effects(q.body),
+            # end M4S final fix E
             # end M4S Task 19
         ]
         if q.body.get("detail"):

@@ -14,8 +14,11 @@ Failure modes, written first:
 (4) over-matching: `github/` (no dot), `src/vscode.ts`, `docs/.github.md`,
     `Makefile`, `package.json`, `.gitmodules` are gated;
 (5) the M4 agent set no longer matches (regression);
-(6) a stack review misses a PR's CI change, or CI config on the bottom PR's
-    untrusted base branch (the trusted range);
+(6) M4S final fix E (deliberate change; was "a stack review misses a PR's
+    CI change, or CI config on the bottom PR's untrusted base branch"): a
+    stack review never runs CI, so its gate (about the reviewing agent)
+    leaves a PR's CI change and CI below the bottom PR out, and keeps the
+    agent configuration beside them;
 (7) the draft-publish question still says only "agent configuration".
 """
 
@@ -153,25 +156,23 @@ def _measure(st, metas=None):
     )
 
 
-def test_stack_pr_changing_ci_config_is_reported(tmp_path):
+# M4S final fix E (deliberate change): these two tests were
+# test_stack_pr_changing_ci_config_is_reported (it expected `.travis.yml` and
+# `docs/wf` beside `.claude/settings.json`) and
+# test_ci_config_on_the_bottom_base_is_gated (it expected
+# `.github/workflows/x.yml`). The stack gate is about the reviewing agent:
+# CI paths stay out, agent configuration stays in.
+def test_stack_pr_changing_ci_config_reports_only_agent_config(tmp_path):
     st = build_stack(tmp_path)
     st.commit("stack-c", {".travis.yml": "script: make\n"}, "c: travis")
     st.commit("stack-c", {}, "c: link", links={"docs/wf": "../.github/workflows"})
     st.push()
     taken = _measure(st)
-    assert set(taken.prs[2].agent_config_paths) == {
-        ".claude/settings.json",
-        ".travis.yml",
-        "docs/wf",
-    }
-    assert set(taken.agent_config_paths) == {
-        ".claude/settings.json",
-        ".travis.yml",
-        "docs/wf",
-    }
+    assert taken.prs[2].agent_config_paths == (".claude/settings.json",)
+    assert taken.agent_config_paths == (".claude/settings.json",)
 
 
-def test_ci_config_on_the_bottom_base_is_gated(tmp_path):
+def test_ci_config_on_the_bottom_base_is_not_gated(tmp_path):
     """#11 (stack-a) adds a workflow; #12 alone is reviewed on top of it."""
     st = build_stack(tmp_path)
     st.commit("stack-a", {".github/workflows/x.yml": "on: push\n"}, "a: ci")
@@ -181,7 +182,10 @@ def test_ci_config_on_the_bottom_base_is_gated(tmp_path):
     st.branches, st.bases = {12: "stack-b"}, {12: "stack-a"}
     t = _measure(st)
     assert t.prs[0].agent_config_paths == ()  # #12's own diff has none
-    assert t.agent_config_paths == (".github/workflows/x.yml",)
+    assert t.agent_config_paths == ()
+
+
+# end M4S final fix E
 
 
 # --- (7) the draft-publish question names CI configuration ---------------------

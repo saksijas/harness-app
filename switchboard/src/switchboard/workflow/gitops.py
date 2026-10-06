@@ -15,6 +15,7 @@ recursion. Every local read of a worker-written commit runs with
 NO_GLOBAL_GIT_CONFIG (plan review I1); every daemon git call ignores replace
 refs and grafts (worktrees._pinned_env)."""
 
+import asyncio  # M4S final fix E
 import contextlib
 import hashlib  # M4S Task 20
 import os
@@ -29,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Literal  # M4S Task 20: BinaryIO
 
-from switchboard.config import SLUG_RE, RepoConfig
+from switchboard.config import SLUG_RE, Config, RepoConfig  # M4S final fix E: Config
 from switchboard.core import worktrees
 from switchboard.core.github import (
     REMOTE_GIT_TIMEOUT_SECONDS,
@@ -695,31 +696,139 @@ def symlinks_into_agent_config(repo: RepoConfig, base: str, head: str) -> list[s
     against the link's directory (or taken as is when absolute), falls inside
     the agent-config set. An unreadable or oversized target counts as agent
     config (fail closed)."""
+    # M4S final fix E: the hits come with their kind (_symlink_hits); this
+    # list, and so what the gate catches, is unchanged.
+    return [path for path, _kind in _symlink_hits(repo, base, head)]
+    # end M4S final fix E
+
+
+# M4S final fix E: the gated paths by kind (the product review's P3). Agents
+# follow agent configuration (AGENT_KIND: settings, hooks, instructions,
+# MCP); CI and automation run the CI set (CI_KIND), which no agent reads.
+# The delivery gate prints the effect of each kind it holds; the stack-review
+# gate is about the reviewing agent, so it leaves CI out. Which paths are
+# gated is still `_is_agent_config`'s decision alone.
+AGENT_KIND = "agent"
+CI_KIND = "ci"
+CONFIG_KINDS = (AGENT_KIND, CI_KIND)
+
+
+def config_kind(path: str) -> str | None:
+    """`path`'s kind by its name: AGENT_KIND when a part is in
+    AGENT_CONFIG_DIRS or the last part in AGENT_CONFIG_FILES (inside a CI
+    directory too: agent wins), else CI_KIND for the CI set, else None.
+    Casefolded, any depth, as `_is_agent_config`."""
+    parts = [x.casefold() for x in PurePosixPath(path).parts]
+    if not parts:
+        return None
+    if any(x in AGENT_CONFIG_DIRS for x in parts) or parts[-1] in AGENT_CONFIG_FILES:
+        return AGENT_KIND
+    if any(x in CI_CONFIG_DIRS for x in parts) or parts[-1] in CI_CONFIG_FILES:
+        return CI_KIND
+    return None
+
+
+def split_config_paths(
+    paths: list[str], links: Mapping[str, str] | None = None
+) -> tuple[list[str], list[str]]:
+    """(agent, ci): gated `paths` by kind, order kept. A symlink's kind is
+    `links`' (symlink_config_kinds); any other path's is its name's. A path
+    that neither places counts as agent configuration (fail closed: the
+    stack gate keeps it, the delivery gate prints the agent effect)."""
+    links = links or {}
+    agent: list[str] = []
+    ci: list[str] = []
+    for p in paths:
+        kind = links.get(p) or config_kind(p)
+        (ci if kind == CI_KIND else agent).append(p)
+    return agent, ci
+
+
+def symlink_config_kinds(repo: RepoConfig, base: str, head: str) -> dict[str, str]:
+    """`symlinks_into_agent_config`'s paths, in its order, each with its
+    kind: AGENT_KIND when the link's own path, its target or the resolved
+    target is agent configuration, or the target cannot be read (fail
+    closed); else CI_KIND. Blocking; raises as the diff read does."""
+    return dict(_symlink_hits(repo, base, head))
+
+
+def config_paths_by_kind(
+    repo: RepoConfig, base: str, head: str, paths: list[str]
+) -> tuple[list[str], list[str]]:
+    """(agent, ci) for the change base..head: the gated paths `measure`
+    reports (`paths`, the change's paths, by name, then the symlinks into
+    the gated set), split by kind. One `git diff --raw`. Blocking."""
+    links = symlink_config_kinds(repo, base, head)
+    return split_config_paths(_config_union(agent_config_paths(paths), [*links]), links)
+
+
+def gate_kinds(
+    repo: RepoConfig | None, base: str, head: str, paths: list[str]
+) -> list[str]:
+    """The kinds among a delivery gate's `paths`, in CONFIG_KINDS order, for
+    its effect lines: a symlink by its target in base..head. Without a repo,
+    with a range that is not two SHAs, or when git fails, names decide (a
+    link no name places counts as agent configuration). Blocking; never
+    raises."""
+    links: dict[str, str] = {}
+    if repo is not None and HEX40.fullmatch(base) and HEX40.fullmatch(head):
+        try:
+            links = symlink_config_kinds(repo, base, head)
+        except (WorktreeError, ValueError, OSError, subprocess.SubprocessError):
+            links = {}
+    agent, ci = split_config_paths(paths, links)
+    return [k for k, found in ((AGENT_KIND, agent), (CI_KIND, ci)) if found]
+
+
+async def gate_kinds_for(
+    config: Config, alias: str, base: str, head: str, paths: list[str]
+) -> list[str]:
+    """`gate_kinds` for repo `alias` (names only when it is not registered),
+    off the event loop."""
+    try:
+        repo: RepoConfig | None = config.repo(alias)
+    except KeyError:
+        repo = None
+    return await asyncio.to_thread(gate_kinds, repo, base, head, list(paths))
+
+
+def _symlink_hits(repo: RepoConfig, base: str, head: str) -> list[tuple[str, str]]:
+    """(path, kind) of every symlink the change base..head makes into the
+    gated set; which paths are hits is M4's rule (`_is_agent_config` on the
+    path, an unreadable target, or the target or resolved target)."""
     raw = _read(
         repo, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, head, "--"
     )
     fields = raw.split("\0")
-    hits: list[str] = []
+    hits: list[tuple[str, str]] = []
     for meta, path in zip(fields[0::2], fields[1::2], strict=False):
         meta = meta.lstrip("\n")
         parts = meta.lstrip(":").split()
         if len(parts) < 4 or parts[1] != SYMLINK_MODE:
             continue
-        if _is_agent_config(path):
-            hits.append(path)
+        by_path = _is_agent_config(path)
+        if by_path and config_kind(path) == AGENT_KIND:
+            hits.append((path, AGENT_KIND))
             continue
+        # A CI-named link (e.g. `.github` itself) is gated as before; its
+        # target decides whether it is agent configuration too.
         target = _link_target(repo, parts[3])
         if target is None:
-            hits.append(path)
+            hits.append((path, AGENT_KIND))
             continue
         joined = posixpath.normpath(
             target
             if target.startswith("/")
             else posixpath.join(posixpath.dirname(path), target)
         )
-        if _is_agent_config(target) or _is_agent_config(joined):
-            hits.append(path)
+        if by_path or _is_agent_config(target) or _is_agent_config(joined):
+            kinds = {config_kind(path), config_kind(target), config_kind(joined)}
+            ci_only = CI_KIND in kinds and AGENT_KIND not in kinds
+            hits.append((path, CI_KIND if ci_only else AGENT_KIND))
     return hits
+
+
+# end M4S final fix E
 
 
 def _link_target(repo: RepoConfig, blob: str) -> str | None:
