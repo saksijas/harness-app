@@ -1,0 +1,1013 @@
+{
+  "points": {
+    "R1": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [],
+          "hook": "start",
+          "ops": [],
+          "steps": [
+            [
+              1,
+              "plan",
+              "pending"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 1,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R1",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 1,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R1: crash at start, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R12": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [
+            [
+              1,
+              "approved"
+            ]
+          ],
+          "hook": "before_publish",
+          "ops": [],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "succeeded"
+            ],
+            [
+              4,
+              "freeze",
+              "succeeded"
+            ],
+            [
+              5,
+              "validate",
+              "succeeded"
+            ],
+            [
+              6,
+              "review",
+              "succeeded"
+            ],
+            [
+              7,
+              "publish",
+              "running"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 1,
+        "hook_runs": 2,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R12",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R12: crash at before_publish, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R2": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [],
+          "hook": "aput",
+          "ops": [],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "succeeded"
+            ],
+            [
+              4,
+              "freeze",
+              "pending"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 2,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R2",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R2: crash at aput, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R3": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [
+            [
+              1,
+              "frozen"
+            ]
+          ],
+          "hook": "aput",
+          "ops": [],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "succeeded"
+            ],
+            [
+              4,
+              "freeze",
+              "succeeded"
+            ],
+            [
+              5,
+              "validate",
+              "pending"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 2,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R3",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R3: crash at aput, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R4": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [
+            [
+              1,
+              "approved"
+            ]
+          ],
+          "hook": "push",
+          "ops": [
+            [
+              "push",
+              "attempted",
+              1
+            ]
+          ],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "succeeded"
+            ],
+            [
+              4,
+              "freeze",
+              "succeeded"
+            ],
+            [
+              5,
+              "validate",
+              "succeeded"
+            ],
+            [
+              6,
+              "review",
+              "succeeded"
+            ],
+            [
+              7,
+              "publish",
+              "running"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 1,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R4",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": true
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R4: crash at push, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R5": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [
+            [
+              1,
+              "approved"
+            ]
+          ],
+          "hook": "login",
+          "ops": [
+            [
+              "push",
+              "succeeded",
+              1
+            ]
+          ],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "succeeded"
+            ],
+            [
+              4,
+              "freeze",
+              "succeeded"
+            ],
+            [
+              5,
+              "validate",
+              "succeeded"
+            ],
+            [
+              6,
+              "review",
+              "succeeded"
+            ],
+            [
+              7,
+              "publish",
+              "running"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 1,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R5",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R5: crash at login, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R6": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [
+            [
+              1,
+              "approved"
+            ]
+          ],
+          "hook": "create_pr",
+          "ops": [
+            [
+              "push",
+              "succeeded",
+              1
+            ],
+            [
+              "pr",
+              "attempted",
+              1
+            ]
+          ],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "succeeded"
+            ],
+            [
+              4,
+              "freeze",
+              "succeeded"
+            ],
+            [
+              5,
+              "validate",
+              "succeeded"
+            ],
+            [
+              6,
+              "review",
+              "succeeded"
+            ],
+            [
+              7,
+              "publish",
+              "running"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 1,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R6",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": true,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R6: crash at create_pr, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R7": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "core",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [
+            [
+              1,
+              "published"
+            ]
+          ],
+          "hook": "finish_delivered",
+          "ops": [
+            [
+              "push",
+              "succeeded",
+              1
+            ],
+            [
+              "pr",
+              "succeeded",
+              1
+            ]
+          ],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "succeeded"
+            ],
+            [
+              4,
+              "freeze",
+              "succeeded"
+            ],
+            [
+              5,
+              "validate",
+              "succeeded"
+            ],
+            [
+              6,
+              "review",
+              "succeeded"
+            ],
+            [
+              7,
+              "publish",
+              "succeeded"
+            ]
+          ],
+          "workflow": "delivered"
+        },
+        "graph_starts": 1,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R7",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R7: crash at finish_delivered, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R8": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [],
+          "hook": "aput",
+          "ops": [],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "pending"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 1,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R8",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 0,
+            "started": 1
+          }
+        },
+        "step": "R8: crash at aput, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ],
+    "R9": [
+      {
+        "candidates": [
+          [
+            1,
+            "published"
+          ]
+        ],
+        "final": {
+          "diverged": 0,
+          "ended_by": "graph",
+          "outbound_connections": [],
+          "position": "__end__",
+          "task": "done",
+          "workflow": "delivered"
+        },
+        "fired_at": {
+          "candidates": [
+            [
+              1,
+              "validated"
+            ]
+          ],
+          "hook": "aput_writes",
+          "ops": [],
+          "steps": [
+            [
+              1,
+              "plan",
+              "succeeded"
+            ],
+            [
+              2,
+              "plan_gate",
+              "succeeded"
+            ],
+            [
+              3,
+              "build",
+              "succeeded"
+            ],
+            [
+              4,
+              "freeze",
+              "succeeded"
+            ],
+            [
+              5,
+              "validate",
+              "succeeded"
+            ],
+            [
+              6,
+              "review",
+              "running"
+            ]
+          ],
+          "workflow": "active"
+        },
+        "graph_starts": 1,
+        "hook_runs": 0,
+        "notices": [
+          "PR opened"
+        ],
+        "outputs_accepted": {
+          "build_report": 1,
+          "plan": 1,
+          "verdict": 1
+        },
+        "point": "R9",
+        "prs": 1,
+        "receipt_adopted": {
+          "pr": false,
+          "push": false
+        },
+        "remote_updates": 1,
+        "runs_per_step": {
+          "1:plan": 1,
+          "3:build": 1,
+          "6:review": 1
+        },
+        "starts": {
+          "1:plan": {
+            "resumed": 0,
+            "started": 1
+          },
+          "3:build": {
+            "resumed": 0,
+            "started": 1
+          },
+          "6:review": {
+            "resumed": 1,
+            "started": 1
+          }
+        },
+        "step": "R9: crash at aput_writes, restart, delivered",
+        "telegram": [
+          "\ud83e\udded Restart points \u00b7 delivery",
+          "PR opened: Restart points https://github.com/octo/app/pull/1"
+        ]
+      }
+    ]
+  }
+}
