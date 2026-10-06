@@ -1,0 +1,47 @@
+{
+  "diverged": 0,
+  "interrupts": [],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "review_pr",
+      "st1",
+      "StartAgentStep:st1"
+    ],
+    [
+      "__start__",
+      "st2",
+      null
+    ],
+    [
+      "review_pr",
+      "st2",
+      "StartAgentStep:st2"
+    ],
+    [
+      "__start__",
+      "st3",
+      null
+    ],
+    [
+      "review_pr",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "__start__",
+      "st4",
+      null
+    ],
+    [
+      "review_pr",
+      "st4",
+      "StartAgentStep:st4"
+    ]
+  ]
+}

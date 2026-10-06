@@ -1192,3 +1192,76 @@ def thread_position(world: Any) -> dict:
 
 
 # end M5 Task 13
+
+
+# M5 Task 12
+# The parity companions (every M4 scenario world under LangGraph). A pause on
+# an agent run in progress ("agent working", "reviewer working") is a race in
+# M4's fakes, not a graph fact: a scripted or test-finished run can end while
+# the invocation is still writing the save of the node that started it, so
+# `await_outcome` either pauses on the running run or reads its outcome and
+# goes on. Core records the same either way (the M4 artifact is compared byte
+# for byte); the parity companion leaves those pauses out, so two runs of one
+# scenario write the same file. M5 scenarios (names `m5_*`, `test_m5_*`) keep
+# T10's companion, every pause included.
+_t10_companion = companion
+_t10_write_companion = write_companion
+
+
+def run_wait(pause: dict) -> bool:
+    """A pause on an agent run in progress (its run id set)."""
+    return pause.get("run_id") is not None
+
+
+def parity_companion(world: Any) -> dict:
+    """T10's companion without the run-in-progress pauses (`run_wait`)."""
+    facts = _facts(world) or {"trace": [], "pauses": [], "diverged": 0}
+    pauses = [p for p in facts["pauses"] if not run_wait(p)]
+    return _clean(
+        world,
+        {
+            "trace": _distinct(facts["trace"]),
+            "interrupts": _distinct(pauses),
+            "diverged": facts["diverged"],
+            "outbound_connections": outbound(),
+        },
+    )
+
+
+def is_parity_name(name: str) -> bool:
+    """A companion named after an M4 scenario (not an M5 one)."""
+    return not name.startswith(("m5_", "test_m5_"))
+
+
+def companion(world: Any) -> dict:  # Task 12 rebinds Task 10's
+    if getattr(world, "_m5_parity", False):
+        return parity_companion(world)
+    return _t10_companion(world)
+
+
+def write_companion(world: Any, name: str) -> Path:  # rebound too
+    """Task 10's `write_companion`; an M4 scenario's companion is the parity
+    one (Task 10's looks `companion` up when it runs). A companion that
+    differs fails with the tail of the diff."""
+    world._m5_parity = is_parity_name(name)
+    try:
+        return _t10_write_companion(world, name)
+    except AssertionError as exc:
+        path = GRAPH_ARTIFACTS / f"{name}.graph.e2e.json"
+        if not path.exists():
+            raise
+        import difflib
+
+        rendered = json.dumps(companion(world), sort_keys=True, indent=2)
+        diff = difflib.unified_diff(
+            path.read_text().splitlines(),
+            rendered.splitlines(),
+            "committed",
+            "this run",
+            n=1,
+            lineterm="",
+        )
+        raise AssertionError(f"{exc}\n" + "\n".join(list(diff)[-60:])) from exc
+
+
+# end M5 Task 12

@@ -1,0 +1,118 @@
+{
+  "diverged": 0,
+  "interrupts": [
+    {
+      "key": [
+        "waiting for the operator",
+        "waiting_operator",
+        "st1",
+        "running",
+        null,
+        null,
+        "q1"
+      ],
+      "question_id": "q1",
+      "reason": "waiting for the operator",
+      "run_id": null,
+      "step_id": "st1"
+    },
+    {
+      "key": [
+        "capacity",
+        "active",
+        "st5",
+        "waiting_capacity",
+        null,
+        null,
+        null
+      ],
+      "question_id": null,
+      "reason": "capacity",
+      "run_id": null,
+      "step_id": "st5"
+    }
+  ],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "stack_gate",
+      "st1",
+      "RaiseGate:st1"
+    ],
+    [
+      "await_outcome",
+      "st1",
+      "RaiseGate:st1"
+    ],
+    [
+      "review_pr",
+      "st2",
+      "StartAgentStep:st2"
+    ],
+    [
+      "await_outcome",
+      "st2",
+      "StartAgentStep:st2"
+    ],
+    [
+      "review_pr",
+      "st2",
+      "ReadOutput:st2"
+    ],
+    [
+      "review_pr",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "await_outcome",
+      "st3",
+      "StartAgentStep:st3"
+    ],
+    [
+      "review_pr",
+      "st3",
+      "ReadOutput:st3"
+    ],
+    [
+      "review_pr",
+      "st4",
+      "StartAgentStep:st4"
+    ],
+    [
+      "await_outcome",
+      "st4",
+      "StartAgentStep:st4"
+    ],
+    [
+      "review_pr",
+      "st4",
+      "ReadOutput:st4"
+    ],
+    [
+      "review_combined",
+      "st5",
+      "StartAgentStep:st5"
+    ],
+    [
+      "await_outcome",
+      "st5",
+      "StartAgentStep:st5"
+    ],
+    [
+      "review_combined",
+      "st5",
+      "ReadOutput:st5"
+    ],
+    [
+      "finish",
+      null,
+      "Finish:completed"
+    ]
+  ]
+}

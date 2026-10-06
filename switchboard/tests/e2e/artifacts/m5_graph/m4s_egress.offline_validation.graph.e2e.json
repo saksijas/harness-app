@@ -1,0 +1,17 @@
+{
+  "diverged": 0,
+  "interrupts": [],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "plan",
+      "st1",
+      "StartAgentStep:st1"
+    ]
+  ]
+}
