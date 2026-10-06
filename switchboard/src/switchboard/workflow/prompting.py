@@ -240,6 +240,24 @@ def _note(
     return [*data, ("operator_note", operator_note)] if operator_note else data
 
 
+# M4S Task 19: the repository's own instruction files, read by Core at a
+# trusted commit (workflow/repo_instructions), are the LAST data section of
+# every agent prompt that is given them (none when None or empty), so the
+# sections before it keep their order.
+REPO_INSTRUCTIONS_LABEL = "repo_instructions_untrusted"
+
+
+def _repo(
+    data: list[tuple[str, str]], repo_instructions: str | None
+) -> list[tuple[str, str]]:
+    if not repo_instructions:
+        return data
+    return [*data, (REPO_INSTRUCTIONS_LABEL, repo_instructions)]
+
+
+# end M4S Task 19
+
+
 def _bullets(items: Sequence[str]) -> str:
     return "\n".join(f"- {x}" for x in items) or "(none)"
 
@@ -351,6 +369,7 @@ def plan_prompt(
     routine: bool,
     operator_note: str | None = None,
     brief_source: str = "conversation",  # M4L Task 6
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     return compose(
@@ -363,7 +382,10 @@ def plan_prompt(
             "out_dir": out_dir_rel(step_id),
             "routine": _routine(routine),
         },
-        _note([brief_fence(brief_md, brief_source)], operator_note),  # M4L Task 6
+        _repo(  # M4S Task 19
+            _note([brief_fence(brief_md, brief_source)], operator_note),  # M4L T6
+            repo_instructions,
+        ),
     )
 
 
@@ -377,6 +399,7 @@ def revision_prompt(
     routine: bool,
     operator_note: str | None = None,
     brief_source: str = "conversation",  # M4L Task 6
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     return compose(
@@ -387,13 +410,16 @@ def revision_prompt(
             "out_dir": out_dir_rel(step_id),
             "routine": _routine(routine),
         },
-        _note(
-            [
-                ("operator_feedback", feedback),
-                ("previous_plan", previous_plan_md),
-                brief_fence(brief_md, brief_source),  # M4L Task 6
-            ],
-            operator_note,
+        _repo(  # M4S Task 19
+            _note(
+                [
+                    ("operator_feedback", feedback),
+                    ("previous_plan", previous_plan_md),
+                    brief_fence(brief_md, brief_source),  # M4L Task 6
+                ],
+                operator_note,
+            ),
+            repo_instructions,
         ),
     )
 
@@ -410,15 +436,21 @@ def build_prompt(
     routine: bool,
     operator_note: str | None = None,
     brief_source: str = "conversation",  # M4L Task 6
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
+    # M4S Task 19: the qa skill no longer loads as a skill; its SKILL.md
+    # from the trusted commit is in the repo_instructions_untrusted section
+    # (was: "run the repository's `x` skill").
     qa = (
-        "Before you finish, run the repository's "
+        "Before you finish, follow the repository's "
         f"`{_check(qa_skill, SKILL_RE, 'qa skill')}` skill as your pre-submit "
-        "check and fix what it finds."
+        f"check (its SKILL.md, when the repository has one, is in the "
+        f"`{REPO_INSTRUCTIONS_LABEL}` section) and fix what it finds."
         if qa_skill
         else "Before you finish, review your own diff once against the plan."
     )
+    # end M4S Task 19
     return compose(
         "build-v1",
         {
@@ -429,13 +461,16 @@ def build_prompt(
             "qa": qa,
             "routine": _routine(routine),
         },
-        _note(
-            [
-                ("plan", plan_md),
-                ("criteria", _bullets(criteria)),
-                brief_fence(brief_md, brief_source),  # M4L Task 6
-            ],
-            operator_note,
+        _repo(  # M4S Task 19
+            _note(
+                [
+                    ("plan", plan_md),
+                    ("criteria", _bullets(criteria)),
+                    brief_fence(brief_md, brief_source),  # M4L Task 6
+                ],
+                operator_note,
+            ),
+            repo_instructions,
         ),
     )
 
@@ -452,6 +487,7 @@ def fixup_prompt(
     routine: bool = False,
     operator_note: str | None = None,
     pushed: bool | None = None,
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     """`pushed` (Core's decision: the task branch is already on GitHub) picks
     the `conflicts` instruction: rebase when False, merge when True. It is
@@ -477,7 +513,12 @@ def fixup_prompt(
             "out_dir": out_dir_rel(step_id),
             "routine": _routine(routine),
         },
-        _note([("fixup_reason", reason), ("paths", _bullets(paths))], operator_note),
+        _repo(  # M4S Task 19
+            _note(
+                [("fixup_reason", reason), ("paths", _bullets(paths))], operator_note
+            ),
+            repo_instructions,
+        ),
     )
 
 
@@ -493,6 +534,7 @@ def correction_prompt(
     routine: bool,
     operator_note: str | None = None,
     changed: Collection[str] | None = None,
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     if source not in CORRECTION_SOURCES:
@@ -517,7 +559,12 @@ def correction_prompt(
             "addressed_example": example,
             "routine": _routine(routine),
         },
-        _note([("correction_set", render_packets(packets, changed))], operator_note),
+        _repo(  # M4S Task 19
+            _note(
+                [("correction_set", render_packets(packets, changed))], operator_note
+            ),
+            repo_instructions,
+        ),
     )
 
 
@@ -554,6 +601,7 @@ def review_prompt(
     routine: bool,
     operator_note: str | None = None,
     brief_source: str = "conversation",  # M4L Task 6
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     b = _binding(binding, _check(step_id, ID_RE, "step_id"))
     return compose(
@@ -563,12 +611,15 @@ def review_prompt(
             "out_dir": out_dir_rel(step_id),
             "routine": _routine(routine),
         },
-        _note(
-            # M4L Task 6: brief_source
-            _review_data(
-                plan_md, criteria, brief_md, receipts, checklist, brief_source
+        _repo(  # M4S Task 19
+            _note(
+                # M4L Task 6: brief_source
+                _review_data(
+                    plan_md, criteria, brief_md, receipts, checklist, brief_source
+                ),
+                operator_note,
             ),
-            operator_note,
+            repo_instructions,
         ),
     )
 
@@ -586,6 +637,7 @@ def rereview_prompt(
     checklist: str | None,
     routine: bool,
     operator_note: str | None = None,
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     b = _binding(binding, _check(step_id, ID_RE, "step_id"))
     if delta_kind not in DELTA_KINDS:
@@ -611,7 +663,7 @@ def rereview_prompt(
             "delta_range": _check(delta_range, RANGE_RE, "delta range"),
             "delta_kind": DELTA_KINDS[delta_kind],
         },
-        _note(data, operator_note),
+        _repo(_note(data, operator_note), repo_instructions),  # M4S Task 19
     )
 
 

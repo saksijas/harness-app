@@ -16,6 +16,7 @@ from switchboard.workflow.outputs import out_dir_rel
 from switchboard.workflow.prompting import (
     DIGEST_RE,
     ID_RE,
+    REPO_INSTRUCTIONS_LABEL,  # M4S Task 19 (re-exported)
     ROUTINE_OFF,
     SHA_RE,
     Composed,
@@ -192,6 +193,7 @@ def pr_review_prompt(
     checklist: str | None,
     max_body: int,
     routine: bool = False,
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     b = _checked_binding(binding)
@@ -213,6 +215,11 @@ def pr_review_prompt(
     ]
     if checklist is not None:
         data.append(("checklist", checklist))
+    # M4S Task 19: the repository's instructions at the trusted merge-base,
+    # the last section (workflow/repo_instructions).
+    if repo_instructions:
+        data.append((REPO_INSTRUCTIONS_LABEL, repo_instructions))
+    # end M4S Task 19
     return compose(
         PR_TEMPLATE,
         {
@@ -241,6 +248,7 @@ def combined_review_prompt(
     checklist: str | None,
     findings: Sequence[FindingRow],
     routine: bool = False,
+    repo_instructions: str | None = None,  # M4S Task 19
 ) -> Composed:
     step_id = _check(step_id, ID_RE, "step_id")
     if not prs:
@@ -264,6 +272,11 @@ def combined_review_prompt(
     ]
     if checklist is not None:
         data.append(("checklist", checklist))
+    # M4S Task 19: the repository's instructions at the trusted merge-base,
+    # the last section (workflow/repo_instructions).
+    if repo_instructions:
+        data.append((REPO_INSTRUCTIONS_LABEL, repo_instructions))
+    # end M4S Task 19
     return compose(
         COMBINED_TEMPLATE,
         {

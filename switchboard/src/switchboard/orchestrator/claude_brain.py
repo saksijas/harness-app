@@ -141,7 +141,10 @@ class ClaudeBrain:
         # M4S Task 11: the read-only egress (`sb-ro` on a server, through
         # the same worker-cli hop as workers); None: the pre-M4S options.
         egress: EgressPlan | None = None,
+        # M4S Task 19: the account's own model_key_env (doctor WARNs).
+        keep_env: Sequence[str] = (),
     ) -> None:
+        self.keep_env = tuple(keep_env)  # M4S Task 19
         self.deny_read = list(deny_read)  # M3c Task 8
         self.egress = egress  # M4S Task 11
         self.model = model
@@ -179,6 +182,7 @@ class ClaudeBrain:
                 # M4S Task 11: SB_EGRESS_NS=sb-ro on a server; no sandbox
                 # domains (it has no Bash: plan, spec points 2).
                 egress=self.egress,
+                keep_env=self.keep_env,  # M4S Task 19
             ),
             # Constant for a given config, so the prompt prefix caches.
             system_prompt=system_prompt(self.repos),
@@ -190,6 +194,7 @@ class ClaudeBrain:
             mcp_servers={SERVER_NAME: self.server},
             strict_mcp_config=True,
             # No filesystem settings: their allow rules would shadow can_use_tool.
+            # M4S Task 19: and auto-memory is off (isolation_options).
             setting_sources=[],
             permission_mode="default",
             can_use_tool=self._can_use_tool,

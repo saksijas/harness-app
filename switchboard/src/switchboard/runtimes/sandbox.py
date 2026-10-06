@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING, Any
 
 from switchboard.config import SandboxConfig
 from switchboard.runtimes.egress import EgressPlan, hop_env, proxy_port  # M4S Task 11
-from switchboard.runtimes.env import scrubbed_overrides
+
+# M4S Task 19
+from switchboard.runtimes.env import MODEL_CREDENTIAL_ENVS, scrubbed_overrides
+from switchboard.runtimes.repo_context import claude_env, claude_settings
+
+# end M4S Task 19
 
 # M3c Task 11
 if TYPE_CHECKING:
@@ -93,6 +98,7 @@ def isolation_options(
     deny_read: Sequence[Path] = (),
     home: "HomeConfinement | None" = None,  # M3c Task 11
     egress: EgressPlan | None = None,  # M4S Task 11
+    keep_env: Sequence[str] = (),  # M4S Task 19: the account's model_key_env
 ) -> dict[str, Any]:
     """`env` and `sandbox` keyword arguments for ClaudeAgentOptions.
 
@@ -111,6 +117,14 @@ def isolation_options(
     `egress` (M4S Task 11, runtimes/egress): the run's sandbox domains and
     proxy port, and SB_EGRESS_NS for the sudo hop on a server. None: the
     pre-M4S options (callers that pass nothing are unchanged).
+
+    M4S Task 19 (runtimes/repo_context): auto-memory off in the env
+    (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, set, so an inherited `0` cannot
+    force it on) and in `settings` (argv, so it survives sudo's env_reset);
+    every model credential is blanked like the other scrubbed names, except
+    the `keep_env` names that are model credentials (the account's own
+    `model_key_env`): left out of `env`, so the SDK's merge passes the
+    daemon's value through. Any other name there is ignored.
     """
     denied = [config_dir, *deny_read]
     # M3c Task 11: `allow_read` is passed only when there is a policy, so the
@@ -124,15 +138,23 @@ def isolation_options(
         home_kw["allowed_domains"] = egress.sandbox_domains
         home_kw["http_proxy_port"] = proxy_port(egress)
     # end M4S Task 11
+    env = {
+        "CLAUDE_CONFIG_DIR": str(config_dir),
+        **scrubbed_overrides(),
+        **hop_env(egress),  # M4S Task 11: {} without a server plan
+    }
+    # M4S Task 19
+    env.update(claude_env())
+    for name in keep_env:
+        if name in MODEL_CREDENTIAL_ENVS:
+            env.pop(name, None)
+    # end M4S Task 19
     return {
-        "env": {
-            "CLAUDE_CONFIG_DIR": str(config_dir),
-            **scrubbed_overrides(),
-            **hop_env(egress),  # M4S Task 11: {} without a server plan
-        },
+        "env": env,
         "sandbox": (
             sandbox_settings(sandbox, git_dir=git_dir, deny_read=denied, **home_kw)
             if sandbox is not None
             else None
         ),
+        "settings": claude_settings(),  # M4S Task 19
     }

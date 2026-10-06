@@ -915,6 +915,55 @@ def _codex_trust(config: Config, runner: Runner) -> list[Check]:
     return checks
 
 
+# M4S Task 19: Codex repo trust is off by design (runtimes/repo_context):
+# every thread marks the checkout and its repository untrusted, so the line
+# no longer advises trusting it. `_codex_trust` above is UNUSED since then
+# (kept, never deleted). Plus a WARN per account that takes its model key
+# from the daemon env (config.AccountConfig.model_key_env).
+CODEX_UNTRUSTED = (
+    "untrusted by design: every Codex thread marks {path} untrusted, so its "
+    "checkout's AGENTS.md, .codex/ and skills never load; the AGENTS.md of "
+    "the base branch reaches agents as data. No trust entry is needed."
+)
+MODEL_KEY_ENV = (
+    "{alias} takes its model credential from ${name} (model_key_env), not "
+    "only its account dir: every sandboxed command its runs start inherits "
+    "it, and on macOS any process of yours can read the CLI's launch env. "
+    "Prefer the account dir's login and drop model_key_env (on a server, "
+    "sudo's env_reset drops the name anyway)."
+)
+
+
+def _codex_untrusted(config: Config) -> list[Check]:
+    codex = [a for a in config.accounts if a.provider == "codex"]
+    return [
+        Check(
+            f"codex trust {repo.alias}/{account.alias}",
+            True,
+            CODEX_UNTRUSTED.format(path=repo.path),
+        )
+        for repo in config.repos
+        if (repo.path / "AGENTS.md").is_file() or (repo.path / ".codex").is_dir()
+        for account in codex
+    ]
+
+
+def _model_key_envs(config: Config) -> list[Check]:
+    return [
+        Check(
+            f"model key env {a.alias}",
+            True,
+            MODEL_KEY_ENV.format(alias=a.alias, name=a.model_key_env),
+            warn=True,
+        )
+        for a in config.accounts
+        if a.model_key_env
+    ]
+
+
+# end M4S Task 19
+
+
 # M3c Task 8: GitHub auth for the daemon only.
 GH_ENV_NAMES = (
     "GH_TOKEN",
@@ -1505,7 +1554,8 @@ def run_checks(
         _dashboard(config),
         *_repo_setups(config),
         _plugin_dir(config),
-        *_codex_trust(config, runner),
+        *_codex_untrusted(config),  # M4S Task 19 (was _codex_trust)
+        *_model_key_envs(config),  # M4S Task 19
         _sandbox(config),
         _exclusions(config),
         _sdk_process(),

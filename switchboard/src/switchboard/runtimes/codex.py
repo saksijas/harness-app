@@ -73,8 +73,20 @@ from switchboard.runtimes.codex_rpc import (
 from switchboard.runtimes.egress import RunEgress, egress_for_run, hop_env
 
 # end M4S Task 11
-from switchboard.runtimes.env import codex_env
+from switchboard.runtimes.env import (
+    codex_env,
+    model_key_envs,  # M4S Task 19
+)
 from switchboard.runtimes.policy import is_auto_allowed, is_path_in_artifacts
+from switchboard.runtimes.repo_context import (  # M4S Task 19
+    AFTER_FIX,
+    FIX,
+    ContextRefused,
+    codex_config,
+    project_roots,
+    trust_gained,
+    trust_problem,
+)
 
 # M4S Task 5
 from switchboard.runtimes.tool_profiles import (
@@ -400,9 +412,12 @@ class CodexRuntime:
         egress: RunEgress | None = None,  # M4S Task 11: tests pass temp dirs
     ) -> "CodexRuntime":
         """The Codex runtime as the daemon builds it (app.build, doctor)."""
+        keys = model_key_envs(config)  # M4S Task 19: the account's own opt-in
         return cls(
             config.codex_cli_prefix(),
-            lambda config_dir: codex_env(config_dir, environ),
+            lambda config_dir: codex_env(
+                config_dir, environ, keep=keys.get(config_dir, ())
+            ),
             egress or RunEgress(config),  # M4S Task 11
         )
 
@@ -471,9 +486,12 @@ class CodexRuntime:
 
     async def _thread_config(
         self, conn: Any, spec: RunSpec, git_env: Mapping[str, str]
-    ) -> tuple[dict[str, Any], dict[str, str]]:
-        """The thread/start and thread/resume `config` ({} = none) and the
-        MCP servers it turns off (name -> "project" or "account"). M4S Task
+    ) -> tuple[dict[str, Any], dict[str, str], Any]:
+        """The thread/start and thread/resume `config` ({} = none), the
+        MCP servers it turns off (name -> "project" or "account") and Codex's
+        view before the thread (M4S Task 19: the trust backstop compares the
+        view after the thread with it; ContextRefused when a layer that may
+        beat the thread's flags trusts the repository). M4S Task
         12: every server of every layer but the session flags is turned off
         unless the repo allows MCP and it is pinned (then checked against its
         pin), and skills may not install their own; the git pin is kept in
@@ -514,18 +532,25 @@ class CodexRuntime:
             raise CodexSetupRefused(f"{mcp_refused} Also: {also}") from exc
         if mcp_refused is not None:
             raise mcp_refused
+        # M4S Task 19: the checkout and its repository untrusted, AGENTS.md
+        # and the repository's skills off (runtimes/repo_context).
+        roots = project_roots(spec.cwd, spec.git_dir)
+        if problem := trust_problem(result, roots):
+            raise ContextRefused(problem, FIX)
+        # end M4S Task 19
         if pinned:
             await asyncio.to_thread(self._verify_pins, result, spec, pins, pinned)
         if servers:
             config["mcp_servers"] = servers
         config["features"] = dict(NO_SKILL_MCP_INSTALL)
         config.update(CODEX_SETTINGS)  # M4S Task 5
+        config.update(codex_config(spec.cwd, spec.git_dir))  # M4S Task 19
         project = {n for kind, n, _ in _layer_servers(result) if kind == "project"}
         turned_off = {n: "project" if n in project else "account" for n in servers}
         # end M4S Task 12
         if git_env:
             config["shell_environment_policy"] = pin_env_policy(result, git_env)
-        return ({"config": config} if config else {}), turned_off
+        return ({"config": config} if config else {}), turned_off, result
 
     @staticmethod
     def _mcp_config(
@@ -626,8 +651,38 @@ class CodexRuntime:
 
     # end M4S Task 12
 
+    # M4S Task 19
+    async def _verify_untrusted(self, conn: Any, spec: RunSpec, before: Any) -> None:
+        """The backstop once the thread exists: ContextRefused (the caller
+        closes the connection, so no turn runs) when Codex wrote new trust
+        for the repository while the thread started (it ignored the
+        untrusted override) or its view cannot be read."""
+        after: Any = None
+        try:
+            after = await conn.request(
+                "config/read",
+                {"cwd": str(spec.cwd), "includeLayers": True},
+                CONFIG_READ_TIMEOUT,
+            )
+        except (CodexRpcError, TimeoutError) as exc:
+            after = {"error": str(exc)[:200] or type(exc).__name__}
+        roots = project_roots(spec.cwd, spec.git_dir)
+        if problem := trust_gained(before, after, roots):
+            unread = "could not be read" in problem
+            raise ContextRefused(
+                problem,
+                "fix the error, then start the run again" if unread else AFTER_FIX,
+            )
+
+    # end M4S Task 19
+
     async def _probe_project_trust(self, session: _Session) -> None:
-        """Say so when Codex skipped the repo's AGENTS.md / .codex/config.toml.
+        """UNUSED since M4S Task 19 (every thread marks the repository
+        untrusted by design, so "Codex did not load AGENTS.md" is no news;
+        the repo's instructions reach agents from the base branch as data).
+        Kept, never deleted.
+
+        Say so when Codex skipped the repo's AGENTS.md / .codex/config.toml.
         Best effort: never fails a run."""
         assert self.callbacks
         try:
@@ -756,7 +811,10 @@ class CodexRuntime:
                 session.conn = self._connection(spec, env, session, None)
                 await session.conn.start()
             # end M4 Task 13b
-            config, turned_off = await self._thread_config(session.conn, spec, git_env)
+            # M4S Task 19: and the view before the thread, for the backstop.
+            config, turned_off, before = await self._thread_config(
+                session.conn, spec, git_env
+            )
             if resume:
                 # ThreadResumeParams has no dynamicTools (codex-cli 0.159.3)
                 params = {**self._thread_params(spec), **config, "threadId": resume}
@@ -777,6 +835,8 @@ class CodexRuntime:
                     result = await session.conn.request("thread/start", params)
                 # end M4 Task 13b
             session.thread_id = result["thread"]["id"]
+            # M4S Task 19: before any turn, on start and resume alike.
+            await self._verify_untrusted(session.conn, spec, before)
         except BaseException:
             await session.conn.close()
             raise
@@ -800,11 +860,8 @@ class CodexRuntime:
                 {"registered": routine, "thread": session.thread_id},
             )
         # end M4 Task 13b
-        # After the thread exists: a workspace-write thread trusts the project
-        # while it starts, so only now does config/read say what was loaded.
-        # A new thread only: a resumed one was reported when it started.
-        if resume is None:
-            await self._probe_project_trust(session)
+        # M4S Task 19: the probe of what Codex loaded (_probe_project_trust,
+        # now UNUSED) is gone: _verify_untrusted above fails the run instead.
         return session
 
     # M4 Task 13b

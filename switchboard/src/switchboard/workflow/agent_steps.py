@@ -34,6 +34,7 @@ from switchboard.workflow import (
     prompting,
     questions,
     records,
+    repo_instructions,  # M4S Task 19
     schemas,
     transitions,
 )
@@ -383,6 +384,7 @@ class AgentSteps:
         *,
         checklist: str | None = None,
         delta: list[str] | None = None,
+        repo_text: str | None = None,  # M4S Task 19: from _repo_instructions
     ) -> tuple[StepLaunch, Composed]:
         """The step's StepLaunch and composed prompt (SQLite reads only)."""
         wf, task = view.workflow, view.task
@@ -398,7 +400,8 @@ class AgentSteps:
         branch: str | None = None
         if step.kind == "plan":
             if purpose == "revision":
-                composed = self._revision_prompt(view, step, routine, note)
+                # M4S Task 19: repo_text
+                composed = self._revision_prompt(view, step, routine, note, repo_text)
                 prev = self._last_run(wf.id, "plan")
             else:
                 composed = prompting.plan_prompt(
@@ -410,15 +413,19 @@ class AgentSteps:
                     routine=routine,
                     operator_note=note,
                     brief_source=self._brief_source(view),  # M4L Task 6
+                    repo_instructions=repo_text,  # M4S Task 19
                 )
         elif step.kind == "build":
             branch = wf.branch
-            composed = self._build_prompt(view, step, purpose, routine, note)
+            # M4S Task 19: repo_text
+            composed = self._build_prompt(view, step, purpose, routine, note, repo_text)
             if step.purpose != "initial":  # correction, fixup, rebuild, retry
                 prev = self._last_run(wf.id, "build")
         elif step.kind == "review":
             exclude = self.engine.builder_accounts(wf.id)  # never resumed
-            composed = self._review_prompt(view, step, routine, note, checklist, delta)
+            composed = self._review_prompt(  # M4S Task 19: repo_text
+                view, step, routine, note, checklist, delta, repo_text
+            )
         else:
             raise ValueError(f"{step.kind} is not an agent step")
         handoff = None
@@ -450,7 +457,12 @@ class AgentSteps:
         return launch, composed
 
     def _revision_prompt(
-        self, view: WorkflowView, step: Step, routine: bool, note: str | None
+        self,
+        view: WorkflowView,
+        step: Step,
+        routine: bool,
+        note: str | None,
+        repo_text: str | None = None,  # M4S Task 19
     ) -> Composed:
         prev_id = step.input.get("previous_plan_id")
         prev = records.get_output(self.core, prev_id) if prev_id else None
@@ -463,6 +475,7 @@ class AgentSteps:
             routine=routine,
             operator_note=note,
             brief_source=self._brief_source(view),  # M4L Task 6
+            repo_instructions=repo_text,  # M4S Task 19
         )
 
     def _build_prompt(
@@ -472,6 +485,7 @@ class AgentSteps:
         purpose: str,
         routine: bool,
         note: str | None,
+        repo_text: str | None = None,  # M4S Task 19
     ) -> Composed:
         wf = view.workflow  # M4L Task 6: the title comes from self._title(view)
         if purpose == "correction":
@@ -487,6 +501,7 @@ class AgentSteps:
                 routine=routine,
                 operator_note=note,
                 changed=self._changed_paths(wf.id),
+                repo_instructions=repo_text,  # M4S Task 19
             )
         if purpose in ("fixup", "rebuild"):
             fx = step.input["fixup"]
@@ -501,6 +516,7 @@ class AgentSteps:
                 routine=routine,
                 operator_note=note,
                 pushed=self._pushed(wf.id, fx) if fx["kind"] == "conflicts" else None,
+                repo_instructions=repo_text,  # M4S Task 19
             )
         plan = self._plan_output(view, step)
         return prompting.build_prompt(
@@ -514,6 +530,7 @@ class AgentSteps:
             routine=routine,
             operator_note=note,
             brief_source=self._brief_source(view),  # M4L Task 6
+            repo_instructions=repo_text,  # M4S Task 19
         )
 
     def _review_prompt(
@@ -524,6 +541,7 @@ class AgentSteps:
         note: str | None,
         checklist: str | None,
         delta: list[str] | None,
+        repo_text: str | None = None,  # M4S Task 19
     ) -> Composed:
         binding = {**step.input["binding"], "step_id": step.id}
         vid = step.input.get("validation_id")
@@ -550,6 +568,7 @@ class AgentSteps:
                 checklist=checklist,
                 routine=routine,
                 operator_note=note,
+                repo_instructions=repo_text,  # M4S Task 19
             )
         plan = self._plan_output(view, step)
         return prompting.review_prompt(
@@ -563,6 +582,7 @@ class AgentSteps:
             routine=routine,
             operator_note=note,
             brief_source=self._brief_source(view),  # M4L Task 6
+            repo_instructions=repo_text,  # M4S Task 19
         )
 
     def _answered_set(
@@ -598,8 +618,14 @@ class AgentSteps:
             # template keys, in the same CAS, so its output can be read.
             ws = self._workspace_of(view, run)
             checklist, delta = await self._git_facts(view, step)
+            repo_text = await self._repo_instructions(view, step)  # M4S Task 19
             _, composed = self.launch_for(
-                view, step, Path(ws.path), checklist=checklist, delta=delta
+                view,
+                step,
+                Path(ws.path),
+                checklist=checklist,
+                delta=delta,
+                repo_text=repo_text,  # M4S Task 19
             )
             transitions.cas_step(
                 core,
@@ -625,8 +651,14 @@ class AgentSteps:
         ws_id, path = await self.workspace_for(view, step)
         await asyncio.to_thread(outputs.ensure_out_dir, path, step.id)
         checklist, delta = await self._git_facts(view, step)
+        repo_text = await self._repo_instructions(view, step)  # M4S Task 19
         launch, composed = self.launch_for(
-            view, step, path, checklist=checklist, delta=delta
+            view,
+            step,
+            path,
+            checklist=checklist,
+            delta=delta,
+            repo_text=repo_text,  # M4S Task 19
         )
         inp = {
             **step.input,
@@ -719,6 +751,29 @@ class AgentSteps:
                 gitops.delta_files, repo, prior.reviewed_sha, cand.head_sha
             )
         return checklist, delta
+
+    # M4S Task 19
+    async def _repo_instructions(self, view: WorkflowView, step: Step) -> str | None:
+        """The repository's instruction files at the workflow's start SHA
+        (the trusted base; never a checkout, never the builder's head), for
+        the step's persona: its role's mapped skill (and `qa` for a build)
+        from its runtime's skill dir. In a thread; None: no section."""
+        wf = view.workflow
+        persona = persona_store.get_persona(
+            self.core, wf.personas[PERSONA_SLOT[step.kind]]
+        )
+        repo = self.repo(view)
+        return await asyncio.to_thread(
+            repo_instructions.read_at,
+            repo,
+            wf.start_sha,
+            skills=repo_instructions.skills_for(
+                repo, str(persona.role), qa=step.kind == "build"
+            ),
+            runtime=str(persona.runtime),
+        )
+
+    # end M4S Task 19
 
     # --- read ------------------------------------------------------------------
 
