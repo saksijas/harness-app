@@ -46,3 +46,17 @@ test("nothing in the block forbids wrapping or scrolls sideways", () => {
   expect(block).not.toMatch(/white-space:\s*nowrap/);
   expect(block).not.toMatch(/overflow-x:\s*(auto|scroll)/);
 });
+
+// M5 final fix C: failure mode, written first: the Python fallback chip reads the
+// same as a plain Python chip (no amber), or its rule sits outside a fence so
+// the merge is not mechanical.
+test("the fallback chip is amber and its rule is fenced", () => {
+  const start = css.indexOf("/* M5 final fix C:");
+  const end = css.indexOf("/* end M5 final fix C */");
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  const fenced = css.slice(start, end);
+  expect(fenced).toMatch(/\.executor-fallback \{[^}]*color:\s*var\(--warn\)/);
+  expect(fenced).not.toMatch(/white-space:\s*nowrap/);
+});
+// end M5 final fix C

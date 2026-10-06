@@ -9,6 +9,14 @@
  * 4. The chip's waiting reason contradicts the timeline's own waiting line
  *    (the chip says what the executor says, the line what the engine says;
  *    both stay).
+ *
+ * M5 final fix C (product review), failure modes written first:
+ * 5. "Waiting: agent working" shows three times on the task page (M4's line,
+ *    the chip, the opened panel). It shows once: M4's line. The chip says only
+ *    where the graph is ("waiting for an outcome"); the panel keeps nothing
+ *    but "Open the question" when the wait has one.
+ * 6. A Python delivery admitted on python because LangGraph was unavailable
+ *    reads as a plain "Python" in the header, without its tooltip.
  */
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -49,7 +57,7 @@ test("a LangGraph delivery has the chip in its header and a collapsed panel", as
     }),
   );
   const heading = await screen.findByRole("heading", { name: /delivery/i });
-  const chip = await screen.findByText("LangGraph · deliver/1 · at review · waiting: agent working");
+  const chip = await screen.findByText("LangGraph · deliver/1 · at review"); // M5 final fix C
   expect(heading.closest("section")).toContainElement(chip);
   const button = screen.getByRole("button", { name: /graph/i });
   expect(button).toHaveAttribute("aria-expanded", "false");
@@ -69,7 +77,8 @@ test("an older server sends no executor: the header is M4's", async () => {
   expect(graphCalls(calls)).toHaveLength(0);
 });
 
-test("the timeline's own waiting line stays beside the chip", async () => {
+// M5 final fix C: the timeline's own line is the one place the wait is written.
+test("the timeline's own waiting line stays; the chip does not repeat it", async () => {
   show(
     delivery({
       open_step: step({ id: "st_gate", kind: "plan_gate", state: "running" }),
@@ -81,5 +90,58 @@ test("the timeline's own waiting line stays beside the chip", async () => {
     }),
   );
   expect(await screen.findByText("Waiting: waiting for your plan decision")).toBeInTheDocument();
-  expect(screen.getByText(/waiting: plan approval/)).toBeInTheDocument();
+  expect(screen.getByText("LangGraph · deliver/1 · waiting for an outcome")).toBeInTheDocument();
+  expect(screen.queryByText(/waiting: plan approval/)).toBeNull();
+});
+
+test("'Waiting: agent working' shows once on the task page, with the panel open", async () => {
+  const wait = { reason: "agent working", step_id: "st_5", question_id: null };
+  const d = delivery({
+    open_step: step({ id: "st_5", kind: "review", state: "running" }),
+    waiting_reason: "agent working",
+    executor: executor({ node: "await_outcome", waiting_on: wait }),
+  });
+  mockApi({
+    "GET /api/workflows/wf_1/candidates": () => json([]),
+    "GET /api/workflows/wf_1/graph": () =>
+      json(graph({ position: executor({ node: "await_outcome", waiting_on: wait }) })),
+  });
+  const { container } = renderPage(
+    <WorkflowTimeline task={{ ...task(), runs: [], events: [], delivery: d }} delivery={d} />,
+  );
+  await userEvent.setup().click(await screen.findByRole("button", { name: /graph/i }));
+  await screen.findByRole("list", { name: /graph nodes/i });
+  expect(container.textContent?.match(/agent working/g)).toHaveLength(1);
+  expect(screen.getByText("Waiting: agent working")).toHaveClass("waiting");
+});
+
+test("with a question to open, the link is in the panel and the reason is still written once", async () => {
+  const wait = { reason: "plan approval", step_id: "st_gate", question_id: "q_1" };
+  const d = delivery({
+    open_step: step({ id: "st_gate", kind: "plan_gate", state: "running" }),
+    waiting_reason: "plan approval",
+    executor: executor({ node: "await_outcome", waiting_on: wait }),
+  });
+  mockApi({
+    "GET /api/workflows/wf_1/candidates": () => json([]),
+    "GET /api/workflows/wf_1/graph": () =>
+      json(graph({ position: executor({ node: "await_outcome", waiting_on: wait }) })),
+  });
+  const { container } = renderPage(
+    <WorkflowTimeline task={{ ...task(), runs: [], events: [], delivery: d }} delivery={d} />,
+  );
+  await userEvent.setup().click(await screen.findByRole("button", { name: /graph/i }));
+  await screen.findByRole("list", { name: /graph nodes/i });
+  expect(container.textContent?.match(/plan approval/g)).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "Open the question" })).toHaveAttribute("href", "/questions/q_1");
+});
+
+test("a Python delivery that fell back to Python says so in the header, with a tooltip", async () => {
+  show(
+    delivery({
+      executor: executor({ name: "python", version: null, reason: "langgraph unavailable: not started" }),
+    }),
+  );
+  const chip = await screen.findByText("Python (fallback)");
+  expect(chip).toHaveAttribute("title", "Python (LangGraph unavailable at admission): not started");
 });

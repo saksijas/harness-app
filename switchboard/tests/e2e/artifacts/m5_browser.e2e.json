@@ -55,11 +55,11 @@
     ]
   },
   {
-    "chip": "LangGraph \u00b7 deliver/1 \u00b7 at await_outcome \u00b7 waiting: agent working",
+    "agent_working_written": 1,
+    "chip": "LangGraph \u00b7 deliver/1 \u00b7 waiting for an outcome",
     "current": "await_outcome",
     "current_line": [
-      "await_outcome next: await_outcome",
-      "Waiting: agent working"
+      "await_outcome"
     ],
     "graph_name": "deliver/1",
     "graph_requested_before_open": 0,
@@ -126,13 +126,13 @@
       ],
       [
         "New deliveries get",
-        "langgraph (setting)"
+        "langgraph (delivery.executor)"
       ]
     ],
     "step": "6 Settings shows the acceptance table, every check passed"
   },
   {
-    "chip": "LangGraph \u00b7 deliver/1 \u00b7 at await_outcome \u00b7 waiting: agent working",
+    "chip": "LangGraph \u00b7 deliver/1 \u00b7 waiting for an outcome",
     "long_chip_has_the_long_version": true,
     "step": "7 on the phone the panel and Settings fit, and long ids wrap"
   },
