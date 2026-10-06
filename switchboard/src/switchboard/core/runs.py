@@ -1819,6 +1819,17 @@ class RunManager:
         `failure` question. The stall id (a restart) or the question id;
         None: the run changed meanwhile and nothing is written."""
         core, conn = self.core, self.core.conn
+        # M4R Task 15 fix: the controller's ruling (R8 is general): a manual
+        # run's restart sends the step's button-less first-stall notice too,
+        # recorded in this transaction (a daemon restart re-sends it) and
+        # posted after the commit.
+        from switchboard.core import stalls as stall_facts
+
+        notify = body is None and bool(
+            self.config.settings.heartbeat.notify_first_stall and self.notify_operator
+        )
+        notice: dict[str, Any] = {}
+        # end M4R Task 15 fix
         with core.tx():
             if not self._session_replaceable(run.id, expected):
                 return None
@@ -1828,6 +1839,19 @@ class RunManager:
                     run.id, "failed", error_kind="stalled", stall_id=stall["id"]
                 )
                 question_id = self._raise_question_tx(run.id, "failure", body)
+            # M4R Task 15 fix
+            if notify:
+                facts, message_id = stall_facts.notice_tx(
+                    core,
+                    core.get_task(run.task_id),
+                    base_url=self.config.settings.base_url,
+                    stall_id=stall["id"],
+                    kind=None,
+                    cause=stall["cause"],
+                    detail=detail,
+                )
+                notice = {"notice": facts, "notice_message_id": message_id}
+            # end M4R Task 15 fix
             conn.execute(
                 "INSERT INTO stalls (id, run_id, task_id, workflow_id, step_id,"
                 " lineage, seq, cause, underlying, detail, recommended,"
@@ -1860,6 +1884,7 @@ class RunManager:
                 lineage=stall["lineage"],
                 cause=stall["cause"],
                 underlying=stall["underlying"],
+                **notice,  # M4R Task 15 fix
             )
             if body is not None:
                 core._event(
@@ -1875,6 +1900,13 @@ class RunManager:
                 stall_id=stall["id"],
             )
             core._event("stall", stall["id"], "stall.restarted", run_id=run.id)
+        # M4R Task 15 fix
+        if notice and self.notify_operator is not None:
+            try:
+                self.notify_operator(notice["notice_message_id"])
+            except Exception:
+                log.exception("posting the stall notice of run %s failed", run.id)
+        # end M4R Task 15 fix
         return str(stall["id"])
 
     def _raise_question_tx(self, run_id: str, kind: str, body: dict[str, Any]) -> str:

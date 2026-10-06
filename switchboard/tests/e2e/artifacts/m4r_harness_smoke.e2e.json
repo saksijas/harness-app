@@ -1,0 +1,31 @@
+[
+  {
+    "cpu_readings": [
+      [
+        30,
+        2.5
+      ]
+    ],
+    "git_probe": "skipped",
+    "iterations": 4,
+    "open_tools_after_close": [],
+    "open_tools_while_open": [
+      "Bash"
+    ],
+    "pid_recorded": true,
+    "recent_tools": [
+      {
+        "summary": "pytest -q",
+        "tool": "Bash"
+      }
+    ],
+    "run_status": "running",
+    "step": "a manual run opens and closes a tool across two minutes",
+    "verdicts": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+]

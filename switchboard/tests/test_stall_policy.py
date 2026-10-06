@@ -772,3 +772,106 @@ def test_the_notice_helper_serves_manual_runs_too(tmp_path):
         stalls.notice_tx(
             core, task, base_url="x", stall_id="s", kind=None, cause="silent", detail=""
         )
+
+
+# M4R Task 15 fix: spec §3.4's account enrichment for step runs. Found by
+# scenario 4 (tests/e2e/test_m4r_session_gone.py): a step run's stall read
+# only the run's own rejected rate-limit note, so an account M3c had cooled
+# down (its usage poll, another run's limit) or switched off was a plain
+# `silent` and restarted on that account; a Codex run, which reports no
+# rate-limit note, could never be `usage_limit`. Task 10's manual policy
+# already reads all three. Failure modes:
+# 15. a stall on a cooled-down account is labelled with the heartbeat's
+#     cause and restarted, instead of asking with Continue on the free
+#     account (the limited one excluded);
+# 16. with none free, the sentence lacks the cooldown's end (the reset);
+# 17. M3c's cooldown is replaced (its kind or end changed) by the stall;
+# 18. an account switched off as unusable is not a usage limit either.
+
+
+def test_a_cooled_down_account_is_usage_limit(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        _, brun = to_build(w, a, seen)
+        limited = brun["account"]
+        other = next(x for x in ("claude-a", "claude-b") if x != limited)
+        until = w.clock.now + timedelta(hours=3)
+        w.call(
+            account_state.set_typed_cooldown,
+            w.core,
+            limited,
+            until,
+            "weekly",
+            "weekly limit reached",
+        )
+        stall(w, brun, "silent", QUIET)  # (15)
+
+        q = w.wait(w.question, "the usage_limit question")
+        body = q["body"]
+        assert body["stall"]["cause"] == "usage_limit"
+        assert body["stall"]["underlying"] == "silent"
+        assert body["stall"]["seq"] == 1
+        assert w.step("build", purpose="restart") is None  # asked, not restarted
+        assert body["unblock"]["action"] == "retry_other_account"
+        assert body["unblock"]["free_account"] == other
+        assert other in body["unblock"]["sentence"]
+        assert body["actions"][0] == "retry_step"
+        restart = body["plan"]["retry_step"]["input"]["restart"]
+        assert restart["exclude_accounts"] == [limited]
+        assert [r["cause"] for r in stall_rows(w)] == ["usage_limit"]
+        state = w.call(account_state.get_state, w.core, limited)  # (17)
+        assert state.cooldown_until == account_state.utc_iso(until)
+        assert state.cooldown_kind == "weekly"
+
+        # (16) Continue lands on the free account; when that one cools too,
+        # nothing is free: wait, and the sentence names the cooldown's end
+        r = w.answer(q["id"], {"action": "retry_step"})
+        assert r.status_code == 200, r.text
+        _, rrun = open_run(w, "build", seen)
+        assert rrun["account"] == other
+        w.call(
+            account_state.set_typed_cooldown,
+            w.core,
+            other,
+            until + timedelta(hours=1),
+            "session",
+            "session limit reached",
+        )
+        stall(w, rrun, "silent", QUIET)
+        q2 = w.wait(
+            lambda: (x := w.question()) and x["id"] != q["id"] and x, "the second"
+        )
+        b2 = q2["body"]
+        assert (b2["stall"]["cause"], b2["stall"]["seq"]) == ("usage_limit", 2)
+        assert b2["unblock"]["action"] == "wait"
+        end = (until + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M UTC")
+        assert end in b2["unblock"]["sentence"]
+        assert b2["actions"][0] == "retry_step"
+    finally:
+        w.stop()
+
+
+def test_an_unusable_account_is_usage_limit(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a, seen = Agents(w), set()
+        _, brun = to_build(w, a, seen)
+        limited = brun["account"]
+        w.call(account_state.set_usable, w.core, limited, False, "limit reached")
+        stall(w, brun, "tool_hung")  # (18)
+        q = w.wait(w.question, "the usage_limit question")
+        body = q["body"]
+        assert (body["stall"]["cause"], body["stall"]["underlying"]) == (
+            "usage_limit",
+            "tool_hung",
+        )
+        assert body["unblock"]["action"] == "retry_other_account"
+        assert w.step("build", purpose="restart") is None
+    finally:
+        w.stop()
+
+
+# end M4R Task 15 fix
