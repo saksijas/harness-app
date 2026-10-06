@@ -649,3 +649,53 @@ async def test_a_stale_run_object_is_reread(env):
     stale = replace(run, status="running")
     await env.manager._handle_manual_stall(stale, Verdict(run.id, "silent", "q", {}))
     assert stalls(env, run.id) == [] and env.fake.resumed == []
+
+
+# M4R Task 15 fix: the controller's ruling (R8 is general): a manual run's
+# first stall sends the same button-less "⏸" notice as a step's, through
+# Task 9's helper (`stalls.notice_tx`) and the daemon's `notify_operator`.
+# Found by scenario 5 (tests/e2e/test_m4r_manual.py): the restart was
+# silent. Failure modes:
+# 15. no notice, or one with agent text (the last message, a tool summary);
+# 16. the notice is not a recorded message in the stall's transaction (a
+#     daemon restart could not re-send it), or not on `run.stalled`;
+# 17. the second stall (it asks) or `notify_first_stall: false` notifies.
+
+
+async def test_first_stall_sends_one_recorded_notice(env):
+    posted: list[str] = []
+    env.manager.notify_operator = posted.append
+    task, run = await start(env)
+    assert await tick(env) == [run.id]
+
+    [mid] = posted  # (15)
+    text = env.core.get_message(mid).text
+    first, second = text.splitlines()
+    assert first.startswith(f'⏸ Run of "{task.title}" stalled: no output')
+    assert first.endswith("(silent).")
+    assert second.startswith("Restarted once from the checkpoint. Details: ")
+    assert SECRET_MESSAGE not in text and SECRET_COMMAND not in text
+    [stalled] = events(env, run.id, "run.stalled")  # (16)
+    [row] = stalls(env, run.id)
+    assert stalled["notice_message_id"] == mid
+    assert stalled["notice"]["kind"] == "stall_notice"
+    assert stalled["notice"]["step"] is None
+    assert stalled["notice"]["stall_id"] == row["id"]
+    # (17) the second stall asks, and sends no notice
+    assert await tick(env) == [run.id]
+    assert env.core.pending_question_for(run.id) is not None
+    assert posted == [mid]
+
+
+async def test_notify_first_stall_off_restarts_without_a_notice(env):
+    posted: list[str] = []
+    env.manager.notify_operator = posted.append
+    env.config.settings.heartbeat.notify_first_stall = False
+    _, run = await start(env, work=False)
+    assert await tick(env) == [run.id]
+    assert [r["outcome"] for r in stalls(env, run.id)] == ["restarted"]
+    [stalled] = events(env, run.id, "run.stalled")
+    assert posted == [] and stalled.get("notice") is None
+
+
+# end M4R Task 15 fix

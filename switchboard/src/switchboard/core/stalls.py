@@ -10,8 +10,9 @@ module holds the facts the stall policy works from, all Core-measured:
   the database, so a daemon restart between two stalls still asks.
 - **cause** (R1): the verdict's, or `usage_limit` when the run's account
   had its rate limit rejected (Task 2's `run.runtime.rate_limit` event,
-  status `rejected`, reset time not passed); the verdict's cause is then
-  the `underlying` one. A usage limit is the account's, not the run's: it
+  status `rejected`, reset time not passed) or, since the Task 15 fix, is
+  cooling down or switched off as unusable (spec §3.4); the verdict's cause
+  is then the `underlying` one. A usage limit is the account's, not the run's: it
   never restarts the step; the account cools down (M3c) and the operator is
   asked, Continue going through capacity like any start.
 - **the one action that unblocks it** (§6.3, R11): a fixed table.
@@ -296,10 +297,42 @@ def rate_limit(core: "Core", run: "Run") -> RateLimit | None:
     return RateLimit(resets)
 
 
+# M4R Task 15 fix: spec §3.4's account enrichment reads the account's state
+# too, as Task 10's manual policy does: a step run on an account M3c cooled
+# down (its usage poll, another run's limit) or switched off is at a limit
+# even when the run itself reported none (a Codex run never does).
+def account_limit(core: "Core", run: "Run") -> RateLimit | None:
+    """The run's account is cooling down (M3c; its end is the reset time) or
+    switched off as unusable (no reset time); else None."""
+    from switchboard.core import account_state
+
+    if not run.account:
+        return None
+    try:
+        state = account_state.get_state(core, run.account)
+    except KeyError:
+        return None
+    if state.cooldown_until and state.cooldown_until > core.now():
+        try:
+            return RateLimit(datetime.fromisoformat(state.cooldown_until))
+        except ValueError:
+            return RateLimit(None)
+    if not state.usable:
+        return RateLimit(None)
+    return None
+
+
+# end M4R Task 15 fix
+
+
 def label(core: "Core", run: "Run", verdict: "Verdict") -> tuple[str, str | None]:
     """(cause, underlying): `usage_limit` over the verdict's cause while the
-    run's account is rate-limited (R1), else the verdict's cause."""
-    if run.account and rate_limit(core, run) is not None:
+    run's account is rate-limited (R1) or, per spec §3.4, cooling down or
+    unusable (`account_limit`), else the verdict's cause."""
+    if run.account and (
+        rate_limit(core, run) is not None
+        or account_limit(core, run) is not None  # M4R Task 15 fix
+    ):
         return "usage_limit", str(verdict.cause)
     return str(verdict.cause), None
 

@@ -1773,6 +1773,13 @@ class DeliveryEngine:
             return
         cause, underlying = stalls.label(core, run, verdict)
         limit = stalls.rate_limit(core, run) if cause == "usage_limit" else None
+        # M4R Task 15 fix: a limit M3c already holds (a cooldown, a switched
+        # off account; no rate-limit note) is not applied again below; its
+        # end is the question's reset time.
+        known = limit
+        if cause == "usage_limit" and known is None:
+            known = stalls.account_limit(core, run)
+        # end M4R Task 15 fix
         lineage = stalls.lineage_of(step)
         seq = stalls.count(core, lineage) + 1
         if not await self.manager.stall_stop(run.id, cause=cause):
@@ -1798,7 +1805,7 @@ class DeliveryEngine:
             next_id = await self._restart_stalled(view, step, run, verdict, cause)
         else:
             await self._ask_stalled(
-                view, step, run, verdict, cause, underlying, lineage, seq, limit
+                view, step, run, verdict, cause, underlying, lineage, seq, known
             )
             next_id = step.id
         self._fire_stalled(view, step.kind, next_id, run.id, cause)

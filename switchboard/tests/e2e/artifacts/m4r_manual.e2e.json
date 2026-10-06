@@ -1,0 +1,199 @@
+{
+  "worlds": {
+    "manual": [
+      {
+        "notice": {
+          "buttons": false,
+          "first_line": "\u23f8 Run of \"Keep the password on a failed login\" stalled: no output, tool call or worktree change for 20 min (silent)."
+        },
+        "questions": [],
+        "resumed": {
+          "diff_stat": [
+            " login.py | 4 ++++",
+            " 1 file changed, 4 insertions(+)"
+          ],
+          "fences": [
+            "diff_stat_untrusted",
+            "git_status_untrusted",
+            "diff_untrusted",
+            "previous_session_untrusted"
+          ],
+          "git_status": [
+            " M login.py"
+          ],
+          "headers": [
+            "# Task: Keep the password on a failed login"
+          ],
+          "how": "resume",
+          "last_words_fenced": true,
+          "session_id": null,
+          "task_restated": true
+        },
+        "run_status": "running",
+        "session_cleared_events": [
+          "sess-r1"
+        ],
+        "session_ids": [
+          "sess-r1",
+          null,
+          "sess-2"
+        ],
+        "stall": {
+          "lineage_is_the_run": true,
+          "outcome": "restarted",
+          "recommended": "retry",
+          "seq": 1,
+          "stalled_session": "sess-r1"
+        },
+        "step": "1 the manual run hangs: silent at 20 min, a fresh session",
+        "verdict": {
+          "cause": "silent",
+          "detail": "no output, tool call or worktree change for 20 min",
+          "minute": 20.0
+        }
+      },
+      {
+        "question": {
+          "actions": [
+            "retry",
+            "stop",
+            "requeue"
+          ],
+          "error_kind": "stalled",
+          "kind": "failure",
+          "labels": "stall",
+          "recommended": "retry",
+          "scope": "run",
+          "sentence": "The session went quiet; a fresh session usually picks up.",
+          "stall": {
+            "cause": "silent",
+            "lineage": "r1",
+            "previous": [
+              {
+                "cause": "silent",
+                "seq": 1
+              }
+            ],
+            "seq": 2
+          },
+          "status": "pending"
+        },
+        "run_status": "waiting",
+        "stalls": [
+          [
+            1,
+            "silent",
+            "restarted",
+            "sess-r1"
+          ],
+          [
+            2,
+            "silent",
+            "asked",
+            "sess-2"
+          ]
+        ],
+        "step": "2 silent again: one run failure question with the stall body",
+        "telegram": [
+          "notice",
+          "question"
+        ],
+        "verdict": {
+          "cause": "silent",
+          "minute": 20.0
+        },
+        "workflow_questions": []
+      },
+      {
+        "resumed": {
+          "fences": [
+            "diff_stat_untrusted",
+            "git_status_untrusted",
+            "diff_untrusted",
+            "previous_session_untrusted"
+          ],
+          "headers": [
+            "# Task: Keep the password on a failed login"
+          ],
+          "how": "resume",
+          "session_id": null
+        },
+        "session_cleared_events": [
+          "sess-r1",
+          "sess-2"
+        ],
+        "session_ids": [
+          "sess-r1",
+          null,
+          "sess-2",
+          null,
+          "sess-3"
+        ],
+        "step": "3 retry: another fresh session from the checkpoint"
+      },
+      {
+        "question": {
+          "actions": [
+            "retry",
+            "stop",
+            "requeue"
+          ],
+          "error_kind": "stalled",
+          "kind": "failure",
+          "labels": "stall",
+          "recommended": "retry",
+          "scope": "run",
+          "sentence": "The session went quiet; a fresh session usually picks up.",
+          "stall": {
+            "cause": "silent",
+            "lineage": "r1",
+            "previous": [
+              {
+                "cause": "silent",
+                "seq": 1
+              },
+              {
+                "cause": "silent",
+                "seq": 2
+              }
+            ],
+            "seq": 3
+          },
+          "status": "pending"
+        },
+        "run_status": "stopped",
+        "stalls": [
+          [
+            1,
+            "silent",
+            "restarted",
+            "sess-r1"
+          ],
+          [
+            2,
+            "silent",
+            "asked",
+            "sess-2"
+          ],
+          [
+            3,
+            "silent",
+            "asked",
+            "sess-3"
+          ]
+        ],
+        "step": "4 the stall after a retry asks again; stop keeps the worktree",
+        "task_status": "active",
+        "telegram": [
+          "notice",
+          "question",
+          "question"
+        ],
+        "verdict": {
+          "minute": 20.0
+        },
+        "worktree_kept": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,462 @@
+{
+  "worlds": {
+    "loop": [
+      {
+        "loop_distinct_max": 2,
+        "loop_window": 12,
+        "minutes": 63.5,
+        "pending_questions": 1,
+        "question": {
+          "actions": [
+            "retry_step",
+            "manual",
+            "cancel"
+          ],
+          "error_kind": "stalled",
+          "kind": "failure",
+          "labels": "stall",
+          "recommended": "retry_step",
+          "sentence": "Say what to do differently in the note.",
+          "stall": {
+            "cause": "tool_loop",
+            "previous": [
+              {
+                "cause": "tool_loop",
+                "seq": 1
+              }
+            ],
+            "seq": 2
+          }
+        },
+        "restart_step": [
+          "restart",
+          "tool_loop"
+        ],
+        "stalls": [
+          [
+            1,
+            "tool_loop",
+            "restarted",
+            "retry_step",
+            "the last 12 tool calls repeat 1 distinct call(s) with no worktree change or agent message"
+          ],
+          [
+            2,
+            "tool_loop",
+            "asked",
+            "retry_step",
+            "the last 12 tool calls repeat 2 distinct call(s) with no worktree change or agent message"
+          ]
+        ],
+        "step": "tool calls per variant: only a full window of at most 2 actions loops",
+        "variants": [
+          {
+            "distinct_in_window": 3,
+            "sent": [
+              [
+                "agent message",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Read tests/test_queue.py",
+                1
+              ],
+              [
+                "Read README.md",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Read tests/test_queue.py",
+                1
+              ],
+              [
+                "Read README.md",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Read tests/test_queue.py",
+                1
+              ],
+              [
+                "Read README.md",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Read tests/test_queue.py",
+                1
+              ],
+              [
+                "Read README.md",
+                1
+              ]
+            ],
+            "tool_calls_when_judged": null,
+            "variant": "three reads cycling",
+            "verdict": "none",
+            "window": [
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Read tests/test_queue.py",
+                1
+              ],
+              [
+                "Read README.md",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Read tests/test_queue.py",
+                1
+              ],
+              [
+                "Read README.md",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Read tests/test_queue.py",
+                1
+              ],
+              [
+                "Read README.md",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Read tests/test_queue.py",
+                1
+              ],
+              [
+                "Read README.md",
+                1
+              ]
+            ]
+          },
+          {
+            "distinct_in_window": 1,
+            "sent": [
+              [
+                "agent message",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                6
+              ],
+              [
+                "agent message",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                6
+              ]
+            ],
+            "tool_calls_when_judged": null,
+            "variant": "the same read, an agent message between",
+            "verdict": "none",
+            "window": [
+              [
+                "Read core/queue.py",
+                6
+              ]
+            ]
+          },
+          {
+            "distinct_in_window": 1,
+            "sent": [
+              [
+                "agent message",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                6
+              ],
+              [
+                "worktree change",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                6
+              ]
+            ],
+            "tool_calls_when_judged": null,
+            "variant": "the same read, a worktree change between",
+            "verdict": "none",
+            "window": [
+              [
+                "Read core/queue.py",
+                6
+              ]
+            ]
+          },
+          {
+            "distinct_in_window": 1,
+            "sent": [
+              [
+                "agent message",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                12
+              ]
+            ],
+            "tool_calls_when_judged": 12,
+            "variant": "the same read 12 times",
+            "verdict": "tool_loop",
+            "window": [
+              [
+                "Read core/queue.py",
+                12
+              ]
+            ]
+          },
+          {
+            "distinct_in_window": 2,
+            "sent": [
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ]
+            ],
+            "tool_calls_when_judged": 12,
+            "variant": "two actions alternating, 6 times each",
+            "verdict": "tool_loop",
+            "window": [
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ],
+              [
+                "Read core/queue.py",
+                1
+              ],
+              [
+                "Bash python -m pytest -q tests/test_queue.py",
+                1
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "no_progress": [
+      {
+        "distinct_calls": 12,
+        "evidence": {
+          "agent_minutes_since_git": 45.0,
+          "git_probe": "ok",
+          "open_tools": 0
+        },
+        "stall": [
+          1,
+          "no_progress",
+          "restarted",
+          "45 agent-minutes without a worktree change"
+        ],
+        "step": "a call and a .switchboard/ write every minute: no_progress at 45",
+        "tool_calls": 45,
+        "verdict_per_minute": [
+          [
+            1,
+            44,
+            "none"
+          ],
+          [
+            45,
+            45,
+            "no_progress"
+          ]
+        ],
+        "writes_under": [
+          ".switchboard"
+        ]
+      },
+      {
+        "agent_minutes_at": [
+          [
+            10,
+            10.0
+          ],
+          [
+            40,
+            10.0
+          ],
+          [
+            74,
+            44.0
+          ]
+        ],
+        "cpu_advanced": true,
+        "cpu_readings_while_open": 30,
+        "open_tool_minutes": [
+          10,
+          40
+        ],
+        "pending_questions": 1,
+        "question": {
+          "actions": [
+            "retry_step",
+            "manual",
+            "cancel"
+          ],
+          "error_kind": "stalled",
+          "kind": "failure",
+          "labels": "stall",
+          "recommended": "retry_step",
+          "sentence": "Say what to do differently in the note.",
+          "stall": {
+            "cause": "no_progress",
+            "previous": [
+              {
+                "cause": "no_progress",
+                "seq": 1
+              }
+            ],
+            "seq": 2
+          }
+        },
+        "stalls": [
+          [
+            1,
+            "no_progress",
+            "restarted",
+            "retry_step",
+            "45 agent-minutes without a worktree change"
+          ],
+          [
+            2,
+            "no_progress",
+            "asked",
+            "retry_step",
+            "45 agent-minutes without a worktree change"
+          ]
+        ],
+        "step": "the restart: a 30-minute command inside the window is not agent time",
+        "verdict_per_minute": [
+          [
+            1,
+            74,
+            "none"
+          ],
+          [
+            75,
+            75,
+            "no_progress"
+          ]
+        ]
+      }
+    ]
+  }
+}
