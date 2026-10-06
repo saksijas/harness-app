@@ -269,6 +269,12 @@ def build(
         )
     event_hooks = operator_hooks.EventHookPool(core, config)
     # end M4R Task 7
+    # M4R Task 11: the engine fires the event hooks (question, failed,
+    # delivered, cancelled; Tasks 9 and 12 stalled and cap_reached), and a
+    # fatal one that fails while its step is open raises hook_failed there.
+    engine.event_hooks = event_hooks
+    event_hooks.on_fatal = engine.hooks.event_hook_failed
+    # end M4R Task 11
 
     async def send_to_user(text: str) -> None:
         if telegram is not None:
