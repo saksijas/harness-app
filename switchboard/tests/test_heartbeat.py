@@ -97,7 +97,9 @@ from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.fake import FakeRuntime
-from switchboard.workflow import gitops  # noqa: F401  (UNUSED since M4R final: the control uses plain git)
+from switchboard.workflow import (
+    gitops,  # noqa: F401  (UNUSED since M4R final: the control uses plain git)
+)
 from switchboard.workflow.gitops import GitTimeout
 from tests.test_worktrees import git, make_repo
 
