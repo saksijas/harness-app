@@ -10,8 +10,8 @@ described here. Keep it up to date when M5 code changes.
 
 > **Partly filled in.** Task 17 wrote this record on `m5-t17` off `952718a`, the merge of
 > Task 12 (every build task and the engine wave-review fix are in). "Engine wave review"
-> is filled in. **"Final review" (security, product, fix round, "Final counts") and "Ledger
-> actuals" are placeholders: Task 21 fills them after the two final reviews.** The live
+> is filled in. "Final review" (security, product, fix round, final counts) was filled in
+> by the controller in Task 21; the actuals are in the ledger. The live
 > checklist (L1-L5) is **pending the operator**: nothing in it has run on a host, and no
 > result below is invented. At the M5 product review's request the docs also carry the
 > upgrade order (install, `switchboard backup`, restart, doctor), the on/off recipe, the
@@ -479,35 +479,85 @@ not in the controller's notes): each "finding" cell states the behaviour the fix
 
 ## Final review
 
-**Placeholder: Task 21 fills this section** after the security review (Task 19) and the
-product review (Task 20) have run on M5's range (`4b524d5..` the final head), and after the
-fix round. Nothing below is recorded yet and nothing is invented.
+Both reviews ran read-only at `952718a` on M5's whole range, after the wave 5 gate. The fix
+round ran as three parallel groups, each on its own files, from `377f629`.
 
-### Security review
+### Security review (Task 19, Opus): READY WITH FIXES, no Critical or Important
 
-_Pending: Task 19._
+**Verified, with probes in the controller's scratchpad:**
+- **S1:** the strict serializer is on both saver attributes and on LangGraph's compile-time
+  copy. json/pickle saves and pending writes are refused. Forged msgpack that tries to
+  construct `subprocess.Popen` or call `os.system` never runs. A forged LangChain object in
+  the metadata stays a dict. All five engine-review fixes (`424a92f`) are present.
+- **S2:** no `pickle`, `marshal` or `shelve`.
+- **S3:** zero `connect`, `sendto` or `getaddrinfo` calls at runtime, with hostile
+  LangSmith/LangChain/OTEL settings. `langgraph_sdk` and `websockets` are never imported at
+  runtime. Both new routes are `GET`s on the guarded router.
+- **S4 and S5:** immutable read-only opens; owner and 0600 checks on the saves file and its
+  side files; the backup and repair commands refuse a non-owner.
+- **S6 and S8:** backups copy the allowlist only, never follow symlinks, 0700/0600.
+- **S7:** `publication.py`, the runtimes, the channels and the orchestrator are unchanged.
+  There are no new user messages or question kinds. `daemon_git` only gained a checkpoint.
+  The heartbeat guard (#24) holds in the worker thread.
+- **Dependencies:** exact pins, `langchain-core` 1.6.7 (floor 1.2.5), no forbidden
+  distribution, licence test green.
 
-### Product review
+**Findings (all Minor), and the fixes:**
 
-_Pending: Task 20._
+| # | finding | fixed by |
+| --- | --- | --- |
+| M1 | uvicorn auto-loaded `websockets`, so an Upgrade request was parsed before `require_login` | B: `ws="none"` in both `uvicorn.Config` calls; tested live |
+| M2 | on a laptop, `backup --out` could sit inside the sandbox's read allowlist | A: laptop `--out` must be under `$HOME` and outside the allowlist |
+| M3 | a backup could copy itself (an `--out` inside `publication/`) | A: refuse any `--out` inside the state dir; the walk skips its own root |
+| M4 | `--out` was checked by mode, not owner (symlink race) | A: owner check on `--out` and its parent; created without following symlinks |
+| M5 | a forged non-string `last_node` raised a failure question | B: the router treats a non-string as `START` |
+| M6 | the E2E socket guard missed `getaddrinfo` and `sendto` | B: both are guarded and recorded |
 
-### Fix round
+### Product review (Task 20, Sonnet): READY WITH FIXES
 
-_Pending: Task 21._
+Every failure the reviewer forced either fell back to python or waited, with no errors.
+The doctor lines on fresh and upgraded (schema 9 → 10) configs read correctly.
+
+| # | finding | fixed by |
+| --- | --- | --- |
+| P1-1 | no M5 operator docs | Task 17: upgrade (backup before the restart), on/off recipe, repair, the five doctor lines |
+| P1-2 | restore undocumented; a naive restore mixes data | Task 17: "Restoring from a backup (M5)"; A: `backup --help` epilog and a closing "to restore" line |
+| P2-1 | after a repair, doctor still said "run the repair" | A: the repair runs `checkpoint_passive` after its write |
+| P2-2 | doctor fix texts were prose | B: runnable commands (`uv sync --frozen --no-dev`, `systemctl`, `mv` of the file with its `-wal`/`-shm`, the real env file, restart) |
+| P2-3 | the "unavailable" text stuttered and had no next step | B: "the LangGraph executor is unavailable: <cause>; see `switchboard doctor` (executor)"; C: chip "LangGraph unavailable", cause in the tooltip |
+| P2-4 | a Python fallback was invisible on the task | C: "Python (fallback)" chip with its reason; Task 17 documents the gap |
+| minors | triple "agent working", `await_outcome` jargon, `(setting)`, self-referencing `next`, long save ids, the startup deprecation warning | C (dashboard wording), B (the warning) |
+
+Accepted, not fixed (each recorded under open items):
+- the ~50 ms tail after a node that starts a run (no operator impact)
+- a second "PR opened" notice after restoring a backup taken before the PR (cosmetic)
+- the rare `test_m4_routine.4` companion flake under load (test-only)
+- `m4r_usage_caps.token_cap`'s interrupt order reads oddly
+- the daemon-side fix texts (`saves._fix`, the daemon's tracing fix, `REINSTALL`) still use the older wording in `GET /api/executor`
+
+### Fix round (Task 21)
+
+| group | commit | merged | files |
+| --- | --- | --- | --- |
+| A (Opus): backup and repair | `afe4276` | on `switchboard-m5` | `backup_cli.py`, `workflow_cli.py`; 19 new backup tests (they failed first); one deliberate change: E2E world d backs up under `$HOME` |
+| B (Opus): server, graph, doctor | `796af60` | `95a335c` | `serve.py`, `graph/build.py`, doctor texts, `executors.unavailable_reason`, `deps.require_langgraph`, the E2E socket guard; `test_m5_fix_b.py` (16, 13 failed first); regenerated `m5_executor_pinning`, `m5_graph_saves` (reason and doctor text only) |
+| C (Sonnet): dashboard wording | `5d66594` | on `switchboard-m5` | `web-ui/src` (new `lib/executor.ts`); vitest 354 → 385; regenerated `m5_browser` (sha1 `bd11bce`) |
+
+**Behaviour change:** on a laptop, `switchboard backup` refuses an `--out` outside `$HOME`
+(for example `/tmp`, or an external volume). Servers back up to `/var/backups/switchboard`
+as before.
 
 ### Final counts
 
-_Pending: Task 21._ The wave-0 gate is the only full-suite result recorded so far
-(`0e8d1db`: 6329 passed, 25 skipped, 33 xfailed, 0 failed, 22m46s). The final gate will add
-the full suite, `tests/e2e` under both executors, ruff, the OpenAPI equality, the web UI's
-vitest and build, and the browser flows `e2e`, `e2e:m4`, `e2e:m4l`, `e2e:m4b`, `e2e:m4r`
-and `e2e:m5`. Live checklist (L1-L5): pending the operator.
+PENDING_GATE
 
 ## Ledger actuals
 
-_Not filled in here._ The estimate is in the plan ("Estimate", written before any work).
-The actuals (active hours from git, tokens, per-task times against the estimates) are the
-controller's, in `docs/superpowers/ledger.md`, after Task 21.
+The estimate is in the plan ("Estimate", written before any work). The actuals are in
+`docs/superpowers/ledger.md` ("M5 LangGraph"): the build, reviews and fix round took about
+4h of wall-clock time on 2026-10-06 (12:54 → about 17:00 EDT, one pause under 90 minutes),
+and about 325M tokens across 29 agents, planning included. The estimate was 8-10h active,
+11-13h calendar, and 0.45-0.65B tokens.
 
 ## Post-implementation cleanup proposal
 
