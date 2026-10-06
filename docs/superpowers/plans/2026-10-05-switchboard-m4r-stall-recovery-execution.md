@@ -398,7 +398,7 @@ The product reviewer ran 20 M4R E2E scenarios, vitest (301), migration 9 on a v8
 database, and doctor on fresh and upgraded configs. Fixed by P:
 
 - **P1:** the rollback claim was false (`SchemaTooNew`); step 0 is now a database backup.
-- **P2:** the cleanup proposal named the live `labelled` as UNUSED.
+- **P2:** the cleanup proposal listed the live `labelled` among the unused code.
 - **P3:** long Telegram labels shared one row; a label over 16 characters now gets its own
   row, and Cancel and Stop are alone.
 - **P4:** a hook fix needs a daemon restart; the `hook_failed` detail and the README say so.
