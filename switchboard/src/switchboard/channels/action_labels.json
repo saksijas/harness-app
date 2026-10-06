@@ -1,7 +1,11 @@
 {
   "allow": "Allow these changes",
+  "budget.manual": "Take over",
+  "budget.retry": "Extend the cap and continue",
+  "budget.stop": "Stop: the worktree is kept for you",
   "cancel": "Cancel delivery",
   "deny": "Deny: back to the builder",
+  "extend_budget": "Extend the cap and continue",
   "manual": "Take over manually",
   "one_more_cycle": "One more correction cycle",
   "publish_anyway": "Publish anyway",

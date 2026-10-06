@@ -395,6 +395,10 @@ def build(
 
                 task_usage.add_agent_seconds(core, core.clock())
                 # end M4R Task 4
+                # M4R Task 12: the caps (spec §7.4), on the time just added;
+                # a run reaching one is stopped in the background.
+                await engine.check_budgets()
+                # end M4R Task 12
             except Exception:
                 log.exception("switchboard tick failed; will retry")
             # M4 Task 13a: its own try, so a failed tick above never keeps a

@@ -414,6 +414,13 @@ def body_rows(
             # body's heading (a cap raised before this was recorded: review).
             source=str(step.input.get("unresolved_source") or "review"),
             # end M4 final product
+            # M4R Task 12: the budget cap whose question published it.
+            budget_cap=(
+                str(step.input["budget_cap"])
+                if step.input.get("budget_cap") in body.BUDGET_CAP_WORDS
+                else None
+            ),
+            # end M4R Task 12
         )
     plan_summary = None
     if plan is not None and isinstance(plan.body, dict):

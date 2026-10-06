@@ -14,6 +14,7 @@ from switchboard.core import account_state as st
 from switchboard.core import (  # M4R Task 8: hook_guard
     agent_setup,
     capacity,
+    caps,  # M4R Task 12
     cooldowns,
     hook_guard,
     mcp_pins,  # M4S Task 12
@@ -60,6 +61,10 @@ log = logging.getLogger(__name__)
 # Repo setup detection reads the worktree (a huge or hung directory, a FUSE
 # mount); past this the run starts with a "timed out" setup instead.
 SETUP_DETECTION_TIMEOUT = 10.0
+# M4R Task 12: how often the wait for a capped run's interrupted turn looks
+# at the run's status.
+CAP_POLL_SECONDS = 0.05
+# end M4R Task 12
 
 Listener = Callable[[str, dict[str, Any]], Awaitable[None]]
 
@@ -338,6 +343,10 @@ class RunManager:
         self._stalling: set[str] = set()
         self.notify_operator: Callable[[str], None] | None = None
         # end M4R Task 9
+        # M4R Task 12: how long a run that reached a cap gets to end its
+        # interrupted turn (spec §7.4: 30 s; tests shorten it).
+        self.cap_interrupt_seconds: float = caps.CAP_INTERRUPT_SECONDS
+        # end M4R Task 12
 
     # --- helpers ---------------------------------------------------------
 
@@ -1444,6 +1453,11 @@ class RunManager:
                 if not isinstance(chosen, str) or chosen not in offered:
                     raise ValueError(f"account must be one of {offered}")
             # end M3c Task 7
+            # M4R Task 12: a cap question's `retry` extends the cap by the
+            # extension it offered: a malformed one is refused here.
+            if action == "retry" and caps.is_cap_question(q):
+                caps.check_extend(q.body.get("extend"))
+            # end M4R Task 12
         elif q.kind in ("permission", "approval"):
             if not isinstance(answer.get("allow"), bool):
                 raise ValueError('answer needs a boolean "allow"')
@@ -1520,6 +1534,17 @@ class RunManager:
             await self._retry_after_stall(run, q)
             return
         # end M4R Task 10
+        # M4R Task 12: the cap question of a manual run (spec §7.4): `retry`
+        # extends the cap and restarts from a fresh checkpoint; `stop` (the
+        # only other action offered) frees the task's cap question and
+        # stops the run, its worktree kept.
+        if caps.is_cap_question(q):
+            if action == "retry":
+                await self._retry_after_cap(run, q)
+                return
+            with self.core.tx():
+                caps.clear_tx(self.core, task_id=run.task_id, question_id=q.id)
+        # end M4R Task 12
         if action == "retry":
             await self._resume(
                 run,
@@ -2450,3 +2475,200 @@ class RunManager:
         return True
 
     # end M4R Task 9
+
+    # M4R Task 12: a run that reached one of its task's caps (spec §7.4).
+    # The delivery engine's `check_budgets` (the tick) decides which; these
+    # stop the run. A step run is stopped with no run question (its workflow
+    # asks: `cap_stop`); a manual run gets ONE run `failure` question
+    # (`cap_manual`), Retry (extend, then a fresh session from a checkpoint)
+    # or Stop. Both first interrupt the turn and wait for it to end (at most
+    # `cap_interrupt_seconds`), so its last usage is counted; meanwhile a
+    # failure the runtime reports is not a new one (`_stalling`).
+
+    async def _cap_interrupt(self, run_id: str) -> None:
+        """Interrupt the run's turn, then wait until the run is no longer
+        `running` (its turn ended) or `cap_interrupt_seconds` passed. A run
+        with no live session is not interrupted."""
+        try:
+            await self.interrupt(run_id)
+        except RunClosed:
+            return
+        except Exception:
+            log.exception("interrupting run %s at its cap failed", run_id)
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.cap_interrupt_seconds
+        while self.core.get_run(run_id).status == "running":
+            left = deadline - loop.time()
+            if left <= 0:
+                return
+            await asyncio.sleep(min(CAP_POLL_SECONDS, left))
+
+    async def cap_stop(self, run_id: str, *, cap_kind: str) -> bool:
+        """A step run at a cap: interrupt, wait for the turn, then `stopped`
+        with `error_kind="budget"` (its reservation released, its session
+        closed), no run question and no notification: the engine fails its
+        step with the cap question next. False: the run was done or stopped
+        already (nothing changed)."""
+        if self.core.get_run(run_id).status in ("done", "stopped"):
+            return False
+        self._stalling.add(run_id)
+        try:
+            await self._cap_interrupt(run_id)
+            run = self.core.get_run(run_id)
+            if run.status in ("done", "stopped"):
+                return False
+            if (pending := self.core.pending_question_for(run_id)) is not None:
+                self.core.cancel_question(pending.id)
+                waiter = self._waiters.get(pending.id)
+                if waiter is not None and not waiter.done():
+                    waiter.cancel()
+            self.core.set_run_status(
+                run_id,
+                "stopped",
+                error_kind=caps.CAUSE,
+                reason=caps.CAUSE,
+                cap=cap_kind,
+            )
+            try:
+                await self.runtimes[run.runtime].close(run_id)
+            except Exception:
+                log.exception("closing the capped session of run %s failed", run_id)
+        finally:
+            self._stalling.discard(run_id)
+        self.heartbeat.forget(run_id)
+        return True
+
+    async def cap_manual(self, run_id: str) -> "tuple[str, Any] | None":
+        """A manual run at a cap: interrupt, wait for the turn, close the
+        session, then ONE transaction: `failed` (`error_kind="budget"`),
+        the run `failure` question (Retry / Stop), the task's
+        `cap_question_id` and `budget.cap_reached`. (question id, CapHit);
+        None: nothing reached, a cap question waits, or the run changed
+        meanwhile (nothing written; the next tick looks again)."""
+        run = self.core.get_run(run_id)
+        if (
+            run.step_id is not None
+            or run.status != "running"
+            or run.id in self._moving
+            or self._opening.get(run.id)
+            or self.core.pending_question_for(run.id) is not None
+        ):
+            return None
+        lock = self._question_locks.setdefault(run.id, asyncio.Lock())
+        if lock.locked():
+            return None
+        async with lock:
+            asked = await self._cap_manual(run)
+        if asked is not None:
+            await self._notify("question", {"question_id": asked[0]})
+        return asked
+
+    async def _cap_manual(self, run: Run) -> "tuple[str, Any] | None":
+        from switchboard.core import usage as task_usage
+
+        settings = self.config.settings.budget
+        b = task_usage.budget(self.core, run.task_id, settings)
+        hit = task_usage.cap_reached(b)
+        if hit is None or caps.question_pending(self.core, b):
+            return None
+        self._stalling.add(run.id)
+        try:
+            await self._cap_interrupt(run.id)
+            expected = self.core.get_run(run.id).session_id
+            await self.close_session(run.id)
+            # The body counts the interrupted turn's last usage.
+            b = task_usage.budget(self.core, run.task_id, settings)
+            hit = task_usage.cap_reached(b) or hit
+            percent = settings.extend_percent
+            amount = caps.amount_of(hit.kind, hit.cap, percent)
+            facts = caps.body_facts(
+                self.core, b, hit, amount=amount, percent=percent, reached="run"
+            )
+            raises = caps.raises(hit.kind, amount, percent)
+            body: dict[str, Any] = {
+                "error_kind": caps.CAUSE,
+                "detail": caps.detail(
+                    hit=hit,
+                    note=facts["cost_note"],
+                    stopped="Switchboard stopped the run (its worktree is kept)",
+                    then=(
+                        f"Retry {raises} and continues from a checkpoint;"
+                        " Stop ends the run."
+                    ),
+                ),
+                "actions": ["retry", "stop"],
+                **facts,
+            }
+            with self.core.tx():
+                now = self.core.get_run(run.id)
+                if (
+                    now.status not in ("running", "idle")
+                    or now.session_id != expected
+                    or run.id in self._moving
+                    or self._opening.get(run.id)
+                    or self.core.pending_question_for(run.id) is not None
+                ):
+                    return None
+                self.core._set_run_status_tx(
+                    run.id,
+                    "failed",
+                    error_kind=caps.CAUSE,
+                    reason=caps.CAUSE,
+                    cap=hit.kind,
+                )
+                question_id = self._raise_question_tx(run.id, "failure", body)
+                caps.reached_tx(
+                    self.core,
+                    task_id=run.task_id,
+                    hit=hit,
+                    question_id=question_id,
+                    reached="run",
+                    run_id=run.id,
+                )
+        finally:
+            self._stalling.discard(run.id)
+        return question_id, hit
+
+    async def _retry_after_cap(self, run: Run, q: Question) -> None:
+        """`retry` on a manual run's cap question, after the answer: the
+        extension it offered (its row, `budget.extended`, the question id
+        cleared), then a fresh session from a checkpoint, as after a stall:
+        the task restated by `_deliver`, then Core's cap line, the diff and
+        the stopped session's last context."""
+        with self.core.tx():
+            caps.extend_tx(
+                self.core,
+                task_id=run.task_id,
+                extend=q.body.get("extend"),
+                question_id=q.id,
+                by=q.answered_by or "user",
+                settings=self.config.settings.budget,
+            )
+        offered = q.body.get("extend")
+        line = caps.restart_detail(
+            {
+                "cap": q.body.get("cap"),
+                "extend": offered.get("amount") if isinstance(offered, dict) else None,
+            }
+        )
+        expected = run.session_id
+        await self.close_session(run.id)
+        text = await self._manual_checkpoint_text(run, caps.CAUSE, line, {})
+        with self.core.tx():
+            if not self._session_replaceable(run.id, expected):
+                return
+            self.core.conn.execute(
+                "UPDATE runs SET session_id = NULL WHERE id = ?", (run.id,)
+            )
+            self.core._event(
+                "run",
+                run.id,
+                "run.session_cleared",
+                session_id=expected,
+                question_id=q.id,
+                cause=caps.CAUSE,
+            )
+        await self._resume(self.core.get_run(run.id), text)
+
+    # end M4R Task 12

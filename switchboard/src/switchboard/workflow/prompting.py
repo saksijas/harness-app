@@ -882,3 +882,17 @@ def restart_prompt(
 
 
 # end M4R Task 6
+
+
+# M4R Task 12: a run stopped at one of the task's budget caps restarts from
+# the same checkpoint once the operator extends the cap (spec §7.4). The
+# detail line is `caps.restart_detail` (Core's numbers).
+STALL_CAUSES["budget"] = (
+    "the task reached one of its budget caps (agent time, tokens or cost), so "
+    "Switchboard stopped the session, and the operator extended that cap"
+)
+STALL_ADVICE["budget"] = (
+    "The budget is tight: finish the step's work with as few tool calls and "
+    "as little output as it needs."
+)
+# end M4R Task 12

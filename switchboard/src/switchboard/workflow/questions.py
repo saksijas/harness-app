@@ -27,6 +27,11 @@ AGENT_CONFIG_ACTIONS = ("allow", "deny", "manual", "cancel")
 # out when a hook file could not be read safely (nothing to bind it to).
 HOOK_CONFIG_ACTIONS = ("restore_hooks", "allow", "manual", "cancel")
 # end M4R Task 8
+# M4R Task 12: the cap question (spec §7.4). `extend_budget` is a planned
+# action (its entry restarts or retries the step and names the extension,
+# `engine._check_entry` checks it); `publish_draft` only with a candidate.
+BUDGET_ACTIONS = ("extend_budget", "publish_draft", "manual", "cancel")
+# end M4R Task 12
 MAX_FEEDBACK = 8000
 MAX_NOTE = 2000
 # Actions that carry no transition of their own in `body["plan"]`: the engine
