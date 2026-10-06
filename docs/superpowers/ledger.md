@@ -36,9 +36,9 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M4b PR-stack review | 21 | 21 | shipped (PR #13) |
 | M4S security hardening | 21 (18 planned + 3 added) | 21 | shipped (PR #20) |
 | M4R stall recovery | 17 | 17 | final fixes merged; PR open |
-| M5 LangGraph | 18 | 0 | planned |
+| M5 LangGraph | 19 (18 planned + 1 split out; plus 3 budgeted review and fix tasks) | 0 | planned (revised 2026-10-06 after M4S and M4R) |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
-| **total** | **~204** | **181** | **≈ 89%** of tasks (2026-10-06; M4S grew by 3 tasks) |
+| **total** | **~205** | **181** | **≈ 88%** of tasks (2026-10-06; M4S grew by 3 tasks; M5's revision split out the repair command) |
 
 ## Milestones
 
@@ -135,6 +135,10 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | | |
 | --- | --- |
 | **estimate** (2026-10-05 ~09:30 EDT) | 18 tasks, ~6 waves, **5–6h** wall-clock including final review, no stalls |
+| **revised estimate** (2026-10-06, before any work; plan and spec revised against `dbcbc62` after M4S and M4R) | **19 build tasks** (0–18) plus 3 budgeted review and fix tasks (19 security review, 20 product review, 21 fix round): 22 listed; **8 waves** (0–7); **8–10h active** including the reviews (~1h, parallel) and one fix round (~1.75–2h); **+3h stall buffer** for one usage-limit stall → **11–13h calendar**; **~0.45–0.65B tokens** (12 Opus agents at ~25–40M with slim briefs, 10 Sonnet agents at ~5–15M, controller ~50–100M) |
+| basis (2026-10-06) | critical path T2 30m → T4 40m (after T1) → T7 60m → T8 75m → T10 45m → T12 parity 90m (two passes over every `test_m4*` E2E, now including M4S and M4R) → reviews 60m → fix round 105m → final gate 40m ≈ 9.1h. Larger than the first estimate because the drift audit added three design rulings in the engine (node-scoped locks, a no-progress guard, Core-recorded thread ends), a `close` node, eight security requirements, a parity pass over twice as many scenarios, and a budgeted fix round (rates: every final security review so far found real issues). Starting on own dependencies (T7 without T3, T14/T15 early) is already in the path. |
+| not included (2026-10-06) | the network fetch Task 1 needs (`langgraph-checkpoint-sqlite` is not in the uv cache); the live checklist (the host); an overnight sleep; a second fix round if the security review finds a Critical (+1–2h) |
+| weight (2026-10-06) | 19 of ~205 tasks (≈ 9%) |
 | actual | |
 | gap and cause | |
 
