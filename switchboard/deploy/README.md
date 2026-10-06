@@ -551,6 +551,8 @@ which the daemon may not signal) is left with a closed stdin. Two things cover t
 | `/etc/switchboard/env` | root:root | 0600 | `SWITCHBOARD_TELEGRAM_TOKEN=…`, read by systemd; never `GH_TOKEN`/`GITHUB_TOKEN`/`GH_CONFIG_DIR` |
 | `/opt/switchboard/app/switchboard/web-ui/dist` | root:root | 0755 | the built dashboard (step 3), served under `/app/` |
 | `/var/lib/switchboard` | switchboard:switchboard | 0700 | database (`StateDirectory`), `repo-add.lock` |
+| `/var/lib/switchboard/graph-saves.sqlite` | switchboard:switchboard | 0600 | (M5) the LangGraph graph saves (`delivery.graph_saves`), with its `-wal` and `-shm`: created by the daemon when LangGraph is first used, never deleted; `switchboard backup` copies it first (step 6e) |
+| `/var/backups/switchboard` | switchboard:switchboard | 0700 | (M5) your `--out` for `switchboard backup`: one `switchboard-backup-<stamp>/` per backup, files 0600, never pruned; a backup is a secret (step 6e) |
 | `/var/lib/switchboard/git/remote.gitconfig` | switchboard:switchboard | 0600 | (M4) the only global git config of the delivery's `ls-remote`, fetch and push (created empty; never the daemon user's `~/.gitconfig`) |
 | `/var/lib/switchboard/validation/`, `publication/` | switchboard:switchboard | 0700 dir | (M4) validation logs (`<validation id>/<seq>.log`, first 5 MB) and PR body files, kept |
 | `/var/lib/switchboard/repos.yaml` | switchboard:switchboard | 0600 | the repo list (`repos_file`, M3c): `switchboard repo add` rewrites it atomically and keeps `repos.yaml.bak-*` beside it |
@@ -1489,6 +1491,250 @@ database read-only.
 
 The `sandbox` line now also says that the Claude Bash sandbox is required in server mode.
 
+## 6e. Workflow executor, graph saves and backups (M5)
+
+M5 adds a second way to run a delivery or a stack review: as a LangGraph graph inside the
+same daemon. It changes nothing a delivery does, nothing an agent may do and nothing about
+who writes the database. Core (`switchboard.db`) still decides every action and stays the
+only source of truth; the graph only sequences the same steps, and its position is kept in
+a separate file, **graph saves** (`graph-saves.sqlite`). The default stays the Python
+executor. Nothing here is needed until you set `delivery.executor: langgraph`, except the
+backup command, which is worth having either way. (The word "checkpoint" stays M4R's
+restart checkpoint; LangGraph's are called graph saves everywhere.)
+
+### Dependencies and licences
+
+`uv sync --frozen --no-dev` (step 3) installs four new direct dependencies, pinned with
+`==` in `pyproject.toml` and locked in `uv.lock`; all are MIT:
+
+| distribution | pin | why |
+| --- | --- | --- |
+| `langgraph` | 1.0.10 | the graph library (`StateGraph`, `interrupt`, `Command`) |
+| `langgraph-checkpoint` | 4.0.1 | the save format and its strict serializer |
+| `langgraph-checkpoint-sqlite` | 3.0.3 | `AsyncSqliteSaver`, the graph saves file |
+| `langchain-core` | 1.6.7 | transitive; never below 1.2.5 (CVE-2025-68664, serialization injection) |
+
+The lock gained 24 distributions in all (the four above and `aiosqlite`, `charset-normalizer`,
+`distro`, `jsonpatch`, `jsonpointer`, `langchain-protocol`, `langgraph-prebuilt`,
+`langgraph-sdk`, `langsmith`, `orjson`, `ormsgpack`, `requests`, `requests-toolbelt`,
+`sqlite-vec`, `tenacity`, `urllib3`, `uuid-utils`, `websockets`, `xxhash`, `zstandard`).
+Every one is MIT, BSD, Apache-2.0, PSF-2.0 or MPL-2.0 (some dual); a test
+(`tests/test_dependency_licences.py`) fails on any other licence and on an installed
+`langgraph-api`, `langgraph-cli`, `langgraph-storage` or `langgraph-runtime-*` (a server
+distribution; `langgraph-api` is Elastic-licensed). Switchboard imports LangGraph only
+inside `workflow/graph/`, lazily, so a daemon whose install is broken still runs Python
+workflows. `langsmith` and `langgraph-sdk` come with the library and are never imported
+by Switchboard; there is no pickle anywhere.
+
+- **No telemetry.** The daemon forces `LANGSMITH_TRACING` and `LANGCHAIN_TRACING_V2` off
+  before LangGraph loads, and the acceptance check and doctor's `langgraph tracing` line
+  FAIL while `LANGSMITH_API_KEY`, `LANGCHAIN_API_KEY`, `LANGSMITH_ENDPOINT` or
+  `LANGCHAIN_ENDPOINT` is set. Remove any `LANGSMITH_*` or `LANGCHAIN_*` line from
+  `/etc/switchboard/env`. List the names only, never the values:
+
+  ```bash
+  grep -oE '^(LANGSMITH|LANGCHAIN)_[A-Z0-9_]*' /etc/switchboard/env
+  ```
+- **`websockets` 17.2** is now installed (a dependency of `langgraph-sdk`), so uvicorn
+  finds it and `switchboard serve` loads uvicorn's WebSocket support. The daemon has no
+  WebSocket route and opens no new listener; whether to switch that off is an open item in
+  the execution record.
+- **No new network use.** No outbound connection, subprocess or listener is added. The
+  M5 tests fail on any non-loopback socket.
+
+### Offline install
+
+For a host that cannot reach PyPI. On a connected machine of the host's OS and
+architecture (CPython 3.13), from `switchboard/`:
+
+```bash
+uv export --frozen --no-dev --no-emit-project -o requirements.lock
+python3.13 -m pip download -r requirements.lock --only-binary=:all: -d wheelhouse
+# a different machine: add  --platform manylinux_2_28_x86_64 --python-version 3.13
+```
+
+Copy `wheelhouse/` and `requirements.lock` to the host, then in
+`/opt/switchboard/app/switchboard` (replacing the online `uv sync` of step 3):
+
+```bash
+UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv venv --python 3.13 .venv
+uv pip sync --offline --no-index --find-links wheelhouse requirements.lock
+uv pip install --offline --no-index --no-deps .
+```
+
+Then `switchboard doctor`: the `langgraph` line confirms the pins. The `uv export` step was
+run in the M5 build; the download and offline sync have not been run on a host (M5 live
+checklist, item L5).
+
+### The settings
+
+```yaml
+delivery:
+  executor: python        # or langgraph; read at start, applies to new workflows only
+  # graph_saves: /var/lib/switchboard/graph-saves.sqlite   # the default; must be in the state dir
+```
+
+- **`delivery.executor`** is `python` unless you set `langgraph`. A workflow is **pinned**
+  to the executor it was admitted with (and, for LangGraph, to a graph version such as
+  `deliver/1`) and never changes executor on its own: a Python delivery keeps running on
+  Python after you switch, and a LangGraph one keeps running on LangGraph.
+- **Acceptance runs at daemon start, and only when needed**: when the setting is
+  `langgraph`, or an active workflow is pinned to it. Otherwise LangGraph is not even
+  imported. Six checks (`import`, `pins`, `licences`, `tracing`, `graph saves`, a
+  `self-test` on an in-memory graph) must all pass. If one fails, new workflows are admitted
+  on Python with the failed check as the reason (recorded on the `workflow.admitted` event),
+  and workflows already pinned to LangGraph wait with that reason; none is ever run by the
+  other executor.
+- **Known gap: the fallback is quiet.** When the acceptance fails, new deliveries use
+  Python without telling you where you would look first. The failure shows only in
+  Settings (the executor section) and in doctor's `executor` line: the task's executor chip
+  says Python, as it does for any Python workflow, and Telegram says nothing. So after you
+  set `langgraph`, and after every upgrade, check the `executor` line once the daemon is
+  up (the recipe below).
+- **`delivery.graph_saves`** must resolve inside the state dir. The daemon creates the file
+  (0600) at its first LangGraph use, in a directory only it can write. Nothing prunes it:
+  it grows by a few KB per graph step, and the doctor line shows its size.
+- **Rollout:** upgrade with the default, run `switchboard doctor`, then turn it on as
+  below, and watch one delivery (M5 live checklist). Changing the default to `langgraph`
+  is a later decision.
+
+**Turn LangGraph on.** In `/etc/switchboard/switchboard.yaml` set `delivery.executor:
+langgraph`, then `systemctl restart switchboard` and `switchboard doctor --config
+/etc/switchboard`. The `executor` line must read "langgraph: new deliveries use LangGraph
+(startup acceptance passed …)". If it reads "new deliveries use python: …", the acceptance
+failed: the line names the failed check and its fix, and every new delivery is quietly
+using Python until you fix it (the known gap above). From then on new deliveries and stack
+reviews run on LangGraph; ones already running finish where they started.
+
+**Turn it off.** Set `delivery.executor: python` (or remove the line), restart. New
+workflows use Python. Workflows already pinned to LangGraph **keep their executor** and
+finish on LangGraph (the acceptance still runs at start while one of them is active, and
+doctor's `executor` line says so). To end one sooner, use the repair below.
+
+### The repair: back to Python
+
+A LangGraph workflow that cannot continue (a damaged install, an unreadable graph saves
+file) waits; it is never lost. The one-way repair moves it to the Python executor, which
+decides from the same Core rows:
+
+```bash
+sudo -u switchboard switchboard workflow executor <wf_id> python --config /etc/switchboard
+```
+
+It runs **only as the state dir's owner** (opening the database as root would leave
+root-owned `-wal` and `-shm` files the daemon cannot write; the command refuses with that
+line, exit 2). It writes a `workflow.executor_changed` event (by `operator`), keeps the
+graph thread row, and the daemon picks it up within one tick (10 s). Python to LangGraph
+is refused.
+
+**When to use it.** When doctor's `executor` or `graph threads` line says workflows pinned
+to LangGraph are waiting (a broken install, a damaged graph saves file, a graph version this
+build lacks) and you would rather finish them on Python than fix LangGraph first. Not for a
+workflow that is only waiting for you: answer its question. The `executor` line prints the
+exact command for each waiting workflow.
+
+### Backup and recovery
+
+Take a backup while the daemon runs, as the daemon user (the same reason as the repair: a
+reader of a WAL database can create root-owned side files). `--out` must be outside every
+worktree, repo and account dir, with a parent no one else can write; create it once:
+
+```bash
+install -d -o switchboard -g switchboard -m 0700 /var/backups/switchboard
+sudo -u switchboard switchboard backup --config /etc/switchboard --out /var/backups/switchboard
+for f in graph-saves.sqlite switchboard.db; do
+  sudo -u switchboard /usr/bin/python3 -I -c 'import sqlite3, sys; c = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro&immutable=1", uri=True); print(sys.argv[1], c.execute("PRAGMA integrity_check").fetchone()[0])' \
+    /var/backups/switchboard/switchboard-backup-<stamp>/$f
+done
+```
+
+(The immutable open matters: a copy of a WAL database is itself in WAL mode, and a plain
+open would add `-wal` and `-shm` files to the backup.)
+
+It prints the new `switchboard-backup-<UTC stamp>/` (0700; a second one in the same second
+gets `-2`) and, in order:
+
+1) `graph-saves.sqlite`, then 2) `switchboard.db`, each with SQLite's online backup API
+   (never `cp`: the main file alone misses the WAL); a missing graph saves file is recorded
+   `absent`;
+3) an **allowlist** of small state files, as they are: `publication/` (the PR bodies) and
+   `repos.yaml` when the repo list lives in the state dir; regular files only, a symlink is
+   skipped and listed;
+4) `manifest.json`: Switchboard and schema versions, the LangGraph pins, each file's size
+   and sha256, the order taken, the daemon user.
+
+**Never copied:** `gh/`, `linear/`, `git/`, `hooks/`, `validation/`, the account dirs, the
+Telegram token file, `repo-add.lock`. A backup still holds Core's install secret and the
+runs' messages, so treat it as a secret: files are 0600, nothing prunes or deletes a
+backup, and exit codes are 0 taken, 1 failed half-way (the partial directory is kept, with
+no `manifest.json`), 2 refused (nothing written).
+
+### Restoring from a backup (M5)
+
+Core is authoritative and the graph saves file is only a cache of graph
+positions, so **any pair is restorable; graph saves first**: take them first, so Core's
+copy is never older than the saves' copy; a pair taken in another order still works,
+because a save that is older or newer than Core changes nothing Core has recorded. Restore
+both files, in this order:
+
+1) **Stop the daemon:** `systemctl stop switchboard`.
+2) **Move the live files aside, never delete them:** `switchboard.db` **with** its
+   `switchboard.db-wal` and `switchboard.db-shm`, and `graph-saves.sqlite` **with** its
+   `graph-saves.sqlite-wal` and `graph-saves.sqlite-shm`, each renamed with a stamp.
+3) **Copy both databases back from the backup**, mode 0600, owned by the daemon user. A
+   graph saves file the manifest lists as `absent` is not copied; the daemon makes a new one.
+4) **Start the daemon:** `systemctl start switchboard`.
+5) **Run `switchboard doctor`.** All five M5 lines must be PASS or an accepted WARN.
+
+```bash
+BK=/var/backups/switchboard/switchboard-backup-<stamp>
+systemctl stop switchboard
+cd /var/lib/switchboard
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+for f in switchboard.db switchboard.db-wal switchboard.db-shm \
+         graph-saves.sqlite graph-saves.sqlite-wal graph-saves.sqlite-shm; do
+  [ -e "$f" ] && mv "$f" "$f.aside-$stamp"
+done
+install -m 0600 -o switchboard -g switchboard "$BK/graph-saves.sqlite" graph-saves.sqlite   # unless the manifest says absent
+install -m 0600 -o switchboard -g switchboard "$BK/switchboard.db" switchboard.db
+ls /var/lib/switchboard | grep -E -- '-(wal|shm)$' || echo "no stale side files"
+systemctl start switchboard
+switchboard doctor --config /etc/switchboard
+```
+
+**Do not copy only `switchboard.db` over a live one.** A stale `switchboard.db-wal` left
+beside the restored file is replayed onto it by SQLite: the result is a mixed restore (the
+backup's base with newer writes on top) and **no error**; the same goes for
+`graph-saves.sqlite`. Always move both pairs aside (step 2) and check that no `-wal` or
+`-shm` is left (the `ls` above) before the start.
+
+After the start the daemon re-derives everything from Core: a LangGraph thread continues from
+its save or from its start, and publication reconciles against GitHub (a push or PR made
+after the backup is adopted through its operation key, never repeated). **Known quirk:** if
+the backup was taken before a PR was opened, Telegram sends "PR opened" a second time for
+that one PR (the restored database lost the first notice); the PR itself is created once.
+
+**A damaged graph saves file** (doctor's `graph saves` FAILs, or the daemon logs that it
+cannot open it): stop the daemon, **move it aside** (`mv graph-saves.sqlite
+graph-saves.sqlite.aside-<stamp>`, and its `-wal`/`-shm` if present; the daemon starts a new
+one), start. Every workflow continues from Core. A single thread that cannot be read is
+never deleted either: it is superseded by a new generation (`wf_…:g2`), its rows stay.
+
+### Doctor lines (M5)
+
+Five lines, in both modes. Doctor opens `switchboard.db` and `graph-saves.sqlite` only read-only
+and **immutable**, so it never creates a `-wal` or `-shm` file (it runs as root); it may
+miss the newest writes while the daemon runs, and says so ("the newest writes are not
+shown"). It never runs a graph: it shows the result the daemon recorded at its start.
+
+| line | OK when | WARN or FAIL, and the fix |
+| --- | --- | --- |
+| `langgraph` | the four pins are installed exactly, `langchain-core` is at or above its floor, the licences say MIT, no server distribution is installed | FAIL names the mismatch; `fix: reinstall Switchboard from its lock file` (`uv sync --frozen --no-dev`, or the offline steps above), or uninstall the distribution it names |
+| `langgraph tracing` | no tracing switch, key or endpoint in the environment | FAIL names the variable (never its value) when a key or endpoint is set; `fix: remove it from /etc/switchboard/env`; a tracing switch alone is a WARN (forced off at start) |
+| `graph saves` | the file is inside the state dir, its parent is daemon-owned and not group- or world-writable, the file is 0600 and daemon-owned, `quick_check` is ok; shows the size and the thread count; also OK as "absent" while LangGraph is not in use | FAIL: outside the state dir, a loose parent or mode, a symlink, or damage: `fix: stop the daemon, move <file> aside (threads restart from Core), start`; WARN: absent while LangGraph is in use (restart the daemon) |
+| `executor` | shows the setting and what new workflows get, and the daemon's last acceptance | WARN: `langgraph` is set but unavailable (names the failed check and its fix), or workflows pinned to LangGraph are waiting (with the repair command for each) |
+| `graph threads` | every active LangGraph workflow has a thread and a graph version this build has; none diverged | WARN: a thread diverged from Core (Core was followed; it names the workflows); FAIL: a workflow is pinned to a graph version this build lacks (it waits): `sudo -u switchboard switchboard workflow executor <wf_id> python` |
+
 ## 7. Configuration
 
 ```bash
@@ -1568,6 +1814,11 @@ The other `delivery:` keys (`max_correction_cycles` 5, `output_retries`, `fixup_
 checklist" (step 11) passed on this host: it turns on Codex's `experimentalApi` and a
 dynamic tool. Off, a Codex worker's questions reach you as decision questions; Claude
 workers ask the orchestrator either way.
+
+Workflow executor (M5, step 6e). `delivery.executor` is `python` (the default) or
+`langgraph` and applies to workflows admitted after a restart; `delivery.graph_saves`
+(default `<state dir>/graph-saves.sqlite`) must resolve inside the state dir. Leave both
+out until the M5 live checklist (step 11) has run on this host.
 
 Linear (M4L, step 6c). `linear_config_dir: /srv/switchboard/linear` turns it on (a
 restart is needed); every key of the `linear:` block has a working default (label
@@ -1980,6 +2231,15 @@ Run after the first deploy and after every update.
     account) and `account hooks`. `sudo -u sbworker touch /etc/switchboard/switchboard.yaml`
     → permission denied. Then run the "M4R live checklist" below once and record each
     result in the M4R execution record ("Live checklist").
+21. Workflow executor (M5). `switchboard doctor` shows PASS (or an accepted WARN) for
+    `langgraph`, `langgraph tracing`, `graph saves` ("absent … LangGraph is not in use" while
+    the setting is `python`), `executor` ("python: new deliveries use the Python executor")
+    and `graph threads`. `grep -oE '^(LANGSMITH|LANGCHAIN)_[A-Z0-9_]*' /etc/switchboard/env`
+    prints nothing. `sudo -u switchboard switchboard backup --config /etc/switchboard --out
+    /var/backups/switchboard` prints a `switchboard-backup-…` directory holding `switchboard.db`,
+    `graph-saves.sqlite` (or "absent") and `manifest.json`; the same command as root exits 2.
+    Then run the "M5 live checklist" below once and record each result in the M5 execution
+    record ("Live checklist"), before setting `delivery.executor: langgraph` for real work.
 
 ### M4 live checklist (unverified until run here)
 
@@ -2309,6 +2569,43 @@ Lower the thresholds where noted (`heartbeat.tool_idle_minutes: 3`) and put them
   sleeps show the CLI's pid as their PGID. Stop the run: neither sleep is left
   (`pgrep -f "sleep 600"` prints nothing). Repeat with `kill -9 <cli pid>` instead of the
   stop: neither is left either. Record any command that showed a PGID of its own.
+
+### M5 live checklist (unverified until run here)
+
+Everything here is faked in the tests: scripted agents, a fake `gh`, a bare remote, an
+in-process crash simulation (`m4_harness.Crash`), an injected clock and a socket guard.
+Run each item once, on the server, with real output, and record it in the M5 execution
+record ("Live checklist"). A mismatch is an open item or a fix with the fake changed to
+match, never a fake adjusted on its own. L1 and L2 have an opt-in test (`-m live`, skipped
+by default; they spend no quota); L3 to L5 are done by hand. Run L3 and L4 on a scratch
+repo, with `delivery.executor: langgraph` set and the daemon restarted first.
+
+- (L1) **The doctor lines.** After the deploy, `switchboard doctor --config
+  /etc/switchboard` as root. Expected: `langgraph`, `langgraph tracing`, `graph saves`,
+  `executor` and `graph threads`, each PASS or an accepted WARN with its fix; and with
+  the setting still `python`, `graph saves` says "absent … LangGraph is not in use".
+  Test: `SWITCHBOARD_LIVE_CONFIG=/etc/switchboard uv run pytest -m live
+  tests/live/test_m5_live.py -k l1 -s` (as root; it runs the command and prints the lines).
+- (L2) **A backup of the real state dir.** `sudo -u switchboard switchboard backup
+  --config /etc/switchboard --out /var/backups/switchboard`, then `PRAGMA integrity_check`
+  on both copies (the immutable open of "Backup and recovery"; to restore, "Restoring from a backup (M5)"). Expected: `ok` for both;
+  `manifest.json` lists the two files, `publication/` and `repos.yaml` and nothing from
+  `gh/`, `linear/` or `git/`. Test: as the daemon user, `SWITCHBOARD_LIVE_CONFIG=/etc/switchboard
+  SWITCHBOARD_LIVE_BACKUP_OUT=/var/backups/switchboard .venv/bin/pytest -m live
+  tests/live/test_m5_live.py -k l2 -s`.
+- (L3) **A restart while a review runs.** One real delivery to a scratch repo; while the
+  review step runs, `systemctl restart switchboard`. Expected: the delivery finishes with
+  **one** PR (`gh pr list`), one "PR opened" notice, one review run for that candidate, and
+  `GET /api/workflows/<id>/graph` shows one thread whose last node is the end.
+- (L4) **A kill during publication.** A second scratch delivery; when the push starts,
+  `systemctl kill -s KILL switchboard`, then `systemctl start switchboard`. Expected: one PR
+  and one remote branch update, never two (the real counterpart of the in-process crash
+  worlds R4 to R6).
+- (L5) **The offline install.** On a throwaway host or directory with no route to PyPI: the
+  wheelhouse steps of step 6e (`uv export`, `pip download`, `uv pip sync --offline
+  --no-index --find-links wheelhouse requirements.lock`, `uv pip install --offline --no-index
+  --no-deps .`), then `switchboard doctor`. Expected: `langgraph` PASS. Record the exact
+  commands that worked if they differ from step 6e.
 
 ## Updating
 
@@ -2680,6 +2977,72 @@ Switchboard."), so it cannot run on what the new daemon wrote. To roll back:
 With the old `check-worker` the hook mode is refused (exit 64), so a fatal hook fails
 visibly instead of running unsandboxed.
 <!-- end M4R final fix P -->
+
+
+### Upgrading to M5
+
+No wrapper, sudoers file or `check-worker` changes: M5 adds no root-run code and no new
+sudo hop. The database moves to schema 10, and nothing about how deliveries run changes
+until you set `delivery.executor: langgraph`.
+
+The order is: install the new code and environment (the daemon keeps running the old code),
+**back up the database**, restart, then `switchboard doctor`.
+
+1. Get the code without restarting: `cd /opt/switchboard/app && git pull`.
+2. The environment: the commands under "Updating" (`uv sync --frozen --no-dev`, the Claude
+   CLI copy, the dashboard build), or the offline steps of step 6e. This installs the
+   LangGraph pins (step 6e, "Dependencies and licences") and, with them, the `switchboard
+   backup` command; the running daemon is not affected until the restart.
+3. **Back up the database, before the restart** (the one step that cannot wait until
+   afterwards). The daemon may keep running; the backup uses SQLite's online copy, which is
+   safe with its WAL:
+
+   ```bash
+   install -d -o switchboard -g switchboard -m 0700 /var/backups/switchboard
+   sudo -u switchboard switchboard backup --config /etc/switchboard --out /var/backups/switchboard
+   ```
+
+   The manifest says `schema_version: 9` and `graph-saves.sqlite` `absent` (there is no
+   graph saves file yet). The daemon migrates the database to schema 10 at its first start,
+   and **an M4R build refuses a schema-10 database** (`SchemaTooNew`), so a rollback needs
+   this backup. Keep it until the upgrade has run for a while.
+4. Remove any `LANGSMITH_*` or `LANGCHAIN_*` line from `/etc/switchboard/env`.
+5. `systemctl restart switchboard`. The database migrates itself (migration 10, additive:
+   `workflows.executor_version`, the `graph_threads` table and one index). Every existing
+   workflow reads `executor = 'python'` and keeps running on Python; with the default
+   setting the daemon imports no LangGraph code and creates no graph saves file.
+6. `switchboard doctor`. Up to five new lines (step 6e, "Doctor lines (M5)"); with the
+   setting on `python` they are PASS: `langgraph` (the pins), `langgraph tracing`,
+   `graph saves` ("absent … LangGraph is not in use"), `executor` ("python: new deliveries
+   use the Python executor") and `graph threads`.
+7. Checklist item 21, then the "M5 live checklist" (step 11) once.
+
+**Turning LangGraph on and off.** To use it: set `delivery.executor: langgraph`, restart,
+and read doctor's `executor` line ("langgraph: new deliveries use LangGraph …"). If it says
+"new deliveries use python: …" the startup acceptance failed and the line names the failed
+check and its fix: new deliveries are quietly on Python (the known gap in step 6e: Settings
+and this line are the only places that say so). To turn it off, set `delivery.executor: python`
+and restart. Workflows already pinned to an executor keep it, either way, and a LangGraph
+workflow that cannot continue is moved to Python by the repair, run as the daemon user
+(step 6e, "The repair"):
+
+```bash
+sudo -u switchboard switchboard workflow executor <wf_id> python --config /etc/switchboard
+```
+
+**Rollback needs the step-3 backup.** An older build refuses the migrated database
+(`SchemaTooNew`: "database is at schema version 10; this build knows up to 9. Upgrade
+Switchboard."). To roll back: `systemctl stop switchboard`; move the schema-10 database
+aside, never deleting it (`mv /var/lib/switchboard/switchboard.db
+/var/lib/switchboard/switchboard.db.m5`, and the same for its `switchboard.db-wal` and
+`switchboard.db-shm` if they exist: a stale `-wal` beside the restored file would give a
+mixed restore with no error); put the backup's copy in its place (`install -m 0600 -o
+switchboard -g switchboard
+/var/backups/switchboard/switchboard-backup-<stamp>/switchboard.db
+/var/lib/switchboard/switchboard.db`); put the previous release's code back; and
+`systemctl start switchboard`. Everything recorded after the upgrade stays only in the
+moved-aside file. `graph-saves.sqlite`, if it exists, is ignored by the old build and stays
+where it is.
 
 
 ## Appendix: laptop mode

@@ -188,11 +188,27 @@ sandbox:
 #   # Validation logs (first 5 MB of each command's output, kept). Absolute;
 #   # unset: <directory of db_path>/validation.
 #   validation_log_dir: /var/lib/switchboard/validation
-#   # M5: which executor runs newly admitted workflows (python, the default, or
-#   # langgraph); a workflow keeps the executor it was admitted with.
+#   # M5: which executor runs newly admitted deliveries and stack reviews:
+#   # `python` (the default: M4's loop, nothing changes) or `langgraph` (the
+#   # same recipe as a LangGraph graph, with its graph saves in their own file).
+#   # A workflow keeps the executor it was admitted with, so changing this
+#   # touches only new ones; one that is running finishes where it started.
+#   # Read at start: restart the daemon after changing it. With `langgraph`
+#   # the daemon runs an acceptance check at start (pins, licences, tracing off,
+#   # a working graph saves file, a self-test); if it fails, new workflows use
+#   # python and `switchboard doctor` names the failed check and the fix.
+#   # Nothing in the delivery changes either way: Core decides every action, the
+#   # graph only sequences them. To move one stuck LangGraph workflow back:
+#   # `sudo -u switchboard switchboard workflow executor <wf_id> python`
+#   # (one way, never back to langgraph). deploy/README.md, step 6e.
 #   executor: python
-#   # M5: the LangGraph "graph saves" file. Absolute, inside the state dir;
-#   # unset: <directory of db_path>/graph-saves.sqlite.
+#   # M5: the LangGraph "graph saves" file (position cache; never the source of
+#   # truth). Absolute and inside the state dir (the daemon's own 0700 dir;
+#   # a path elsewhere is refused at start). Unset: <directory of db_path>/
+#   # graph-saves.sqlite. It is created by the daemon (0600) the first time
+#   # LangGraph is used, never deleted by Switchboard, and `switchboard backup`
+#   # copies it first. A damaged file is moved aside by you (deploy/README.md,
+#   # "Restoring from a backup (M5)"); the workflows continue from Core.
 #   graph_saves: /var/lib/switchboard/graph-saves.sqlite
 #
 # --- Linear intake (M4L) ------------------------------------------------------
