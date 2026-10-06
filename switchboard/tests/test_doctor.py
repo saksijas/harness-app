@@ -213,6 +213,11 @@ def test_isolated_host_passes(host) -> None:
     checks = run_checks(host, TOKEN, runner)
     assert all(c.ok for c in checks), format_report(checks)
     assert set(by_name(checks)) == {
+        # M4R Task 14: the stall, cap and hook lines (a server without a
+        # Codex account: all but `codex cost`)
+        "heartbeat settings", "process probe", "budget caps",
+        "hooks config", "hook sandbox", "config ownership", "account hooks",
+        # end M4R Task 14
         "telegram", "dashboard", "sandbox", "sandbox exclusions", "sdk process",
         "worker user", "worker cli", "probe python", "repo permissions",
         "database", "state dir", "api socket",
@@ -1804,6 +1809,752 @@ def test_the_gh_keychain_probe_runs_with_the_canary_on_macos_only(tmp_path) -> N
         calls.clear()
         assert "gh keychain" not in by_name(run_checks(cfg, {}, wrapped, **kw))
         assert calls == []
+
+
+# M4R Task 14
+# Doctor's stall, cap and hook lines (M4R spec §13, plan Task 14).
+#
+# Failure modes, written before the code. Each has an ok and a not-ok test
+# with an injected process probe, /proc/mounts text, stat, groups, runner
+# and temp files: nothing here needs root, a real /proc, the real
+# check-worker or the network.
+# 1. `heartbeat settings` passes a tool_max_minutes shorter than the longest
+#    validation command's timeout_seconds (a builder running that suite as a
+#    tool is stopped as tool_overrun), or WARNs without naming both
+#    settings; passes thresholds a reload slipped past validation
+#    (tool_idle_minutes >= tool_max_minutes) or an effective silent
+#    threshold under 5 minutes (stall_minutes, its default).
+# 2. `process probe` passes a probe that cannot read CPU (None) or raises,
+#    or WARNs without the tool_overrun-only fallback; passes a server whose
+#    /proc is mounted hidepid (the daemon user cannot see the workers'
+#    processes), yet WARNs when the daemon user is in hidepid's gid= group
+#    (it can see them); reads /proc/mounts on a laptop or on macOS; does not
+#    say that Claude runs lose the CLI pid when the SDK moved it.
+# 3. `budget caps` passes a cap of 0 (off) or does not name which one.
+# 4. `codex cost` is silent about an unpriced Codex account (the task cost
+#    is then incomplete), or flags one when prices are set; or it appears
+#    without a Codex account (no "codex" line then, as M3c and M4S pin).
+# 5. `hooks config` passes an event hook command that is group- or
+#    world-writable, owned by someone else, in an agent-writable dir or
+#    missing, or does not name the hook and the rule; passes an invalid
+#    workspace hook that a reload slipped past validation.
+# 6. `hook sandbox` passes a server whose check-worker refuses the `hook`
+#    mode (exit 64: a wrapper older than M4R) or whose sudo hop fails; runs
+#    the preflight as root instead of as the daemon user through the hop;
+#    makes its probe worktree anywhere but `<worktree_root>/_doctor/
+#    t_000000000000`, or creates worktree_root itself; on a laptop passes a
+#    host with no sandbox while a repo has workspace hooks.
+# 7. `config ownership` (server) passes a switchboard.yaml, accounts.yaml or
+#    repo list (or their directory) a worker user can write: owned by it,
+#    world-writable, or group-writable by a group it is in; fails a file only
+#    the daemon's own group can write; appears on a laptop.
+# 8. `account hooks` misses `[hooks]` (or `notify`) in a Codex account's
+#    config.toml or `hooks` in a Claude account's settings.json, does not
+#    name the account and the file, prints the file's content, follows a
+#    symlinked file, or crashes on a broken one.
+# 9. A doctor line holds a canary planted in the gh dir, the Linear key or
+#    the Telegram file, also through an account file symlinked to them.
+# 10. A WARN or FAIL without a fix; a line missing in its mode; a line
+#    builder that raises is a traceback instead of a FAIL.
+
+from switchboard.config import (  # noqa: E402
+    BudgetSettings,
+    CodexPrices,
+    EventHook,
+    HooksSettings,
+)
+from switchboard.core import hooks as hooks_module  # noqa: E402, F401 (real import)
+from switchboard.doctor import StallHost, stall_checks  # noqa: E402
+
+M4R_LINES = (
+    "heartbeat settings",
+    "process probe",
+    "budget caps",
+    "hooks config",
+    "hook sandbox",
+    "account hooks",
+)
+M4R_SERVER_LINE = "config ownership"
+M4R_CODEX_LINE = "codex cost"  # with a Codex account only
+M4R_CANARY = "m4r-t14-canary-9b3f"
+R_DAEMON_UID = 999
+R_DAEMON_GID = 999  # the daemon user's own group (switchboard)
+R_WORK_GID = 2001  # sbwork: the worker users are in it
+R_UIDS = {"sbworker": WORKER_UID, "sbcodex": 1002, "switchboard": R_DAEMON_UID}
+R_GROUPS = {
+    "sbworker": frozenset({1001, R_WORK_GID}),
+    "sbcodex": frozenset({1002, R_WORK_GID}),
+    "switchboard": frozenset({R_DAEMON_GID, R_WORK_GID}),
+}
+R_CLEAN_MOUNTS = (
+    "sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0\n"
+    "proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0\n"
+)
+R_PROBE_DIR = ("_doctor", "t_000000000000")
+R_HOOK_CMD = Path("/opt/sb-hooks/slack")
+
+
+class R_Probe:
+    """A process probe: `cpu` for every tree, or `error` raised."""
+
+    def __init__(self, cpu: float | None = 7.25, error: Exception | None = None):
+        self.cpu, self.error = cpu, error
+        self.calls: list[int] = []
+
+    def alive(self, pid: int) -> bool:
+        return True
+
+    def tree_cpu_seconds(self, pid: int) -> float | None:
+        self.calls.append(pid)
+        if self.error is not None:
+            raise self.error
+        return self.cpu
+
+
+def r_stat(table: dict | None = None):
+    """stat for injected paths: `table` by str(path), else a root-owned
+    0755 directory (every parent) or, for a known config file name, a
+    root:switchboard 0640 file."""
+    table = {str(k): v for k, v in (table or {}).items()}
+
+    def fake(path) -> os.stat_result:
+        p = str(path)
+        if p in table:
+            if isinstance(table[p], BaseException):
+                raise table[p]
+            return table[p]
+        if p.endswith((".yaml", "/slack")):
+            return r_file(0, R_DAEMON_GID, 0o640)
+        return r_dir(0, 0, 0o755)
+
+    return fake
+
+
+def r_file(uid: int, gid: int, mode: int) -> os.stat_result:
+    return os.stat_result((stat_module.S_IFREG | mode, 0, 0, 1, uid, gid, 0, 0, 0, 0))
+
+
+def r_dir(uid: int, gid: int, mode: int) -> os.stat_result:
+    return os.stat_result((stat_module.S_IFDIR | mode, 0, 0, 1, uid, gid, 0, 0, 0, 0))
+
+
+def r_groups(user: str) -> frozenset[int]:
+    return R_GROUPS[user]  # KeyError for anything else, like getgrouplist
+
+
+def stall_host(**over) -> StallHost:
+    """A clean host: CPU readable, /proc without hidepid, config files
+    root:switchboard 0640, no forbidden roots in the way, the SDK pid path
+    present; `made` (a list) records the probe worktrees doctor made."""
+    fields = {
+        "probe": R_Probe(),
+        "proc_mounts": lambda: R_CLEAN_MOUNTS,
+        "stat": r_stat(),
+        "groups_of": r_groups,
+        "roots": (),
+        "make_probe_dir": lambda path: None,
+        "sdk_canary": lambda: None,
+        **over,
+    }
+    return StallHost(**fields)
+
+
+@pytest.fixture(autouse=True)
+def m4r_stall_world(monkeypatch):
+    """Every run_checks without its own `stall_host=` sees the clean world,
+    so the checks above keep testing what they test."""
+    monkeypatch.setattr(doctor, "default_stall_host", lambda config: stall_host())
+
+
+def m4r(config, host=None, runner=None, **kw) -> dict[str, Check]:
+    kw.setdefault("uid_of", R_UIDS.__getitem__)
+    return by_name(
+        stall_checks(config, runner or FakeRunner(), host=host or stall_host(), **kw)
+    )
+
+
+def with_validation(config, *timeouts: int) -> None:
+    """config.repos[0] with one validation command per timeout."""
+    repo = config.repos[0]
+    commands = [
+        {"name": f"c{i}", "run": ["true"], "timeout_seconds": t}
+        for i, t in enumerate(timeouts)
+    ]
+    data = {**repo.model_dump(), "validation": {"commands": commands}}
+    config.repos[0] = type(repo).model_validate(data)
+
+
+def with_hooks(config, *phases: str) -> None:
+    """config.repos[0] with one workspace hook per phase."""
+    repo = config.repos[0]
+    hooks = [{"name": f"h-{p}", "phase": p, "run": ["make", p]} for p in phases]
+    config.repos[0] = type(repo).model_validate({**repo.model_dump(), "hooks": hooks})
+
+
+def with_event_hook(config, command: Path = R_HOOK_CMD) -> None:
+    config.settings.hooks = HooksSettings(
+        events=[EventHook(name="slack", on=["stalled", "delivered"], command=command)]
+    )
+
+
+def assert_fixed(check: Check) -> None:
+    """A WARN or FAIL names its fix."""
+    assert "fix:" in check.detail, check.detail
+
+
+# --- 10: which lines, in which mode -------------------------------------------
+
+
+def test_m4r_lines_are_produced_in_both_modes(host) -> None:
+    server = by_name(run_checks(host, TOKEN, FakeRunner()))
+    for name in (*M4R_LINES, M4R_SERVER_LINE):
+        assert name in server, name
+        assert server[name].ok and not server[name].warn, server[name].detail
+    assert M4R_CODEX_LINE not in server  # no Codex account
+    host.settings.worker_user = host.settings.worker_cli = None
+    host.accounts.append(
+        AccountConfig(alias="codex-a", provider="codex", config_dir=Path("/x"))
+    )
+    laptop = by_name(run_checks(host, TOKEN, FakeRunner()))
+    for name in (*M4R_LINES, M4R_CODEX_LINE):
+        assert name in laptop, name
+    assert M4R_SERVER_LINE not in laptop
+
+
+def test_a_line_that_raises_is_a_fail_not_a_traceback(host) -> None:
+    def broken(path):
+        raise RuntimeError("boom " + M4R_CANARY)
+
+    host.settings.repos_file = Path("/etc/switchboard/repos.yaml")
+    lines = m4r(host, stall_host(stat=broken))
+    bad = lines[M4R_SERVER_LINE]
+    assert not bad.ok and "RuntimeError" in bad.detail
+    assert M4R_CANARY not in bad.detail
+    assert_fixed(bad)
+    assert set(M4R_LINES) <= set(lines)  # the other lines still ran
+
+
+# --- 1: heartbeat settings ------------------------------------------------------
+
+
+def test_tool_max_shorter_than_a_validation_timeout_warns_naming_both(config):
+    config.settings.heartbeat.tool_max_minutes = 20
+    with_validation(config, 600, 1800)
+    check = m4r(config)["heartbeat settings"]
+    assert check.ok and check.warn, check.detail
+    assert "heartbeat.tool_max_minutes 20" in check.detail
+    assert "app/c1" in check.detail and "timeout_seconds 1800" in check.detail
+    assert "tool_overrun" in check.detail
+    assert "at least 30" in check.detail
+    assert_fixed(check)
+    config.settings.heartbeat.tool_max_minutes = 30
+    ok = m4r(config)["heartbeat settings"]
+    assert ok.ok and not ok.warn, ok.detail
+    assert "tool max 30 min" in ok.detail and "longest validation command 30 min" in (
+        ok.detail
+    )
+
+
+def test_thresholds_a_reload_skipped_fail_naming_the_setting(config) -> None:
+    hb = config.settings.heartbeat
+    config.settings.heartbeat = hb.model_copy(update={"tool_idle_minutes": 90})
+    bad = m4r(config)["heartbeat settings"]
+    assert not bad.ok and "tool_idle_minutes" in bad.detail
+    assert_fixed(bad)
+    config.settings.heartbeat = hb
+    config.settings.stall_minutes = 3  # heartbeat.silent_minutes is None
+    low = m4r(config)["heartbeat settings"]
+    assert not low.ok and "stall_minutes" in low.detail
+    assert "heartbeat.silent_minutes" in low.detail
+    assert_fixed(low)
+
+
+def test_default_heartbeat_settings_pass_without_validation(config) -> None:
+    check = m4r(config)["heartbeat settings"]
+    assert check.ok and not check.warn
+    assert "silent 20 min" in check.detail and "tool max 90 min" in check.detail
+
+
+# --- 2: process probe -------------------------------------------------------------
+
+
+def test_a_probe_without_cpu_warns_with_the_fallback(config) -> None:
+    probe = R_Probe(cpu=None)
+    check = m4r(config, stall_host(probe=probe), platform="darwin")["process probe"]
+    assert check.ok and check.warn
+    assert "tool_overrun only" in check.detail
+    assert probe.calls == [os.getpid()]  # its own process tree
+    assert_fixed(check)
+    good = m4r(config, stall_host(), platform="darwin")["process probe"]
+    assert good.ok and not good.warn, good.detail
+
+
+def test_a_probe_that_raises_warns_not_crashes(config) -> None:
+    probe = R_Probe(error=OSError("ps exploded"))
+    check = m4r(config, stall_host(probe=probe))["process probe"]
+    assert check.ok and check.warn and "process probe failed" in check.detail
+    assert_fixed(check)
+
+
+@pytest.mark.parametrize("value", ["2", "1", "invisible", "noaccess", "ptraceable"])
+def test_a_server_proc_mounted_hidepid_warns(host, value) -> None:
+    mounts = f"proc /proc proc rw,nosuid,nodev,noexec,relatime,hidepid={value} 0 0\n"
+    check = m4r(host, stall_host(proc_mounts=lambda: mounts), platform="linux")[
+        "process probe"
+    ]
+    assert check.ok and check.warn, check.detail
+    assert f"hidepid={value}" in check.detail
+    assert (
+        "fix: mount /proc without hidepid, or CPU-based hang detection is off "
+        "(tool_overrun only)"
+    ) in check.detail
+
+
+def test_hidepid_off_or_a_gid_the_daemon_is_in_passes(host) -> None:
+    for mounts in (
+        "proc /proc proc rw,relatime,hidepid=0 0 0\n",
+        "proc /proc proc rw,relatime,hidepid=off 0 0\n",
+        f"proc /proc proc rw,relatime,hidepid=invisible,gid={R_DAEMON_GID} 0 0\n",
+        # the last /proc mount is the one in force
+        "proc /proc proc rw,hidepid=2 0 0\nproc /proc proc rw,relatime 0 0\n",
+    ):
+        check = m4r(host, stall_host(proc_mounts=lambda m=mounts: m), platform="linux")[
+            "process probe"
+        ]
+        assert check.ok and not check.warn, (mounts, check.detail)
+    other = "proc /proc proc rw,hidepid=2,gid=4242 0 0\n"
+    warned = m4r(host, stall_host(proc_mounts=lambda: other), platform="linux")[
+        "process probe"
+    ]
+    assert warned.warn and "hidepid=2" in warned.detail
+
+
+def test_proc_mounts_is_read_on_a_linux_server_only(host) -> None:
+    def never() -> str:
+        raise AssertionError("read /proc/mounts")
+
+    def laptop() -> None:
+        # `host` is the `config` fixture made a server, not a second config
+        host.settings.worker_user = host.settings.worker_cli = None
+
+    for prepare, platform in (
+        (lambda: None, "darwin"),
+        (laptop, "linux"),
+        (laptop, "darwin"),
+    ):
+        prepare()
+        check = m4r(host, stall_host(proc_mounts=never), platform=platform)[
+            "process probe"
+        ]
+        assert check.ok and not check.warn, (platform, check.detail)
+
+
+def test_unreadable_proc_mounts_warns(host) -> None:
+    def gone() -> str:
+        raise PermissionError(13, "Permission denied")
+
+    check = m4r(host, stall_host(proc_mounts=gone), platform="linux")["process probe"]
+    assert check.warn and "/proc/mounts" in check.detail
+    assert_fixed(check)
+
+
+def test_claude_runs_lose_the_pid_when_the_sdk_moved_it(config) -> None:
+    gone = stall_host(sdk_canary=lambda: "SubprocessCLITransport._process no longer")
+    check = m4r(config, gone)["process probe"]
+    assert check.ok and check.warn
+    assert "pid" in check.detail and "`sdk process`" in check.detail
+    assert_fixed(check)
+    config.accounts[:] = [
+        AccountConfig(alias="codex-a", provider="codex", config_dir=Path("/x"))
+    ]
+    assert not m4r(config, gone)["process probe"].warn  # no Claude account
+
+
+# --- 3: budget caps ---------------------------------------------------------------
+
+
+def test_a_cap_of_zero_warns_naming_it(config) -> None:
+    config.settings.budget = BudgetSettings(max_task_tokens=0)
+    check = m4r(config)["budget caps"]
+    assert check.ok and check.warn
+    assert "token cap off" in check.detail
+    assert "budget.max_task_tokens" in check.detail
+    assert "agent-time cap off" not in check.detail
+    assert "cost cap off" not in check.detail
+    assert_fixed(check)
+    config.settings.budget = BudgetSettings(max_task_minutes=0, max_task_cost_usd=0)
+    both = m4r(config)["budget caps"]
+    assert "agent-time cap off" in both.detail and "cost cap off" in both.detail
+
+
+def test_every_cap_on_passes_with_the_numbers(config) -> None:
+    check = m4r(config)["budget caps"]
+    assert check.ok and not check.warn
+    assert "180 agent-minutes" in check.detail and "20,000,000 tokens" in check.detail
+    assert "$60.00" in check.detail and "+50%" in check.detail
+
+
+# --- 4: codex cost ----------------------------------------------------------------
+
+
+def test_an_unpriced_codex_account_is_info(config, tmp_path) -> None:
+    assert "codex cost" not in m4r(config)  # no Codex account, no line
+    config.accounts.append(
+        AccountConfig(alias="codex-a", provider="codex", config_dir=tmp_path / "cx")
+    )
+    info = m4r(config)["codex cost"]
+    assert info.ok and not info.warn  # INFO, printed as a PASS
+    assert "Codex cost not counted; task cost marked incomplete" in info.detail
+    assert "codex-a" in info.detail and "budget.codex_usd_per_mtok" in info.detail
+    prices = CodexPrices(input=1.25, cached_input=0.125, output=10)
+    config.settings.budget = BudgetSettings(codex_usd_per_mtok=prices)
+    priced = m4r(config)["codex cost"]
+    assert priced.ok and "not counted" not in priced.detail
+    assert "1.25" in priced.detail and "10" in priced.detail
+
+
+# --- 5: hooks config --------------------------------------------------------------
+
+
+def test_valid_hooks_pass_and_are_counted(config) -> None:
+    none = m4r(config)["hooks config"]
+    assert none.ok and "no hooks configured" in none.detail
+    with_hooks(config, "after_create", "before_run")
+    with_event_hook(config)
+    check = m4r(config)["hooks config"]
+    assert check.ok and not check.warn, check.detail
+    assert "2 workspace hook(s)" in check.detail and "1 event hook(s)" in check.detail
+
+
+@pytest.mark.parametrize(
+    ("info", "rule"),
+    [
+        (r_file(0, 0, 0o757), "group- or world-writable"),
+        (r_file(0, 0, 0o775), "group- or world-writable"),
+        (r_file(4242, 0, 0o755), "owned by root or the daemon user"),
+        (FileNotFoundError(2, "No such file"), "does not exist"),
+    ],
+)
+def test_an_unsafe_event_hook_command_fails_naming_hook_and_rule(
+    config, info, rule
+) -> None:
+    with_event_hook(config)
+    check = m4r(config, stall_host(stat=r_stat({R_HOOK_CMD: info})))["hooks config"]
+    assert not check.ok
+    assert "slack" in check.detail and rule in check.detail
+    assert str(R_HOOK_CMD) in check.detail
+    assert_fixed(check)
+
+
+def test_an_event_hook_in_an_agent_writable_dir_fails(config) -> None:
+    with_event_hook(config)
+    host = stall_host(roots=(R_HOOK_CMD.parent,))
+    check = m4r(config, host)["hooks config"]
+    assert not check.ok and "which agents can write" in check.detail
+    assert_fixed(check)
+
+
+def test_a_writable_parent_dir_fails_like_the_daemon_does(config) -> None:
+    with_event_hook(config)
+    loose = r_stat({R_HOOK_CMD.parent: r_dir(0, 0, 0o777)})
+    check = m4r(config, stall_host(stat=loose))["hooks config"]
+    assert not check.ok and "could be replaced" in check.detail
+
+
+def test_the_daemon_user_may_own_the_command_on_a_server(host) -> None:
+    with_event_hook(host)
+    mine = r_stat({R_HOOK_CMD: r_file(R_DAEMON_UID, 0, 0o755)})
+    assert m4r(host, stall_host(stat=mine))["hooks config"].ok
+    theirs = r_stat({R_HOOK_CMD: r_file(WORKER_UID, 0, 0o755)})
+    assert not m4r(host, stall_host(stat=theirs))["hooks config"].ok
+
+
+def test_a_workspace_hook_a_reload_slipped_past_validation_fails(config) -> None:
+    with_hooks(config, "after_create")
+    repo = config.repos[0]
+    bad_hook = repo.hooks[0].model_copy(update={"timeout_seconds": 0, "cwd": "../x"})
+    config.repos[0] = repo.model_copy(update={"hooks": [bad_hook]})
+    check = m4r(config)["hooks config"]
+    assert not check.ok
+    assert "app/h-after_create" in check.detail and "timeout_seconds" in check.detail
+    assert_fixed(check)
+
+
+# --- 6: hook sandbox --------------------------------------------------------------
+
+
+R_PASSED = CommandResult(0, "", "")
+
+
+class R_HookRunner(FakeRunner):
+    """FakeRunner, with `answer` for check-worker's `hook` mode."""
+
+    def __init__(self, answer: CommandResult = R_PASSED) -> None:
+        super().__init__()
+        self.answer = answer
+
+    def __call__(self, argv: list[str]) -> CommandResult:
+        if len(argv) > 6 and argv[6] == "hook":
+            self.calls.append(argv)
+            return self.answer
+        return super().__call__(argv)
+
+
+def r_check_worker_server(config) -> Path:
+    s = config.settings
+    s.delivery.check_worker_cli = SERVER_HOP
+    s.worktree_root.mkdir(parents=True, exist_ok=True)
+    return s.worktree_root.joinpath(*R_PROBE_DIR)
+
+
+def test_the_hook_preflight_runs_as_the_daemon_user_through_the_hop(host) -> None:
+    probe_wt = r_check_worker_server(host)
+    made: list[Path] = []
+    runner = R_HookRunner()
+    check = m4r(host, stall_host(make_probe_dir=made.append), runner)["hook sandbox"]
+    assert check.ok and not check.warn, check.detail
+    assert made == [probe_wt]
+    assert runner.calls == [
+        [SUDO, "-n", "-u", "switchboard", "--", str(SERVER_HOP), "hook",
+         str(probe_wt), ".", "10", "0", "--", "/bin/true"],
+    ]  # fmt: skip
+    assert "sbworker" in check.detail
+
+
+def test_an_old_check_worker_fails_with_the_install_fix(host) -> None:
+    r_check_worker_server(host)
+    old = CommandResult(64, "", "check-worker: mode must be preflight or run\n")
+    check = m4r(host, runner=R_HookRunner(old))["hook sandbox"]
+    assert not check.ok
+    assert "older than M4R" in check.detail
+    assert "install the updated check-worker" in check.detail
+    assert_fixed(check)
+
+
+@pytest.mark.parametrize(
+    ("answer", "needle", "fix"),
+    [
+        (
+            CommandResult(64, "", "check-worker: checkout group is not sbwork\n"),
+            "checkout group is not sbwork",
+            "install the updated check-worker",
+        ),
+        (
+            CommandResult(1, "", "sudo: a password is required\n"),
+            "a password is required",
+            "sudoers",
+        ),
+    ],
+)
+def test_any_other_hook_preflight_failure_fails(host, answer, needle, fix) -> None:
+    r_check_worker_server(host)
+    check = m4r(host, runner=R_HookRunner(answer))["hook sandbox"]
+    assert not check.ok and needle in check.detail and fix in check.detail
+    assert_fixed(check)
+
+
+def test_no_probe_worktree_means_no_preflight(host) -> None:
+    r_check_worker_server(host)
+
+    def refuse(path: Path) -> None:
+        raise FileNotFoundError(2, "No such file or directory")
+
+    runner = R_HookRunner()
+    check = m4r(host, stall_host(make_probe_dir=refuse), runner)["hook sandbox"]
+    assert not check.ok and "No such file or directory" in check.detail
+    assert runner.calls == []
+    assert_fixed(check)
+
+
+def test_the_real_probe_dir_maker_never_creates_worktree_root(tmp_path) -> None:
+    root = tmp_path / "worktrees"
+    target = root.joinpath(*R_PROBE_DIR)
+    with pytest.raises(FileNotFoundError):
+        doctor.make_hook_probe_dir(target)
+    assert not root.exists()
+    root.mkdir()
+    doctor.make_hook_probe_dir(target)
+    doctor.make_hook_probe_dir(target)  # reused, never an error
+    assert target.is_dir()
+    assert stat_module.S_IMODE(target.stat().st_mode) & 0o770 == 0o770
+
+
+def test_a_server_without_check_worker_skips_or_fails_with_hooks(host) -> None:
+    runner = R_HookRunner()
+    skipped = m4r(host, runner=runner)["hook sandbox"]
+    assert skipped.ok and "no repo has workspace hooks" in skipped.detail
+    with_hooks(host, "before_run")
+    bad = m4r(host, runner=runner)["hook sandbox"]
+    assert not bad.ok and "delivery.check_worker_cli" in bad.detail
+    assert_fixed(bad)
+    assert runner.calls == []
+
+
+def test_a_laptop_with_hooks_needs_the_sandbox(config, sandbox_ok) -> None:
+    runner = R_HookRunner()
+    assert "no repo has workspace hooks" in m4r(config)["hook sandbox"].detail
+    with_hooks(config, "after_create")
+    ok = m4r(config, runner=runner, platform="linux")["hook sandbox"]
+    assert ok.ok and "bwrap" in ok.detail, ok.detail
+    sandbox_ok["problem"] = "bwrap is not installed; fix: apt install bubblewrap"
+    bad = m4r(config, runner=runner, platform="linux")["hook sandbox"]
+    assert not bad.ok and "apt install bubblewrap" in bad.detail
+    assert runner.calls == []  # nothing runs on a laptop
+
+
+# --- 7: config ownership ----------------------------------------------------------
+
+
+def r_config_files(config, tmp_path) -> tuple[Path, Path, Path]:
+    etc = tmp_path / "etc-switchboard"
+    config._config_dir = etc
+    config.settings.repos_file = tmp_path / "state" / "repos.yaml"
+    return etc / "switchboard.yaml", etc / "accounts.yaml", config.settings.repos_file
+
+
+def test_config_files_a_worker_cannot_write_pass(host, tmp_path) -> None:
+    main_file, accounts, repos = r_config_files(host, tmp_path)
+    table = {
+        repos: r_file(R_DAEMON_UID, R_DAEMON_GID, 0o600),
+        repos.parent: r_dir(R_DAEMON_UID, R_DAEMON_GID, 0o700),
+        # group-writable, but only by the daemon's own group
+        accounts: r_file(0, 4242, 0o660),
+    }
+    check = m4r(host, stall_host(stat=r_stat(table)))[M4R_SERVER_LINE]
+    assert check.ok and not check.warn, check.detail
+    for path in (main_file, accounts, repos):
+        assert str(path) in check.detail
+
+
+@pytest.mark.parametrize(
+    ("which", "info", "why"),
+    [
+        ("repos", r_file(0, R_WORK_GID, 0o664), "group-writable by gid 2001"),
+        ("main", r_file(0, 0, 0o646), "world-writable"),
+        ("accounts", r_file(WORKER_UID, 0, 0o600), "owned by sbworker"),
+        ("dir", r_dir(0, R_WORK_GID, 0o775), "group-writable by gid 2001"),
+    ],
+)
+def test_a_config_file_a_worker_can_write_fails(host, tmp_path, which, info, why):
+    main_file, accounts, repos = r_config_files(host, tmp_path)
+    path = {"repos": repos, "main": main_file, "accounts": accounts}.get(
+        which, main_file.parent
+    )
+    check = m4r(host, stall_host(stat=r_stat({path: info})))[M4R_SERVER_LINE]
+    assert not check.ok, check.detail
+    assert str(path) in check.detail and why in check.detail
+    assert "chown root:switchboard" in check.detail and "chmod 0640" in check.detail
+    assert_fixed(check)
+
+
+def test_the_codex_worker_counts_too(codex_host, tmp_path) -> None:
+    _, _, repos = r_config_files(codex_host, tmp_path)
+    groups = {**R_GROUPS, "sbworker": frozenset({1001})}
+    host = stall_host(
+        stat=r_stat({repos: r_file(0, R_WORK_GID, 0o660)}), groups_of=groups.__getitem__
+    )
+    check = m4r(codex_host, host)[M4R_SERVER_LINE]
+    assert not check.ok and "sbcodex" in check.detail and "sbworker" not in check.detail
+
+
+def test_a_missing_repo_list_is_not_a_problem(host, tmp_path) -> None:
+    _, _, repos = r_config_files(host, tmp_path)
+    gone = r_stat({repos: FileNotFoundError(2, "No such file")})
+    check = m4r(host, stall_host(stat=gone))[M4R_SERVER_LINE]
+    assert check.ok, check.detail
+
+
+def test_config_ownership_is_a_server_line(config, tmp_path) -> None:
+    r_config_files(config, tmp_path)
+    assert M4R_SERVER_LINE not in m4r(config)
+
+
+# --- 8: account hooks -------------------------------------------------------------
+
+
+def r_accounts(config, tmp_path) -> tuple[Path, Path]:
+    """claude-a and codex-a with real (empty) account dirs."""
+    claude, codex = tmp_path / "acct-claude-a", tmp_path / "acct-codex-a"
+    claude.mkdir()
+    codex.mkdir()
+    config.accounts[:] = [
+        AccountConfig(alias="claude-a", provider="claude", config_dir=claude),
+        AccountConfig(alias="codex-a", provider="codex", config_dir=codex),
+    ]
+    return claude, codex
+
+
+def test_no_account_hooks_passes(config, tmp_path) -> None:
+    claude, codex = r_accounts(config, tmp_path)
+    (claude / "settings.json").write_text('{"model": "opus"}')
+    (codex / "config.toml").write_text('model = "gpt-5"\n')
+    check = m4r(config)["account hooks"]
+    assert check.ok and not check.warn
+    assert "no account config defines hooks" in check.detail
+
+
+def test_account_hooks_are_named_by_account_and_file_never_content(
+    config, tmp_path
+) -> None:
+    claude, codex = r_accounts(config, tmp_path)
+    (claude / "settings.json").write_text(
+        '{"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": "'
+        + M4R_CANARY
+        + '"}]}]}}'
+    )
+    (codex / "config.toml").write_text(
+        f'notify = ["{M4R_CANARY}"]\n[hooks]\nstop = ["{M4R_CANARY}"]\n'
+    )
+    check = m4r(config)["account hooks"]
+    assert check.ok and not check.warn  # INFO, printed as a PASS
+    assert "claude-a (settings.json: hooks)" in check.detail
+    assert "codex-a (config.toml: [hooks], notify)" in check.detail
+    assert M4R_CANARY not in check.detail and "PostToolUse" not in check.detail
+
+
+def test_a_broken_or_linked_account_file_is_named_not_read(config, tmp_path) -> None:
+    claude, codex = r_accounts(config, tmp_path)
+    secret = tmp_path / "secret.toml"
+    secret.write_text(f'[hooks]\nx = "{M4R_CANARY}"\n')
+    (codex / "config.toml").symlink_to(secret)
+    (claude / "settings.json").write_text("{not json " + M4R_CANARY)
+    check = m4r(config)["account hooks"]
+    assert check.ok, check.detail
+    assert "codex-a config.toml not read (a symlink)" in check.detail
+    assert "claude-a settings.json could not be parsed" in check.detail
+    assert M4R_CANARY not in check.detail
+
+
+# --- 9: no secret in any line -----------------------------------------------------
+
+
+def test_no_m4r_line_holds_a_planted_canary(host, tmp_path, monkeypatch) -> None:
+    gh = tmp_path / "gh"
+    gh.mkdir(mode=0o700)
+    (gh / "hosts.yml").write_text(f"github.com:\n  oauth_token: {M4R_CANARY}\n")
+    host.settings.gh_config_dir = gh
+    uids = {"sbworker": WORKER_UID, "switchboard": os.getuid()}
+    linear_server(host, tmp_path, monkeypatch, uids)
+    key = host.settings.linear_config_dir
+    tg = tmp_path / "tg-token"
+    tg.write_text(M4R_CANARY)
+    tg.chmod(0o600)
+    host.settings.telegram_token_file = tg
+    claude, codex = r_accounts(host, tmp_path)
+    (claude / "settings.json").symlink_to(gh / "hosts.yml")
+    (codex / "config.toml").symlink_to(tg)
+    with_event_hook(host, tg)  # a "command" that is the secret file itself
+    with_hooks(host, "before_run")
+    r_check_worker_server(host)
+    checks = run_checks(host, TOKEN, R_HookRunner(), linear_query=answers()[0])
+    report = format_report(checks)
+    for name in (*M4R_LINES, M4R_SERVER_LINE, M4R_CODEX_LINE):
+        assert name in by_name(checks), name
+    assert M4R_CANARY not in report and LINEAR_KEY not in report
+    assert (key / "api_key").is_file()  # the Linear key was planted
+
+
+# end M4R Task 14
 
 
 # --- M4 Task 10: delivery checks ---------------------------------------------

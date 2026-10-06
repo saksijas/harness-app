@@ -1962,3 +1962,639 @@ def gh_keychain_check(config: Config, runner: Runner) -> Check:
         "--git-protocol https --insecure-storage, then remove the Keychain "
         "item (gh auth logout for that login, or Keychain Access)",
     )  # fmt: skip
+
+
+# M4R Task 14: the stall, cap and hook lines (M4R spec §13). Appended here,
+# away from run_checks' body, so M4S's run_checks block merges untouched:
+# run_checks is rebound at the end of this block to the old one plus these
+# lines, in both modes and after any early return.
+# - both modes: `heartbeat settings`, `process probe`, `budget caps`,
+#   `hooks config`, `hook sandbox`, `account hooks` (INFO);
+# - with a Codex account: `codex cost` (INFO). Without one there is no
+#   line, as for every "codex" line (M3c, M4S);
+# - server only: `config ownership`.
+# Each WARN or FAIL ends in a fix. A line names settings, paths, aliases,
+# hook names and key names, never a file's content or an exception's
+# message from a file read; a line that raises is a FAIL naming only the
+# exception's type. Nothing here needs the network.
+import errno  # noqa: E402
+import json  # noqa: E402
+
+from pydantic import ValidationError  # noqa: E402
+
+from switchboard.config import HeartbeatSettings, WorkspaceHook  # noqa: E402
+from switchboard.core import hooks as event_hooks  # noqa: E402
+from switchboard.core import procprobe  # noqa: E402
+from switchboard.core.hook_guard import CLAUDE_COMMAND_KEYS  # noqa: E402
+
+MIN_SILENT_MINUTES = 5  # HeartbeatSettings.silent_minutes' lower bound
+HIDEPID_OFF = ("0", "off")
+HIDEPID_FIX = (
+    "fix: mount /proc without hidepid, or CPU-based hang detection is off "
+    "(tool_overrun only)"
+)
+# Where doctor runs check-worker's `hook` mode: the build-worktree shape the
+# wrapper accepts (<worktrees>/<repo>/t_<12 hex>), under a name no repo or
+# task has. Made by doctor (root on a server) and reused, never removed.
+HOOK_PROBE_DIR = ("_doctor", "t_000000000000")
+HOOK_PROBE_ARGV = (".", "10", "0", "--", "/bin/true")  # cwd timeout network
+OLD_CHECK_WORKER = "mode must be preflight or run"  # a wrapper older than M4R
+CHECK_WORKER_FIX = (
+    "fix: install the updated check-worker (root:root 0755) to "
+    f"/usr/local/libexec/switchboard/ ({DELIVERY_DOC}, Upgrade) and keep the "
+    "worktree root switchboard:sbwork 2770"
+)
+MAX_ACCOUNT_FILE = 256 * 1024  # hook_guard.MAX_FILE: larger is not read
+ACCOUNT_FILES = {"claude": "settings.json", "codex": "config.toml"}
+
+
+def worker_groups(user: str) -> frozenset[int]:
+    """Every gid `user` is in (its primary group too); KeyError if no user."""
+    entry = pwd.getpwnam(user)
+    return frozenset(os.getgrouplist(user, entry.pw_gid))
+
+
+def read_proc_mounts() -> str:
+    return Path("/proc/mounts").read_text()
+
+
+def make_hook_probe_dir(target: Path) -> None:
+    """Make (or reuse) `<worktree_root>/_doctor/t_000000000000`, group
+    rwx so the worker can run the hook preflight in it. Never creates the
+    worktree root (FileNotFoundError when it is missing). Every step goes
+    through a directory fd and refuses a symlink, and an existing directory
+    must be doctor's own: the worktree root is group-writable for the
+    workers, so a planted `_doctor` must not steer root's mkdir or chmod.
+    On a server the root's setgid bit gives both directories group sbwork."""
+    fd = os.open(target.parent.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in (target.parent.name, target.name):
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(name, 0o2770, dir_fd=fd)
+            child = os.open(
+                name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd
+            )
+            os.close(fd)
+            fd = child
+            info = os.fstat(fd)
+            if info.st_uid != os.geteuid():
+                raise PermissionError(
+                    errno.EPERM,
+                    f"{name} exists and is owned by uid {info.st_uid}, not "
+                    "doctor's user; remove it",
+                )
+            os.fchmod(fd, stat.S_IMODE(info.st_mode) | 0o770)
+    finally:
+        os.close(fd)
+
+
+@dataclass(frozen=True)
+class StallHost:
+    """Where the M4R lines look. Tests pass fakes; `default_stall_host` is
+    this host's.
+
+    - `probe`: the heartbeat's process probe (`procprobe.probe_for_host`).
+    - `proc_mounts`: /proc/mounts' text (read on a Linux server only).
+    - `stat`: stat() following symlinks, for event hook commands and the
+      config files.
+    - `groups_of`: a user's gids (KeyError if there is no such user).
+    - `roots`: where agents can write (`hooks.forbidden_roots`).
+    - `make_probe_dir`: makes the `hook` preflight's worktree.
+    - `sdk_canary`: None while the SDK still has the CLI process path the
+      heartbeat reads a Claude run's pid through, else why not."""
+
+    probe: procprobe.ProcessProbe
+    proc_mounts: Callable[[], str]
+    stat: Callable[[Any], os.stat_result]
+    groups_of: Callable[[str], frozenset[int]]
+    roots: tuple[Path, ...]
+    make_probe_dir: Callable[[Path], None]
+    sdk_canary: Callable[[], str | None]
+
+
+def default_stall_host(config: Config) -> StallHost:
+    return StallHost(
+        probe=procprobe.probe_for_host(),
+        proc_mounts=read_proc_mounts,
+        stat=os.stat,
+        groups_of=worker_groups,
+        roots=event_hooks.forbidden_roots(config),
+        make_probe_dir=make_hook_probe_dir,
+        sdk_canary=claude_brain.sdk_process_canary,
+    )
+
+
+def stall_checks(
+    config: Config,
+    runner: Runner,
+    *,
+    host: StallHost,
+    uid_of: Callable[[str], int] | None = None,
+    platform: str = sys.platform,
+    daemon_user: str = "switchboard",
+) -> list[Check]:
+    """The M4R lines for this mode, in a fixed order. A line whose builder
+    raises is a FAIL; the other lines still run."""
+    uids = uid_of or lookup_uid
+    server = bool(config.settings.worker_user)
+    user = daemon_user
+    lines: list[tuple[str, Callable[[], Check]]] = [
+        ("heartbeat settings", lambda: _heartbeat_settings(config)),
+        ("process probe", lambda: _process_probe(config, host, platform, user)),
+        ("budget caps", lambda: _budget_caps(config)),
+    ]
+    if _has_codex(config):  # no Codex account, no "codex" line (as M3c, M4S)
+        lines.append(("codex cost", lambda: _codex_cost(config)))
+    lines += [
+        ("hooks config", lambda: _hooks_config(config, host, uids, user)),
+        ("hook sandbox", lambda: _hook_sandbox(config, runner, host, platform, user)),
+    ]
+    if server:
+        lines.append(
+            ("config ownership", lambda: _config_ownership(config, host, uids, user))
+        )
+    lines.append(("account hooks", lambda: _account_hooks(config)))
+    return [_m4r_line(name, build) for name, build in lines]
+
+
+def _m4r_line(name: str, build: Callable[[], Check]) -> Check:
+    try:
+        return build()
+    except Exception as exc:  # the type only: a message may quote a file
+        return Check(
+            name, False,
+            f"doctor could not check this ({type(exc).__name__}); fix: run "
+            "doctor as root (on a server) and report it if it repeats",
+        )  # fmt: skip
+
+
+def _validation_errors(exc: ValidationError) -> str:
+    """Field and message per error, never the input value."""
+    parts = []
+    for err in exc.errors(include_input=False, include_url=False):
+        where = ".".join(str(p) for p in err["loc"])
+        msg = str(err["msg"]).removeprefix("Value error, ")[:160]
+        parts.append(f"{where} ({msg})" if where else msg)
+    return ", ".join(parts)
+
+
+# --- heartbeat settings, budget caps, codex cost --------------------------------
+
+
+def _heartbeat_settings(config: Config) -> Check:
+    name = "heartbeat settings"
+    s = config.settings
+    hb = s.heartbeat
+    try:
+        HeartbeatSettings.model_validate(hb.model_dump())
+    except ValidationError as exc:
+        return Check(
+            name, False,
+            f"heartbeat: {_validation_errors(exc)}; fix: correct heartbeat: in "
+            "switchboard.yaml (the daemon refuses it at its next start)",
+        )  # fmt: skip
+    silent = s.silent_minutes()
+    if silent < MIN_SILENT_MINUTES:
+        return Check(
+            name, False,
+            f"the silent threshold is stall_minutes {silent} (heartbeat."
+            f"silent_minutes is not set), under {MIN_SILENT_MINUTES} minutes: a "
+            "run that thinks quietly is stopped as silent; fix: set heartbeat."
+            f"silent_minutes ({MIN_SILENT_MINUTES}..1440) in switchboard.yaml",
+        )  # fmt: skip
+    detail = (
+        f"silent {silent} min, no progress {hb.no_progress_minutes} min, tool idle "
+        f"{hb.tool_idle_minutes} min, tool max {hb.tool_max_minutes} min"
+    )
+    longest = max(
+        (
+            (c.timeout_seconds, f"{r.alias}/{c.name}")
+            for r in config.repos
+            if r.validation is not None
+            for c in r.validation.commands
+        ),
+        default=None,
+    )
+    if longest is None:
+        return Check(name, True, detail)
+    seconds, command = longest
+    need = -(-seconds // 60)  # minutes, rounded up
+    if hb.tool_max_minutes * 60 < seconds:
+        return Check(
+            name, True,
+            f"heartbeat.tool_max_minutes {hb.tool_max_minutes} is shorter than "
+            f"{command}'s timeout_seconds {seconds}: a builder running that "
+            "command as a tool is stopped as tool_overrun before it can end; "
+            f"fix: set heartbeat.tool_max_minutes to at least {need}",
+            warn=True,
+        )  # fmt: skip
+    return Check(name, True, f"{detail}; longest validation command {need} min")
+
+
+def _budget_caps(config: Config) -> Check:
+    b = config.settings.budget
+    caps = (
+        ("agent-time", "max_task_minutes", b.max_task_minutes),
+        ("token", "max_task_tokens", b.max_task_tokens),
+        ("cost", "max_task_cost_usd", b.max_task_cost_usd),
+    )
+    off = [(kind, f"budget.{key}") for kind, key, value in caps if value <= 0]
+    if off:
+        return Check(
+            "budget caps", True,
+            "; ".join(f"{kind} cap off ({key}: 0)" for kind, key in off)
+            + ": a task runs on without asking at that limit; fix: set "
+            + ", ".join(key for _, key in off)
+            + " above 0 in switchboard.yaml",
+            warn=True,
+        )  # fmt: skip
+    return Check(
+        "budget caps", True,
+        f"per task: {b.max_task_minutes} agent-minutes, {b.max_task_tokens:,} "
+        f"tokens, ${b.max_task_cost_usd:.2f}; Extend adds +{b.extend_percent}%",
+    )  # fmt: skip
+
+
+def _codex_cost(config: Config) -> Check:
+    """INFO (a PASS): only with a Codex account (`stall_checks`)."""
+    codex = [a.alias for a in config.accounts if a.provider == "codex"]
+    prices = config.settings.budget.codex_usd_per_mtok
+    if prices is None:
+        return Check(
+            "codex cost", True,
+            "Codex cost not counted; task cost marked incomplete "
+            f"({', '.join(codex)}); set budget.codex_usd_per_mtok to estimate it",
+        )  # fmt: skip
+    return Check(
+        "codex cost", True,
+        f"Codex estimated at ${prices.input:g} input, ${prices.cached_input:g} "
+        f"cached input, ${prices.output:g} output per million tokens",
+    )  # fmt: skip
+
+
+# --- process probe ----------------------------------------------------------------
+
+
+def _hidepid(mounts: str) -> tuple[str, int | None] | None:
+    """(hidepid value, gid= or None) of the /proc mount in force (the last
+    one listed), or None when /proc hides nothing."""
+    options: list[str] | None = None
+    for line in mounts.splitlines():
+        fields = line.split()
+        if len(fields) >= 4 and fields[1] == "/proc" and fields[2] == "proc":
+            options = fields[3].split(",")
+    values = dict(o.split("=", 1) for o in options or () if "=" in o)
+    hidepid = values.get("hidepid")
+    if hidepid is None or hidepid in HIDEPID_OFF:
+        return None
+    gid = values.get("gid")
+    return hidepid[:20], int(gid) if gid is not None and gid.isdigit() else None
+
+
+def _process_probe(
+    config: Config, host: StallHost, platform: str, daemon_user: str
+) -> Check:
+    server = bool(config.settings.worker_user)
+    problems: list[str] = []
+    if (why := procprobe.self_check(host.probe)) is not None:
+        problems.append(
+            f"{why}; fix: run the daemon on Linux (a readable /proc) or macOS "
+            "(/bin/ps), or accept tool_overrun only (heartbeat.tool_max_minutes)"
+        )
+    detail = f"{type(host.probe).__name__} reads this process tree's CPU"
+    if server and platform.startswith("linux"):
+        try:
+            hidden = _hidepid(host.proc_mounts())
+        except OSError as exc:
+            problems.append(
+                f"could not read /proc/mounts ({exc.strerror or type(exc).__name__}) "
+                "to check for hidepid; fix: run doctor as root"
+            )
+        else:
+            if hidden is not None:
+                value, gid = hidden
+                try:
+                    exempt = gid is not None and gid in host.groups_of(daemon_user)
+                except KeyError:
+                    exempt = False
+                if exempt:
+                    detail += (
+                        f"; /proc hidepid={value} exempts gid={gid}, a group "
+                        f"{daemon_user} is in"
+                    )
+                else:
+                    problems.append(
+                        f"/proc is mounted hidepid={value}: {daemon_user} cannot "
+                        f"see the workers' processes; {HIDEPID_FIX}"
+                    )
+            else:
+                detail += "; /proc is not mounted hidepid"
+    claude = any(a.provider == "claude" for a in config.accounts)
+    if claude and (moved := host.sdk_canary()) is not None:
+        problems.append(
+            f"Claude runs lose the CLI pid ({moved[:200]}; see `sdk process`): "
+            "their open tools are judged by tool_overrun only; fix: install "
+            "the locked claude-agent-sdk (uv sync --locked) or upgrade "
+            "switchboard"
+        )
+    if problems:
+        return Check("process probe", True, "; ".join(problems), warn=True)
+    return Check("process probe", True, detail)
+
+
+# --- hooks config, hook sandbox ---------------------------------------------------
+
+
+def _daemon_uid(config: Config, uids: Callable[[str], int], daemon_user: str) -> int:
+    """The uid an event hook command may belong to besides root: the
+    daemon user's on a server (doctor runs as root), else doctor's own."""
+    if not config.settings.worker_user:
+        return os.geteuid()
+    try:
+        return uids(daemon_user)
+    except KeyError:
+        return 0  # no daemon user: root only
+
+
+def _hooks_config(
+    config: Config, host: StallHost, uids: Callable[[str], int], daemon_user: str
+) -> Check:
+    problems: list[str] = []
+    workspace = 0
+    for repo in config.repos:
+        for hook in repo.hooks:
+            workspace += 1
+            try:
+                WorkspaceHook.model_validate(hook.model_dump())
+            except ValidationError as exc:
+                problems.append(
+                    f"workspace hook {repo.alias}/{hook.name}: "
+                    f"{_validation_errors(exc)}; fix: correct `hooks:` for "
+                    f"{repo.alias} in repos.yaml"
+                )
+    events = config.settings.hooks.events
+    commands = {h.name: h.command for h in events}
+    refused = event_hooks.event_hook_problems(
+        config,
+        roots=host.roots,
+        stat=host.stat,
+        daemon_uid=_daemon_uid(config, uids, daemon_user),
+    )
+    for hook_name, problem in refused:
+        problems.append(
+            f"event hook {hook_name} ({commands[hook_name]}): {problem}; fix: "
+            "install the command owned by root (or the daemon user), not group- "
+            "or world-writable, in directories likewise, outside the worktrees, "
+            "the repos, /tmp and the worker and account homes (root:root 0755 "
+            "in /usr/local/libexec is one way)"
+        )
+    if problems:
+        return Check("hooks config", False, "; ".join(problems))
+    if not workspace and not events:
+        return Check("hooks config", True, "no hooks configured")
+    return Check(
+        "hooks config", True,
+        f"{workspace} workspace hook(s), {len(events)} event hook(s); every "
+        "event hook command passes the path rules",
+    )  # fmt: skip
+
+
+def _hook_sandbox(
+    config: Config, runner: Runner, host: StallHost, platform: str, daemon_user: str
+) -> Check:
+    name = "hook sandbox"
+    s = config.settings
+    hooked = [r.alias for r in config.repos if r.hooks]
+    if s.worker_user:
+        hop = s.delivery.check_worker_cli
+        if hop is None:
+            if not hooked:
+                return Check(
+                    name, True,
+                    "skipped: no repo has workspace hooks (and "
+                    "delivery.check_worker_cli is not set)",
+                )  # fmt: skip
+            return Check(
+                name, False,
+                f"{', '.join(hooked)} has workspace hooks but "
+                "delivery.check_worker_cli is not set, so every hook fails as an "
+                "infrastructure error; fix: install deploy/check-worker and "
+                "deploy/check-worker-cli and set delivery.check_worker_cli in "
+                f"switchboard.yaml ({DELIVERY_DOC}, step 4)",
+            )  # fmt: skip
+        target = s.worktree_root.joinpath(*HOOK_PROBE_DIR)
+        try:
+            host.make_probe_dir(target)
+        except OSError as exc:
+            return Check(
+                name, False,
+                f"cannot make the preflight worktree {target} "
+                f"({exc.strerror or type(exc).__name__}); fix: create "
+                f"{s.worktree_root} as switchboard:sbwork 2770 ({DELIVERY_DOC}) "
+                "and run doctor as root",
+            )  # fmt: skip
+        argv = [SUDO, "-n", "-u", daemon_user, "--", str(hop), "hook", str(target)]
+        result = runner([*argv, *HOOK_PROBE_ARGV])
+        if result.returncode == 0:
+            return Check(
+                name, True,
+                f"check-worker hook ran /bin/true as {s.worker_user} in {target}, "
+                f"offline (through {hop})",
+            )  # fmt: skip
+        if result.returncode == 64 and OLD_CHECK_WORKER in result.stderr:
+            return Check(
+                name, False,
+                "check-worker refuses the hook mode: the installed wrapper is "
+                "older than M4R, so every workspace hook fails as an "
+                f"infrastructure error; {CHECK_WORKER_FIX}",
+            )  # fmt: skip
+        if result.returncode == 64:
+            return Check(
+                name, False,
+                f"check-worker refused the hook preflight ({_reason(result)}); "
+                f"{CHECK_WORKER_FIX}",
+            )  # fmt: skip
+        return Check(
+            name, False,
+            f"could not run {hop} hook as {daemon_user} ({_reason(result)}); fix: "
+            f"install deploy/sudoers ({DELIVERY_DOC}, step 4) and the hop",
+        )  # fmt: skip
+    if not hooked:
+        return Check(name, True, "skipped: no repo has workspace hooks")
+    from switchboard.workflow.validation import sandbox_problem  # stub in tests
+
+    if (problem := sandbox_problem(config, platform=platform)) is not None:
+        if "fix:" not in problem:
+            problem += "; fix: install the validation sandbox (deploy/README.md)"
+        return Check(name, False, f"{', '.join(hooked)} has workspace hooks: {problem}")
+    if platform == "darwin":
+        tool = "sandbox-exec, best effort (see `delivery sandbox`)"
+    else:
+        tool = "bwrap"
+    return Check(
+        name, True, f"workspace hooks run offline in the validation sandbox ({tool})"
+    )
+
+
+# --- config ownership (server) ----------------------------------------------------
+
+
+def _config_files(config: Config) -> list[Path]:
+    """switchboard.yaml, accounts.yaml, the repo list, then their
+    directories; only those that exist for this config."""
+    files: list[Path] = []
+    if (where := config.config_dir) is not None:
+        files += [where / "switchboard.yaml", where / "accounts.yaml"]
+    if (repos := config.repos_path) is not None:
+        files.append(repos)
+    return list(dict.fromkeys([*files, *(f.parent for f in files)]))
+
+
+def _config_ownership(
+    config: Config, host: StallHost, uids: Callable[[str], int], daemon_user: str
+) -> Check:
+    s = config.settings
+    workers = [u for u in (s.worker_user, s.codex_worker_user) if u]
+    known: dict[str, int] = {}
+    groups: dict[str, frozenset[int]] = {}
+    for user in workers:
+        with contextlib.suppress(KeyError):
+            known[user] = uids(user)
+        try:
+            groups[user] = host.groups_of(user)
+        except KeyError:
+            groups[user] = frozenset()
+    paths = _config_files(config)
+    checked: list[str] = []
+    problems: list[str] = []
+    for path in paths:
+        try:
+            info = host.stat(path)
+        except FileNotFoundError:
+            continue  # not there: nothing to write to (the repo list, later)
+        except OSError as exc:
+            problems.append(f"{path} cannot be checked ({exc.strerror or 'error'})")
+            continue
+        checked.append(str(path))
+        mode = stat.S_IMODE(info.st_mode)
+        owners = [u for u, uid in known.items() if info.st_uid == uid]
+        if owners:
+            problems.append(f"{path} is owned by {', '.join(owners)}")
+        if mode & 0o002:
+            problems.append(f"{path} is world-writable ({mode:04o})")
+        elif mode & 0o020:
+            members = [u for u in workers if info.st_gid in groups[u]]
+            if members:
+                problems.append(
+                    f"{path} is group-writable by gid {info.st_gid}, a group "
+                    f"{', '.join(members)} {'is' if len(members) == 1 else 'are'} in"
+                )
+    if problems:
+        return Check(
+            "config ownership", False,
+            "; ".join(problems) + f": a worker could rewrite Switchboard's "
+            f"config; fix: chown root:{daemon_user} and chmod 0640 each file (a "
+            f"repos_file `repo add` writes: owned by {daemon_user}, 0600), and no "
+            "group or other write on their directories",
+        )  # fmt: skip
+    if not checked:
+        return Check("config ownership", True, "no config files on disk")
+    return Check(
+        "config ownership", True,
+        f"{', '.join(checked)}: not writable by {', '.join(workers)}",
+    )  # fmt: skip
+
+
+# --- account hooks (INFO) ---------------------------------------------------------
+
+
+def _read_account_file(path: Path) -> tuple[bytes | None, str | None]:
+    """(bytes, None), or (None, why it was not read), or (None, None) when
+    there is no file. On a server the account dir is the worker's: a
+    symlink is never followed, a FIFO never waited on, at most 256 KiB."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None, None
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            return None, "not read (a symlink)"
+        return None, f"not read ({exc.strerror or type(exc).__name__})"
+    with os.fdopen(fd, "rb") as fh:
+        info = os.fstat(fh.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            return None, "not read (not a regular file)"
+        data = fh.read(MAX_ACCOUNT_FILE + 1)
+    if len(data) > MAX_ACCOUNT_FILE:
+        return None, "not read (over 256 KiB)"
+    return data, None
+
+
+def _account_hook_keys(provider: str, data: bytes) -> list[str] | None:
+    """The hook-bearing keys the file sets (fixed names only), or None if it
+    does not parse."""
+    try:
+        text = data.decode()
+        parsed = json.loads(text) if provider == "claude" else tomllib.loads(text)
+    except (UnicodeDecodeError, ValueError):  # JSON and TOML errors are both
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    if provider == "claude":
+        return [k for k in ("hooks", *CLAUDE_COMMAND_KEYS) if parsed.get(k)]
+    keys = ["[hooks]"] if parsed.get("hooks") else []
+    return keys + (["notify"] if parsed.get("notify") else [])
+
+
+def _account_hooks(config: Config) -> Check:
+    found: list[str] = []
+    unread: list[str] = []
+    for account in config.accounts:
+        file_name = ACCOUNT_FILES.get(account.provider)
+        if file_name is None:
+            continue
+        data, why = _read_account_file(Path(account.config_dir) / file_name)
+        if why is not None:
+            unread.append(f"{account.alias} {file_name} {why}")
+            continue
+        if data is None:
+            continue
+        keys = _account_hook_keys(account.provider, data)
+        if keys is None:
+            unread.append(f"{account.alias} {file_name} could not be parsed")
+        elif keys:
+            found.append(f"{account.alias} ({file_name}: {', '.join(keys)})")
+    if found:
+        detail = (
+            "hooks in account config (operator config; the worktree hook guard "
+            "does not see them): " + "; ".join(found)
+        )
+    else:
+        detail = "no account config defines hooks"
+    return Check("account hooks", True, "; ".join([detail, *unread]))
+
+
+_run_checks_before_m4r = run_checks
+
+
+def run_checks(  # the checks above, then the M4R lines (see this block's top)
+    config: Config,
+    environ: Mapping[str, str],
+    runner: Runner,
+    *,
+    stall_host: StallHost | None = None,
+    **kwargs: Any,
+) -> list[Check]:
+    """All checks (see `_run_checks_before_m4r`), then `stall_checks`;
+    `stall_host` None: this host's (`default_stall_host`)."""
+    checks = _run_checks_before_m4r(config, environ, runner, **kwargs)
+    host = stall_host if stall_host is not None else default_stall_host(config)
+    return checks + stall_checks(
+        config, runner, host=host,
+        uid_of=kwargs.get("uid_of"),
+        platform=kwargs.get("platform", sys.platform),
+        daemon_user=kwargs.get("daemon_user", "switchboard"),
+    )  # fmt: skip
+
+
+# end M4R Task 14
