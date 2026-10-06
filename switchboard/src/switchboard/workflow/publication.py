@@ -558,6 +558,10 @@ class PublishStep:
                 notice=f"PR opened{issue}{draft}: {view.task.title[:120]} "
                 f"{receipt['url']}",
             )
+        # M4R Task 11: the `delivered` event hooks, at the transition only
+        # (recover's finish_delivered never fires them again).
+        e.hooks.fire_event("delivered", view.task, workflow_id=wf.id, step=step)
+        # end M4R Task 11
         # Close, post the recorded notice, run on_delivered: the helper the
         # engine's recover() also uses for a delivered workflow left open.
         await e.finish_delivered(wf.id, notice_id=notice_id)
@@ -617,6 +621,13 @@ class PublishStep:
             if paths:
                 await self._base_moved(view, step, cand, fetched, paths)
                 return None
+        # M4R Task 11: the repo's before_publish hooks on the candidate's
+        # check checkout, under this step's claim, before any push op is
+        # journaled (spec §9.2): a fatal failure fails the step, nothing
+        # pushed.
+        if not await e.hooks.before_publish(view, step, cand):
+            return None
+        # end M4R Task 11
         if not await self._push(view, step, cand, repo):
             return None
         return await self._pr(view, step, cand, repo)
