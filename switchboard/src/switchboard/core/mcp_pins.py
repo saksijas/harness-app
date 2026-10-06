@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from switchboard.core.store import new_id
+from switchboard.core.store import checkpoint_passive, new_id
 from switchboard.runtimes.base import RunRefused
 
 if TYPE_CHECKING:
@@ -1056,6 +1056,7 @@ def pin(
             _supersede(
                 core, old, now, "mcp.pin_superseded", reason="no longer defined", by=by
             )
+    checkpoint_passive(core.conn)  # doctor reads the file, not the WAL
     return out
 
 
@@ -1066,6 +1067,7 @@ def unpin(core: "Core", repo: str, runtime: str, name: str, by: str) -> Pin | No
         if old is None:
             return None
         _supersede(core, old, core.now(), "mcp.unpinned", by=by)
+    checkpoint_passive(core.conn)  # doctor reads the file, not the WAL
     return old
 
 
