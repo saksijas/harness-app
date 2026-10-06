@@ -1064,3 +1064,71 @@ ul.hooks code {
   overflow-wrap: anywhere;
 }
 /* end M4R Task 13 */
+
+/* M5 Task 11: the executor chip, the graph panel and Settings' executor
+   section. A reason, a node name or an id has no break opportunity: it wraps
+   instead of widening the phone page (the .runs .row > a pattern). The graph
+   nodes are always one vertical stack, never a row to scroll sideways. */
+.executor-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.executor-chip,
+.executor-diverged {
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.executor-diverged {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.graph-panel {
+  margin: 8px 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.graph-panel .wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.graph-history.stacked,
+.graph-nodes.stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+
+.graph-node {
+  min-width: 0;
+  padding: 2px 8px;
+  border-left: 3px solid var(--border);
+}
+
+.graph-node.current {
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+
+.graph-node .waiting {
+  font-weight: 400;
+  margin: 2px 0;
+}
+
+.executor-settings {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* end M5 Task 11 */
