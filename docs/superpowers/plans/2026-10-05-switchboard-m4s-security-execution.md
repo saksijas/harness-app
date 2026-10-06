@@ -8,10 +8,9 @@ what was intended; this record says what was built, where it deviates and why, w
 found, and what is still open. Where the plan and the code differ, the code is what is
 described here. Keep it up to date when M4S code changes.
 
-> **Placeholders.** The final review (security and product) and its fix round were not
-> known when this record was written (Task 18, on `m4s-t18` off `abd9589`). "Final
-> review" is a PLACEHOLDER the controller fills in, together with the final test counts
-> and any open item the fix round closes.
+> **Filled in.** Task 18 wrote this record on `m4s-t18` off `abd9589`, before the final
+> review. The controller filled in "Final review", the fix round, the final test counts
+> and the open items it closed on 2026-10-06.
 
 ## Method
 
@@ -111,7 +110,7 @@ commit on `switchboard-m4s`. Tasks 19, 20 and 21 were added during the build (se
 | 15 | `7aff77d` (`0db5980`) | `security/rule_of_two.py` and `security/probe.py`: each role's legs from the options the real runtimes build, the orchestrator judged by what its tools do in non-user wakes | `test_rule_of_two.py` (23 + a strict xfail for the real finding, closed by Task 21) |
 | 16 | `c04bcc7`, `e869037` (`e8dc52b`) | E2E scenarios 1 (config gate), 2 (orchestrator wake, with Task 21's queue and close cases), 3 (tools and hook), 8 (git-config guard) and a harness smoke, on `tests/e2e/m4s_harness.py`; each runs one deliberate regression that makes it fail | production fix: the delivery gate's Telegram text |
 | 17 | `66c02a9` (`02c7170`) | E2E scenarios 4 (egress), 5 (MCP), 6 (secrets per intake source), 7 (Rule of Two per role, one regression per leg) on `tests/e2e/m4s_security_harness.py` | finished by the controller after the overnight stalls |
-| 18 | this branch (`m4s-t18`) | docs: the switchboard and deploy READMEs (security model, step 6d, accepted risks, the M4S doctor lines, item 19, the M4S live checklist, "Upgrading to M4S"), the root README, the config examples, the roadmap's "As built (M4S)", the plans index, this record, the spec and plan migration numbers, `tests/test_docs_m4s.py`; the "agent or CI configuration" wording sweep | final review: PLACEHOLDER |
+| 18 | this branch (`m4s-t18`) | docs: the switchboard and deploy READMEs (security model, step 6d, accepted risks, the M4S doctor lines, item 19, the M4S live checklist, "Upgrading to M4S"), the root README, the config examples, the roadmap's "As built (M4S)", the plans index, this record, the spec and plan migration numbers, `tests/test_docs_m4s.py`; the "agent or CI configuration" wording sweep | final review: see "Final review" |
 | 19 | `bb3632e` (`abd9589`) | **added**: Claude `setting_sources=[]` for every role, auto-memory off twice (env and `--settings`); Codex projects untrusted (`project_doc_max_bytes = 0`, `skills.include_instructions = false`), a trusting layer refused before the thread and new trust failing the run; repo instructions read at a trusted commit and fenced `repo_instructions_untrusted`; `MODEL_CREDENTIAL_ENVS` (11) scrubbed, `model_key_env` opt-in honoured by runs and probes, doctor's `model key env <alias>`; `codex trust` line and `repo add` / `codex-trust` texts say no trust entry is needed | `test_m4s_agent_context.py`; E2E `m4s_agent_context`, `m4s_agent_context_stack`, `m4s_credential_canary` (the real Claude CLI against `tests/fakes/fake_anthropic.py`); spec §7.5, divergence 7, live L21-L24 |
 | 20 | `e460a6d`, `896e4bc`, `fb876b7` (`1ac1621`) | **added**: Part A, `worktrees.daemon_git` for every daemon git call (`--ignore-submodules=all` on work-tree compares, worktree-writing commands refused in a task worktree, `submodule.recurse=false`, `diff.submodule=short`, `core.attributesFile=/dev/null`, `GIT_ATTR_NOSYSTEM=1`), merge drivers swapped for `git merge-file` in `merge-tree`, `verify_objects` re-hashing every object, agent starts refused while a worktree holds a nested repository; Part B, `workflow/exfil_scan.py` before the first push with the operator question (Allow publish / Back to the builder / Cancel), `exfil_scan.ignore_paths` | `test_m4s_daemon_git.py` (18), `test_exfil_scan.py` (21), E2E `m4s_exfil_scan` |
 | 21 | `b5743bf` (`af096c6`) | **added**: `create_task` with `queue` refused outside a user wake; `close_task` refused outside a user wake for a task with an open run or any worktree on disk; the probe gains a `removes_worktree` effect | `test_m4s_wake.py` failure modes 7-15; Task 15's xfail removed |
@@ -124,8 +123,7 @@ suite 4319 passed), T6 353, T7 200, T8 294, T9 482, T10 508, T11 1330, T12 1241,
 1107, T21 383; **wave-1 gate 4526 passed**. The E2E suite grew from 65 (waves 0-2) to 73
 (Task 16), 74 (Task 20), 86 (Task 17) and **90** (Task 19, the same artifacts on two
 runs); Task 18's wording sweep keeps 90, stable on two runs. Web UI: vitest 284 passed,
-build ok (Task 18). **Final counts:** PLACEHOLDER (the controller's full-suite gate with
-the final review).
+build ok (Task 18). **Final counts:** see "Final counts" under the final review.
 
 ## Rulings
 
@@ -604,7 +602,10 @@ on its own). Every item fails closed if it does not hold.
 - **Flaky under load** (not M4S code; seen at gates while M4R ran alongside):
   `test_stack_kind.py::test_a_crash_inside_the_findings_write_leaves_nothing` and
   `test_validation.py::test_macos_sandbox_stops_the_launchservices_escape` (an
-  `infra_error` once; passes alone 4 of 4). For the final fix round.
+  `infra_error` once; passes alone 4 of 4). The launchservices control's read race is
+  fixed in `c7cf26c`. The stack-kind test is still open; it is in M4R's area.
+- **`e2e:m4l` phone overflow:** fixed by the final CSS rule (see Final counts). One failure
+  in 19 runs after the fix, under load, cause not captured.
 - **The ledger** (`docs/superpowers/ledger.md`): M4S's actuals against the 5.5-7h
   estimate are the controller's to write once the PR is open; the build ran from 13:28 on
   2026-10-05 to 09:02 the next day, including two session limits and an overnight
@@ -687,8 +688,14 @@ Deliberate assertion changes, one line per fix (from each commit message):
   `test_routine_codex` and the E2E `test_m3b_flow`, `test_m4s_mcp`; E2E
   `test_m4s_rule_of_two` (validation key and facts). Artifacts `m3b_flow` and
   `m4s_rule_of_two` regenerated.
-- **B:** none listed in the commit message; the E2E `m4s_egress` artifact regenerated (the
-  mask stage in the launcher argv, a mask-stage REGRESSION, 256 idle clients).
+- **B** (from the fix's report): the nft fallback and backstop tests (the API-port drop now
+  covers both worker users); `drop_prefix` and the launcher exec-line test (the mask step);
+  `test_setup_writes_the_sha_last` (`pending` is written first); the probe tests (5 checks
+  became 7; `test_probe_reports_the_five_checks` renamed `test_probe_reports_every_check`);
+  the proxy default-limits and over-the-tunnel-cap tests (the new limits, 503 after the
+  request is read); doctor's `BACKSTOP` fixture and the server line set in
+  `test_isolated_host_passes`. The E2E `m4s_egress` artifact regenerated (the mask stage in
+  the launcher argv, a mask-stage REGRESSION, 256 idle clients).
 - **C:** `test_orchestrator.py` (three session-reset tests use a `user_message` wake, since
   only the user's session is resumed, reset and stored; one keeps `run_idle` and now
   expects no `session_reset` event and `SESSION_KEY` still `s-old`);
@@ -698,22 +705,44 @@ Deliberate assertion changes, one line per fix (from each commit message):
   `m2_flow` regenerated.
 - **C2:** none ("no existing assertion changed"); one new unit test and a new E2E step 4b in
   `test_m4s_relay`; artifact `m4s_relay` regenerated.
-- **C2b:** none listed in the commit message.
+- **C2b:** none; one new unit test (failure mode 20).
 - **D:** `test_exfil_scan`'s SRI fixture uses a real 48-byte sha384; `test_mcp_pins` and
   `test_m4s_mcp` expect the fixed-cwd wrapper (Claude) and the Codex cwd override;
   `test_m4s_mcp`'s refusal text. Artifacts `m3a_flow` (writable roots 2 to 5),
   `m4s_git_config_guard` (the message) and `m4s_mcp` (the message, the verified ref)
   regenerated.
-- **E:** no existing assertion listed; E2E scenario 1 gained the CI line (`ci_file`,
-  `ci_set`) and a mixed world. Artifacts `m4s_config_gate`, `m4b_trusted_base` and
+- **E** (from the fix's report): `test_m4s_gate.py`
+  `test_stack_pr_changing_ci_config_is_reported` became `..._reports_only_agent_config`
+  (only `.claude/settings.json`, was also `.travis.yml` and `docs/wf`), and
+  `test_ci_config_on_the_bottom_base_is_gated` became `..._is_not_gated` (`()`, was
+  `.github/workflows/x.yml`); E2E `test_m4s_config_gate` `ci_file` and `ci_set` end on
+  `CI_GATE_EFFECT` with `GATE_EFFECT` absent, and the `ci_set` symlink counts as CI;
+  `StackReviewPage.test.tsx` and `StackLinks.test.tsx` back to "agent-configuration file"
+  and "Agent configuration in the stack". E2E scenario 1 gained a mixed world. Artifacts `m4s_config_gate`, `m4b_trusted_base` and
   `m4s_agent_context_stack` regenerated.
 
 The artifact sha1s in "E2E artifacts" are at `f770f5e`.
 
 ### Final counts
 
-PLACEHOLDER: the controller fills this from the gate at `f770f5e` (`uv run pytest -q`,
-`tests/e2e` twice, ruff, the web UI's vitest, build and browser flows, the OpenAPI diff).
+Controller, 2026-10-06:
+
+- **Full suite at `f770f5e`** (every fix merged): 5638 passed, 24 skipped, 9 deselected
+  (live), **1 failed**: `test_validation.py::test_macos_sandbox_stops_the_launchservices_escape`.
+  Its *control* read the marker after launchd created it but before the escape wrote it,
+  under full-suite load. It passed alone twice. `c7cf26c` makes the control wait for the
+  marker's content (the assertion is unchanged).
+- **`tests/e2e` second pass** (after the docs merge and `c7cf26c`): 97 passed, no artifact
+  drift. `tests/test_docs*.py` and `tests/test_validation.py`: 107 passed, 1 skipped.
+- **ruff:** clean. **OpenAPI:** the generated schema equals `web-ui/openapi.json`.
+- **Web UI:** vitest 284 passed; build ok.
+- **Browser flows:** `e2e` 1 passed, `e2e:m4` 2 passed, `e2e:m4b` 1 passed.
+  - `e2e:m4l` showed a flake that predates M4S. A run title with a long unbroken token (the
+    flow's injected Linear title) widened the phone page by 8 px whenever the run row was
+    on screen at the check. It failed about half the time, on `main`'s M4b code too.
+  - The final CSS fix lets the title wrap (`.runs .row > a`). With it, 18 of 19 runs
+    passed. The one failure came under load and its cause was not captured, so it is kept
+    as an open item.
 
 ## Post-implementation cleanup proposal
 
