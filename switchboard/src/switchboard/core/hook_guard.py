@@ -42,6 +42,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import tomllib
@@ -50,6 +51,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from switchboard.config import RepoConfig
 from switchboard.core import worktrees
@@ -79,6 +82,53 @@ COMMAND_KEYS = {
     ".codex/hooks.json": (),
     ".codex/config.toml": ("notify", "profiles"),
 }
+# M4R final fix S-A
+# Settings keys whose change matters as much as a hook's, compared like
+# COMMAND_KEYS (the whole value): Claude's `env` (ANTHROPIC_BASE_URL or
+# NODE_OPTIONS reach the CLI and every hook it runs) and `sandbox`; Codex's
+# `model_providers` (a base URL and the key it sends) and `sandbox_mode`.
+SETTING_KEYS = {
+    ".claude/settings.json": ("env", "sandbox"),
+    ".claude/settings.local.json": ("env", "sandbox"),
+    ".codex/hooks.json": (),
+    ".codex/config.toml": ("model_providers", "sandbox_mode"),
+}
+# The Claude CLI also loads hooks from YAML frontmatter: a skill's `hooks:`
+# when it is invoked ("Registered N hooks from skill"), an agent's, and a
+# command's (commands are skills to it), and runs them itself (no decide).
+# Rule: every file under the worktree's `.claude/{skills,agents,commands}`
+# (names matched case-insensitively, any depth) is one DIR_FILE/DIR_HOOKS
+# entry bound to its bytes' sha256, so a file that differs from the base,
+# is new or is gone refuses: a parser never decides (fail closed). A `hooks`
+# table that parses is listed as well, for people. The symlink, FIFO, hard
+# link and size rules of the four files apply to every entry on the way.
+CLAUDE_DIR = ".claude"
+GUARDED_DIRS = ("skills", "agents", "commands")
+DIR_FILE = "(file)"
+DIR_HOOKS = "(declares hooks)"
+MAX_DIR_FILES = 2000  # files and directories under them; more is UNREADABLE
+MAX_DIR_DEPTH = 16  # deeper is UNREADABLE
+_FRONTMATTER = re.compile(r"---[ \t]*\n(.*?)(?:\n---[ \t]*(?:\n|\Z)|\Z)", re.S)
+_HOOKS_WORD = re.compile(r"hooks", re.I)
+# decide("Skill")'s view (dirs_differ): the base's entries under the guarded
+# dirs, by resolved worktree, recorded by every scan that read the base.
+_BASE_DIRS: dict[str, tuple["HookDef", ...]] = {}
+
+
+class _TooMany(Exception):
+    """More than MAX_DIR_FILES entries under the guarded dirs."""
+
+
+class _FrontmatterLoader(yaml.SafeLoader):
+    """safe_load without aliases: an alias bomb is an error, not a hang."""
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        if self.check_event(yaml.events.AliasEvent):
+            raise yaml.YAMLError("an alias in frontmatter is not expanded")
+        return super().compose_node(parent, index)
+
+
+# end M4R final fix S-A
 MAX_FILE = 256 * 1024  # agent_setup.MAX_FILE: larger is UNREADABLE
 MAX_TREE = 4 * 1024 * 1024  # a commit or tree object read at the base
 MAX_SHOWN = 200  # characters of a command in a question body (spec §10)
@@ -101,7 +151,7 @@ class HookDef:
     """One hook definition. `spec` (canonical JSON of the whole definition)
     is what is compared; `matcher` and `command` are for people."""
 
-    source: str  # one of HOOK_FILES
+    source: str  # one of HOOK_FILES, or a path under GUARDED_DIRS (M4R final fix S-A)
     event: str  # the hook event, the settings key, or UNREADABLE/UNPARSED
     spec: str
     matcher: str | None
@@ -210,7 +260,9 @@ def _hook_table(source: str, table: Any) -> list[HookDef]:
 
 def _entries(source: str, doc: dict[str, Any]) -> list[HookDef]:
     out = _hook_table(source, doc["hooks"]) if "hooks" in doc else []
-    for key in COMMAND_KEYS[source]:
+    # M4R final fix S-A: SETTING_KEYS too
+    for key in COMMAND_KEYS[source] + SETTING_KEYS[source]:
+        # end M4R final fix S-A
         if key in doc:
             value = doc[key]
             spec = _canon({"key": key, "value": value})
@@ -238,6 +290,40 @@ def _parse(source: str, data: bytes) -> list[HookDef]:
     if not isinstance(doc, dict):
         return [_unparsed(source, data)]
     return _entries(source, doc)
+
+
+# M4R final fix S-A
+def _frontmatter(data: bytes) -> str | None:
+    """The YAML between the leading `---` lines (a BOM and CRLF allowed)."""
+    text = data.decode("utf-8", "replace").removeprefix("﻿")
+    m = _FRONTMATTER.match(text.replace("\r\n", "\n").replace("\r", "\n"))
+    return m.group(1) if m else None
+
+
+def _dir_entries(rel: str, data: bytes) -> list[HookDef]:
+    """A file under the guarded dirs: the entry bound to its bytes (what
+    decides), then the `hooks` table its frontmatter declares when that
+    parses (what people read). Never raises."""
+    digest = hashlib.sha256(data).hexdigest()
+    event, table = DIR_FILE, []
+    fm = _frontmatter(data)
+    if fm is not None:
+        try:
+            doc = yaml.load(fm, Loader=_FrontmatterLoader)  # a SafeLoader
+            if not isinstance(doc, dict):
+                doc = {}
+            keys = [k for k in doc if str(k).lower() == "hooks"]
+            for key in keys:
+                table += _hook_table(rel, doc[key])
+            event = DIR_HOOKS if keys else DIR_FILE
+        except (yaml.YAMLError, RecursionError, ValueError, TypeError):
+            table = []
+            event = DIR_HOOKS if _HOOKS_WORD.search(fm) else DIR_FILE
+    spec = _canon({"sha256": digest})
+    return [HookDef(rel, event, spec, None, f"sha256 {digest[:16]}"), *table]
+
+
+# end M4R final fix S-A
 
 
 # --- the worktree --------------------------------------------------------------
@@ -268,22 +354,162 @@ def _read_file(root: Path, rel: str) -> list[HookDef]:
         return [_unreadable(rel, f"{rel} is a symlink (never followed)")]
     if not stat.S_ISREG(st.st_mode):
         return [_unreadable(rel, f"{rel} is not a regular file")]
+    # M4R final fix S-A: the checks on the open file are _read_fd's
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as fh:
-            st = os.fstat(fh.fileno())
-            if not stat.S_ISREG(st.st_mode):
-                return [_unreadable(rel, f"{rel} is not a regular file")]
-            if st.st_nlink > 1:
-                return [_unreadable(rel, f"{rel} is a hard link")]
-            if st.st_size > MAX_FILE:
-                return [_unreadable(rel, f"{rel} is larger than {MAX_FILE} bytes")]
-            data = fh.read(MAX_FILE + 1)
     except OSError as exc:
         return [_unreadable(rel, f"{rel}: {exc.strerror or exc}")]
+    data = _read_fd(fd, rel)
+    return [data] if isinstance(data, HookDef) else _parse(rel, data)
+    # end M4R final fix S-A
+
+
+# M4R final fix S-A
+def _read_fd(fd: int, rel: str) -> bytes | HookDef:
+    """The bytes of a file opened O_NOFOLLOW | O_NONBLOCK (a FIFO never
+    blocks), or UNREADABLE: not a regular file, a hard link, over MAX_FILE.
+    Closes `fd`; never raises."""
+    try:
+        fh = os.fdopen(fd, "rb")
+    except OSError as exc:
+        os.close(fd)
+        return _unreadable(rel, f"{rel}: {exc.strerror or exc}")
+    try:
+        with fh:
+            st = os.fstat(fh.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                return _unreadable(rel, f"{rel} is not a regular file")
+            if st.st_nlink > 1:
+                return _unreadable(rel, f"{rel} is a hard link")
+            if st.st_size > MAX_FILE:
+                return _unreadable(rel, f"{rel} is larger than {MAX_FILE} bytes")
+            data = fh.read(MAX_FILE + 1)
+    except OSError as exc:
+        return _unreadable(rel, f"{rel}: {exc.strerror or exc}")
     if len(data) > MAX_FILE:
-        return [_unreadable(rel, f"{rel} is larger than {MAX_FILE} bytes")]
-    return _parse(rel, data)
+        return _unreadable(rel, f"{rel} is larger than {MAX_FILE} bytes")
+    return data
+
+
+def _names(fd: int) -> list[str]:
+    with os.scandir(fd) as it:
+        return sorted(e.name for e in it)
+
+
+def _printable(rel: str) -> str:
+    """`rel` with the bytes of a non-UTF-8 name (surrogateescape) replaced."""
+    return rel.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def _walk(
+    parent: int, name: str, rel: str, out: list[HookDef], budget: list[int], depth: int
+) -> None:
+    """One entry under a guarded dir, opened relative to its parent's
+    descriptor, never following a symlink and never blocking on a FIFO.
+    _TooMany past the budget; never raises otherwise."""
+    budget[0] -= 1
+    if budget[0] < 0:
+        raise _TooMany
+    if _printable(rel) != rel:  # never reaches JSON, SQLite or a fingerprint
+        out.append(_unreadable(_printable(rel), "a name that is not UTF-8"))
+        return
+    try:
+        st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except OSError as exc:
+        out.append(_unreadable(rel, f"{rel}: {exc.strerror or exc}"))
+        return
+    if stat.S_ISLNK(st.st_mode):
+        out.append(_unreadable(rel, f"{rel} is a symlink (never followed)"))
+        return
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    if not stat.S_ISDIR(st.st_mode):
+        try:
+            fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=parent)
+        except OSError as exc:
+            out.append(_unreadable(rel, f"{rel}: {exc.strerror or exc}"))
+            return
+        data = _read_fd(fd, rel)
+        out += [data] if isinstance(data, HookDef) else _dir_entries(rel, data)
+        return
+    if depth >= MAX_DIR_DEPTH:
+        out.append(_unreadable(rel, f"{rel} is nested deeper than {MAX_DIR_DEPTH}"))
+        return
+    try:
+        fd = os.open(name, flags | os.O_DIRECTORY, dir_fd=parent)
+    except OSError as exc:
+        out.append(_unreadable(rel, f"{rel}: {exc.strerror or exc}"))
+        return
+    try:
+        for child in _names(fd):
+            _walk(fd, child, f"{rel}/{child}", out, budget, depth + 1)
+    except OSError as exc:
+        out.append(_unreadable(rel, f"{rel}: {exc.strerror or exc}"))
+    finally:
+        os.close(fd)
+
+
+def read_dirs(worktree: Path) -> list[HookDef]:
+    """Every file under the worktree's `.claude/{skills,agents,commands}`,
+    names matched case-insensitively (blocking file IO; never raises). A
+    `.claude` that is not a directory is left to HOOK_FILES' entries: a
+    symlinked one already makes them UNREADABLE."""
+    out: list[HookDef] = []
+    budget = [MAX_DIR_FILES]
+    try:
+        root = os.open(worktree, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as exc:
+        return [_unreadable(CLAUDE_DIR, f"the worktree: {exc.strerror or exc}")]
+    try:
+        for top in _names(root):
+            if top.lower() != CLAUDE_DIR:
+                continue
+            st = os.stat(top, dir_fd=root, follow_symlinks=False)
+            if not stat.S_ISDIR(st.st_mode):
+                continue
+            fd = os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
+            try:
+                for name in _names(fd):
+                    if name.lower() in GUARDED_DIRS:
+                        _walk(fd, name, f"{top}/{name}", out, budget, 0)
+            finally:
+                os.close(fd)
+    except _TooMany:
+        out.append(_unreadable(CLAUDE_DIR, f"more than {MAX_DIR_FILES} entries"))
+    except OSError as exc:
+        out.append(_unreadable(CLAUDE_DIR, f"{CLAUDE_DIR}: {exc.strerror or exc}"))
+    finally:
+        os.close(root)
+    return out
+
+
+def _key(path: Path | str) -> str:
+    try:
+        return str(Path(path).resolve())
+    except (OSError, RuntimeError):
+        return str(Path(path).absolute())
+
+
+def dirs_differ(cwd: Path | str) -> bool | None:
+    """For `decide("Skill")`: whether the files under `cwd`'s
+    `.claude/{skills,agents,commands}` differ, now, from the base the guard
+    last read for that worktree (the same entries `compare` compares). None:
+    no guard read a base for it in this process, so it is not a guarded
+    build worktree. Blocking, bounded by MAX_DIR_FILES; never raises (True
+    on a failure)."""
+    try:
+        key = _key(cwd)
+        base = _BASE_DIRS.get(key)
+        if base is None:
+            return None
+        live = read_dirs(Path(key))
+        if any(h.event == UNREADABLE for h in live):
+            return True
+        return Counter(live) != Counter(base)
+    except Exception:
+        return True
+
+
+# end M4R final fix S-A
 
 
 def read_worktree(worktree: Path) -> list[HookDef]:
@@ -291,6 +517,7 @@ def read_worktree(worktree: Path) -> list[HookDef]:
     out: list[HookDef] = []
     for rel in HOOK_FILES:
         out += _read_file(worktree, rel)
+    out += read_dirs(worktree)  # M4R final fix S-A
     return out
 
 
@@ -445,7 +672,79 @@ def read_base(repo: RepoConfig, start_sha: str) -> list[HookDef]:
             out.append(_unparsed(rel, oid.encode()))
             continue
         out += _parse(rel, body)
+    out += _base_dirs(repo, root)  # M4R final fix S-A
     return out
+
+
+# M4R final fix S-A
+def _read_trees(
+    repo: RepoConfig, trees: dict[str, str]
+) -> dict[str, dict[str, tuple[str, str]]]:
+    """{rel: (name: (mode, oid))} of verified tree objects."""
+    got = _objects(repo, list(dict.fromkeys(trees.values())), MAX_TREE)
+    out: dict[str, dict[str, tuple[str, str]]] = {}
+    for rel, oid in trees.items():
+        kind, body = got[oid]
+        if kind != "tree" or body is None:
+            raise GuardProblem(f"{rel} at the base is not a readable tree")
+        out[rel] = _tree(body)
+    return out
+
+
+def _base_dirs(repo: RepoConfig, root: dict[str, tuple[str, str]]) -> list[HookDef]:
+    """The base's files under `.claude/{skills,agents,commands}`, the same
+    names and entries as read_dirs, every tree and blob verified. A symlink
+    or submodule there is an entry the worktree side (UNREADABLE, or a
+    directory) never equals."""
+    tops = {
+        name: oid
+        for name, (mode, oid) in root.items()
+        if name.lower() == CLAUDE_DIR and mode == "40000"
+    }
+    pending: dict[str, tuple[str, str]] = {}
+    for top, tree in _read_trees(repo, tops).items():
+        for name, entry in tree.items():
+            if name.lower() in GUARDED_DIRS:
+                pending[f"{top}/{name}"] = entry
+    files: dict[str, tuple[str, str]] = {}
+    seen = 0
+    while pending:
+        seen += len(pending)
+        if seen > MAX_DIR_FILES:
+            raise GuardProblem(
+                f"more than {MAX_DIR_FILES} entries under .claude at the base"
+            )
+        bad = {_printable(rel): ("name", e[1]) for rel, e in pending.items()}
+        pending = {rel: e for rel, e in pending.items() if _printable(rel) == rel}
+        files.update({rel: e for rel, e in bad.items() if rel not in pending})
+        dirs = {rel: e[1] for rel, e in pending.items() if e[0] == "40000"}
+        files.update({rel: e for rel, e in pending.items() if e[0] != "40000"})
+        pending = {
+            f"{rel}/{name}": entry
+            for rel, tree in _read_trees(repo, dirs).items()
+            for name, entry in tree.items()
+        }
+    regular = {
+        rel: oid for rel, (mode, oid) in files.items() if mode in ("100644", "100755")
+    }
+    blobs = _objects(repo, list(dict.fromkeys(regular.values())), MAX_FILE)
+    out: list[HookDef] = []
+    for rel, (mode, oid) in sorted(files.items()):
+        if rel not in regular:
+            spec = _canon({"mode": mode, "oid": oid})
+            out.append(HookDef(rel, UNPARSED, spec, None, f"mode {mode}"))
+            continue
+        kind, body = blobs[oid]
+        if kind != "blob":
+            raise GuardProblem(f"{rel} at the base is not a blob")
+        if body is None:  # over MAX_FILE: the worktree side is UNREADABLE too
+            out.append(_unparsed(rel, oid.encode()))
+            continue
+        out += _dir_entries(rel, body)
+    return out
+
+
+# end M4R final fix S-A
 
 
 def scan(
@@ -457,11 +756,15 @@ def scan(
     if start_sha is None:
         return hooks, None, "the delivery has no base commit to compare with"
     try:
-        return hooks, read_base(repo, start_sha), None
+        base = read_base(repo, start_sha)
     except GuardProblem as exc:
         return hooks, None, str(exc)
     except Exception as exc:  # fail closed, whatever went wrong
         return hooks, None, f"reading the base failed: {type(exc).__name__}"
+    # M4R final fix S-A: decide("Skill") compares with this base (dirs_differ)
+    _BASE_DIRS[_key(worktree)] = tuple(h for h in base if h.source not in HOOK_FILES)
+    # end M4R final fix S-A
+    return hooks, base, None
 
 
 # --- the verdict -------------------------------------------------------------------
@@ -484,9 +787,7 @@ def compare(
             hooks=tuple(sorted(hooks)),
             added=tuple(sorted(hooks)),
             removed=(),
-            changed_files=tuple(
-                f for f in HOOK_FILES if any(h.source == f for h in hooks)
-            ),
+            changed_files=_files(h.source for h in hooks),  # M4R final fix S-A
             allowable=allowable,
             allowed=False,
             problem=problem or "the base could not be read",
@@ -505,10 +806,33 @@ def compare(
         hooks=tuple(sorted(hooks)),
         added=added,
         removed=removed,
-        changed_files=tuple(f for f in HOOK_FILES if f in changed),
+        changed_files=_files(changed),  # M4R final fix S-A
         allowable=allowable,
         allowed=allowed_now,
     )
+
+
+# M4R final fix S-A
+def _files(sources: Iterable[str]) -> tuple[str, ...]:
+    """HOOK_FILES in their order, then the paths under the guarded dirs."""
+    got = set(sources)
+    return tuple(f for f in HOOK_FILES if f in got) + tuple(
+        sorted(got - set(HOOK_FILES))
+    )
+
+
+def _label(source: str) -> str:
+    """A constant for Telegram: a HOOK_FILES name or `.claude/<dir>`, never
+    a path the builder chose (a skill's name)."""
+    if source in HOOK_FILES:
+        return source
+    parts = source.split("/")
+    if len(parts) > 1 and parts[1].lower() in GUARDED_DIRS:
+        return f"{CLAUDE_DIR}/{parts[1].lower()}"
+    return CLAUDE_DIR
+
+
+# end M4R final fix S-A
 
 
 def allowed_fingerprints(core: Core, task_id: str) -> set[str]:
@@ -558,11 +882,15 @@ def target(core: Core, task_id: str, cwd: Path | str) -> Target | None:
 
 
 def summary(result: GuardResult) -> str:
-    """Counts and file names only (the files are HOOK_FILES constants): safe
-    for Telegram. Never a command, matcher or event name."""
+    """Counts and file names only (HOOK_FILES constants, or `.claude/<dir>`
+    for a path under the guarded dirs: M4R final fix S-A): safe for
+    Telegram. Never a command, matcher, event name or builder-chosen path."""
     if result.problem:
         return f"the hook files could not be compared with the base ({result.problem})"
-    files = ", ".join(result.changed_files) or "the hook files"
+    # M4R final fix S-A: `.claude/<dir>` for a path under the guarded dirs
+    labels = dict.fromkeys(_label(f) for f in result.changed_files)
+    files = ", ".join(labels) or "the hook files"
+    # end M4R final fix S-A
     text = f"{len(result.added)} added, {len(result.removed)} removed in {files}"
     if not result.allowable:
         text += " (a file that cannot be read safely: restore it, it cannot be allowed)"

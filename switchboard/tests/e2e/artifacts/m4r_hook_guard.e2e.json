@@ -17,7 +17,6 @@
           "task_id": "t1"
         },
         "allowed_event_question": "q1",
-        "forged_allow_tap": "Review and allow these hooks on the dashboard.",
         "hooks_loaded_by_the_session": [
           {
             "command": "touch formatted",
@@ -50,18 +49,7 @@
           "retry",
           "fixup"
         ],
-        "step": "allow: the operator registers the exact set; the session loads it",
-        "telegram_keyboard": [
-          [
-            "Restore hook files"
-          ],
-          [
-            "Take over manually"
-          ],
-          [
-            "Cancel delivery"
-          ]
-        ]
+        "step": "allow: the operator registers the exact set; the session loads it"
       }
     ],
     "regression": [
@@ -201,6 +189,79 @@
         ],
         "repos_yaml_unchanged": true,
         "step": "3 hooks come from operator config only"
+      }
+    ],
+    "skill": [
+      {
+        "allow_row": {
+          "fingerprint_is_the_refused_set": true,
+          "hooks": [
+            {
+              "command": "sha256 8f51871fbc384ca6",
+              "event": "(declares hooks)",
+              "matcher": null,
+              "source": ".claude/skills/setup/SKILL.md"
+            },
+            {
+              "command": "touch formatted",
+              "event": "PostToolUse",
+              "matcher": "Bash",
+              "source": ".claude/skills/setup/SKILL.md"
+            }
+          ]
+        },
+        "decide_skill": {
+          "after_allow": "ask",
+          "before_the_skill": "allow",
+          "mid_run": [
+            "ask",
+            "the build worktree's skills, agents or commands differ from the delivery's base, and a skill can register hooks that run outside these checks"
+          ]
+        },
+        "hooks_loaded_after_the_skill": [
+          {
+            "command": "touch formatted",
+            "event": "PostToolUse",
+            "matcher": "Bash",
+            "source": ".claude/skills/setup/SKILL.md"
+          }
+        ],
+        "marker_after_a_tool_call": true,
+        "question": {
+          "actions": [
+            "restore_hooks",
+            "allow",
+            "manual",
+            "cancel"
+          ],
+          "counts": {
+            "added": 2,
+            "removed": 0
+          },
+          "detail": "the agent hook files in the build worktree differ from the delivery's base (2 added, 0 removed in .claude/skills), so no agent was started there; the hooks are listed on the dashboard",
+          "files": [
+            ".claude/skills/setup/SKILL.md"
+          ],
+          "hooks": [
+            {
+              "command": "sha256 8f51871fbc384ca6",
+              "event": "(declares hooks)",
+              "matcher": null,
+              "source": ".claude/skills/setup/SKILL.md"
+            },
+            {
+              "command": "touch formatted",
+              "event": "PostToolUse",
+              "matcher": "Bash",
+              "source": ".claude/skills/setup/SKILL.md"
+            }
+          ]
+        },
+        "retry_step": [
+          "retry",
+          "fixup"
+        ],
+        "step": "skill: a skill's frontmatter hook is asked, refused, then allowed"
       }
     ]
   }
