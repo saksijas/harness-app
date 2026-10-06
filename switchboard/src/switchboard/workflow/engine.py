@@ -445,6 +445,10 @@ class DeliveryEngine:
     """Drives delivery workflows and implements RunManager's WorkflowGuard."""
 
     MAX_STEPS_PER_ADVANCE = 25  # a bug cannot spin forever
+    # M5 Task 8: the graph saves store's saver class (`build()` sets it;
+    # None: AsyncSqliteSaver; the E2E harness injects a crashing one).
+    saver_factory: Any = None
+    # end M5 Task 8
 
     def __init__(
         self,
@@ -629,6 +633,78 @@ class DeliveryEngine:
             except Exception:
                 log.exception("stopping the %s executor failed", ex.name)
         # end M5 Task 3
+
+    # M5 Task 8
+    async def start_executors(self, *, env: Any = None) -> None:
+        """Daemon start (before `recover` kicks anything): LangGraph's
+        acceptance, only when needed (E25: the setting is langgraph or a live
+        workflow is pinned to it). On a pass the LangGraph executor gets the
+        open graph saves store; otherwise `executor_status["langgraph"]` says
+        why, new deliveries are Python and pinned workflows wait. Never
+        raises: a broken LangGraph never stops the daemon."""
+        import os
+        from functools import partial
+        from types import SimpleNamespace
+
+        settings = self.config.settings
+        try:  # no LangGraph module: both import it lazily
+            from switchboard.workflow.graph import acceptance, saves
+        except ImportError as exc:
+            self.executor_status["langgraph"] = SimpleNamespace(
+                passed=False, reason=f"import: {exc}", checks=(), at=self.core.now()
+            )
+            log.error("the langgraph executor cannot be imported: %s", exc)
+            return
+        try:
+            if not acceptance.needed(self.core, settings):
+                self.executor_status["langgraph"] = acceptance.not_started()
+                return
+            result, store = await acceptance.run_acceptance(
+                saves.saves_path(settings),
+                env=os.environ if env is None else env,
+                state_dir=settings.db_path.parent,
+                store_factory=partial(
+                    saves.SaveStore.open, saver_factory=self.saver_factory
+                ),
+            )
+        except Exception as exc:
+            log.exception("the langgraph acceptance failed to run")
+            check = acceptance.AcceptanceCheck(
+                "import", False, f"the acceptance raised {type(exc).__name__}: {exc}"
+            )
+            result, store = acceptance.Acceptance((check,), at=self.core.now()), None
+        try:
+            self.core.record_event(
+                *acceptance.EVENT_SUBJECT, acceptance.EVENT_KIND, **result.as_event()
+            )
+            # Task 5: the doctor reads the database immutable (no WAL), so
+            # the event goes to the main file now.
+            self.core.conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+        except Exception:
+            log.exception("recording the langgraph acceptance failed")
+        self.executor_status["langgraph"] = result
+        if not result.passed or store is None:
+            log.error("the langgraph executor is not available: %s", result.reason)
+            if store is not None:
+                await store.close()
+            return
+        try:
+            from switchboard.workflow.graph.executor import LangGraphExecutor
+
+            graph_ex = LangGraphExecutor(self)
+        except Exception as exc:
+            log.exception("the langgraph executor cannot be built")
+            await store.close()
+            check = acceptance.AcceptanceCheck("import", False, f"executor: {exc}")
+            self.executor_status["langgraph"] = acceptance.Acceptance(
+                (check,), at=self.core.now()
+            )
+            return
+        graph_ex.store = store
+        self._executors["langgraph"] = graph_ex
+        log.info("the langgraph executor is available (saves: %s)", store.path)
+
+    # end M5 Task 8
 
     def notify_workflow_question(self, wf_id: str) -> "asyncio.Future[Any]":
         """After a transaction that may have raised a question: notify the
