@@ -226,6 +226,12 @@ def test_isolated_host_passes(host) -> None:
         "git version", "delivery sandbox", "delivery app",
         # M4L Task 9: always reported (no linear_config_dir: PASS "off")
         "linear",
+        # M4S Task 14: the server's security lines (the sealed world of
+        # m4s_security_world below); no Codex account: no `codex account mcp`
+        "egress namespaces", "egress probe", "egress backstop",
+        "upload-capable hosts", "sandbox domains", "validation network",
+        "worker credentials", "mcp pins", "rule of two",
+        # end M4S Task 14
     }  # fmt: skip
     for account in host.accounts:
         assert str(account.config_dir) in by_name(checks)["sandbox"].detail
@@ -1985,7 +1991,17 @@ def test_github_auth_is_reused_not_rerun(tmp_path, config, sandbox_ok) -> None:
     assert not any("gh" in argv or "auth" in argv for argv in runner.calls)
 
 
-def test_macos_network_needs_the_repo_opt_in(tmp_path, config, sandbox_ok) -> None:
+# M4S Task 14, a deliberate change (was test_macos_network_needs_the_repo_
+# opt_in: a `network: true` command passed with the platform's opt-in, and
+# the FAIL advised setting it). Since M4S Task 9 validation is always
+# offline and the opt-ins are UNUSED, so a `network: true` command fails
+# `delivery <alias>` on every platform, with or without them, and doctor
+# never advises them.
+def test_a_network_command_fails_delivery_on_every_platform(
+    tmp_path, config, sandbox_ok
+) -> None:
+    # NETWORK_REFUSED: imported at module level (M4S Task 14 block below);
+    # sandbox_ok stands a stub in for the validation module meanwhile.
     gh_configured(config, tmp_path)
     net = [{"name": "deps", "run": ["npm", "ci"], "network": True}]
     deliver_repo(config, commands=net)
@@ -1996,20 +2012,21 @@ def test_macos_network_needs_the_repo_opt_in(tmp_path, config, sandbox_ok) -> No
         )
         return by_name(checks)["delivery app"]
 
-    mac = check("darwin")
-    assert not mac.ok and "validation.macos_network: true" in mac.detail
-    assert "deps" in mac.detail
-    # M4 final security review (I3), a deliberate change: a Linux laptop needs
-    # its own opt-in too (was: no opt-in on Linux).
-    linux = check("linux")
-    assert not linux.ok and "validation.linux_network: true" in linux.detail
-    validation = config.repos[0].validation.model_copy(update={"macos_network": True})
-    config.repos[0] = config.repos[0].model_copy(update={"validation": validation})
-    assert check("darwin").ok
-    assert not check("linux").ok  # macOS's opt-in is not Linux's
-    validation = validation.model_copy(update={"linux_network": True})
-    config.repos[0] = config.repos[0].model_copy(update={"validation": validation})
-    assert check("linux").ok
+    for opt_ins in ({}, {"macos_network": True}, {"linux_network": True},
+                    {"macos_network": True, "linux_network": True}):  # fmt: skip
+        validation = config.repos[0].validation.model_copy(
+            update={"macos_network": False, "linux_network": False, **opt_ins}
+        )
+        config.repos[0] = config.repos[0].model_copy(update={"validation": validation})
+        for platform in ("darwin", "linux"):
+            got = check(platform)
+            assert not got.ok, (opt_ins, platform)
+            assert "deps" in got.detail and NETWORK_REFUSED in got.detail
+            assert "macos_network" not in got.detail
+            assert "linux_network" not in got.detail
+
+
+# end M4S Task 14
 
 
 def test_a_repo_without_validation_is_manual_only(tmp_path, config, sandbox_ok):
@@ -2623,3 +2640,974 @@ def test_no_doctor_line_holds_the_linear_key(host, tmp_path, monkeypatch) -> Non
 
 
 # end M4L Task 9
+
+
+# M4S Task 14
+# Doctor's security lines (M4S spec §5.5-§5.7, §6.3, §7, §8, §9, §12, §13).
+#
+# Failure modes, written before the code. Each has a test (ok and not-ok)
+# with injected runners, temp homes and temp egress dirs: nothing here needs
+# root, systemd, nft or the network, and no real credential is read.
+# 1. `egress probe` passes a namespace whose probe shows direct_tcp "open"
+#    (or UDP 53 / the resolver open, example.com tunnelled, no or garbled
+#    JSON, a launcher that refused), or FAILs without naming the sub-check;
+#    a namespace that is not installed is probed or reported sealed instead
+#    of "not probed"; a server whose egress.model_hosts dropped
+#    api.anthropic.com (the probe's allowed host) is not told so.
+# 2. `egress namespaces` passes a stale `<ns>.sha256`, a missing namespace or
+#    an inactive proxy socket, or FAILs without the render + setup fix; an
+#    alias that cannot name a namespace crashes doctor; a namespace no longer
+#    wanted goes unnamed.
+# 3. `egress backstop` passes an `nft list` without the skuid drop rule (the
+#    API-port rule only, one worker user only, `accept`, no table, no nft).
+# 4. `worker credentials` passes a private key in a worker's ~/.ssh, a
+#    listed credential file or dir, a `credential.*` setting in a worker's
+#    git config or the system one, or SSH_AUTH_SOCK in a shell rc, or FAILs
+#    without the path; fails a home with only ~/.ssh/known_hosts; prints a
+#    value; follows a planted symlink, hangs on a FIFO, or passes a worker
+#    user that does not exist.
+# 5. `upload-capable hosts` gives no WARN naming the repo and the host for
+#    registry.npmjs.org (or a model host that can upload); `sandbox domains`
+#    gives no WARN for a non-empty sandbox.network_allowed_domains.
+# 6. `validation network` passes a `network: true` command or does not name
+#    its repo and command; doctor still advises the macos_network /
+#    linux_network opt-ins, which no longer open anything (Task 9).
+# 7. `codex account mcp` does not name a server of a Codex account's
+#    config.toml as turned off, prints its env value, or crashes on a bad
+#    file; the evaluator does not get the account's view.
+# 8. `mcp pins` passes an allow_mcp repo whose default branch has an unpinned
+#    or changed server; doctor writes to the database.
+# 9. `git credential helper` (laptop) gives no WARN for the osxkeychain helper
+#    plus a repo listing github.com (or its own origin host); prints a helper
+#    value; passes a build pin without the `credential.helper=` reset.
+# 10. `egress` (laptop) is not exactly the spec §5.5 text, or not a WARN.
+# 11. `rule of two` (the real evaluator over the options the real runtimes
+#    build) does not FAIL when the build profile gains WebFetch, or the FAIL
+#    does not name the role and its legs; a role that could not be assessed
+#    passes; an evaluator crash is a traceback; `captured` is printed.
+# 12. A doctor line holds a canary planted in the gh dir, the Linear key, the
+#    Telegram file, the daemon's env, a worker credential file or an MCP
+#    env value.
+# 13. `git config guard` (laptop) passes a changed .git/config; FAILs an
+#    unrecorded one (a WARN: the daemon records it at its next start);
+#    doctor records a guard (or anything) itself.
+# 14. A server-only line on a laptop or a laptop-only line on a server; the
+#    `sandbox` line on a server does not say the sandbox is required.
+
+import json  # noqa: E402
+from dataclasses import replace as dc_replace  # noqa: E402
+from types import SimpleNamespace as NS  # noqa: E402
+
+from switchboard import egress_cli  # noqa: E402
+from switchboard.config import EgressSettings, RepoEgress  # noqa: E402
+from switchboard.core import mcp_pins as mp  # noqa: E402
+from switchboard.core import worktrees as wt_module  # noqa: E402
+from switchboard.core.service import Core  # noqa: E402
+from switchboard.core.store import connect  # noqa: E402
+from switchboard.doctor import (  # noqa: E402
+    LAPTOP_EGRESS,
+    NFT,
+    SecurityHost,
+    security_checks,
+)
+from switchboard.egress.render import content_sha256, namespaces_for  # noqa: E402
+from switchboard.runtimes import tool_profiles  # noqa: E402
+from switchboard.security import probe as r2_probe  # noqa: E402
+from switchboard.security.rule_of_two import Legs  # noqa: E402
+from switchboard.workflow.validation import NETWORK_REFUSED  # noqa: E402
+from tests.test_worktrees import git as run_git  # noqa: E402
+from tests.test_worktrees import make_repo  # noqa: E402
+
+M4S_SERVER_LINES = (
+    "egress namespaces",
+    "egress probe",
+    "egress backstop",
+    "worker credentials",
+)
+M4S_LAPTOP_LINES = ("egress", "git credential helper", "git config guard")
+M4S_BOTH_LINES = (
+    "upload-capable hosts",
+    "sandbox domains",
+    "validation network",
+    "mcp pins",
+    "rule of two",
+)
+M4S_CODEX_LINE = "codex account mcp"  # both modes, with a Codex account only
+CANARY = "m4s-t14-canary-5d1e"
+SEALED = json.dumps(egress_cli.PROBE_EXPECTED, sort_keys=True) + "\n"
+BACKSTOP = (
+    "table inet switchboard {\n"
+    "\tchain output {\n"
+    "\t\ttype filter hook output priority filter; policy accept;\n"
+    '\t\tmeta skuid "sbworker" tcp dport 8700 drop\n'
+    '\t\tmeta skuid { "sbworker", "sbcodex" } oif != "lo" drop\n'
+    "\t}\n"
+    "}\n"
+)
+NFT_ARGV = [NFT, "list", "table", "inet", "switchboard"]
+NO_HELPER = CommandResult(0, "credential.helper\n\0", "")  # the build pin's reset
+
+
+def clean_assessment(config, **kw) -> r2_probe.Assessment:
+    return r2_probe.Assessment(())
+
+
+def install_namespaces(config, root: Path, *, skip=(), sha=None) -> tuple[Path, Path]:
+    """What egress-setup and switchboard-netns@ leave for every namespace the
+    config wants (but `skip`), with `sha` overriding a `<ns>.sha256`."""
+    installed, netns = root / "egress", root / "netns"
+    installed.mkdir(parents=True, exist_ok=True)
+    netns.mkdir(parents=True, exist_ok=True)
+    try:
+        spaces = namespaces_for(config)
+    except ValueError:
+        return installed, netns
+    for ns, hosts in spaces.items():
+        if ns in skip:
+            continue
+        body = "".join(f"{h}\n" for h in hosts)
+        (installed / f"{ns}.hosts").write_text(
+            f"# sha256 {content_sha256(hosts)}\n{body}"
+        )
+        want = (sha or {}).get(ns, content_sha256(hosts))
+        (installed / f"{ns}.sha256").write_text(f"{want}\n")
+        (netns / ns).touch()
+    return installed, netns
+
+
+class SealedRunner:
+    """What a sealed, clean server answers to doctor's security commands.
+    `answers` overrides by key: ("probe", ns), ("socket", ns), "nft",
+    "helpers". With `real_git`, `git config --file` and the helper listing
+    run the real git (on temp files only)."""
+
+    def __init__(self, answers=None, *, real_git: bool = False) -> None:
+        self.answers = answers or {}
+        self.real_git = real_git
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str]) -> CommandResult:
+        self.calls.append(argv)
+        if argv[:2] == ["systemctl", "is-active"]:
+            ns = argv[2].removeprefix("switchboard-egress@").removesuffix(".socket")
+            return self.answers.get(("socket", ns), CommandResult(0, "active\n", ""))
+        if argv[0] == egress_cli.LAUNCHER:
+            return self.answers.get(("probe", argv[1]), CommandResult(0, SEALED, ""))
+        if argv == NFT_ARGV:
+            return self.answers.get("nft", CommandResult(0, BACKSTOP, ""))
+        if argv[0] == "git" and "--file" in argv:
+            if self.real_git:
+                return doctor.run_command(argv)
+            return CommandResult(1, "", "")
+        if argv[0] == "/usr/bin/env" and "git" in argv:
+            if self.real_git:
+                return doctor.run_command(argv)
+            return self.answers.get("helpers", NO_HELPER)
+        raise AssertionError(f"doctor ran an unexpected command: {argv}")
+
+
+def sealed_host(config, root: Path, **over) -> SecurityHost:
+    """A server whose namespaces are installed and current, sockets active,
+    probes sealed, backstop loaded, worker homes empty; the evaluator clean
+    (unless `assess=None`: the real one)."""
+    installed, netns = install_namespaces(config, root)
+    homes = root / "homes"
+
+    def home_of(user: str) -> Path:
+        home = homes / user
+        home.mkdir(parents=True, exist_ok=True)
+        return home
+
+    fields = {
+        "installed_dir": installed,
+        "netns_dir": netns,
+        "system_gitconfig": root / "etc-gitconfig",
+        "home_of": home_of,
+        "runner": SealedRunner(),
+        "assess": clean_assessment,
+        **over,
+    }
+    return SecurityHost(**fields)
+
+
+@pytest.fixture(autouse=True)
+def m4s_security_world(tmp_path, monkeypatch):
+    """Every run_checks without its own `security=` sees the sealed, clean
+    world, so the checks above keep testing what they test."""
+    monkeypatch.setattr(
+        doctor,
+        "default_security_host",
+        lambda config: sealed_host(config, tmp_path / "m4s-world"),
+    )
+
+
+def m4s(config, security, runner=None, **kw) -> dict[str, Check]:
+    return by_name(
+        security_checks(config, runner or FakeRunner(), security=security, **kw)
+    )
+
+
+def builder_repo(config, *, hosts=("pypi.org",), commands=None, **extra) -> None:
+    """config.repos[0] as a delivery repo (a builder namespace) with `hosts`."""
+    repo = config.repos[0]
+    validation = {"commands": commands or [{"name": "unit", "run": ["true"]}]}
+    data = {**repo.model_dump(), "validation": validation}
+    data["egress"] = {"hosts": list(hosts)}
+    data.update(extra)
+    config.repos[0] = type(repo).model_validate(data)
+
+
+def with_hosts(config, *hosts: str) -> None:
+    config.repos[0] = config.repos[0].model_copy(
+        update={"egress": RepoEgress(hosts=list(hosts))}
+    )
+
+
+# --- 14: which lines, in which mode ---------------------------------------------
+
+
+def test_m4s_lines_are_produced_per_mode(host, tmp_path) -> None:
+    server = by_name(run_checks(host, TOKEN, FakeRunner()))
+    for name in (*M4S_SERVER_LINES, *M4S_BOTH_LINES):
+        assert name in server, name
+    for name in (*M4S_LAPTOP_LINES, M4S_CODEX_LINE):  # no Codex account
+        assert name not in server, name
+    assert all(server[n].ok for n in (*M4S_SERVER_LINES, *M4S_BOTH_LINES)), (
+        format_report(list(server.values()))
+    )
+    host.settings.worker_user = None  # the same config as a laptop
+    host.settings.worker_cli = None
+    codex_laptop(host, tmp_path, None)
+    laptop = by_name(run_checks(host, {}, FakeRunner()))
+    for name in (*M4S_LAPTOP_LINES, *M4S_BOTH_LINES, M4S_CODEX_LINE):
+        assert name in laptop, name
+    for name in M4S_SERVER_LINES:
+        assert name not in laptop, name
+
+
+def test_the_server_sandbox_line_says_it_is_required(host) -> None:
+    host.settings.sandbox.enabled = False
+    check = by_name(run_checks(host, TOKEN, FakeRunner()))["sandbox"]
+    assert not check.ok
+    assert "sandbox.enabled is false" in check.detail
+    assert "required in server mode (M4S)" in check.detail
+    assert "fix: set sandbox.enabled: true" in check.detail
+
+
+# --- 1: egress probe --------------------------------------------------------------
+
+
+def test_a_sealed_server_probes_every_namespace_as_root(host, tmp_path) -> None:
+    builder_repo(host)
+    sec = sealed_host(host, tmp_path / "m4s")
+    lines = m4s(host, sec)
+    probe = lines["egress probe"]
+    assert probe.ok and not probe.warn, probe.detail
+    assert "sb-b-app" in probe.detail and "sb-ro" in probe.detail
+    launched = [c for c in sec.runner.calls if c[0] == egress_cli.LAUNCHER]
+    assert launched == [
+        [egress_cli.LAUNCHER, "sb-b-app", "probe", "--"],
+        [egress_cli.LAUNCHER, "sb-ro", "probe", "--"],
+    ]
+    assert not any(c[0] == SUDO for c in sec.runner.calls)  # doctor is root
+
+
+def _probe_out(**changed: str) -> CommandResult:
+    return CommandResult(
+        0, json.dumps({**egress_cli.PROBE_EXPECTED, **changed}) + "\n", ""
+    )
+
+
+@pytest.mark.parametrize(
+    ("answer", "named"),
+    [
+        (_probe_out(direct_tcp="open"), "direct_tcp"),
+        (_probe_out(udp_dns="open"), "udp_dns"),
+        (_probe_out(resolver="works"), "resolver"),
+        (_probe_out(denied_connect="200"), "denied_connect"),
+        (_probe_out(allowed_connect="ConnectionRefusedError"), "allowed_connect"),
+        (CommandResult(0, "OPEN 0\n", ""), "no JSON"),
+        (CommandResult(0, "", ""), "no JSON"),
+        (
+            CommandResult(64, "", "sb-netns-exec: not a network namespace\n"),
+            "not a network namespace",
+        ),
+    ],
+)
+def test_an_open_probe_fails_naming_the_sub_check(host, tmp_path, answer, named):
+    builder_repo(host)
+    runner = SealedRunner({("probe", "sb-b-app"): answer})
+    sec = sealed_host(host, tmp_path / "m4s", runner=runner)
+    probe = m4s(host, sec)["egress probe"]
+    assert not probe.ok, probe.detail
+    assert named in probe.detail and "sb-b-app" in probe.detail
+    assert "fix:" in probe.detail
+    assert "sb-ro:" not in probe.detail  # the sealed one is not blamed
+
+
+def test_the_probe_fix_for_an_open_route_names_the_interfaces(host, tmp_path) -> None:
+    runner = SealedRunner({("probe", "sb-ro"): _probe_out(direct_tcp="open")})
+    sec = sealed_host(host, tmp_path / "m4s", runner=runner)
+    detail = m4s(host, sec)["egress probe"].detail
+    assert "direct TCP to 1.1.1.1:443" in detail
+    assert "no interface but lo" in detail
+
+
+def test_a_namespace_that_is_not_installed_is_not_probed(host, tmp_path) -> None:
+    builder_repo(host)
+    root = tmp_path / "m4s"
+    sec = sealed_host(host, root)
+    (sec.netns_dir / "sb-b-app").unlink()
+    lines = m4s(host, sec)
+    assert not lines["egress namespaces"].ok
+    probe = lines["egress probe"]
+    assert not probe.ok and "sb-b-app: not probed" in probe.detail
+    assert [egress_cli.LAUNCHER, "sb-b-app", "probe", "--"] not in sec.runner.calls
+    assert [egress_cli.LAUNCHER, "sb-ro", "probe", "--"] in sec.runner.calls
+
+
+def test_a_403_for_the_probe_host_points_at_model_hosts(host, tmp_path) -> None:
+    """Plan decision: the probe hard-codes api.anthropic.com; an operator who
+    removed it from egress.model_hosts is told to adjust model_hosts."""
+    host.settings.egress = EgressSettings(
+        model_hosts={"claude": ["console.anthropic.com", "claude.ai"]}
+    )
+    runner = SealedRunner({("probe", "sb-ro"): _probe_out(allowed_connect="403")})
+    sec = sealed_host(host, tmp_path / "m4s", runner=runner)
+    probe = m4s(host, sec)["egress probe"]
+    assert not probe.ok
+    assert "api.anthropic.com is not in egress.model_hosts" in probe.detail
+    # With the host listed, a 403 is the proxy's fault, not the probe's.
+    host.settings.egress = EgressSettings()
+    sec = sealed_host(host, tmp_path / "m4s2", runner=runner)
+    probe = m4s(host, sec)["egress probe"]
+    assert not probe.ok and "is not in egress.model_hosts" not in probe.detail
+
+
+# --- 2: egress namespaces ----------------------------------------------------------
+
+
+def test_a_current_install_passes_and_a_stale_sha_fails(host, tmp_path) -> None:
+    builder_repo(host)
+    good = m4s(host, sealed_host(host, tmp_path / "ok"))["egress namespaces"]
+    assert good.ok and not good.warn, good.detail
+    assert "sb-b-app" in good.detail and "sb-ro" in good.detail
+    root = tmp_path / "stale"
+    stale = sealed_host(host, root)
+    install_namespaces(host, root, sha={"sb-b-app": "0" * 64})
+    bad = m4s(host, stale)["egress namespaces"]
+    assert not bad.ok
+    assert "egress hosts changed for sb-b-app" in bad.detail
+    assert "fix: switchboard egress render && sudo " in bad.detail
+    assert egress_cli.SETUP in bad.detail
+    assert "sb-ro:" not in bad.detail
+
+
+def test_an_inactive_socket_fails_and_an_old_namespace_is_named(host, tmp_path):
+    root = tmp_path / "m4s"
+    runner = SealedRunner({("socket", "sb-ro"): CommandResult(3, "inactive\n", "")})
+    sec = sealed_host(host, root, runner=runner)
+    (sec.installed_dir / "sb-b-old.hosts").write_text("# sha256 x\nold.example\n")
+    line = m4s(host, sec)["egress namespaces"]
+    assert not line.ok and "sb-ro: proxy socket inactive" in line.detail
+    assert "no longer wanted: sb-b-old (left in place)" in line.detail
+    assert ["systemctl", "is-active", "switchboard-egress@sb-ro.socket"] in (
+        runner.calls
+    )
+
+
+def test_an_alias_that_cannot_name_a_namespace_is_a_fail_not_a_crash(
+    host, tmp_path
+) -> None:
+    builder_repo(host, alias="Bad_Alias")
+    lines = m4s(host, sealed_host(host, tmp_path / "m4s"))
+    assert not lines["egress namespaces"].ok
+    assert "Bad_Alias" in lines["egress namespaces"].detail
+    assert "repos.yaml" in lines["egress namespaces"].detail
+    assert not lines["egress probe"].ok
+    assert "not run" in lines["egress probe"].detail
+
+
+# --- 3: egress backstop ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("listing", "ok"),
+    [
+        (BACKSTOP, True),
+        (BACKSTOP.replace('{ "sbworker", "sbcodex" }', '{ "sbcodex", "sbworker" }'),
+         True),
+        (BACKSTOP.replace('{ "sbworker", "sbcodex" }', "{ 1001, 1002 }"), True),
+        (BACKSTOP.replace('oif != "lo"', 'oifname != "lo"'), True),
+        # the API-port fallback alone is not the backstop
+        (BACKSTOP.replace('\t\tmeta skuid { "sbworker", "sbcodex" } oif != "lo" '
+                          "drop\n", ""), False),
+        (BACKSTOP.replace('{ "sbworker", "sbcodex" }', '"sbworker"'), False),
+        (BACKSTOP.replace('oif != "lo" drop', 'oif != "lo" accept'), False),
+        (BACKSTOP.replace('oif != "lo" ', ""), False),
+    ],
+)  # fmt: skip
+def test_the_backstop_rule_must_be_loaded(codex_host, tmp_path, listing, ok):
+    runner = SealedRunner({"nft": CommandResult(0, listing, "")})
+    sec = sealed_host(codex_host, tmp_path / "m4s", runner=runner)
+    uids = {"sbworker": WORKER_UID, "sbcodex": CODEX_UID}
+    line = m4s(codex_host, sec, uid_of=uids.__getitem__)["egress backstop"]
+    assert line.ok is ok, (listing, line.detail)
+    assert NFT_ARGV in runner.calls
+    if not ok:
+        assert "fix: nft -f /etc/switchboard/switchboard.nft" in line.detail
+        assert "sbworker" in line.detail and "sbcodex" in line.detail
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        CommandResult(1, "", "Error: No such file or directory\n"),
+        CommandResult(127, "", "[Errno 2] No such file or directory: 'nft'"),
+    ],
+)
+def test_no_table_or_no_nft_is_a_fail(host, tmp_path, answer) -> None:
+    sec = sealed_host(host, tmp_path / "m4s", runner=SealedRunner({"nft": answer}))
+    line = m4s(host, sec)["egress backstop"]
+    assert not line.ok and "fix: nft -f /etc/switchboard/switchboard.nft" in line.detail
+
+
+# --- 4: worker credentials ---------------------------------------------------------
+
+
+def creds(config, sec, **kw) -> Check:
+    return m4s(config, sec, **kw)["worker credentials"]
+
+
+def test_a_worker_home_with_only_known_hosts_passes(codex_host, tmp_path) -> None:
+    sec = sealed_host(codex_host, tmp_path / "m4s", runner=SealedRunner(real_git=True))
+    for user in ("sbworker", "sbcodex"):
+        ssh = sec.home_of(user) / ".ssh"
+        ssh.mkdir()
+        (ssh / "known_hosts").write_text("github.com ssh-ed25519 AAAA\n")
+        (sec.home_of(user) / ".gitconfig").write_text("[user]\n\tname = w\n")
+        (sec.home_of(user) / ".bashrc").write_text("# SSH_AUTH_SOCK is not set\n")
+    sec.system_gitconfig.write_text("[core]\n\tautocrlf = false\n")
+    line = creds(codex_host, sec)
+    assert line.ok and not line.warn, line.detail
+    assert "sbworker" in line.detail and "sbcodex" in line.detail
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        ".ssh/id_ed25519",
+        ".ssh/config",
+        ".git-credentials",
+        ".netrc",
+        ".config/gh",
+        ".config/git/credentials",
+        ".docker/config.json",
+        ".npmrc",
+    ],
+)
+def test_each_credential_path_fails_by_name(codex_host, tmp_path, rel) -> None:
+    sec = sealed_host(codex_host, tmp_path / "m4s", runner=SealedRunner(real_git=True))
+    target = sec.home_of("sbcodex") / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if rel == ".config/gh":
+        target.mkdir()
+        (target / "hosts.yml").write_text(f"oauth_token: {CANARY}\n")
+    else:
+        target.write_text(f"secret {CANARY}\n")
+    line = creds(codex_host, sec)
+    assert not line.ok and str(target) in line.detail
+    assert "move each one aside" in line.detail and "never delete" in line.detail
+    assert CANARY not in line.detail
+
+
+@pytest.mark.parametrize("where", ["home", "xdg", "system"])
+def test_a_credential_setting_in_any_git_config_fails(host, tmp_path, where) -> None:
+    sec = sealed_host(host, tmp_path / "m4s", runner=SealedRunner(real_git=True))
+    home = sec.home_of("sbworker")
+    path = {
+        "home": home / ".gitconfig",
+        "xdg": home / ".config" / "git" / "config",
+        "system": sec.system_gitconfig,
+    }[where]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "[user]\n\tname = w\n"
+        f'[credential "https://u:{CANARY}@github.com"]\n\thelper = store\n'
+    )
+    line = creds(host, sec)
+    assert not line.ok and str(path) in line.detail
+    assert "credential.*" in line.detail
+    assert CANARY not in line.detail  # neither the value nor the key
+
+
+def test_ssh_auth_sock_in_a_shell_rc_fails(host, tmp_path) -> None:
+    sec = sealed_host(host, tmp_path / "m4s", runner=SealedRunner(real_git=True))
+    rc = sec.home_of("sbworker") / ".profile"
+    rc.write_text(f"export SSH_AUTH_SOCK=/run/{CANARY}/agent.sock\n")
+    line = creds(host, sec)
+    assert not line.ok and f"{rc} sets SSH_AUTH_SOCK" in line.detail
+    assert CANARY not in line.detail
+
+
+def test_planted_links_and_fifos_are_never_read(host, tmp_path) -> None:
+    sec = sealed_host(host, tmp_path / "m4s", runner=SealedRunner(real_git=True))
+    home = sec.home_of("sbworker")
+    target = tmp_path / "elsewhere.gitconfig"
+    target.write_text(f"[credential]\n\thelper = {CANARY}\n")
+    (home / ".gitconfig").symlink_to(target)
+    os.mkfifo(home / ".bashrc")  # opened without O_NONBLOCK it would hang doctor
+    line = creds(host, sec)
+    assert not line.ok
+    assert f"{home / '.gitconfig'} is a symbolic link" in line.detail
+    assert f"{home / '.bashrc'} is not a regular file" in line.detail
+    assert not any(str(home / ".gitconfig") in argv for argv in sec.runner.calls)
+    assert CANARY not in line.detail
+
+
+def test_a_missing_worker_user_fails(host, tmp_path) -> None:
+    def no_user(user: str) -> Path:
+        raise KeyError(user)
+
+    sec = sealed_host(host, tmp_path / "m4s", home_of=no_user)
+    line = creds(host, sec)
+    assert not line.ok and "no such user: sbworker" in line.detail
+
+
+# --- 5: upload-capable hosts and sandbox domains ------------------------------------
+
+
+def test_an_upload_capable_repo_host_is_a_warn_per_repo(config, tmp_path) -> None:
+    sec = sealed_host(config, tmp_path / "m4s")
+    with_hosts(config, "pypi.org", "files.pythonhosted.org")
+    fine = m4s(config, sec)["upload-capable hosts"]
+    assert fine.ok and not fine.warn, fine.detail
+    with_hosts(config, "pypi.org", "registry.npmjs.org")
+    line = m4s(config, sec)["upload-capable hosts"]
+    assert line.ok and line.warn
+    assert (
+        "builders of app can upload to registry.npmjs.org with any token they "
+        "have or find" in line.detail
+    )
+    assert "upload to pypi.org" not in line.detail
+    assert "read-only mirror" in line.detail
+
+
+def test_an_upload_capable_model_host_reaches_every_role(config, tmp_path) -> None:
+    config.settings.egress = EgressSettings(
+        model_hosts={"codex": ["chatgpt.com", "github.com"]}
+    )
+    line = m4s(config, sealed_host(config, tmp_path / "m4s"))["upload-capable hosts"]
+    assert line.warn and "every role can upload to github.com" in line.detail
+
+
+def test_global_sandbox_domains_are_a_warn(config, tmp_path) -> None:
+    sec = sealed_host(config, tmp_path / "m4s")
+    assert not m4s(config, sec)["sandbox domains"].warn
+    config.settings.sandbox.network_allowed_domains = ["pypi.org"]
+    line = m4s(config, sec)["sandbox domains"]
+    assert line.ok and line.warn
+    assert "pypi.org" in line.detail and "prefer per-repo egress.hosts" in line.detail
+
+
+# --- 6: validation network ----------------------------------------------------------
+
+NET_COMMANDS = [
+    {"name": "unit", "run": ["true"]},
+    {"name": "deps", "run": ["npm", "ci"], "network": True},
+]
+
+
+def test_a_network_command_fails_naming_repo_and_command(config, tmp_path) -> None:
+    sec = sealed_host(config, tmp_path / "m4s")
+    assert m4s(config, sec)["validation network"].ok
+    builder_repo(config, commands=NET_COMMANDS)
+    line = m4s(config, sec)["validation network"]
+    assert not line.ok
+    assert "app (deps)" in line.detail and "unit" not in line.detail
+    assert f"fix: {NETWORK_REFUSED}" in line.detail
+
+
+def test_the_old_opt_ins_are_named_unused(config, tmp_path) -> None:
+    validation = {"commands": [{"name": "unit", "run": ["true"]}],
+                  "macos_network": True}  # fmt: skip
+    config.repos[0] = type(config.repos[0]).model_validate(
+        {**config.repos[0].model_dump(), "validation": validation}
+    )
+    line = m4s(config, sealed_host(config, tmp_path / "m4s"))["validation network"]
+    assert line.ok and line.warn
+    assert "validation.macos_network" in line.detail and "UNUSED" in line.detail
+
+
+# --- 7: codex account mcp -----------------------------------------------------------
+
+ACCOUNT_TOML = f"""
+model = "gpt-5"
+[mcp_servers.x]
+command = "/opt/x"
+env = {{ TOKEN = "{CANARY}" }}
+[mcp_servers."we ird"]
+url = "https://mcp.example/{CANARY}"
+"""
+
+
+def codex_laptop(config, tmp_path, text: str | None) -> Path:
+    cx = tmp_path / "cx"
+    cx.mkdir(exist_ok=True)
+    if text is not None:
+        (cx / "config.toml").write_text(text)
+    config.accounts.append(
+        AccountConfig(alias="codex-a", provider="codex", config_dir=cx)
+    )
+    return cx
+
+
+def test_codex_account_servers_are_named_as_turned_off(config, tmp_path) -> None:
+    seen: dict = {}
+
+    def assess(cfg, **kw):
+        seen.update(kw)
+        return r2_probe.Assessment(())
+
+    cx = codex_laptop(config, tmp_path, ACCOUNT_TOML)
+    sec = sealed_host(config, tmp_path / "m4s", assess=assess)
+    line = m4s(config, sec)["codex account mcp"]
+    assert line.ok and not line.warn, line.detail
+    assert 'codex-a: "we ird", "x" turned off for every run' in line.detail
+    assert CANARY not in line.detail
+    # The evaluator judges Codex runs with that account's own view.
+    view = seen["codex_config_read"](NS(config_dir=cx))
+    assert view["layers"][0]["name"]["type"] == "user"
+    assert set(view["layers"][0]["config"]["mcp_servers"]) == {"x", "we ird"}
+    other = seen["codex_config_read"](NS(config_dir=tmp_path / "nowhere"))
+    assert other == r2_probe.DEFAULT_CODEX_READ
+
+
+def test_no_codex_config_and_a_bad_one(config, tmp_path) -> None:
+    sec = sealed_host(config, tmp_path / "m4s")
+    assert "codex account mcp" not in m4s(config, sec)  # no Codex account
+    cx = codex_laptop(config, tmp_path, None)
+    line = m4s(config, sec)["codex account mcp"]
+    assert line.ok and "codex-a: none" in line.detail
+    (cx / "config.toml").write_text(f'[mcp_servers.x\ncommand = "{CANARY}"\n')
+    bad = m4s(config, sec)["codex account mcp"]
+    assert bad.ok and bad.warn and "not valid TOML" in bad.detail
+    assert CANARY not in bad.detail
+
+
+# --- 8: mcp pins --------------------------------------------------------------------
+
+
+@pytest.fixture
+def mcp_repo(config, tmp_path, monkeypatch):
+    """repos[0] with allow_mcp and one committed .mcp.json server whose
+    command lives outside every agent-writable dir; a migrated database."""
+    monkeypatch.setattr(mp, "FIXED_ROOTS", ())  # tmp_path may be under /tmp
+    system = tmp_path / "system"
+    system.mkdir()
+    srv = system / "srv"
+    srv.write_bytes(b"#!/bin/sh\nexec true\n")
+    srv.chmod(0o755)
+    repo_path = config.repos[0].path
+    make_repo(repo_path)
+    server = {"command": str(srv), "env": {"TOKEN": CANARY}}
+    (repo_path / ".mcp.json").write_text(json.dumps({"mcpServers": {"db": server}}))
+    run_git("add", ".mcp.json", cwd=repo_path)
+    run_git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "mcp",
+            cwd=repo_path)  # fmt: skip
+    config.repos[0] = config.repos[0].model_copy(update={"allow_mcp": True})
+    core = Core(connect(config.settings.db_path))
+    yield NS(core=core, srv=srv)
+    core.conn.close()
+
+
+def db_state(core) -> tuple:
+    rows = core.conn.execute("SELECT count(*) FROM mcp_pins").fetchone()[0]
+    events = core.conn.execute("SELECT count(*) FROM events").fetchone()[0]
+    return rows, events
+
+
+def test_an_unpinned_server_fails_and_a_pinned_one_passes(
+    config, tmp_path, mcp_repo
+) -> None:
+    sec = sealed_host(config, tmp_path / "m4s")
+    before = db_state(mcp_repo.core)
+    line = m4s(config, sec)["mcp pins"]
+    assert not line.ok
+    assert 'MCP server "db" of repo app is not pinned' in line.detail
+    assert "switchboard repo mcp-pin app" in line.detail
+    assert db_state(mcp_repo.core) == before  # doctor writes nothing
+    repo = config.repos[0]
+    defs = mp.read_claude_defs_at(repo, "refs/heads/main")
+    mp.pin(mcp_repo.core, "app", "claude", defs, "test",
+           roots=mp.forbidden_roots(config), base=repo.path)  # fmt: skip
+    ok = m4s(config, sec)["mcp pins"]
+    assert ok.ok and "app: 1 server(s) pinned and matching" in ok.detail
+    mcp_repo.srv.write_bytes(b"#!/bin/sh\nexec false\n")  # replaced after pinning
+    changed = m4s(config, sec)["mcp pins"]
+    assert not changed.ok and "command sha256 differs" in changed.detail
+    assert CANARY not in line.detail + ok.detail + changed.detail
+
+
+def test_no_allow_mcp_repo_passes_without_reading_anything(config, tmp_path):
+    line = m4s(config, sealed_host(config, tmp_path / "m4s"))["mcp pins"]
+    assert line.ok and "no repo sets allow_mcp" in line.detail
+
+
+# --- 9: git credential helper (laptop) --------------------------------------------
+
+
+@pytest.fixture
+def own_git(tmp_path, monkeypatch):
+    """The operator's git config, in a temp file (no system config)."""
+    path = tmp_path / "operator.gitconfig"
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    return path
+
+
+def helper_line(config, tmp_path) -> tuple[Check, SealedRunner]:
+    runner = SealedRunner(real_git=True)
+    sec = sealed_host(config, tmp_path / "m4s", runner=runner)
+    return m4s(config, sec)["git credential helper"], runner
+
+
+def test_keychain_helper_and_a_git_host_is_a_warn(config, tmp_path, own_git) -> None:
+    own_git.write_text("[credential]\n\thelper = osxkeychain\n")
+    with_hosts(config, "pypi.org")
+    line, runner = helper_line(config, tmp_path)
+    assert line.ok and not line.warn, line.detail
+    assert runner.calls == []  # no git host listed: nothing to ask git
+    with_hosts(config, "pypi.org", "github.com")
+    line, runner = helper_line(config, tmp_path)
+    assert line.ok and line.warn, line.detail
+    assert "osxkeychain" in line.detail and "github.com" in line.detail
+    assert "app" in line.detail and "remove" in line.detail
+    [argv] = runner.calls
+    assert argv[0] == "/usr/bin/env" and "GIT_CONFIG_VALUE_4=" in argv
+
+
+def test_any_other_helper_is_named_without_its_value(config, tmp_path, own_git):
+    own_git.write_text(f"[credential]\n\thelper = store --file=/x/{CANARY}\n")
+    with_hosts(config, "github.com")
+    line, _ = helper_line(config, tmp_path)
+    assert line.warn and "a credential helper" in line.detail
+    assert CANARY not in line.detail
+
+
+def test_no_helper_passes(config, tmp_path, own_git) -> None:
+    own_git.write_text("[user]\n\tname = me\n")
+    with_hosts(config, "github.com")
+    line, _ = helper_line(config, tmp_path)
+    assert line.ok and not line.warn, line.detail
+
+
+def test_the_repos_own_origin_host_counts_as_a_git_host(
+    config, tmp_path, own_git
+) -> None:
+    own_git.write_text("[credential]\n\thelper = osxkeychain\n")
+    make_repo(config.repos[0].path)
+    run_git("config", "remote.origin.url", "https://git.example.com/o/r.git",
+            cwd=config.repos[0].path)  # fmt: skip
+    with_hosts(config, "git.example.com")
+    line, _ = helper_line(config, tmp_path)
+    assert line.warn and "git.example.com" in line.detail
+
+
+def test_a_build_pin_without_the_reset_fails(config, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(wt_module, "BUILD_GIT_CONFIG", wt_module.BUILD_GIT_CONFIG[:-1])
+    line, _ = helper_line(config, tmp_path)
+    assert not line.ok and "credential.helper" in line.detail
+
+
+# --- 10: the laptop egress line -----------------------------------------------------
+
+SPEC_5_5 = (
+    "laptop best effort — Claude Bash limited to each repo's egress.hosts; no "
+    "web tools; Codex sandbox offline; validation offline. NOT enforced: "
+    "approved command escapes, excluded_commands, the CLI processes' own "
+    "connections. Use server mode for unattended Linear intake."
+)
+
+
+def test_the_laptop_egress_line_is_the_spec_text(config, tmp_path) -> None:
+    assert SPEC_5_5 == LAPTOP_EGRESS
+    line = m4s(config, sealed_host(config, tmp_path / "m4s"))["egress"]
+    assert format_report([line]) == f"WARN egress: {SPEC_5_5}"
+    config.settings.egress = EgressSettings(mode="off")
+    off = m4s(config, sealed_host(config, tmp_path / "m4s"))["egress"]
+    assert off.ok and off.warn and "egress.mode off" in off.detail
+    assert "NOT enforced" in off.detail and "fix: set egress.mode: auto" in off.detail
+
+
+# --- 11: rule of two ----------------------------------------------------------------
+
+
+def test_rule_of_two_fails_when_the_build_profile_gains_webfetch(
+    config, tmp_path, monkeypatch
+) -> None:
+    """The real evaluator over the real runtimes (capturing, no CLI): clean,
+    then one mutation. The orchestrator is off here (no Telegram), so the
+    verdict does not hang on its open gap (M4S Task 21)."""
+    assert not config.settings.orchestrator_on
+    sec = sealed_host(config, tmp_path / "m4s", assess=None)
+    clean = m4s(config, sec)["rule of two"]
+    assert clean.ok and not clean.warn, clean.detail
+    assert "builder/claude" in clean.detail
+    monkeypatch.setattr(
+        tool_profiles, "BUILD_TOOLS", (*tool_profiles.BUILD_TOOLS, "WebFetch")
+    )
+    bad = m4s(config, sec)["rule of two"]
+    assert not bad.ok
+    assert (
+        "builder (claude, repo app): holds all three legs; external: tool:WebFetch"
+        in bad.detail
+    )
+    assert "sensitive: reads_repo, writes_worktree, shared_git" in bad.detail
+    assert "untrusted: " in bad.detail and "fix:" in bad.detail
+    assert "planner" not in bad.detail  # only the violating role
+
+
+def test_rule_of_two_passes_a_default_config_with_the_orchestrator(
+    config, tmp_path
+) -> None:
+    """Since M4S Task 21 the orchestrator no longer holds all three legs: on
+    a default config (orchestrator on with Telegram) the real evaluator,
+    wake probe included, passes every role."""
+    config.settings.telegram_chat_id = 42
+    assert config.settings.orchestrator_on
+    sec = sealed_host(config, tmp_path / "m4s", assess=None)
+    line = m4s(config, sec)["rule of two"]
+    assert line.ok and not line.warn, line.detail
+    assert "orchestrator/claude" in line.detail and "builder/claude" in line.detail
+
+
+def _verdict(role="orchestrator", **kw) -> r2_probe.RoleVerdict:
+    legs = Legs(("wake_run_idle",), ("starts_runs",), ("create_task:starts_run",), ())
+    return r2_probe.RoleVerdict(role, "claude", None, kw.pop("legs", legs), **kw)
+
+
+@pytest.mark.parametrize(
+    ("report", "text"),
+    [
+        (r2_probe.Assessment((_verdict(),)),
+         "orchestrator (claude): holds all three legs; external: "
+         "create_task:starts_run"),
+        (r2_probe.Assessment((_verdict("planner", legs=None, error="boom: x"),)),
+         "planner (claude): could not be assessed: boom: x"),
+    ],
+)  # fmt: skip
+def test_rule_of_two_reports_the_probes_verdict(config, tmp_path, report, text):
+    sec = sealed_host(config, tmp_path / "m4s", assess=lambda c, **kw: report)
+    line = m4s(config, sec)["rule of two"]
+    assert not line.ok and text in line.detail
+    if report.verdicts[0].role == "orchestrator":
+        assert "orchestrator_enabled: false" in line.detail
+
+
+def test_rule_of_two_never_prints_captured_or_crashes(config, tmp_path) -> None:
+    leaky = _verdict(captured=NS(text=lambda: CANARY, env={"X": CANARY}))
+    sec = sealed_host(
+        config, tmp_path / "m4s",
+        assess=lambda c, **kw: r2_probe.Assessment((leaky,)),
+    )  # fmt: skip
+    line = m4s(config, sec)["rule of two"]
+    assert not line.ok and CANARY not in line.detail
+
+    def crash(c, **kw):
+        raise RuntimeError("evaluator broke")
+
+    broke = m4s(config, dc_replace(sec, assess=crash))["rule of two"]
+    assert not broke.ok and "could not run" in broke.detail
+    assert "RuntimeError" in broke.detail
+
+
+# --- 13: git config guard (laptop) ---------------------------------------------------
+
+
+def db_state_guard(core) -> tuple:
+    rows = core.conn.execute("SELECT * FROM repo_guards").fetchall()
+    events = core.conn.execute("SELECT count(*) FROM events").fetchone()[0]
+    return [tuple(r) for r in rows], events
+
+
+def test_the_git_config_guard_line(config, tmp_path) -> None:
+    repo = config.repos[0]
+    make_repo(repo.path)
+    sec = sealed_host(config, tmp_path / "m4s")
+    nodb = m4s(config, sec)["git config guard"]
+    assert nodb.ok and nodb.warn and "no database" in nodb.detail
+    core = Core(connect(config.settings.db_path))
+    try:
+        unrecorded = m4s(config, sec)["git config guard"]
+        assert unrecorded.ok and unrecorded.warn
+        assert "no .git/config guard is recorded for app" in unrecorded.detail
+        assert wt_module.guard_row(core, "app") is None  # doctor records nothing
+        sha = wt_module.git_config_sha256(repo.path / ".git")
+        wt_module.record_git_config(core, "app", sha, "repo_add")
+        before = db_state_guard(core)
+        ok = m4s(config, sec)["git config guard"]
+        assert ok.ok and not ok.warn, ok.detail
+        with (repo.path / ".git" / "config").open("a") as f:
+            f.write('[filter "x"]\n\tclean = touch PWNED\n')
+        bad = m4s(config, sec)["git config guard"]
+        assert not bad.ok
+        assert "changed since Switchboard recorded it" in bad.detail
+        assert "switchboard repo trust-git-config app" in bad.detail
+        assert db_state_guard(core) == before
+        assert not (repo.path / "PWNED").exists()
+    finally:
+        core.conn.close()
+
+
+# --- 12: no secret in any line -------------------------------------------------------
+
+
+def test_no_m4s_line_holds_a_secret(host, tmp_path, own_git) -> None:
+    """Canaries in the gh dir, the Linear key, the Telegram file, the env, a
+    worker's credential files, the operator's git helper and a Codex
+    account's MCP env; the whole report (a server, then the same config as a
+    laptop; the real evaluator) holds none of them."""
+    own_git.write_text(f"[credential]\n\thelper = store --file=/x/{CANARY}\n")
+    gh = tmp_path / "gh"
+    gh.mkdir()
+    (gh / "hosts.yml").write_text(f"github.com:\n  oauth_token: {CANARY}-gh\n")
+    tg = tmp_path / "tg"
+    tg.mkdir()
+    (tg / "token").write_text(f"1:{CANARY}-tg\n")
+    (tg / "token").chmod(0o600)
+    env = {
+        "SWITCHBOARD_TELEGRAM_TOKEN": f"1:{CANARY}-env",
+        "GH_TOKEN": f"{CANARY}-ghenv",
+        "LINEAR_API_KEY": f"{CANARY}-linenv",
+    }
+    query, _ = answers()
+    linear_cfg(host, tmp_path)
+    host.settings.gh_config_dir = gh
+    host.settings.telegram_token_file = tg / "token"
+    codex_laptop(host, tmp_path, ACCOUNT_TOML)
+    with_hosts(host, "github.com")
+    reports = []
+    for mode in ("server", "laptop"):
+        if mode == "laptop":
+            host.settings.worker_user = None
+            host.settings.worker_cli = None
+        root = tmp_path / f"m4s-{mode}"
+        sec = sealed_host(host, root, assess=None, runner=SealedRunner(real_git=True))
+        home = sec.home_of("sbworker")
+        (home / ".git-credentials").write_text(f"https://u:{CANARY}@x\n")
+        (home / ".npmrc").write_text(f"//r/:_authToken={CANARY}\n")
+        (home / ".gitconfig").write_text(f"[credential]\n\thelper = {CANARY}\n")
+        checks = run_checks(host, env, FakeRunner(), linear_query=query, security=sec)
+        names = {c.name for c in checks}
+        assert {"rule of two", "codex account mcp"} <= names, mode
+        reports.append(format_report(checks))
+    text = "\n".join(reports)
+    assert CANARY not in text
+    assert LINEAR_KEY not in text
+    assert "FAIL worker credentials" in reports[0]  # the planted files are named
+    assert "WARN git credential helper" in reports[1]  # named, not its value
+    assert "WARN codex account mcp" not in reports[1]
+
+
+# end M4S Task 14
