@@ -211,8 +211,13 @@ def _next(kind: str | None, **input_: Any) -> Callable[..., Any]:
     return effect
 
 
+# M5 wave review fix: the nodes and the router read the workflow from the
+# config (S1), as the executor sets it; direct calls pass it too.
 def _cfg(wf: str) -> dict:
-    return {"configurable": {"thread_id": wf}}
+    return {"configurable": {"thread_id": wf, "workflow_id": wf}}
+
+
+# end M5 wave review fix
 
 
 def _app(spec: Any, engine: ScriptedEngine, progs: Progs) -> Any:
@@ -280,13 +285,15 @@ async def test_a_node_whose_action_belongs_elsewhere_does_nothing(core_db):
     eng, progs = ScriptedEngine(core, wf, [Entry(_open(StartAgentStep))]), Progs()
     eng._waiting[wf] = "sentinel"
     node = build._acting_node(DELIVER_V1, eng, progs, "build")
-    out = await node({"workflow_id": wf, "last_node": "plan"})
+    # M5 wave review fix: the config argument
+    out = await node({"workflow_id": wf, "last_node": "plan"}, _cfg(wf))
     assert out == {"last_node": "build"}
     assert eng.performed == [] and eng.failures == []
     assert eng._waiting[wf] == "sentinel" and progs(wf).hold is None
     for name in ("failure", "finish", "close"):
         node = build._acting_node(DELIVER_V1, eng, progs, name)
-        assert await node({"workflow_id": wf}) == {"last_node": name}
+        assert await node({"workflow_id": wf}, _cfg(wf)) == {"last_node": name}
+    # end M5 wave review fix
     assert eng.performed == []
 
 
@@ -396,7 +403,13 @@ async def test_await_outcome_interrupts_only_for_a_wait_or_a_hold(core_db, monke
     )
     script = [Entry(Wait("capacity")), Entry(_open(StartAgentStep))]
     eng, progs = ScriptedEngine(core, wf, script), Progs()
-    node = build._await_node(DELIVER_V1, eng, progs)
+    # M5 wave review fix: the config argument (every call below)
+    await_outcome = build._await_node(DELIVER_V1, eng, progs)
+
+    def node(state):
+        return await_outcome(state, _cfg(wf))
+
+    # end M5 wave review fix
     events = len(core.events_for("workflow", wf))
     state = {"workflow_id": wf, "last_node": "plan"}
 
@@ -447,7 +460,13 @@ async def test_the_router_follows_core_and_raises_the_alarm_once(core_db):
     wf, plan = _setup(core)
     build_id = transitions.close_and_next(core, plan, "succeeded", "build")
     eng, progs = ScriptedEngine(core, wf, [Entry(_open(StartAgentStep))]), Progs()
-    route = build._router(DELIVER_V1, eng, progs)
+    # M5 wave review fix: the config argument (every call below)
+    router = build._router(DELIVER_V1, eng, progs)
+
+    def route(state):
+        return router(state, _cfg(wf))
+
+    # end M5 wave review fix
 
     assert await route({"workflow_id": wf, "last_node": "plan"}) == "build"
     got = _diverged(core, wf)
@@ -492,7 +511,9 @@ async def test_a_kind_not_built_parks_on_hold_and_acts_on_nothing(core_db):
     ]
     node = build._acting_node(DELIVER_V1, eng, progs, "plan")
     progs.new_invocation()
-    assert await node({"workflow_id": wf}) == {"last_node": "plan"}
+    # M5 wave review fix: the config argument
+    assert await node({"workflow_id": wf}, _cfg(wf)) == {"last_node": "plan"}
+    # end M5 wave review fix
     assert progs(wf).hold == (
         "workflow kind 'x' is not built in this daemon",
         "not-decidable",

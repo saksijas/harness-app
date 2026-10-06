@@ -28,18 +28,49 @@ log = logging.getLogger(__name__)
 ACTING = ("failure", "finish", "close")
 
 
+# M5 wave review fix
+# S1: every node and the router take the workflow id from
+# config["configurable"]["workflow_id"], which the executor sets from the
+# thread it invokes; graph state's `workflow_id` is a label only, so a save
+# naming another workflow never decides whom a node acts for. LangGraph
+# injects the run's config into a parameter named `config` left unannotated
+# (typing it RunnableConfig would need a langchain import here).
+# Pinning (spec §7.4): a workflow Core moved to Python mid-invocation (the
+# operator's repair) is never acted on: the acting node does nothing,
+# await_outcome never pauses and the router ends the thread.
+def _workflow_of(config: Any) -> str:
+    """The invoked thread's workflow, as the executor set it (KeyError
+    without it: a bug, never a fallback to graph state)."""
+    return config["configurable"]["workflow_id"]
+
+
+def _repaired(view: records.WorkflowView) -> bool:
+    """Core moved the workflow off LangGraph (spec §7.4's one-way repair)."""
+    return view.workflow.executor != "langgraph"
+
+
+# end M5 wave review fix
+
+
 def _acting_node(
     spec: GraphSpec,
     engine: Any,
     progress_of: Callable[[str], st.Progress],
     name: str,
 ):
-    async def node(state: st.GraphState) -> dict:
-        wf_id = state["workflow_id"]
+    # M5 wave review fix: the id from the config (S1); a repaired workflow
+    # is not acted on (the router then ends the thread).
+    async def node(state: st.GraphState, config) -> dict:
+        wf_id = _workflow_of(config)
+        # end M5 wave review fix
         progress = progress_of(wf_id)
         async with engine.workflow_lock(wf_id):  # X1: this task owns the lock
             try:
                 view = records.load_view(engine.core, wf_id)
+                # M5 wave review fix
+                if _repaired(view):
+                    return {"last_node": name}
+                # end M5 wave review fix
                 action = engine.decide_for(view)
             except (kinds.KindNotBuilt, NotFound) as exc:
                 progress.hold = (str(exc), "not-decidable")
@@ -79,10 +110,14 @@ def _await_node(
 
     from switchboard.workflow.engine import Wait
 
-    async def await_outcome(state: st.GraphState) -> dict:
-        wf_id = state["workflow_id"]
+    # M5 wave review fix
+    async def await_outcome(state: st.GraphState, config) -> dict:
+        wf_id = _workflow_of(config)
         progress = progress_of(wf_id)
         view = records.load_view(engine.core, wf_id)
+        if _repaired(view):
+            return {"last_node": "await_outcome"}  # no pause: the router ends
+        # end M5 wave review fix
         try:
             action = engine.decide_for(view)
         except kinds.KindNotBuilt as exc:
@@ -103,13 +138,19 @@ def _await_node(
 
 
 def _router(spec: GraphSpec, engine: Any, progress_of: Callable[[str], st.Progress]):
-    async def route(state: st.GraphState) -> str:
-        wf_id = state["workflow_id"]
+    # M5 wave review fix
+    async def route(state: st.GraphState, config) -> str:
+        wf_id = _workflow_of(config)
+        # end M5 wave review fix
         last = state.get("last_node", START)
         progress = progress_of(wf_id)
         if progress.hold is not None and last != "await_outcome":
             return "await_outcome"  # X2
         view = records.load_view(engine.core, wf_id)
+        # M5 wave review fix
+        if _repaired(view):
+            return END
+        # end M5 wave review fix
         try:
             action = engine.decide_for(view)
         except kinds.KindNotBuilt as exc:
