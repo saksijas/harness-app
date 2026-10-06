@@ -1,0 +1,467 @@
+{
+  "worlds": {
+    "cap_cancel": [
+      {
+        "cap": {
+          "actions": [
+            "one_more_cycle",
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "agent_config_paths": [],
+          "error_kind": "cycle_cap"
+        },
+        "cycles": [
+          5,
+          5
+        ],
+        "parked": {
+          "node": "await_outcome",
+          "question_id": "q1",
+          "reason": "waiting for the operator",
+          "run_id": null,
+          "step_id": null
+        },
+        "step": "1 the sixth review still requires corrections: the cap question",
+        "threads": 1
+      },
+      {
+        "answer_status": 200,
+        "graph_invoked": false,
+        "invocations": [
+          15,
+          15
+        ],
+        "ops": [],
+        "prs": [],
+        "saves": {
+          "after": {
+            "saves": 55,
+            "writes": 422
+          },
+          "before": {
+            "saves": 55,
+            "writes": 422
+          }
+        },
+        "step": "2 cancel: Core ends the thread, no graph invocation",
+        "task_status": "cancelled",
+        "thread": {
+          "node": "__end__",
+          "reason": "cancelled"
+        },
+        "thread_ended": [
+          [
+            "core",
+            "cancelled"
+          ]
+        ],
+        "workflow": "cancelled"
+      },
+      {
+        "invocations": 15,
+        "outbound_connections": [],
+        "saves": {
+          "saves": 55,
+          "writes": 422
+        },
+        "step": "3 a restart: the thread stays ended",
+        "thread_ended_events": 1
+      }
+    ],
+    "cap_manual": [
+      {
+        "cap": {
+          "actions": [
+            "one_more_cycle",
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "agent_config_paths": [],
+          "error_kind": "cycle_cap"
+        },
+        "cycles": [
+          5,
+          5
+        ],
+        "parked": {
+          "node": "await_outcome",
+          "question_id": "q1",
+          "reason": "waiting for the operator",
+          "run_id": null,
+          "step_id": null
+        },
+        "step": "1 the sixth review still requires corrections: the cap question",
+        "threads": 1
+      },
+      {
+        "answer_status": 200,
+        "graph_invoked": false,
+        "invocations": [
+          15,
+          15
+        ],
+        "ops": [],
+        "prs": [],
+        "saves": {
+          "after": {
+            "saves": 55,
+            "writes": 422
+          },
+          "before": {
+            "saves": 55,
+            "writes": 422
+          }
+        },
+        "step": "2 manual: Core ends the thread, no graph invocation",
+        "task_status": "draft",
+        "thread": {
+          "node": "__end__",
+          "reason": "manual"
+        },
+        "thread_ended": [
+          [
+            "core",
+            "manual"
+          ]
+        ],
+        "workflow": "manual"
+      },
+      {
+        "invocations": 15,
+        "outbound_connections": [],
+        "saves": {
+          "saves": 55,
+          "writes": 422
+        },
+        "step": "3 a restart: the thread stays ended",
+        "thread_ended_events": 1
+      }
+    ],
+    "cap_one_more_cycle": [
+      {
+        "cap": {
+          "actions": [
+            "one_more_cycle",
+            "publish_draft",
+            "manual",
+            "cancel"
+          ],
+          "agent_config_paths": [],
+          "error_kind": "cycle_cap"
+        },
+        "cycles": [
+          5,
+          5
+        ],
+        "parked": {
+          "node": "await_outcome",
+          "question_id": "q1",
+          "reason": "waiting for the operator",
+          "run_id": null,
+          "step_id": null
+        },
+        "step": "1 the sixth review still requires corrections: the cap question",
+        "threads": 1
+      },
+      {
+        "answer_status": 200,
+        "correction": {
+          "purpose": "correction",
+          "runs": 1
+        },
+        "cycles": [
+          6,
+          6
+        ],
+        "diverged": 0,
+        "outbound_connections": [],
+        "prs": 1,
+        "step": "2 one_more_cycle: cycle 6, one correction build, approved, one PR",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            8,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            9,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            10,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            11,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            12,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            13,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            14,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            15,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            16,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            17,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            18,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            19,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            20,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            21,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            22,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            23,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            24,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            25,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            26,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            27,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            28,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            29,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            30,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            31,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "thread": [
+          "deliver/1",
+          "__end__",
+          0
+        ]
+      }
+    ],
+    "gate": [
+      {
+        "gate": {
+          "gate": "plan",
+          "plan_output_id": "so1",
+          "version": 1
+        },
+        "parked": {
+          "node": "await_outcome",
+          "question_id": "q1",
+          "reason": "waiting for the operator",
+          "run_id": null,
+          "step_id": "st1"
+        },
+        "saves": {
+          "saves": 6,
+          "writes": 46
+        },
+        "step": "1 the plan gate: the thread parks at await_outcome with its question",
+        "task": "t1",
+        "threads": 1
+      },
+      {
+        "edited": {
+          "author": "operator",
+          "id": "so2",
+          "kind": "plan",
+          "version": 2
+        },
+        "events_added": 2,
+        "position_unchanged": true,
+        "saves_unchanged": true,
+        "step": "2 the operator edits the plan: a new version, the gate still pending"
+      },
+      {
+        "position_unchanged": true,
+        "question_pending": true,
+        "saves": {
+          "saves": 6,
+          "writes": 46
+        },
+        "stale_status": 409,
+        "step": "3 the stale approve is 409; nothing moved"
+      },
+      {
+        "is_error": true,
+        "position_unchanged": true,
+        "question_pending": true,
+        "refused_as_not_routine": true,
+        "step": "4 the orchestrator cannot answer the gate",
+        "tool": "answer_question"
+      },
+      {
+        "build_step": null,
+        "kicks": 2,
+        "position_unchanged": true,
+        "saves": {
+          "saves": 6,
+          "writes": 46
+        },
+        "step": "5 a forged kick with nothing changed is a no-op"
+      },
+      {
+        "answer_in_saves": false,
+        "approved_plan_id": "so2",
+        "build_runs": 1,
+        "build_steps": 1,
+        "diverged": 0,
+        "ok_status": 200,
+        "outbound_connections": [],
+        "parked": {
+          "node": "await_outcome",
+          "question_id": null,
+          "reason": "agent working",
+          "run_id": "r1",
+          "step_id": "st2"
+        },
+        "resumes": [
+          [
+            [
+              "cause",
+              "kick"
+            ]
+          ]
+        ],
+        "step": "6 approve through Core: the graph resumes, one build run"
+      }
+    ]
+  }
+}
