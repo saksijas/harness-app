@@ -374,6 +374,7 @@ sha1 (`shasum`) at Task 18:
 | the same, stack review (Task 19) | `test_m4s_agent_context.py` | `m4s_agent_context_stack.e2e.json` | `3393490aa550c37d82736a31420670a7a868c6f0` |
 | credential canary, real Claude CLI (Task 19) | `test_m4s_credential_canary.py` | `m4s_credential_canary.e2e.json` | `4dc650c6b97d211c24a30443ac68179185daaa45` |
 | pre-PR exfiltration scan (Task 20) | `test_m4s_exfil_scan.py` | `m4s_exfil_scan.e2e.json` | `f0725c0dc09046c433e9c1d36fcbabca5b6c4fc8` |
+| orchestrator relay between runs (final fix C) | `test_m4s_relay.py` | `m4s_relay.e2e.json` | `d90c9c60fcc585f3be05ec8e989141aecb74856b` |
 
 Older artifacts that M4S changed, and why (each diff checked line by line):
 
