@@ -1,0 +1,237 @@
+{
+  "worlds": {
+    "close": [
+      {
+        "close_failed": 1,
+        "run": [
+          "stopped"
+        ],
+        "step": "1 closed through the API while #11 is reviewed; after_close failed",
+        "task": "t1",
+        "workflow": "active"
+      },
+      {
+        "checkouts": [
+          [
+            "review_pr",
+            true,
+            false
+          ]
+        ],
+        "close_in_trace": true,
+        "close_runs": 1,
+        "diverged": 0,
+        "forbidden_gh_calls": [],
+        "position": "__end__",
+        "remote_refs_unchanged": true,
+        "step": "2 the next kick: the close node closes once, the thread ends",
+        "workflow": "cancelled"
+      }
+    ],
+    "stack": [
+      {
+        "agent_config_paths": [
+          ".claude/settings.json"
+        ],
+        "checkouts": [
+          [
+            "t1.pr11",
+            "review_pr",
+            "sha3",
+            true,
+            false
+          ],
+          [
+            "t1.pr12",
+            "review_pr",
+            "sha4",
+            true,
+            false
+          ],
+          [
+            "t1.pr13",
+            "review_pr",
+            "sha2",
+            true,
+            false
+          ],
+          [
+            "t1.stack",
+            "review_stack",
+            "sha2",
+            true,
+            false
+          ]
+        ],
+        "crashed_after": [
+          [
+            12,
+            "succeeded"
+          ],
+          [
+            13,
+            "pending",
+            0
+          ]
+        ],
+        "diverged": 0,
+        "findings": [
+          [
+            "packet",
+            "pr",
+            12,
+            [],
+            "COMMIT_12_1",
+            "HEAD_12",
+            "core/lock.py:3-5",
+            "Important"
+          ]
+        ],
+        "findings_equal_python": true,
+        "forbidden_gh_calls": [],
+        "gate_steps": [
+          [
+            "stack_gate",
+            "running"
+          ]
+        ],
+        "gh_calls": [
+          "api user",
+          "pr view"
+        ],
+        "graph": "review_stack/1",
+        "nodes": [
+          "__start__",
+          "await_outcome",
+          "finish",
+          "review_combined",
+          "review_pr",
+          "stack_gate"
+        ],
+        "ready_notices": 1,
+        "remote_refs_unchanged": true,
+        "review": "sr1",
+        "runs_per_step": {
+          "11": 1,
+          "12": 1,
+          "13": 1,
+          "combined": 1
+        },
+        "snapshots": [
+          {
+            "agent_config_paths": [
+              ".claude/settings.json"
+            ],
+            "changes": [],
+            "combined_base": "sha1",
+            "digest": "dig1",
+            "findings": [
+              [
+                "so1/p1",
+                "packet",
+                "pr",
+                12,
+                [],
+                "sha4",
+                "sha4",
+                "core/lock.py:3-5",
+                "Important"
+              ]
+            ],
+            "freshness": "current",
+            "id": "ss1",
+            "prs": [
+              [
+                1,
+                11,
+                "main",
+                "sha1",
+                "sha3",
+                "sha1",
+                [
+                  "sha3"
+                ]
+              ],
+              [
+                2,
+                12,
+                "stack-a",
+                "sha3",
+                "sha4",
+                "sha3",
+                [
+                  "sha4"
+                ]
+              ],
+              [
+                3,
+                13,
+                "stack-b",
+                "sha4",
+                "sha2",
+                "sha4",
+                [
+                  "sha2"
+                ]
+              ]
+            ],
+            "seq": 1,
+            "superseded_by": null,
+            "top_head": "sha2",
+            "verdicts": [
+              [
+                "pr",
+                11,
+                "approved"
+              ],
+              [
+                "pr",
+                12,
+                "corrections_required"
+              ],
+              [
+                "pr",
+                13,
+                "approved"
+              ],
+              [
+                "stack",
+                null,
+                "approved"
+              ]
+            ]
+          }
+        ],
+        "step": "1 the gated stack reviewed under LangGraph, a crash after #12",
+        "steps": [
+          [
+            "stack_gate",
+            null,
+            "succeeded"
+          ],
+          [
+            "review_pr",
+            11,
+            "succeeded"
+          ],
+          [
+            "review_pr",
+            12,
+            "succeeded"
+          ],
+          [
+            "review_pr",
+            13,
+            "succeeded"
+          ],
+          [
+            "review_combined",
+            null,
+            "succeeded"
+          ]
+        ],
+        "workflow": "completed"
+      }
+    ]
+  }
+}

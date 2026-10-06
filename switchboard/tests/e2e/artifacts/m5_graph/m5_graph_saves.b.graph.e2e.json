@@ -1,0 +1,43 @@
+{
+  "diverged": 0,
+  "interrupts": [
+    {
+      "key": [
+        "agent working",
+        "active",
+        "st1",
+        "running",
+        "r1",
+        "running",
+        null
+      ],
+      "question_id": null,
+      "reason": "agent working",
+      "run_id": "r1",
+      "step_id": "st1"
+    }
+  ],
+  "outbound_connections": [],
+  "trace": [
+    [
+      "__start__",
+      "st1",
+      null
+    ],
+    [
+      "await_outcome",
+      "st1",
+      null
+    ],
+    [
+      "review",
+      "st1",
+      "ReadOutput:st1"
+    ],
+    [
+      "publish",
+      "st2",
+      "RunCoreStep:st2"
+    ]
+  ]
+}

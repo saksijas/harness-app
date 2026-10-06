@@ -854,3 +854,116 @@ def question_rows(world: Any, wf_id: str) -> list[list]:
 
 
 # end M5 Task 14
+
+
+# M5 Task 15
+# The graph saves file on disk, for the loss and tampering worlds: every helper
+# but `arm_when` runs while the daemon is stopped, on its own plain sqlite3
+# connection (the test owns the state dir then). Nothing is ever removed: a
+# file moved aside is renamed beside itself, with its side files.
+
+SIDE_SUFFIXES = ("-wal", "-shm", "-journal")
+
+
+def side_files(path: Path) -> list[str]:
+    """The SQLite side files next to `path` that exist, by suffix."""
+    return [s for s in SIDE_SUFFIXES if os.path.lexists(f"{path}{s}")]
+
+
+def move_aside(path: Path, label: str) -> Path:
+    """The operator's fix: `path` and its side files renamed to
+    `<name>.<label>` (and `<name>.<label>-wal`, ...) beside it."""
+    aside = path.with_name(f"{path.name}.{label}")
+    assert not os.path.lexists(aside), f"{aside} exists"
+    for suffix in ("", *SIDE_SUFFIXES):
+        if os.path.lexists(f"{path}{suffix}"):
+            os.rename(f"{path}{suffix}", f"{aside}{suffix}")
+    return aside
+
+
+def save_rows(path: Path) -> dict[str, dict[str, int]]:
+    """`{thread_id: {"checkpoints": n, "writes": n}}` of a saves file."""
+    import sqlite3
+
+    conn = sqlite3.connect(path)
+    try:
+        out: dict[str, dict[str, int]] = {}
+        for table in ("checkpoints", "writes"):
+            for tid, n in conn.execute(
+                f"SELECT thread_id, COUNT(*) FROM {table} GROUP BY thread_id"
+            ):
+                out.setdefault(tid, {"checkpoints": 0, "writes": 0})[table] = n
+        return out
+    finally:
+        conn.close()
+
+
+def newest_save(path: Path, thread_id: str) -> tuple[str, str, bytes]:
+    """`(checkpoint_id, type, checkpoint)` of the thread's newest save."""
+    import sqlite3
+
+    conn = sqlite3.connect(path)
+    try:
+        row = conn.execute(
+            "SELECT checkpoint_id, type, checkpoint FROM checkpoints"
+            " WHERE thread_id = ? AND checkpoint_ns = ''"
+            " ORDER BY checkpoint_id DESC LIMIT 1",
+            (thread_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row is not None, f"no save of {thread_id} in {path}"
+    return row[0], row[1], bytes(row[2])
+
+
+def tamper_newest_save(
+    path: Path, thread_id: str, blob: bytes, *, type_tag: str | None = None
+) -> str:
+    """Raw SQL while the daemon is stopped: the thread's newest save blob
+    becomes `blob` (and its type tag `type_tag`); returns its checkpoint_id."""
+    import sqlite3
+
+    save_id, tag, _ = newest_save(path, thread_id)
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute(
+            "UPDATE checkpoints SET type = ?, checkpoint = ? WHERE thread_id = ?"
+            " AND checkpoint_ns = '' AND checkpoint_id = ?",
+            (type_tag or tag, blob, thread_id, save_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return save_id
+
+
+def arm_when(world: Any, where: str, when: Callable[[], bool]) -> CrashArm:
+    """A one-shot arm at a saver hook ("aput" or "aput_writes") under the
+    test's own condition (read Core directly: it runs on the loop's thread)."""
+    if where not in ("aput", "aput_writes"):
+        raise ValueError(f"no saver hook {where!r}")
+    if world.crash is not None and not world.crash.fired:
+        raise AssertionError("the world already has an armed crash")
+    made = attach(world, CrashArm(where, when))
+    world.crash = made
+    return made
+
+
+def wait_parked(world: Any, seconds: float = 30, **match: Any) -> dict:
+    """Wait until the workflow's thread is recorded paused at await_outcome
+    with a pause whose payload has `match` (run_id=..., question_id=...).
+    An agent's turn or an answer that lands before the pause skips it, so a
+    companion would depend on which came first: act only after this."""
+
+    def parked() -> dict | None:
+        thread = world.call(records.graph_thread, world.core, world._wf())
+        pos = thread.position if thread is not None else {}
+        pause = pos.get("interrupt")
+        if pos.get("node") != "await_outcome" or not isinstance(pause, dict):
+            return None
+        return pause if all(pause.get(k) == v for k, v in match.items()) else None
+
+    return world.wait(parked, f"the graph paused on {match}", seconds)
+
+
+# end M5 Task 15
