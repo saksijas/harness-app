@@ -500,7 +500,10 @@ def test_m5_graph_saves_d_backup_and_restore(tmp_path, monkeypatch, capsys):
         a = Agents(w)
         f = _to_review(w, a, "Backup and restore")
         wf = w._wf()
-        out = tmp_path / "backups"
+        # M5 final fix A: a laptop backup goes under $HOME (the harness's temp
+        # home), outside every sandbox read allow; was `tmp_path / "backups"`.
+        out = Path(os.environ["HOME"]) / "switchboard-backups"
+        # end M5 final fix A
         code = main(["backup", "--config", str(w.cfg), "--out", str(out)])
         printed = capsys.readouterr()
         assert code == 0, printed.err

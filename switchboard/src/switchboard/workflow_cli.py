@@ -22,7 +22,10 @@ import sys
 
 from switchboard.config import Config, add_config_argument
 from switchboard.core.service import Core, NotFound
-from switchboard.core.store import connect
+from switchboard.core.store import (  # M5 final fix A: checkpoint_passive
+    checkpoint_passive,
+    connect,
+)
 from switchboard.workflow import records, transitions
 
 # Untrusted text (an operator-typed id) echoed to a terminal: C0 controls
@@ -105,6 +108,11 @@ def run(args: argparse.Namespace, config: Config) -> int:
             return _refuse(f"workflow {wf_id} is not on the langgraph executor")
         except sqlite3.Error as exc:
             return _refuse(f"cannot use the database {db_path}: {exc}; try again")
+        # M5 final fix A (P2-1): doctor reads the file, not the WAL; the
+        # running daemon holds the database open, so closing this connection
+        # does not merge the write.
+        checkpoint_passive(core.conn)
+        # end M5 final fix A
     finally:
         core.conn.close()
     print(
