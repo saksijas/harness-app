@@ -16,15 +16,18 @@ NO_GLOBAL_GIT_CONFIG (plan review I1); every daemon git call ignores replace
 refs and grafts (worktrees._pinned_env)."""
 
 import contextlib
+import hashlib  # M4S Task 20
 import os
 import posixpath
 import re
+import signal  # M4S Task 20
 import stat
 import subprocess
-from collections.abc import Mapping
+import threading  # M4S Task 20
+from collections.abc import Iterator, Mapping  # M4S Task 20: Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import BinaryIO, Literal  # M4S Task 20: BinaryIO
 
 from switchboard.config import SLUG_RE, RepoConfig
 from switchboard.core import worktrees
@@ -221,7 +224,11 @@ def _git_raw(
         **NO_GLOBAL_GIT_CONFIG,
         **worktrees._pinned_env(git_dir, admin_dir, work_tree),
     }
-    argv = ["git", *worktrees._SAFE, "-C", str(work_tree or repo.path), *args]
+    # M4S Task 20: submodules, attributes and merge drivers (daemon_git).
+    argv, env = worktrees.daemon_git(
+        (), args, env, cwd=work_tree or repo.path, work_tree=work_tree
+    )
+    # end M4S Task 20
     try:
         return worktrees._run_bounded(argv, env, timeout)
     except subprocess.TimeoutExpired as exc:
@@ -459,7 +466,7 @@ def verify_objects(repo: RepoConfig, *revs: str) -> None:
     name sends the evil one. A mismatch (or a missing object) is a
     FreezeRefusal("objects"): a fix-up build, never a measurement."""
     try:
-        code, _out, err = _git_raw(
+        code, out, err = _git_raw(
             repo,
             ["rev-list", "--objects", "--verify-objects", *revs],
             timeout=T * 6,
@@ -468,13 +475,126 @@ def verify_objects(repo: RepoConfig, *revs: str) -> None:
         raise FreezeRefusal(
             "objects", f"git could not verify the task branch's objects: {exc}"
         ) from exc
-    if code != 0:
+    # M4S Task 20: git 2.54 re-hashes neither a tree (never re-read here)
+    # nor a blob (a mismatch is only a stderr line, exit 0). Any stderr
+    # fails, and every listed object is re-hashed against its name.
+    if code != 0 or err.strip():
         detail = " ".join(err.split())[:300] or f"exit {code}"
-        raise FreezeRefusal(
-            "objects",
-            f"the task branch's objects do not verify ({detail}): an object's "
-            "content does not match its id, or one is missing",
-        )
+    else:
+        oids = [line.split(" ", 1)[0] for line in out.splitlines() if line]
+        try:
+            bad = rehash_objects(repo, list(dict.fromkeys(oids)), timeout=T * 6)
+        except WorktreeError as exc:
+            raise FreezeRefusal(
+                "objects", f"git could not verify the task branch's objects: {exc}"
+            ) from exc
+        if bad is None:
+            return
+        detail = f"hash mismatch {bad}"
+    # end M4S Task 20
+    raise FreezeRefusal(
+        "objects",
+        f"the task branch's objects do not verify ({detail}): an object's "
+        "content does not match its id, or one is missing",
+    )
+
+
+# M4S Task 20
+def rehash_objects(repo: RepoConfig, oids: list[str], timeout: float) -> str | None:
+    """The first of `oids` whose content, as git reads it, does not hash to
+    its name (or that is missing or cannot be read), or None. Streamed
+    (`cat_file_batch`: a large blob is never held whole). Blocking;
+    WorktreeError on a timeout."""
+    if not oids:
+        return None
+    with cat_file_batch(repo, oids, timeout) as stream:
+        return _read_batch(stream, oids)
+
+
+@contextlib.contextmanager
+def cat_file_batch(
+    repo: RepoConfig, names: list[str], timeout: float
+) -> Iterator[BinaryIO]:
+    """A pinned `git cat-file --batch` (repo side, no global config, the
+    daemon_git hardening) fed `names` from a thread; yields its stdout. The
+    process group is killed after `timeout` (then WorktreeError) or when
+    the block ends. Blocking."""
+    git_dir = repo.path.absolute() / ".git"
+    worktrees.refuse_planted(git_dir, None)
+    env = {
+        **os.environ,
+        **NO_GLOBAL_GIT_CONFIG,
+        **worktrees._pinned_env(git_dir, None, None),
+    }
+    argv, env = worktrees.daemon_git(
+        (), ["cat-file", "--batch"], env, cwd=repo.path, work_tree=None
+    )
+    proc = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        start_new_session=True,
+    )
+    timed_out = threading.Event()
+
+    def kill() -> None:
+        timed_out.set()
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+
+    def feed() -> None:
+        assert proc.stdin is not None
+        with contextlib.suppress(BrokenPipeError, OSError):
+            proc.stdin.write("".join(f"{n}\n" for n in names).encode())
+        with contextlib.suppress(BrokenPipeError, OSError):
+            proc.stdin.close()
+
+    timer = threading.Timer(timeout, kill)
+    writer = threading.Thread(target=feed, daemon=True)
+    timer.start()
+    writer.start()
+    assert proc.stdout is not None
+    try:
+        yield proc.stdout
+    finally:
+        timer.cancel()
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        writer.join(5)
+        proc.stdout.close()
+    if timed_out.is_set():
+        raise WorktreeError(f"git cat-file timed out after {timeout:g}s")
+
+
+def _read_batch(out: BinaryIO, oids: list[str]) -> str | None:
+    for oid in oids:
+        header = out.readline().split()
+        if (
+            len(header) != 3
+            or header[0].decode(errors="replace") != oid
+            or not header[2].isdigit()
+        ):
+            return oid  # "<oid> missing", or git stopped
+        kind, size = header[1], int(header[2])
+        h = hashlib.sha1() if len(oid) == 40 else hashlib.sha256()
+        h.update(b"%s %d\0" % (kind, size))
+        left = size
+        while left:
+            chunk = out.read(min(left, 1 << 20))
+            if not chunk:
+                return oid
+            h.update(chunk)
+            left -= len(chunk)
+        out.read(1)  # the LF after the content
+        if h.hexdigest() != oid:
+            return oid
+    return None
+
+
+# end M4S Task 20
 
 
 # end M4 final security review (I1)

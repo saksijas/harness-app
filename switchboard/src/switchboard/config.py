@@ -288,6 +288,47 @@ class EgressSettings(BaseModel):
 # end M4S Task 4
 
 
+# M4S Task 20: the pre-PR exfiltration scan (workflow/exfil_scan.py).
+MAX_IGNORE_PATTERNS = 100
+MAX_IGNORE_PATTERN = 200
+
+
+class ExfilScanConfig(BaseModel):
+    """`repos.yaml` `exfil_scan:` (operator config only; nothing in the repo
+    can set it). `ignore_paths`: path patterns (`PurePosixPath.full_match`,
+    `**` spans directories) the scan skips, for test fixtures that hold
+    fake secrets on purpose. A pattern that matches every path, an absolute
+    one or one with `..` is a config error."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ignore_paths: list[str] = Field(default_factory=list)
+
+    @field_validator("ignore_paths")
+    @classmethod
+    def _narrow_patterns(cls, v: list[str]) -> list[str]:
+        if len(v) > MAX_IGNORE_PATTERNS:
+            raise ValueError(f"at most {MAX_IGNORE_PATTERNS} exfil_scan.ignore_paths")
+        for p in v:
+            parts = p.split("/")
+            if not p.strip() or len(p) > MAX_IGNORE_PATTERN:
+                raise ValueError(f"exfil_scan.ignore_paths: bad pattern {p[:40]!r}")
+            if p.startswith("/") or ".." in parts or "" in parts:
+                raise ValueError(
+                    f"exfil_scan.ignore_paths: {p!r} must be a relative path "
+                    "pattern without `..`"
+                )
+            if all(set(part) <= {"*"} for part in parts):
+                raise ValueError(
+                    f"exfil_scan.ignore_paths: {p!r} matches every path; name "
+                    "the fixture directory (e.g. tests/fixtures/**)"
+                )
+        return v
+
+
+# end M4S Task 20
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -313,6 +354,9 @@ class RepoConfig(BaseModel):
     # M4S Task 4: the exact hosts this repo's builder may reach (S2).
     egress: RepoEgress = Field(default_factory=RepoEgress)
     # end M4S Task 4
+    # M4S Task 20: fixture paths the pre-PR exfiltration scan skips.
+    exfil_scan: ExfilScanConfig = Field(default_factory=ExfilScanConfig)
+    # end M4S Task 20
 
     @field_validator("github")
     @classmethod

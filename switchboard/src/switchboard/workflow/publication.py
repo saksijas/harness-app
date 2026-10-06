@@ -42,6 +42,7 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
 from switchboard.workflow import (
     body,
+    exfil_scan,  # M4S Task 20
     github_pr,
     gitops,
     questions,
@@ -125,6 +126,63 @@ def agent_config_allowed(core: Core, wf_id: str, cand: Candidate, qid: Any) -> b
         return records.get_step(core, q.step_id).input.get("candidate_id") == cand.id
     except NotFound:
         return False
+
+
+# M4S Task 20: the pre-PR exfiltration scan (workflow/exfil_scan.py).
+EXFIL_ACTIONS = ("allow_publish", "back_to_builder", "cancel")
+MAX_EXFIL_SHOWN = 20
+
+
+def exfil_allowed(core: Core, wf_id: str, cand: Candidate, qid: Any) -> bool:
+    """`qid` is this workflow's exfiltration-scan question about exactly this
+    candidate (id and head), answered `allow_publish` by the operator (never
+    the orchestrator)."""
+    q = _question(core, qid)
+    if not _operator_answered(q, wf_id, "allow_publish"):
+        return False
+    assert q is not None
+    return (
+        q.kind == "failure"
+        and q.body.get("error_kind") == "exfil_scan"
+        and q.body.get("candidate_id") == cand.id
+        and q.body.get("head_sha") == cand.head_sha
+    )
+
+
+def exfil_packet(question_id: str, findings: list[exfil_scan.Finding]) -> dict:
+    """The packet `back_to_builder` becomes: the redacted finding list."""
+    listed = "; ".join(exfil_scan.display(f) for f in findings)
+    first = findings[0] if findings else None
+    return {
+        "id": "c1",
+        "ref": f"{question_id}/c1",
+        "severity": "Critical",
+        "file": first.path if first and not first.path.startswith("(") else None,
+        "line_start": first.line if first else None,
+        "line_end": None,
+        "regression_of": None,
+        "evidence": f"The pre-PR scan found: {listed}"[:4000],
+        "acceptance_criterion": (
+            "the pre-PR scan finds nothing in what the task branch adds to its "
+            "base, history and commit messages included"
+        ),
+        "required_correction": (
+            "remove the flagged content from the task branch: the branch is not "
+            "on GitHub yet, so rewrite the commits that added it (a commit that "
+            "only deletes it still pushes it in history); never publish "
+            "credentials, environment or process dumps, encoded blobs or new "
+            "endpoints the task does not need"
+        ),
+        "required_tests": [],
+        "summary_plain": (
+            "The operator sent the change back: the pre-PR scan found a possible "
+            "secret or data leak; remove it."
+        ),
+        "carried": False,
+    }
+
+
+# end M4S Task 20
 
 
 def _config_paths(step: Step, cand: Candidate) -> list[str]:
@@ -617,6 +675,21 @@ class PublishStep:
             if paths:
                 await self._base_moved(view, step, cand, fetched, paths)
                 return None
+        # M4S Task 20: the pre-PR exfiltration scan, before anything is
+        # pushed (also for a draft, a retry and a Linear delivery), unless
+        # the operator allowed this very candidate after its findings.
+        if not exfil_allowed(core, wf.id, cand, step.input.get("exfil_allowed_by")):
+            scan = await asyncio.to_thread(
+                exfil_scan.scan_candidate,
+                repo,
+                cand.base_sha,
+                cand.head_sha,
+                target=fetched.target_sha,
+            )
+            if scan.findings:
+                await self._ask_exfil(view, step, cand, scan)
+                return None
+        # end M4S Task 20
         if not await self._push(view, step, cand, repo):
             return None
         return await self._pr(view, step, cand, repo)
@@ -719,6 +792,90 @@ class PublishStep:
                 question_id=qid,
             )
         await e.notify_workflow_question(wf.id)
+
+    # M4S Task 20: the exfiltration scan's question --------------------------
+
+    async def _ask_exfil(
+        self,
+        view: WorkflowView,
+        step: Step,
+        cand: Candidate,
+        scan: exfil_scan.ScanResult,
+    ) -> None:
+        """The step fails with the scan's question (Allow publish / Back to
+        the builder / Cancel), in one transaction; findings are redacted
+        labels and places, never the matched text."""
+        e, core, wf = self.e, self.e.core, view.workflow
+        qid = new_id("q")
+        shown = scan.findings[:MAX_EXFIL_SHOWN]
+        n = len(scan.findings)
+        places = len({f.path for f in scan.findings})
+        detail = (
+            f"Possible secret or data leak in the diff of candidate c{cand.seq} "
+            f"({cand.head_sha[:12]}): {n} finding{'' if n == 1 else 's'} in "
+            f"{places} place{'' if places == 1 else 's'}; nothing was pushed. "
+            "Allow publish only if every finding is expected."
+        )
+        keep = {k: v for k, v in step.input.items() if k not in LAUNCH_KEYS}
+        body = {
+            "error_kind": "exfil_scan",
+            "detail": detail,
+            "candidate_id": cand.id,
+            "head_sha": cand.head_sha,
+            "findings": [f.as_dict() for f in shown],
+            "findings_total": n,
+            "truncated": scan.truncated or n > len(shown),
+            # Shown as a list by Telegram and the dashboard.
+            "packets": [
+                {
+                    "summary_plain": f.detail,
+                    "file": f.path,
+                    "line_start": f.line,
+                    "severity": "Critical",
+                }
+                for f in shown
+            ],
+            "actions": list(EXFIL_ACTIONS),
+            "plan": {
+                "allow_publish": {
+                    "next": "publish",
+                    "purpose": "retry",
+                    "input": {**keep, "exfil_allowed_by": qid},
+                },
+                "back_to_builder": {
+                    "return_to_builder": {
+                        "source": "exfil_scan",
+                        "source_id": qid,
+                        "outcome": "exfil_scan_back",
+                        "packets": [exfil_packet(qid, shown)],
+                    }
+                },
+            },
+        }
+        with core.tx():
+            if not transitions.cas_step_tx(
+                core, step.id, records.OPEN_STATES, "failed", error=detail
+            ):
+                raise Conflict(f"step {step.id} is not open")
+            core._event(
+                "workflow",
+                wf.id,
+                "workflow.exfil_scan",
+                candidate_id=cand.id,
+                findings=n,
+                kinds=sorted({f.kind for f in scan.findings}),
+            )
+            questions.raise_tx(
+                core,
+                wf_id=wf.id,
+                step_id=step.id,
+                kind="failure",
+                body=body,
+                question_id=qid,
+            )
+        await e.notify_workflow_question(wf.id)
+
+    # end M4S Task 20
 
     # --- base moved (spec §8.5) ------------------------------------------------
 

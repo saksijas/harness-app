@@ -126,6 +126,9 @@ UNRESOLVED_HEADINGS = {
     "review": "**Unresolved review findings**",
     "validation": "**Unresolved validation failures**",
     "agent_config": "**Unresolved corrections** (agent configuration denied)",
+    # M4S Task 20
+    "exfil_scan": "**Unresolved corrections** (possible secret or data leak)",
+    # end M4S Task 20
 }
 
 
