@@ -187,8 +187,16 @@ async def test_a_command_opens_after_its_tool_row_then_closes(tmp_path) -> None:
     ],
 )
 async def test_file_changes_and_mcp_calls_are_tools_under_their_row_name(
-    tmp_path, it, name
+    tmp_path, it, name, monkeypatch
 ) -> None:
+    # M4R final (merge with M4S final fix A): a call to a server that is not
+    # pinned now fails the run `policy`, so the MCP case pins "db".
+    from switchboard.runtimes.codex import CodexRuntime
+
+    monkeypatch.setattr(
+        CodexRuntime, "_pinned_servers", staticmethod(lambda spec: frozenset({"db"}))
+    )
+    # end M4R final
     steps = [started(it), completed({**it, "status": "completed"})]
     _fake, _rt, cb = await run_turn(tmp_path, steps)
     [(_, tool, _input)] = cb.kinds("tool")
