@@ -454,6 +454,13 @@ class ClaudeRuntime:
             # below still load. Persona skills are never passed as `skills=`.
             setting_sources=list(CLAUDE_SETTING_SOURCES),
             # end M4S Task 19
+            # M4R final fix R: the empty list is also the CLI's switch for
+            # dynamic skill discovery (a `.claude/skills` below the cwd, found
+            # once the agent touches a file there): CLI 2.1.285 skips it
+            # unless `projectSettings` is an enabled source, so nested skills
+            # never load in any session (tests/test_hook_guard_skills.py
+            # pins the argv and the CLI's gate). Keep "project" out.
+            # end M4R final fix R
             plugins=[{"type": "local", "path": p} for p in spec.plugins],
             # M4S Task 12: strict on every run (was `not spec.allow_mcp`): the
             # CLI loads only `mcp_servers` (the worker server and, with

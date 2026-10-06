@@ -993,7 +993,14 @@ class DeliveryEngine:
             and target.start_sha is not None
             and not self._hooks_restored(view.workflow.id, wanted.get("refused_step"))
         ):
-            files = [f for f in wanted.get("files") or [] if f in hook_guard.HOOK_FILES]
+            # M4R final fix R: and the paths under .claude/{skills,agents,
+            # commands} fix S-A guards (Restore puts those dirs back too)
+            files = [
+                f
+                for f in wanted.get("files") or []
+                if f in hook_guard.HOOK_FILES or hook_guard.dir_source(f)
+            ]
+            # end M4R final fix R
             done = await asyncio.to_thread(
                 hook_guard.restore, repo, target.worktree, target.start_sha, files
             )

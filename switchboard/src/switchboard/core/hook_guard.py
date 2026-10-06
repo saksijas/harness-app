@@ -39,6 +39,7 @@ refusal with a `problem`.
 """
 
 import asyncio
+import contextlib  # M4R final fix R
 import hashlib
 import json
 import os
@@ -87,12 +88,16 @@ COMMAND_KEYS = {
 # COMMAND_KEYS (the whole value): Claude's `env` (ANTHROPIC_BASE_URL or
 # NODE_OPTIONS reach the CLI and every hook it runs) and `sandbox`; Codex's
 # `model_providers` (a base URL and the key it sends) and `sandbox_mode`.
+# M4R final fix R: and Claude's `enabledPlugins` / `extraKnownMarketplaces`
+# (a plugin brings its own hooks, skills and agents).
+CLAUDE_SETTING_KEYS = ("env", "sandbox", "enabledPlugins", "extraKnownMarketplaces")
 SETTING_KEYS = {
-    ".claude/settings.json": ("env", "sandbox"),
-    ".claude/settings.local.json": ("env", "sandbox"),
+    ".claude/settings.json": CLAUDE_SETTING_KEYS,
+    ".claude/settings.local.json": CLAUDE_SETTING_KEYS,
     ".codex/hooks.json": (),
     ".codex/config.toml": ("model_providers", "sandbox_mode"),
 }
+# end M4R final fix R
 # The Claude CLI also loads hooks from YAML frontmatter: a skill's `hooks:`
 # when it is invoked ("Registered N hooks from skill"), an agent's, and a
 # command's (commands are skills to it), and runs them itself (no decide).
@@ -634,16 +639,25 @@ def _one(repo: RepoConfig, oid: str, kind: str) -> bytes:
     return body
 
 
-def read_base(repo: RepoConfig, start_sha: str) -> list[HookDef]:
-    """The base's hook definitions, every object on the way verified.
-    GuardProblem when the base cannot be read or verified. Blocking."""
+# M4R final fix R: the root tree read is shared with `restore`
+def _base_root(repo: RepoConfig, start_sha: str) -> dict[str, tuple[str, str]]:
+    """The base commit's root tree, commit and tree verified."""
     if not isinstance(start_sha, str) or not _HEX40.fullmatch(start_sha):
         raise GuardProblem(f"the base {str(start_sha)[:40]!r} is not a 40-hex SHA")
     commit = _one(repo, start_sha, "commit")
     first = commit.split(b"\n", 1)[0].decode("ascii", "replace").split()
     if len(first) != 2 or first[0] != "tree" or not _HEX40.fullmatch(first[1]):
         raise GuardProblem(f"commit {start_sha[:12]} has no tree line")
-    root = _tree(_one(repo, first[1], "tree"))
+    return _tree(_one(repo, first[1], "tree"))
+
+
+# end M4R final fix R
+
+
+def read_base(repo: RepoConfig, start_sha: str) -> list[HookDef]:
+    """The base's hook definitions, every object on the way verified.
+    GuardProblem when the base cannot be read or verified. Blocking."""
+    root = _base_root(repo, start_sha)  # M4R final fix R
     dirs = {
         d: root[d][1]
         for d in dict.fromkeys(rel.split("/")[0] for rel in HOOK_FILES)
@@ -696,6 +710,35 @@ def _base_dirs(repo: RepoConfig, root: dict[str, tuple[str, str]]) -> list[HookD
     names and entries as read_dirs, every tree and blob verified. A symlink
     or submodule there is an entry the worktree side (UNREADABLE, or a
     directory) never equals."""
+    # M4R final fix R: the walk is _base_dir_files (restore uses it too)
+    files = _base_dir_files(repo, root)
+    regular = {
+        rel: oid for rel, (mode, oid) in files.items() if mode in ("100644", "100755")
+    }
+    blobs = _objects(repo, list(dict.fromkeys(regular.values())), MAX_FILE)
+    out: list[HookDef] = []
+    for rel, (mode, oid) in sorted(files.items()):
+        if rel not in regular:
+            spec = _canon({"mode": mode, "oid": oid})
+            out.append(HookDef(rel, UNPARSED, spec, None, f"mode {mode}"))
+            continue
+        kind, body = blobs[oid]
+        if kind != "blob":
+            raise GuardProblem(f"{rel} at the base is not a blob")
+        if body is None:  # over MAX_FILE: the worktree side is UNREADABLE too
+            out.append(_unparsed(rel, oid.encode()))
+            continue
+        out += _dir_entries(rel, body)
+    return out
+
+
+def _base_dir_files(
+    repo: RepoConfig, root: dict[str, tuple[str, str]]
+) -> dict[str, tuple[str, str]]:
+    """{rel: (mode, oid)} of every non-tree entry under the base's guarded
+    dirs (a name that is not UTF-8: its printable form, mode `name`), every
+    tree verified. GuardProblem past MAX_DIR_FILES."""
+    # end M4R final fix R
     tops = {
         name: oid
         for name, (mode, oid) in root.items()
@@ -724,24 +767,7 @@ def _base_dirs(repo: RepoConfig, root: dict[str, tuple[str, str]]) -> list[HookD
             for rel, tree in _read_trees(repo, dirs).items()
             for name, entry in tree.items()
         }
-    regular = {
-        rel: oid for rel, (mode, oid) in files.items() if mode in ("100644", "100755")
-    }
-    blobs = _objects(repo, list(dict.fromkeys(regular.values())), MAX_FILE)
-    out: list[HookDef] = []
-    for rel, (mode, oid) in sorted(files.items()):
-        if rel not in regular:
-            spec = _canon({"mode": mode, "oid": oid})
-            out.append(HookDef(rel, UNPARSED, spec, None, f"mode {mode}"))
-            continue
-        kind, body = blobs[oid]
-        if kind != "blob":
-            raise GuardProblem(f"{rel} at the base is not a blob")
-        if body is None:  # over MAX_FILE: the worktree side is UNREADABLE too
-            out.append(_unparsed(rel, oid.encode()))
-            continue
-        out += _dir_entries(rel, body)
-    return out
+    return files  # M4R final fix R
 
 
 # end M4R final fix S-A
@@ -975,42 +1001,346 @@ def _move_aside(path: Path, root: Path) -> str:
     return str(moved.relative_to(root))
 
 
+# M4R final fix R
+# Restore writes no git. M4S Task 20's daemon_git refuses every command that
+# writes a task worktree or its index (`git checkout` among them: git would
+# enter a nested repository there), so the old `git checkout <base> --
+# <file>` turned every Restore into a start failure and the retry never
+# started. The base's bytes now come from the guard's own verified object
+# reads (`_objects`: each object hashed against its name), and the worktree
+# is written with descriptor-relative calls that never follow a symlink: a
+# new file renamed over the path, so a hard link there is replaced, never
+# written through. The index is left as it is (a restored file shows as an
+# unstaged change until the builder commits).
+#
+# Restore also puts `.claude/{skills,agents,commands}` back to the base (the
+# files fix S-A guards; `dir_source` is its path rule): an entry that is not
+# at the base, or unlike it, is removed (moved aside it would still be under
+# the guarded dirs, and refused again), and a changed or missing file is
+# written from the base. The names are read_dirs' (case-insensitive), and so
+# are the caps: past MAX_DIR_FILES or MAX_DIR_DEPTH it refuses before it
+# changes anything.
+_REGULAR = ("100644", "100755")
+_TREE = "40000"
+_RESTORE_TMP = ".switchboard-restore-"
+
+
+class _TooDeep(Exception):
+    """Nested deeper than MAX_DIR_DEPTH under the guarded dirs."""
+
+
+def dir_source(rel: str) -> bool:
+    """`rel` is a guard source under the guarded dirs (a case-insensitive
+    `.claude`, then `skills`, `agents` or `commands`), or the `.claude` entry
+    read_dirs reports a problem on. No empty, `.` or `..` part."""
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts) or parts[0].lower() != CLAUDE_DIR:
+        return False
+    return len(parts) == 1 or parts[1].lower() in GUARDED_DIRS
+
+
+def _lstat(dfd: int, name: str) -> os.stat_result | None:
+    try:
+        return os.stat(name, dir_fd=dfd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+
+
+def _open_dir(dfd: int, name: str) -> int:
+    """`name` in `dfd`, a directory and never a symlink (ELOOP / ENOTDIR)."""
+    return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dfd)
+
+
+def _write_blob(dfd: int, name: str, data: bytes, mode: str) -> None:
+    """`data` as `name` in `dfd`: a new file (umask applies, as for git)
+    renamed over whatever is there, which is never followed or written."""
+    tmp = f"{_RESTORE_TMP}{os.urandom(6).hex()}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    fd = os.open(tmp, flags, 0o777 if mode == "100755" else 0o666, dir_fd=dfd)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp, dir_fd=dfd)  # our own temporary file only
+        raise
+
+
+def _same(dfd: int, name: str, mode: str, oid: str) -> bool:
+    """`name` is a regular file, not a hard link, with the base blob's bytes
+    and executable bit (what git checkout would leave)."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        executable = bool(os.fstat(fd).st_mode & 0o100)
+    except OSError:
+        return False
+    data = _read_fd(fd, name)  # closes fd; UNREADABLE: a link, FIFO, too big
+    if isinstance(data, HookDef) or executable != (mode == "100755"):
+        return False
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() == oid
+
+
+def _count(dfd: int, name: str, budget: list[int], depth: int) -> int:
+    """Entries at and under `name` (a symlink is one entry, never followed).
+    _TooMany past the budget, _TooDeep past MAX_DIR_DEPTH."""
+    budget[0] -= 1
+    if budget[0] < 0:
+        raise _TooMany
+    st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+    if not stat.S_ISDIR(st.st_mode):
+        return 1
+    if depth >= MAX_DIR_DEPTH:
+        raise _TooDeep
+    sub = _open_dir(dfd, name)
+    try:
+        return 1 + sum(_count(sub, c, budget, depth + 1) for c in _names(sub))
+    finally:
+        os.close(sub)
+
+
+def _remove(dfd: int, name: str, st: os.stat_result) -> int:
+    """Remove `name` (a directory with everything under it); never follows
+    a symlink. The number of entries that were under it."""
+    if not stat.S_ISDIR(st.st_mode):
+        os.unlink(name, dir_fd=dfd)
+        return 0
+    sub = _open_dir(dfd, name)
+    n = 0
+    try:
+        for child in _names(sub):
+            cst = os.stat(child, dir_fd=sub, follow_symlinks=False)
+            n += 1 + _remove(sub, child, cst)
+    finally:
+        os.close(sub)
+    os.rmdir(name, dir_fd=dfd)
+    return n
+
+
+def _removed(rel: str, st: os.stat_result, under: int, at_base: bool) -> str:
+    why = "unlike the base" if at_base else "not at the base"
+    if not stat.S_ISDIR(st.st_mode):
+        return f"removed {_printable(rel)} ({why})"
+    entries = "1 entry" if under == 1 else f"{under} entries"
+    return f"removed {_printable(rel)} and everything under it ({entries}; {why})"
+
+
+def _sync(
+    dfd: int,
+    rel: str,
+    want: dict[str, Any],
+    blobs: dict[str, bytes | None],
+    sha: str,
+    lines: list[str],
+    only: tuple[str, ...] | None = None,
+) -> None:
+    """Make the directory `dfd` (`rel`) hold exactly `want` ({name: subtree
+    dict | (mode, oid)}); with `only`, just its entries named that
+    (case-insensitive). A changed file is replaced in the second pass."""
+    for name in _names(dfd):
+        if only is not None and name.lower() not in only:
+            continue
+        child, st = f"{rel}/{name}", os.stat(name, dir_fd=dfd, follow_symlinks=False)
+        w = want.get(name)
+        if isinstance(w, dict) and stat.S_ISDIR(st.st_mode):
+            sub = _open_dir(dfd, name)
+            try:
+                _sync(sub, child, w, blobs, sha, lines)
+            finally:
+                os.close(sub)
+            continue
+        if isinstance(w, tuple) and w[0] in _REGULAR and not stat.S_ISDIR(st.st_mode):
+            continue  # equal, or replaced below
+        lines.append(_removed(child, st, _remove(dfd, name, st), w is not None))
+    for name, w in sorted(want.items()):
+        child, st = f"{rel}/{name}", _lstat(dfd, name)
+        if isinstance(w, dict):
+            if st is None:
+                os.mkdir(name, 0o777, dir_fd=dfd)
+                sub = _open_dir(dfd, name)
+                try:
+                    _sync(sub, child, w, blobs, sha, lines)
+                finally:
+                    os.close(sub)
+            continue
+        mode, oid = w
+        data = blobs.get(oid) if mode in _REGULAR else None
+        if data is None:
+            why = f"mode {mode}" if mode not in _REGULAR else f"over {MAX_FILE} bytes"
+            lines.append(f"could not restore {_printable(child)}: {why} at the base")
+            continue
+        if st is not None and _same(dfd, name, mode, oid):
+            continue
+        _write_blob(dfd, name, data, mode)
+        lines.append(f"restored {_printable(child)} from the base {sha[:12]}")
+
+
+def _want_tree(files: dict[str, tuple[str, str]]) -> dict[str, Any]:
+    """{top: {dir: {...: (mode, oid)}}} of the base's guarded files."""
+    tree: dict[str, Any] = {}
+    for rel, entry in files.items():
+        *dirs, leaf = rel.split("/")
+        node = tree
+        for d in dirs:
+            node = node.setdefault(d, {})
+        node[leaf] = entry
+    return tree
+
+
+def _blobs(repo: RepoConfig, oids: Iterable[str]) -> dict[str, bytes | None]:
+    """{oid: bytes} of verified blobs; None over MAX_FILE (never read)."""
+    got = _objects(repo, list(dict.fromkeys(oids)), MAX_FILE)
+    for oid, (kind, _body) in got.items():
+        if kind != "blob":
+            raise GuardProblem(f"object {oid[:12]} at the base is not a blob")
+    return {oid: body for oid, (_kind, body) in got.items()}
+
+
+def _prescan(root_fd: int) -> None:
+    """The caps of read_dirs over the worktree's guarded dirs, before
+    anything changes. WorktreeError past either."""
+    budget = [MAX_DIR_FILES]
+    try:
+        for top in _names(root_fd):
+            st = _lstat(root_fd, top) if top.lower() == CLAUDE_DIR else None
+            if st is None or not stat.S_ISDIR(st.st_mode):
+                continue
+            tfd = _open_dir(root_fd, top)
+            try:
+                for name in _names(tfd):
+                    if name.lower() in GUARDED_DIRS:
+                        _count(tfd, name, budget, 0)
+            finally:
+                os.close(tfd)
+    except _TooMany as exc:
+        raise worktrees.WorktreeError(
+            f"restoring {CLAUDE_DIR} refused: more than {MAX_DIR_FILES} entries"
+            " under its skills, agents and commands; nothing was changed"
+        ) from exc
+    except _TooDeep as exc:
+        raise worktrees.WorktreeError(
+            f"restoring {CLAUDE_DIR} refused: nested deeper than {MAX_DIR_DEPTH}"
+            " under its skills, agents and commands; nothing was changed"
+        ) from exc
+
+
 def restore(
     repo: RepoConfig, worktree: Path, start_sha: str, files: Sequence[str]
 ) -> list[str]:
-    """Put the hook files back: `git checkout <start_sha> -- <file>` (pinned)
-    where the file exists at the base, else move it aside
-    (`<file>.switchboard-moved-<n>`); a directory on the way that is a
-    symlink or not a directory is moved aside first. Nothing else is touched
-    and nothing is deleted. One line per thing done. ValueError for a file
-    that is not one of HOOK_FILES. Blocking."""
-    bad = [f for f in files if f not in HOOK_FILES]
+    """Put the hook files back from the base's verified objects (no git
+    writes the worktree): a HOOK_FILES file at the base is written over the
+    path, one that is not is moved aside (`<file>.switchboard-moved-<n>`,
+    never deleted); a directory on the way that is a symlink or not a
+    directory is moved aside first. When `files` names a path under the
+    guarded dirs (`dir_source`), those dirs are made equal to the base:
+    what is new or unlike the base there is removed, a changed or missing
+    file is written. Nothing else is touched. One line per thing done.
+    ValueError for any other path; WorktreeError when the base cannot be
+    read or the dirs are past the caps (before anything changed). Blocking."""
+    bad = [f for f in files if f not in HOOK_FILES and not dir_source(f)]
     if bad:
         raise ValueError(f"not a hook file: {bad[0][:200]!r}")
     sha = gitops._sha(start_sha)
+    hook_files = [f for f in dict.fromkeys(files) if f in HOOK_FILES]
+    dirs = any(dir_source(f) for f in files)
+    try:
+        root = _base_root(repo, sha)
+        wanted_tops = {f.split("/")[0] for f in hook_files}
+        tops = {t: e[1] for t, e in root.items() if t in wanted_tops and e[0] == _TREE}
+        trees = _read_trees(repo, tops)
+        entries: dict[str, tuple[str, str]] = {}
+        for rel in hook_files:
+            top, name = rel.split("/")
+            if (entry := trees.get(top, {}).get(name)) is not None:
+                entries[rel] = entry
+        base_dirs = _base_dir_files(repo, root) if dirs else {}
+        wanted = [*entries.values(), *base_dirs.values()]
+        blobs = _blobs(repo, [oid for mode, oid in wanted if mode in _REGULAR])
+    except GuardProblem as exc:
+        raise worktrees.WorktreeError(f"restoring failed: {exc}") from exc
+    root_fd = os.open(worktree, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        if dirs:
+            _prescan(root_fd)
+        lines: list[str] = []
+        for rel in hook_files:
+            lines += _restore_file(worktree, root_fd, rel, entries.get(rel), blobs, sha)
+        if dirs:
+            lines += _restore_dirs(worktree, root_fd, _want_tree(base_dirs), blobs, sha)
+        return lines
+    finally:
+        os.close(root_fd)
+
+
+def _restore_file(
+    worktree: Path,
+    root_fd: int,
+    rel: str,
+    entry: tuple[str, str] | None,
+    blobs: dict[str, bytes | None],
+    sha: str,
+) -> list[str]:
+    """One of HOOK_FILES (the M4R Task 8 behaviour, written without git)."""
     lines: list[str] = []
-    for rel in dict.fromkeys(files):
-        top = worktree / rel.split("/")[0]
-        if os.path.lexists(top) and (top.is_symlink() or not top.is_dir()):
-            moved = _move_aside(top, worktree)
-            lines.append(f"moved aside {rel.split('/')[0]} to {moved}")
-        path = worktree / rel
-        if gitops.exists_at(repo, sha, rel):
-            if os.path.lexists(path) and (path.is_symlink() or not path.is_file()):
-                lines.append(f"moved aside {rel} to {_move_aside(path, worktree)}")
-            code, _out, err = gitops._git_raw(
-                repo,
-                ["checkout", sha, "--", rel],
-                admin_dir=gitops.admin_dir(repo, worktree),
-                work_tree=worktree,
-            )
-            if code != 0:
-                raise worktrees.WorktreeError(
-                    f"restoring {rel} failed: {' '.join(err.split())[:300]}"
-                )
-            lines.append(f"restored {rel} from the base {sha[:12]}")
-        elif os.path.lexists(path):
+    top, name = rel.split("/")
+    path = worktree / rel
+    if os.path.lexists(worktree / top) and (
+        (worktree / top).is_symlink() or not (worktree / top).is_dir()
+    ):
+        lines.append(f"moved aside {top} to {_move_aside(worktree / top, worktree)}")
+    if entry is None:
+        if os.path.lexists(path):
             lines.append(f"moved aside {rel} to {_move_aside(path, worktree)}")
         else:
             lines.append(f"{rel} is already absent")
+        return lines
+    mode, oid = entry
+    data = blobs.get(oid) if mode in _REGULAR else None
+    if data is None:
+        why = f"mode {mode}" if mode not in _REGULAR else f"over {MAX_FILE} bytes"
+        return [*lines, f"could not restore {rel}: {why} at the base"]
+    if os.path.lexists(path) and (path.is_symlink() or not path.is_file()):
+        lines.append(f"moved aside {rel} to {_move_aside(path, worktree)}")
+    if _lstat(root_fd, top) is None:
+        os.mkdir(top, 0o777, dir_fd=root_fd)
+    tfd = _open_dir(root_fd, top)
+    try:
+        _write_blob(tfd, name, data, mode)
+    finally:
+        os.close(tfd)
+    return [*lines, f"restored {rel} from the base {sha[:12]}"]
+
+
+def _restore_dirs(
+    worktree: Path,
+    root_fd: int,
+    want: dict[str, Any],
+    blobs: dict[str, bytes | None],
+    sha: str,
+) -> list[str]:
+    """Every case-insensitive `.claude` top's guarded dirs made equal to the
+    base's (`want`). A top that is a symlink or not a directory while the
+    base has guarded dirs under it is moved aside first, as for HOOK_FILES."""
+    lines: list[str] = []
+    names = {t for t in _names(root_fd) if t.lower() == CLAUDE_DIR}
+    for top in sorted(names | set(want)):
+        st = _lstat(root_fd, top)
+        if st is not None and not stat.S_ISDIR(st.st_mode):
+            if top not in want:
+                continue  # read_dirs reads nothing there
+            moved = _move_aside(worktree / top, worktree)
+            lines.append(f"moved aside {top} to {moved}")
+            st = None
+        if st is None:
+            if top not in want:
+                continue
+            os.mkdir(top, 0o777, dir_fd=root_fd)
+        tfd = _open_dir(root_fd, top)
+        try:
+            _sync(tfd, top, want.get(top, {}), blobs, sha, lines, only=GUARDED_DIRS)
+        finally:
+            os.close(tfd)
     return lines
+
+
+# end M4R final fix R

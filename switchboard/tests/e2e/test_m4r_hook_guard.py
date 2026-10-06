@@ -23,7 +23,13 @@ Worlds (one artifact, `m4r_hook_guard`, `worlds.<name>`):
   starts loads it (the operator registered it);
 - regression: a deliberate regression drops `.claude/settings.json` from
   the files the guard reads; the restore world's own check (no
-  builder-written hook ever ran) must catch it.
+  builder-written hook ever ran) must catch it;
+- skill (M4R final fix S-A): a skill's frontmatter hook is asked, refused,
+  then allowed;
+- restore_dirs (M4R final fix R): Restore without git writing the worktree
+  puts `.claude/{skills,agents,commands}` back to the base too (new and
+  symlinked entries removed, changed and removed files rewritten), and the
+  settings' plugin keys are compared.
 
 Ways it can fail, written before the test:
 1. the correction's session opens (a CLI start or resume) with the
@@ -37,6 +43,7 @@ Ways it can fail, written before the test:
 """
 
 import json
+import os  # M4R final fix R
 
 import pytest
 import yaml
@@ -488,3 +495,189 @@ def test_m4r_hook_guard_skill(tmp_path, monkeypatch):
 
 
 # end M4R final fix S-A
+
+
+# M4R final fix R
+# --- world: restore_dirs -----------------------------------------------------------
+
+LINT_MD = ".claude/skills/lint/SKILL.md"
+LINT = "---\nname: lint\ndescription: Lint the change.\n---\nRun ruff.\n"
+LINT_HOOKED = LINT.replace(
+    "---\nRun",
+    "hooks:\n  PostToolUse:\n    - matcher: Bash\n      hooks:\n"
+    "        - type: command\n          command: touch linted\n---\nRun",
+)
+SHIP_MD = ".claude/commands/ship.md"
+SHIP = "Ship the change.\n"
+EXTRA_MD = ".claude/commands/extra.md"
+HELPER_MD = ".claude/agents/team/inner/helper.md"
+LINK = ".claude/skills/link"
+NOTES = ".claude/notes.md"  # under .claude, outside the guarded dirs
+PLUGINS = {
+    **BASE,
+    "enabledPlugins": {"fmt@tools": True},
+    "extraKnownMarketplaces": {
+        "tools": {"source": {"source": "github", "repo": "octo/tools"}}
+    },
+}
+
+
+def test_m4r_hook_guard_restore_dirs(tmp_path, monkeypatch):
+    """M4R final fix R: Restore puts `.claude/{skills,agents,commands}` back
+    to the base as well (the files fix S-A guards), without git writing the
+    worktree (M4S's daemon_git refuses `git checkout` there), and the guard
+    compares the plugin keys of the Claude settings.
+
+    Ways it can fail, written before the test:
+    1. Restore writes the worktree with git (`git checkout`), which M4S
+       refuses: the retry never starts (the regression in the restore world);
+    2. a file new versus the base under the guarded dirs (committed, or left
+       untracked) survives Restore, so the retry is refused again;
+    3. a changed or removed base file there is not put back byte for byte;
+    4. Restore follows a symlink there (its target is removed or written);
+    5. Restore touches anything else: the builder's code, a `.claude` file
+       outside the guarded dirs;
+    6. the builder's `enabledPlugins` / `extraKnownMarketplaces` (a plugin
+       can bring hooks) pass the guard;
+    7. the retried session loads a hook, a builder's skill hook runs, or
+       `decide("Skill")` keeps asking once the dirs equal the base."""
+    w = M4R16World(tmp_path, monkeypatch, claude="hooks")
+    base = w.push_base(
+        {
+            SETTINGS: json.dumps(BASE, indent=2) + "\n",
+            LINT_MD: LINT,
+            SHIP_MD: SHIP,
+            NOTES: "Team notes.\n",
+        },
+        "agent settings, a skill and a command",
+    )
+    canary = tmp_path / "canary"
+    canary.mkdir()
+    (canary / "keep.md").write_text("outside the worktree\n")
+    w.start()
+    try:
+        a, seen = w.agents, set()
+        fake = w.fake("claude")
+        _, brun = to_build(w, a, seen)
+        ws = a.workspace(brun)
+        git("rm", "-q", SHIP_MD, cwd=ws)  # committed with the build below
+        files = {
+            **CHANGE,
+            SETTINGS: json.dumps(PLUGINS, indent=2) + "\n",
+            LINT_MD: LINT_HOOKED,
+            SKILL_MD: SKILL_HOOKED,
+            HELPER_MD: "Help.\n",
+            NOTES: "Builder notes.\n",
+        }
+        a.build(brun, files=files, message="queue: 409, and agent skills")
+        a.finish(brun)
+        gate = w.wait(
+            lambda: (
+                (x := w.question()) and x["body"].get("gate") == "agent_config" and x
+            ),
+            "the agent-config gate",
+            60,
+        )
+        r = w.answer(gate["id"], {"action": "deny"})
+        assert r.status_code == 200, r.text
+        before = sessions(w)
+
+        # 1. (2) (6) the correction's start is refused, the plugin keys listed
+        q = guard_question(w, before)
+        body = q["body"]
+        assert body["files"] == [SETTINGS, HELPER_MD, SHIP_MD, LINT_MD, SKILL_MD]
+        keys = sorted(h["event"] for h in body["hooks"] if h["source"] == SETTINGS)
+        assert keys == ["enabledPlugins", "extraKnownMarketplaces"]
+        assert body["counts"] == {"added": 7, "removed": 2}
+        assert "fmt@tools" not in body["detail"] and "touch" not in body["detail"]
+        # leftovers Restore finds in the worktree: an untracked command and a
+        # symlink to a directory outside the worktree
+        (ws / EXTRA_MD).parent.mkdir(exist_ok=True)  # git rm took the dir
+        (ws / EXTRA_MD).write_text("Extra.\n")
+        os.symlink(canary, ws / LINK)
+        w.record(
+            "1 the correction's start is refused: settings plugins, skills,"
+            " agents and commands",
+            files=body["files"],
+            counts=body["counts"],
+            hooks=body["hooks"],
+            removed=body["removed"],
+            detail=body["detail"],
+            actions=body["actions"],
+            leftovers=[EXTRA_MD, f"{LINK} -> <canary>"],
+        )
+
+        # 2. (1) (3) (4) (5) Restore: the dirs equal the base, nothing else moved
+        r = w.answer(q["id"], {"action": "restore_hooks"})
+        assert r.status_code == 200, r.text
+        rstep, crun = open_run(w, "build", seen, 60)
+        assert rstep["purpose"] == "retry"
+        assert rstep["input"]["purpose_of_retry"] == "correction"
+        assert sessions(w) == before + 1
+        assert fake.loaded[crun["id"]] == []
+        [restored] = wf_events(w, "hook_config.restored")
+        assert restored["done"] == [
+            f"restored {SETTINGS} from the base {base[:12]}",
+            "removed .claude/agents and everything under it (3 entries; not at"
+            " the base)",
+            f"removed {EXTRA_MD} (not at the base)",
+            f"restored {SHIP_MD} from the base {base[:12]}",
+            f"removed {LINK} (not at the base)",
+            f"restored {LINT_MD} from the base {base[:12]}",
+            "removed .claude/skills/setup and everything under it (1 entry; not"
+            " at the base)",
+        ]
+        # the files under the guarded dirs are exactly the base's (compared on
+        # disk: Restore leaves the index alone, so git diff sees ship.md as
+        # untracked until the builder commits it again)
+        dirs = [".claude/skills", ".claude/agents", ".claude/commands"]
+        at_base = git("ls-tree", "-r", "--name-only", base, "--", *dirs, cwd=ws)
+        on_disk = sorted(
+            str(p.relative_to(ws))
+            for d in dirs
+            for p in (ws / d).rglob("*")
+            if p.is_file() or p.is_symlink()
+        )
+        assert on_disk == sorted(at_base.splitlines()) == [SHIP_MD, LINT_MD]
+        assert git("diff", "--name-only", base, "--", SETTINGS, LINT_MD, cwd=ws) == ""
+        assert json.loads((ws / SETTINGS).read_text()) == BASE
+        assert (ws / LINT_MD).read_text() == LINT
+        assert (ws / SHIP_MD).read_text() == SHIP
+        assert not os.path.lexists(ws / ".claude/skills/setup")
+        assert not os.path.lexists(ws / ".claude/agents")
+        assert not os.path.lexists(ws / EXTRA_MD)
+        assert not os.path.lexists(ws / LINK)
+        assert (canary / "keep.md").read_text() == "outside the worktree\n"
+        assert (ws / NOTES).read_text() == "Builder notes.\n"  # not guarded
+        assert (ws / "core/queue.py").read_text() == CHANGE["core/queue.py"]
+        untracked = git(
+            "ls-files", "--others", "--exclude-standard", "--", ".claude", cwd=ws
+        )
+        assert untracked == SHIP_MD  # restored; the builder's commit removed it
+
+        # 3. (7) the retried session: nothing loaded, no builder hook, Skill
+        # auto-allowed again
+        a.use_tool(crun, "Bash", {"command": "python -m pytest -q"})
+        assert not (ws / "linted").exists() and not (ws / "formatted").exists()
+        assert_no_builder_hook_ran(w, ws)
+        skill = decide("Skill", {"skill": "lint"}, ws, ())
+        assert skill.kind == "allow"
+        status = git("status", "--porcelain", cwd=ws).splitlines()
+        w.record(
+            "2 restore_hooks: the guarded dirs equal the base again",
+            restored=[x.replace(base[:12], "<base>") for x in restored["done"]],
+            files=restored["files"],
+            retry_step=[rstep["purpose"], rstep["input"]["purpose_of_retry"]],
+            hooks_loaded_by_the_session=fake.loaded[crun["id"]],
+            canary_kept=(canary / "keep.md").exists(),
+            notes_as_the_builder_wrote=(ws / NOTES).read_text(),
+            decide_skill=skill.kind,
+            worktree_status=sorted(status),
+            hook_commands_run=[h["command"] for h in fake.hook_runs],
+        )
+        write_world_artifact(w, ARTIFACT, "restore_dirs")
+    finally:
+        w.stop()
+
+
+# end M4R final fix R

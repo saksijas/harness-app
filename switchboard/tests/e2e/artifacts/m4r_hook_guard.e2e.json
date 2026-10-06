@@ -17,6 +17,7 @@
           "task_id": "t1"
         },
         "allowed_event_question": "q1",
+        "forged_allow_tap": "Review and allow these hooks on the dashboard.",
         "hooks_loaded_by_the_session": [
           {
             "command": "touch formatted",
@@ -49,7 +50,18 @@
           "retry",
           "fixup"
         ],
-        "step": "allow: the operator registers the exact set; the session loads it"
+        "step": "allow: the operator registers the exact set; the session loads it",
+        "telegram_keyboard": [
+          [
+            "Restore hook files"
+          ],
+          [
+            "Take over manually"
+          ],
+          [
+            "Cancel delivery"
+          ]
+        ]
       }
     ],
     "regression": [
@@ -147,7 +159,7 @@
         "worktree_status": [
           " D .codex/hooks.json",
           "?? .codex/hooks.json.switchboard-moved-1",
-          "M  .claude/settings.json"
+          "M .claude/settings.json"
         ]
       },
       {
@@ -189,6 +201,126 @@
         ],
         "repos_yaml_unchanged": true,
         "step": "3 hooks come from operator config only"
+      }
+    ],
+    "restore_dirs": [
+      {
+        "actions": [
+          "restore_hooks",
+          "allow",
+          "manual",
+          "cancel"
+        ],
+        "counts": {
+          "added": 7,
+          "removed": 2
+        },
+        "detail": "the agent hook files in the build worktree differ from the delivery's base (7 added, 2 removed in .claude/settings.json, .claude/agents, .claude/commands, .claude/skills), so no agent was started there; the hooks are listed on the dashboard",
+        "files": [
+          ".claude/settings.json",
+          ".claude/agents/team/inner/helper.md",
+          ".claude/commands/ship.md",
+          ".claude/skills/lint/SKILL.md",
+          ".claude/skills/setup/SKILL.md"
+        ],
+        "hooks": [
+          {
+            "command": "sha256 1b5f59562ff49423",
+            "event": "(file)",
+            "matcher": null,
+            "source": ".claude/agents/team/inner/helper.md"
+          },
+          {
+            "command": "{\"fmt@tools\":true}",
+            "event": "enabledPlugins",
+            "matcher": null,
+            "source": ".claude/settings.json"
+          },
+          {
+            "command": "{\"tools\":{\"source\":{\"repo\":\"octo/tools\",\"source\":\"github\"}}}",
+            "event": "extraKnownMarketplaces",
+            "matcher": null,
+            "source": ".claude/settings.json"
+          },
+          {
+            "command": "sha256 89214fdf68d92485",
+            "event": "(declares hooks)",
+            "matcher": null,
+            "source": ".claude/skills/lint/SKILL.md"
+          },
+          {
+            "command": "touch linted",
+            "event": "PostToolUse",
+            "matcher": "Bash",
+            "source": ".claude/skills/lint/SKILL.md"
+          },
+          {
+            "command": "sha256 8f51871fbc384ca6",
+            "event": "(declares hooks)",
+            "matcher": null,
+            "source": ".claude/skills/setup/SKILL.md"
+          },
+          {
+            "command": "touch formatted",
+            "event": "PostToolUse",
+            "matcher": "Bash",
+            "source": ".claude/skills/setup/SKILL.md"
+          }
+        ],
+        "leftovers": [
+          ".claude/commands/extra.md",
+          ".claude/skills/link -> <canary>"
+        ],
+        "removed": [
+          {
+            "command": "sha256 484e942e8a126337",
+            "event": "(file)",
+            "matcher": null,
+            "source": ".claude/commands/ship.md"
+          },
+          {
+            "command": "sha256 b46ca7bcf5616aa8",
+            "event": "(file)",
+            "matcher": null,
+            "source": ".claude/skills/lint/SKILL.md"
+          }
+        ],
+        "step": "1 the correction's start is refused: settings plugins, skills, agents and commands"
+      },
+      {
+        "canary_kept": true,
+        "decide_skill": "allow",
+        "files": [
+          ".claude/settings.json",
+          ".claude/agents/team/inner/helper.md",
+          ".claude/commands/ship.md",
+          ".claude/skills/lint/SKILL.md",
+          ".claude/skills/setup/SKILL.md"
+        ],
+        "hook_commands_run": [],
+        "hooks_loaded_by_the_session": [],
+        "notes_as_the_builder_wrote": "Builder notes.\n",
+        "restored": [
+          "restored .claude/settings.json from the base <base>",
+          "removed .claude/agents and everything under it (3 entries; not at the base)",
+          "removed .claude/commands/extra.md (not at the base)",
+          "restored .claude/commands/ship.md from the base <base>",
+          "removed .claude/skills/link (not at the base)",
+          "restored .claude/skills/lint/SKILL.md from the base <base>",
+          "removed .claude/skills/setup and everything under it (1 entry; not at the base)"
+        ],
+        "retry_step": [
+          "retry",
+          "correction"
+        ],
+        "step": "2 restore_hooks: the guarded dirs equal the base again",
+        "worktree_status": [
+          " D .claude/skills/setup/SKILL.md",
+          " M .claude/settings.json",
+          " M .claude/skills/lint/SKILL.md",
+          "?? .claude/commands/",
+          "D .claude/agents/team/inner/helper.md"
+        ]
       }
     ],
     "skill": [

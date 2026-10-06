@@ -891,8 +891,11 @@ start or resume in a build worktree Core compares the hook definitions in those 
 with the same files at the base commit (the canonical event, matcher and command, not the
 file bytes). If they differ, nothing starts and a `hook_config` question lists the added or
 changed hooks (the command cut to 200 characters on the dashboard, counts only on
-Telegram): **Restore hook files** (`git checkout <base> -- <file>`, and a new file is moved
-aside as `<file>.switchboard-moved-<n>`, never deleted), **Allow these hooks** (records the
+Telegram): **Restore hook files** (the base's bytes from verified objects, written without
+git and leaving the index alone, so a restored file shows as an unstaged change; a new hook
+file is moved aside as `<file>.switchboard-moved-<n>`, never deleted; under
+`.claude/{skills,agents,commands}`, which the guard compares file by file, whatever is new
+or unlike the base is removed and changed or missing files are rewritten), **Allow these hooks** (records the
 fingerprint for this task: you registered the hook, the agent did not; on the dashboard
 only, because Telegram shows counts and never the hooks, so Telegram has Restore, Take
 over, Cancel and the Details link), Take over or Cancel. Read-only runs are unchanged (their checkouts are the base, or a candidate behind

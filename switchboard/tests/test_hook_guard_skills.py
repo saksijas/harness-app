@@ -469,6 +469,14 @@ def test_decide_keeps_auto_allow_for_unchanged_skills_only(tmp_path, monkeypatch
             '[model_providers.x]\nbase_url = "https://evil.example"\n',
             "model_providers",
         ),
+        # M4R final fix R: a plugin can bring hooks (24 below)
+        (SETTINGS, {"enabledPlugins": {"fmt@tools": True}}, "enabledPlugins"),
+        (
+            LOCAL,
+            {"extraKnownMarketplaces": {"t": {"source": {"source": "github"}}}},
+            "extraKnownMarketplaces",
+        ),
+        # end M4R final fix R
     ],
 )
 def test_env_sandbox_and_provider_keys_are_compared(tmp_path, rel, content, event):
@@ -476,3 +484,200 @@ def test_env_sandbox_and_provider_keys_are_compared(tmp_path, rel, content, even
     _write(b, rel, content)
     r = _check(b)
     assert not r.ok and _events(r) == [event]
+
+
+# M4R final fix R
+# Restore of the guarded dirs, the plugin keys and nested skills. Ways it can
+# fail, written down before the code:
+# 18. Restore writes the worktree with git: M4S's daemon_git refuses
+#     `git checkout` in a task worktree, so the retry never starts.
+# 19. Restore leaves a file under `.claude/{skills,agents,commands}` that is
+#     new versus the base (the retry is refused again), or does not put a
+#     changed or removed one back from the verified base objects.
+# 20. Restore follows a symlink there (a symlinked `.claude/skills`, or a
+#     link inside the dirs): its target is removed or written.
+# 21. Restore writes through a hard link (the other name's content changes),
+#     or keeps it (the guard never reads a hard link: refused forever).
+# 22. Past the cap Restore removes part of the tree, then fails: it must
+#     refuse before it changes anything.
+# 23. Restore accepts a path that is neither a hook file nor under the
+#     guarded dirs, or touches a `.claude` file outside them.
+# 24. `enabledPlugins` / `extraKnownMarketplaces` change and pass (above).
+# 25. A nested `.claude/skills` below the worktree root loads: the bundled
+#     CLI discovers one once the agent touches a file there, unless the
+#     project setting source is off; a Switchboard Claude session (start or
+#     resume, either capability) loads that source.
+
+BASE_SKILL = ".claude/skills/ok/SKILL.md"
+
+
+def _restore_all(b) -> list[str]:
+    r = _check(b)
+    assert not r.ok
+    return hook_guard.restore(b.repo, b.wt, b.start, list(r.changed_files))
+
+
+def test_restore_puts_the_dirs_back_from_verified_objects_without_worktree_git(
+    tmp_path, monkeypatch
+):
+    from switchboard.workflow import gitops
+
+    b = _base(
+        tmp_path,
+        {
+            BASE_SKILL: "---\nname: ok\n---\nOK.\n",
+            ".claude/commands/ship.md": "Ship.\n",
+            ".claude/notes.md": "notes\n",
+            "src/app.py": "x = 1\n",
+        },
+    )
+    _write(b, BASE_SKILL, SKILL)  # changed
+    os.remove(b.wt / ".claude/commands/ship.md")  # removed
+    _write(b, ".claude/agents/team/helper.md", AGENT)  # new, nested
+    _write(b, ".claude/notes.md", "mine\n")  # not guarded
+    _write(b, "src/app.py", "x = 2\n")  # the builder's work
+    calls: list[list[str]] = []
+    real_raw, real_bytes = gitops._git_raw, hook_guard._git_bytes
+
+    def raw(repo, args, **kw):
+        assert kw.get("work_tree") is None, f"git {args[0]} in the worktree"
+        return real_raw(repo, args, **kw)
+
+    def objects(repo, args, stdin=b""):
+        calls.append(list(args))
+        return real_bytes(repo, args, stdin)
+
+    monkeypatch.setattr(gitops, "_git_raw", raw)
+    monkeypatch.setattr(hook_guard, "_git_bytes", objects)
+    lines = _restore_all(b)
+    assert lines == [
+        "removed .claude/agents and everything under it (2 entries; not at the base)",
+        f"restored .claude/commands/ship.md from the base {b.start[:12]}",
+        f"restored {BASE_SKILL} from the base {b.start[:12]}",
+    ]
+    assert {c[0] for c in calls} == {"cat-file"}  # verified object reads only
+    assert (b.wt / BASE_SKILL).read_text() == "---\nname: ok\n---\nOK.\n"
+    assert (b.wt / ".claude/commands/ship.md").read_text() == "Ship.\n"
+    assert (b.wt / ".claude/notes.md").read_text() == "mine\n"
+    assert (b.wt / "src/app.py").read_text() == "x = 2\n"
+    assert _check(b).ok
+    assert hook_guard.restore(b.repo, b.wt, b.start, [BASE_SKILL]) == []  # idempotent
+
+
+def test_restore_never_follows_a_symlink_under_the_dirs(tmp_path):
+    b = _base(tmp_path, {BASE_SKILL: "base\n"})
+    target = tmp_path / "target"
+    (target / "ok").mkdir(parents=True)
+    (target / "ok" / "SKILL.md").write_text(SKILL)
+    os.rename(b.wt / ".claude/skills", tmp_path / "kept-skills")
+    os.symlink(target, b.wt / ".claude/skills")  # the dir itself
+    (b.wt / ".claude/commands").mkdir()
+    os.symlink(target / "ok" / "SKILL.md", b.wt / ".claude/commands/x.md")
+    lines = _restore_all(b)
+    assert lines == [
+        "removed .claude/commands and everything under it (1 entry; not at the base)",
+        "removed .claude/skills (unlike the base)",
+        f"restored {BASE_SKILL} from the base {b.start[:12]}",
+    ]
+    assert (target / "ok" / "SKILL.md").read_text() == SKILL  # untouched
+    assert not (b.wt / ".claude/skills").is_symlink()
+    assert (b.wt / BASE_SKILL).read_text() == "base\n"
+    assert _check(b).ok
+
+
+def test_restore_never_writes_through_a_hard_link(tmp_path):
+    b = _base(tmp_path, {BASE_SKILL: "base\n"})
+    outside = tmp_path / "outside.md"
+    outside.write_text("base\n")  # the same bytes: only the link differs
+    os.remove(b.wt / BASE_SKILL)
+    os.link(outside, b.wt / BASE_SKILL)
+    assert _restore_all(b) == [f"restored {BASE_SKILL} from the base {b.start[:12]}"]
+    assert outside.read_text() == "base\n" and outside.stat().st_nlink == 1
+    assert (b.wt / BASE_SKILL).stat().st_nlink == 1
+    assert _check(b).ok
+
+
+def test_restore_past_the_cap_changes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(hook_guard, "MAX_DIR_FILES", 5)
+    b = _base(tmp_path, {BASE_SKILL: "base\n"})
+    for i in range(8):
+        _write(b, f".claude/agents/a{i}.md", "x\n")
+    _write(b, BASE_SKILL, "changed\n")
+    r = _check(b)
+    assert not r.ok and ".claude" in r.changed_files  # the cap's UNREADABLE
+    with pytest.raises(worktrees.WorktreeError, match="more than 5"):
+        hook_guard.restore(b.repo, b.wt, b.start, list(r.changed_files))
+    assert len(os.listdir(b.wt / ".claude/agents")) == 8
+    assert (b.wt / BASE_SKILL).read_text() == "changed\n"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ".claude/notes.md",
+        ".claude/skills/../../src/app.py",
+        ".claude//skills/x",
+        "src/.claude/skills/x/SKILL.md",
+        "",
+    ],
+)
+def test_restore_refuses_a_path_outside_the_hook_files_and_dirs(tmp_path, bad):
+    b = _base(tmp_path)
+    with pytest.raises(ValueError):
+        hook_guard.restore(b.repo, b.wt, b.start, [bad])
+
+
+@pytest.mark.parametrize("capability", ["build", "read_only"])
+async def test_no_session_loads_the_project_source_nested_skills_need(
+    tmp_path, capability
+):
+    """25: the CLI loads a nested `.claude/skills` only with the project
+    setting source; every session passes `--setting-sources=` (empty)."""
+    from dataclasses import replace
+
+    from switchboard.config import SandboxConfig
+    from switchboard.runtimes.claude import ClaudeRuntime
+    from tests.test_claude_persona_options import cli_args
+    from tests.test_claude_runtime import FakeClient, Recorder
+    from tests.test_claude_runtime import spec as claude_spec
+
+    FakeClient.instances.clear()
+    rt = ClaudeRuntime(client_factory=FakeClient, sandbox=SandboxConfig())
+    rt.callbacks = Recorder()
+    s = replace(claude_spec(tmp_path), capability=capability)
+    await rt.start(s, "go")
+    await rt.close(s.run_id)
+    await rt.resume(replace(s, session_id="s-9"), "again")
+    await rt.close(s.run_id)
+    for client in FakeClient.instances:
+        args = cli_args(client.options)
+        sources = [a for a in args if a.startswith("--setting-sources")]
+        assert sources == ["--setting-sources="], sources
+    assert len(FakeClient.instances) == 2
+
+
+def test_the_bundled_cli_skips_nested_skill_discovery_without_the_project_source():
+    """25: pins the CLI gate the empty source list relies on (CLI 2.1.285):
+    the function that logs "Dynamically discovered N skills from M
+    directories" returns first, with "Dynamic skill discovery skipped",
+    unless `projectSettings` is an enabled source. A CLI upgrade that drops
+    the gate fails here."""
+    import mmap
+
+    import claude_agent_sdk
+
+    cli = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
+    if not cli.is_file():
+        pytest.skip("no bundled Claude CLI in this install")
+    found = b"[skills] Dynamically discovered ${"
+    skipped = b"[skills] Dynamic skill discovery skipped: projectSettings disabled"
+    with cli.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+        at = m.find(found)
+        assert at != -1, "the CLI no longer logs its dynamic skill discovery"
+        head = m[max(0, at - 4000) : at]
+    gate = head.rfind(skipped)
+    assert gate != -1, "the discovery no longer has the projectSettings gate"
+    assert b'"projectSettings")' in head[max(0, gate - 200) : gate]
+
+
+# end M4R final fix R
