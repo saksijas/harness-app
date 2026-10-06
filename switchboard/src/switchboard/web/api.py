@@ -36,6 +36,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
+from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import linear_api  # M4L Task 11
 from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
@@ -551,6 +552,12 @@ def api_router(
         setup = setup_out(eff, snap) if eff else None
         if setup is not None:
             setup.tools = list(snap.tools or profile_for(snap.capability))
+            # M4R Task 13 (M4S product review): Codex has no per-tool list
+            # (its sandbox and web search off decide), so a Codex run lists
+            # none rather than Claude's profile.
+            if r.runtime != "claude":
+                setup.tools = []
+            # end M4R Task 13
             egress = manager.egress_of(run_id)
             setup.egress = RunEgressOut(**egress) if egress else None
         # end M4S Task 11
@@ -559,6 +566,9 @@ def api_router(
             events=core.events_for("run", run_id)[-50:],
             persona=PersonaSnapshotOut(**asdict(snap)),
             setup=setup,
+            # M4R Task 13: the heartbeat line (Task 5's snapshot).
+            heartbeat=hapi.run_heartbeat(core, manager.config.settings, run_id),
+            # end M4R Task 13
         )
 
     @router.get("/runs/{run_id}/activity")
@@ -783,6 +793,7 @@ def api_router(
     router.include_router(wapi.workflow_router(manager, engine))  # M4 Task 17
     router.include_router(linear_api.linear_router(manager, linear))  # M4L Task 11
     router.include_router(sapi.stack_router(manager, engine))  # M4b Task 12
+    router.include_router(hapi.health_router(manager))  # M4R Task 13
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

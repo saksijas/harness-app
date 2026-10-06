@@ -8,6 +8,25 @@ function list(items: string[]): string {
   return items.length ? items.join(", ") : "none";
 }
 
+// M4R Task 13 (M4S product review): a Claude run's closed tool list; Codex
+// has none (its sandbox and web search off decide, runtimes/tool_profiles).
+function toolsLine(setup: Setup): string {
+  if (setup.runtime === "codex") {
+    return "Tools: Codex has no per-tool list (its sandbox decides; web search is off).";
+  }
+  return `Tools: ${list(setup.tools ?? [])}`;
+}
+
+/** The egress the run's session last opened with; the hosts digest cut to
+ * 12 characters (the full one is on the API). */
+function egressLine(setup: Setup): string {
+  const egress = setup.egress;
+  if (!egress) return "Egress: not recorded for this run.";
+  const ns = egress.ns ? ` (namespace ${egress.ns})` : "";
+  return `Egress: ${egress.mode}${ns} · allowed hosts sha256 ${egress.hosts_sha256.slice(0, 12)}`;
+}
+// end M4R Task 13
+
 /** What this run was told and what it found in the repo. Plain text only:
  * every repo string and the instructions are rendered as text, never HTML.
  * Lists are keyed by index because a repo can ship identical entries. */
@@ -54,6 +73,11 @@ export function EffectiveSetup({ persona, setup }: { persona: PersonaSnapshot; s
                   setup.disable_mcp.length ? ` (disabled: ${setup.disable_mcp.join(", ")})` : ""
                 }.`}
           </p>
+          {/* M4R Task 13 (M4S product review): the tool profile and the
+              egress M4S Task 11 records, as plain text. */}
+          {setup.tools !== undefined && <p className="small">{toolsLine(setup)}</p>}
+          {setup.egress !== undefined && <p className="small">{egressLine(setup)}</p>}
+          {/* end M4R Task 13 */}
           {setup.warnings.length > 0 && (
             <ul aria-label="Setup warnings" className="small">
               {setup.warnings.map((w, i) => (
