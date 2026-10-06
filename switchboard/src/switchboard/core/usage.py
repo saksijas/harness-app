@@ -17,9 +17,13 @@ messages (`UsageSample`), never from agent text.
   delta). Codex reports no cost: it is priced with `budget.codex_usd_per_mtok`
   (`estimated`), else `cost_source: none`; any other sample without a cost is
   `none` too. Either way the task's cost is incomplete for good.
-- Segments as Tasks 2 and 3 send them: Claude `<run>:<session id>` (a
-  resumed session continues its totals, so its first sample is a delta;
-  a ConversationResetMessage rolls the name itself), Codex the thread id.
+- Segments as Tasks 2 and 3 send them: Claude the session id (a resumed
+  session continues its totals, so its first sample is a delta; a
+  ConversationResetMessage rolls the name itself), Codex the thread id.
+  M4R Task 16 fix: a segment's last total is looked up across the task's
+  runs, not within one run: a correction, fix-up, rebuild or retry resumes
+  the previous build run's session in a NEW run, and its first sample
+  carries that session's totals so far (counted again in full before).
 - Tokens toward the cap: uncached input + output + cache writes (R13).
   Cache reads are recorded, never counted; reasoning is inside output.
 - A seq a segment already has (a Codex thread resumed after a daemon
@@ -162,22 +166,23 @@ def _raw_json(sample: UsageSample) -> str:
     return json.dumps({"sample": reported, "raw": kept}, sort_keys=True)
 
 
-def _current_segment(core: Core, run_id: str, segment: str) -> str:
+def _current_segment(core: Core, task_id: str, segment: str) -> str:
     """The segment the runtime's `segment` records into now: itself, or the
-    latest `<segment>~<n>` a missed reset started."""
+    latest `<segment>~<n>` a missed reset started (in any run of the task:
+    M4R Task 16 fix)."""
     row = core.conn.execute(
-        "SELECT segment FROM run_usage WHERE run_id = ? AND (segment = ?"
+        "SELECT segment FROM run_usage WHERE task_id = ? AND (segment = ?"
         " OR substr(segment, 1, ?) = ?) ORDER BY rowid DESC LIMIT 1",
-        (run_id, segment, len(segment) + 1, segment + RESET_MARK),
+        (task_id, segment, len(segment) + 1, segment + RESET_MARK),
     ).fetchone()
     return segment if row is None else row["segment"]
 
 
-def _reset_segment(core: Core, run_id: str, segment: str) -> str:
+def _reset_segment(core: Core, task_id: str, segment: str) -> str:
     (n,) = core.conn.execute(
-        "SELECT COUNT(DISTINCT segment) FROM run_usage WHERE run_id = ?"
+        "SELECT COUNT(DISTINCT segment) FROM run_usage WHERE task_id = ?"
         " AND substr(segment, 1, ?) = ?",
-        (run_id, len(segment) + 1, segment + RESET_MARK),
+        (task_id, len(segment) + 1, segment + RESET_MARK),
     ).fetchone()
     return f"{segment}{RESET_MARK}{n + 1}"
 
@@ -196,11 +201,13 @@ class _Baseline:
     )
 
 
-def _baseline(core: Core, run_id: str, segment: str) -> _Baseline:
+def _baseline(core: Core, task_id: str, segment: str) -> _Baseline:
+    """The segment's baseline across the task's runs (M4R Task 16 fix: a
+    later run resuming the session continues its totals)."""
     base = _Baseline()
     for row in core.conn.execute(
-        "SELECT * FROM run_usage WHERE run_id = ? AND segment = ? ORDER BY rowid DESC",
-        (run_id, segment),
+        "SELECT * FROM run_usage WHERE task_id = ? AND segment = ? ORDER BY rowid DESC",
+        (task_id, segment),
     ):
         sent = json.loads(row["raw_json"]).get("sample") or {}
         if base.total is None:
@@ -256,8 +263,8 @@ def record(core: Core, run: Run, sample: UsageSample, settings: BudgetSettings) 
     _check(sample)
     raw_json = _raw_json(sample)
     with core.tx():
-        segment = _current_segment(core, run.id, sample.segment)
-        base = _baseline(core, run.id, segment)
+        segment = _current_segment(core, run.task_id, sample.segment)
+        base = _baseline(core, run.task_id, segment)
         counts = {name: int(getattr(sample, name)) for name in COUNTERS}
         cost = None if sample.cost_usd is None else float(sample.cost_usd)
         went_down = False
@@ -274,7 +281,7 @@ def record(core: Core, run: Run, sample: UsageSample, settings: BudgetSettings) 
         if went_down:
             # A reset the runtime did not report: a new segment, its own
             # values (M4R spec §7.1), never a negative delta.
-            segment = _reset_segment(core, run.id, sample.segment)
+            segment = _reset_segment(core, run.task_id, sample.segment)
             counts = {name: int(getattr(sample, name)) for name in COUNTERS}
             cost = None if sample.cost_usd is None else float(sample.cost_usd)
             seq = sample.seq

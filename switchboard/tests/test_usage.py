@@ -763,7 +763,7 @@ async def test_claude_resume_continues_the_session_totals(harness, tmp_path):
         again, run.id, claude_result(totals=(400, 40, 5000, 100), cost=0.40)
     )
     got = rows(core, run.id)
-    assert {r["segment"] for r in got} == {f"{run.id}:sess-1"}
+    assert {r["segment"] for r in got} == {"sess-1"}
     assert [r["seq"] for r in got] == sorted(r["seq"] for r in got)
     assert [
         (r["input_tokens"], r["output_tokens"], r["cache_write_tokens"]) for r in got
@@ -776,7 +776,7 @@ async def test_claude_resume_continues_the_session_totals(harness, tmp_path):
 async def test_claude_total_down_then_base_name_samples(harness):  # (15)
     core = harness.core
     run = await started(harness)
-    base = f"{run.id}:sess-1"
+    base = "sess-1"
     await feed_claude(
         harness.manager,
         run.id,
@@ -848,7 +848,7 @@ async def test_claude_fallback_never_makes_a_later_total_negative(harness):
         claude_result(totals=(110, 12, 0, 0), cost=0.11),  # grew by less
     )
     got = rows(core, run.id)
-    assert {r["segment"] for r in got} == {f"{run.id}:sess-1"}  # not a reset
+    assert {r["segment"] for r in got} == {"sess-1"}  # not a reset
     assert all(r[k] >= 0 for r in got for k in usage.COUNTERS)
     assert got[-1]["input_tokens"] == got[-1]["output_tokens"] == 0
     assert task_totals(core, run.task_id) == (145, 0.11, False)
@@ -944,3 +944,87 @@ async def test_codex_thread_resume_restarting_from_zero(harness, tmp_path):  # (
     ]
     # Both sessions' final totals, once: (1100 + 250) + (350 + 40).
     assert task_totals(core, run.task_id)[0] == 1350 + 390
+
+
+# M4R Task 16 fix: a session resumed by a LATER RUN. AgentSteps resumes the
+# previous build run's session in a new run for every correction, fix-up,
+# rebuild and retry (`launch_for`: resume_session=prev.session_id), and a
+# plan revision resumes the planner's. Failure modes, written first:
+# 18. the new run's first Claude result, which carries the session's totals
+#     so far (CLI 2.1.285: "a resumed or forked session continues from the
+#     totals its transcript saved"), is counted in full: every turn of the
+#     earlier run counted again, at every correction cycle (scenario 7's
+#     E2E found it: the segment was `<run>:<session>`, and Core looked for a
+#     segment's last total within the run only);
+# 19. a Codex thread resumed by a later run, whose total continues, is
+#     counted in full; one whose total restarts from zero must still count
+#     its own values (the down-going rule, task-wide);
+# 20. two runs of one task in different sessions (a fresh session after a
+#     restart) share a baseline.
+
+
+async def test_a_later_run_resuming_the_claude_session_counts_its_own_turns(
+    harness,
+):  # (18)
+    core = harness.core
+    task = core.create_task("T", "app")
+    build = core.create_run(task.id, "claude", "worker", "claude-a", "/w", "b")
+    await feed_claude(
+        harness.manager,
+        build.id,
+        claude_result(totals=(100, 10, 1000, 50), cost=0.10),
+        claude_result(totals=(250, 30, 3000, 80), cost=0.25),
+    )
+    fix = core.create_run(task.id, "claude", "worker", "claude-a", "/w", "b")
+    await feed_claude(
+        harness.manager, fix.id, claude_result(totals=(400, 40, 5000, 100), cost=0.40)
+    )
+    assert [(r[0], r[2], r[3], r[4], r[5]) for r in counts(core, fix.id)] == [
+        ("sess-1", 150, 10, 2000, 20)
+    ]
+    assert rows(core, fix.id)[0]["cost_usd"] == pytest.approx(0.15)
+    # The session's final totals, once: 400 + 40 + 100 tokens, $0.40.
+    assert task_totals(core, task.id) == (540, 0.40, True)
+    assert dropped(core) == []
+
+
+@pytest.mark.parametrize("continues", [True, False])
+async def test_a_later_run_resuming_the_codex_thread_counts_its_own(
+    harness, continues
+):  # (19)
+    core = harness.core
+    first = codex_run(core)
+    await feed_codex(
+        harness.manager, first.id, codex_usage("thr_1", 1000, 400, 100, 30)
+    )
+    later = core.create_run(first.task_id, "codex", "worker", "codex-a", "/w", "b")
+    second = (1500, 500, 160, 40) if continues else (500, 100, 60, 10)
+    await feed_codex(harness.manager, later.id, codex_usage("thr_1", *second))
+    got = counts(core, later.id)
+    if continues:  # a delta against the first run's total
+        assert got == [("thr_1", 1, 400, 60, 100, 0)]
+        assert task_totals(core, first.task_id)[0] == (600 + 100) + (400 + 60)
+    else:  # its own values, in a new part of the segment
+        assert got == [("thr_1~1", 1, 400, 60, 100, 0)]
+        assert task_totals(core, first.task_id)[0] == (600 + 100) + (400 + 60)
+
+
+async def test_runs_in_different_sessions_never_share_a_baseline(harness):  # (20)
+    core = harness.core
+    task = core.create_task("T", "app")
+    one = core.create_run(task.id, "claude", "worker", "claude-a", "/w", "b")
+    two = core.create_run(task.id, "claude", "worker", "claude-a", "/w", "b")
+    await feed_claude(
+        harness.manager, one.id, claude_result(totals=(300, 30, 0, 0), cost=0.3)
+    )
+    await feed_claude(
+        harness.manager,
+        two.id,
+        claude_result("sess-2", totals=(100, 10, 0, 0), cost=0.1),
+    )
+    assert [r[0] for r in counts(core, two.id)] == ["sess-2"]
+    assert [(r[2], r[3]) for r in counts(core, two.id)] == [(100, 10)]
+    assert task_totals(core, task.id) == (440, 0.40, True)
+
+
+# end M4R Task 16 fix

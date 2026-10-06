@@ -23,11 +23,15 @@ from the totals its transcript saved, when it has them (so the first result
 already carries the earlier turns)"; "a mid-session /clear resets the running
 total"; "crash/startup-error results may carry zeroed usage"; `usage` is
 "MAIN AGENT LOOP ONLY ... per-turn". Hence:
-- a **segment is one session**, `<run>:<session id>`, not one connection: a
+- a **segment is one session**, `<session id>`, not one connection: a
   resumed connection continues its session's totals, so Core's delta against
   the previous sample of the segment stays right across resumes and daemon
-  restarts. A reset gives later messages a new session id, hence a new
-  segment; if the CLI kept the id, the connection rolls the segment itself.
+  restarts. M4R Task 16 fix: not one run either (it was `<run>:<session
+  id>`): a correction, fix-up, rebuild or retry resumes the previous build
+  run's session in a NEW run, and Core finds the segment's last total in the
+  task's earlier run (session ids are unique). A reset gives later messages
+  a new session id, hence a new segment; if the CLI kept the id, the
+  connection rolls the segment itself.
   A total that went down anyway (a transcript without saved totals) is Core's
   down-going rule (Task 4): a new segment, never a negative delta.
 - `seq` must therefore be unique across connections of one segment, after a
@@ -242,7 +246,7 @@ class ConnectionSignals:
 
     def segment(self, session_id: str | None) -> str:
         sid = session_id or f"c{self._nonce}"
-        base = f"{self.run_id}:{sid}"
+        base = sid  # M4R Task 16 fix: one session across runs (was run-prefixed)
         suffix = self._rolled.get(sid)
         return f"{base}:{suffix}" if suffix else base
 
