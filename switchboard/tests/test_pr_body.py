@@ -121,8 +121,10 @@ def test_huge_not_approved_keeps_the_identity_block():
     assert text.startswith("> **Not approved by review.**")
     assert "not approved" in text.split("<details>")[1]
     # the operator-allowed agent-config paths are never the part that is cut
+    # M4S Task 18 (deliberate change: agent or CI configuration wording)
     assert (
-        "**Agent configuration changed** (allowed by the operator): `.claude/a0" in text
+        "**Agent or CI configuration changed** (allowed by the operator): `.claude/a0"
+        in text
     )
     assert "and 970 more" in text and "and 470 more" in text
 
@@ -149,7 +151,9 @@ def test_not_approved_draft_body():
         agent_config_paths=[".codex/config.toml"],
     )
     text = b.render(inputs(not_approved=na))
-    assert "Agent configuration changed" in text and "`.codex/config.toml`" in text
+    # M4S Task 18 (deliberate change: agent or CI configuration wording)
+    assert "Agent or CI configuration changed" in text
+    assert "`.codex/config.toml`" in text
     assert text.startswith("> **Not approved by review.**")
     assert "after 5 correction cycles" in text and "`core/runs.py:41-58`" in text
     assert "**Critical**" in text and "(no file)" in text and "unit (exit" not in text
@@ -167,7 +171,9 @@ def test_not_approved_draft_body():
 def test_not_approved_without_config_paths_has_no_config_line():
     na = b.NotApproved(5, None, None, [], [])
     text = b.render(inputs(not_approved=na))
-    assert "Agent configuration changed" not in text
+    # M4S Task 18 (deliberate change: agent or CI configuration wording; the
+    # check covers the old and the new heading)
+    assert "configuration changed" not in text
     assert text.startswith("> **Not approved by review.**")
 
 
@@ -300,7 +306,11 @@ def test_single_line_fields_keep_plain_text_readable():
     [
         ("review", "**Unresolved review findings**"),
         ("validation", "**Unresolved validation failures**"),
-        ("agent_config", "**Unresolved corrections** (agent configuration denied)"),
+        # M4S Task 18 (deliberate change: agent or CI configuration wording)
+        (
+            "agent_config",
+            "**Unresolved corrections** (agent or CI configuration denied)",
+        ),
     ],
 )
 def test_not_approved_heading_names_its_source(source, heading):

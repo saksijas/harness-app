@@ -584,7 +584,8 @@ async def test_draft_with_agent_config_needs_an_allow(world):
     assert wf.status == "delivered"
     prs = world.prs()
     assert len(prs) == 1 and prs[0]["isDraft"] is True
-    assert "Agent configuration changed" in prs[0]["body"]
+    # M4S Task 18 (deliberate change: agent or CI configuration wording)
+    assert "Agent or CI configuration changed" in prs[0]["body"]
     assert ".codex/config.toml" in prs[0]["body"]
     last = [s for s in world.steps(p.wf_id) if s.kind == "publish"][-1]
     assert last.input["agent_config_allowed_by"] == q.id

@@ -442,12 +442,14 @@ test("agent-config gate lists its paths and answers with actions, never allow/de
     gate: "agent_config",
     paths: [".claude/settings.json", "AGENTS.md"],
     diff_stat: [{ path: ".claude/settings.json", added: 3, deleted: 1 }],
-    detail: "This draft PR would publish changes to agent configuration.",
+    // M4S Task 18 (deliberate change: agent or CI configuration wording)
+    detail: "This draft PR would publish changes to agent or CI configuration.",
     actions: ["allow", "manual", "cancel"],
     plan: {},
   };
   renderPage(<QuestionCard question={question({ ...WF, kind: "approval", body })} focused />);
-  const paths = screen.getByRole("list", { name: "Agent configuration paths" });
+  // M4S Task 18 (deliberate change: agent or CI configuration wording)
+  const paths = screen.getByRole("list", { name: "Agent or CI configuration paths" });
   expect(within(paths).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     ".claude/settings.json +3 −1",
     "AGENTS.md",

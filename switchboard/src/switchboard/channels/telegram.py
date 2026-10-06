@@ -31,6 +31,7 @@ from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import format_status, status_snapshot
 from switchboard.orchestrator.agent import mark_user_message_handled
 from switchboard.text import truncate
+from switchboard.workflow import exfil_scan  # M4S final fix A
 from switchboard.workflow import questions as wq  # M4 Task 9
 
 # M4 Task 9
@@ -56,6 +57,33 @@ ORCHESTRATOR_OFF = (
     "The orchestrator is off. Use /status, /inbox, /stop <run_id> or the web page."
 )
 INVALID_BUTTON = "That button is no longer valid."
+# M4S final fix A (C1): every message leaves through `post`, and many carry
+# agent text (orchestrator replies, workers' questions, plan summaries,
+# packets). One the secret-class scan flags is withheld: Telegram gets a
+# notice with the redacted findings and the dashboard link (where the
+# recorded original is), never the text, and no buttons (nobody answers a
+# question unseen). The Rule-of-Two probe checks `outgoing` itself.
+WITHHELD = (
+    "[switchboard] Possible secret or data leak: a message was withheld from "
+    "Telegram ({found}). Read it on the dashboard: {link}"
+)
+TELEGRAM_LABEL = "(Telegram message)"
+
+
+def outgoing(
+    text: str, buttons: Buttons | None, base_url: str
+) -> tuple[str, Buttons | None]:
+    """What Telegram gets for `text`: itself, or the withheld notice."""
+    scan = exfil_scan.scan_published([(TELEGRAM_LABEL, text)])
+    if not scan.findings:
+        return text, buttons
+    kinds = ", ".join(sorted({f.kind for f in scan.findings}))
+    n = len(scan.findings)
+    found = f"{n} finding{'' if n == 1 else 's'}: {kinds}"
+    return WITHHELD.format(found=found, link=f"{base_url.rstrip('/')}/"), None
+
+
+# end M4S final fix A
 
 
 def already_answered_text(q: Question) -> str:
@@ -121,6 +149,7 @@ class TelegramChannel:
     ) -> None:
         if message_id is not None:
             self._queued.add(message_id)
+        text, buttons = outgoing(text, buttons, self.base_url)  # M4S final fix A
         self._outbox.put_nowait(Outgoing(text, buttons, message_id, reply_to))
 
     async def send_to_user(self, text: str) -> None:

@@ -83,8 +83,9 @@ async def test_build_spec_gets_the_hook_on_every_tool(tmp_path) -> None:
     assert list(client.options.hooks) == ["PreToolUse"]
     [matcher] = client.options.hooks["PreToolUse"]
     assert matcher.matcher is None and len(matcher.hooks) == 1
-    # the repo's settings still load: the hook overrides, it does not hide them
-    assert client.options.setting_sources == ["project"]
+    # M4S Task 19 (deliberate change; was ["project"], "the repo's settings
+    # still load"): no setting source loads; the hook stays, defence in depth.
+    assert client.options.setting_sources == []
     # the function itself, for any capability
     for capability in ("build", "read_only"):
         hooks = _capability_hooks(replace(s, capability=capability))

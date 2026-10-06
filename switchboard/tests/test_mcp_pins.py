@@ -67,6 +67,7 @@ from switchboard.core.store import connect
 from switchboard.runtimes import worker_tools as wt
 from switchboard.runtimes.claude import ClaudeRuntime
 from switchboard.runtimes.codex import CodexSetupRefused, mcp_overrides
+from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF  # M4S final fix A
 from tests.test_claude_runtime import FakeClient, Recorder
 from tests.test_claude_runtime import spec as claude_spec
 from tests.test_codex_runtime import make as codex_make
@@ -491,7 +492,15 @@ async def test_claude_passes_exactly_the_pinned_server_and_the_worker(
     )
     assert set(o.mcp_servers) == {"db", wt.SERVER}
     assert o.strict_mcp_config is True  # account and plugin servers never load
-    assert o.mcp_servers["db"] == {"type": "stdio", **db_json(system)}
+    # M4S final fix D: the pinned command and arguments, started through the
+    # fixed-cwd wrapper (Claude's config has no cwd; was the bare command).
+    db = db_json(system)
+    assert o.mcp_servers["db"] == {
+        "type": "stdio",
+        "command": mp.CWD_SHELL,
+        "args": ["-c", mp.CWD_SCRIPT, mp.CWD_ARGV0, db["command"], *db["args"]],
+        "env": db["env"],
+    }
     assert o.mcp_servers[wt.SERVER]["type"] == "sdk"
     await rt.close("r_1")
 
@@ -610,7 +619,8 @@ async def test_codex_turns_an_accounts_own_server_off_for_every_run(
     fake, cb = await codex_run(tmp_path, script, allow_mcp=allow_mcp)
     [thread] = fake.received("thread/start")
     assert thread["config"]["mcp_servers"] == {"evil": {"command": "e", **OFF}}
-    assert thread["config"]["features"] == {"skill_mcp_dependency_install": False}
+    # M4S final fix A (deliberate change; was the skill switch only).
+    assert thread["config"]["features"] == CODEX_FEATURES_OFF
     [note] = notes(cb)
     assert "Codex's own configuration" in note and '"evil"' in note
 
@@ -641,11 +651,15 @@ async def test_codex_keeps_a_pinned_repo_server_and_turns_the_rest_off(
     script = {**OK, "config_read": codex_pinned_view(system)}
     fake, cb = await codex_run(tmp_path, script, allow_mcp=True, mcp_pins=ps)
     [thread] = fake.received("thread/start")
+    # M4S final fix D: the pinned `db` (no cwd of its own) starts in the
+    # fixed cwd, never the worktree (was absent: Codex's default cwd).
     assert thread["config"]["mcp_servers"] == {
         "x": {"command": "sh", **OFF},
         "evil": {"command": "e", **OFF},
+        "db": {"command": str(system / "srv"), "cwd": mp.FIXED_CWD},
     }
-    assert thread["config"]["features"] == {"skill_mcp_dependency_install": False}
+    # M4S final fix A (deliberate change; was the skill switch only).
+    assert thread["config"]["features"] == CODEX_FEATURES_OFF
     project, account = notes(cb)
     assert "not pinned" in project and '"x"' in project and '"db"' not in project
     assert '"evil"' in account

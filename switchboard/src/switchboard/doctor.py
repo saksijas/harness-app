@@ -19,6 +19,7 @@ import pwd
 import re
 import secrets
 import shlex
+import sqlite3  # M4S Task 14
 import stat
 import subprocess
 import sys
@@ -28,6 +29,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit  # M4S Task 14
 
 import yaml  # M3c Task 9 fixes: repos_file_check
 from claude_agent_sdk import (
@@ -39,7 +41,9 @@ from claude_agent_sdk import (
     ToolUseBlock,
 )
 
+from switchboard import egress_cli  # M4S Task 14
 from switchboard.config import TELEGRAM_TOKEN_ENV, Config
+from switchboard.core import worktrees  # M4S Task 14
 from switchboard.core.agent_setup import (
     claude_env_problem,
     codex_trust_toml,
@@ -48,9 +52,19 @@ from switchboard.core.agent_setup import (
 )
 from switchboard.core.plugins import scan_plugins
 from switchboard.core.worktrees import config_includes, worktree_config_enabled
+from switchboard.egress import render as egress_render  # M4S Task 14
+from switchboard.egress.hosts import UPLOAD_CAPABLE  # M4S Task 14
 from switchboard.orchestrator import claude_brain
 from switchboard.runtimes.claude import ClaudeRuntime
+from switchboard.runtimes.egress import (  # M4S Task 14
+    INSTALLED_DIR,
+    NETNS_DIR,
+    PROXY_PORT,  # M4S final fix B
+)
 from switchboard.runtimes.home_confine import home_confinement
+
+# M4S Task 14: bound at import (tests stand a stub in for the module).
+from switchboard.workflow.validation import NETWORK_REFUSED, network_commands
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 CODEX_VERSION_RE = re.compile(r"codex-cli \d+\.\d+\.\d+")
@@ -298,7 +312,21 @@ def _sandbox(config: Config) -> Check:
             # (home_read_allow, a repo path, worktree_root); report, not crash.
             return Check("sandbox", False, f"{exc} (fix it in the config)")
         if settings is None:
-            return Check("sandbox", False, "sandbox.enabled is false")
+            # M4S Task 14: the fix; a server's config load refuses it (Task 4)
+            if config.settings.worker_user:
+                return Check(
+                    "sandbox", False,
+                    "sandbox.enabled is false: the Claude Bash sandbox is "
+                    "required in server mode (M4S); fix: set sandbox.enabled: "
+                    "true",
+                )  # fmt: skip
+            return Check(
+                "sandbox", False,
+                "sandbox.enabled is false: on a laptop the Bash sandbox is the "
+                "only limit on what commands reach and read (M4S); fix: set "
+                "sandbox.enabled: true",
+            )  # fmt: skip
+            # end M4S Task 14
         safe = (
             settings.get("autoAllowBashIfSandboxed") is False
             and settings.get("allowUnsandboxedCommands") is False
@@ -915,6 +943,55 @@ def _codex_trust(config: Config, runner: Runner) -> list[Check]:
     return checks
 
 
+# M4S Task 19: Codex repo trust is off by design (runtimes/repo_context):
+# every thread marks the checkout and its repository untrusted, so the line
+# no longer advises trusting it. `_codex_trust` above is UNUSED since then
+# (kept, never deleted). Plus a WARN per account that takes its model key
+# from the daemon env (config.AccountConfig.model_key_env).
+CODEX_UNTRUSTED = (
+    "untrusted by design: every Codex thread marks {path} untrusted, so its "
+    "checkout's AGENTS.md, .codex/ and skills never load; the AGENTS.md of "
+    "the base branch reaches agents as data. No trust entry is needed."
+)
+MODEL_KEY_ENV = (
+    "{alias} takes its model credential from ${name} (model_key_env), not "
+    "only its account dir: every sandboxed command its runs start inherits "
+    "it, and on macOS any process of yours can read the CLI's launch env. "
+    "Prefer the account dir's login and drop model_key_env (on a server, "
+    "sudo's env_reset drops the name anyway)."
+)
+
+
+def _codex_untrusted(config: Config) -> list[Check]:
+    codex = [a for a in config.accounts if a.provider == "codex"]
+    return [
+        Check(
+            f"codex trust {repo.alias}/{account.alias}",
+            True,
+            CODEX_UNTRUSTED.format(path=repo.path),
+        )
+        for repo in config.repos
+        if (repo.path / "AGENTS.md").is_file() or (repo.path / ".codex").is_dir()
+        for account in codex
+    ]
+
+
+def _model_key_envs(config: Config) -> list[Check]:
+    return [
+        Check(
+            f"model key env {a.alias}",
+            True,
+            MODEL_KEY_ENV.format(alias=a.alias, name=a.model_key_env),
+            warn=True,
+        )
+        for a in config.accounts
+        if a.model_key_env
+    ]
+
+
+# end M4S Task 19
+
+
 # M3c Task 8: GitHub auth for the daemon only.
 GH_ENV_NAMES = (
     "GH_TOKEN",
@@ -1387,26 +1464,18 @@ def _repo_delivery(
             f"({DELIVERY_DOC})",
         )  # fmt: skip
     problems: list[str] = []
-    net = [c.name for c in repo.validation.commands if c.network]
-    if platform == "darwin" and net and not repo.validation.macos_network:
+    # M4S Task 14: validation is always offline (Task 9) and the old
+    # macos_network / linux_network opt-ins are UNUSED, so a `network: true`
+    # command makes the repo undeliverable on every platform (admission
+    # refuses it). Was: per platform, advice to set the opt-in, which no
+    # longer opens anything.
+    net = network_commands(repo.validation)
+    if net:
         problems.append(
-            f"{', '.join(net)} has network: true, which a macOS laptop refuses "
-            "without the repo's opt-in; fix: set `validation.macos_network: true` "
-            "(sandbox-exec cannot confine an open network) or drop network"
+            f"{', '.join(net)} has network: true, which deliveries refuse "
+            f"(validation runs offline); fix: {NETWORK_REFUSED}"
         )
-    # M4 final security review (I3): a Linux laptop needs its own opt-in.
-    laptop = config.settings.worker_user is None
-    if (
-        laptop
-        and platform.startswith("linux")
-        and net
-        and not (repo.validation.linux_network)
-    ):
-        problems.append(
-            f"{', '.join(net)} has network: true, which a Linux laptop refuses "
-            "without the repo's opt-in; fix: set `validation.linux_network: true` "
-            "(the command runs as you) or drop network"
-        )
+    # end M4S Task 14
     try:
         origin_url = _run_git(
             repo.path, ["config", "--local", "--no-includes", "--get",
@@ -1478,6 +1547,1227 @@ def delivery_checks(
 # end M4 Task 10
 
 
+# M4S Task 14: the security lines (M4S spec §5.5-§5.7, §6.3, §7, §8, §9,
+# §12, §13). run_checks adds them before its laptop return:
+# - server: `egress namespaces`, `egress probe`, `egress backstop`,
+#   `worker credentials`;
+# - laptop: `egress` (spec §5.5's text, always WARN), `git credential
+#   helper`, `git config guard`;
+# - both: `upload-capable hosts`, `sandbox domains`, `validation network`,
+#   `codex account mcp`, `mcp pins`, `rule of two`.
+# On a server doctor runs as root: the probe enters each namespace through
+# the root launcher and nft lists the host's table. A line names paths,
+# hosts, aliases, setting kinds and labels, never a file's content, a
+# setting's value, an env value or what the evaluator captured. The
+# database is opened read-only: Core stays its only writer.
+
+NFT = "/usr/sbin/nft"
+NFT_FILE = "/etc/switchboard/switchboard.nft"  # deploy/switchboard.nft
+SYSTEMCTL = "systemctl"
+ENV = "/usr/bin/env"
+SYSTEM_GITCONFIG = Path("/etc/gitconfig")
+# deploy/egress-probe's allowed host: it cannot read the 0640 hosts file, so
+# it assumes a model host every namespace allows by default (plan Decisions).
+PROBE_HOST = "api.anthropic.com"
+# Spec §5.5, verbatim (one line).
+LAPTOP_EGRESS = (
+    "laptop best effort — Claude Bash limited to each repo's egress.hosts; no "
+    "web tools; Codex sandbox offline; validation offline. NOT enforced: "
+    "approved command escapes, excluded_commands, the CLI processes' own "
+    "connections. Use server mode for unattended Linear intake."
+)
+LAPTOP_EGRESS_OFF = (
+    "egress.mode off — the Claude Bash sandbox allows "
+    "sandbox.network_allowed_domains for every run, as before M4S; no web "
+    "tools; Codex sandbox offline; validation offline. NOT enforced: a "
+    "per-repo host list, approved command escapes, excluded_commands, the CLI "
+    "processes' own connections. fix: set egress.mode: auto"
+)
+UPLOAD_FIX = (
+    "fix: list a read-only mirror (devpi, Verdaccio in read-only mode, an "
+    "internal Artifactory) in egress.hosts instead of the public host"
+)
+# Spec §7.1: what a worker home must not hold (besides ~/.ssh/known_hosts).
+WORKER_CREDENTIAL_PATHS = (
+    ".git-credentials",
+    ".netrc",
+    ".config/gh",
+    ".config/git/credentials",
+    ".docker/config.json",
+    ".npmrc",
+)
+WORKER_GIT_CONFIGS = (".gitconfig", ".config/git/config")
+WORKER_RC_FILES = (".bashrc", ".profile")
+MAX_RC_BYTES = 1 << 20
+MAX_ACCOUNT_TOML = 256 * 1024
+# Hosts a `git push` with the operator's helper reaches (plus each repo's
+# own origin host).
+GIT_HOSTS = frozenset(
+    {"github.com", "ssh.github.com", "gitlab.com", "bitbucket.org", "codeberg.org"}
+)
+# Helpers backed by the OS credential store (the Keychain on macOS).
+STORE_HELPERS = ("osxkeychain", "manager", "manager-core", "libsecret", "wincred")
+_OIF_LO = re.compile(r'\boif(?:name)?\s*!=\s*"?lo"?(?![\w.-])')
+_SCP_HOST = re.compile(r"^(?:[^@/\s]+@)?([^:/\s]+):")
+# M4S final fix B: the loopback rules of deploy/switchboard.nft (`nft list`
+# may print a protocol by name or number).
+_L4_NOT_TCP = re.compile(r"\bl4proto\s*!=\s*(?:tcp|6)(?![\w.-])")
+_DPORT_NOT_PROXY = re.compile(rf"\btcp\s+dport\s*!=\s*{PROXY_PORT}(?![\w.-])")
+# end M4S final fix B
+
+
+def worker_home(user: str) -> Path:
+    """A user's home from the passwd database; KeyError if there is none."""
+    return Path(pwd.getpwnam(user).pw_dir)
+
+
+@dataclass(frozen=True)
+class SecurityHost:
+    """Where the security lines look. Tests pass temp dirs, homes and fakes.
+    `runner` None: run_checks' runner; `assess` None: the real Rule-of-Two
+    evaluator (security/probe.assess_sync, capturing fakes, no CLI)."""
+
+    installed_dir: Path = INSTALLED_DIR
+    netns_dir: Path = NETNS_DIR
+    system_gitconfig: Path = SYSTEM_GITCONFIG
+    home_of: Callable[[str], Path] = worker_home
+    runner: Runner | None = None
+    assess: Callable[..., Any] | None = None
+
+
+def default_security_host(config: Config) -> SecurityHost:
+    """This host's paths and tools."""
+    return SecurityHost()
+
+
+def security_checks(
+    config: Config,
+    runner: Runner,
+    *,
+    security: SecurityHost,
+    environ: Mapping[str, str] | None = None,
+    uid_of: Callable[[str], int] | None = None,
+) -> list[Check]:
+    """The M4S lines for this mode, in a fixed order. `environ`: what the
+    daemon's runtimes would read (the evaluator's CLI env)."""
+    run = security.runner or runner
+    server = bool(config.settings.worker_user)
+    checks: list[Check] = []
+    if server:
+        namespaces, rows = _egress_namespaces(config, run, security)
+        checks += [
+            namespaces,
+            _egress_probe(config, run, rows),
+            _egress_backstop(config, run, uid_of or lookup_uid),
+        ]
+        checks.append(_claude_seccomp(config, security))  # M4S final fix B
+    else:
+        checks.append(_laptop_egress(config))
+    checks += [_upload_hosts(config), _sandbox_domains(config)]
+    checks += _egress_hosts(config)  # M4S final fix B (P4)
+    checks.append(_validation_network(config))
+    if server:
+        checks.append(_worker_credentials(config, run, security))
+    else:
+        checks.append(_git_credential_helper(config, run))
+    # Without a Codex account there is no line (no "codex" check at all then).
+    account_mcp, views = _codex_account_mcp(config)
+    checks += [account_mcp] if account_mcp is not None else []
+    checks.append(_mcp_pins(config))
+    if not server:
+        checks.append(_git_config_guard(config))
+    checks.append(_rule_of_two(config, security, environ, views))
+    # M4S final fix D: only for repos with workflows at the default branch.
+    if (ci := _ci_secrets(config)) is not None:
+        checks.append(ci)
+    # end M4S final fix D
+    return checks
+
+
+# --- egress (server: spec §5.3, §5.4; laptop: §5.5) ---------------------------
+
+
+def _socket_state(run: Runner, unit: str) -> str:
+    """`systemctl is-active`'s word (egress_cli.socket_state, through run)."""
+    words = run([SYSTEMCTL, "is-active", unit]).stdout.split()
+    return words[0][:32] if words else "unknown"
+
+
+def _egress_namespaces(
+    config: Config, run: Runner, security: SecurityHost
+) -> tuple[Check, list[Any] | None]:
+    name = "egress namespaces"
+    try:
+        rows = egress_cli.namespace_status(
+            config,
+            installed_dir=security.installed_dir,
+            netns_dir=security.netns_dir,
+            is_active=lambda unit: _socket_state(run, unit),
+        )
+        gone = egress_cli.unwanted(config, security.installed_dir)
+    except ValueError as exc:  # a delivery repo's alias names no namespace
+        return Check(name, False, str(exc)), None
+    left = "".join(f"; no longer wanted: {ns} (left in place)" for ns in gone)
+    bad = [
+        f"{r.ns}: {r.problem}" if r.problem else f"{r.ns}: proxy socket {r.socket}"
+        for r in rows
+        if not r.ok
+    ]
+    if bad:
+        fix = f"fix: switchboard egress render && {egress_cli.setup_command(config)}"
+        return Check(name, False, f"{'; '.join(bad)}{left}; {fix}"), rows
+    spaces = ", ".join(r.ns for r in rows)
+    return Check(
+        name, True,
+        f"{spaces}: installed, hosts as `switchboard egress render` writes them, "
+        f"proxy sockets active{left}",
+    ), rows  # fmt: skip
+
+
+def _probe_fix(config: Config, ns: str, key: str | None, text: str) -> str:
+    if key == "allowed_connect":
+        hosts = egress_render.namespaces_for(config).get(ns, ())
+        if "got '403'" in text and PROBE_HOST not in hosts:
+            return (
+                f"{PROBE_HOST} is not in egress.model_hosts, and the probe uses it "
+                "as its allowed host (it cannot read the hosts file): add it back "
+                "to egress.model_hosts.claude, then render and run egress-setup"
+            )
+        return (
+            f"the proxy of {ns} did not tunnel {PROBE_HOST}: check `systemctl "
+            f"status switchboard-egress@{ns}.socket` and that proxy's journal"
+        )
+    if key == "denied_connect":
+        return (
+            f"the proxy of {ns} tunnelled a host nobody listed: its hosts file is "
+            "not the rendered one; run `switchboard egress render`, then egress-setup"
+        )
+    if key in ("direct_tcp", "udp_dns", "resolver"):
+        return (
+            f"{ns} has a way out besides its proxy; it must have no interface but "
+            f"lo (`ip -n {ns} addr`): restart switchboard-netns@{ns}.service, then "
+            "run egress-setup"
+        )
+    # M4S final fix B (C2)
+    if key in ("dbus_socket", "resolved_socket"):
+        return (
+            f"a host daemon answers over its Unix socket inside {ns} (a name "
+            "resolved through it leaves the host): install the current "
+            "deploy/sb-netns-exec and deploy/egress-probe in "
+            "/usr/local/libexec/switchboard (the launcher masks /run in a "
+            "private mount namespace)"
+        )
+    # end M4S final fix B
+    argv = " ".join(egress_cli.probe_argv(ns))
+    return f"run `{argv}` as root and fix what it says"
+
+
+def _egress_probe(config: Config, run: Runner, rows: list[Any] | None) -> Check:
+    """Spec §13: per namespace, `sb-netns-exec <ns> probe --` as root; its
+    JSON line must show the namespace sealed (egress_cli.probe_problems)."""
+    name = "egress probe"
+    if rows is None:
+        return Check(
+            name, False,
+            "not run: the egress namespaces cannot be named (see `egress "
+            "namespaces`)",
+        )  # fmt: skip
+    problems: list[str] = []
+    fixes: list[str] = []
+    sealed: list[str] = []
+    for r in rows:
+        if r.problem is not None:
+            problems.append(f"{r.ns}: not probed (not ready: see `egress namespaces`)")
+            continue
+        res = run(egress_cli.probe_argv(r.ns))
+        if res.returncode != 0:
+            problems.append(f"{r.ns}: the probe did not run ({_reason(res)})")
+            fixes.append(_probe_fix(config, r.ns, None, ""))
+            continue
+        found = egress_cli.probe_problems(res.stdout)
+        if not found:
+            sealed.append(r.ns)
+        for text in found:
+            key = next(
+                (
+                    k
+                    for k, what in egress_cli.PROBE_CHECKS.items()
+                    if text.startswith(f"{what}:")
+                ),
+                None,
+            )
+            problems.append(f"{r.ns} {key}: {text}" if key else f"{r.ns}: {text}")
+            fixes.append(_probe_fix(config, r.ns, key, text))
+    if problems:
+        fix = "; ".join(dict.fromkeys(fixes)) or "fix the namespaces first"
+        return Check(name, False, f"{'; '.join(problems)}; fix: {fix}")
+    return Check(
+        name, True,
+        f"{', '.join(sealed)}: CONNECT {PROBE_HOST} 200, example.com 403; direct "
+        "TCP, UDP 53 and name resolution blocked"
+        # M4S final fix B (C2)
+        "; the D-Bus and systemd-resolved sockets masked",
+    )  # fmt: skip
+
+
+def _egress_backstop(
+    config: Config, run: Runner, uid_of: Callable[[str], int]
+) -> Check:
+    """Spec §5.3: `meta skuid { workers } oif != "lo" drop` is loaded, so a
+    worker process in the host namespace reaches loopback only; (M4S final
+    fix B) and the loopback drops (`meta l4proto != tcp`, `tcp dport !=
+    3128`), so only TCP to the proxy port. `nft list` may print a user by
+    name (quoted or not) or by uid."""
+    name = "egress backstop"
+    s = config.settings
+    users = list(dict.fromkeys(u for u in (s.worker_user, s.codex_worker_user) if u))
+    want = ", ".join(users)
+    fix = f"fix: nft -f {NFT_FILE} (deploy/switchboard.nft)"
+    res = run([NFT, "list", "table", "inet", "switchboard"])
+    if res.returncode != 0:
+        return Check(
+            name, False,
+            f"the nftables table inet switchboard is not loaded ({_reason(res)}): "
+            f"nothing stops {want} reaching the network from the host namespace; "
+            f"{fix}",
+        )  # fmt: skip
+    patterns = []
+    for user in users:
+        alternatives = [re.escape(user)]
+        with contextlib.suppress(KeyError, TypeError, ValueError):
+            alternatives.append(str(int(uid_of(user))))
+        patterns.append(
+            re.compile(r'(?<![\w.-])"?(?:' + "|".join(alternatives) + r')"?(?![\w.-])')
+        )
+    # M4S final fix B: loopback is closed too, but for TCP to the proxy port
+    # (was: the oif rule alone passed, and loopback stayed open).
+    off_lo = lo_other = lo_tcp = False
+    for line in res.stdout.splitlines():
+        words = line.split()
+        if "skuid" not in words or "drop" not in words:
+            continue
+        if not all(p.search(line) for p in patterns):
+            continue
+        off_lo = off_lo or bool(_OIF_LO.search(line))
+        lo_other = lo_other or bool(_L4_NOT_TCP.search(line))
+        lo_tcp = lo_tcp or bool(_DPORT_NOT_PROXY.search(line))
+    if off_lo and lo_other and lo_tcp:
+        return Check(
+            name, True,
+            f"loaded: {want} reach only 127.0.0.1:{PROXY_PORT} (TCP) from the "
+            'host namespace (meta skuid ... oif != "lo" drop, meta l4proto != '
+            f"tcp drop, tcp dport != {PROXY_PORT} drop)",
+        )  # fmt: skip
+    if off_lo:
+        return Check(
+            name, False,
+            f"loaded, but loopback is open: {want} reach every local service "
+            "from the host namespace, systemd-resolved's stub (127.0.0.53:53) "
+            "included, which resolves any name (a way out); the current "
+            "deploy/switchboard.nft drops all but TCP to port "
+            f"{PROXY_PORT} on lo; {fix}",
+        )  # fmt: skip
+    # end M4S final fix B
+    return Check(
+        name, False,
+        f"no rule drops what {want} send out of the host namespace (`meta skuid "
+        f'{{ {want} }} oif != "lo" drop`): a hop without its namespace, a launcher '
+        f"bug or the check-worker would reach the network; {fix}",
+    )  # fmt: skip
+
+
+def _laptop_egress(config: Config) -> Check:
+    if config.settings.egress.mode == "off":
+        return Check("egress", True, LAPTOP_EGRESS_OFF, warn=True)
+    return Check("egress", True, LAPTOP_EGRESS, warn=True)
+
+
+def _upload_hosts(config: Config) -> Check:
+    """Spec §5.6 (S11): an allowed host is reachable for any purpose."""
+    name = "upload-capable hosts"
+    s = config.settings
+    found = [
+        f"every role can upload to {h} (egress.model_hosts) with any token it has "
+        "or finds"
+        for h in s.egress.all_model_hosts()
+        if h in UPLOAD_CAPABLE
+    ]
+    # M4S final fix B (P4): on a server the list never reaches the namespace
+    # proxy (was: the laptop text in both modes).
+    if s.worker_user:
+        found += [
+            f"{h} is in sandbox.network_allowed_domains, which does not reach the "
+            "namespace proxy on a server (no builder uploads to it there); move it "
+            "to the egress.hosts of the repos that need it and empty the list"
+            for h in s.sandbox.network_allowed_domains
+            if h in UPLOAD_CAPABLE
+        ]
+    else:
+        found += [
+            f"every builder can upload to {h} (sandbox.network_allowed_domains) "
+            "with any token it has or finds"
+            for h in s.sandbox.network_allowed_domains
+            if h in UPLOAD_CAPABLE
+        ]
+    # end M4S final fix B
+    found += [
+        f"builders of {repo.alias} can upload to {h} with any token they have or find"
+        for repo in config.repos
+        for h in repo.egress.hosts
+        if h in UPLOAD_CAPABLE
+    ]
+    if found:
+        return Check(name, True, f"{'; '.join(found)}; {UPLOAD_FIX}", warn=True)
+    return Check(
+        name, True,
+        f"no repo or model host takes uploads ({', '.join(sorted(UPLOAD_CAPABLE))})",
+    )  # fmt: skip
+
+
+def _sandbox_domains(config: Config) -> Check:
+    """Spec §12: network_allowed_domains reaches every builder of every repo."""
+    name = "sandbox domains"
+    extra = config.settings.sandbox.network_allowed_domains
+    # M4S final fix B (P4): on a server the namespace proxy allows the model
+    # hosts and the repo's egress.hosts only; this list never reaches it.
+    if extra and config.settings.worker_user:
+        return Check(
+            name, True,
+            f"sandbox.network_allowed_domains lists {', '.join(extra)}, but on a "
+            "server it does not reach the namespace proxy: a builder's proxy "
+            "allows the model hosts and its repo's egress.hosts only, so these "
+            "hosts get 403. fix: move each host to the egress.hosts of the repos "
+            "that need it and empty the list, then `switchboard egress render` "
+            f"and `{egress_cli.setup_command(config)}`",
+            warn=True,
+        )  # fmt: skip
+    # end M4S final fix B
+    if extra:
+        return Check(
+            name, True,
+            f"sandbox.network_allowed_domains adds {', '.join(extra)} to every "
+            "builder run of every repo; prefer per-repo egress.hosts. fix: move "
+            "each host to the egress.hosts of the repos that need it and empty "
+            "the list",
+            warn=True,
+        )  # fmt: skip
+    return Check(
+        name, True,
+        "sandbox.network_allowed_domains is empty: a builder gets its own repo's "
+        "egress.hosts only",
+    )  # fmt: skip
+
+
+# M4S final fix B (P4)
+def _egress_hosts(config: Config) -> list[Check]:
+    """One line per delivery repo (a builder namespace): a WARN when its
+    egress.hosts is empty, so its builders reach the model hosts only and
+    installing dependencies fails."""
+    server = bool(config.settings.worker_user)
+    then = (
+        f", then `switchboard egress render` and `{egress_cli.setup_command(config)}`"
+        if server
+        else ""
+    )
+    lines = []
+    for repo in config.repos:
+        if not egress_render.has_builder_namespace(repo):
+            continue
+        name = f"egress hosts {repo.alias}"
+        if repo.egress.hosts:
+            listed = ", ".join(repo.egress.hosts)
+            detail = f"builders of {repo.alias} reach {listed} besides the model hosts"
+            lines.append(Check(name, True, detail))
+            continue
+        detail = (
+            f"{repo.alias} is a delivery repo but its egress.hosts is empty: "
+            "its builders reach the model hosts only, so installing "
+            "dependencies (pip, npm, cargo) fails. fix: add the exact hosts its "
+            "builds need (a package registry, better a read-only mirror) to "
+            f"the egress.hosts of {repo.alias} in repos.yaml{then}"
+        )
+        lines.append(Check(name, True, detail, warn=True))
+    return lines
+
+
+# Claude's Linux Bash sandbox blocks new Unix sockets (socket(AF_UNIX)) only
+# through its seccomp helper, apply-seccomp. The CLI (2.1.28x) looks for it
+# under a global npm install of @anthropic-ai/sandbox-runtime (`npm root -g`,
+# /usr/lib/node_modules, /usr/local/lib/node_modules, the user's ~/.npm and
+# ~/.npm-global lib dirs) and only logs when it is missing; sandboxed
+# commands then reach every Unix socket they can see. Tests replace the
+# roots, the architecture and the stat.
+SECCOMP_ROOTS = ("/usr/lib/node_modules", "/usr/local/lib/node_modules")
+SECCOMP_HOME_ROOTS = (".npm/lib/node_modules", ".npm-global/lib/node_modules")
+SECCOMP_REL = "@anthropic-ai/sandbox-runtime/vendor/seccomp/{arch}/apply-seccomp"
+SECCOMP_FIX = (
+    "npm install -g @anthropic-ai/sandbox-runtime (as root, so the helper is "
+    "root-owned under /usr/lib/node_modules or /usr/local/lib/node_modules)"
+)
+
+
+def seccomp_arch() -> str | None:
+    """The CLI's name for this machine's architecture, or None (no helper)."""
+    import platform
+
+    machine = platform.machine().lower()
+    return {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
+        machine
+    )
+
+
+def stat_helper(path: str) -> os.stat_result:
+    """stat() of a seccomp helper (follows symlinks: the real file)."""
+    return os.stat(path)
+
+
+def _claude_seccomp(config: Config, security: "SecurityHost") -> Check:
+    name = "claude seccomp helper"
+    arch = seccomp_arch()
+    if arch is None:
+        return Check(
+            name, True,
+            "no apply-seccomp build exists for this architecture (x64 and arm64 "
+            "only): Claude's Bash sandbox runs without its Unix socket filter; "
+            "the launcher's mask of the host's daemon sockets is the only guard",
+            warn=True,
+        )  # fmt: skip
+    roots = [Path(r) for r in SECCOMP_ROOTS]
+    user = config.settings.worker_user
+    with contextlib.suppress(KeyError, OSError, TypeError):
+        home = security.home_of(user)
+        roots += [home / rel for rel in SECCOMP_HOME_ROOTS]
+    rel = SECCOMP_REL.format(arch=arch)
+    for root in roots:
+        path = root / rel
+        if not path.is_file():
+            continue
+        try:
+            st = stat_helper(str(path))
+        except OSError:
+            continue
+        if st.st_uid != 0 or st.st_mode & 0o022:
+            return Check(
+                name, True,
+                f"the CLI uses {path}, owned by uid {st.st_uid} or group/world-"
+                "writable: the worker can replace it with one that filters "
+                f"nothing; fix: {SECCOMP_FIX}, then remove that copy",
+                warn=True,
+            )  # fmt: skip
+        return Check(
+            name, True,
+            f"{path}: Claude's Bash sandbox blocks new Unix sockets (seccomp)",
+        )  # fmt: skip
+    looked = ", ".join(str(r) for r in roots)
+    return Check(
+        name, True,
+        f"apply-seccomp ({arch}) not found under {looked}: Claude's Bash sandbox "
+        "then runs without its Unix socket filter (the CLI only logs it), so "
+        "sandboxed commands reach every Unix socket they can see (the launcher "
+        "masks the host's daemon sockets under /run, not those elsewhere). A CLI "
+        "build that embeds the helper needs none (live checklist L26 tells). "
+        f"fix: {SECCOMP_FIX}",
+        warn=True,
+    )  # fmt: skip
+
+
+# end M4S final fix B
+
+
+def _validation_network(config: Config) -> Check:
+    """Spec §5.7: validation runs offline; `network: true` is refused."""
+    name = "validation network"
+    with_validation = [r for r in config.repos if r.validation is not None]
+    net = [(r.alias, network_commands(r.validation)) for r in with_validation]
+    listed = [f"{alias} ({', '.join(names)})" for alias, names in net if names]
+    old = [
+        f"{r.alias} sets validation.{key}"
+        for r in with_validation
+        for key in ("macos_network", "linux_network")
+        if getattr(r.validation, key)
+    ]
+    unused = (
+        f"{'; '.join(old)}, UNUSED since M4S (validation is always offline) and ignored"
+        if old
+        else ""
+    )
+    if listed:
+        detail = (
+            f"network: true in {'; '.join(listed)}: validation runs offline, so "
+            f"deliveries of these repos are refused; fix: {NETWORK_REFUSED}"
+        )
+        return Check(name, False, f"{detail}; {unused}" if unused else detail)
+    if unused:
+        return Check(
+            name, True, f"{unused}; fix: take them out of repos.yaml", warn=True
+        )
+    if not with_validation:
+        return Check(name, True, "no repo has a validation block")
+    return Check(name, True, "every validation command runs offline")
+
+
+# --- credentials (server: spec §7.1; laptop: §7.3) --------------------------------
+
+
+def _git_credential_settings(path: Path, run: Runner) -> list[str]:
+    """`credential.*` settings in one git config file, counted, never shown
+    (a URL key can carry a token). Links and special files are not read."""
+    if not os.path.lexists(path):
+        return []
+    if os.path.islink(path):
+        return [f"{path} is a symbolic link (not read)"]
+    if not path.is_file():
+        return [f"{path} is not a regular file (not read)"]
+    res = run(
+        ["git", "config", "--file", str(path), "--name-only", "--get-regexp",
+         r"^credential\."]
+    )  # fmt: skip
+    if res.returncode == 1:
+        return []
+    if res.returncode == 0:
+        count = len([ln for ln in res.stdout.splitlines() if ln.strip()])
+        return [f"{path} sets {count} credential.* setting(s)"]
+    return [f"git cannot read {path} (exit {res.returncode})"]
+
+
+def _rc_agent(path: Path) -> list[str]:
+    """A shell rc that sets SSH_AUTH_SOCK or starts ssh-agent (outside a
+    comment). O_NONBLOCK: a planted FIFO must not hang doctor."""
+    if not os.path.lexists(path):
+        return []
+    if os.path.islink(path):
+        return [f"{path} is a symbolic link (not read)"]
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        return [f"{path} cannot be read ({exc.strerror})"]
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return [f"{path} is not a regular file (not read)"]
+        data = os.read(fd, MAX_RC_BYTES)
+    except OSError as exc:
+        return [f"{path} cannot be read ({exc.strerror})"]
+    finally:
+        os.close(fd)
+    for line in data.decode("utf-8", "replace").splitlines():
+        code = line.split("#", 1)[0]
+        if "SSH_AUTH_SOCK" in code or "ssh-agent" in code:
+            return [f"{path} sets SSH_AUTH_SOCK (or starts ssh-agent)"]
+    return []
+
+
+def _home_credentials(home: Path, run: Runner) -> list[str]:
+    found: list[str] = []
+    ssh = home / ".ssh"
+    if os.path.islink(ssh):
+        found.append(f"{ssh} is a symbolic link")
+    elif ssh.is_dir():
+        try:
+            names = sorted(os.listdir(ssh))
+        except OSError as exc:
+            found.append(f"{ssh} cannot be listed ({exc.strerror})")
+        else:
+            found += [str(ssh / n) for n in names if n != "known_hosts"][:10]
+    elif os.path.lexists(ssh):
+        found.append(f"{ssh} is not a directory")
+    found += [
+        str(home / rel)
+        for rel in WORKER_CREDENTIAL_PATHS
+        if os.path.lexists(home / rel)
+    ]
+    for rel in WORKER_GIT_CONFIGS:
+        found += _git_credential_settings(home / rel, run)
+    for rel in WORKER_RC_FILES:
+        found += _rc_agent(home / rel)
+    return found
+
+
+def _worker_credentials(config: Config, run: Runner, security: SecurityHost) -> Check:
+    """Spec §7.1: workers authenticate to nothing but their model provider."""
+    name = "worker credentials"
+    s = config.settings
+    users = list(dict.fromkeys(u for u in (s.worker_user, s.codex_worker_user) if u))
+    found: list[str] = []
+    for user in users:
+        try:
+            home = security.home_of(user)
+        except KeyError:
+            found.append(f"no such user: {user} (create it: deploy/README.md)")
+            continue
+        found += _home_credentials(home, run)
+    found += _git_credential_settings(security.system_gitconfig, run)
+    if found:
+        return Check(
+            name, False,
+            f"{'; '.join(found[:20])}; fix: as root, move each one aside, out of "
+            "the worker's home (keep it, never delete it): workers authenticate "
+            "to nothing but their model provider, through their account dir",
+        )  # fmt: skip
+    return Check(
+        name, True,
+        f"{', '.join(users)}: no SSH key, credential file, git credential setting "
+        f"or SSH agent in their homes or {security.system_gitconfig}",
+    )  # fmt: skip
+
+
+def _origin_host(repo: Any) -> str | None:
+    """The host of the repo's remote.origin.url (https, ssh or scp form)."""
+    try:
+        url = worktrees._run_git(
+            repo.path,
+            ["config", "--local", "--no-includes", "--get", "remote.origin.url"],
+        ).strip()
+    except (worktrees.WorktreeError, OSError):
+        return None
+    if "://" in url:
+        host = urlsplit(url).hostname
+    else:
+        m = _SCP_HOST.match(url)
+        host = m[1] if m else None
+    return host.lower().rstrip(".") if host else None
+
+
+def _git_hosts_listed(config: Config) -> list[tuple[str, str]]:
+    """(alias, host) for each git host a builder of the repo may reach."""
+    extra = list(config.settings.sandbox.network_allowed_domains)
+    listed: list[tuple[str, str]] = []
+    for repo in config.repos:
+        hosts = list(dict.fromkeys([*repo.egress.hosts, *extra]))
+        if not hosts:
+            continue
+        git_hosts = set(GIT_HOSTS)
+        if (origin := _origin_host(repo)) is not None:
+            git_hosts.add(origin)
+        listed += [(repo.alias, h) for h in hosts if h in git_hosts]
+    return listed
+
+
+def _helper_kind(value: str) -> str:
+    """What a helper is, never its value (an argument may hold a path or a
+    secret): a credential-store helper by name, anything else generically."""
+    words = value.split()
+    base = Path(words[0]).name.removeprefix("git-credential-") if words else ""
+    if base in STORE_HELPERS:
+        return f"the {base} credential helper"
+    return "a credential helper"
+
+
+def _git_credential_helper(config: Config, run: Runner) -> Check:
+    """Spec §7.3: build runs reset every helper; on a laptop the operator's
+    own helper (the Keychain) stays reachable to a determined command, which
+    matters once a repo lets builders reach a git host."""
+    name = "git credential helper"
+    pairs = worktrees.BUILD_GIT_CONFIG
+    if not pairs or pairs[-1] != ("credential.helper", ""):
+        return Check(
+            name, False,
+            "the build runs' git pin no longer ends with the `credential.helper=` "
+            "reset (core/worktrees.BUILD_GIT_CONFIG): a builder's git would answer "
+            "with your credentials; fix: restore the reset (M4S Task 8)",
+        )  # fmt: skip
+    listed = _git_hosts_listed(config)
+    if not listed:
+        return Check(
+            name, True,
+            "no repo lists a git host in egress.hosts; build runs also reset "
+            "every credential helper (credential.helper=)",
+        )  # fmt: skip
+    env = [f"GIT_CONFIG_COUNT={len(pairs)}"]
+    for i, (key, value) in enumerate(pairs):
+        env += [f"GIT_CONFIG_KEY_{i}={key}", f"GIT_CONFIG_VALUE_{i}={value}"]
+    res = run(
+        [ENV, *env, "git", "config", "-z", "--get-regexp", r"^credential\..*helper$"]
+    )
+    if res.returncode not in (0, 1):
+        return Check(
+            name, True,
+            f"cannot list your git credential helpers (git exit {res.returncode}); "
+            "build runs reset them (credential.helper=)",
+            warn=True,
+        )  # fmt: skip
+    entries = [
+        (key, value or None)
+        for key, _, value in (e.partition("\n") for e in res.stdout.split("\0") if e)
+    ]
+    if not entries or entries[-1] != ("credential.helper", None):
+        return Check(
+            name, False,
+            "git does not apply the build pin's `credential.helper=` reset last, "
+            "so a builder's git may use your helpers; fix: upgrade git",
+        )  # fmt: skip
+    helpers = [value for _, value in entries[:-1] if value]
+    if not helpers:
+        return Check(
+            name, True,
+            "no credential helper is configured; build runs reset it anyway",
+        )  # fmt: skip
+    kinds = ", ".join(sorted({_helper_kind(v) for v in helpers}))
+    where = "; ".join(f"{alias} lists {host}" for alias, host in listed)
+    return Check(
+        name, True,
+        f"your git uses {kinds} and {where} in egress.hosts: build runs reset the "
+        "helper (credential.helper=), but a determined command can still ask it "
+        "(`git -c credential.helper=...`, `security`); fix: remove the host from "
+        "the repo's egress.hosts, or the helper from your git config",
+        warn=True,
+    )  # fmt: skip
+
+
+# --- MCP (spec §6.3) ------------------------------------------------------------
+
+
+def _read_account_toml(path: Path) -> dict[str, Any] | None:
+    """A Codex account's config.toml (None: there is none). ValueError with
+    a reason that never quotes the file."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ValueError(
+            f"cannot be read ({exc.strerror}); run doctor as root"
+        ) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("is not a regular file")
+        raw = os.read(fd, MAX_ACCOUNT_TOML + 1)
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_ACCOUNT_TOML:
+        raise ValueError(f"is larger than {MAX_ACCOUNT_TOML // 1024} KiB")
+    try:
+        return tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        raise ValueError("is not valid TOML") from None
+
+
+def _codex_account_mcp(config: Config) -> tuple[Check | None, dict[str, Any]]:
+    """Spec §6.3 (INFO, printed as a PASS): per Codex account, the MCP
+    servers of its own config.toml, which every run turns off (Task 12).
+    Also the account's `config/read`-like view for the evaluator, by
+    CODEX_HOME. No line without a Codex account."""
+    from switchboard.core.mcp_pins import q
+    from switchboard.runtimes.codex import mcp_overrides
+
+    name = "codex account mcp"
+    accounts = [a for a in config.accounts if a.provider == "codex"]
+    if not accounts:
+        return None, {}
+    parts: list[str] = []
+    problems: list[str] = []
+    views: dict[str, Any] = {}
+    for a in accounts:
+        path = a.config_dir / "config.toml"
+        try:
+            data = _read_account_toml(path)
+            if data is None:
+                parts.append(f"{a.alias}: none")
+                continue
+            view = {
+                "config": data,
+                "layers": [{"name": {"type": "user", "file": str(path)},
+                            "config": data}],
+            }  # fmt: skip
+            off = sorted(mcp_overrides(view))
+        except ValueError as exc:
+            reason = str(exc) if str(exc).startswith(("is ", "cannot")) else (
+                "has malformed mcp_servers"
+            )  # fmt: skip
+            problems.append(f"{a.alias}: {path} {reason}")
+            continue
+        views[str(a.config_dir)] = view
+        if off:
+            shown = ", ".join(q(n) for n in off[:20])
+            parts.append(f"{a.alias}: {shown} turned off for every run")
+        else:
+            parts.append(f"{a.alias}: none")
+    if problems:
+        return Check(
+            name, True,
+            f"{'; '.join(problems + parts)}; Codex runs still turn off every "
+            "server their config/read shows (fix the file to see them here)",
+            warn=True,
+        ), views  # fmt: skip
+    return Check(
+        name, True,
+        f"MCP servers of each Codex account's own config.toml: {'; '.join(parts)}",
+    ), views  # fmt: skip
+
+
+class _ReadOnlyDb:
+    """`core.conn` for the read helpers (mcp_pins.live_pins,
+    worktrees.guard_row): the daemon's database opened read-only."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+
+def _read_only_db(path: Path) -> _ReadOnlyDb | None:
+    """None when there is no database yet. sqlite3.Error when it cannot be
+    opened (an error may also come at the first query)."""
+    if not path.is_file():
+        return None
+    conn = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return _ReadOnlyDb(conn)
+
+
+def _mcp_pins(config: Config) -> Check:
+    """Spec §6.3: every server an allow_mcp repo defines at its default
+    branch is pinned and still matches (what a run start would refuse)."""
+    from switchboard.core import mcp_pins as mp
+
+    name = "mcp pins"
+    repos = [r for r in config.repos if r.allow_mcp]
+    if not repos:
+        return Check(
+            name, True,
+            "no repo sets allow_mcp: no repo MCP server loads (Claude runs are "
+            "strict, Codex turns every server off)",
+        )  # fmt: skip
+    readers = {"claude": mp.read_claude_defs_at, "codex": mp.read_codex_defs_at}
+    path = config.settings.db_path
+    good: list[str] = []
+    problems: list[str] = []
+    db: _ReadOnlyDb | None = None
+    try:
+        for repo in repos:
+            fix = f"switchboard repo mcp-pin {repo.alias}"
+            try:
+                ref, sha = mp.default_rev(repo)
+                found = {rt: readers[rt](repo, sha) for rt in mp.RUNTIMES}
+            except (ValueError, worktrees.WorktreeError) as exc:
+                problems.append(
+                    f"{repo.alias}: its MCP servers at the default branch cannot "
+                    f"be read ({str(exc)[:200]})"
+                )
+                continue
+            total = sum(len(d) for d in found.values())
+            if not total:
+                good.append(f"{repo.alias}: no MCP server at {ref}")
+                continue
+            if db is None:
+                try:
+                    db = _read_only_db(path)
+                except sqlite3.Error as exc:
+                    problems.append(f"the database {path} cannot be opened ({exc})")
+                    break
+            if db is None:
+                problems.append(
+                    f"{repo.alias}: no database at {path} yet, so nothing is "
+                    f"pinned; fix: start the daemon once, then `{fix}`"
+                )
+                continue
+            before = len(problems)
+            for rt, defs in found.items():
+                if not defs:
+                    continue
+                try:
+                    roots = mp.forbidden_roots(config)
+                    mp.check(db, repo.alias, rt, defs, roots, base=repo.path)  # type: ignore[arg-type]
+                except mp.McpRefused as exc:
+                    problems.append(f"{exc.reason}; fix: {exc.fix}")
+                except sqlite3.Error as exc:
+                    problems.append(
+                        f"the pins in {path} cannot be read ({exc}); fix: restart "
+                        "the daemon (it runs migration 8)"
+                    )
+            if len(problems) == before:
+                good.append(f"{repo.alias}: {total} server(s) pinned and matching")
+    finally:
+        if db is not None:
+            db.conn.close()
+    if problems:
+        return Check(name, False, "; ".join(problems + good))
+    return Check(name, True, "; ".join(good))
+
+
+# --- the laptop .git/config guard (spec §8) ----------------------------------------
+
+
+def _git_config_guard(config: Config) -> Check:
+    """What the Task 13 guard would refuse now, read-only: `unrecorded` is a
+    WARN (the daemon records it at its next start or first use)."""
+    name = "git config guard"
+    path = config.settings.db_path
+    try:
+        db = _read_only_db(path)
+    except sqlite3.Error as exc:
+        return Check(name, True, f"the database {path} cannot be opened ({exc})",
+                     warn=True)  # fmt: skip
+    if db is None:
+        return Check(
+            name, True,
+            f"no database at {path} yet: the daemon records each repo's "
+            ".git/config at its first start",
+            warn=True,
+        )  # fmt: skip
+    fails: list[str] = []
+    warns: list[str] = []
+    try:
+        for repo in config.repos:
+            try:
+                refusal = worktrees.git_config_refusal(db, repo, config)  # type: ignore[arg-type]
+            except sqlite3.Error as exc:
+                return Check(
+                    name, True,
+                    f"the recorded guards in {path} cannot be read ({exc}); fix: "
+                    "restart the daemon (it runs migration 8)",
+                    warn=True,
+                )  # fmt: skip
+            if refusal is None:
+                continue
+            (warns if refusal.kind == "unrecorded" else fails).append(str(refusal))
+    finally:
+        db.conn.close()
+    if fails:
+        return Check(name, False, "; ".join(fails + warns))
+    if warns:
+        return Check(name, True, "; ".join(warns), warn=True)
+    return Check(
+        name, True,
+        f"{len(config.repos)} repo(s): .git/config is what Switchboard recorded",
+    )  # fmt: skip
+
+
+# M4S final fix D (review Important 5, accepted risk; spec §18.1): CI runs
+# the builder's code before a human merges. Core pushes `sb/<task>` to the
+# repository itself and opens the PR there, so a workflow that runs on
+# `push` (for that branch) or on `pull_request`/`pull_request_target` (to
+# the default branch) runs that code with whatever secrets it uses. Doctor
+# names those workflows at the default branch (a static parse, best effort).
+CI_TRIGGERS = ("push", "pull_request", "pull_request_target")
+SB_BRANCH = "sb/task"  # what Switchboard's branches look like
+MAX_WORKFLOWS = 100
+MAX_WORKFLOW_BYTES = 256 * 1024
+_USES_SECRETS = re.compile(
+    r"\$\{\{[^}]*\b(?:secrets\s*[.\[]|github\.token\b)|^\s*secrets\s*:\s*inherit\b",
+    re.MULTILINE,
+)
+CI_GUIDANCE = (
+    "CI runs the builder's commits before any human merges (an accepted "
+    "risk): use required reviews, give secrets to `pull_request` workflows "
+    "from forks only, and keep secrets in GitHub environments that need an "
+    "approval"
+)
+
+
+def _glob(pattern: str) -> re.Pattern[str]:
+    """A GitHub branch filter pattern (`*`, `**`, `?`, `+`, `[...]`)."""
+    out, i = "", 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+            continue
+        if c == "*":
+            out += "[^/]*"
+        elif c in "?+":
+            out += c if out else re.escape(c)
+        elif c == "[":
+            end = pattern.find("]", i)
+            if end < 0:
+                out += re.escape(c)
+            else:
+                out, i = out + pattern[i : end + 1], end + 1
+                continue
+        else:
+            out += re.escape(c)
+        i += 1
+    try:
+        return re.compile(out)
+    except re.error:
+        return re.compile(re.escape(pattern))
+
+
+def _runs_for(cfg: Any, branch: str) -> bool:
+    """Whether a trigger's branch filters let `branch` through."""
+    if not isinstance(cfg, dict):
+        return True
+    include = cfg.get("branches")
+    exclude = cfg.get("branches-ignore")
+    if include is None and exclude is None:
+        return True
+    if isinstance(exclude, list):
+        return not any(_glob(str(p)).fullmatch(branch) for p in exclude)
+    matched = False
+    for p in include if isinstance(include, list) else [include]:
+        p = str(p)
+        if p.startswith("!"):
+            matched = matched and not _glob(p[1:]).fullmatch(branch)
+        elif _glob(p).fullmatch(branch):
+            matched = True
+    return matched
+
+
+def workflow_secret_triggers(text: str, default_branch: str) -> list[str]:
+    """The triggers (sorted) under which a workflow file runs the builder's
+    commits with secrets: `push` of an `sb/<task>` branch, or a pull
+    request to `default_branch`. ["unreadable"] when it is not YAML."""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return ["unreadable"]
+    if not isinstance(data, dict) or not _USES_SECRETS.search(text):
+        return []
+    on = data.get("on", data.get(True))  # YAML 1.1 reads a bare `on` as true
+    if isinstance(on, str):
+        on = {on: None}
+    elif isinstance(on, list):
+        on = {str(t): None for t in on}
+    elif not isinstance(on, dict):
+        return []
+    found = []
+    for trigger in CI_TRIGGERS:
+        if trigger not in on:
+            continue
+        cfg = on[trigger]
+        if trigger == "push":
+            tags_only = isinstance(cfg, dict) and (
+                ("tags" in cfg or "tags-ignore" in cfg)
+                and "branches" not in cfg
+                and "branches-ignore" not in cfg
+            )
+            if tags_only or not _runs_for(cfg, SB_BRANCH):
+                continue
+        elif not _runs_for(cfg, default_branch):
+            continue
+        found.append(trigger)
+    return sorted(found)
+
+
+def _ci_secrets(config: Config) -> Check | None:
+    """`ci secrets`: WARN naming each workflow at a repo's default branch
+    that runs Switchboard's branches with secrets; PASS when there are
+    workflows and none does; no line when no repo has a workflow."""
+    from switchboard.core import mcp_pins as mp
+    from switchboard.workflow import gitops
+
+    seen = False
+    found: list[str] = []
+    for repo in config.repos:
+        try:
+            _ref, sha = mp.default_rev(repo)
+            listing = gitops._read(
+                repo, "ls-tree", "-z", "--name-only", f"{sha}:.github/workflows"
+            )
+        except (ValueError, worktrees.WorktreeError):
+            continue
+        names = [
+            n for n in listing.split("\0") if n.lower().endswith((".yml", ".yaml"))
+        ]
+        for n in names[:MAX_WORKFLOWS]:
+            seen = True
+            path = f".github/workflows/{n}"
+            try:
+                text = gitops.show_at(repo, sha, path, MAX_WORKFLOW_BYTES)
+            except worktrees.WorktreeError:
+                text = None
+            triggers = (
+                ["unreadable"]
+                if text is None
+                else workflow_secret_triggers(text, repo.default_branch)
+            )
+            if triggers:
+                found.append(
+                    f"{repo.alias}: {_printable(path)} ({', '.join(triggers)})"
+                )
+    if not seen:
+        return None
+    if not found:
+        return Check(
+            "ci secrets", True,
+            "no workflow at a default branch runs Switchboard's branches with "
+            "secrets (push of sb/*, or a pull request)",
+        )  # fmt: skip
+    shown = "; ".join(found[:20]) + (
+        f" and {len(found) - 20} more" if len(found) > 20 else ""
+    )
+    return Check("ci secrets", True, f"{shown}. {CI_GUIDANCE}", warn=True)
+
+
+# end M4S final fix D
+
+
+# --- the Rule of Two (spec §9) --------------------------------------------------
+
+
+def _legs_text(v: Any) -> str:
+    """RoleVerdict.summary() plus the other legs' labels (never `captured`)."""
+    text = v.summary()
+    if v.legs is not None and v.violates():
+        text += (
+            f" (untrusted: {', '.join(v.legs.untrusted_input)}; sensitive: "
+            f"{', '.join(v.legs.sensitive_access)})"
+        )
+    return text
+
+
+def _rule_of_two(
+    config: Config,
+    security: SecurityHost,
+    environ: Mapping[str, str] | None,
+    views: dict[str, Any],
+) -> Check:
+    """Task 15's evaluator over the options the real runtimes build for this
+    config (capturing fakes: no CLI starts, no network), each Codex account
+    judged with its own config.toml. FAILs on a role holding all three legs
+    and on a role that could not be assessed."""
+    from switchboard.security import probe
+
+    name = "rule of two"
+    assess = security.assess or probe.assess_sync
+
+    def codex_view(spec: Any) -> Any:
+        return views.get(str(spec.config_dir), probe.DEFAULT_CODEX_READ)
+
+    try:
+        report = assess(config, codex_config_read=codex_view, environ=environ)
+    except Exception as exc:  # the evaluator broke: no role is vouched for
+        why = f"{type(exc).__name__}: {str(exc)[:160]}"
+        return Check(
+            name, False,
+            f"the Rule-of-Two evaluator could not run ({why}), so no role is "
+            "vouched for; fix: report it with this line",
+        )  # fmt: skip
+    bad = report.violations()
+    if bad:
+        fix = (
+            "fix: take away what `external` names (a web tool, an unpinned MCP "
+            "server, a host outside egress.model_hosts and the repo's "
+            "egress.hosts, an orchestrator tool that acts without a user "
+            "message); a role that could not be assessed is no pass: fix the "
+            "reason given"
+        )
+        if any(v.role == "orchestrator" for v in bad):
+            fix += (
+                "; until switchboard closes the orchestrator's gap, "
+                "`orchestrator_enabled: false` turns it off"
+            )
+        return Check(name, False, f"{'; '.join(map(_legs_text, bad))}; {fix}")
+    if not report.verdicts:
+        return Check(name, True, "no role to assess (no account, no orchestrator)")
+    roles = ", ".join(dict.fromkeys(f"{v.role}/{v.runtime}" for v in report.verdicts))
+    # M4S final fix A (product review): on a laptop the network limits the
+    # evaluator reads are best effort (spec §10): the Claude Bash sandbox's
+    # domains only; the CLIs, Codex and approved escapes are not confined.
+    laptop = ""
+    if not config.settings.worker_user:
+        laptop = (
+            "; laptop: network limits are best effort (the Claude Bash sandbox's "
+            "domains only; the CLIs, Codex and approved escapes are not confined)"
+        )
+    # end M4S final fix A
+    return Check(
+        name, True,
+        "no role holds all three legs (untrusted input, sensitive access, "
+        f"external) over the options the runtimes build: {roles}{laptop}",
+    )  # fmt: skip
+
+
+# end M4S Task 14
+
+
 def run_checks(
     config: Config,
     environ: Mapping[str, str],
@@ -1492,6 +2782,8 @@ def run_checks(
     linear_query: LinearQuery | None = None,
     linear_transport: Any = None,
     # end M4L Task 9
+    # M4S Task 14: where the security lines look (None: this host's).
+    security: "SecurityHost | None" = None,
 ) -> list[Check]:
     """All checks; `uid_of` (default: the passwd lookup) maps a user to its uid.
 
@@ -1505,7 +2797,8 @@ def run_checks(
         _dashboard(config),
         *_repo_setups(config),
         _plugin_dir(config),
-        *_codex_trust(config, runner),
+        *_codex_untrusted(config),  # M4S Task 19 (was _codex_trust)
+        *_model_key_envs(config),  # M4S Task 19
         _sandbox(config),
         _exclusions(config),
         _sdk_process(),
@@ -1523,6 +2816,13 @@ def run_checks(
         github_auth=gh_auth,
     )  # fmt: skip
     # end M4 Task 10
+    # M4S Task 14: before any early return, so both modes report theirs.
+    checks += security_checks(
+        config, runner,
+        security=security if security is not None else default_security_host(config),
+        environ=environ, uid_of=uid_of,
+    )  # fmt: skip
+    # end M4S Task 14
     if config.repos_path is not None:  # M3c Task 9 fixes
         # M3c final review: owned by the daemon user (doctor's own user in
         # laptop mode); no owner check when that user does not exist.

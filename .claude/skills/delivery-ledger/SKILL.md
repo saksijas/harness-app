@@ -109,6 +109,11 @@ Put bad news in the first lines. "Only M4 shipped overnight; here's why" goes be
 ## Running parallel waves (subagent-driven)
 
 - **Dependency graph:** build it from the plan. Start a task as soon as its own dependencies have merged; don't wait for the whole previous wave. That saves 30–60 min per wave.
+- **Maximum safe parallelism.**
+  - Launch every unblocked task at once.
+  - Overlap milestones: start the next milestone's early tasks on the current integration branch, and merge the earlier one in as it lands. That saved about 3h on M4b.
+  - Don't wait between milestones by default.
+- **Light checks per agent, full suite per wave.** Agents run their own tests, the touched suites and E2E. The controller runs the full suite once per wave as the gate. Per-agent full suites on one machine were the biggest slowdown.
 - **Briefing:** each agent gets a shared briefing with the rules (tests first, no deletes, fenced shared-file edits, no live quota), the plan section, and the as-built notes of the tasks it depends on.
 - **As-built notes:** after each merge, append that task's real interface (names, signatures, fixtures, error classes) to a notes file. Every later agent reads it. Where plan and code differ, the code wins.
 - **Overlapping reviews:** run a read-only review of merged tasks while the next wave builds.

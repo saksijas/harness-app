@@ -33,12 +33,12 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M3c accounts and GitHub | 14 | 14 | shipped (PR #7) |
 | M4 delivery | 27 | 27 | shipped (PR #8 plan, #9 build) |
 | M4L Linear intake | 16 | 16 | shipped (PR #12) |
-| M4b PR-stack review | 21 | 21 | final fix round (PR #13) |
-| M4S security hardening | 18 | 0 | planned (spec and plan written) |
-| M4R stall recovery | 17 | 0 | planned (spec and plan written) |
+| M4b PR-stack review | 21 | 21 | shipped (PR #13) |
+| M4S security hardening | 21 (18 planned + 3 added) | 21 | final fixes merged; PR open |
+| M4R stall recovery | 17 | 17 | final fix round |
 | M5 LangGraph | 18 | 0 | planned |
 | cleanup and release | ~5 (not planned yet) | 0 | — |
-| **total** | **~201** | **143** | **≈ 71%** (2026-10-05, M4b done; M4S and M4R added) |
+| **total** | **~204** | **181** | **≈ 89%** of tasks (2026-10-06; M4S grew by 3 tasks) |
 
 ## Milestones
 
@@ -116,8 +116,8 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | basis | waves: 0 ~25m (3 quick fixes), 1 ~50m (5 small or medium tasks), 2 ~1h (proxy, MCP pinning), 3 ~1h (root deploy scripts, M4-sized), 4 ~1h (doctor, 2 E2E), 5 ~25m (docs); starting tasks on their own dependencies (lesson 4) takes ~6.7h down to the band |
 | not included | the live checklist on the server (needs the operator: root, real accounts); stalls |
 | weight | 18 of ~184 tasks (≈ 10%) |
-| actual | |
-| gap and cause | |
+| actual | **21.6h calendar** (first commit 2026-10-05 13:37 EDT → PR 2026-10-06 ~11:30 EDT), **~6.2h active** by commit gaps (understates parallel work), 4 sessions. Idle or stalled: 1.8h (Oct 5 15:55), 4.3h (usage limit, Oct 5 18:48), 9.2h (usage limit then overnight Mac sleep, Oct 5 23:06), plus a usage limit and an operator pause on Oct 6. Per stretch: build waves 0–5 (Tasks 1–21) Oct 5 13:37 → Oct 6 09:02; full gate 16m47s; final security and product reviews ~1h; fix round A–E, C2, C2b ~2h; final docs and gate ~1h. **Tokens: ~1.0B across 33 agents** (≈ 96% cache re-reads). |
+| gap and cause | ~3x the estimate in calendar time; active time near the top of the band. Causes: (1) scope grew 18 → 21 tasks (research report: setting sources, exfil scan, orchestrator queue gating); (2) the final security review was NOT READY (2 Critical, 7 Important), so the "one fix round" became 5 parallel fix agents plus 2 follow-ups; (3) two usage limits and one overnight sleep stalled every agent (~15h idle); (4) token cost: every agent read the whole plan, spec and notes and ran on Opus, so a docs task cost 77M tokens. |
 
 ### M4R stall recovery
 
@@ -142,7 +142,9 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 
 - **A clean wave** of 3–6 parallel tasks: **~25–50 min** for small tasks (M4L), **~1–1.75h** for M4-sized tasks.
 - **Final review plus fixes:** **~1.5–2h** per milestone. Every final security review so far has found at least one Critical or several Important items, so budget for it rather than hoping.
-- **Stalls:** **~2–3h** lost in one overnight run (M4). Without a stall watch, a stall lasts until a human notices.
+- **Stalls:** **~2–3h** lost in one overnight run (M4). Without a stall watch, a stall lasts until a human notices. M4S: ~15h idle across two usage limits and one overnight sleep.
+- **Security fix round:** M4S's took **~2h with 5 parallel fix agents** after a NOT READY verdict; budget 2–3h when the review finds a Critical.
+- **Tokens per task agent:** **35–80M** (120–220 calls, each re-reading a 300–450k context) with full-document briefs on Opus; slim briefs on Sonnet ran **140–280k** reported tokens for a docs task (M4R Task 17, M4S final docs).
 
 ## Lessons
 
@@ -152,3 +154,5 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 4. **Start each task as soon as its own dependencies are merged**, instead of waiting for the whole previous wave, saved ~30–60 min per wave in M4L.
 5. **Running two milestones in parallel works** when the later one's early waves don't touch the files the earlier one is still changing. Merge the earlier milestone into the later one as it lands. M4b's waves 0–2 overlapped M4L's waves 3–5 and saved about 3h.
 6. **Final reviews keep finding real issues even after wave reviews**: M4L 0 Critical but 4 Important, M4b 1 Critical. Keep budgeting a fix round.
+7. **Token cost is context size × calls, not the number of parallel agents.** Give each agent only its plan section and the notes it needs, put docs, E2E-only and mechanical work on a cheaper model, and start a fresh agent instead of resuming a bloated one (M4S: ~1.0B tokens; a docs task alone cost 77M).
+8. **Merging parallel fix agents needs a check of shared helpers.** M4S fix A's published-text scan relied on a flag that fix D changed; the merge's touched-suite run caught it. Run each fix's own tests after merging the next one.

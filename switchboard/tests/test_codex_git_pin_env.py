@@ -24,6 +24,11 @@ import pytest
 
 from switchboard.core.worktrees import build_git_env, readonly_git_env
 from switchboard.runtimes.codex import CodexSetupRefused
+from switchboard.runtimes.repo_context import codex_config  # M4S Task 19
+from switchboard.runtimes.tool_profiles import (  # M4S final fix A
+    CODEX_FEATURES_OFF,
+    CODEX_MEMORIES_OFF,
+)
 from tests.test_codex_capability import real_task
 from tests.test_codex_runtime import make, settle
 
@@ -119,8 +124,14 @@ async def test_no_pin_means_no_policy(tmp_path) -> None:
     await rt.close("r1")
     # M4S Task 5: the thread config holds only web search off. M4S Task 12
     # (deliberate change): and skills may not install MCP servers, on every
-    # run (was: only while the repo's MCP servers are off).
+    # run (was: only while the repo's MCP servers are off). M4S Task 19
+    # (deliberate change): and the checkout and its repository untrusted,
+    # AGENTS.md and the repo's skills off, on every run.
+    # M4S final fix A (deliberate change; features was the skill switch
+    # only): connectors, plugins, browser and computer use, memories off.
     assert fake.received("thread/start")[0]["config"] == {
-        "features": {"skill_mcp_dependency_install": False},
+        "features": CODEX_FEATURES_OFF,
+        "memories": CODEX_MEMORIES_OFF,
         "web_search": "disabled",
+        **codex_config(spec.cwd, spec.git_dir),
     }

@@ -1,5 +1,7 @@
 {
   "allow": "Allow these changes",
+  "allow_publish": "Allow publish",
+  "back_to_builder": "Back to the builder",
   "budget.extend_budget": "Extend by {percent}% and continue",
   "budget.manual": "Take over",
   "budget.retry": "Extend by {percent}% and continue",

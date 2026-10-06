@@ -1,6 +1,7 @@
 """The orchestrator's model session: one ClaudeSDKClient, closed tool list."""
 
 import asyncio
+import copy  # M4S final fix C
 import logging
 import re
 import warnings
@@ -27,8 +28,9 @@ from switchboard.orchestrator.policy import (
     READ_ONLY_TOOLS,
     SERVER_NAME,
     orchestrator_allows,
+    session_tools,  # M4S final fix C
 )
-from switchboard.orchestrator.prompt import system_prompt
+from switchboard.orchestrator.prompt import session_system_prompt  # M4S fix C
 from switchboard.runtimes.egress import EgressPlan  # M4S Task 11
 from switchboard.runtimes.home_confine import HomeConfinement
 from switchboard.runtimes.sandbox import isolation_options
@@ -141,7 +143,10 @@ class ClaudeBrain:
         # M4S Task 11: the read-only egress (`sb-ro` on a server, through
         # the same worker-cli hop as workers); None: the pre-M4S options.
         egress: EgressPlan | None = None,
+        # M4S Task 19: the account's own model_key_env (doctor WARNs).
+        keep_env: Sequence[str] = (),
     ) -> None:
+        self.keep_env = tuple(keep_env)  # M4S Task 19
         self.deny_read = list(deny_read)  # M3c Task 8
         self.egress = egress  # M4S Task 11
         self.model = model
@@ -159,8 +164,34 @@ class ClaudeBrain:
         # M3c Task 11: laptop-mode $HOME read confinement (as for workers).
         self.home_policy = home_policy
         self._client: Any = None
+        # M4S final fix C: None for the user's own session; else the kind of
+        # the one non-user wake this brain's session serves (`ephemeral`).
+        self.session_kind: str | None = None
+
+    # M4S final fix C
+    def ephemeral(self, kind: str) -> "ClaudeBrain":
+        """A brain for one non-user wake of `kind`: the same account,
+        sandbox, egress and repos, its own client (the user's stays
+        connected; the conversation is never shared), shown only
+        `policy.session_tools(kind)` and, for a routine question, its own
+        system prompt. The Orchestrator opens it fresh and closes it after
+        the wake."""
+        twin = copy.copy(self)
+        twin._client = None
+        twin.session_kind = kind
+        return twin
+
+    def _visible(self) -> list[str]:
+        """The switchboard MCP tools this session is shown."""
+        if self.session_kind is None:
+            return list(self.allowed_tools)
+        names = set(session_tools(self.session_kind))
+        return [t for t in self.allowed_tools if t.removeprefix(MCP_PREFIX) in names]
+
+    # end M4S final fix C
 
     def options(self, session_id: str | None) -> ClaudeAgentOptions:
+        visible = self._visible()  # M4S final fix C
         return ClaudeAgentOptions(
             model=self.model,
             cwd=self.cwd,
@@ -179,17 +210,23 @@ class ClaudeBrain:
                 # M4S Task 11: SB_EGRESS_NS=sb-ro on a server; no sandbox
                 # domains (it has no Bash: plan, spec points 2).
                 egress=self.egress,
+                keep_env=self.keep_env,  # M4S Task 19
             ),
             # Constant for a given config, so the prompt prefix caches.
-            system_prompt=system_prompt(self.repos),
+            # M4S final fix C: a routine question's session has its own.
+            system_prompt=session_system_prompt(self.session_kind, self.repos),
             # The only built-in tools that exist in this session.
             tools=list(READ_ONLY_TOOLS),
             # Only the MCP tools skip can_use_tool: an allowed_tools entry is
             # approved before the callback runs, so Read/Glob/Grep stay out.
-            allowed_tools=list(self.allowed_tools),
+            allowed_tools=visible,  # M4S final fix C: this session's
+            # M4S final fix C: the switchboard tools this session is not
+            # shown are removed from the model's context.
+            disallowed_tools=[t for t in self.allowed_tools if t not in visible],
             mcp_servers={SERVER_NAME: self.server},
             strict_mcp_config=True,
             # No filesystem settings: their allow rules would shadow can_use_tool.
+            # M4S Task 19: and auto-memory is off (isolation_options).
             setting_sources=[],
             permission_mode="default",
             can_use_tool=self._can_use_tool,
@@ -255,6 +292,14 @@ class ClaudeBrain:
             allowed = orchestrator_allows(
                 tool_name, tool_input, [r.path for r in self.repos]
             )
+            # M4S final fix C: in a non-user wake's session, a switchboard
+            # tool it is not shown (disallowed_tools hides it; this is the
+            # second wall). The user's own session is unchanged.
+            hidden = tool_name.startswith(MCP_PREFIX) and (
+                tool_name not in self._visible()
+            )
+            if self.session_kind is not None and hidden:
+                allowed = False
         except Exception:
             log.exception("orchestrator policy failed for %s; denied", tool_name)
             allowed = False

@@ -9,7 +9,10 @@ range is object-verified (`gitops.verify_objects`), so a loose object planted
 under the name of a commit already on GitHub (which `git fetch` would skip)
 is refused as `bad_objects`; a `.git/shallow` is refused as `shallow_repo`.
 Agent-config detection is M4's own (`agent_config_paths` plus
-`symlinks_into_agent_config`, as `gitops.measure` does).
+`symlinks_into_agent_config`, as `gitops.measure` does). M4S final fix E:
+only the agent-configuration kind is kept (`gitops.config_paths_by_kind`):
+the gate is about the reviewing agent, and a stack review never runs CI, so
+Task 16's CI and automation paths stay out.
 
 Everything read here (subjects, paths, ref names) is PR-author data: it is
 recorded, never turned into a prompt by this module."""
@@ -281,10 +284,15 @@ def measure_stack(
             _verify(repo, m.number, f"{diff_base}..{head}")  # exactly what is measured
         commits, total = commits_in(repo, diff_base, head, max_commits)
         files = _numstat(gitops._read(repo, "diff", *_DIFF, diff_base, head, "--"))
-        config = gitops._config_union(
-            gitops.agent_config_paths([f.path for f in files]),  # every path
-            gitops.symlinks_into_agent_config(repo, diff_base, head),
+        # M4S final fix E: the reviewing agent's configuration only; a stack
+        # review never runs CI, so CI and automation paths raise no gate.
+        config, _ci = gitops.config_paths_by_kind(
+            repo,
+            diff_base,
+            head,
+            [f.path for f in files],  # every path
         )
+        # end M4S final fix E
         prs.append(
             SnapshotPr(
                 position=position,
@@ -305,15 +313,17 @@ def measure_stack(
     # does not, object-verified first (it is read below).
     _verify(repo, metas[0].number, top, "--not", trusted)
     floor = gitops._sha(gitops._read(repo, "merge-base", trusted, top))
-    below = gitops._config_union(
-        gitops.agent_config_paths(
-            [
-                f.path
-                for f in _numstat(gitops._read(repo, "diff", *_DIFF, floor, top, "--"))
-            ]
-        ),
-        gitops.symlinks_into_agent_config(repo, floor, top),
+    # M4S final fix E: agent configuration only, as for each PR above.
+    below, _ci = gitops.config_paths_by_kind(
+        repo,
+        floor,
+        top,
+        [
+            f.path
+            for f in _numstat(gitops._read(repo, "diff", *_DIFF, floor, top, "--"))
+        ],
     )
+    # end M4S final fix E
     combined_base = prs[0].diff_base_sha
     trusted_base = gitops._sha(gitops._read(repo, "merge-base", trusted, combined_base))
     paths = tuple(sorted({p for pr in prs for p in pr.agent_config_paths} | set(below)))

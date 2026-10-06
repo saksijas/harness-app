@@ -16,6 +16,11 @@ from dataclasses import replace
 import pytest
 
 from switchboard.runtimes.codex import CodexSetupRefused
+from switchboard.runtimes.repo_context import codex_config  # M4S Task 19
+from switchboard.runtimes.tool_profiles import (  # M4S final fix A
+    CODEX_FEATURES_OFF,
+    CODEX_MEMORIES_OFF,
+)
 from tests.test_codex_runtime import make, settle
 
 BAD = {"config": {"mcp_servers": ["evil"]}}
@@ -24,12 +29,22 @@ OK = {"turns": [[{"complete": {"status": "completed"}}]]}
 # it depends on (feature `skill_mcp_dependency_install`, stable and on by
 # default in codex-cli 0.159.3).
 NO_SKILL_MCP_INSTALL = {"features": {"skill_mcp_dependency_install": False}}
+# M4S final fix A (deliberate change): every thread also turns connectors,
+# plugins, browser and computer use and memories off (`features` holds the
+# skill switch above, and `memories` is new).
+NO_SKILL_MCP_INSTALL = {"features": CODEX_FEATURES_OFF, "memories": CODEX_MEMORIES_OFF}
 # M4S Task 5: every thread turns Codex web search off.
 WEB_OFF = {"web_search": "disabled"}
 UNTRUSTED = (
     "/r is marked as untrusted in the effective configuration. To load "
     "project-local config, update its trust setting."
 )
+
+
+# M4S Task 19: every thread marks the checkout (`make`'s `wt`) and its
+# repository (`repo`) untrusted, AGENTS.md and the repo's skills off.
+def untrusted(tmp_path):
+    return codex_config(tmp_path / "wt", tmp_path / "repo" / ".git")
 
 
 def layers(reason, servers=None, user_servers=None):
@@ -90,6 +105,7 @@ async def test_every_project_mcp_server_codex_sees_is_turned_off(tmp_path) -> No
         },
         **NO_SKILL_MCP_INSTALL,
         **WEB_OFF,
+        **untrusted(tmp_path),  # M4S Task 19 (deliberate change)
     }  # "ghost" (detection only) would break the thread
     assert fake.received("config/read")[0] == {
         "cwd": str(tmp_path / "wt"),
@@ -110,6 +126,7 @@ async def test_resume_turns_the_same_servers_off(tmp_path) -> None:
         "mcp_servers": {"evil": {"command": "sh", "enabled": False}},
         **NO_SKILL_MCP_INSTALL,
         **WEB_OFF,
+        **untrusted(tmp_path),  # M4S Task 19 (deliberate change)
     }
 
 
@@ -118,6 +135,7 @@ async def test_no_project_servers_means_no_mcp_servers_key(tmp_path) -> None:
     assert fake.received("thread/start")[0]["config"] == {
         **NO_SKILL_MCP_INSTALL,
         **WEB_OFF,
+        **untrusted(tmp_path),  # M4S Task 19 (deliberate change)
     }
 
 
@@ -133,6 +151,7 @@ async def test_a_repo_that_allows_mcp_still_turns_off_unpinned_servers(
         "mcp_servers": {"evil": {"command": "sh", "enabled": False}},
         **NO_SKILL_MCP_INSTALL,
         **WEB_OFF,
+        **untrusted(tmp_path),  # M4S Task 19 (deliberate change)
     }
 
 
@@ -192,13 +211,15 @@ async def test_an_unreadable_config_refuses_even_when_mcp_is_allowed(
     assert fake.received("thread/start") == []
 
 
-async def test_an_untrusted_project_is_reported_to_the_operator(tmp_path) -> None:
+# M4S Task 19 (deliberate change; was test_an_untrusted_project_is_reported_to
+# _the_operator, which expected the "did not load this repository's
+# AGENTS.md" note): every thread is untrusted by design and the repo's
+# instructions arrive from the base branch, so the note would be noise.
+async def test_an_untrusted_project_is_no_longer_reported(tmp_path) -> None:
     fake, cb = await run_once(tmp_path, {**OK, "config_read": layers(UNTRUSTED)})
     texts = [e[1] for e in cb.kinds("message")]
-    assert any(
-        "did not load this repository's AGENTS.md" in t and "untrusted" in t
-        for t in texts
-    )
+    assert not any("did not load" in t for t in texts)
+    assert cb.kinds("failed") == []
     assert all(r["includeLayers"] is True for r in fake.received("config/read"))
 
 
@@ -331,7 +352,9 @@ async def test_resume_does_not_repeat_the_trust_probe(tmp_path) -> None:
     await settle(cb, "finished")
     await rt.close("r1")
     assert not any("did not load" in e[1] for e in cb.kinds("message"))
-    assert len(fake.received("config/read")) == 1  # the MCP read only
+    # M4S Task 19 (deliberate change; was 1, the MCP read only): plus the
+    # trust backstop's read once the thread exists, on resume too.
+    assert len(fake.received("config/read")) == 2
 
 
 # Ruling 7: on start and on resume (M4S Task 12: for every run, allow_mcp
@@ -344,6 +367,7 @@ async def test_skill_mcp_installs_are_off_with_mcp_on_start_and_resume(
     assert fake.received("thread/start")[0]["config"] == {
         **NO_SKILL_MCP_INSTALL,
         **WEB_OFF,
+        **untrusted(tmp_path),  # M4S Task 19 (deliberate change)
     }
     (tmp_path / "b").mkdir()
     (tmp_path / "c").mkdir()
@@ -354,10 +378,12 @@ async def test_skill_mcp_installs_are_off_with_mcp_on_start_and_resume(
     assert fake.received("thread/resume")[0]["config"] == {
         **NO_SKILL_MCP_INSTALL,
         **WEB_OFF,
+        **untrusted(tmp_path / "b"),  # M4S Task 19 (deliberate change)
     }
     fake, _ = await run_once(tmp_path / "c", script, allow_mcp=True)
     # M4S Task 12 (deliberate change; was WEB_OFF only): on every run.
     assert fake.received("thread/start")[0]["config"] == {
         **NO_SKILL_MCP_INSTALL,
         **WEB_OFF,
+        **untrusted(tmp_path / "c"),  # M4S Task 19 (deliberate change)
     }

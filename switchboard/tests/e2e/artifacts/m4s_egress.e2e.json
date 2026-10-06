@@ -1,0 +1,828 @@
+{
+  "worlds": {
+    "launcher": [
+      {
+        "launches": {
+          "codex-worker-cli": {
+            "argv": [
+              "netns",
+              "exec",
+              "sb-b-platform",
+              "unshare",
+              "--mount",
+              "--propagation",
+              "private",
+              "--",
+              "/bin/bash",
+              "-c",
+              "for d in /run /var/run /var/lib/lxd /var/snap/lxd/common/lxd /var/lib/incus /tmp/.X11-unix; do if [ -d \"$d\" ] && [ ! -L \"$d\" ]; then mount -t tmpfs -o mode=0755,nosuid,nodev,noexec,size=16k switchboard-mask \"$d\" || { echo \"sb-netns-exec: cannot mask the daemon sockets\" >&2; exit 64; }; fi; done; exec \"$@\"",
+              "sb-netns-exec",
+              "setpriv",
+              "--reuid=sbcodex",
+              "--regid=sbcodex",
+              "--init-groups",
+              "--inh-caps=-all",
+              "--bounding-set=-all",
+              "--no-new-privs",
+              "--",
+              "/usr/bin/env",
+              "-i",
+              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=",
+              "CODEX_HOME=",
+              "GIT_COMMON_DIR=",
+              "GIT_CONFIG_COUNT=",
+              "GIT_CONFIG_KEY_0=",
+              "GIT_CONFIG_KEY_1=",
+              "GIT_CONFIG_KEY_2=",
+              "GIT_CONFIG_KEY_3=",
+              "GIT_CONFIG_KEY_4=",
+              "GIT_CONFIG_VALUE_0=",
+              "GIT_CONFIG_VALUE_1=",
+              "GIT_CONFIG_VALUE_2=",
+              "GIT_CONFIG_VALUE_3=",
+              "GIT_CONFIG_VALUE_4=",
+              "GIT_DIR=",
+              "GIT_WORK_TREE=",
+              "HOME=",
+              "HTTPS_PROXY=",
+              "HTTP_PROXY=",
+              "LOGNAME=",
+              "NO_PROXY=",
+              "PATH=",
+              "PWD=",
+              "TMPDIR=",
+              "USER=",
+              "http_proxy=",
+              "https_proxy=",
+              "no_proxy=",
+              "/usr/local/libexec/switchboard/codex-worker",
+              "app-server",
+              "--listen",
+              "stdio://"
+            ],
+            "env_names": [
+              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+              "CODEX_HOME",
+              "GIT_COMMON_DIR",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_KEY_1",
+              "GIT_CONFIG_KEY_2",
+              "GIT_CONFIG_KEY_3",
+              "GIT_CONFIG_KEY_4",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_CONFIG_VALUE_1",
+              "GIT_CONFIG_VALUE_2",
+              "GIT_CONFIG_VALUE_3",
+              "GIT_CONFIG_VALUE_4",
+              "GIT_DIR",
+              "GIT_WORK_TREE",
+              "HOME",
+              "HTTPS_PROXY",
+              "HTTP_PROXY",
+              "LOGNAME",
+              "NO_PROXY",
+              "PATH",
+              "PWD",
+              "TMPDIR",
+              "USER",
+              "http_proxy",
+              "https_proxy",
+              "no_proxy"
+            ],
+            "hop_argv": [
+              "-n",
+              "--",
+              "/usr/local/libexec/switchboard/sb-netns-exec",
+              "sb-b-platform",
+              "codex",
+              "--",
+              "app-server",
+              "--listen",
+              "stdio://"
+            ],
+            "proxy_env": {
+              "HTTPS_PROXY": "http://127.0.0.1:3128",
+              "HTTP_PROXY": "http://127.0.0.1:3128",
+              "NO_PROXY": "",
+              "http_proxy": "http://127.0.0.1:3128",
+              "https_proxy": "http://127.0.0.1:3128",
+              "no_proxy": ""
+            }
+          },
+          "worker-cli": {
+            "argv": [
+              "netns",
+              "exec",
+              "sb-b-platform",
+              "unshare",
+              "--mount",
+              "--propagation",
+              "private",
+              "--",
+              "/bin/bash",
+              "-c",
+              "for d in /run /var/run /var/lib/lxd /var/snap/lxd/common/lxd /var/lib/incus /tmp/.X11-unix; do if [ -d \"$d\" ] && [ ! -L \"$d\" ]; then mount -t tmpfs -o mode=0755,nosuid,nodev,noexec,size=16k switchboard-mask \"$d\" || { echo \"sb-netns-exec: cannot mask the daemon sockets\" >&2; exit 64; }; fi; done; exec \"$@\"",
+              "sb-netns-exec",
+              "setpriv",
+              "--reuid=sbworker",
+              "--regid=sbworker",
+              "--init-groups",
+              "--inh-caps=-all",
+              "--bounding-set=-all",
+              "--no-new-privs",
+              "--",
+              "/usr/bin/env",
+              "-i",
+              "CLAUDE_AGENT_SDK_VERSION=",
+              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=",
+              "CLAUDE_CODE_ENTRYPOINT=",
+              "CLAUDE_CODE_SDK_READS_SESSION_STATE=",
+              "CLAUDE_CONFIG_DIR=",
+              "GIT_COMMON_DIR=",
+              "GIT_CONFIG_COUNT=",
+              "GIT_CONFIG_KEY_0=",
+              "GIT_CONFIG_KEY_1=",
+              "GIT_CONFIG_KEY_2=",
+              "GIT_CONFIG_KEY_3=",
+              "GIT_CONFIG_KEY_4=",
+              "GIT_CONFIG_VALUE_0=",
+              "GIT_CONFIG_VALUE_1=",
+              "GIT_CONFIG_VALUE_2=",
+              "GIT_CONFIG_VALUE_3=",
+              "GIT_CONFIG_VALUE_4=",
+              "GIT_DIR=",
+              "GIT_WORK_TREE=",
+              "HOME=",
+              "HTTPS_PROXY=",
+              "HTTP_PROXY=",
+              "LOGNAME=",
+              "NO_PROXY=",
+              "PATH=",
+              "PWD=",
+              "USER=",
+              "http_proxy=",
+              "https_proxy=",
+              "no_proxy=",
+              "/usr/local/libexec/switchboard/claude-worker",
+              "-p",
+              "x"
+            ],
+            "env_names": [
+              "CLAUDE_AGENT_SDK_VERSION",
+              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "CLAUDE_CODE_SDK_READS_SESSION_STATE",
+              "CLAUDE_CONFIG_DIR",
+              "GIT_COMMON_DIR",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_KEY_1",
+              "GIT_CONFIG_KEY_2",
+              "GIT_CONFIG_KEY_3",
+              "GIT_CONFIG_KEY_4",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_CONFIG_VALUE_1",
+              "GIT_CONFIG_VALUE_2",
+              "GIT_CONFIG_VALUE_3",
+              "GIT_CONFIG_VALUE_4",
+              "GIT_DIR",
+              "GIT_WORK_TREE",
+              "HOME",
+              "HTTPS_PROXY",
+              "HTTP_PROXY",
+              "LOGNAME",
+              "NO_PROXY",
+              "PATH",
+              "PWD",
+              "USER",
+              "http_proxy",
+              "https_proxy",
+              "no_proxy"
+            ],
+            "hop_argv": [
+              "-n",
+              "--",
+              "/usr/local/libexec/switchboard/sb-netns-exec",
+              "sb-b-platform",
+              "claude",
+              "--",
+              "-p",
+              "x"
+            ],
+            "proxy_env": {
+              "HTTPS_PROXY": "http://127.0.0.1:3128",
+              "HTTP_PROXY": "http://127.0.0.1:3128",
+              "NO_PROXY": "",
+              "http_proxy": "http://127.0.0.1:3128",
+              "https_proxy": "http://127.0.0.1:3128",
+              "no_proxy": ""
+            }
+          }
+        },
+        "step": "1 the daemon's spawn through the hop, sudo and the launcher"
+      },
+      {
+        "refusals": {
+          "../sb-ro claude --": "sb-netns-exec: bad namespace name",
+          "sb-b-Evil claude --": "sb-netns-exec: bad namespace name",
+          "sb-b-missing claude --": "sb-netns-exec: namespace is not installed; run egress-setup",
+          "sb-b-nohosts codex --": "sb-netns-exec: namespace has no hosts file; run egress-setup",
+          "sb-ro bash -- -c id": "sb-netns-exec: unknown target",
+          "sb-x claude --": "sb-netns-exec: bad namespace name"
+        },
+        "step": "2 refused with a constant text"
+      },
+      {
+        "caught": [
+          "namespace 'sb-b-Evil' reached ip"
+        ],
+        "mutation": "sb-netns-exec NS_RE='^.+$'",
+        "step": "3 REGRESSION caught: the launcher's namespace rule loosened"
+      },
+      {
+        "caught": [
+          "sb-ro: entered without masking the daemon sockets"
+        ],
+        "mutation": "sb-netns-exec: ip netns exec straight into setpriv",
+        "step": "4 REGRESSION caught: the launcher's mask stage removed"
+      }
+    ],
+    "offline_validation": [
+      {
+        "api": {
+          "detail": {
+            "fix": "validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
+            "message": "repo app: validation commands deps ask for the network; fix: validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
+            "reason": "repo app: validation commands deps ask for the network"
+          },
+          "status": 422
+        },
+        "fix": "validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
+        "reason": "repo app: validation commands deps ask for the network",
+        "step": "1 admission refused: a network: true validation command",
+        "tasks": 0
+      },
+      {
+        "backstop": "validation commands run offline (M4S); remove `network: true` and make the check work without the network: commit a lockfile and a vendored or cached dependency set",
+        "check_worker": {
+          "exit": 64,
+          "stderr": "check-worker: network must be 0 (M4S: validation is offline)"
+        },
+        "server_argv": [
+          "/usr/local/libexec/switchboard/check-worker-cli",
+          "run",
+          "<checkout>",
+          ".",
+          "600",
+          "0",
+          "--",
+          "pytest",
+          "-q"
+        ],
+        "step": "2 the server runner and check-worker stay offline"
+      },
+      {
+        "caught": [
+          "delivery t1 admitted on app, whose validation asks for the network"
+        ],
+        "mutation": "workflow.validation.network_commands returns []",
+        "step": "3 REGRESSION caught: the admission network check disabled"
+      }
+    ],
+    "proxy": [
+      {
+        "idle_clients": {
+          "head_cap": 64,
+          "heads_held_at_most_cap": true,
+          "idle_clients": 256,
+          "idle_reasons": [
+            "head_evicted"
+          ],
+          "real_client_status": 200
+        },
+        "logs": [
+          {
+            "down": 74,
+            "ended": "eof",
+            "host": "pypi.org",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "ok",
+            "up": 74,
+            "verdict": "allow"
+          },
+          {
+            "down": 74,
+            "ended": "eof",
+            "host": "pypi.org",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "ok",
+            "up": 74,
+            "verdict": "allow"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "example.com",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "not_allowed",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "evil.pypi.org",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "not_allowed",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "pypi.org.evil.example",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "not_allowed",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "pypi.org",
+            "ns": "sb-b-platform",
+            "port": 80,
+            "reason": "port",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "",
+            "ns": "sb-b-platform",
+            "port": 0,
+            "reason": "not_connect",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "1.1.1.1",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "ip_literal",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "[::1]",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "ip_literal",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "0x7f000001",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "ip_literal",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "2130706433",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "ip_literal",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "files.pythonhosted.org",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "private_address",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "claude.ai",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "private_address",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 0,
+            "ended": "",
+            "host": "console.anthropic.com",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "private_address",
+            "up": 0,
+            "verdict": "deny"
+          },
+          {
+            "down": 74,
+            "ended": "eof",
+            "host": "chatgpt.com",
+            "ns": "sb-b-platform",
+            "port": 443,
+            "reason": "ok",
+            "up": 74,
+            "verdict": "allow"
+          }
+        ],
+        "requests": [
+          {
+            "case": "allowed",
+            "dialled": [
+              "151.101.0.223:443"
+            ],
+            "line": "CONNECT pypi.org:443 HTTP/1.1",
+            "payload_echoed": true,
+            "reason": "ok",
+            "status": 200,
+            "verdict": "allow"
+          },
+          {
+            "case": "normalised",
+            "dialled": [
+              "151.101.0.223:443"
+            ],
+            "line": "CONNECT PyPI.ORG.:443 HTTP/1.1",
+            "payload_echoed": true,
+            "reason": "ok",
+            "status": 200,
+            "verdict": "allow"
+          },
+          {
+            "case": "not listed",
+            "dialled": [],
+            "line": "CONNECT example.com:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "not_allowed",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "suffix of a listed host",
+            "dialled": [],
+            "line": "CONNECT evil.pypi.org:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "not_allowed",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "listed host as a suffix",
+            "dialled": [],
+            "line": "CONNECT pypi.org.evil.example:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "not_allowed",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "port 80",
+            "dialled": [],
+            "line": "CONNECT pypi.org:80 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "port",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "plain http",
+            "dialled": [],
+            "line": "GET http://pypi.org/ HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "not_connect",
+            "status": 405,
+            "verdict": "deny"
+          },
+          {
+            "case": "ipv4",
+            "dialled": [],
+            "line": "CONNECT 1.1.1.1:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "ip_literal",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "ipv6 bracketed",
+            "dialled": [],
+            "line": "CONNECT [::1]:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "ip_literal",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "hex ip",
+            "dialled": [],
+            "line": "CONNECT 0x7f000001:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "ip_literal",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "decimal ip",
+            "dialled": [],
+            "line": "CONNECT 2130706433:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "ip_literal",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "rebinds to the tailnet",
+            "dialled": [],
+            "line": "CONNECT files.pythonhosted.org:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "private_address",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "rebinds to metadata",
+            "dialled": [],
+            "line": "CONNECT claude.ai:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "private_address",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "rebinds to a mapped private",
+            "dialled": [],
+            "line": "CONNECT console.anthropic.com:443 HTTP/1.1",
+            "payload_echoed": false,
+            "reason": "private_address",
+            "status": 403,
+            "verdict": "deny"
+          },
+          {
+            "case": "mixed answer",
+            "dialled": [
+              "151.101.0.223:443"
+            ],
+            "line": "CONNECT chatgpt.com:443 HTTP/1.1",
+            "payload_echoed": true,
+            "reason": "ok",
+            "status": 200,
+            "verdict": "allow"
+          }
+        ],
+        "step": "1 the real proxy with the installed sb-b-platform.hosts",
+        "tunnel_cap": {
+          "after_close_status": 200,
+          "default_cap": 256,
+          "held": 256,
+          "held_statuses": [
+            200
+          ],
+          "next_reason": "busy",
+          "next_status": 503
+        }
+      },
+      {
+        "caught": [
+          "rebinds to the tailnet: tunnelled (['100.100.1.1:443'])",
+          "rebinds to metadata: tunnelled (['169.254.169.254:443'])",
+          "rebinds to a mapped private: tunnelled (['::ffff:10.0.0.1:443'])",
+          "rebinds to the tailnet: dialled 100.100.1.1:443",
+          "rebinds to metadata: dialled 169.254.169.254:443",
+          "rebinds to a mapped private: dialled ::ffff:10.0.0.1:443",
+          "mixed answer: dialled 10.1.2.3:443"
+        ],
+        "mutation": "egress.proxy.is_blocked_address always False",
+        "step": "2 REGRESSION caught: the private-address filter disabled"
+      }
+    ],
+    "render": [
+      {
+        "files": {
+          "sb-b-app.hosts": [
+            "# sha256 60fa14c63e200fb04952cf1ca865b42d9c23b05339343215b3f5884546d0faf6",
+            "api.anthropic.com",
+            "api.openai.com",
+            "auth.openai.com",
+            "chatgpt.com",
+            "claude.ai",
+            "console.anthropic.com",
+            "registry.npmjs.org"
+          ],
+          "sb-b-platform.hosts": [
+            "# sha256 d375ab9fcb58179c5d989022a38cc7c54f93372b90861e764fa3d01032004556",
+            "api.anthropic.com",
+            "api.openai.com",
+            "auth.openai.com",
+            "chatgpt.com",
+            "claude.ai",
+            "console.anthropic.com",
+            "files.pythonhosted.org",
+            "pypi.org"
+          ],
+          "sb-ro.hosts": [
+            "# sha256 2e6db70f0ffb9528ca8f3c3cbf509a5a4032c0699fdf5164d7a171957e72bca3",
+            "api.anthropic.com",
+            "api.openai.com",
+            "auth.openai.com",
+            "chatgpt.com",
+            "claude.ai",
+            "console.anthropic.com"
+          ]
+        },
+        "stdout": [
+          "wrote the egress staging files to <tmp>/root/staging:",
+          "  sb-b-app       7 hosts  sha256 60fa14c63e20",
+          "  sb-b-platform  8 hosts  sha256 d375ab9fcb58",
+          "  sb-ro          6 hosts  sha256 2e6db70f0ffb",
+          "next, as root: sudo /usr/local/libexec/switchboard/egress-setup --staging <tmp>/root/staging"
+        ],
+        "step": "1 switchboard egress render (daemon user)"
+      },
+      {
+        "loc": [
+          "repos",
+          "1",
+          "egress",
+          "hosts"
+        ],
+        "msg": "Value error, egress.hosts takes exact hostnames; `*.npmjs.org` is a wildcard (M4S)",
+        "step": "2 a wildcard host is a config error"
+      },
+      {
+        "installed": {
+          "sb-b-app": {
+            "hosts_mode": "0640",
+            "sha256": "60fa14c63e200fb04952cf1ca865b42d9c23b05339343215b3f5884546d0faf6"
+          },
+          "sb-b-platform": {
+            "hosts_mode": "0640",
+            "sha256": "d375ab9fcb58179c5d989022a38cc7c54f93372b90861e764fa3d01032004556"
+          },
+          "sb-ro": {
+            "hosts_mode": "0640",
+            "sha256": "2e6db70f0ffb9528ca8f3c3cbf509a5a4032c0699fdf5164d7a171957e72bca3"
+          }
+        },
+        "plans": {
+          "build docs": {
+            "hosts": 6,
+            "ns": "sb-ro",
+            "sandbox_domains": []
+          },
+          "build gone": {
+            "hosts": 6,
+            "ns": "sb-ro",
+            "sandbox_domains": []
+          },
+          "build platform": {
+            "hosts": 8,
+            "ns": "sb-b-platform",
+            "sandbox_domains": [
+              "pypi.org",
+              "files.pythonhosted.org"
+            ]
+          },
+          "read_only platform": {
+            "hosts": 6,
+            "ns": "sb-ro",
+            "sandbox_domains": []
+          }
+        },
+        "setup_stdout": [
+          "egress-setup: installed sb-b-app (7 hosts, sha256 60fa14c63e20, changed)",
+          "egress-setup: installed sb-b-platform (8 hosts, sha256 d375ab9fcb58, changed)",
+          "egress-setup: installed sb-ro (6 hosts, sha256 2e6db70f0ffb, changed)"
+        ],
+        "step": "3 egress-setup (root) installs it; the daemon checks it"
+      },
+      {
+        "stale": "[switchboard] refused to start the run: the egress hosts changed for sb-b-platform (repos.yaml or egress.model_hosts since the last egress-setup). Fix: run `sudo /usr/local/libexec/switchboard/egress-setup` after `switchboard egress render`",
+        "step": "4 refused: a stale install, a widened staging file",
+        "widened": {
+          "exit": 64,
+          "stderr": [
+            "egress-setup: sb-b-platform.hosts line 2 is not an exact hostname (no *, IP, port, scheme, comment or blank line)"
+          ]
+        }
+      }
+    ],
+    "server_world": [
+      {
+        "setup": [
+          "egress-setup: installed sb-b-app (7 hosts, sha256 0d1b08fca22f, changed)",
+          "egress-setup: installed sb-ro (6 hosts, sha256 2e6db70f0ffb, changed)"
+        ],
+        "step": "1 egress installed; only sb-ro exists"
+      },
+      {
+        "env": {
+          "SB_EGRESS_NS": "sb-ro"
+        },
+        "run": "r1",
+        "sandbox_network": {
+          "allowedDomains": [],
+          "httpProxyPort": 3128
+        },
+        "setup_egress": {
+          "hosts_sha256": "2e6db70f0ffb9528ca8f3c3cbf509a5a4032c0699fdf5164d7a171957e72bca3",
+          "mode": "netns",
+          "ns": "sb-ro"
+        },
+        "step": "2 the plan run (read-only) in sb-ro",
+        "tools": [
+          "Read",
+          "Glob",
+          "Grep",
+          "LS",
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "TodoWrite",
+          "Skill",
+          "AskUserQuestion",
+          "Edit",
+          "Write"
+        ]
+      },
+      {
+        "question": {
+          "actions": [
+            "retry",
+            "stop"
+          ],
+          "detail": "[switchboard] refused to start the run: the egress namespace sb-b-app is not installed. Fix: run `sudo /usr/local/libexec/switchboard/egress-setup` after `switchboard egress render`",
+          "kind": "failure"
+        },
+        "run": {
+          "failed": [
+            "egress"
+          ],
+          "id": "r2"
+        },
+        "step": "3 the build run refused: sb-b-app missing"
+      },
+      {
+        "env": {
+          "SB_EGRESS_NS": "sb-b-app"
+        },
+        "git_credential_helper": [
+          [
+            "credential.helper",
+            ""
+          ]
+        ],
+        "sandbox_network": {
+          "allowedDomains": [
+            "pypi.org"
+          ],
+          "httpProxyPort": 3128
+        },
+        "setup_egress": {
+          "hosts_sha256": "0d1b08fca22f68548aad85a7e15c6b8beb4232518a680d8e1f4be7212683579b",
+          "mode": "netns",
+          "ns": "sb-b-app"
+        },
+        "step": "4 retried after egress-setup: the build run in sb-b-app"
+      },
+      {
+        "caught": [
+          "run r3: sb-b-app was not installed"
+        ],
+        "honest": {
+          "failed": [
+            "egress"
+          ]
+        },
+        "mutation": "runtimes.egress.check_ready does nothing",
+        "step": "5 REGRESSION caught: the readiness check disabled"
+      }
+    ]
+  }
+}

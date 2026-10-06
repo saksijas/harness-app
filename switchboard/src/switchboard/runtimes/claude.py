@@ -4,7 +4,7 @@ import logging
 import os  # M4R final fix S-B
 import signal  # M4R final fix S-B
 import sys  # M4R final fix S-B
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence  # M4S Task 19: Mapping
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -47,8 +47,10 @@ from switchboard.runtimes.claude_signals import ConnectionSignals, cli_pid  # M4
 from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
 
 # end M4S Task 11
+from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import decide
+from switchboard.runtimes.repo_context import CLAUDE_SETTING_SOURCES  # M4S Task 19
 from switchboard.runtimes.sandbox import isolation_options
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 5
 
@@ -166,12 +168,13 @@ def _capability_hooks(
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
-    call before `decide` (M4S S5; audit 3c). Build runs load the repo's
+    call before `decide` (M4S S5; audit 3c). Build runs loaded the repo's
     committed `.claude/settings.json` too (`setting_sources=["project"]`), so
     without this an allow rule such as `Bash(curl:*)` or `WebFetch` would skip
     `can_use_tool`. `deny` and `ask` here beat allow rules; an allowed call
     returns nothing and continues through the normal flow (and `can_use_tool`,
-    which applies `decide` again)."""
+    which applies `decide` again). M4S Task 19: no setting source loads any
+    more (runtimes/repo_context); the hook stays, defence in depth."""
     # end M4S Task 6
 
     async def pre_tool_use(
@@ -210,9 +213,12 @@ class ClaudeRuntime:
         deny_read: Sequence[Path] = (),
         home_policy: Callable[[], HomeConfinement | None] | None = None,
         egress: RunEgress | None = None,  # M4S Task 11
+        # M4S Task 19: {account config_dir: its model_key_env names}
+        model_key_envs: Mapping[Path, Sequence[str]] | None = None,
         own_session: bool = False,  # M4R final fix S-B
     ) -> None:
         self.client_factory = client_factory
+        self.model_key_envs = dict(model_key_envs or {})  # M4S Task 19
         # worker_cli: runs the CLI as worker_user through sudo (see deploy/).
         self.cli_path = cli_path
         self.sandbox = sandbox
@@ -260,6 +266,7 @@ class ClaudeRuntime:
             # M3c Task 11 (None in server mode: nothing changes there)
             home_policy=lambda: home_confinement(config, home),
             egress=egress or RunEgress(config),  # M4S Task 11
+            model_key_envs=model_key_envs(config),  # M4S Task 19
             own_session=own_session,  # M4R final fix S-B
         )
 
@@ -279,6 +286,7 @@ class ClaudeRuntime:
             deny_read=self.deny_read,
             home=self.home_policy() if self.home_policy else None,  # M3c Task 11
             egress=egress,  # M4S Task 11
+            keep_env=self.model_key_envs.get(config_dir, ()),  # M4S Task 19
         )
 
     def has_session(self, run_id: str) -> bool:
@@ -439,12 +447,13 @@ class ClaudeRuntime:
             model=spec.model,
             resume=resume,
             permission_mode="default",
-            # Repos listed in repos.yaml are operator-trusted, so their committed
-            # .claude settings apply (and CLAUDE.md loads); the agent itself cannot
-            # auto-edit .claude/ (see policy.py). Persona skills are never passed
-            # as `skills=`: that option filters context and would hide the repo's
-            # own skills (they are named in the instructions instead).
-            setting_sources=["project"],
+            # M4S Task 19: no setting source at all (was ["project"]): the
+            # checkout's CLAUDE.md, rules, skills and settings (env,
+            # permissions, hooks) never load; the repo's instructions arrive
+            # as fenced data from a trusted commit instead. Operator plugins
+            # below still load. Persona skills are never passed as `skills=`.
+            setting_sources=list(CLAUDE_SETTING_SOURCES),
+            # end M4S Task 19
             plugins=[{"type": "local", "path": p} for p in spec.plugins],
             # M4S Task 12: strict on every run (was `not spec.allow_mcp`): the
             # CLI loads only `mcp_servers` (the worker server and, with

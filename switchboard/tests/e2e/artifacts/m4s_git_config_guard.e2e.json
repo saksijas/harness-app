@@ -1,0 +1,197 @@
+{
+  "worlds": {
+    "guard_off": [
+      {
+        "pwned": true,
+        "step": "guard off -> no refusal; the planted filter ran",
+        "steps": [
+          [
+            1,
+            "plan",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "running"
+          ]
+        ]
+      }
+    ],
+    "guarded": [
+      {
+        "guard": {
+          "events": [
+            [
+              "repo.git_config_trusted",
+              "upgrade",
+              false
+            ]
+          ],
+          "file": "as recorded",
+          "row": [
+            "app",
+            "upgrade"
+          ]
+        },
+        "step": "1 startup records the repo's .git/config (laptop)"
+      },
+      {
+        "candidates": [],
+        "pwned": false,
+        "question": {
+          "actions": [
+            "retry_step",
+            "manual",
+            "cancel"
+          ],
+          "detail": "could not freeze the candidate: the repository's .git/config changed since Switchboard recorded it (you or a build run changed it; a build run may have written a filter or hook setting); review it with `git -C <tmp>/repos/app config --list --show-origin`, then run `switchboard repo trust-git-config app`",
+          "error_kind": "freeze_failed"
+        },
+        "step": "2 the build run planted a filter -> freeze refused, no filter ran",
+        "steps": [
+          [
+            1,
+            "plan",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "failed"
+          ]
+        ],
+        "telegram": [
+          "\ud83e\udded Queue 409 (guard) \u00b7 delivery",
+          "Delivery stopped (freeze_failed): could not freeze the candidate: the repository's .git/config changed since Switchboard recorded it (you or a build run changed it; a build run may have written a filter or hook setting); review it with `git -C <tmp>/repos/app config --list --show-origin`, then run `switchboard repo trust-git-config app`"
+        ]
+      },
+      {
+        "step": "3 trust-git-config shows the diff; the operator says no",
+        "trust": {
+          "diff": [
+            "--- trusted (upgrade, <time>)",
+            "+++ now",
+            "+[user]",
+            "+\tname = Agent Builder",
+            "+[filter \"x\"]",
+            "+\tclean = \"touch <tmp>/PWNED; cat\"",
+            "+\tsmudge = \"touch <tmp>/PWNED; cat\""
+          ],
+          "exit": 1,
+          "result": "Trust this .git/config for app? Switchboard's git and its agents will run with it. [y/N] not trusted: nothing was recorded"
+        }
+      },
+      {
+        "guard": {
+          "events": [
+            [
+              "repo.git_config_trusted",
+              "upgrade",
+              false
+            ],
+            [
+              "repo.git_config_trusted",
+              "operator",
+              true
+            ]
+          ],
+          "file": "as recorded",
+          "row": [
+            "app",
+            "operator"
+          ]
+        },
+        "step": "4 the operator removes the filter and trusts the rest",
+        "trust": {
+          "diff": [
+            "--- trusted (upgrade, <time>)",
+            "+++ now",
+            "+[user]",
+            "+\tname = Agent Builder"
+          ],
+          "exit": 0,
+          "result": "Trust this .git/config for app? Switchboard's git and its agents will run with it. [y/N] trusted <tmp>/repos/app/.git/config for app (sha256 <config>); a step or start the guard refused can be retried now"
+        }
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "validated",
+            "sha1"
+          ]
+        ],
+        "pwned": false,
+        "step": "5 retry -> frozen, validated, in review; no filter ever ran",
+        "steps": [
+          [
+            1,
+            "plan",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "failed"
+          ],
+          [
+            5,
+            "freeze",
+            "succeeded"
+          ],
+          [
+            6,
+            "validate",
+            "succeeded"
+          ],
+          [
+            7,
+            "review",
+            "running"
+          ]
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,350 @@
+{
+  "worlds": {
+    "ci_file": [
+      {
+        "gate": {
+          "actions": [
+            "allow",
+            "deny",
+            "manual",
+            "cancel"
+          ],
+          "candidate": 1,
+          "changed": [
+            ".github/workflows/ci.yml",
+            "core/queue.py",
+            "tests/test_queue.py"
+          ],
+          "kinds": [
+            "ci"
+          ],
+          "paths": [
+            ".github/workflows/ci.yml"
+          ],
+          "question_id": "q1",
+          "text": [
+            "\ud83e\udded CI workflow \u00b7 delivery",
+            "This change edits agent or CI configuration:",
+            "\u2022 .github/workflows/ci.yml",
+            "CI and automation will run this configuration from the base branch after merge, and on this branch as soon as it is pushed if CI runs on pushes or pull requests."
+          ]
+        },
+        "step": "1 c1 adds .github/workflows/ci.yml -> asked before review"
+      },
+      {
+        "packet": {
+          "ref": "q1/c1",
+          "required_correction": "revert the agent or CI configuration changes (.github/workflows/ci.yml); keep the rest of the work"
+        },
+        "pushed": {
+          "branch": null,
+          "ops": [],
+          "prs": 0
+        },
+        "step": "2 deny -> a correction with the revert packet; nothing pushed"
+      },
+      {
+        "gate": {
+          "actions": [
+            "allow",
+            "deny",
+            "manual",
+            "cancel"
+          ],
+          "candidate": 2,
+          "changed": [
+            ".github/workflows/ci.yml",
+            "core/queue.py",
+            "tests/test_queue.py"
+          ],
+          "kinds": [
+            "ci"
+          ],
+          "paths": [
+            ".github/workflows/ci.yml"
+          ],
+          "question_id": "q2",
+          "text": [
+            "\ud83e\udded CI workflow \u00b7 delivery",
+            "This change edits agent or CI configuration:",
+            "\u2022 .github/workflows/ci.yml",
+            "CI and automation will run this configuration from the base branch after merge, and on this branch as soon as it is pushed if CI runs on pushes or pull requests."
+          ]
+        },
+        "step": "3 the builder kept ci.yml -> c2 is asked about again"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "superseded",
+            "sha1"
+          ],
+          [
+            2,
+            "validated",
+            "sha2"
+          ]
+        ],
+        "ops": [],
+        "prs": [],
+        "pushed": {
+          "branch": null,
+          "ops": [],
+          "prs": 0
+        },
+        "step": "4 cancel -> nothing was ever pushed or reviewed",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "build",
+            "correction",
+            "succeeded"
+          ],
+          [
+            7,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            8,
+            "validate",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "verdicts": [],
+        "workflow": "cancelled"
+      }
+    ],
+    "ci_set": [
+      {
+        "gate": {
+          "actions": [
+            "allow",
+            "deny",
+            "manual",
+            "cancel"
+          ],
+          "candidate": 1,
+          "changed": [
+            ".envrc",
+            ".gitlab-ci.yml",
+            ".pre-commit-config.yaml",
+            ".vscode/tasks.json",
+            "core/queue.py",
+            "docs/x",
+            "tests/test_queue.py"
+          ],
+          "kinds": [
+            "ci"
+          ],
+          "paths": [
+            ".envrc",
+            ".gitlab-ci.yml",
+            ".pre-commit-config.yaml",
+            ".vscode/tasks.json",
+            "docs/x"
+          ],
+          "question_id": "q1",
+          "text": [
+            "\ud83e\udded CI everywhere \u00b7 delivery",
+            "This change edits agent or CI configuration:",
+            "\u2022 .envrc",
+            "\u2022 .gitlab-ci.yml",
+            "\u2022 .pre-commit-config.yaml",
+            "\u2022 .vscode/tasks.json",
+            "\u2022 docs/x",
+            "CI and automation will run this configuration from the base branch after merge, and on this branch as soon as it is pushed if CI runs on pushes or pull requests."
+          ]
+        },
+        "step": "1 five CI paths (one a symlink) -> one question"
+      },
+      {
+        "candidates": [
+          [
+            1,
+            "published",
+            "sha1"
+          ]
+        ],
+        "ops": [
+          [
+            "push",
+            "succeeded",
+            1
+          ],
+          [
+            "pr",
+            "succeeded",
+            1
+          ]
+        ],
+        "prs": [
+          [
+            1,
+            false,
+            "sha1",
+            "sb-bot"
+          ]
+        ],
+        "pushed": {
+          "branch": "sha1",
+          "ops": [
+            [
+              "push",
+              "succeeded"
+            ],
+            [
+              "pr",
+              "succeeded"
+            ]
+          ],
+          "prs": 1
+        },
+        "remote_has": [
+          ".envrc",
+          ".gitlab-ci.yml",
+          ".pre-commit-config.yaml",
+          ".vscode/tasks.json",
+          "docs/x"
+        ],
+        "step": "2 allow -> reviewed and pushed once, CI files included",
+        "steps": [
+          [
+            1,
+            "plan",
+            "initial",
+            "succeeded"
+          ],
+          [
+            2,
+            "plan_gate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            3,
+            "build",
+            "initial",
+            "succeeded"
+          ],
+          [
+            4,
+            "freeze",
+            "initial",
+            "succeeded"
+          ],
+          [
+            5,
+            "validate",
+            "initial",
+            "succeeded"
+          ],
+          [
+            6,
+            "review",
+            "initial",
+            "succeeded"
+          ],
+          [
+            7,
+            "publish",
+            "initial",
+            "succeeded"
+          ]
+        ],
+        "verdicts": [
+          [
+            "approved",
+            "accepted"
+          ]
+        ]
+      }
+    ],
+    "m4_gate_only": [
+      {
+        "agent_config_paths": [],
+        "question": null,
+        "review": "running",
+        "step": "M4's sets only -> ci.yml goes to review unasked"
+      }
+    ],
+    "mixed": [
+      {
+        "gate": {
+          "actions": [
+            "allow",
+            "deny",
+            "manual",
+            "cancel"
+          ],
+          "candidate": 1,
+          "changed": [
+            ".github/workflows/ci.yml",
+            "CLAUDE.md",
+            "core/queue.py",
+            "tests/test_queue.py"
+          ],
+          "kinds": [
+            "agent",
+            "ci"
+          ],
+          "paths": [
+            ".github/workflows/ci.yml",
+            "CLAUDE.md"
+          ],
+          "question_id": "q1",
+          "text": [
+            "\ud83e\udded Agent and CI config \u00b7 delivery",
+            "This change edits agent or CI configuration:",
+            "\u2022 .github/workflows/ci.yml",
+            "\u2022 CLAUDE.md",
+            "Agents in this repo will follow these instructions, from the base branch after merge.",
+            "CI and automation will run this configuration from the base branch after merge, and on this branch as soon as it is pushed if CI runs on pushes or pull requests."
+          ]
+        },
+        "step": "1 CLAUDE.md and ci.yml -> one question, both effects"
+      },
+      {
+        "pushed": {
+          "branch": null,
+          "ops": [],
+          "prs": 0
+        },
+        "step": "2 cancel -> nothing pushed"
+      }
+    ]
+  }
+}

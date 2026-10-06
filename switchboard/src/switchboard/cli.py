@@ -5,7 +5,14 @@ import sqlite3  # M3c final review
 import sys
 from pathlib import Path
 
-from switchboard.config import Config, add_config_argument, load_config
+from pydantic import ValidationError  # M4S final fix B
+
+from switchboard.config import (
+    Config,
+    add_config_argument,
+    config_error_text,  # M4S final fix B
+    load_config,
+)
 from switchboard.core import persona_seed, persona_store
 from switchboard.core.agent_setup import codex_trust_toml, describe_setup, detect_setup
 from switchboard.core.persona_resolve import PersonaMismatch, choose_for_new_task
@@ -13,14 +20,18 @@ from switchboard.core.personas import MODES
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 
+# M4S Task 19: not needed any more (was: "Append these blocks to each Codex
+# account's config.toml ... without trust Codex ignores a repo's AGENTS.md").
+# Every Codex thread marks the checkout and its repository untrusted, and that
+# beats these entries (runtimes/repo_context). The command is kept, unchanged
+# on stdout; only the note says so.
 CODEX_TRUST_NOTE = (
-    "Append these blocks to each Codex account's config.toml (as the Codex "
-    "user, sbcodex on the server); without trust Codex ignores a repo's "
-    "AGENTS.md and .codex/config.toml. Codex also writes the entry itself on "
-    "an account's first build (workspace-write) run in a repo, so this is "
-    "only needed for accounts that have not run a build there yet, such as "
-    "one that only serves the read-only Reviewer."
+    "Not needed since M4S: Switchboard marks every Codex thread's checkout "
+    "and repository untrusted, which beats these entries, so a repo's own "
+    "AGENTS.md, .codex/ and skills never load from a checkout; agents get the "
+    "base branch's AGENTS.md as data instead. Adding the blocks changes nothing."
 )
+# end M4S Task 19
 CODEX_TRUST_HELP = (
     'Print a [projects."<repo>"] trust_level = "trusted" block per '
     "configured repo on stdout. " + CODEX_TRUST_NOTE
@@ -143,6 +154,11 @@ def main(argv: list[str] | None = None) -> int:
 
     linear_cli.add_parsers(sub)
     # end M4L Task 3
+    # M4S Task 10: egress render|status|proxy (egress_cli.py).
+    from switchboard import egress_cli
+
+    egress_cli.add_parsers(sub)
+    # end M4S Task 10
     doctor_cmd = sub.add_parser("doctor", help="check worker isolation (run as root)")
     add_config_argument(doctor_cmd)  # M3c Task 6 fixes
     doctor_cmd.add_argument("--env-file", type=Path, default=None)
@@ -168,7 +184,31 @@ def main(argv: list[str] | None = None) -> int:
             args.out.write_text(text)
         return 0
 
-    config = load_config(args.config)
+    # M4S Task 10: the proxy runs as sbproxy, which cannot read the config
+    # and needs none: dispatched before it is loaded, like `openapi`.
+    if args.command == "egress" and args.egress_command == "proxy":
+        return egress_cli.run_proxy(args)
+    # end M4S Task 10
+
+    # M4S final fix B: a refused config (an old wildcard in
+    # sandbox.network_allowed_domains is the usual case after the upgrade)
+    # is one clean line with its fix, never a traceback; doctor reports it
+    # as its FAIL line (it cannot check anything else without a config).
+    try:
+        config = load_config(args.config)
+    except ValidationError as exc:
+        text = config_error_text(exc)
+        if args.command == "doctor":
+            from switchboard import doctor
+
+            print(doctor.format_report([doctor.Check("config", False, text)]))
+            return 1
+        print(
+            f"switchboard: the configuration in {args.config} is invalid: {text}",
+            file=sys.stderr,
+        )
+        return 2
+    # end M4S final fix B
 
     if args.command == "serve":
         from switchboard import app as app_module
@@ -289,6 +329,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "stack-review":
         return stack_cli.run(args, config)
     # end M4b Task 14
+
+    # M4S Task 10
+    if args.command == "egress":
+        return egress_cli.run(args, config)
+    # end M4S Task 10
 
     # M4 final product: a deliver-mode task made here was a plain task (a
     # manual builder), never a delivery; refused before anything is written.

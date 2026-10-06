@@ -518,9 +518,14 @@ function DecisionForm({
 
 const WORKFLOW_TITLES: Record<string, string> = {
   plan: "Plan approval",
-  agent_config: "Agent configuration",
+  // M4S Task 18: the gate covers CI config too (spec §2 wording).
+  agent_config: "Agent or CI configuration",
+  // end M4S Task 18
   cycle_cap: "Correction cap reached",
-  stack_config: "Agent configuration in the stack", // M4b Task 16
+  // M4b Task 16. M4S final fix E (was M4S Task 18's "Agent or CI ..."): a
+  // stack gate holds the reviewing agent's configuration only.
+  stack_config: "Agent configuration in the stack",
+  // end M4S final fix E
   // M4R Task 13
   stalled: "Delivery stalled",
   budget: "Budget cap reached",
@@ -657,10 +662,11 @@ function CapDetails({ body }: { body: Body }) {
       )}
       {paths.length > 0 && (
         <>
+          {/* M4S Task 18: agent or CI configuration wording (spec §2) */}
           <p className="small warn">
-            A draft would also publish agent configuration (you are asked to allow it first):
+            A draft would also publish agent or CI configuration (you are asked to allow it first):
           </p>
-          <ul className="small paths" aria-label="Agent configuration a draft would publish">
+          <ul className="small paths" aria-label="Agent or CI configuration a draft would publish">
             {paths.map((p) => (
               <li key={p}>
                 <code>{p}</code>
@@ -702,7 +708,8 @@ function AgentConfig({ body }: { body: Body }) {
   return (
     <>
       {str(body.detail) && <p>{str(body.detail)}</p>}
-      <ul className="small paths" aria-label="Agent configuration paths">
+      {/* M4S Task 18: agent or CI configuration wording (spec §2) */}
+      <ul className="small paths" aria-label="Agent or CI configuration paths">
         {stringList(body.paths).map((path) => {
           const s = stats.get(path);
           const added = typeof s?.added === "number" ? ` +${s.added}` : "";

@@ -10,9 +10,9 @@ off (M4 final security review M2: a reviewer never gets it), or the tool
 round trip failing when it is on (a Codex planner); Codex without
 `experimentalApi` not falling back (plan review I7).
 
-Also: a routine question merged into an `[events]` wake (the orchestrator
-folds informational events queued while it was busy) is still answered
-(the harness brain handles merged wakes, Task 23; `World.brain_wakes`);
+Also: a routine question queued together with another informational event
+is still answered (M4S final fix C: in a wake and a fresh session of its
+own, never merged into an `[events]` wake; `World.brain_wakes`);
 an escalated question is posted to Telegram exactly once, also after more
 ticks; the orchestrator being off escalates at once, without a clock
 advance.
@@ -174,8 +174,8 @@ def _claude(w: World) -> None:
 
     # 1b. a routine question merged with another informational event: the
     #     brain is held in a chat wake while a manual run goes idle and the
-    #     builder asks; the two queue up and arrive as ONE `[events]` wake,
-    #     whose routine question is still answered.
+    #     builder asks; the two queue up together (M4S final fix C: and are
+    #     handled in two wakes; the question's own is answered).
     orch = w.app.state.orchestrator
     w.__dict__["brain_hold"] = w.call(asyncio.Event)
     r = w.api("POST", "/api/chat", json={"text": "how is it going?"})
@@ -194,14 +194,22 @@ def _claude(w: World) -> None:
     w.call(w.__dict__["brain_hold"].set)
     got1b = task_result(w, t1b, "the merged wake's answer")
     assert got1b == {"text": A_MERGED}
+    # M4S final fix C, a deliberate change: queued together, the question
+    # still gets a wake (a fresh session) of its own and the idle run
+    # another; no `[events]` wake holds a routine question (was: one
+    # `[events]` wake holding q1b, `merged == [[q1b]]`).
     merged = [ids for kind, ids in w.brain_wakes if kind == "events" and ids]
-    assert merged == [[q1b]], w.brain_wakes
+    assert merged == [], w.brain_wakes
+    own = w.brain_wakes[-2:]
+    assert own == [["routine_question", [q1b]], ["run_idle", []]], w.brain_wakes
+    # end M4S final fix C
     assert _q(w, q1b)["answered_by"] == "orchestrator"
     w.record(
-        "1b a routine question in a merged [events] wake is answered",
+        "1b a routine question queued with another event gets its own wake",
         question=_q(w, q1b),
         run_got=got1b,
         merged_wakes=merged,
+        own_wakes=own,
         side_task=side["id"],
     )
 

@@ -514,7 +514,63 @@ change at once without a human in the loop. Validation was already separate and 
 - **Credentials.** Workers hold no git or SSH credentials: doctor checks it, the agent
   sockets are scrubbed, and the git credential helpers are reset.
 - **Tests.** Rule-of-Two tests per role, and a tracker-token test per intake source.
-- **Migration 8.** M4b's final fix round took 7 (the trusted checklist SHA), so M4S takes 8 and M5 moves to 9.
+- **Migration 8.** M4b's final fix round took 7 (the trusted checklist SHA), so M4S takes 8,
+  M4R takes 9 and M5 takes 10.
+
+#### As built (M4S)
+
+Security hardening, the Rule of Two
+([design](2026-10-05-switchboard-m4s-security-design.md),
+[plan](../plans/2026-10-05-switchboard-m4s-security.md),
+[execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md)). Built by
+parallel waves on `switchboard-m4s` (from M4b's final state at `97b6fa6`), in parallel with
+the M4R build; 18 planned tasks plus three added during the build (Task 19 from the
+operator's research report, Task 20 from an M4R finding, Task 21 from the Rule-of-Two
+evaluator's own finding). Nothing has run on a real server yet (the deploy README's "M4S
+live checklist", L1-L24).
+
+- **Gate.** CI and automation config (`.github/`, the other CI systems, pre-commit, husky,
+  devcontainer, VS Code, direnv) joined the agent-config gate for deliveries and stack
+  reviews; the questions say "agent or CI configuration".
+- **Orchestrator.** `send_to_run`, `interrupt_run` and `stop_run`, and (Task 21)
+  `create_task` with `queue` and `close_task` of a task with an open run or a worktree,
+  need a user-message wake; `orchestrator/policy.py` classifies every tool.
+- **Tools.** Fixed per-role profiles in the persona snapshot (`tools=`); no WebFetch,
+  WebSearch or Task tool; Codex web search off with a pre-start check and a run-failing
+  backstop; the `PreToolUse` hook on build runs too.
+- **Egress.** `egress/hosts.py` (the one exact-hostname validator), `egress/proxy.py` (a
+  CONNECT-only allowlisting proxy refusing IP literals and private, tailnet and metadata
+  addresses), `egress/render.py`, `runtimes/egress.py` (a namespace per run, the readiness
+  check, sandbox domains, `httpProxyPort`), the root launcher `sb-netns-exec`,
+  `egress-setup`, `egress-probe`, three systemd unit templates (the proxy reads its hosts
+  through `LoadCredential=`, systemd 248), a fourth sudoers rule and the nft backstop.
+  No default Bash host: each repo lists `egress.hosts`.
+- **Validation** always offline; `network: true` refused at admission, at the step and by
+  `check-worker`; the old opt-ins are UNUSED.
+- **MCP.** Pins by definition and content hash (migration 8's `mcp_pins`, `switchboard repo
+  mcp-pin`); Claude always strict; every Codex layer's servers off unless pinned.
+- **Credentials.** Agent sockets, askpass and (Task 19) model API keys scrubbed;
+  `credential.helper=` reset in the build pin; doctor's `worker credentials`;
+  `model_key_env` as an explicit, doctor-warned opt-in.
+- **Repo context (Task 19).** `setting_sources=[]` for every Claude role, auto-memory
+  off, Codex projects untrusted; the repo's instructions given as fenced data read at a
+  trusted commit.
+- **Git (Tasks 13 and 20).** The laptop `.git/config` guard (migration 8's `repo_guards`,
+  `switchboard repo trust-git-config`); daemon git never enters a nested repository, runs
+  no merge driver and re-hashes every object it verifies; agent starts refused while a
+  worktree holds a nested repository.
+- **Publication (Task 20).** A pre-PR exfiltration scan of everything the push would
+  upload; findings stop publication with an operator question (`exfil_scan.ignore_paths`
+  for fixtures).
+- **Rule of Two as code.** `security/rule_of_two.py` and `security/probe.py`, used by the
+  per-role tests, the `m4s_rule_of_two` scenario and doctor's `rule of two` line.
+- **Doctor.** Thirteen security lines (egress, credentials, MCP, validation network, the
+  guard, the Rule of Two) plus `model key env <alias>`.
+- **Divergences.** E4 replaced the operator's `network: true` opt-in (validation stays
+  offline); Task 19 replaced `setting_sources=["project"]` with `[]` (spec divergence 7);
+  migration 8, not 7.
+- **Open:** see the execution record ("Open items and accepted risks"; the final review
+  is recorded there).
 
 ### M4R — Stall recovery
 

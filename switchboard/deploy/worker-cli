@@ -6,4 +6,16 @@
 # exec, so the daemon's child is sudo itself and sudo's child is the CLI: no
 # shell in between that would swallow signals.
 set -euo pipefail
+# M4S Task 10: on a server the daemon names the run's egress namespace in
+# SB_EGRESS_NS (runtimes/egress.hop_env). The CLI then starts through the
+# root launcher, which checks the name, enters the namespace and drops to
+# sbworker (deploy/sb-netns-exec). The name travels as an argument (sudo
+# drops the variable). Without it (a laptop; doctor's --version; the
+# --sb-fingerprint and --sb-session-copy helpers), the direct line below:
+# a server run started that way is in the host namespace, where the nft
+# backstop drops all its traffic (fail closed).
+if [[ -n "${SB_EGRESS_NS:-}" ]]; then
+  exec /usr/bin/sudo -n -- /usr/local/libexec/switchboard/sb-netns-exec "$SB_EGRESS_NS" claude -- "$@"
+fi
+# end M4S Task 10
 exec /usr/bin/sudo -n -u sbworker -- /usr/local/libexec/switchboard/claude-worker "$@"

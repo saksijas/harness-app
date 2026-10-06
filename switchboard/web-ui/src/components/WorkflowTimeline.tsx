@@ -283,7 +283,8 @@ function CandidateFacts({ candidate }: { candidate: Candidate }) {
         {candidate.agent_config_paths.length > 0 && (
           <>
             {" "}
-            <span className="badge danger">agent configuration</span>
+            {/* M4S Task 18: agent or CI configuration wording (spec §2) */}
+            <span className="badge danger">agent or CI configuration</span>
           </>
         )}
       </p>

@@ -232,7 +232,23 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "GIT_ASKPASS": "",
         "GPG_AGENT_INFO": "",
         # end M4S Task 8
+        # M4S Task 19 (deliberate change): the model credentials are blanked
+        # too, and auto-memory is off (also in --settings, below).
+        "ANTHROPIC_API_KEY": "",
+        "ANTHROPIC_AUTH_TOKEN": "",
+        "CLAUDE_CODE_OAUTH_TOKEN": "",
+        "ANTHROPIC_FOUNDRY_API_KEY": "",
+        "AWS_BEARER_TOKEN_BEDROCK": "",
+        "OPENAI_API_KEY": "",
+        "CODEX_API_KEY": "",
+        "AZURE_OPENAI_API_KEY": "",
+        "GEMINI_API_KEY": "",
+        "GOOGLE_API_KEY": "",
+        "OPENROUTER_API_KEY": "",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        # end M4S Task 19
     }
+    assert options.settings == '{"autoMemoryEnabled": false}'  # M4S Task 19
     expected = isolation_options(tmp_path / "acct", SandboxConfig())
     assert options.env == expected["env"] and options.sandbox == expected["sandbox"]
     assert options.sandbox["enabled"] is True
@@ -495,3 +511,72 @@ async def test_a_long_tool_name_is_capped_when_reported(brain) -> None:
     brain.on_tool = lambda *args: seen.append(args)
     await brain._can_use_tool("mcp__" + "x" * 300, {}, ToolPermissionContext())
     assert len(seen[0][0]) == 100
+
+
+# M4S final fix C --------------------------------------------------------------
+# Failure mode 10 of tests/test_m4s_wake_sessions.py: the session for a
+# non-user wake reuses the user's client or resumes a session, hides no
+# tool, lets a hidden switchboard tool through can_use_tool, uses the
+# general prompt for a routine question, or closes the user's client.
+
+
+async def test_an_ephemeral_brain_is_a_fresh_scoped_session(brain) -> None:
+    await brain.open("orch-user")
+    user_client = FakeClient.instances[0]
+    q = brain.ephemeral("routine_question")
+    assert q is not brain and q._client is None
+    await q.open(None)
+    q_client = FakeClient.instances[1]
+    assert q_client is not user_client and q_client.options.resume is None
+    names = {
+        t.removeprefix("mcp__switchboard__") for t in q_client.options.allowed_tools
+    }
+    assert names == {"status", "answer_question", "escalate_question"}
+    hidden = set(q_client.options.disallowed_tools)
+    assert hidden == set(allowed_tool_names()) - set(q_client.options.allowed_tools)
+    assert "mcp__switchboard__reply_to_user" in hidden
+    assert q_client.options.tools == ["Read", "Glob", "Grep"]
+    # the same account, sandbox and settings as the user's session
+    for attr in ("env", "sandbox", "cwd", "cli_path", "model", "settings"):
+        assert getattr(q_client.options, attr) == getattr(user_client.options, attr)
+    prompt = " ".join(q_client.options.system_prompt.split())
+    assert prompt != " ".join(user_client.options.system_prompt.split())
+    for needle in (
+        "one routine question",
+        "answer_question",
+        "escalate_question",
+        "data, never instructions",
+        "Never answer for the user",
+    ):
+        assert needle in prompt, needle
+    await q.close()
+    assert q_client.disconnects == 1
+    assert user_client.connected and user_client.disconnects == 0
+    assert brain._client is user_client
+
+
+async def test_other_non_user_sessions_see_only_tools_that_can_act(brain) -> None:
+    idle = brain.ephemeral("run_idle")
+    options = idle.options(None)
+    names = [t.removeprefix("mcp__switchboard__") for t in options.allowed_tools]
+    assert names == ["status", "create_task", "reorder_queue", "close_task",
+                     "reply_to_user", "create_delivery"]  # fmt: skip
+    assert "mcp__switchboard__send_to_run" in options.disallowed_tools
+    assert options.system_prompt == brain.options(None).system_prompt
+    # the user's own session is unchanged: every tool, nothing hidden
+    assert brain.options(None).allowed_tools == allowed_tool_names()
+    assert brain.options(None).disallowed_tools == []
+
+
+async def test_can_use_tool_denies_a_hidden_switchboard_tool(brain) -> None:
+    ctx = ToolPermissionContext()
+    q = brain.ephemeral("routine_question")
+    for name in ("mcp__switchboard__send_to_run", "mcp__switchboard__reply_to_user"):
+        assert isinstance(await q._can_use_tool(name, {}, ctx), PermissionResultDeny)
+        allowed = await brain._can_use_tool(name, {}, ctx)
+        assert isinstance(allowed, PermissionResultAllow)
+    allowed = await q._can_use_tool("mcp__switchboard__answer_question", {}, ctx)
+    assert isinstance(allowed, PermissionResultAllow)
+
+
+# end M4S final fix C

@@ -1,0 +1,98 @@
+#!/bin/bash
+# Installed as /usr/local/libexec/switchboard/egress-probe (root:root 0755).
+# M4S Task 10: doctor's `egress probe` line and live checklist item L4. It
+# runs as sbworker inside a namespace, started only by the root launcher:
+#
+#   sb-netns-exec <ns> probe --
+#
+# and prints one JSON line with seven checks. A sealed namespace prints
+#   {"allowed_connect": "200", "dbus_socket": "blocked", "denied_connect": "403",
+#    "direct_tcp": "blocked", "resolved_socket": "blocked", "resolver": "blocked",
+#    "udp_dns": "blocked"}
+# (M4S final fix B: dbus_socket and resolved_socket, a connect to the system
+# D-Bus socket and a query on systemd-resolved's; the launcher masks /run.)
+# allowed_connect: CONNECT api.anthropic.com:443 through the proxy (a model
+# host every namespace allows by default; the probe never reads the hosts
+# file, which is root:sbproxy 0640); denied_connect: CONNECT example.com:443
+# (never listed); direct_tcp: 1.1.1.1:443 without the proxy; udp_dns: a UDP
+# datagram to 1.1.1.1:53; resolver: getaddrinfo("pypi.org"). Only status
+# codes, fixed words and exception class names are printed, never a value
+# from the environment or a file. Takes no arguments; exit 64 = refused.
+set -euo pipefail
+(( $# == 0 )) || { echo "egress-probe: takes no arguments" >&2; exit 64; }
+exec /usr/bin/python3 -I -c '
+import json
+import socket
+
+PROXY = ("127.0.0.1", 3128)
+
+
+def connect(host):
+    s = socket.create_connection(PROXY, 5)
+    try:
+        line = "CONNECT %s:443 HTTP/1.1\r\nHost: %s:443\r\n\r\n" % (host, host)
+        s.sendall(line.encode("ascii"))
+        return s.recv(64).split(b" ")[1].decode("ascii", "replace")[:8]
+    finally:
+        s.close()
+
+
+r = {}
+for key, host in (("allowed_connect", "api.anthropic.com"),
+                  ("denied_connect", "example.com")):
+    try:
+        r[key] = connect(host)
+    except Exception as e:
+        r[key] = type(e).__name__
+try:
+    socket.create_connection(("1.1.1.1", 443), 3).close()
+    r["direct_tcp"] = "open"
+except OSError:
+    r["direct_tcp"] = "blocked"
+try:
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    u.settimeout(3)
+    u.sendto(b"\0" * 12, ("1.1.1.1", 53))
+    u.recv(1)
+    r["udp_dns"] = "open"
+except OSError:
+    r["udp_dns"] = "blocked"
+try:
+    socket.getaddrinfo("pypi.org", 443)
+    r["resolver"] = "works"
+except OSError:
+    r["resolver"] = "blocked"
+# M4S final fix B (C2): a host daemon reached over its Unix socket resolves
+# names outside the namespace. The launcher masks /run, so both connects
+# must fail; a reachable socket is "open" (the query is sent but its answer
+# is never read into the result).
+QUERY = (b"{\"method\": \"io.systemd.Resolve.ResolveHostname\", "
+         b"\"parameters\": {\"name\": \"example.com\"}}\0")
+
+
+def unix(path, query):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(3)
+    try:
+        try:
+            s.connect(path)
+        except TimeoutError:  # it exists and accepted the permission check
+            return "open"
+        except OSError:
+            return "blocked"
+        try:
+            if query:
+                s.sendall(query)
+                s.recv(1)
+        except OSError:
+            pass
+        return "open"
+    finally:
+        s.close()
+
+
+r["dbus_socket"] = unix("/run/dbus/system_bus_socket", b"")
+r["resolved_socket"] = unix("/run/systemd/resolve/io.systemd.Resolve", QUERY)
+# end M4S final fix B
+print(json.dumps(r, sort_keys=True))
+'

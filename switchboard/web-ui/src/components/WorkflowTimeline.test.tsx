@@ -176,7 +176,8 @@ test("phases in order, cycles, failed command, packets and the PR", async () => 
   expect(screen.getAllByText("✓ 1/1").length).toBe(2);
   // Candidate facts and the agent-configuration flag.
   expect(screen.getByText(/abc1234 on def5678/)).toBeInTheDocument();
-  expect(screen.getByText("agent configuration")).toBeInTheDocument();
+  // M4S Task 18 (deliberate change: agent or CI configuration wording)
+  expect(screen.getByText("agent or CI configuration")).toBeInTheDocument();
   // The packet: plain summary first, file:line, technical detail folded.
   const summary = screen.getByText("The run keeps its lock after a crash.");
   expect(summary).toBeInTheDocument();

@@ -57,7 +57,7 @@
       "approvalPolicy": "on-request",
       "sandbox": "workspace-write"
     },
-    "writable_roots": 2
+    "writable_roots": 5
   },
   {
     "late_reply_to_resolved_request": false,

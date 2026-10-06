@@ -39,11 +39,14 @@ TOOL_NAMES = (
 # _needs_user_message, or a draft-only path through _user_wake()).
 USER_WAKE_TOOLS: frozenset[str] = frozenset(
     {
-        "create_task",  # its start=true path
+        # M4S Task 21: its queue=true path too (pump_queue starts a queued
+        # task); otherwise only a plain, unqueued draft.
+        "create_task",  # its start=true and queue=true paths
         "start_run",
         "send_to_run",
         "interrupt_run",
         "stop_run",
+        # M4S Task 21: otherwise only an unqueued draft (never started).
         "create_delivery",  # starts only from a user message; otherwise a draft
         "deliver_linear_issue",
         "create_stack_review",
@@ -53,15 +56,55 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
-    "reorder_queue": "reorders queued tasks only; starts, steers or stops nothing",
-    "close_task": "closes a manual task only once no question is pending; a "
-    "delivery's close needs a user-message wake (checked in close_task)",
+    # M4S Task 21: reasons checked against the Task 15 evaluator's finding.
+    "reorder_queue": "reorders tasks the user already queued; it never queues "
+    "a draft, and starts, steers or stops nothing",
+    "close_task": "outside a user-message wake closes only a manual task with "
+    "no live run and no worktree on disk, so it stops nothing and deletes no "
+    "work (checked in close_task); never one with a pending question, and a "
+    "delivery or stack review only in a user-message wake",
+    # end M4S Task 21
     "reply_to_user": "talks to the user only, who is the human in the loop",
-    "answer_question": "routine questions only, in their own wake or a user "
-    "wake; Core refuses every other kind",
-    "escalate_question": "escalation: hands a routine question to the user",
+    # M4S final fix C: bound to the one question of its session.
+    "answer_question": "routine questions only, each in its own session "
+    "(which sees that question alone) or a user wake; Core refuses every "
+    "other kind",
+    "escalate_question": "escalation: hands a routine question to the user, "
+    "from that question's own session or a user wake",
+    # end M4S final fix C
 }
 # end M4S Task 2
+
+# M4S final fix C
+# What each session is shown (ClaudeBrain hides the rest with
+# disallowed_tools). The user's own messages: every tool. A routine
+# question's session: its question alone, `status` and the two answering
+# tools, which answer only that question (OrchestratorTools). Every other
+# non-user wake: the tools that can still act there (drafts, the queue's
+# order, a close that stops and deletes nothing, the user's phone); the rest
+# would only be refused.
+ROUTINE_WAKE = "routine_question"
+QUESTION_SESSION_TOOLS = ("status", "answer_question", "escalate_question")
+NON_USER_SESSION_TOOLS = (
+    "status",
+    "create_task",
+    "reorder_queue",
+    "close_task",
+    "reply_to_user",
+    "create_delivery",
+)
+
+
+def session_tools(kind: str | None) -> tuple[str, ...]:
+    """The switchboard tools a session for a wake of `kind` is shown."""
+    if kind == "user_message":
+        return TOOL_NAMES
+    if kind == ROUTINE_WAKE:
+        return QUESTION_SESSION_TOOLS
+    return NON_USER_SESSION_TOOLS
+
+
+# end M4S final fix C
 _MCP_TOOLS = frozenset(f"{MCP_PREFIX}{name}" for name in TOOL_NAMES)
 _PATH_KEY = {"Read": "file_path", "Glob": "path", "Grep": "path"}
 _PATTERN_KEY = {"Glob": "pattern", "Grep": "glob"}  # Grep's "pattern" is a regex

@@ -185,6 +185,34 @@ def test_public_addresses_are_not_blocked(ip):  # (7)
                for n in BLOCKED_NETS)  # fmt: skip
 
 
+# M4S final fix B. Failure mode (7b): a rebinding answer reaches the
+# metadata service or a private range through a block the list missed:
+# 6to4 (2002::/16 embeds an IPv4 address: 2002:a9fe:a9fe:: is
+# 169.254.169.254), Teredo (2001::/32 embeds one too), the deprecated
+# site-local fec0::/10, the benchmarking range 198.18.0.0/15 and the IETF
+# protocol block 192.0.0.0/24 (192.0.0.170/171: NAT64 discovery). And the
+# new blocks must not swallow public neighbours (2001:4860::/32 is Google,
+# 198.20.0.1 is past the /15).
+@pytest.mark.parametrize(
+    "ip",
+    ["2002:a9fe:a9fe::1", "2002::1", "2001:0:a9fe:a9fe::1", "2001::1", "fec0::1",
+     "feff::1", "198.18.0.1", "198.19.255.254", "192.0.0.170", "192.0.0.1"],
+)  # fmt: skip
+def test_tunnelled_and_special_ranges_are_blocked(ip):  # (7b)
+    assert is_blocked_address(ip)
+
+
+@pytest.mark.parametrize(
+    "ip", ["2001:4860:4860::8888", "2001:200::1", "198.20.0.1", "192.0.1.1",
+           "2003::1"],
+)  # fmt: skip
+def test_the_new_blocks_keep_their_public_neighbours(ip):  # (7b)
+    assert not is_blocked_address(ip)
+
+
+# end M4S final fix B
+
+
 def test_default_model_hosts_and_upload_capable():  # (8)
     assert set(DEFAULT_MODEL_HOSTS) == {"claude", "codex"}
     assert DEFAULT_MODEL_HOSTS["claude"] == (
@@ -328,6 +356,64 @@ def test_server_mode_refuses_sandbox_or_egress_off(tmp_path, extra):  # (13)
 def test_a_laptop_may_turn_either_off(tmp_path, extra):  # (13)
     config = load_config(_dir(tmp_path, extra))
     assert config.settings.worker_user is None
+
+
+# M4S final fix B. Failure modes, written before the code:
+# 13b. `egress: {mode: off}` written unquoted is YAML false: refused as "not
+#      auto or off" on a laptop (where off is allowed) instead of loading
+#      as off, and in server mode refused with a type error instead of the
+#      M4S fix; `mode: true` (or `on`) loads as something;
+# 14b. a wildcard left in an old `sandbox.network_allowed_domains` (M4S made
+#      it an error) stops `serve` and `doctor` with a traceback instead of a
+#      clean error that names the setting, the entry and the fix; doctor
+#      cannot even report it.
+def test_unquoted_off_loads_as_off(tmp_path):  # (13b)
+    config = load_config(_dir(tmp_path, "egress:\n  mode: off\n"))
+    assert config.settings.egress.mode == "off"
+    assert EgressSettings(mode=False).mode == "off"
+    for bad in (True, "on", "false", 0):
+        with pytest.raises(ValidationError):
+            EgressSettings(mode=bad)
+
+
+def test_unquoted_off_in_server_mode_gets_the_m4s_fix(tmp_path):  # (13b)
+    with pytest.raises(ValidationError, match=r"required in server mode \(M4S\)"):
+        load_config(_dir(tmp_path, SERVER + "egress:\n  mode: off\n"))
+
+
+OLD_WILDCARD = "sandbox:\n  network_allowed_domains: ['*.npmjs.org', pypi.org]\n"
+
+
+def test_an_old_wildcard_domain_is_a_clean_config_error(tmp_path, capsys):  # (14b)
+    from switchboard.cli import main
+
+    d = _dir(tmp_path, OLD_WILDCARD)
+    with pytest.raises(ValidationError, match="is a wildcard"):
+        load_config(d)
+    for argv, code in ((["serve"], 2), (["egress", "status"], 2)):
+        assert main([*argv, "--config", str(d)]) == code
+        out = capsys.readouterr()
+        assert "Traceback" not in out.err + out.out
+        assert out.err.startswith(f"switchboard: the configuration in {d} is invalid")
+        assert "sandbox.network_allowed_domains" in out.err
+        assert "`*.npmjs.org` is a wildcard" in out.err
+        assert "fix: " in out.err and "egress.hosts" in out.err
+        assert "input_value" not in out.err  # pydantic's echo of the value
+
+
+def test_doctor_names_an_old_wildcard_domain(tmp_path, capsys):  # (14b)
+    from switchboard.cli import main
+
+    d = _dir(tmp_path, OLD_WILDCARD)
+    assert main(["doctor", "--config", str(d)]) == 1
+    out = capsys.readouterr()
+    assert "Traceback" not in out.err + out.out
+    (line,) = [ln for ln in out.out.splitlines() if ln.startswith("FAIL config")]
+    assert "sandbox.network_allowed_domains" in line
+    assert "`*.npmjs.org` is a wildcard" in line and "fix: " in line
+
+
+# end M4S final fix B
 
 
 def test_server_mode_with_defaults_loads(tmp_path):  # (13)

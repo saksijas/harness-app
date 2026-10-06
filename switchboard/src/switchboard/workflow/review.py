@@ -236,17 +236,22 @@ def agent_config_packet(question_id: str, paths: list[str]) -> dict:
         "line_start": None,
         "line_end": None,
         "regression_of": None,
-        "evidence": f"The operator denied the change to agent configuration: {listed}",
+        # M4S Task 18: the gate covers CI config too (spec §2 wording).
+        "evidence": (
+            f"The operator denied the change to agent or CI configuration: {listed}"
+        ),
         "acceptance_criterion": (
             f"the task branch no longer changes {listed} against its base"
         ),
         "required_correction": (
-            f"revert the agent-configuration changes ({listed}); keep the rest of"
-            " the work"
+            f"revert the agent or CI configuration changes ({listed}); keep the"
+            " rest of the work"
         ),
         "required_tests": [f"git diff --stat <base>..HEAD -- {' '.join(paths)}"],
         "summary_plain": (
-            "The operator did not allow this change to agent configuration; undo it."
+            "The operator did not allow this change to agent or CI configuration;"
+            " undo it."
         ),
+        # end M4S Task 18
         "carried": False,
     }

@@ -1,0 +1,222 @@
+#!/bin/bash
+# Installed as /usr/local/libexec/switchboard/egress-setup (root:root 0755).
+# M4S Task 10 (spec §5.3, §5.4): installs what `switchboard egress render`
+# staged, after checking every byte. The daemon writes the staging dir; only
+# root widens an allowlist. Run by the operator after every render:
+#
+#   sudo /usr/local/libexec/switchboard/egress-setup [--staging DIR]
+#
+# 1. Reads <staging>/namespaces: one namespace name per line (sb-ro or
+#    sb-b-<alias>, the proxy's rule), sorted, sb-ro among them.
+# 2. Reads <staging>/<ns>.hosts for each: the line `# sha256 <hex>`, then
+#    exact hostnames, sorted, one per line: the rule of
+#    switchboard/egress/hosts.py, mirrored below (this script must not
+#    import the daemon's code; tests/test_deploy_egress.py pins the two
+#    equal). No `*`, IP, port, scheme, comment or blank line. The header
+#    must equal the sha256 of the lines after it, recomputed here. Every
+#    file is checked before anything is installed.
+# 3. Per namespace: an empty /etc/netns/<ns>/resolv.conf (no DNS inside),
+#    /etc/switchboard/egress/<ns>.hosts (root:sbproxy 0640, written from
+#    the checked text), `systemctl enable --now` of
+#    switchboard-netns@<ns>.service and switchboard-egress@<ns>.socket, a
+#    check that the namespace holds only `lo`, a restart of its proxy when
+#    the hosts changed (try-restart: only a running one), and last
+#    <ns>.sha256 (0644): the daemon starts runs in <ns> only once that file
+#    matches what `egress render` writes now (runtimes/egress.check_ready).
+#    (M4S final fix B) "Changed" means the installed <ns>.sha256 is not the
+#    new sha; a changed namespace's sha is first overwritten with `pending`,
+#    so an aborted run leaves no sha a run starts against and the next run
+#    restarts its proxy.
+# 4. Prints each installed namespace no longer listed as "no longer
+#    wanted: <ns> (left in place)".
+#
+# It never removes anything: no rm, no `ip netns del`, no systemctl
+# disable or stop. The staging dir is the daemon's, so each file there is
+# untrusted: never followed through a symlink, read once and bounded,
+# never echoed (messages name only a checked namespace and a line number).
+# Every path and program is a literal (the tests run a copy with the
+# literals below replaced). Exit 64 = refused.
+set -euo pipefail
+export LC_ALL=C
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 0077
+STAGING=/srv/switchboard/egress-staging
+EGRESS_DIR=/etc/switchboard/egress
+NETNS_ETC=/etc/netns
+# Root's own copies of what it installs (0700, overwritten on each run).
+WORK=$EGRESS_DIR/.setup
+MAX_BYTES=65536
+MAX_LINES=256
+MIN_SYSTEMD=248
+NS_RE='^sb-(ro|b-[a-z0-9][a-z0-9-]{0,23})$'
+HOST_RE='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+NUMERIC_LABEL_RE='^(0x[0-9a-f]*|[0-9]+)$'
+SHA_LINE_RE='^# sha256 [0-9a-f]{64}$'
+STAGING_RE='^/[A-Za-z0-9._/-]{1,255}$'
+LO_RE='^[0-9]+: lo: '
+refuse() {
+  echo "egress-setup: $1" >&2
+  exit 64
+}
+say() {
+  echo "egress-setup: $1"
+}
+
+if (( $# == 2 )) && [[ $1 == --staging ]]; then
+  [[ $2 =~ $STAGING_RE && $2 != *..* ]] \
+    || refuse "--staging takes an absolute path of letters, digits and . _ / - without '..'"
+  STAGING=$2
+elif (( $# != 0 )); then
+  refuse "usage: egress-setup [--staging DIR]"
+fi
+[[ $(id -u) == 0 ]] || refuse "run as root"
+# NetworkNamespacePath= (242) and LoadCredential=/%d (248) in the units.
+version=$(systemctl --version) || refuse "systemctl is missing"
+if ! [[ $version =~ ^systemd\ ([0-9]+) ]] || (( BASH_REMATCH[1] < MIN_SYSTEMD )); then
+  refuse "systemd 248 or later is needed (NetworkNamespacePath, LoadCredential)"
+fi
+getent group sbproxy >/dev/null || refuse "the sbproxy group is missing; create the sbproxy user first (deploy/README.md)"
+[[ -d $STAGING && ! -L $STAGING ]] \
+  || refuse "the staging dir does not exist or is a symlink; run switchboard egress render"
+
+# read_staged NAME: the staged file NAME (a literal or a checked namespace)
+# into `staged`: a regular file, not a symlink, at most MAX_BYTES (read
+# once, NUL bytes dropped), ending in a newline, no empty line.
+read_staged() {
+  local path=$STAGING/$1
+  [[ -f $path && ! -L $path ]] || refuse "$1 is missing or not a regular file; run switchboard egress render"
+  staged=$(head -c $((MAX_BYTES + 1)) -- "$path" | tr -d '\000' && printf x) \
+    || refuse "$1 cannot be read"
+  staged=${staged%x}
+  (( ${#staged} <= MAX_BYTES )) || refuse "$1 is larger than 64 KiB"
+  [[ -n $staged ]] || refuse "$1 is empty"
+  if [[ $staged != *$'\n' || $staged == $'\n'* || $staged == *$'\n\n'* ]]; then
+    refuse "$1 has an empty line or no final newline"
+  fi
+}
+
+# split_lines TEXT: `lines` = TEXT's lines (no empty line, checked above).
+split_lines() {
+  set -f
+  IFS=$'\n'
+  # shellcheck disable=SC2206 # splitting on newlines only, globbing off
+  lines=($1)
+  unset IFS
+  set +f
+}
+
+# 1. The namespaces.
+read_staged namespaces
+split_lines "$staged"
+spaces=("${lines[@]}")
+(( ${#spaces[@]} <= MAX_LINES )) || refuse "namespaces lists too many namespaces"
+prev=
+have_ro=0
+for ns in "${spaces[@]}"; do
+  [[ $ns =~ $NS_RE ]] || refuse "namespaces has a line that is not sb-ro or sb-b-<alias>"
+  if [[ -n $prev ]] && ! [[ $ns > $prev ]]; then
+    refuse "namespaces is not sorted or names one twice"
+  fi
+  if [[ $ns == sb-ro ]]; then
+    have_ro=1
+  fi
+  prev=$ns
+done
+(( have_ro )) || refuse "namespaces does not name sb-ro"
+
+# 2. Every hosts file, before anything is installed.
+texts=()
+shas=()
+counts=()
+for ns in "${spaces[@]}"; do
+  read_staged "$ns.hosts"
+  header=${staged%%$'\n'*}
+  body=${staged#*$'\n'}
+  [[ $header =~ $SHA_LINE_RE ]] || refuse "$ns.hosts does not start with its '# sha256 <hex>' line"
+  [[ -n $body ]] || refuse "$ns.hosts lists no host"
+  split_lines "$body"
+  (( ${#lines[@]} <= MAX_LINES )) || refuse "$ns.hosts lists too many hosts"
+  prev=
+  n=1
+  for host in "${lines[@]}"; do
+    n=$((n + 1))
+    if (( ${#host} > 253 )) || ! [[ $host =~ $HOST_RE ]] \
+        || [[ ${host##*.} =~ $NUMERIC_LABEL_RE ]]; then
+      refuse "$ns.hosts line $n is not an exact hostname (no *, IP, port, scheme, comment or blank line)"
+    fi
+    if [[ -n $prev ]] && ! [[ $host > $prev ]]; then
+      refuse "$ns.hosts line $n is out of order or a duplicate"
+    fi
+    prev=$host
+  done
+  sum=$(printf '%s\n' "${lines[@]}" | sha256sum)
+  sum=${sum%% *}
+  [[ $header == "# sha256 $sum" ]] || refuse "the sha256 line of $ns.hosts does not match its hosts"
+  texts+=("$staged")
+  shas+=("$sum")
+  counts+=("${#lines[@]}")
+done
+
+# 3. Install, namespace by namespace; the sha last.
+install -d -m 0755 -o root -g root -- "$EGRESS_DIR" "$NETNS_ETC"
+install -d -m 0700 -o root -g root -- "$WORK"
+for i in "${!spaces[@]}"; do
+  ns=${spaces[$i]}
+  install -d -m 0755 -o root -g root -- "$NETNS_ETC/$ns"
+  install -m 0644 -o root -g root -- /dev/null "$NETNS_ETC/$ns/resolv.conf"
+  printf '%s' "${texts[$i]}" > "$WORK/$ns.hosts"
+  # M4S final fix B: "changed" is decided by the installed <ns>.sha256 (what
+  # runs start against), not by comparing hosts files: a run that installed
+  # a hosts file and then aborted (the lo check below, a unit that would
+  # not start) left the file current but its proxy unrestarted. A changed
+  # namespace's sha is overwritten with `pending` before anything else, so
+  # an abort from here on leaves no sha a run starts against, and the next
+  # run sees it changed again (and restarts its proxy, which may have
+  # loaded the aborted file meanwhile: socket activation, a crash restart).
+  changed=1
+  if [[ -f $EGRESS_DIR/$ns.sha256 && ! -L $EGRESS_DIR/$ns.sha256 ]]; then
+    installed=$(head -c 66 -- "$EGRESS_DIR/$ns.sha256") || installed=
+    if [[ $installed == "${shas[$i]}" ]]; then
+      changed=0
+    fi
+  fi
+  if (( changed )); then
+    printf 'pending\n' > "$WORK/$ns.sha256"
+    install -m 0644 -o root -g root -- "$WORK/$ns.sha256" "$EGRESS_DIR/$ns.sha256"
+  fi
+  # end M4S final fix B
+  install -m 0640 -o root -g sbproxy -- "$WORK/$ns.hosts" "$EGRESS_DIR/$ns.hosts"
+  systemctl enable --now "switchboard-netns@$ns.service" "switchboard-egress@$ns.socket"
+  links=$(ip -n "$ns" -o link show) || refuse "cannot list the interfaces of namespace $ns"
+  if ! [[ $links =~ $LO_RE && $links != *$'\n'* ]]; then
+    # No run may start there: overwrite (never remove) its sha.
+    printf 'refused\n' > "$WORK/$ns.sha256"
+    install -m 0644 -o root -g root -- "$WORK/$ns.sha256" "$EGRESS_DIR/$ns.sha256"
+    refuse "namespace $ns has an interface other than lo; it stays unused until it has only lo"
+  fi
+  note=""
+  if (( changed )); then
+    systemctl try-restart "switchboard-egress@$ns.service"
+    note=", changed"
+  fi
+  printf '%s\n' "${shas[$i]}" > "$WORK/$ns.sha256"
+  install -m 0644 -o root -g root -- "$WORK/$ns.sha256" "$EGRESS_DIR/$ns.sha256"
+  say "installed $ns (${counts[$i]} hosts, sha256 ${shas[$i]:0:12}$note)"
+done
+
+# 4. Installed but no longer listed: reported, left in place.
+for path in "$EGRESS_DIR"/*.hosts; do
+  [[ -f $path ]] || continue
+  name=${path##*/}
+  name=${name%.hosts}
+  [[ $name =~ $NS_RE ]] || continue
+  wanted=0
+  for ns in "${spaces[@]}"; do
+    if [[ $ns == "$name" ]]; then
+      wanted=1
+    fi
+  done
+  if (( ! wanted )); then
+    say "no longer wanted: $name (left in place)"
+  fi
+done

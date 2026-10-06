@@ -15,6 +15,7 @@ from pydantic import (
     ConfigDict,  # M4 Task 1
     Field,
     PrivateAttr,  # M3c Task 9
+    ValidationError,  # M4S final fix B
     field_validator,
     model_validator,
 )
@@ -41,6 +42,43 @@ DEFAULT_DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "web-ui" / "dist"
 DEFAULT_SANDBOX_DOMAINS: tuple[str, ...] = ()
 # end M4S Task 4
 # end M4S Task 3
+# M4S final fix B: the fix for a refused sandbox.network_allowed_domains
+# entry (config load) and for a non-empty list on a server (doctor).
+SANDBOX_DOMAINS_FIX = (
+    "list each host exactly, without `*`, in the egress.hosts of the repos "
+    "that need it (repos.yaml) and drop it from sandbox.network_allowed_domains; "
+    "on a server this list never reaches the namespace proxy, so run "
+    "`switchboard egress render` and the egress-setup step it prints afterwards"
+)
+# end M4S final fix B
+
+
+# M4S Task 19: model-provider credentials. A worker's model credential comes
+# from its account dir only; every one of these names is scrubbed from the
+# Claude CLI env (blanked) and never passes the Codex allowlist, unless the
+# account names its own provider's key in `model_key_env` (doctor WARNs).
+# Inherited, a key reaches every sandboxed command the CLI starts, and on
+# macOS any same-user process can read the CLI's launch env.
+CLAUDE_CREDENTIAL_ENVS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "AWS_BEARER_TOKEN_BEDROCK",
+)
+CODEX_CREDENTIAL_ENVS = ("OPENAI_API_KEY", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY")
+MODEL_CREDENTIAL_ENVS: tuple[str, ...] = (
+    *CLAUDE_CREDENTIAL_ENVS,
+    *CODEX_CREDENTIAL_ENVS,
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+)
+PROVIDER_CREDENTIAL_ENVS = {
+    "claude": CLAUDE_CREDENTIAL_ENVS,
+    "codex": CODEX_CREDENTIAL_ENVS,
+}
+# end M4S Task 19
 
 
 class AccountConfig(BaseModel):
@@ -48,6 +86,21 @@ class AccountConfig(BaseModel):
     provider: Literal["claude", "codex"]
     config_dir: Path
     max_runs: int = 1
+    # M4S Task 19: the one model-credential env name this account's runs may
+    # inherit from the daemon (None: the account dir's login only).
+    model_key_env: str | None = None
+
+    @model_validator(mode="after")
+    def _own_provider_key(self) -> Self:
+        allowed = PROVIDER_CREDENTIAL_ENVS[self.provider]
+        if self.model_key_env is not None and self.model_key_env not in allowed:
+            raise ValueError(
+                f"account {self.alias}: model_key_env must be one of "
+                f"{', '.join(allowed)} (a {self.provider} model credential)"
+            )
+        return self
+
+    # end M4S Task 19
 
 
 # M4 Task 1: per-repo delivery settings (spec §5, §6.3, §8) and the daemon's
@@ -461,6 +514,14 @@ class EgressSettings(BaseModel):
         default_factory=_default_model_hosts
     )
 
+    # M4S final fix B: `mode: off` written unquoted is YAML 1.1's false.
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _yaml_off(cls, v: Any) -> Any:
+        return "off" if v is False else v
+
+    # end M4S final fix B
+
     @field_validator("staging_dir")
     @classmethod
     def _staging_dir_absolute(cls, v: Path | None) -> Path | None:
@@ -484,6 +545,47 @@ class EgressSettings(BaseModel):
 
 
 # end M4S Task 4
+
+
+# M4S Task 20: the pre-PR exfiltration scan (workflow/exfil_scan.py).
+MAX_IGNORE_PATTERNS = 100
+MAX_IGNORE_PATTERN = 200
+
+
+class ExfilScanConfig(BaseModel):
+    """`repos.yaml` `exfil_scan:` (operator config only; nothing in the repo
+    can set it). `ignore_paths`: path patterns (`PurePosixPath.full_match`,
+    `**` spans directories) the scan skips, for test fixtures that hold
+    fake secrets on purpose. A pattern that matches every path, an absolute
+    one or one with `..` is a config error."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ignore_paths: list[str] = Field(default_factory=list)
+
+    @field_validator("ignore_paths")
+    @classmethod
+    def _narrow_patterns(cls, v: list[str]) -> list[str]:
+        if len(v) > MAX_IGNORE_PATTERNS:
+            raise ValueError(f"at most {MAX_IGNORE_PATTERNS} exfil_scan.ignore_paths")
+        for p in v:
+            parts = p.split("/")
+            if not p.strip() or len(p) > MAX_IGNORE_PATTERN:
+                raise ValueError(f"exfil_scan.ignore_paths: bad pattern {p[:40]!r}")
+            if p.startswith("/") or ".." in parts or "" in parts:
+                raise ValueError(
+                    f"exfil_scan.ignore_paths: {p!r} must be a relative path "
+                    "pattern without `..`"
+                )
+            if all(set(part) <= {"*"} for part in parts):
+                raise ValueError(
+                    f"exfil_scan.ignore_paths: {p!r} matches every path; name "
+                    "the fixture directory (e.g. tests/fixtures/**)"
+                )
+        return v
+
+
+# end M4S Task 20
 
 
 class RepoConfig(BaseModel):
@@ -511,6 +613,9 @@ class RepoConfig(BaseModel):
     # M4S Task 4: the exact hosts this repo's builder may reach (S2).
     egress: RepoEgress = Field(default_factory=RepoEgress)
     # end M4S Task 4
+    # M4S Task 20: fixture paths the pre-PR exfiltration scan skips.
+    exfil_scan: ExfilScanConfig = Field(default_factory=ExfilScanConfig)
+    # end M4S Task 20
 
     @field_validator("github")
     @classmethod
@@ -575,7 +680,13 @@ class SandboxConfig(BaseModel):
     @field_validator("network_allowed_domains")
     @classmethod
     def _exact_domains(cls, v: list[str]) -> list[str]:
-        return validate_hosts(v, "sandbox.network_allowed_domains")
+        # M4S final fix B: the fix line with the refusal (an old wildcard
+        # entry is the usual case after the upgrade).
+        try:
+            return validate_hosts(v, "sandbox.network_allowed_domains")
+        except ValueError as exc:
+            raise ValueError(f"{exc}; fix: {SANDBOX_DOMAINS_FIX}") from None
+        # end M4S final fix B
 
     # end M4S Task 4
 
@@ -1317,6 +1428,33 @@ def load_config(config_dir: Path) -> Config:
     warn_network_validation(config.repos, repos_path)  # M4S Task 9
     config._remember_dir(config_dir, repos_sig)
     return config
+
+
+# M4S final fix B: a refused config as text for `serve`, `doctor` and every
+# other command (cli.main), instead of a traceback.
+def config_error_text(exc: ValidationError) -> str:
+    """One `<file> <setting>: <message>` per problem, joined with "; ".
+    Never the input value (pydantic's `input_value` would print a secret
+    set in the wrong place), no URL, no traceback."""
+    parts = []
+    errors = exc.errors(include_url=False, include_context=False, include_input=False)
+    for err in errors:
+        loc = [str(p) for p in err.get("loc", ())]
+        if exc.title == "Settings":
+            file = "switchboard.yaml"
+        elif loc[:1] == ["accounts"]:
+            file = "accounts.yaml"
+        elif loc[:1] == ["repos"]:
+            file = "repos.yaml"
+        else:
+            file = ""
+        where = " ".join(x for x in (file, ".".join(loc)) if x)
+        msg = str(err.get("msg", "")).removeprefix("Value error, ")
+        parts.append(f"{where}: {msg}" if where else msg)
+    return "; ".join(parts) or "invalid"
+
+
+# end M4S final fix B
 
 
 # M3c Task 6 fixes: `--config` defaults, so a printed fix line runs as

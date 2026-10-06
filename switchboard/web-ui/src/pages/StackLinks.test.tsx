@@ -116,5 +116,5 @@ test("the stack gate uses the shared action labels and has a title", () => {
     questionLabel(
       question({ run_id: null, workflow_id: "wf_s", kind: "approval", body: { gate: "stack_config" } }),
     ),
-  ).toBe("Agent configuration in the stack");
+  ).toBe("Agent configuration in the stack"); // M4S final fix E (deliberate change: the stack gate holds agent configuration only)
 });

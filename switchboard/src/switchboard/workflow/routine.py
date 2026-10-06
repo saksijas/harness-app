@@ -197,10 +197,20 @@ def wake_text(core: Core, q: Question) -> str:
     # M4L Task 6 (ruling D2): a Linear task's title is untrusted.
     from switchboard.core.models import agent_title
 
-    lines = [
-        f"Run {run.id} of task {task.id} ({agent_title(task)!r}) asks routine "
-        f"question {q.id}."
-    ]
+    # M4S final fix C2b: a title a non-user wake wrote is fenced here too.
+    from switchboard.core.snapshot import non_user_titles, shown_title
+
+    if task.id in non_user_titles(core, [task.id]):
+        lines = [
+            f"Run {run.id} of task {task.id} asks routine question {q.id}. "
+            f"Its task title:\n{shown_title(task, {task.id})}"
+        ]
+    else:
+        lines = [
+            f"Run {run.id} of task {task.id} ({agent_title(task)!r}) asks "
+            f"routine question {q.id}."
+        ]
+    # end M4S final fix C2b
     if run.step_id is not None:
         step = records.get_step(core, run.step_id)
         wf = records.get_workflow(core, step.workflow_id)

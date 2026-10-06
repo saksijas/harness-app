@@ -8,10 +8,17 @@ workers (codex_env is an allowlist that also drops scrubbed names).
 """
 
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence  # M4S Task 19: Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING  # M4S Task 19
 
+from switchboard.config import (  # M4S Task 19 (re-exported)
+    MODEL_CREDENTIAL_ENVS as MODEL_CREDENTIAL_ENVS,
+)
 from switchboard.config import SECRET_ENVS
+
+if TYPE_CHECKING:  # M4S Task 19
+    from switchboard.config import Config
 
 # M3c Task 8: GitHub credentials belong to Core's own git calls only.
 GITHUB_ENVS = (
@@ -44,6 +51,21 @@ AGENT_SOCKET_ENVS = (
 )
 SCRUB_ENVS = (*SCRUB_ENVS, *AGENT_SOCKET_ENVS)
 # end M4S Task 8
+# M4S Task 19: model credentials come from the account dir only
+# (config.MODEL_CREDENTIAL_ENVS); an account's own `model_key_env` is the one
+# exception, kept by the caller (isolation_options keep_env, codex_env keep).
+SCRUB_ENVS = (*SCRUB_ENVS, *MODEL_CREDENTIAL_ENVS)
+
+
+def model_key_envs(config: "Config") -> dict[Path, tuple[str, ...]]:
+    """{account config_dir: (its model_key_env,)} for the accounts that ask
+    for an env key (doctor WARNs about each)."""
+    return {
+        a.config_dir: (a.model_key_env,) for a in config.accounts if a.model_key_env
+    }
+
+
+# end M4S Task 19
 CODEX_PASS_THROUGH = (
     "PATH",
     "HOME",
@@ -69,14 +91,23 @@ def scrubbed_overrides(environ: Mapping[str, str] | None = None) -> dict[str, st
 
 
 def codex_env(
-    config_dir: Path, environ: Mapping[str, str] | None = None
+    config_dir: Path,
+    environ: Mapping[str, str] | None = None,
+    keep: Sequence[str] = (),  # M4S Task 19: the account's model_key_env
 ) -> dict[str, str]:
-    """An allowlist, not a blocklist: pass-through names plus CODEX_HOME."""
+    """An allowlist, not a blocklist: pass-through names plus CODEX_HOME.
+    M4S Task 19: plus the names in `keep` that are model credentials (the
+    account's own opt-in); any other name there is ignored."""
     source = os.environ if environ is None else environ
     env = {
         name: source[name]
         for name in CODEX_PASS_THROUGH
         if name in source and not is_scrubbed(name)
     }
+    # M4S Task 19
+    for name in keep:
+        if name in MODEL_CREDENTIAL_ENVS and name in source:
+            env[name] = source[name]
+    # end M4S Task 19
     env["CODEX_HOME"] = str(config_dir)
     return env

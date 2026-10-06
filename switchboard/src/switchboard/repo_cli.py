@@ -109,13 +109,17 @@ def run(args: argparse.Namespace, config: Config) -> int:
         for step in result.root_steps:
             print(f"  {step}")
     # M3c Task 9 fixes: Codex skips an untrusted repo's AGENTS.md and .codex/.
+    # M4S Task 19 (was: "trust {path} in each account's config.toml:
+    # `switchboard codex-trust` prints the blocks"): untrusted is the design
+    # now (runtimes/repo_context), so the hint says no entry is needed.
     if any(a.provider == "codex" for a in config.accounts):
-        cfg = getattr(args, "config", None) or "<config dir>"
         print(
-            f"Codex accounts: trust {repo.path} in each account's config.toml: "
-            f"`switchboard codex-trust --config {cfg}` prints the blocks (as the "
-            "Codex user on a server; Codex also trusts it after a first build run)"
+            f"Codex accounts: no trust entry is needed for {repo.path}: every "
+            "Codex thread marks it untrusted, so its checkout's AGENTS.md, "
+            ".codex/ and skills never load; agents get the base branch's "
+            "AGENTS.md as data"
         )
+    # end M4S Task 19
     # end M3c Task 9 fixes
     print("a running daemon picks it up within 10 seconds")
     return 0
@@ -192,6 +196,30 @@ def _describe(runtime: str, d: Any, hashed: tuple[Any, ...]) -> list[str]:
     return lines
 
 
+# M4S final fix D (review minor): `mcp-pin` read refs/remotes/origin/<b>,
+# which a worker can move (it can write .git/refs). With GitHub configured
+# it pins what GitHub holds: the SHA from `ls-remote` through the protected
+# remote path, that commit fetched into refs/switchboard/target/<b> and
+# checked against it (M4's target ref, gitops.fetch_target). Without GitHub,
+# the local default branch, and the output says it is not verified.
+def _pin_rev(config: Config, repo: Any) -> tuple[str, str, bool]:
+    """(ref, commit SHA, verified against GitHub) of what `mcp-pin` reads.
+    Blocking (network with GitHub)."""
+    from switchboard.core import mcp_pins
+    from switchboard.workflow import gitops
+
+    auth = github_auth(config)
+    if auth is None or not repo.github:
+        ref, sha = mcp_pins.default_rev(repo)
+        return ref, sha, False
+    remote = gitops.remote_auth(auth, config.settings.db_path.parent)
+    fetched = gitops.fetch_target(remote, repo, repo.github, repo.default_branch)
+    return fetched.target_ref, fetched.target_sha, True
+
+
+# end M4S final fix D
+
+
 def run_mcp_pin(args: argparse.Namespace, config: Config) -> int:
     import sqlite3
 
@@ -240,7 +268,7 @@ def run_mcp_pin(args: argparse.Namespace, config: Config) -> int:
         "codex": mcp_pins.read_codex_defs_at,
     }
     try:
-        ref, sha = mcp_pins.default_rev(repo)
+        ref, sha, verified = _pin_rev(config, repo)  # M4S final fix D
         roots = mcp_pins.forbidden_roots(config)
         found = {rt: readers[rt](repo, sha) for rt in runtimes}
         hashed = {
@@ -250,7 +278,16 @@ def run_mcp_pin(args: argparse.Namespace, config: Config) -> int:
     except (ValueError, WorktreeError) as exc:  # PinProblem is a ValueError
         print(f"nothing pinned: {exc}", file=sys.stderr)
         return 1
-    print(f"MCP servers of {repo.alias} at {ref} ({sha[:12]}):")
+    # M4S final fix D: say where the definitions come from.
+    if verified:
+        print(f"MCP servers of {repo.alias} at {ref} ({sha[:12]}), as GitHub holds it:")
+    else:
+        print(
+            f"MCP servers of {repo.alias} at {ref} ({sha[:12]}) (not verified "
+            "against GitHub: no GitHub auth or `github:` for this repo, and a "
+            "worker can move this ref; compare the commit with GitHub):"
+        )
+    # end M4S final fix D
     total = 0
     for rt in runtimes:
         for d, h in zip(found[rt], hashed[rt], strict=True):
@@ -311,7 +348,6 @@ def _list_pins(core: Core, alias: str, runtimes: tuple[str, ...]) -> int:
 
 
 # end M4S Task 12
-
 
 
 # M4S Task 13

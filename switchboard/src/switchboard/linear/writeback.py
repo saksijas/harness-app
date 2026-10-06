@@ -21,6 +21,7 @@ punctuation). No path, branch, SHA, run id or token is ever read here.
 import hashlib
 import hmac
 import html
+import json  # M4S final fix A
 import re
 import uuid
 from dataclasses import dataclass
@@ -29,7 +30,10 @@ from typing import Any, Literal
 from switchboard.config import Config, LinearSettings
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import INSTALL_SECRET_KEY
-from switchboard.workflow import records
+from switchboard.workflow import (
+    exfil_scan,  # M4S final fix A
+    records,
+)
 
 # UNUSED since the M4L wave-1 fixes (I4): comment ids are keyed by the
 # install secret now (a uuid5 of a public namespace was predictable).
@@ -60,7 +64,12 @@ _PR_URL = re.compile(r"https://[^\s<>()\[\]`\"'\\]+")
 NOT_APPROVED_WHY = {
     "review": "not approved by review",
     "validation": "not approved: validation failures unresolved",
-    "agent_config": "not approved: agent configuration changes denied",
+    # M4S Task 18: the gate covers CI config too (spec §2 wording).
+    "agent_config": "not approved: agent or CI configuration changes denied",
+    # end M4S Task 18
+    # M4S Task 20
+    "exfil_scan": "not approved: a possible secret or data leak was sent back",
+    # end M4S Task 20
 }
 
 
@@ -346,6 +355,38 @@ def render_comment(milestone: str, f: Facts) -> str:
         )
         return f"**Switchboard** · delivery stopped: {how}.{foot}"
     raise ValueError(f"unknown milestone {milestone!r}")
+
+
+# M4S final fix A (C1): every request's text is scanned before it is sent ---------
+#
+# A plan summary and criteria (planner text) reach Linear in the
+# `plan_approved` comment, a task title in the PR attachment. The outbox runs
+# `request_findings` over every comment and attachment request before each
+# send (Rule-of-Two probe: security/published.py checks this very function);
+# a finding holds the op (outbox.py).
+REQUEST_TEXTS = ("body", "title", "subtitle")
+
+
+def request_texts(request: dict) -> list[tuple[str, str]]:
+    return [
+        (f"(Linear {key})", value)
+        for key in REQUEST_TEXTS
+        if isinstance(value := request.get(key), str)
+    ]
+
+
+def request_findings(request: dict) -> exfil_scan.ScanResult:
+    return exfil_scan.scan_published(request_texts(request))
+
+
+def request_sha256(request: dict) -> str:
+    """What the operator's Allow (a retry of the held op) is bound to."""
+    return exfil_scan.published_sha256(
+        [("request", json.dumps(request, sort_keys=True))]
+    )
+
+
+# end M4S final fix A
 
 
 # --- states --------------------------------------------------------------------

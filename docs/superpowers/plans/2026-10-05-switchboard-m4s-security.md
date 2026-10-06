@@ -1,5 +1,7 @@
 # Switchboard M4S (Security Hardening, the Rule of Two) Implementation Plan
 
+> **As built (Task 18, 2026-10-06):** migration numbers in this plan are the as-built ones (M4b's final fix round took 7, so M4S is 8, M4R 9, M5 10); the plan was written for 7. Tasks 19, 20 and 21 were added during the build. What was built, and where it differs from this plan, is in the [execution record](2026-10-05-switchboard-m4s-security-execution.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Tasks in the same wave run in parallel (one subagent each, separate worktrees off the M4S integration branch). Read "Dependency graph and waves" and "Shared files" before dispatching. Start each task as soon as its own dependencies are merged (ledger lesson 4).
 
 ## Estimate (written 2026-10-05, before any work; never edited afterwards)
@@ -30,7 +32,7 @@
 - New `runtimes/egress.py` (which namespace a run uses, the readiness check, the env for the hop) and `runtimes/tool_profiles.py`.
 - New `core/mcp_pins.py` (read, canonicalise, hash, compare, pin) and `security/rule_of_two.py` (the evaluator).
 - Root side in `deploy/`: `sb-netns-exec` (the only new root code: enter the namespace, drop to the worker user, rebuild the env), `egress-setup` (install hosts files, create namespaces, start units), `egress-probe`, three systemd unit templates, and updated `worker-cli`, `codex-worker-cli`, `codex-worker`, `check-worker`, `sudoers` and `switchboard.nft`.
-- Migration 7 adds `mcp_pins` and `repo_guards`.
+- Migration 8 adds `mcp_pins` and `repo_guards` (as built; this plan was written for 7, which M4b's final fix round took).
 - M4, M4L and M4b files get small fenced edits only.
 
 **Tech Stack:** Python 3.13, asyncio (stdlib `asyncio.start_server` / `socket.fromfd` for the proxy), sqlite3, pydantic v2, FastAPI, bash, systemd, nftables, iproute2, util-linux `setpriv`, pytest. No new dependency.
@@ -61,7 +63,7 @@
   - A re-pinned MCP server supersedes its row.
   - `egress-setup` never removes a namespace, a unit or a hosts file; it prints "no longer wanted (left in place)".
   - Doctor fix lines say "move aside", never "remove".
-- **Additive migration 7** on the M3a mechanism after M4b's version 6. `store.SCHEMA` stays frozen. **M5's plan, when written, uses 8** (spec §11).
+- **Additive migration 8** on the M3a mechanism after M4b's versions 6 and 7. `store.SCHEMA` stays frozen. **M4R takes 9 and M5 takes 10** (spec §11).
 - **Core is the only SQLite writer.** Every state change and its event share one `core.tx()`. SQLite stays on the event-loop thread. The proxy is a separate process with no database.
 - **Enforcement is the network or the runtime, never the prompt** (E3). No task may close a gap by adding instructions to a prompt. Every network limit has a test against the mechanism: the proxy, the launcher argv/env, the options the runtime passes, or the refusal path.
 - **No secret in the egress path** (E3). The proxy, its units, the hosts files, the launcher env and the probe never see a token, a key or a credential path. The tracker-token E2E (T17) asserts it with canaries.
@@ -177,7 +179,7 @@
 **Modify (deploy):** `worker-cli`, `codex-worker-cli`, `sudoers`, `switchboard.nft` (T10); `codex-worker` (T8); `check-worker` (T9); `README.md` (T18).
 
 **Create (tests, `switchboard/tests/`):**
-- unit-level pins: `test_m4s_gate.py`, `test_m4s_wake.py`, `test_migration_7.py`, `test_egress_config.py`, `test_tool_profiles.py`, `test_claude_build_hook.py`, `test_egress_proxy.py`, `test_m4s_credentials.py`, `test_validation_offline.py`, `test_runtime_egress.py`, `test_mcp_pins.py`, `test_git_config_guard.py`, `test_rule_of_two.py`, `test_docs_m4s.py`;
+- unit-level pins: `test_m4s_gate.py`, `test_m4s_wake.py`, `test_migration_8.py`, `test_egress_config.py`, `test_tool_profiles.py`, `test_claude_build_hook.py`, `test_egress_proxy.py`, `test_m4s_credentials.py`, `test_validation_offline.py`, `test_runtime_egress.py`, `test_mcp_pins.py`, `test_git_config_guard.py`, `test_rule_of_two.py`, `test_docs_m4s.py`;
 - E2E: `e2e/m4s_harness.py`, `e2e/test_m4s_config_gate.py`, `e2e/test_m4s_orchestrator_wake.py`, `e2e/test_m4s_tools.py`, `e2e/test_m4s_git_config_guard.py`, `e2e/test_m4s_egress.py`, `e2e/test_m4s_mcp.py`, `e2e/test_m4s_secrets.py`, `e2e/test_m4s_rule_of_two.py` and `artifacts/m4s_*.e2e.json`;
 - `live/test_m4s_live.py` (opt-in).
 
@@ -196,7 +198,7 @@
 - Task 1: CI and automation config in the agent-config gate (wave 0)
 - Task 2: Orchestrator steering only from user-message wakes (wave 0)
 - Task 3: `github.com` out of the default Bash egress (wave 0)
-- Task 4: Migration 7, egress configuration, hostname rules, intake secret declarations (wave 1)
+- Task 4: Migration 8, egress configuration, hostname rules, intake secret declarations (wave 1)
 - Task 5: Tool profiles in the persona snapshot; web tools off; Codex web search off (wave 1)
 - Task 6: The `PreToolUse` policy hook for build runs (wave 1)
 - Task 8: Credentials: env scrub and the git credential-helper reset (wave 1)
@@ -246,7 +248,7 @@ Every edit in a shared file is fenced `# M4S Task <n>` / `# end M4S Task <n>`.
 | file | Task (wave): region |
 |---|---|
 | `config.py` | T3 (0): `DEFAULT_SANDBOX_DOMAINS` → `()`. T4 (1): `EgressSettings`, `RepoEgress` after `StackReviewSettings`; `RepoConfig.egress`; `Settings.egress`; `CORE_SECRETS`; a `Config` validator refusing `sandbox.enabled: false` in server mode. T9 (1): UNUSED comments on `macos_network`/`linux_network` only. |
-| `core/migrations.py` | T4 (1): appends version 7 |
+| `core/migrations.py` | T4 (1): appends version 8 |
 | `workflow/intake.py` | T4 (1): `IntakeSource.secret_envs`/`secret_dirs` on the protocol and the two M4 sources. T9 (1): the `network: true` refusal inside `admit_delivery`'s repo checks. |
 | `linear/intake.py` | T4 (1): `LinearSource.secret_envs`/`secret_dirs` |
 | `runtimes/claude.py` | T6 (1): `_capability_hooks`. T5 (1): `tools=` in `ClaudeAgentOptions`. T11 (2): egress env and the per-run sandbox domains in `_open`. T12 (2): `strict_mcp_config=True` and pinned `mcp_servers` in `_open`. |
@@ -417,18 +419,18 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 
 ---
 
-### Task 4: Migration 7, egress configuration, hostname rules, intake secret declarations
+### Task 4: Migration 8, egress configuration, hostname rules, intake secret declarations
 
 **Files:**
-- Modify: `switchboard/src/switchboard/core/migrations.py` (append version 7)
+- Modify: `switchboard/src/switchboard/core/migrations.py` (append version 8)
 - Modify: `switchboard/src/switchboard/config.py`
 - Create: `switchboard/src/switchboard/egress/__init__.py`, `switchboard/src/switchboard/egress/hosts.py`
 - Modify: `switchboard/src/switchboard/workflow/intake.py` (protocol + `ConversationSource`/`FormSource`), `switchboard/src/switchboard/linear/intake.py` (`LinearSource`)
-- Test: `switchboard/tests/test_migration_7.py`, `switchboard/tests/test_egress_config.py`
+- Test: `switchboard/tests/test_migration_8.py`, `switchboard/tests/test_egress_config.py`
 
 **Interfaces:**
 - Produces:
-  - migration version 7 (SQL below);
+  - migration version 8 (SQL below);
   - `egress.hosts`: `HOST_RE`, `normalise_host(raw) -> str`, `validate_hosts(raw: list[str], what: str) -> list[str]` (raises `ValueError` with the spec's wildcard message), `is_ip_literal(text) -> bool`, `BLOCKED_NETS`, `is_blocked_address(ip) -> bool`, `DEFAULT_MODEL_HOSTS: dict[str, tuple[str, ...]]`, `UPLOAD_CAPABLE: frozenset[str]`;
   - `config.RepoEgress(hosts: list[str] = [])` (validated, at most 32, no duplicates); `RepoConfig.egress: RepoEgress`;
   - `config.EgressSettings(mode: Literal["auto", "off"] = "auto", staging_dir: Path | None = None, model_hosts: dict[Literal["claude", "codex"], list[str]] = DEFAULT_MODEL_HOSTS)`; `Settings.egress`;
@@ -441,8 +443,8 @@ Migration (one statement per entry):
 ```python
     (
         # M4S Task 4: MCP pins and the laptop .git/config guard (M4S spec §11).
-        # Additive only. M5 uses 8.
-        7,
+        # Additive only. M4R uses 9, M5 uses 10.
+        8,
         (
             "CREATE TABLE mcp_pins ("
             " id TEXT PRIMARY KEY, repo TEXT NOT NULL, runtime TEXT NOT NULL,"
@@ -523,7 +525,7 @@ def validate_hosts(raw: list[str], what: str) -> list[str]:
 ```
 
 Failure modes to pin:
-1. migration 7 on a fresh database and on an M4b database (version 6 with rows) is additive; the partial unique index allows a superseded row plus a live one;
+1. migration 8 on a fresh database and on an M4b database (version 7 with rows) is additive; the partial unique index allows a superseded row plus a live one;
 2. `validate_hosts`:
    - refuses `*.npmjs.org`, `*`, `.npmjs.org`, `npmjs.org:443`, `https://pypi.org`, `1.1.1.1`, `[::1]`, `2130706433`, `0x7f000001`, `pypi`, a 254-character name and a duplicate (after casefolding);
    - accepts `PyPI.org.` as `pypi.org`;
@@ -533,15 +535,15 @@ Failure modes to pin:
 6. `CORE_SECRETS` lists the gh dir, Linear dir, Telegram file and every scrub env name;
 7. every source in `intake.SOURCES` (after the app registers Linear) has `secret_envs` and `secret_dirs`.
 
-- [ ] **Step 1: Write the failing tests** (`test_migration_7.py` from the `test_migration_5.py` pattern; `test_egress_config.py` parametrized over failure modes 2-7).
-- [ ] **Step 2: Run to verify failure.** Run: `cd switchboard && uv run pytest tests/test_migration_7.py tests/test_egress_config.py -q`. Expected: FAIL.
+- [ ] **Step 1: Write the failing tests** (`test_migration_8.py` from the `test_migration_5.py` pattern; `test_egress_config.py` parametrized over failure modes 2-7).
+- [ ] **Step 2: Run to verify failure.** Run: `cd switchboard && uv run pytest tests/test_migration_8.py tests/test_egress_config.py -q`. Expected: FAIL.
 - [ ] **Step 3: Implement** as above.
 - [ ] **Step 4: Run tests.** Run: `cd switchboard && uv run pytest -q`. Expected: PASS (the whole suite: the new validator must not break existing configs; test configs never set `worker_user` with the sandbox off).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add switchboard/src/switchboard/core/migrations.py switchboard/src/switchboard/config.py switchboard/src/switchboard/egress switchboard/src/switchboard/workflow/intake.py switchboard/src/switchboard/linear/intake.py switchboard/tests/test_migration_7.py switchboard/tests/test_egress_config.py
-git commit -m "feat(switchboard): M4S migration 7, per-repo egress hosts, hostname rules, intake secret declarations
+git add switchboard/src/switchboard/core/migrations.py switchboard/src/switchboard/config.py switchboard/src/switchboard/egress switchboard/src/switchboard/workflow/intake.py switchboard/src/switchboard/linear/intake.py switchboard/tests/test_migration_8.py switchboard/tests/test_egress_config.py
+git commit -m "feat(switchboard): M4S migration 8, per-repo egress hosts, hostname rules, intake secret declarations
 
 Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 ```
@@ -1443,7 +1445,7 @@ def test_deploy_readme_covers_the_upgrade():
     text = (ROOT / "deploy" / "README.md").read_text()
     for needle in ("sbproxy", "sb-netns-exec", "egress-setup", "egress render",
                    "switchboard-egress@", "NetworkNamespacePath", "mcp-pin",
-                   "trust-git-config", "upload-capable", "best effort", "migration 7"):
+                   "trust-git-config", "upload-capable", "best effort", "migration 8"):
         assert needle in text, needle
 ```
 
@@ -1527,7 +1529,7 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"
 - §8 guard → T13, T16.
 - §9 Rule of Two → T15, T14, T17.
 - §10 guarantees → T14 lines, T18 docs.
-- §11 migration 7 → T4.
+- §11 migration 8 → T4.
 - §12 configuration → T4, T18.
 - §13 CLI/doctor/API → T10, T12, T13, T14, T11.
 - §14 upgrade → T10 (files), T18 (docs).
@@ -1553,7 +1555,7 @@ Every MISSING/PARTIAL audit row of section A is covered:
 - 6c → T2, T1, T9.
 
 **Placeholder scan.**
-- No "TBD". Code is given for the load-bearing parts: the gate constants, the hostname rules, migration 7, the profiles, the proxy's request handling, the launcher, the probe, the units, the hop and sudoers lines, the MCP and evaluator interfaces.
+- No "TBD". Code is given for the load-bearing parts: the gate constants, the hostname rules, migration 8, the profiles, the proxy's request handling, the launcher, the probe, the units, the hop and sudoers lines, the MCP and evaluator interfaces.
 - Tests are named per failure mode. Where a file lists further assertions by number, each is one assertion, the M4L convention.
 
 **Type consistency.**

@@ -36,6 +36,7 @@ from switchboard.orchestrator.tools import (
     allowed_tool_names,
     build_server,
 )
+from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import home_confinement  # M3c Task 11
 from switchboard.web.api import api_router, install_error_handlers
 from switchboard.web.dashboard import dashboard_built, dashboard_router
@@ -74,6 +75,10 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             home_policy=lambda: home_confinement(config),
             # M4S Task 11: the read-only namespace (sb-ro) on a server.
             egress=plan_for("read_only", None, config),
+            # M4S Task 19: the account's own model_key_env only.
+            keep_env=model_key_envs(config).get(
+                config.orchestrator_account_config().config_dir, ()
+            ),
         )
 
     return factory
@@ -234,7 +239,10 @@ def build(
     linear_source: linear_intake.LinearSource | None = None
     if settings.linear_config_dir is not None:
         linear = linear_intake.LinearIntake(
-            engine, transport=linear_transport, outbox=LinearOutbox(core, config)
+            engine,
+            transport=linear_transport,
+            # M4S final fix A: a write-back held for a possible leak is posted.
+            outbox=LinearOutbox(core, config, notify=engine.notify_operator),
         )
         linear_source = linear_intake.LinearSource(linear.kick)
         workflow_intake.register_source(linear_source)

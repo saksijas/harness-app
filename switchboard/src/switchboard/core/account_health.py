@@ -39,7 +39,12 @@ from switchboard.runtimes.codex_rpc import (
     CodexUnavailable,
 )
 from switchboard.runtimes.egress import EGRESS_NS_ENV, hop_env, plan_for  # M4S T11
-from switchboard.runtimes.env import CODEX_PASS_THROUGH, codex_env
+from switchboard.runtimes.env import (
+    CODEX_PASS_THROUGH,
+    MODEL_CREDENTIAL_ENVS,  # M4S Task 19
+    codex_env,
+    model_key_envs,  # M4S Task 19
+)
 
 try:  # M3c Task 1 owns these types (core/account_state.py).
     from switchboard.core.account_state import Kind, ProbeResult, UsageWindow
@@ -216,11 +221,21 @@ class AccountProber:
         runner: Runner = run_cmd,
         *,
         timeout: float | None = None,
-        codex_env_for: Callable[[Path], Mapping[str, str]] = codex_env,
+        # M4S Task 19: None (was `codex_env`): codex_env with the account's
+        # own model_key_env, as its runs get it.
+        codex_env_for: Callable[[Path], Mapping[str, str]] | None = None,
         codex_command: Sequence[str] | None = None,
     ) -> None:
         self.config, self.runner = config, runner
         self.timeout = timeout or config.settings.probe_timeout_seconds
+        # M4S Task 19
+        self.model_keys = model_key_envs(config)
+        if codex_env_for is None:
+
+            def codex_env_for(config_dir: Path) -> Mapping[str, str]:
+                return codex_env(config_dir, keep=self.model_keys.get(config_dir, ()))
+
+        # end M4S Task 19
         self.codex_env_for, self.codex_command = codex_env_for, codex_command
 
     def _server(self) -> bool:
@@ -238,6 +253,12 @@ class AccountProber:
         env = {k: os.environ[k] for k in CODEX_PASS_THROUGH if k in os.environ}
         env["CLAUDE_CONFIG_DIR"] = str(config_dir)
         env.update(self.egress_env())  # M4S Task 11
+        # M4S Task 19: the account's own model_key_env, as its runs get it
+        # (without it an env-key account probes as "not logged in").
+        for name in self.model_keys.get(config_dir, ()):
+            if name in MODEL_CREDENTIAL_ENVS and name in os.environ:
+                env[name] = os.environ[name]
+        # end M4S Task 19
         return env
 
     # M4S Task 11

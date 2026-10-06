@@ -153,6 +153,24 @@ CONTAINER_SOCKETS = (
     "/run/containerd/containerd.sock",
     "/run/podman/podman.sock",
 )
+# M4S final fix B (C2): `--unshare-net` does not isolate Unix sockets that
+# have a filesystem path. The system D-Bus (/run/dbus) and systemd-resolved
+# (/run/systemd/resolve) resolve any name through the host, so a validation
+# command could leak data as `<data>.attacker.tld`. Every real directory
+# here (a symlink is skipped: /var/run usually links to /run) gets an empty
+# tmpfs; /tmp (X11, ICE) is already private. deploy/check-worker's
+# SOCKET_DIRS is the same list (tests/test_deploy.py pins the two).
+SOCKET_DIRS = (
+    "/run",
+    "/var/run",
+    "/var/lib/lxd",
+    "/var/snap/lxd/common/lxd",
+    "/var/lib/incus",
+)
+# Docker sockets a VM manager keeps under the operator's home on Linux
+# (Colima, Lima, Rancher Desktop); ~/.docker is in CREDENTIAL_PATHS.
+HOME_SOCKET_DIRS = (".colima", ".lima", ".rd")
+# end M4S final fix B
 
 # M4S Task 9: UNUSED (no opt-in opens the network any more); kept.
 MACOS_NETWORK_REFUSAL = (
@@ -490,6 +508,7 @@ def _bwrap_argv(
         elif p.exists():
             args += ["--ro-bind", "/dev/null", str(p)]
     args += _session_masks()  # M4 final security review (I3)
+    args += _socket_dir_masks()  # M4S final fix B (C2)
     args += ["--bind", str(real), str(real)]
     if not network:
         args.append("--unshare-net")
@@ -515,6 +534,23 @@ def _session_masks() -> list[str]:
         seen.add(real)
         args += ["--ro-bind", "/dev/null", real]
     return args
+
+
+# M4S final fix B (C2)
+def _socket_dir_masks() -> list[str]:
+    """An empty tmpfs over each daemon socket dir (SOCKET_DIRS) and each of
+    the operator's VM-manager dirs (HOME_SOCKET_DIRS) that is a real
+    directory; after the I3 masks (which it may cover), before the checkout
+    bind."""
+    home = Path.home()
+    args: list[str] = []
+    for d in (*SOCKET_DIRS, *(str(home / rel) for rel in HOME_SOCKET_DIRS)):
+        if os.path.isdir(d) and not os.path.islink(d):
+            args += ["--tmpfs", d]
+    return args
+
+
+# end M4S final fix B
 
 
 class RefusingCheckRunner:
