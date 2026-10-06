@@ -271,9 +271,9 @@ The **engine** knows every workflow's recipe and asks Core one question over and
   - **Pinned for life:** a workflow keeps the executor and graph version it was admitted with, for example `langgraph · deliver/1`.
   - **Acceptance checks at every start:** the daemon checks LangGraph's version pins, licences, tracing (forced off, never phoning home), a self-test, and the graph saves file.
   - **Fallback:** if any check fails, new deliveries use python, and doctor says why.
-  - **Manual move:** `switchboard workflow repair <wf> python` moves a stuck workflow back to python.
+  - **Manual move:** `switchboard workflow executor <wf> python` (run as the daemon user) moves a stuck workflow back to python.
 - **Parity.** Every M4-era scenario (117 of them) was run under LangGraph and produced byte-identical records.
-- **Backups.** `switchboard backup` copies the two databases, `publication/` and `repos.yaml` (0600, never into a worktree). A backup contains secrets, so it is kept accordingly.
+- **Backups.** `switchboard backup` copies the two databases, `publication/` and `repos.yaml` (0600, never into a worktree). A backup contains secrets, so it is kept accordingly. Restoring has its own steps (stop the daemon, move the live files and their `-wal`/`-shm` aside, copy both databases back): see `switchboard backup --help` and the deploy README's "Restoring from a backup (M5)".
 - **What you see:** an executor chip and a graph panel on the task page (current node, what it's waiting on, recent saves), an executor section in Settings, and five doctor lines (`langgraph`, `langgraph tracing`, `graph saves`, `executor`, `graph threads`).
 
 **Why this matters.** For today's workflows, LangGraph changes how a delivery is driven and observed, not what it does. It makes workflows durable and visible step by step, and it makes new workflow shapes cheap to add: branching, extra review loops, parallel steps. Later work builds on this, for example running a plan's tasks in parallel waves (follow-up 013).
@@ -329,7 +329,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
   - `egress render`
   - `stack-review export`
   - `backup`
-  - `workflow repair`
+  - `workflow executor` (move a workflow between executors)
   - `openapi`
 
   [switchboard/README.md](switchboard/README.md) has all of them.
