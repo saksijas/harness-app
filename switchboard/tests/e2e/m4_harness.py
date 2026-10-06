@@ -375,7 +375,31 @@ class World:
         codex_runtime: Literal["fake", "app_server"] = "fake",
         orchestrator: bool = True,
         delivery: dict | None = None,
+        # M5 Task 10
+        executor: str | None = None,
+        crash: Any = None,
+        # end M5 Task 10
     ) -> None:
+        # M5 Task 10: the executor this world's daemon runs deliveries with
+        # (the keyword, else delivery["executor"], else the environment, else
+        # python) and the crash arm of `m5_harness` (None: no crash).
+        self.executor: str = (
+            executor
+            or (delivery or {}).get("executor")
+            or os.environ.get("SWITCHBOARD_E2E_EXECUTOR")
+            or "python"
+        )
+        self.crash: Any = crash
+        self._m5_mp = monkeypatch
+        self._m5_kicks_off = False
+        self._m5_engine_patches: list[Callable[[], None]] = []
+        self._m5_facts: dict | None = None
+        self._m5_companioned = False
+        if crash is not None:
+            from tests.e2e import m5_harness
+
+            m5_harness.attach(self, crash)
+        # end M5 Task 10
         self.tmp = tmp_path
         self.clock = Clock()
         self.tick = Tick()
@@ -484,7 +508,13 @@ class World:
             "telegram_chat_id": CHAT,
             "web_base_url": BASE_URL,
             "orchestrator_enabled": orchestrator,
-            "delivery": {"max_correction_cycles": 5, **(delivery or {})},
+            "delivery": {
+                "max_correction_cycles": 5,
+                **(delivery or {}),
+                # M5 Task 10
+                "executor": self.executor,
+                # end M5 Task 10
+            },
         }
         (self.cfg / "switchboard.yaml").write_text(yaml.safe_dump(settings))
         (self.cfg / "accounts.yaml").write_text(
@@ -540,6 +570,11 @@ class World:
             self.brain = ScriptedBrain(tools, self)
             return self.brain
 
+        # M5 Task 10
+        from tests.e2e import m5_harness
+
+        m5_kwargs = m5_harness.build_kwargs(self)
+        # end M5 Task 10
         app, manager = build(
             self.config,
             self.runtimes,
@@ -549,10 +584,17 @@ class World:
             telegram_min_interval=0.0,
             check_runner=self.check_runner,
             monotonic=self.tick,
+            # M5 Task 10
+            **m5_kwargs,
+            # end M5 Task 10
         )
         self.app, self.manager = app, manager
         self.core: Core = manager.core
         self.engine = app.state.engine
+        # M5 Task 10: the world registry, the kick switch and the per-engine
+        # crash hooks, before the lifespan's `recover` kicks anything.
+        m5_harness.started(self)
+        # end M5 Task 10
         client = TestClient(app)
         client.__enter__()
         self.client = client
