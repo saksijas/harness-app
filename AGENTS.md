@@ -10,3 +10,11 @@ The CLI end-to-end harness lives in `tests/e2e/`: `run_cli(...)` drives
 `hermes-orchestrator` in-process against a throwaway state dir and config
 root, with fakes only at external boundaries, and each scenario writes a
 deterministic `*.e2e.json` artifact.
+
+## Parallel execution (milestone builds)
+
+- **Run unblocked tasks in parallel:** run every task whose own dependencies have merged at once, each in its own worktree. Overlap milestones when the earlier one's remaining work doesn't touch the same files.
+- **Per-agent checks:** your own tests, the suites you touched, E2E and ruff.
+- **Controller gate:** the controller runs the full suite once per wave.
+- **Fence shared-file edits** (`# <milestone> Task <n>`) so merges stay mechanical.
+- **Product version:** follow-up 013 builds the same rule into Switchboard itself.
