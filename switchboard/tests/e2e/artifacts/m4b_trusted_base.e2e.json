@@ -1,7 +1,7 @@
 [
   {
     "checkouts": [],
-    "detail": "The base branch below PR #12 carries 1 agent-configuration file that the default branch does not. Agents in this repo will follow these instructions, from the base branch after merge. Allow?",
+    "detail": "The base branch below PR #12 carries 1 agent or CI configuration file that the default branch does not. Agents in this repo will follow these instructions, from the base branch after merge. Allow?",
     "forbidden_gh_calls": [],
     "gate": "\ud83e\udded Stack review of 1 PR on octo/app",
     "gh_calls": [

@@ -171,7 +171,8 @@ def test_pr_opened(pr, state_op, subtitle):
         (None, "not approved by review"),
         ("review", "not approved by review"),
         ("validation", "not approved: validation failures unresolved"),
-        ("agent_config", "not approved: agent configuration changes denied"),
+        # M4S Task 18 (deliberate change: agent or CI configuration wording)
+        ("agent_config", "not approved: agent or CI configuration changes denied"),
         ("something new", "not approved"),
     ],
 )

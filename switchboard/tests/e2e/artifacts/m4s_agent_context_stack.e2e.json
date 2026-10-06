@@ -1,7 +1,7 @@
 [
   {
     "evil_in_prompt": false,
-    "gate_detail": "The base branch below PR #12 carries 1 agent-configuration file that the default branch does not. Agents in this repo will follow these instructions, from the base branch after merge. Allow?",
+    "gate_detail": "The base branch below PR #12 carries 1 agent or CI configuration file that the default branch does not. Agents in this repo will follow these instructions, from the base branch after merge. Allow?",
     "section": [
       "Read by Switchboard from commit sha1 (the trusted base), never from your checkout.",
       "",

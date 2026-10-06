@@ -39,7 +39,8 @@ These rules shape the whole design:
   files it produced. Core measures the check results itself. A review verdict counts only
   if it names the exact commit, base and evidence that were reviewed.
 - **Operator gates.** The plan gate always asks you before any code is written. Changes to
-  agent configuration (`.claude/`, `AGENTS.md`, `.mcp.json` and so on) also wait for you.
+  agent or CI configuration (`.claude/`, `AGENTS.md`, `.mcp.json`, `.github/` and so on)
+  also wait for you.
   The orchestrator may answer only routine questions.
 - **Independent review.** The reviewer runs in its own read-only checkout, on a different
   session and account from the builder. By default the builder is Claude and the reviewer
@@ -49,6 +50,10 @@ These rules shape the whole design:
   PR.
 - **External text is untrusted.** Agents see Linear issues and PR descriptions only inside
   marked data fences. Switchboard never follows a URL from them.
+- **The Rule of Two.** No role holds untrusted input, sensitive access and a way to
+  communicate or change things outside at once. On a server each role runs in its own
+  network namespace whose only exit is an allowlisting proxy, so nothing is reachable
+  unless you listed it.
 
 ## What it can do today
 
@@ -64,7 +69,8 @@ Each milestone has a spec, a plan and an execution record (see the
 - **M3a Runtimes:** Codex workers next to Claude, one writer per workspace and versioned
   schema migrations.
 - **M3b Personas:** editable worker profiles (Planner, Builder, Reviewer, Stack Reviewer)
-  and task modes. Each repo's own `CLAUDE.md`, `AGENTS.md` and skills load as usual.
+  and task modes. Each repo's own `CLAUDE.md`, `AGENTS.md` and skills reach the agents
+  (since M4S as data read at a trusted commit, never from the checkout).
 - **M3c Accounts and repos:** account login and health checks, cooldowns, "retry on
   another account", `repo add` from GitHub, and read confinement on a laptop.
 - **M4 Delivery:** ask in chat for work "delivered as a PR". You get a plan gate, then
@@ -74,9 +80,18 @@ Each milestone has a spec, a plan and an execution record (see the
   plan is approved, when the PR opens and when a delivery stops.
 - **M4b Stack review:** a read-only review of an existing stack of GitHub PRs, per PR and
   across the stack, with freshness checks and a Markdown export.
+- **M4S Security hardening (the Rule of Two):** per-role network namespaces with
+  allowlisting proxies on a server (nothing reachable unless a repo lists it), offline
+  validation, CI config behind your allow, fixed tool profiles with no web tools, pinned
+  MCP servers, repo instructions as data from a trusted commit, no credentials in worker
+  environments, a pre-PR exfiltration scan, and a Rule-of-Two check per role in the tests
+  and in `switchboard doctor`.
 
 **Next:**
 
+- **M4R:** stall recovery: a Core-measured heartbeat, one automatic restart from a
+  checkpoint, and caps on agent time, tokens and cost
+  ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#m4r--stall-recovery)).
 - **M5:** run the same workflows on LangGraph, with Core still in charge
   ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#m5--langgraph-workflow-execution)).
 - **Follow-ups:** a work report, self-improvement, self-maintenance and items deferred from
@@ -184,11 +199,14 @@ guide. In short:
    Codex CLI and `gh`.
 2. **Users:** the daemon runs as `switchboard`. Claude agents run as `sbworker` and Codex
    agents as `sbcodex`, sharing only the group `sbwork`. Agents cannot read the database,
-   the API socket, the GitHub login or the Linear key.
+   the API socket, the GitHub login or the Linear key. The egress proxies run as `sbproxy`
+   (M4S).
 3. **Application:** clone to `/opt/switchboard/app`, run `uv sync --frozen --no-dev`,
    copy the Claude CLI out of the SDK and build the dashboard.
 4. **Wrappers and sudoers:** install them **before you start or upgrade the daemon**. An
-   old sudoers file makes Codex reviews fail. Always run `visudo -cf` first.
+   old sudoers file makes Codex reviews fail. Always run `visudo -cf` first. Since M4S
+   this includes the root launcher `sb-netns-exec`, `egress-setup`, `egress-probe` and
+   three systemd unit templates.
 5. **Accounts, GitHub, repos and Linear:** run `account login`, `github login`,
    `repo add` and `linear login` as the daemon user, plus the root `chattr +i` steps that
    `repo add` prints.
@@ -198,14 +216,20 @@ guide. In short:
    `systemctl enable --now switchboard`.
 8. **Access through Tailscale only:** `tailscale serve` to the Unix socket, never Funnel.
    Every request must carry your Tailscale login.
-9. **Verify:** `switchboard doctor` as root, then the
+9. **Egress (M4S):** `switchboard egress render` as the daemon user, then `sudo
+   /usr/local/libexec/switchboard/egress-setup`, then load the nftables backstop
+   ([step 6d](switchboard/deploy/README.md#6d-egress-m4s)).
+10. **Verify:** `switchboard doctor` as root, then the
    [verification checklist](switchboard/deploy/README.md#11-verification-checklist).
 
 **Upgrading:** follow ["Updating"](switchboard/deploy/README.md#updating) and the
 section for each milestone you cross
 ([M4](switchboard/deploy/README.md#upgrading-to-m4),
 [M4L](switchboard/deploy/README.md#upgrading-to-m4l),
-[M4b](switchboard/deploy/README.md#upgrading-to-m4b)). The database migrates itself.
+[M4b](switchboard/deploy/README.md#upgrading-to-m4b),
+[M4S](switchboard/deploy/README.md#upgrading-to-m4s)). The database migrates itself. M4S
+needs root steps in a fixed order (a database backup first, then a new user, the units,
+sudoers, `egress-setup`, the nftables backstop last); a rollback needs that backup.
 
 ## How it works
 
@@ -242,7 +266,7 @@ More detail:
 - [Deliveries](switchboard/README.md#deliveries-m4)
 - [Linear intake](switchboard/README.md#linear-intake-m4l)
 - [Stack review](switchboard/README.md#stack-review-m4b)
-- [Security](switchboard/README.md#security)
+- [Security and the Rule of Two](switchboard/README.md#security)
 
 ## Documentation map
 
@@ -256,7 +280,7 @@ All links are relative to the repository root.
 | [switchboard/web-ui/package.json](switchboard/web-ui/package.json) | Dashboard scripts: build, tests, browser E2E | UI developers |
 | [Design spec](docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md) | The original goal, requirements, architecture and "As built" notes for M1–M3a | anyone new |
 | [Roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md) | Milestones M2b–M5, ownership model and "As built" summaries; it overrides the design spec where they differ | planning |
-| Milestone designs: [M4](docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md), [M4L](docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md), [M4b](docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md) | Detailed designs, including the decisions made during unattended runs | reviewers |
+| Milestone designs: [M4](docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md), [M4L](docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md), [M4b](docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md), [M4S](docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md), [M4R](docs/superpowers/specs/2026-10-05-switchboard-m4r-stall-recovery-design.md) | Detailed designs, including the decisions made during unattended runs | reviewers |
 | [Plans index](docs/superpowers/plans/README.md) | Every milestone plan and its **execution record** (what was built, decisions, open items) | developers |
 | [Delivery ledger](docs/superpowers/ledger.md) | Estimated time compared with actual time per milestone, and lessons learned | planning |
 | [Follow-ups](docs/superpowers/followups/README.md) | Feature ideas after the first release, one file each, with a status | operator |
@@ -276,6 +300,7 @@ Plans and execution records per milestone:
 | M4 delivery | [plan](docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md) |
 | M4L Linear intake | [plan](docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md) |
 | M4b stack review | [plan](docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md) | [record](docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md) |
+| M4S security hardening | [plan](docs/superpowers/plans/2026-10-05-switchboard-m4s-security.md) | [record](docs/superpowers/plans/2026-10-05-switchboard-m4s-security-execution.md) |
 
 ## Development
 
@@ -347,15 +372,17 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
 
 - **Not deployed live yet.** Every milestone is built and green in its E2E suite, but none
   has run on the real server or against real GitHub or Linear. The deploy guide has a live
-  checklist for [M4, M4L and M4b](switchboard/deploy/README.md#11-verification-checklist),
+  checklist for [M4, M4L, M4b and M4S](switchboard/deploy/README.md#11-verification-checklist),
   and each execution record lists what is still unverified.
 - **Agents can run arbitrary code** (tests run repo code). On a server this is contained:
-  separate OS users, the Claude Code sandbox, a 0700 state directory and a 0600 API socket.
-  `switchboard doctor` checks all of it.
+  separate OS users, the Claude Code sandbox, per-role network namespaces whose only exit
+  is an allowlisting proxy (M4S), a 0700 state directory and a 0600 API socket.
+  `switchboard doctor` checks all of it, including a Rule-of-Two line.
 - **Laptop mode is weaker.** Agents run as you. Home read confinement covers Claude's
-  sandboxed Bash only, best effort. On macOS, validation runs under `sandbox-exec`, also
-  best effort, and that live check has not been run on a Mac yet. Use a server for real
-  isolation.
+  sandboxed Bash only, best effort, and so does egress (no namespaces on a laptop:
+  doctor's `egress` line says what holds). On macOS, validation runs under
+  `sandbox-exec`, also best effort, and that live check has not been run on a Mac yet. Use
+  a server for real isolation.
 - **Access is through Tailscale only.** There is no other login, and Funnel must never be
   used.
 - Question text, including code excerpts, passes through Telegram's servers. This is an

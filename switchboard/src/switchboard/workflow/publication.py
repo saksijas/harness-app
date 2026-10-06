@@ -780,7 +780,9 @@ class PublishStep:
                 step.id,
                 records.OPEN_STATES,
                 "superseded",
-                error="waiting for the operator to allow agent configuration",
+                # M4S Task 18: the gate covers CI config too (spec §2).
+                error="waiting for the operator to allow agent or CI configuration",
+                # end M4S Task 18
             ):
                 raise Conflict(f"step {step.id} is not open")
             questions.raise_tx(

@@ -60,7 +60,9 @@ _PR_URL = re.compile(r"https://[^\s<>()\[\]`\"'\\]+")
 NOT_APPROVED_WHY = {
     "review": "not approved by review",
     "validation": "not approved: validation failures unresolved",
-    "agent_config": "not approved: agent configuration changes denied",
+    # M4S Task 18: the gate covers CI config too (spec §2 wording).
+    "agent_config": "not approved: agent or CI configuration changes denied",
+    # end M4S Task 18
     # M4S Task 20
     "exfil_scan": "not approved: a possible secret or data leak was sent back",
     # end M4S Task 20

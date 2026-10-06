@@ -238,7 +238,8 @@ test("a pending stack gate renders with its paths and Telegram's labels", async 
     kind: "approval",
     body: {
       gate: "stack_config",
-      detail: "PR #13 of this stack changes 1 agent-configuration file. Allow?",
+      // M4S Task 18 (deliberate change: agent or CI configuration wording)
+      detail: "PR #13 of this stack changes 1 agent or CI configuration file. Allow?",
       paths: ["#13 .claude/settings.json"],
       actions: ["allow", "cancel"],
     },
@@ -253,7 +254,8 @@ test("a pending stack gate renders with its paths and Telegram's labels", async 
     },
   );
   open();
-  const card = await screen.findByRole("article", { name: "Agent configuration in the stack question" });
+  // M4S Task 18 (deliberate change: agent or CI configuration wording)
+  const card = await screen.findByRole("article", { name: "Agent or CI configuration in the stack question" });
   expect(within(card).getByText("#13 .claude/settings.json")).toBeInTheDocument();
   // M4b final fix 6 (deliberate): a stack review's cancel reads as one.
   expect(within(card).getByRole("button", { name: "Cancel review" })).toBeInTheDocument();

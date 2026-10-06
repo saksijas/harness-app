@@ -12,7 +12,6 @@ command that drifted from the code is a failure too.
 
 from pathlib import Path
 
-import pytest  # M4S Task 14
 import yaml
 
 from switchboard import doctor
@@ -256,7 +255,10 @@ DOCUMENTED_CHECKS = (
 # checks that doctor produces each of them, and the strict xfail at the end
 # of this file fails as soon as they are documented, so Task 18 empties
 # this set and drops the marker.
-DOCS_PENDING_M4S_T18 = frozenset(M4S_DOCTOR_LINES)
+# M4S Task 18: documented (deploy/README.md "Doctor lines (M4S)", README
+# "Security"); the set is empty and the marker is gone.
+DOCS_PENDING_M4S_T18: frozenset[str] = frozenset()
+# end M4S Task 18
 # end M4S Task 14
 
 
@@ -326,15 +328,16 @@ def test_the_execution_record_has_the_final_fixes_and_no_stale_pending() -> None
 
 
 # M4S Task 14
-@pytest.mark.xfail(
-    strict=True,
-    reason="M4S Task 18 documents the M4S doctor lines; then empty "
-    "DOCS_PENDING_M4S_T18 and drop this marker",
-)
+# M4S Task 18: the strict xfail marker is removed (the lines are documented),
+# and the test checks every M4S line, not the (now empty) pending set.
 def test_the_m4s_doctor_lines_are_documented() -> None:
     text = DEPLOY.read_text() + (ROOT / "README.md").read_text()
-    missing = [n for n in sorted(DOCS_PENDING_M4S_T18) if f"`{n}`" not in text]
+    assert not DOCS_PENDING_M4S_T18
+    missing = [n for n in sorted(M4S_DOCTOR_LINES) if f"`{n}`" not in text]
     assert not missing, f"not documented yet: {missing}"
+
+
+# end M4S Task 18
 
 
 # end M4S Task 14

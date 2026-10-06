@@ -391,7 +391,7 @@
           "",
           "**Failed required checks** (candidate `2cc4cb8`): unit",
           "",
-          "**Agent configuration changed** (allowed by the operator): `.codex/config.toml`",
+          "**Agent or CI configuration changed** (allowed by the operator): `.codex/config.toml`",
           "",
           "Plan summary:",
           "",
