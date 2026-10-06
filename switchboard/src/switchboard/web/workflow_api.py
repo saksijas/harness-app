@@ -46,6 +46,7 @@ from switchboard.web.models import (
 )
 from switchboard.workflow import questions as wq
 from switchboard.workflow import records, transitions
+from switchboard.workflow.graph import observe  # M5 Task 9
 from switchboard.workflow.records import (
     Candidate,
     PublicationOp,
@@ -327,6 +328,9 @@ def delivery_out(
         admitted_via=wf.admitted_via,
         source=_source(core, wf.task_id),
         events_truncated=timeline_truncated(core, wf),  # M4 final product
+        # M5 Task 9
+        executor=observe.executor_out(engine, wf, core=core),
+        # end M5 Task 9
     )
 
 

@@ -505,6 +505,10 @@ class DeliveryOut(BaseModel):  # plan review I8: was WorkflowOut
     # M4 final product: the task detail's `events` (the delivery's timeline)
     # keep only the newest TASK_EVENTS_LIMIT; True when older ones exist.
     events_truncated: bool = False
+    # M5 Task 9: which executor runs this delivery (defaulted, so the M4 shape
+    # stays valid); the graph position of a LangGraph one.
+    executor: "ExecutorOut | None" = None
+    # end M5 Task 9
 
 
 class OutputOut(BaseModel):
@@ -833,6 +837,70 @@ class RunHeartbeatOut(BaseModel):
 
 
 # end M4R Task 13
+
+
+# M5 Task 9: the executor and the graph position (spec §10). Core's rows only
+# (graph_threads, the workflow.admitted event): graph state is ids, and these
+# models carry ids and names, never a save's contents.
+class WaitingOnOut(BaseModel):
+    reason: str
+    step_id: str | None = None
+    question_id: str | None = None
+
+
+class ExecutorOut(BaseModel):
+    name: Literal["python", "langgraph"]
+    version: str | None = None  # "deliver/1"
+    reason: str | None = None  # from workflow.admitted: why this executor
+    available: bool = True  # False: it cannot run now (waiting_on says why)
+    thread_id: str | None = None
+    node: str | None = None  # "__end__" for a terminal workflow (X3)
+    next: list[str] = []
+    waiting_on: WaitingOnOut | None = None
+    invocations: int = 0
+    diverged: int = 0
+    updated_at: str | None = None
+
+
+class GraphNodeOut(BaseModel):
+    name: str
+    kind: Literal["phase", "await", "failure", "finish", "close"]
+    # The declared edges (the recipe's for a phase; every other node for the
+    # await node, which an answer can leave for any step). Routing is Core's.
+    edges: list[str]
+
+
+class GraphPointOut(BaseModel):
+    node: str | None
+    step_id: str | None
+    save_id: str | None
+    next: list[str]
+
+
+class GraphOut(BaseModel):
+    graph: str  # "deliver/1"; "python" for a Python workflow
+    nodes: list[GraphNodeOut]
+    position: ExecutorOut
+    history: list[GraphPointOut]  # newest first, at most 50
+
+
+class AcceptanceCheckOut(BaseModel):
+    name: str
+    ok: bool
+    detail: str
+    fix: str = ""
+
+
+class ExecutorStatusOut(BaseModel):
+    setting: Literal["python", "langgraph"]
+    new_admissions: Literal["python", "langgraph"]
+    reason: str
+    acceptance: list[AcceptanceCheckOut]  # empty: not started
+    saves_bytes: int | None = None
+
+
+DeliveryOut.model_rebuild()
+# end M5 Task 9
 
 
 RunDetailOut.model_rebuild()
