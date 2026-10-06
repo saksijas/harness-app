@@ -59,6 +59,7 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
 
 import os
 import socket
+import sqlite3
 import stat as stat_module
 import subprocess
 import sys
@@ -4057,6 +4058,13 @@ def test_no_codex_config_and_a_bad_one(config, tmp_path) -> None:
 # --- 8: mcp pins --------------------------------------------------------------------
 
 
+def merge_wal(core) -> None:
+    """Doctor reads the database file alone (`immutable=1`: it never creates
+    a -wal/-shm), so a test that keeps the daemon's connection open merges
+    its writes into the file, as the daemon's own checkpoint does."""
+    core.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
 @pytest.fixture
 def mcp_repo(config, tmp_path, monkeypatch):
     """repos[0] with allow_mcp and one committed .mcp.json server whose
@@ -4076,6 +4084,7 @@ def mcp_repo(config, tmp_path, monkeypatch):
             cwd=repo_path)  # fmt: skip
     config.repos[0] = config.repos[0].model_copy(update={"allow_mcp": True})
     core = Core(connect(config.settings.db_path))
+    merge_wal(core)
     yield NS(core=core, srv=srv)
     core.conn.close()
 
@@ -4100,6 +4109,7 @@ def test_an_unpinned_server_fails_and_a_pinned_one_passes(
     defs = mp.read_claude_defs_at(repo, "refs/heads/main")
     mp.pin(mcp_repo.core, "app", "claude", defs, "test",
            roots=mp.forbidden_roots(config), base=repo.path)  # fmt: skip
+    merge_wal(mcp_repo.core)
     ok = m4s(config, sec)["mcp pins"]
     assert ok.ok and "app: 1 server(s) pinned and matching" in ok.detail
     mcp_repo.srv.write_bytes(b"#!/bin/sh\nexec false\n")  # replaced after pinning
@@ -4297,6 +4307,7 @@ def test_the_git_config_guard_line(config, tmp_path) -> None:
     nodb = m4s(config, sec)["git config guard"]
     assert nodb.ok and nodb.warn and "no database" in nodb.detail
     core = Core(connect(config.settings.db_path))
+    merge_wal(core)
     try:
         unrecorded = m4s(config, sec)["git config guard"]
         assert unrecorded.ok and unrecorded.warn
@@ -4304,6 +4315,7 @@ def test_the_git_config_guard_line(config, tmp_path) -> None:
         assert wt_module.guard_row(core, "app") is None  # doctor records nothing
         sha = wt_module.git_config_sha256(repo.path / ".git")
         wt_module.record_git_config(core, "app", sha, "repo_add")
+        merge_wal(core)
         before = db_state_guard(core)
         ok = m4s(config, sec)["git config guard"]
         assert ok.ok and not ok.warn, ok.detail
@@ -4317,6 +4329,145 @@ def test_the_git_config_guard_line(config, tmp_path) -> None:
         assert not (repo.path / "PWNED").exists()
     finally:
         core.conn.close()
+
+
+# --- the read-only database open never creates WAL side files -------------------------
+#
+# Failure modes (written down before the fix):
+# 1. A WAL-mode database closed cleanly has no -wal/-shm. A plain `mode=ro`
+#    open makes SQLite create both next to it; doctor often runs as root, so
+#    they end up root-owned in the daemon's state dir and the daemon (another
+#    user) cannot open its own database. Opening must leave the dir as found.
+# 2. The daemon is running (or died with unmerged writes): a non-empty -wal.
+#    An open that ignores it must not crash, must not raise anything but
+#    sqlite3.Error, and must not touch the -wal or -shm.
+# 3. A line built from the database file alone can then miss the newest
+#    writes (a pin or guard still in the -wal) and show a false FAIL or WARN:
+#    with a non-empty -wal the line says so; with none, the line is unchanged.
+# 4. A path with URI metacharacters (space ? # %) opens some other file or
+#    none, once it is a URI with parameters.
+# 5. No database file: None, and nothing is created. A file that is not a
+#    database: sqlite3.Error (at the open or the first query), no side files.
+
+WAL_NOTE = "the newest writes are not shown"
+
+
+def side_files(path: Path) -> list[str]:
+    return [s for s in ("-wal", "-shm") if Path(f"{path}{s}").exists()]
+
+
+def file_states(path: Path) -> dict:
+    out = {}
+    for s in ("-wal", "-shm"):
+        p = Path(f"{path}{s}")
+        if p.exists():
+            st = p.stat()
+            out[s] = (st.st_size, st.st_mtime_ns, p.read_bytes()[:4096])
+    return out
+
+
+def test_the_read_only_open_of_a_closed_wal_database_creates_no_side_files(
+    tmp_path,
+) -> None:
+    path = tmp_path / "state dir ?#%" / "switchboard.db"  # failure mode 4
+    path.parent.mkdir()
+    connect(path).close()
+    assert path.read_bytes()[18:20] == b"\x02\x02"  # WAL mode (file format header)
+    assert side_files(path) == []  # closed cleanly: the precondition
+    db = doctor._read_only_db(path)
+    assert db is not None
+    try:
+        row = db.conn.execute(
+            "SELECT key FROM kv WHERE key = 'install_secret'"
+        ).fetchone()
+        assert row is not None and row["key"] == "install_secret"
+        with pytest.raises(sqlite3.OperationalError):  # it is read-only
+            db.conn.execute("DELETE FROM kv")
+    finally:
+        db.conn.close()
+    assert side_files(path) == []
+
+
+def test_no_database_and_a_file_that_is_not_one(tmp_path) -> None:
+    path = tmp_path / "switchboard.db"
+    assert doctor._read_only_db(path) is None
+    assert list(tmp_path.iterdir()) == []
+    path.write_bytes(b"this is not a database " * 100)
+    with pytest.raises(sqlite3.Error):
+        db = doctor._read_only_db(path)
+        assert db is not None
+        try:
+            db.conn.execute("SELECT * FROM kv").fetchall()
+        finally:
+            db.conn.close()
+    assert side_files(path) == []
+
+
+def test_a_live_wal_still_opens_and_is_left_untouched(tmp_path) -> None:
+    path = tmp_path / "switchboard.db"
+    writer = connect(path)  # the daemon's own connection, kept open
+    try:
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # the tables are in the file
+        writer.execute(
+            "INSERT INTO kv (key, value, updated_at) VALUES ('only-in-wal', 'x', 'now')"
+        )
+        wal = Path(f"{path}-wal")
+        assert wal.exists() and wal.stat().st_size > 0  # a non-empty live -wal
+        before = file_states(path)
+        db = doctor._read_only_db(path)
+        assert db is not None
+        try:
+            keys = {r["key"] for r in db.conn.execute("SELECT key FROM kv")}
+            assert "install_secret" in keys  # what the file holds is read
+            assert "only-in-wal" not in keys  # the newest writes are not
+        finally:
+            db.conn.close()
+        assert file_states(path) == before  # neither -wal nor -shm touched
+    finally:
+        writer.close()
+
+
+def pin_and_record(config, core) -> None:
+    repo = config.repos[0]
+    defs = mp.read_claude_defs_at(repo, "refs/heads/main")
+    mp.pin(core, "app", "claude", defs, "test", roots=mp.forbidden_roots(config),
+           base=repo.path)  # fmt: skip
+    sha = wt_module.git_config_sha256(repo.path / ".git")
+    wt_module.record_git_config(core, "app", sha, "repo_add")
+
+
+def test_the_mcp_pins_and_guard_lines_leave_no_side_files(
+    config, tmp_path, mcp_repo
+) -> None:
+    pin_and_record(config, mcp_repo.core)
+    mcp_repo.core.conn.close()  # the daemon is stopped
+    path = config.settings.db_path
+    assert side_files(path) == []
+    sec = sealed_host(config, tmp_path / "m4s")
+    lines = m4s(config, sec)
+    assert lines["mcp pins"].ok
+    assert "app: 1 server(s) pinned and matching" in lines["mcp pins"].detail
+    assert lines["git config guard"].ok and not lines["git config guard"].warn
+    assert "is what Switchboard recorded" in lines["git config guard"].detail
+    assert side_files(path) == []
+    for name in ("mcp pins", "git config guard"):
+        assert WAL_NOTE not in lines[name].detail  # the normal case is unchanged
+
+
+def test_a_live_wal_adds_the_note_to_both_lines(config, tmp_path, mcp_repo) -> None:
+    core = mcp_repo.core
+    core.conn.execute("PRAGMA wal_autocheckpoint=0")
+    core.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    pin_and_record(config, core)  # both writes sit in the -wal only
+    path = config.settings.db_path
+    assert Path(f"{path}-wal").stat().st_size > 0
+    before = file_states(path)
+    sec = sealed_host(config, tmp_path / "m4s")
+    lines = m4s(config, sec)
+    assert WAL_NOTE in lines["mcp pins"].detail
+    assert WAL_NOTE in lines["git config guard"].detail
+    assert file_states(path) == before
 
 
 # --- 12: no secret in any line -------------------------------------------------------

@@ -2402,14 +2402,37 @@ class _ReadOnlyDb:
         self.conn = conn
 
 
+# The note a line carries when the daemon's -wal holds writes the database
+# file does not (see `_read_only_db`).
+WAL_NOTE = "the newest writes are not shown"
+
+
 def _read_only_db(path: Path) -> _ReadOnlyDb | None:
     """None when there is no database yet. sqlite3.Error when it cannot be
-    opened (an error may also come at the first query)."""
+    opened (an error may also come at the first query).
+
+    Opened `mode=ro&immutable=1`: a plain `mode=ro` open of a WAL-mode
+    database whose daemon is stopped makes SQLite create `-wal` and `-shm`
+    next to it, owned by whoever runs doctor (often root), and the daemon
+    then cannot open its own database. `immutable=1` never creates or reads
+    them, so it also cannot see writes still in a live `-wal`
+    (`_wal_note`)."""
     if not path.is_file():
         return None
-    conn = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro&immutable=1", uri=True)
     conn.row_factory = sqlite3.Row
     return _ReadOnlyDb(conn)
+
+
+def _wal_note(path: Path) -> str:
+    """WAL_NOTE when `path` has a non-empty `-wal` (the daemon is running,
+    or stopped with writes not yet merged), else "": the read above cannot
+    see those writes."""
+    try:
+        live = path.with_name(path.name + "-wal").stat().st_size > 0
+    except OSError:
+        return ""
+    return WAL_NOTE if live else ""
 
 
 def _mcp_pins(config: Config) -> Check:
@@ -2430,6 +2453,7 @@ def _mcp_pins(config: Config) -> Check:
     good: list[str] = []
     problems: list[str] = []
     db: _ReadOnlyDb | None = None
+    read_db = False  # a repo with servers needed the database
     try:
         for repo in repos:
             fix = f"switchboard repo mcp-pin {repo.alias}"
@@ -2446,6 +2470,7 @@ def _mcp_pins(config: Config) -> Check:
             if not total:
                 good.append(f"{repo.alias}: no MCP server at {ref}")
                 continue
+            read_db = True
             if db is None:
                 try:
                     db = _read_only_db(path)
@@ -2477,9 +2502,11 @@ def _mcp_pins(config: Config) -> Check:
     finally:
         if db is not None:
             db.conn.close()
+    wal = _wal_note(path) if read_db else ""
+    note = [wal] if wal else []
     if problems:
-        return Check(name, False, "; ".join(problems + good))
-    return Check(name, True, "; ".join(good))
+        return Check(name, False, "; ".join(problems + good + note))
+    return Check(name, True, "; ".join(good + note))
 
 
 # --- the laptop .git/config guard (spec §8) ----------------------------------------
@@ -2504,6 +2531,8 @@ def _git_config_guard(config: Config) -> Check:
         )  # fmt: skip
     fails: list[str] = []
     warns: list[str] = []
+    wal = _wal_note(path)
+    note = [wal] if wal else []
     try:
         for repo in config.repos:
             try:
@@ -2512,7 +2541,8 @@ def _git_config_guard(config: Config) -> Check:
                 return Check(
                     name, True,
                     f"the recorded guards in {path} cannot be read ({exc}); fix: "
-                    "restart the daemon (it runs migration 8)",
+                    "restart the daemon (it runs migration 8)"
+                    + (f"; {wal}" if wal else ""),
                     warn=True,
                 )  # fmt: skip
             if refusal is None:
@@ -2521,13 +2551,11 @@ def _git_config_guard(config: Config) -> Check:
     finally:
         db.conn.close()
     if fails:
-        return Check(name, False, "; ".join(fails + warns))
+        return Check(name, False, "; ".join(fails + warns + note))
     if warns:
-        return Check(name, True, "; ".join(warns), warn=True)
-    return Check(
-        name, True,
-        f"{len(config.repos)} repo(s): .git/config is what Switchboard recorded",
-    )  # fmt: skip
+        return Check(name, True, "; ".join(warns + note), warn=True)
+    recorded = f"{len(config.repos)} repo(s): .git/config is what Switchboard recorded"
+    return Check(name, True, "; ".join([recorded, *note]))
 
 
 # M4S final fix D (review Important 5, accepted risk; spec §18.1): CI runs
