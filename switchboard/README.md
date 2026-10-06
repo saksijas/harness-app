@@ -967,7 +967,10 @@ unless run as the state dir's owner.
 **Backups.** `sudo -u switchboard switchboard backup --config DIR --out DIR` copies, while
 the daemon runs, the graph saves, then Core's database (SQLite's online backup, never
 `cp`), then `publication/` and `repos.yaml`, with a `manifest.json`; nothing else, so no
-`gh` token, Linear key or git credential. A backup is a secret (0700/0600). Any pair of
+`gh` token, Linear key or git credential. A backup is a secret (0700/0600). `--out` must
+belong to you (or root), may not be inside the state dir or a worktree, and on a laptop must
+be under `$HOME` and outside what sandboxed agents can read; a refused `--out` prints one
+line with the fix. Any pair of
 graph saves and Core database is restorable, because Core is authoritative. To restore:
 stop the daemon, move `switchboard.db` and `graph-saves.sqlite` aside **with their `-wal`
 and `-shm` files** (never delete), copy both back from the backup at 0600 owned by the
