@@ -765,6 +765,12 @@ class PublishStep:
                 f"{', '.join(paths)}. Allow?"
             ),
             # end M4S Task 1
+            # M4S final fix E: the kinds of configuration (the effect lines
+            # channels/render prints); a symlink by its target. Never raises.
+            "config_kinds": await gitops.gate_kinds_for(
+                e.config, view.task.repo, cand.base_sha, cand.head_sha, paths
+            ),
+            # end M4S final fix E
             "actions": ["allow", "manual", "cancel"],
             "plan": {
                 "allow": {

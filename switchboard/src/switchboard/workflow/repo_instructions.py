@@ -50,6 +50,46 @@ GATE_EFFECT = (
     "Agents in this repo will follow these instructions, from the base branch "
     "after merge."
 )
+# M4S final fix E (the product review's P3): no agent follows CI and
+# automation files (Task 16's set); CI runs them. Switchboard pushes the
+# branch and opens a PR, so CI that triggers on pushes or pull requests runs
+# the branch's own copy before any merge (GitHub Actions reads a workflow
+# from the pushed commit, or from the PR's merge commit). The delivery gate
+# prints one line per kind it holds (gate_effects); the stack gate is about
+# the reviewing agent only and keeps GATE_EFFECT.
+CI_GATE_EFFECT = (
+    "CI and automation will run this configuration from the base branch after "
+    "merge, and on this branch as soon as it is pushed if CI runs on pushes "
+    "or pull requests."
+)
+EFFECTS = {gitops.AGENT_KIND: GATE_EFFECT, gitops.CI_KIND: CI_GATE_EFFECT}
+
+
+def gate_effects(body: dict) -> list[str]:
+    """The effect lines of an `agent_config` gate question, one per kind of
+    configuration it holds, agent first. The kinds are `config_kinds` (set
+    when the gate was raised) when that is a list of known kinds; else (a
+    question raised before this fix) the paths' names decide, a path no name
+    places counting as agent configuration. A path whose name is agent
+    configuration always gets the agent line. Never raises."""
+    raw = body.get("paths")
+    paths = [p for p in raw if isinstance(p, str)] if isinstance(raw, list) else []
+    stored = body.get("config_kinds")
+    known = isinstance(stored, list) and all(
+        isinstance(k, str) and k in EFFECTS for k in stored
+    )
+    if known and stored:
+        kinds = set(stored)
+    else:
+        agent, ci = gitops.split_config_paths(paths)
+        kinds = {gitops.AGENT_KIND} if agent or not ci else set()
+        kinds |= {gitops.CI_KIND} if ci else set()
+    if any(gitops.config_kind(p) == gitops.AGENT_KIND for p in paths):
+        kinds.add(gitops.AGENT_KIND)
+    return [EFFECTS[k] for k in gitops.CONFIG_KINDS if k in kinds]
+
+
+# end M4S final fix E
 
 
 def skills_for(repo: RepoConfig, role: str, *, qa: bool = False) -> tuple[str, ...]:

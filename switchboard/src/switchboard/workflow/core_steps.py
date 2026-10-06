@@ -128,11 +128,14 @@ def agent_config_body(
     allow: dict,
     deny: dict | None,
     detail: str | None = None,
+    kinds: list[str] | None = None,  # M4S final fix E
 ) -> dict:
     """An agent-config approval question about `candidate` (spec §4.4).
     Without `deny` (Task 15's draft publish) the actions are allow, manual
     and cancel. `question_id` is the id the question is raised with (the
-    deny packet is named after it)."""
+    deny packet is named after it). M4S final fix E: `kinds`
+    (gitops.gate_kinds) becomes `config_kinds`, which picks the gate's
+    effect lines."""
     paths = list(candidate.agent_config_paths)
     stat = [
         {"path": c["path"], "added": c.get("added"), "deleted": c.get("deleted")}
@@ -155,6 +158,10 @@ def agent_config_body(
     }
     if detail:
         body["detail"] = detail
+    # M4S final fix E
+    if kinds is not None:
+        body["config_kinds"] = list(kinds)
+    # end M4S final fix E
     return body
 
 
@@ -628,6 +635,21 @@ class ValidateStep:
         core, wf_id = self.e.core, view.workflow.id
         va = records.get_validation(core, out.validation_id)
         inp = review_input(core, view, cand, va)
+        # M4S final fix E: which kinds of configuration a gate would hold (its
+        # effect lines), read off the loop before the gate check, so nothing
+        # awaits between the check and the transaction; never raises.
+        kinds = (
+            await gitops.gate_kinds_for(
+                self.e.config,
+                view.task.repo,
+                cand.base_sha,
+                cand.head_sha,
+                list(cand.agent_config_paths),
+            )
+            if cand.agent_config_paths
+            else None
+        )
+        # end M4S final fix E
         gate = needs_agent_config_allow(core, cand)
         with core.tx():
             transitions.set_candidate_status_tx(core, cand.id, "validated")
@@ -651,6 +673,7 @@ class ValidateStep:
                             ],
                         }
                     },
+                    kinds=kinds,  # M4S final fix E
                 )
                 transitions.close_and_next_tx(core, step.id, "succeeded", None)
                 questions.raise_tx(

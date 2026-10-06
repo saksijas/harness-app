@@ -484,7 +484,10 @@ const WORKFLOW_TITLES: Record<string, string> = {
   agent_config: "Agent or CI configuration",
   // end M4S Task 18
   cycle_cap: "Correction cap reached",
-  stack_config: "Agent or CI configuration in the stack", // M4b Task 16; M4S Task 18 wording
+  // M4b Task 16. M4S final fix E (was M4S Task 18's "Agent or CI ..."): a
+  // stack gate holds the reviewing agent's configuration only.
+  stack_config: "Agent configuration in the stack",
+  // end M4S final fix E
 };
 
 /** M4b final fix 6: a question of a stack review's workflow (its kind, or

@@ -374,6 +374,7 @@ sha1 (`shasum`) at Task 18:
 | the same, stack review (Task 19) | `test_m4s_agent_context.py` | `m4s_agent_context_stack.e2e.json` | `3393490aa550c37d82736a31420670a7a868c6f0` |
 | credential canary, real Claude CLI (Task 19) | `test_m4s_credential_canary.py` | `m4s_credential_canary.e2e.json` | `4dc650c6b97d211c24a30443ac68179185daaa45` |
 | pre-PR exfiltration scan (Task 20) | `test_m4s_exfil_scan.py` | `m4s_exfil_scan.e2e.json` | `f0725c0dc09046c433e9c1d36fcbabca5b6c4fc8` |
+| stack gate leaves CI out (final fix E) | `test_m4s_stack_ci.py` | `m4s_stack_ci.e2e.json` | `3d348893ab0c98d1bc364fca752f371f7248c724` (at fix E) |
 
 Older artifacts that M4S changed, and why (each diff checked line by line):
 

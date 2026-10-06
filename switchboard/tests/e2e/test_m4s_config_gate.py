@@ -19,17 +19,29 @@ World `m4_gate_only` (the deliberate regression): the gate's sets cut back
 to M4's agent set -> the same `ci.yml` candidate goes to review unasked, so
 the two worlds above prove the CI set, not M4's gate.
 
+M4S final fix E (the product review's P3): agents do not follow CI files,
+CI runs them. The gate prints one effect line per kind of configuration it
+holds: `ci_file` and `ci_set` (the symlink into `.github` included) say
+only what CI does (CI_GATE_EFFECT); world `mixed` (`CLAUDE.md` and
+`.github/workflows/ci.yml` in one candidate) says both, the agent line
+first. The question body records the kinds (`config_kinds`).
+
 Failure modes: a CI path (any depth or case, or a symlink into a CI dir)
 reaches a reviewer or the remote without the operator's allow; a deny that
 the builder ignores slips through on the next candidate; several CI paths
 asked about one at a time, or one dropped; an allowed candidate pushed
 twice or without its CI files; the question text still says only "agent
-configuration".
+configuration"; (fix E) a CI-only question says agents will follow the
+files, or a mixed one names only one effect.
 """
 
 import os
 
 from switchboard.workflow import gitops, records
+from switchboard.workflow.repo_instructions import (  # M4S final fix E
+    CI_GATE_EFFECT,
+    GATE_EFFECT,
+)
 from tests.e2e.m4_harness import (
     QUEUE_FILES,
     Agents,
@@ -76,6 +88,7 @@ def gate(w: M4SWorld, seq: int, paths: set[str]) -> dict:
         "changed": sorted(c["path"] for c in cand.changed),
         "paths": q["body"]["paths"],
         "actions": q["body"]["actions"],
+        "kinds": q["body"]["config_kinds"],  # M4S final fix E
         "text": telegram_lines(w, at)[0],
         "question_id": q["id"],
     }
@@ -105,6 +118,11 @@ def test_m4s_config_gate_ci_file(tmp_path, monkeypatch):
         a.finish(f["build_run"])
         g1 = gate(w, 1, {CI})
         assert g1["text"][1] == "This change edits agent or CI configuration:"
+        # M4S final fix E (deliberate change): CI runs the file, no agent
+        # follows it, so the last line is CI's effect and GATE_EFFECT is gone.
+        assert g1["kinds"] == ["ci"]
+        assert g1["text"][-1] == CI_GATE_EFFECT and GATE_EFFECT not in g1["text"]
+        # end M4S final fix E
         w.record("1 c1 adds .github/workflows/ci.yml -> asked before review", gate=g1)
 
         r = w.answer(g1["question_id"], {"action": "deny"})
@@ -171,6 +189,11 @@ def test_m4s_config_gate_ci_set(tmp_path, monkeypatch):
         g = gate(w, 1, five)
         assert g["text"][1] == "This change edits agent or CI configuration:"
         assert g["text"][2:-1] == [f"• {p}" for p in g["paths"]]  # all five
+        # M4S final fix E (deliberate change): the symlink into `.github` is
+        # CI too (its target decides), so only CI's effect line.
+        assert g["kinds"] == ["ci"]
+        assert g["text"][-1] == CI_GATE_EFFECT and GATE_EFFECT not in g["text"]
+        # end M4S final fix E
         w.record("1 five CI paths (one a symlink) -> one question", gate=g)
 
         r = w.answer(g["question_id"], {"action": "allow"})
@@ -196,6 +219,43 @@ def test_m4s_config_gate_ci_set(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "ci_set")
+
+
+# M4S final fix E
+def test_m4s_config_gate_mixed(tmp_path, monkeypatch):
+    """Agent and CI configuration in one candidate: one question, both
+    effect lines, the agent line first."""
+    w = M4SWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        a = Agents(w)
+        f = to_build_gated(w, a, "Agent and CI config")
+        a.build(
+            f["build_run"],
+            files={**QUEUE_FILES, "CLAUDE.md": "Run the tests.\n", CI: CI_YML},
+            message="queue + instructions + ci",
+        )
+        a.finish(f["build_run"])
+        g = gate(w, 1, {"CLAUDE.md", CI})
+        assert g["kinds"] == ["agent", "ci"]
+        assert g["text"][1] == "This change edits agent or CI configuration:"
+        assert g["text"][2:4] == [f"• {p}" for p in g["paths"]]
+        assert g["text"][4:] == [GATE_EFFECT, CI_GATE_EFFECT]
+        w.record("1 CLAUDE.md and ci.yml -> one question, both effects", gate=g)
+
+        r = w.answer(g["question_id"], {"action": "cancel"})
+        assert r.status_code == 200, r.text
+        w.wait(lambda: w.workflow()["status"] == "cancelled", "the cancel", 30)
+        w.settle()
+        p = pushed(w)
+        assert p == {"branch": None, "prs": 0, "ops": []}
+        w.record("2 cancel -> nothing pushed", pushed=p)
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "mixed")
+
+
+# end M4S final fix E
 
 
 def test_m4s_config_gate_m4_sets_only_regression(tmp_path, monkeypatch):
