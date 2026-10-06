@@ -1,0 +1,202 @@
+[
+  {
+    "acceptance": true,
+    "executor": [
+      "langgraph",
+      "deliver/1"
+    ],
+    "graph_threads": 1,
+    "parked_at": "await_outcome",
+    "snapshot": {
+      "candidates": [],
+      "cycles": [
+        0,
+        5
+      ],
+      "ops": [],
+      "prs": [],
+      "receipts": [],
+      "steps": [
+        [
+          1,
+          "plan",
+          "initial",
+          "succeeded"
+        ],
+        [
+          2,
+          "plan_gate",
+          "initial",
+          "running"
+        ]
+      ],
+      "telegram": [
+        [
+          "\ud83e\udded Smoke the M5 harness \u00b7 delivery",
+          "https://box.ts.net/app/tasks/t1/plan"
+        ]
+      ],
+      "validations": [],
+      "verdicts": [],
+      "workflow": "waiting_operator"
+    },
+    "step": "1 boot and the plan gate",
+    "task": "t1"
+  },
+  {
+    "candidates": [
+      [
+        1,
+        "frozen"
+      ]
+    ],
+    "crashed": true,
+    "head": "sha1",
+    "review_step": null,
+    "snapshot": {
+      "candidates": [
+        [
+          1,
+          "frozen",
+          "sha1"
+        ]
+      ],
+      "cycles": [
+        0,
+        5
+      ],
+      "ops": [],
+      "prs": [],
+      "receipts": [],
+      "steps": [
+        [
+          1,
+          "plan",
+          "initial",
+          "succeeded"
+        ],
+        [
+          2,
+          "plan_gate",
+          "initial",
+          "succeeded"
+        ],
+        [
+          3,
+          "build",
+          "initial",
+          "succeeded"
+        ],
+        [
+          4,
+          "freeze",
+          "initial",
+          "succeeded"
+        ],
+        [
+          5,
+          "validate",
+          "initial",
+          "pending"
+        ]
+      ],
+      "telegram": [
+        [
+          "\ud83e\udded Smoke the M5 harness \u00b7 delivery",
+          "https://box.ts.net/app/tasks/t1/plan"
+        ]
+      ],
+      "validations": [],
+      "verdicts": [],
+      "workflow": "active"
+    },
+    "step": "3 crash at the save after the candidate"
+  },
+  {
+    "build_runs": 1,
+    "candidates": [
+      [
+        1,
+        "validated"
+      ]
+    ],
+    "same_saves_file": true,
+    "snapshot": {
+      "candidates": [
+        [
+          1,
+          "validated",
+          "sha1"
+        ]
+      ],
+      "cycles": [
+        0,
+        5
+      ],
+      "ops": [],
+      "prs": [],
+      "receipts": [
+        [
+          "unit",
+          "passed",
+          0,
+          "..                                                                       [100%]\n2 passed <duration>"
+        ]
+      ],
+      "steps": [
+        [
+          1,
+          "plan",
+          "initial",
+          "succeeded"
+        ],
+        [
+          2,
+          "plan_gate",
+          "initial",
+          "succeeded"
+        ],
+        [
+          3,
+          "build",
+          "initial",
+          "succeeded"
+        ],
+        [
+          4,
+          "freeze",
+          "initial",
+          "succeeded"
+        ],
+        [
+          5,
+          "validate",
+          "initial",
+          "succeeded"
+        ],
+        [
+          6,
+          "review",
+          "initial",
+          "running"
+        ]
+      ],
+      "telegram": [
+        [
+          "\ud83e\udded Smoke the M5 harness \u00b7 delivery",
+          "https://box.ts.net/app/tasks/t1/plan"
+        ]
+      ],
+      "validations": [
+        [
+          1,
+          "passed",
+          "dig1"
+        ]
+      ],
+      "verdicts": [],
+      "workflow": "active"
+    },
+    "step": "4 restart -> the delivery continues"
+  }
+]

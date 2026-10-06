@@ -1,0 +1,646 @@
+"""The M5 E2E harness (Task 10): every E2E `World` can run under either
+executor, a daemon crash can be armed at the points R1-R9 and R12 (spec
+§4.3), a socket guard fails any non-loopback connection, and a run under
+LangGraph leaves a companion artifact of what the graph did.
+
+- The executor: `World(executor=...)`, else `SWITCHBOARD_E2E_EXECUTOR`, else
+  "python" (`m4_harness.World`, fenced `# M5 Task 10`). Under LangGraph
+  `World.start` hands `build(...)` a crashing saver factory: an
+  `AsyncSqliteSaver` subclass that raises `m4_harness.Crash` through the
+  world's current arm. Python worlds build no saver factory and import no
+  LangGraph module.
+- A crash: `arm(world, "R3")` makes the world's one-shot arm; the hook raises
+  `m4_harness.Crash` (a BaseException: no `except Exception` on the way turns
+  it into a failure question) the first time its condition holds. Once an arm
+  fired, the world's `engine.kick` does nothing until `World.restart()`, so
+  the "dead" daemon starts nothing; the arm stays fired, so it never fires
+  again. Per-engine hooks (the run manager, the engine, the hook lifecycle) are
+  patched again on every start; module hooks (`gitops`, `github_pr`) once, by
+  the world's monkeypatch.
+- `when()` conditions read Core directly: they run on the event loop's thread
+  (the saver, an `async` hook) - never `World.call`, which would deadlock - and
+  R4's (always true) is the only hook that runs in a worker thread.
+- The socket guard: `install_socket_guard(monkeypatch)`; `conftest.py` installs
+  it for every `test_m5_*` module and for every test under
+  `SWITCHBOARD_E2E_EXECUTOR=langgraph`, and fails a test that left attempts in
+  the list.
+- Companions: `companion(world)` / `write_companion(world, name)`: the graph's
+  distinct `(node, step, action)` trace from its saves, the distinct pauses, the
+  divergence count and the guard's list, aliased as the world's artifact is.
+  Compared with `artifacts/m5_graph/<name>.graph.e2e.json` unless
+  `SWITCHBOARD_UPDATE_GRAPH_ARTIFACTS=1`. `conftest.py` stores a world's facts
+  when it stops (the daemon is gone when the test ends).
+"""
+
+import asyncio
+import contextlib
+import ipaddress
+import json
+import os
+import socket
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from switchboard.workflow import github_pr, gitops, records
+from tests.e2e import m4_harness
+from tests.e2e.m4_harness import (
+    Aliases,
+    Transcript,
+    bare_reflog,
+    enable_bare_reflog,
+    gh_calls,
+    notices,
+)
+
+ENV_EXECUTOR = "SWITCHBOARD_E2E_EXECUTOR"
+ENV_UPDATE_GRAPH = "SWITCHBOARD_UPDATE_GRAPH_ARTIFACTS"
+GRAPH_ARTIFACTS = Path(__file__).parent / "artifacts" / "m5_graph"
+
+WORLDS: list[Any] = []  # every World started in the test (conftest clears it)
+
+POINTS = ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R12")
+WHERE = {
+    "R1": "start",
+    "R2": "aput",
+    "R3": "aput",
+    "R4": "push",
+    "R5": "login",
+    "R6": "create_pr",
+    "R7": "finish_delivered",
+    "R8": "aput",
+    "R9": "aput_writes",
+    "R12": "before_publish",
+}
+BEFORE_PUBLISH_HOOK = {
+    "name": "m5-publish-check",
+    "phase": "before_publish",
+    "run": [sys.executable, "-c", "pass"],
+}
+
+
+# --- the crash arm ---------------------------------------------------------------
+
+
+class CrashArm:
+    """One-shot: raises m4_harness.Crash the first time `when()` holds at its
+    hook, then disarms; kept across World.restart() (disarmed)."""
+
+    def __init__(self, where: str, when: Callable[[], bool] = lambda: True) -> None:
+        self.where, self.when, self.fired = where, when, False
+        self.on_fire: list[Callable[[], None]] = []
+
+    def check(self, where: str) -> None:
+        if not self.fired and where == self.where and self.when():
+            self.fired = True
+            for callback in self.on_fire:
+                callback()
+            raise m4_harness.Crash(where)
+
+
+class WorldArm:
+    """What the saver checks: whatever arm the world holds at that moment (an
+    arm made after `start` still reaches the saver `start` built)."""
+
+    def __init__(self, world: Any) -> None:
+        self.world = world
+
+    def check(self, where: str) -> None:
+        arm = self.world.crash
+        if arm is not None:
+            arm.check(where)
+
+
+def _workflow_thread(config: Any) -> bool:
+    """Arms apply to a workflow's thread, never to the acceptance's own."""
+    thread = (config or {}).get("configurable", {}).get("thread_id", "")
+    return str(thread).startswith("wf_")
+
+
+def crashing_saver_factory(arm: Any) -> Callable[..., Any]:
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    class CrashingSaver(AsyncSqliteSaver):
+        async def aput(self, config, checkpoint, metadata, new_versions):
+            if _workflow_thread(config):
+                arm.check("aput")  # before the save is written
+            return await super().aput(config, checkpoint, metadata, new_versions)
+
+        async def aput_writes(self, config, writes, task_id, task_path=""):
+            if _workflow_thread(config):
+                arm.check("aput_writes")
+            return await super().aput_writes(config, writes, task_id, task_path)
+
+    return CrashingSaver
+
+
+def attach(world: Any, arm: CrashArm) -> CrashArm:
+    """Wire `arm` to `world`: the first firing switches its kicks off."""
+    arm.on_fire.append(lambda: setattr(world, "_m5_kicks_off", True))
+    return arm
+
+
+def crashed(world: Any) -> bool:
+    return world.crash is not None and world.crash.fired
+
+
+# --- reading Core from a hook (the event loop's thread) -----------------------------
+
+
+def _wf_id(world: Any) -> str | None:
+    row = world.core.conn.execute(
+        "SELECT id FROM workflows ORDER BY rowid DESC LIMIT 1"
+    ).fetchone()
+    return None if row is None else row["id"]
+
+
+def _steps(world: Any) -> list[records.Step]:
+    wf = _wf_id(world)
+    return [] if wf is None else records.steps_of(world.core, wf)
+
+
+def _when(world: Any, point: str, holder: dict) -> Callable[[], bool]:
+    def plan_started() -> bool:
+        return holder.get("kind") == "plan"
+
+    def candidate() -> bool:
+        wf = _wf_id(world)
+        return wf is not None and bool(records.candidates_of(world.core, wf))
+
+    def build_done_and_frozen() -> bool:
+        steps = _steps(world)
+        return any(s.kind == "build" and s.state == "succeeded" for s in steps) and any(
+            s.kind == "freeze" for s in steps
+        )
+
+    def plan_answered() -> bool:
+        wf = _wf_id(world)
+        if wf is None:
+            return False
+        approved = records.get_workflow(world.core, wf).approved_plan_id is not None
+        return approved and any(
+            s.kind == "build" and s.state == "pending" for s in _steps(world)
+        )
+
+    def push_succeeded() -> bool:
+        wf = _wf_id(world)
+        return wf is not None and any(
+            o.kind == "push" and o.state == "succeeded"
+            for o in records.ops_of(world.core, wf)
+        )
+
+    def delivered() -> bool:
+        wf = _wf_id(world)
+        return (
+            wf is not None
+            and records.get_workflow(world.core, wf).status == "delivered"
+        )
+
+    return {
+        "R1": plan_started,
+        "R2": build_done_and_frozen,
+        "R3": candidate,
+        "R5": push_succeeded,
+        "R7": delivered,
+        "R8": plan_answered,
+        "R9": candidate,
+    }.get(point, lambda: True)
+
+
+# --- the hooks (patched in by `arm`) -------------------------------------------------
+
+
+def _patch_start(world: Any, arm: CrashArm, holder: dict) -> None:
+    """R1: after `start_step_or_wait` returned (the run started), before the
+    engine recorded it on the step."""
+    manager = world.manager
+    real = manager.start_step_or_wait
+
+    async def start_step_or_wait(task_id: str, launch: Any) -> Any:
+        out = await real(task_id, launch)
+        holder["kind"] = records.get_step(world.core, launch.step_id).kind
+        arm.check("start")
+        return out
+
+    manager.start_step_or_wait = start_step_or_wait
+
+
+def _patch_finish_delivered(world: Any, arm: CrashArm) -> None:
+    """R7: before `finish_delivered` (the workflow is `delivered`)."""
+    engine = world.engine
+    real = engine.finish_delivered
+
+    async def finish_delivered(*args: Any, **kwargs: Any) -> Any:
+        arm.check("finish_delivered")
+        return await real(*args, **kwargs)
+
+    engine.finish_delivered = finish_delivered
+
+
+def _patch_before_publish(world: Any, arm: CrashArm) -> None:
+    """R12: after the repo's `before_publish` hooks passed, before the push."""
+    hooks = world.engine.hooks
+    real = hooks.before_publish
+
+    async def before_publish(*args: Any, **kwargs: Any) -> Any:
+        ok = await real(*args, **kwargs)
+        if ok:
+            arm.check("before_publish")
+        return ok
+
+    hooks.before_publish = before_publish
+
+
+def _patch_push(world: Any, arm: CrashArm) -> None:
+    """R4: after `gitops.push_sha` (the remote moved), in its worker thread."""
+    real = gitops.push_sha
+
+    def push_sha(*args: Any, **kwargs: Any) -> Any:
+        out = real(*args, **kwargs)
+        arm.check("push")
+        return out
+
+    world._m5_mp.setattr(gitops, "push_sha", push_sha)
+
+
+def _patch_login(world: Any, arm: CrashArm) -> None:
+    """R5: before `github_pr.gh_login` (the push op is `succeeded`)."""
+    real = github_pr.gh_login
+
+    async def gh_login(*args: Any, **kwargs: Any) -> Any:
+        arm.check("login")
+        return await real(*args, **kwargs)
+
+    world._m5_mp.setattr(github_pr, "gh_login", gh_login)
+
+
+def _patch_create_pr(world: Any, arm: CrashArm) -> None:
+    """R6: after `github_pr.create_pr` (the PR exists), before its receipt."""
+    real = github_pr.create_pr
+
+    async def create_pr(*args: Any, **kwargs: Any) -> Any:
+        url = await real(*args, **kwargs)
+        arm.check("create_pr")
+        return url
+
+    world._m5_mp.setattr(github_pr, "create_pr", create_pr)
+
+
+def arm(world: Any, point: str) -> CrashArm:
+    """The world's one-shot arm at `point` (R1-R9, R12), at any time before
+    or after `start`. A second arm is allowed once the first one fired."""
+    if point not in POINTS:
+        raise ValueError(f"no crash point {point!r}; one of {POINTS}")
+    if world.crash is not None and not world.crash.fired:
+        raise AssertionError("the world already has an armed crash")
+    holder: dict[str, str] = {}
+    made = attach(world, CrashArm(WHERE[point], _when(world, point, holder)))
+    world.crash = made
+    if point == "R1":
+        _per_engine(world, lambda: _patch_start(world, made, holder))
+    elif point == "R7":
+        _per_engine(world, lambda: _patch_finish_delivered(world, made))
+    elif point == "R12":
+        enable_before_publish_hook(world)
+        _per_engine(world, lambda: _patch_before_publish(world, made))
+    elif point == "R4":
+        _patch_push(world, made)
+    elif point == "R5":
+        _patch_login(world, made)
+    elif point == "R6":
+        _patch_create_pr(world, made)
+    return made  # R2, R3, R8, R9: the crashing saver
+
+
+def _per_engine(world: Any, patch: Callable[[], None]) -> None:
+    """A hook on an object each start rebuilds: applied now when the daemon
+    runs, and again after every start (`started`)."""
+    world._m5_engine_patches.append(patch)
+    if world.client is not None:
+        patch()
+
+
+def enable_before_publish_hook(world: Any) -> None:
+    """The repo's `before_publish` workspace hook (a command that passes), so
+    R12 has a hook to run; before `start` (repos.yaml is read at start)."""
+    path = world.cfg / "repos.yaml"
+    data = yaml.safe_load(path.read_text())
+    hooks = data["repos"][0].setdefault("hooks", [])
+    if BEFORE_PUBLISH_HOOK not in hooks:
+        assert world.client is None, "add the before_publish hook before start"
+        hooks.append(dict(BEFORE_PUBLISH_HOOK))
+        path.write_text(yaml.safe_dump(data))
+
+
+def enable_reflog(world: Any) -> None:
+    """The bare remote keeps a reflog from now on (`effects.remote_updates`)."""
+    enable_bare_reflog(world)
+
+
+# --- what `World.start` calls (fenced in m4_harness) ---------------------------------
+
+
+def build_kwargs(world: Any) -> dict[str, Any]:
+    """Extra keywords for `build(...)`: under LangGraph the crashing saver
+    factory, following whatever arm the world holds."""
+    if world.executor != "langgraph":
+        return {}
+    return {"saver_factory": crashing_saver_factory(WorldArm(world))}
+
+
+def started(world: Any) -> None:
+    """The world's daemon is built (its lifespan not yet entered, so no kick of
+    `recover` escapes): register the world, the kick switch, the per-engine
+    hooks."""
+    if world not in WORLDS:
+        WORLDS.append(world)
+    world._m5_kicks_off = False
+    real_kick = world.engine.kick
+
+    def kick(wf_id: str) -> Any:
+        if world._m5_kicks_off:  # the daemon is "dead" until World.restart()
+            return None
+        return real_kick(wf_id)
+
+    world.engine.kick = kick
+    for patch in world._m5_engine_patches:
+        patch()
+
+
+# --- the socket guard ----------------------------------------------------------------
+
+_LOCAL_NAMES = {"localhost", "localhost.localdomain"}
+
+
+def _local(family: int, address: Any) -> bool:
+    if family == socket.AF_UNIX:
+        return True
+    if family not in (socket.AF_INET, socket.AF_INET6):
+        return False
+    host = address[0] if isinstance(address, tuple) else address
+    if isinstance(host, bytes):
+        host = host.decode()
+    if host in _LOCAL_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(str(host).split("%")[0]).is_loopback
+    except ValueError:
+        return False  # a name: it would be resolved to somewhere else
+
+
+def _describe(family: int, address: Any) -> str:
+    if isinstance(address, tuple) and len(address) >= 2:
+        return f"{family.name} {address[0]}:{address[1]}"
+    return f"{family.name} {address!r}"
+
+
+def install_socket_guard(monkeypatch: Any) -> list[str]:
+    """Every non-loopback connect is recorded (the returned list) and refused
+    with OSError; loopback and AF_UNIX pass. Idempotent within a test."""
+    present = getattr(socket.socket.connect, "_sb_guard", None)
+    if present is not None:
+        return present
+    seen: list[str] = []
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+    real_create = socket.create_connection
+
+    def refuse(label: str) -> None:
+        seen.append(label)
+        raise OSError(f"outbound connection to {label} refused by the M5 harness")
+
+    def connect(self: socket.socket, address: Any) -> Any:
+        if not _local(self.family, address):
+            refuse(_describe(self.family, address))
+        return real_connect(self, address)
+
+    def connect_ex(self: socket.socket, address: Any) -> Any:
+        if not _local(self.family, address):
+            refuse(_describe(self.family, address))
+        return real_connect_ex(self, address)
+
+    def create_connection(address: Any, *args: Any, **kwargs: Any) -> Any:
+        host, port = address[0], address[1]  # before any name is resolved
+        if not _local(socket.AF_INET, (host, port)):
+            label = f"{host}:{port}"
+            if isinstance(host, str) and _is_ip(host):
+                label = f"AF_INET {label}"
+            refuse(label)
+        return real_create(address, *args, **kwargs)
+
+    connect._sb_guard = seen  # type: ignore[attr-defined]
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    return seen
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def outbound() -> list[str]:
+    """The installed guard's list (empty when none is installed)."""
+    return list(getattr(socket.socket.connect, "_sb_guard", []))
+
+
+# --- effects: what the delivery did, for crash-and-restart comparisons ---------------
+
+
+def effects(world: Any) -> dict:
+    """The effects a restart must not duplicate. `runs_per_step`: `{"<seq>:
+    <kind>": runs}` for the steps that ran; `candidates`: `[[seq, status]]`;
+    `remote_updates`: reflog entries of the delivery's branch (needs
+    `enable_reflog` before the first push); `prs`: `gh pr create` calls;
+    `notices`: first lines of the Telegram notice rows; `outputs_accepted`:
+    `{kind: n}`; `hook_runs`: hook run rows of the workflow; `diverged`: the
+    graph threads' divergence count."""
+
+    def read() -> dict:
+        core = world.core
+        wf = records.get_workflow(core, _wf_id(world))
+        runs: dict[str, int] = {}
+        for step in records.steps_of(core, wf.id):
+            n = core.conn.execute(
+                "SELECT COUNT(*) FROM runs WHERE step_id = ?", (step.id,)
+            ).fetchone()[0]
+            if n:
+                runs[f"{step.seq}:{step.kind}"] = n
+        accepted: dict[str, int] = {}
+        for row in core.conn.execute(
+            "SELECT o.kind, COUNT(*) FROM step_outputs o"
+            " JOIN workflow_steps s ON s.id = o.step_id"
+            " WHERE s.workflow_id = ? AND o.status = 'accepted' GROUP BY o.kind",
+            (wf.id,),
+        ):
+            accepted[row[0]] = row[1]
+        hooks = core.conn.execute(
+            "SELECT COUNT(*) FROM hook_runs WHERE workflow_id = ?", (wf.id,)
+        ).fetchone()[0]
+        diverged = core.conn.execute(
+            "SELECT COALESCE(SUM(diverged), 0) FROM graph_threads"
+        ).fetchone()[0]
+        return {
+            "branch": wf.branch,
+            "runs_per_step": runs,
+            "candidates": [
+                [c.seq, c.status] for c in records.candidates_of(core, wf.id)
+            ],
+            "outputs_accepted": accepted,
+            "hook_runs": hooks,
+            "diverged": diverged,
+        }
+
+    got = world.call(read)
+    branch = got.pop("branch")
+    got["remote_updates"] = len(bare_reflog(world, branch))
+    got["prs"] = len(gh_calls(world, "pr", "create"))
+    got["notices"] = [n["text"] for n in notices(world)]
+    return got
+
+
+# --- the graph companion -------------------------------------------------------------
+
+
+SETTLE_SECONDS = 2.0
+
+
+async def _read_facts(world: Any) -> dict:
+    # The graph saves its last pause after the work Core shows is done: wait
+    # (bounded; never cancelling the engine's tasks) until the engine is idle,
+    # so two runs of one scenario read the same saves.
+    idle = asyncio.ensure_future(world.engine.settle())
+    await asyncio.wait({idle}, timeout=SETTLE_SECONDS)
+    core = world.core
+    executor = world.engine._executors.get("langgraph")
+    rows = core.conn.execute(
+        "SELECT * FROM graph_threads ORDER BY created_at, rowid"
+    ).fetchall()
+    trace: list[list] = []
+    pauses: list[dict] = []
+    for row in rows:
+        if executor is None or executor.store is None:
+            continue
+        _, graph = executor._graph(row["graph"])
+        config = {"configurable": {"thread_id": row["thread_id"]}}
+        snaps = [s async for s in graph.aget_state_history(config)]
+        for snap in reversed(snaps):  # oldest first
+            values = snap.values or {}
+            if not values:  # the empty save LangGraph writes for the input
+                continue
+            trace.append(
+                [
+                    values.get("last_node"),
+                    values.get("step_id"),
+                    values.get("last_action"),
+                ]
+            )
+            for pause in snap.interrupts or ():
+                payload = pause.value if isinstance(pause.value, dict) else {}
+                key = list(payload.get("key") or [])
+                if key[:1] == ["hold"]:
+                    key = ["hold"]  # the mark's hash differs per run
+                pauses.append(
+                    {
+                        "key": key,
+                        "reason": payload.get("reason"),
+                        "step_id": payload.get("step_id"),
+                        "run_id": payload.get("run_id"),
+                        "question_id": payload.get("question_id"),
+                    }
+                )
+    return {
+        "threads": len(rows),
+        "trace": trace,
+        "pauses": pauses,
+        "diverged": sum(r["diverged"] for r in rows),
+    }
+
+
+def cache_facts(world: Any) -> None:
+    """Read the graph's facts while the daemon runs (conftest calls this
+    before `World.stop`; the daemon is gone when the test ends)."""
+    if world.client is None or world.executor != "langgraph":
+        return
+    with contextlib.suppress(Exception):  # a read that failed keeps the last facts
+        world._m5_facts = world.call(lambda: asyncio.wait_for(_read_facts(world), 20))
+
+
+def _facts(world: Any) -> dict | None:
+    cache_facts(world)
+    return world._m5_facts
+
+
+def _distinct(items: list) -> list:
+    seen: set[str] = set()
+    out = []
+    for item in items:
+        key = json.dumps(item, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+def _clean(world: Any, value: Any) -> Any:
+    """`value` aliased as the world's artifact is, on a copy of its aliases:
+    the world's own numbering (and so its artifact) never changes."""
+    transcript = Transcript(world.tmp)
+    transcript._ids = dict(world.transcript._ids)
+    aliases = Aliases(transcript)
+    aliases.seen, aliases.counts = dict(world.aliases.seen), dict(world.aliases.counts)
+    aliases.scan(value)
+    return transcript.clean(value)
+
+
+def has_graph(world: Any) -> bool:
+    facts = _facts(world)
+    return bool(facts and facts["threads"])
+
+
+def graph_trace(world: Any) -> list:
+    """The distinct `(node, step, action)` of the graph's saves, oldest first."""
+    facts = _facts(world)
+    return _clean(world, _distinct(facts["trace"] if facts else []))
+
+
+def companion(world: Any) -> dict:
+    facts = _facts(world) or {"trace": [], "pauses": [], "diverged": 0}
+    return _clean(
+        world,
+        {
+            "trace": _distinct(facts["trace"]),
+            "interrupts": _distinct(facts["pauses"]),
+            "diverged": facts["diverged"],
+            "outbound_connections": outbound(),
+        },
+    )
+
+
+def write_companion(world: Any, name: str) -> Path:
+    """`artifacts/m5_graph/<name>.graph.e2e.json`: written with
+    SWITCHBOARD_UPDATE_GRAPH_ARTIFACTS=1, otherwise compared."""
+    path = GRAPH_ARTIFACTS / f"{name}.graph.e2e.json"
+    rendered = json.dumps(companion(world), sort_keys=True, indent=2) + "\n"
+    if os.environ.get(ENV_UPDATE_GRAPH) == "1":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(rendered)
+    assert path.exists(), f"{path} missing: run with {ENV_UPDATE_GRAPH}=1"
+    assert rendered == path.read_text(), f"{name}: the graph companion differs"
+    world._m5_companioned = True
+    return path
+
+
+def parity_env(monkeypatch: Any) -> None:
+    """For an M5 test that runs an M4 scenario function under LangGraph: the
+    executor environment on, the artifact-update switch off (conftest drops it
+    for non-M5 modules only)."""
+    monkeypatch.setenv(ENV_EXECUTOR, "langgraph")
+    monkeypatch.delenv("SWITCHBOARD_UPDATE_ARTIFACTS", raising=False)
