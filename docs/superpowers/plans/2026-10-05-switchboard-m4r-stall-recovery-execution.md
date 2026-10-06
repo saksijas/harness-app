@@ -212,7 +212,12 @@ Each is a place where the code differs from the spec or the plan, or fills a gap
 Task 17). Final review fix P regenerated six: `m4r_hang`, `m4r_tool_loop`,
 `m4r_usage_caps`, `m4r_hooks`, `m4r_hook_guard` and `m4r_browser` (the keyboards Telegram
 was sent, the hook fix line, the note sentence, token numbers under a million, the forged
-Allow tap); the rows below are the regenerated ones:
+Allow tap); the rows below are the regenerated ones. Final fix R regenerated
+`m4r_hook_guard` again: the new `restore_dirs` world; the `restore` world's worktree status
+(Restore no longer stages the settings file, it leaves the index alone); and the `allow`
+world, whose committed entry at the M4S merge (`cea63b9`) had lost fix P's
+`forged_allow_tap` and `telegram_keyboard` (the S-A merge kept S-A's older artifact, so
+that world failed against it too):
 
 | scenario | test | artifact | sha1 |
 | --- | --- | --- | --- |
@@ -224,7 +229,7 @@ Allow tap); the rows below are the regenerated ones:
 | 6 recovery | `test_m4r_recovery.py` (2) | `m4r_recovery` | `cae9d293560a` |
 | 7 usage and caps | `test_m4r_usage_caps.py` (5) | `m4r_usage_caps` | `f992abc8d3af` |
 | 8 hooks | `test_m4r_hooks.py` (2) | `m4r_hooks` | `6049056b9a8f` |
-| 9 hook guard | `test_m4r_hook_guard.py` (4; world `skill` added by M4R final fix S-A) | `m4r_hook_guard` | `154f14404129` (was `64000e80dfb0`) |
+| 9 hook guard | `test_m4r_hook_guard.py` (5; world `skill` added by M4R final fix S-A, world `restore_dirs` by final fix R) | `m4r_hook_guard` | `5881e5a694d9` (was `154f14404129`, before that `64000e80dfb0`) |
 | 10 phone (Playwright) | `web-ui/e2e/m4r.spec.ts`, `tests/e2e/m4r_server.py` | `m4r_browser` | `cac918267a4a` |
 | harness smoke | `test_m4r_harness_smoke.py` (1) | `m4r_harness_smoke` | `e7da37598684` |
 
@@ -257,6 +262,19 @@ Scenario 9's agent CLI fake loads project hook files and only executes `touch`.
    ruling) until Task 15 wired it.
 6. **A Linear-title leak in run-question heads (Task 13).** They used the issue's title;
    they use `agent_title`.
+7. **Restore hook files never restarted the step after the M4S merge (final fix R, found
+   by E2E scenario 9).** `hook_guard.restore` ran `git checkout <base> -- <file>` in the
+   build worktree; M4S Task 20's `daemon_git` refuses every command that writes a task
+   worktree or its index (`WORKTREE_WRITERS`), so the restore raised, the retried step
+   failed with a `start_failed` question, and no build run started. Restore now writes
+   the base's bytes from the guard's verified object reads with descriptor-relative calls
+   that never follow a symlink (no git in the worktree, the index untouched), and also
+   puts `.claude/{skills,agents,commands}` back to the base (fix S-A guards those; new or
+   unlike entries are removed, changed or missing files rewritten, refused before any
+   change past the guard's caps). The guard also compares Claude's `enabledPlugins` and
+   `extraKnownMarketplaces`. The CLI's nested `.claude/skills` discovery needs the
+   `projectSettings` source, which no session loads since M4S Task 19
+   (`--setting-sources=`); `test_hook_guard_skills.py` pins the argv and the CLI's gate.
 
 ## Live checklist
 
