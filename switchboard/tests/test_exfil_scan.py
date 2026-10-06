@@ -167,12 +167,16 @@ def test_high_entropy_blobs_but_not_hashes(repo):
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     blob = "".join(rnd.choice(alphabet) for _ in range(64))
     sha512 = b64(bytes(rnd.randrange(256) for _ in range(64)))
+    # M4S final fix D: a hash is exempt only at its digest's size (a 64-byte
+    # value labelled sha384 is flagged: tests/test_m4s_fix_d.py), so the SRI
+    # line carries a real 48-byte sha384 (was the 64-byte value).
+    sha384 = b64(bytes(rnd.randrange(256) for _ in range(48)))
     head = commit(
         repo.path,
         {
             "src/blob.py": f'DATA = "{blob}"\n',
             "package-lock.json": f'{{"integrity": "sha512-{sha512}"}}\n',
-            "src/pin.txt": f"commit {'a1b2c3d4' * 5}\nsri sha384-{sha512}\n",
+            "src/pin.txt": f"commit {'a1b2c3d4' * 5}\nsri sha384-{sha384}\n",
         },
         "feat",
     )

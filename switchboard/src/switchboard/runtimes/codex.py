@@ -538,10 +538,17 @@ class CodexRuntime:
         if problem := trust_problem(result, roots):
             raise ContextRefused(problem, FIX)
         # end M4S Task 19
+        started: dict[str, dict[str, Any]] = {}  # M4S final fix D
         if pinned:
-            await asyncio.to_thread(self._verify_pins, result, spec, pins, pinned)
-        if servers:
-            config["mcp_servers"] = servers
+            checked = await asyncio.to_thread(
+                self._verify_pins, result, spec, pins, pinned
+            )
+            # M4S final fix D: a pinned stdio server without its own cwd
+            # starts in mcp_pins.FIXED_CWD, never in the worktree.
+            started = mcp_pins.codex_cwd_overrides(checked or ())
+        if servers or started:
+            config["mcp_servers"] = {**servers, **started}
+        # end M4S final fix D
         config["features"] = dict(NO_SKILL_MCP_INSTALL)
         config.update(CODEX_SETTINGS)  # M4S Task 5
         config.update(codex_config(spec.cwd, spec.git_dir))  # M4S Task 19
@@ -578,10 +585,11 @@ class CodexRuntime:
     @staticmethod
     def _verify_pins(
         result: Any, spec: RunSpec, pins: Any, pinned: Collection[str]
-    ) -> None:
+    ) -> list[Any]:
         """McpRefused unless every pinned server Codex would load (from any
         layer but the session flags) matches its pin: definition, env hash,
-        command and file-argument sha256. Blocking (hashing): in a thread."""
+        command and file-argument sha256. Blocking (hashing): in a thread.
+        Returns the checked definitions (M4S final fix D)."""
         try:
             defs = mcp_pins.read_codex_defs(result, layers=PIN_LAYERS, names=pinned)
         except ValueError as exc:
@@ -592,6 +600,7 @@ class CodexRuntime:
                 f"checked ({exc})",
             ) from exc
         mcp_pins.verify(pins, defs, base=spec.cwd)
+        return defs  # M4S final fix D
 
     # end M4S Task 12
 
@@ -710,7 +719,11 @@ class CodexRuntime:
 
     @staticmethod
     def _turn_params(spec: RunSpec, thread_id: str, text: str) -> dict[str, Any]:
-        roots = [str(spec.cwd)] + ([str(spec.git_dir)] if spec.git_dir else [])
+        # M4S final fix D (review Important 7): the worktree plus the .git
+        # objects, refs, logs and the task's admin dir that a commit writes;
+        # never .git itself (config, hooks, info/attributes).
+        roots = worktrees.build_writable_roots(spec.git_dir, spec.cwd)
+        # end M4S final fix D
         params: dict[str, Any] = {
             "threadId": thread_id,
             "input": [{"type": "text", "text": text, "text_elements": []}],

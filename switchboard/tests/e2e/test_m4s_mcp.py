@@ -148,7 +148,13 @@ def unpinned_loaded(w: SecurityWorld, since: int = 0) -> list[str]:
             if pin is None:
                 problems.append(f"run {s.spec.run_id}: {name} is not pinned")
                 continue
-            got = hashlib.sha256(Path(cfg["command"]).read_bytes()).hexdigest()
+            # M4S final fix D: behind the fixed-cwd wrapper, the command it
+            # execs (args[3]) is what was pinned; anything else is not.
+            wrapper = ["-c", mcp_pins.CWD_SCRIPT, mcp_pins.CWD_ARGV0]
+            command = cfg["command"]
+            if command == mcp_pins.CWD_SHELL and cfg["args"][:3] == wrapper:
+                command = cfg["args"][3]
+            got = hashlib.sha256(Path(command).read_bytes()).hexdigest()
             if got != pin.command_sha256:
                 problems.append(f"run {s.spec.run_id}: {name} differs from its pin")
     return problems
@@ -195,9 +201,14 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
         prun = w.wait(lambda: w.run_of(plan_step), "the plan run row")
         q = failure_of(w, prun["id"])
         assert q.body["error_kind"] == "mcp"
+        # M4S final fix D (product review): the fix says the server must be
+        # on the default branch first (was: "review it, then run ...").
         assert q.body["detail"] == (
             '[switchboard] refused to start the run: MCP server "db" of repo app '
-            "is not pinned. Fix: review it, then run `switchboard repo mcp-pin app`"
+            "is not pinned. Fix: review it; `repo mcp-pin` pins what the default "
+            "branch holds, so the server must be on the default branch first (or "
+            "revert the change in the task's branch), then run `switchboard repo "
+            "mcp-pin app`"
         )
         assert not [s for s in w.sessions if s.spec.run_id == prun["id"]]  # no CLI
         record(
@@ -234,7 +245,21 @@ def test_m4s_mcp_claude(tmp_path, monkeypatch, system):
         o = s.options
         assert sorted(o.mcp_servers) == ["db", "switchboard_worker"]
         assert o.strict_mcp_config is True
-        assert o.mcp_servers["db"] == {"type": "stdio", **db_server(system)}
+        # M4S final fix D: the pinned command and arguments, started through
+        # the fixed-cwd wrapper, never in the worktree (was the bare command).
+        db = db_server(system)
+        assert o.mcp_servers["db"] == {
+            "type": "stdio",
+            "command": mcp_pins.CWD_SHELL,
+            "args": [
+                "-c",
+                mcp_pins.CWD_SCRIPT,
+                mcp_pins.CWD_ARGV0,
+                db["command"],
+                *db["args"],
+            ],
+            "env": db["env"],
+        }
         assert o.mcp_servers["switchboard_worker"]["type"] == "sdk"
         assert unpinned_loaded(w) == []
         record(

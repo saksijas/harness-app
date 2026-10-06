@@ -1677,6 +1677,10 @@ def security_checks(
     if not server:
         checks.append(_git_config_guard(config))
     checks.append(_rule_of_two(config, security, environ, views))
+    # M4S final fix D: only for repos with workflows at the default branch.
+    if (ci := _ci_secrets(config)) is not None:
+        checks.append(ci)
+    # end M4S final fix D
     return checks
 
 
@@ -2524,6 +2528,165 @@ def _git_config_guard(config: Config) -> Check:
         name, True,
         f"{len(config.repos)} repo(s): .git/config is what Switchboard recorded",
     )  # fmt: skip
+
+
+# M4S final fix D (review Important 5, accepted risk; spec §18.1): CI runs
+# the builder's code before a human merges. Core pushes `sb/<task>` to the
+# repository itself and opens the PR there, so a workflow that runs on
+# `push` (for that branch) or on `pull_request`/`pull_request_target` (to
+# the default branch) runs that code with whatever secrets it uses. Doctor
+# names those workflows at the default branch (a static parse, best effort).
+CI_TRIGGERS = ("push", "pull_request", "pull_request_target")
+SB_BRANCH = "sb/task"  # what Switchboard's branches look like
+MAX_WORKFLOWS = 100
+MAX_WORKFLOW_BYTES = 256 * 1024
+_USES_SECRETS = re.compile(
+    r"\$\{\{[^}]*\b(?:secrets\s*[.\[]|github\.token\b)|^\s*secrets\s*:\s*inherit\b",
+    re.MULTILINE,
+)
+CI_GUIDANCE = (
+    "CI runs the builder's commits before any human merges (an accepted "
+    "risk): use required reviews, give secrets to `pull_request` workflows "
+    "from forks only, and keep secrets in GitHub environments that need an "
+    "approval"
+)
+
+
+def _glob(pattern: str) -> re.Pattern[str]:
+    """A GitHub branch filter pattern (`*`, `**`, `?`, `+`, `[...]`)."""
+    out, i = "", 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+            continue
+        if c == "*":
+            out += "[^/]*"
+        elif c in "?+":
+            out += c if out else re.escape(c)
+        elif c == "[":
+            end = pattern.find("]", i)
+            if end < 0:
+                out += re.escape(c)
+            else:
+                out, i = out + pattern[i : end + 1], end + 1
+                continue
+        else:
+            out += re.escape(c)
+        i += 1
+    try:
+        return re.compile(out)
+    except re.error:
+        return re.compile(re.escape(pattern))
+
+
+def _runs_for(cfg: Any, branch: str) -> bool:
+    """Whether a trigger's branch filters let `branch` through."""
+    if not isinstance(cfg, dict):
+        return True
+    include = cfg.get("branches")
+    exclude = cfg.get("branches-ignore")
+    if include is None and exclude is None:
+        return True
+    if isinstance(exclude, list):
+        return not any(_glob(str(p)).fullmatch(branch) for p in exclude)
+    matched = False
+    for p in include if isinstance(include, list) else [include]:
+        p = str(p)
+        if p.startswith("!"):
+            matched = matched and not _glob(p[1:]).fullmatch(branch)
+        elif _glob(p).fullmatch(branch):
+            matched = True
+    return matched
+
+
+def workflow_secret_triggers(text: str, default_branch: str) -> list[str]:
+    """The triggers (sorted) under which a workflow file runs the builder's
+    commits with secrets: `push` of an `sb/<task>` branch, or a pull
+    request to `default_branch`. ["unreadable"] when it is not YAML."""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return ["unreadable"]
+    if not isinstance(data, dict) or not _USES_SECRETS.search(text):
+        return []
+    on = data.get("on", data.get(True))  # YAML 1.1 reads a bare `on` as true
+    if isinstance(on, str):
+        on = {on: None}
+    elif isinstance(on, list):
+        on = {str(t): None for t in on}
+    elif not isinstance(on, dict):
+        return []
+    found = []
+    for trigger in CI_TRIGGERS:
+        if trigger not in on:
+            continue
+        cfg = on[trigger]
+        if trigger == "push":
+            tags_only = isinstance(cfg, dict) and (
+                ("tags" in cfg or "tags-ignore" in cfg)
+                and "branches" not in cfg
+                and "branches-ignore" not in cfg
+            )
+            if tags_only or not _runs_for(cfg, SB_BRANCH):
+                continue
+        elif not _runs_for(cfg, default_branch):
+            continue
+        found.append(trigger)
+    return sorted(found)
+
+
+def _ci_secrets(config: Config) -> Check | None:
+    """`ci secrets`: WARN naming each workflow at a repo's default branch
+    that runs Switchboard's branches with secrets; PASS when there are
+    workflows and none does; no line when no repo has a workflow."""
+    from switchboard.core import mcp_pins as mp
+    from switchboard.workflow import gitops
+
+    seen = False
+    found: list[str] = []
+    for repo in config.repos:
+        try:
+            _ref, sha = mp.default_rev(repo)
+            listing = gitops._read(
+                repo, "ls-tree", "-z", "--name-only", f"{sha}:.github/workflows"
+            )
+        except (ValueError, worktrees.WorktreeError):
+            continue
+        names = [
+            n for n in listing.split("\0") if n.lower().endswith((".yml", ".yaml"))
+        ]
+        for n in names[:MAX_WORKFLOWS]:
+            seen = True
+            path = f".github/workflows/{n}"
+            try:
+                text = gitops.show_at(repo, sha, path, MAX_WORKFLOW_BYTES)
+            except worktrees.WorktreeError:
+                text = None
+            triggers = (
+                ["unreadable"]
+                if text is None
+                else workflow_secret_triggers(text, repo.default_branch)
+            )
+            if triggers:
+                found.append(
+                    f"{repo.alias}: {_printable(path)} ({', '.join(triggers)})"
+                )
+    if not seen:
+        return None
+    if not found:
+        return Check(
+            "ci secrets", True,
+            "no workflow at a default branch runs Switchboard's branches with "
+            "secrets (push of sb/*, or a pull request)",
+        )  # fmt: skip
+    shown = "; ".join(found[:20]) + (
+        f" and {len(found) - 20} more" if len(found) > 20 else ""
+    )
+    return Check("ci secrets", True, f"{shown}. {CI_GUIDANCE}", warn=True)
+
+
+# end M4S final fix D
 
 
 # --- the Rule of Two (spec §9) --------------------------------------------------

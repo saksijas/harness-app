@@ -1,5 +1,6 @@
 import asyncio  # M4S Task 13
 import contextlib
+import contextvars  # M4S final fix D
 import errno  # M4S Task 13
 import hashlib  # M4S Task 13
 import logging
@@ -8,10 +9,10 @@ import re  # M4 Task 4
 import signal
 import stat
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence  # fix D: Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING  # M4S Task 13
+from typing import TYPE_CHECKING, Any  # M4S Task 13; fix D: Any
 
 from switchboard.config import Config, RepoConfig  # M4S Task 13: Config
 from switchboard.runtimes.env import is_scrubbed
@@ -47,6 +48,15 @@ _SAFE = (
     *("-c", "submodule.recurse=false", "-c", "diff.submodule=short"),
     *("-c", "core.attributesFile=/dev/null"),
     # end M4S Task 20
+    # M4S final fix D (review Important 7): `merge.renormalize` makes
+    # merge-tree (the publish step's conflict check) run clean/smudge
+    # filters; `log.showSignature` makes a log or show run `gpg.program`.
+    # Neither is ever wanted by the daemon, and no daemon call signs.
+    *("-c", "merge.renormalize=false", "-c", "log.showSignature=false"),
+    *("-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false"),
+    *("-c", f"gpg.program={os.devnull}", "-c", f"gpg.ssh.program={os.devnull}"),
+    *("-c", f"gpg.x509.program={os.devnull}"),
+    # end M4S final fix D
 )
 
 
@@ -169,6 +179,7 @@ def daemon_git(
             full[f"GIT_CONFIG_VALUE_{i}"] = NEUTRAL_MERGE_DRIVER
     worktree_off = ("-c", "diff.ignoreSubmodules=all") if work_tree else ()
     argv = ["git", *config_args, *_SAFE, *worktree_off, "-C", str(cwd), *sub]
+    recheck_guard(full)  # M4S final fix D: right before the caller runs git
     return argv, full
 
 
@@ -699,7 +710,8 @@ def changed_files(repo: RepoConfig, worktree: Path | None, branch: str) -> Chang
     asyncio.to_thread (it touches no database).
     """
     t = GIT_TIMEOUT_SECONDS
-    base = _git(repo.path, "merge-base", repo.default_branch, branch, timeout=t)
+    # M4S final fix D: never the daemon user's global config (_no_global).
+    base = _no_global(repo.path, ["merge-base", repo.default_branch, branch], t)
     admin = None
     if worktree is not None and worktree.is_dir():
         admin = repo.path.absolute() / ".git" / "worktrees" / worktree.name
@@ -713,7 +725,7 @@ def changed_files(repo: RepoConfig, worktree: Path | None, branch: str) -> Chang
             if path
         ]
     else:  # the task was closed: only what was committed
-        diff = _git(repo.path, "diff", *_DIFF, base, branch, "--", timeout=t)
+        diff = _no_global(repo.path, ["diff", *_DIFF, base, branch, "--"], t)
         files = _numstat(diff)
     kept = files[:MAX_CHANGED_FILES]
     return ChangedFiles(base=base[:12], files=kept, total=len(files))
@@ -734,18 +746,25 @@ def ensure_worktree(
     check_git_config(repo, git_config)  # M4S Task 13: before any git runs
     path.parent.mkdir(parents=True, exist_ok=True)
     # Drop registrations whose directory was deleted out from under git.
-    _git(repo.path, "worktree", "prune")
+    # M4S final fix D: these calls never read the daemon user's global
+    # config (a filter there would run on the checkout), and the worktree's
+    # links stay absolute (ABSOLUTE_LINKS).
+    _no_global(repo.path, ["worktree", "prune"], None)
     check_git_config(repo, git_config)  # M4S Task 13: right before the add
-    if _git(repo.path, "branch", "--list", branch):
-        _git(repo.path, "worktree", "add", str(path), branch)
+    if _no_global(repo.path, ["branch", "--list", branch], None):
+        _no_global(repo.path, ["worktree", "add", str(path), branch], None)
     else:
         # --no-track: never record upstream tracking in .git/config (immutable
         # on the host), even if default_branch names a remote-tracking ref.
-        _git(
+        _no_global(
             repo.path,
-            *("worktree", "add", "--no-track", "-b", branch),
-            *(str(path), repo.default_branch),
+            [
+                *("worktree", "add", "--no-track", "-b", branch),
+                *(str(path), repo.default_branch),
+            ],
+            None,
         )
+    # end M4S final fix D
     exclude_artifacts(repo)
     return path, branch
 
@@ -769,7 +788,8 @@ def release_worktree(repo: RepoConfig, path: Path) -> None:
     # to look for changes, following the worktree's .git file, commondir and
     # config, all of which the worker can write. With --force git deletes the
     # directory without that check (the branch keeps every commit).
-    _git(repo.path, "worktree", "remove", "--force", str(path))
+    # M4S final fix D: without the daemon user's global config.
+    _no_global(repo.path, ["worktree", "remove", "--force", str(path)], None)
 
 
 # M4 Task 4
@@ -815,6 +835,30 @@ def _quiet(repo: RepoConfig, *args: str) -> str:
     )
 
 
+# M4S final fix D (review Important 7, product review P2)
+# `worktree.useRelativePaths` (git >= 2.48, from any config) would write a
+# relative gitdir into the worktree's .git file and the admin dir's gitdir;
+# Switchboard's pins and checks read them as absolute paths.
+ABSOLUTE_LINKS = ("-c", "worktree.useRelativePaths=false")
+
+
+def _no_global(repo: Path, args: list[str], timeout: float | None) -> str:
+    """A pinned call with no global or system config (NO_GLOBAL_GIT_CONFIG)
+    for the worktree calls that used to read the daemon user's ~/.gitconfig
+    (`_git`); a `worktree` command also keeps its links absolute."""
+    extra = ABSOLUTE_LINKS if args and args[0] == "worktree" else ()
+    return _run_git(
+        repo,
+        args,
+        extra_env=NO_GLOBAL_GIT_CONFIG,
+        timeout=timeout,
+        config_args=extra,
+    )
+
+
+# end M4S final fix D
+
+
 def ensure_worktree_at(
     repo: RepoConfig,
     root: Path,
@@ -846,7 +890,11 @@ def ensure_worktree_at(
         args = ["worktree", "add", "--no-track", "-b", branch, str(path), start_sha]
     check_git_config(repo, git_config)  # M4S Task 13: right before the add
     _run_git(
-        repo.path, args, extra_env=NO_GLOBAL_GIT_CONFIG, timeout=GIT_TIMEOUT_SECONDS * 6
+        repo.path,
+        args,
+        extra_env=NO_GLOBAL_GIT_CONFIG,
+        timeout=GIT_TIMEOUT_SECONDS * 6,
+        config_args=ABSOLUTE_LINKS,  # M4S final fix D
     )
     exclude_artifacts(repo)
     return path, branch
@@ -875,6 +923,7 @@ def add_detached(
         ["worktree", "add", "--detach", str(path), sha],
         extra_env=NO_GLOBAL_GIT_CONFIG,
         timeout=GIT_TIMEOUT_SECONDS * 6,
+        config_args=ABSOLUTE_LINKS,  # M4S final fix D
     )
     exclude_artifacts(repo)
     return path
@@ -960,12 +1009,99 @@ def _config_bytes(git_dir: Path) -> bytes | None:
 
 
 def git_config_sha256(git_dir: Path) -> str:
-    """sha256 of the bytes of `<git_dir>/config`. A missing file, a link or
-    anything but a small regular file raises WorktreeError. Blocking."""
+    """The guard's hash of `<git_dir>/config` (M4S final fix D: of its
+    canonical form, `canonical_sha256`). A missing file, a link or anything
+    but a small regular file git can parse raises WorktreeError. Blocking."""
     data = _config_bytes(git_dir)
     if data is None:
         raise WorktreeError(f"{git_dir / 'config'} does not exist")
-    return hashlib.sha256(data).hexdigest()
+    return canonical_sha256(data)
+
+
+# M4S final fix D (product review P2): the guard tripped on the operator's
+# own git: `git push -u` (branch.<b>.remote/merge), VS Code
+# (branch.<b>.vscode-merge-base), `gh repo set-default`
+# (remote.<r>.gh-resolved), `git remote set-url`. The guard hashes a
+# canonical form instead of the bytes: git's own parse of the file (`git
+# config --file - --no-includes --list -z`: names normalised, comments and
+# layout gone, nothing executed), in file order, without those keys. A
+# remote's url and fetch values are left out, but the remote itself is kept,
+# so a new remote (`git remote add`) still counts; a url with a transport
+# helper (`ext::`, `<helper>::`) keeps its value. Every other key, the
+# remote's other keys (uploadpack, receivepack, vcs, proxy) included,
+# counts. M4's remote-config refusals (gitops.remote_config_problem) read
+# the file themselves and are unchanged.
+CANON_VERSION = b"switchboard-git-config-canon-v1"
+_BRANCH_HARMLESS = frozenset({"remote", "merge", "pushremote", "vscode-merge-base"})
+_REMOTE_KEPT_AS_NAME = frozenset({"url", "fetch"})
+MAX_CANON_CACHE = 256
+_CANON_CACHE: dict[str, str] = {}  # sha256 of the bytes -> canonical sha256
+
+
+def canonical_entries(data: bytes) -> list[bytes]:
+    """The entries the guard hashes (`name\\nvalue`, or `name`), in file
+    order. WorktreeError when git cannot parse the file. Blocking."""
+    env = {
+        **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    argv = ["git", *_SAFE, "config", "--file", "-", "--no-includes", "--list", "-z"]
+    try:
+        proc = subprocess.run(
+            argv,
+            input=data,
+            capture_output=True,
+            env=env,
+            cwd="/",
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise WorktreeError(f"git cannot read the .git/config ({exc})") from exc
+    if proc.returncode != 0:
+        why = proc.stderr.decode(errors="replace").strip()[:200]
+        raise WorktreeError(f"git cannot parse the .git/config ({why})")
+    out: list[bytes] = []
+    named: set[bytes] = set()
+    for entry in proc.stdout.split(b"\0"):
+        if not entry:
+            continue
+        name, _, value = entry.partition(b"\n")
+        section, _, rest = name.partition(b".")
+        sub, _, key = rest.rpartition(b".")
+        sec, k = section.lower(), key.decode(errors="replace").lower()
+        if sec == b"branch" and sub and k in _BRANCH_HARMLESS:
+            continue
+        if sec == b"remote" and sub and k == "gh-resolved":
+            continue
+        plain = k == "fetch" or b"::" not in value  # no transport helper
+        if sec == b"remote" and sub and k in _REMOTE_KEPT_AS_NAME and plain:
+            marker = b"remote." + sub
+            if marker not in named:
+                named.add(marker)
+                out.append(marker)
+            continue
+        out.append(entry)
+    return out
+
+
+def canonical_sha256(data: bytes) -> str:
+    """The guard's hash of a .git/config's bytes (see canonical_entries).
+    Cached by the bytes' own sha256. Blocking (one git call per new file)."""
+    raw = hashlib.sha256(data).hexdigest()
+    if (hit := _CANON_CACHE.get(raw)) is not None:
+        return hit
+    digest = hashlib.sha256(CANON_VERSION)
+    for entry in canonical_entries(data):
+        digest.update(b"\0" + entry)
+    canon = digest.hexdigest()
+    if len(_CANON_CACHE) >= MAX_CANON_CACHE:
+        _CANON_CACHE.clear()
+    _CANON_CACHE[raw] = canon
+    return canon
+
+
+# end M4S final fix D
 
 
 @dataclass(frozen=True)
@@ -978,10 +1114,16 @@ class ConfigState:
     data: bytes | None
     unusable: str | None = None
     extra: tuple[str, str] | None = None
+    canonical: str | None = None  # M4S final fix D: canonical_sha256(data)
 
     @property
     def sha256(self) -> str | None:
-        return None if self.data is None else hashlib.sha256(self.data).hexdigest()
+        # M4S final fix D: the canonical hash (computed when the file is
+        # read), never the raw bytes'.
+        if self.data is None:
+            return None
+        return self.canonical or canonical_sha256(self.data)
+        # end M4S final fix D
 
 
 def read_config_state(repo: RepoConfig) -> ConfigState:
@@ -998,14 +1140,23 @@ def read_config_state(repo: RepoConfig) -> ConfigState:
     includes = config_includes(git_dir)
     if includes is None:
         return ConfigState(path, None, unusable=f"git cannot read {path}")
+    # M4S final fix D: the canonical hash, from the bytes just read.
+    try:
+        canon = canonical_sha256(data)
+    except WorktreeError:
+        return ConfigState(path, None, unusable=f"git cannot read {path}")
     if includes:
         keys = ", ".join(sorted(set(includes)))[:200]
-        return ConfigState(path, data, extra=("includes", keys))
+        return ConfigState(path, data, extra=("includes", keys), canonical=canon)
     if worktree_config_enabled(git_dir):
         return ConfigState(
-            path, data, extra=("worktree_config", "extensions.worktreeConfig")
+            path,
+            data,
+            extra=("worktree_config", "extensions.worktreeConfig"),
+            canonical=canon,
         )
-    return ConfigState(path, data)
+    return ConfigState(path, data, canonical=canon)
+    # end M4S final fix D
 
 
 def _trust(repo: RepoConfig) -> str:
@@ -1016,12 +1167,16 @@ def _refusal(repo: RepoConfig, state: ConfigState, kind: str, when: str = "") ->
     """The refusal text: one path each (it is cut at 500 to 2000 characters
     where it is shown), the fix last, never a config value."""
     if kind == "changed":  # M4S spec §8, verbatim
+        # M4S final fix D (product review P2): the operator's own git can
+        # change it too (keys it only bookkeeps are not counted).
         return (
             "the repository's .git/config changed since Switchboard recorded it "
-            "(a build run may have written a filter or hook setting); review it "
-            f"with `git -C {repo.path} config --list --show-origin`, then run "
+            "(you or a build run changed it; a build run may have written a "
+            "filter or hook setting); review it with "
+            f"`git -C {repo.path} config --list --show-origin`, then run "
             f"{_trust(repo)}"
         )
+        # end M4S final fix D
     if kind == "unusable":
         return (
             f"{state.unusable}: Switchboard runs no git and starts no agent on "
@@ -1136,7 +1291,13 @@ def save_trusted_copy(config: Config, data: bytes) -> Path | None:
     Best effort: the hash in repo_guards is what the guard compares; a copy
     that cannot be written is logged and the diff falls back to the whole
     file. Blocking."""
-    name = f"{hashlib.sha256(data).hexdigest()}.config"
+    # M4S final fix D: named by the guard's (canonical) hash.
+    try:
+        name = f"{canonical_sha256(data)}.config"
+    except WorktreeError as exc:
+        log.warning("could not keep a copy of a trusted .git/config: %s", exc)
+        return None
+    # end M4S final fix D
     d = trusted_copy_dir(config)
     try:
         for p in (d.parent, d):
@@ -1176,8 +1337,13 @@ def trusted_copy(config: Config, sha256: str) -> bytes | None:
         data = _config_bytes_at(trusted_copy_dir(config) / f"{sha256}.config")
     except OSError:
         return None
-    if data is None or hashlib.sha256(data).hexdigest() != sha256:
+    # M4S final fix D: the canonical hash names the copy.
+    try:
+        if data is None or canonical_sha256(data) != sha256:
+            return None
+    except WorktreeError:
         return None
+    # end M4S final fix D
     return data
 
 
@@ -1280,8 +1446,16 @@ def check_git_config(repo: RepoConfig, expected: str | None) -> None:
         raise _refused(repo, state, "unusable") from exc
     if data is None:
         raise _refused(repo, state, "missing")
-    if hashlib.sha256(data).hexdigest() != expected:
+    # M4S final fix D: the canonical hash; a file git cannot parse is
+    # unusable.
+    try:
+        now = canonical_sha256(data)
+    except WorktreeError as exc:
+        state = ConfigState(state.path, None, unusable=str(exc))
+        raise _refused(repo, state, "unusable") from exc
+    if now != expected:
         raise _refused(repo, state, "changed")
+    # end M4S final fix D
 
 
 def record_missing_guards(core: "Core", config: Config) -> list[str]:
@@ -1304,7 +1478,13 @@ def record_missing_guards(core: "Core", config: Config) -> list[str]:
             continue
         if data is None:
             continue
-        sha = hashlib.sha256(data).hexdigest()
+        # M4S final fix D: the canonical hash.
+        try:
+            sha = canonical_sha256(data)
+        except WorktreeError as exc:
+            log.warning("no .git/config guard recorded for %s: %s", repo.alias, exc)
+            continue
+        # end M4S final fix D
         if record_git_config(core, repo.alias, sha, "upgrade", only_if_missing=True):
             save_trusted_copy(config, data)
             done.append(repo.alias)
@@ -1322,15 +1502,109 @@ async def record_added_repo(core: "Core", repo: RepoConfig, config: Config) -> N
         data = await asyncio.to_thread(_config_bytes, repo.path.absolute() / ".git")
         if data is None:
             return
-        record_git_config(
-            core, repo.alias, hashlib.sha256(data).hexdigest(), "repo_add"
-        )
+        # M4S final fix D: the canonical hash.
+        sha = await asyncio.to_thread(canonical_sha256, data)
+        record_git_config(core, repo.alias, sha, "repo_add")
+        # end M4S final fix D
         await asyncio.to_thread(save_trusted_copy, config, data)
     except Exception:
         log.exception("could not record the .git/config guard of %s", repo.alias)
 
 
 # end M4S Task 13
+
+
+# M4S final fix D (review Important 7): the guard is re-checked right before
+# each daemon git call that reads config, not only before a worktree add.
+# `guarded(repo, sha)` (the hash guard_git_config confirmed on the event
+# loop) holds for the code inside it, threads started with asyncio.to_thread
+# included (they copy the context); `daemon_git`, which every daemon git
+# call goes through, re-hashes .git/config for a call into that repository.
+# What remains: the window between that re-hash and git's own read of the
+# file when the process starts (milliseconds); a writer racing in that window
+# still wins sometimes. Servers keep .git/config immutable instead.
+_GUARDED: contextvars.ContextVar[tuple[tuple[str, RepoConfig, str], ...]] = (
+    contextvars.ContextVar("switchboard_git_config_guard", default=())
+)
+
+
+@contextlib.contextmanager
+def guarded(repo: RepoConfig, expected: str | None) -> Iterator[None]:
+    """Every daemon git call into `repo` inside this block re-checks that
+    .git/config still has the `expected` hash (GitConfigRefused otherwise).
+    None (a server, or no guard): nothing to check."""
+    if expected is None:
+        yield
+        return
+    with guard_scope():
+        hold(repo, expected)
+        yield
+
+
+@contextlib.contextmanager
+def guard_scope() -> Iterator[None]:
+    """A scope for `hold`: guards held inside it end with it."""
+    token = _GUARDED.set(_GUARDED.get())
+    try:
+        yield
+    finally:
+        _GUARDED.reset(token)
+
+
+def hold(repo: RepoConfig, expected: str | None) -> contextvars.Token[Any] | None:
+    """From here to the end of the enclosing `guard_scope`, or until
+    `unhold(token)` (in this task's context, threads from asyncio.to_thread
+    included), daemon git calls into `repo` re-check .git/config against
+    `expected`. None: nothing to check (returns None)."""
+    if expected is None:
+        return None
+    key = str(repo.path.absolute() / ".git")
+    return _GUARDED.set((*_GUARDED.get(), (key, repo, expected)))
+
+
+def unhold(token: contextvars.Token[Any] | None) -> None:
+    """End a `hold` (None: nothing was held)."""
+    if token is not None:
+        _GUARDED.reset(token)
+
+
+def recheck_guard(env: Mapping[str, str]) -> None:
+    """daemon_git's re-check: the call's GIT_COMMON_DIR against every guard
+    in force (the repository it pins; a call without one has no guard)."""
+    held = _GUARDED.get()
+    if not held:
+        return
+    common = env.get("GIT_COMMON_DIR")
+    for key, repo, expected in held:
+        if common == key:
+            check_git_config(repo, expected)
+
+
+# Where a build run's commits write in the repository's .git (a linked
+# worktree): objects, refs, logs and the task's admin dir. Never .git itself
+# (config, hooks/, info/attributes, packed-refs).
+GIT_WRITE_DIRS = ("objects", "refs", "logs")
+
+
+def build_writable_roots(git_dir: Path | None, worktree: Path) -> list[str]:
+    """Codex's writable roots for a build run in `worktree`. With a real
+    repository and a linked worktree: the worktree, then GIT_WRITE_DIRS and
+    the admin dir that exist. The main checkout itself (only tests and live
+    checks run there: its index and HEAD live in .git itself) or a
+    `git_dir` that is no repository (fakes) keep the old pair."""
+    if git_dir is None:
+        return [str(worktree)]
+    old = [str(worktree), str(git_dir)]
+    if not (git_dir / "objects").is_dir():
+        return old
+    admin = _admin_for(git_dir, worktree)
+    if admin is None:
+        return old
+    dirs = [git_dir / name for name in GIT_WRITE_DIRS] + [admin]
+    return [str(worktree)] + [str(d) for d in dirs if d.is_dir()]
+
+
+# end M4S final fix D
 
 
 SWITCHBOARD_DIR = ".switchboard"  # per-worktree scratch (M3b artifacts, tmp)

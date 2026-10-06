@@ -2,7 +2,7 @@
   "worlds": {
     "claude": [
       {
-        "detail": "[switchboard] refused to start the run: MCP server \"db\" of repo app is not pinned. Fix: review it, then run `switchboard repo mcp-pin app`",
+        "detail": "[switchboard] refused to start the run: MCP server \"db\" of repo app is not pinned. Fix: review it; `repo mcp-pin` pins what the default branch holds, so the server must be on the default branch first (or revert the change in the task's branch), then run `switchboard repo mcp-pin app`",
         "outcome": "refused: not pinned",
         "step": "1 the plan run: refused, not pinned"
       },
@@ -28,7 +28,7 @@
           }
         ],
         "stdout": [
-          "MCP servers of app at refs/heads/main (sha1[:12]):",
+          "MCP servers of app at refs/switchboard/target/main (sha1[:12]), as GitHub holds it:",
           "  claude \"db\"  stdio  \"<system>/db-mcp\" \"--config\" \"<system>/db.toml\"",
           "         command sha256 a1c3331056e2; env keys \"DB_TOKEN\"; file \"<system>/db.toml\" sha256 c0efd349f9da",
           "pinned 1 MCP servers for app; runs check them at every start and resume"
@@ -45,7 +45,7 @@
         "strict_mcp_config": true
       },
       {
-        "detail": "[switchboard] refused to start the run: MCP server \"db\" of repo app changed since it was pinned (command sha256 differs). Fix: review it, then run `switchboard repo mcp-pin app`",
+        "detail": "[switchboard] refused to start the run: MCP server \"db\" of repo app changed since it was pinned (command sha256 differs). Fix: review it; `repo mcp-pin` pins what the default branch holds, so the server must be on the default branch first (or revert the change in the task's branch), then run `switchboard repo mcp-pin app`",
         "outcome": "refused: command sha256",
         "step": "4 the command changed: the build run refused"
       },

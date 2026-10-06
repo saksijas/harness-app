@@ -37,6 +37,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from switchboard.core import worktrees  # M4S final fix D
 from switchboard.core.github import GitHubError
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
@@ -367,6 +368,7 @@ class FreezeStep:
         e, core, wf = self.e, self.e.core, view.workflow
         if not core.claim_workspace(view.task.id, holder="core:freeze"):
             return  # a run still holds it; its end kicks advance
+        held = None  # M4S final fix D: the guard re-checked per git call
         try:
             if not transitions.cas_step(
                 core, step.id, ("pending", "running"), "running"
@@ -391,7 +393,11 @@ class FreezeStep:
                 # after the build run (`git status` runs clean filters) waits
                 # for the laptop .git/config guard; a refusal is freeze_failed
                 # with the trust fix (retry_step).
-                await guard_git_config(core, repo, e.config)
+                # M4S final fix D: and re-checked right before each git call
+                # of the step (fetch, status, measure).
+                held = worktrees.hold(
+                    repo, await guard_git_config(core, repo, e.config)
+                )
                 # end M4S Task 13
                 auth = await e.remote_auth()
                 fetched = await asyncio.to_thread(
@@ -464,6 +470,7 @@ class FreezeStep:
                     input={"candidate_id": cand_id},
                 )
         finally:
+            worktrees.unhold(held)  # M4S final fix D
             core.release_workspace(view.task.id, run_id=None, reason="freeze done")
 
     async def _fail(self, view: WorkflowView, step: Step, detail: str) -> None:

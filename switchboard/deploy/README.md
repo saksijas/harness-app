@@ -185,6 +185,21 @@ policy has no read paths), which is why server mode keeps Codex on its own user,
 Claude and Codex have separate OS users from M3a; per-account users within one runtime
 are later.
 
+<!-- M4S final fix D -->
+### Accepted risk: CI runs the builder's commits before you merge (M4S)
+
+Switchboard pushes `sb/<task>` to your repository and opens the PR there. A workflow
+that runs on `push` for that branch, or on `pull_request` / `pull_request_target` to the
+default branch, runs the builder's code with every secret it uses before anyone merges.
+The agent-config gate asks before a candidate changes CI config; it cannot stop CI that
+is already on the default branch. Use required reviews, give secrets to
+`pull_request` workflows from forks only, and keep deploy secrets in GitHub
+environments that need an approval. Doctor's `ci secrets` line (WARN) names each
+workflow at a repo's default branch that would run Switchboard's branches with secrets
+(a static parse of `.github/workflows/*.yml`, best effort); there is no line when no
+repo has a workflow.
+<!-- end M4S final fix D -->
+
 ### Accepted risk: validation runs candidate code (M4)
 
 A delivery's `validation:` commands (repo list, step 6 "Delivery repos") run the
@@ -2346,6 +2361,16 @@ are immutable; on a laptop a Codex build run (which runs as you) can still write
 an accepted risk (making them read-only for Codex on a laptop is not feasible without a
 separate user): remote calls refuse the steering keys, every daemon git call forces
 `core.hooksPath=/dev/null` and `core.fsmonitor=false`, and reads go through the pin.
+<!-- M4S final fix D -->
+Since M4S final fix D a Codex build run's sandbox can write only the worktree and the
+`.git/objects`, `.git/refs`, `.git/logs` and `.git/worktrees/<task>` its commits need,
+never `.git/config` or `.git/hooks`; what can still write them is an approved escape,
+an `excluded_commands` entry or the CLIs' own processes. The laptop `.git/config` guard
+(M4S) refuses worktrees, agent starts, the freeze and the publish step after a change,
+and re-checks right before each of those steps' git calls; keys your own tools only
+bookkeep (`git push -u`, VS Code's merge base, `gh repo set-default`, a known remote's
+url) do not count.
+<!-- end M4S final fix D -->
 
 Deliveries on a laptop (M4): leave `delivery.check_worker_cli` unset. Validation
 commands run in bubblewrap started by the daemon on Linux, or under `sandbox-exec` with

@@ -65,7 +65,7 @@
             "manual",
             "cancel"
           ],
-          "detail": "could not freeze the candidate: the repository's .git/config changed since Switchboard recorded it (a build run may have written a filter or hook setting); review it with `git -C <tmp>/repos/app config --list --show-origin`, then run `switchboard repo trust-git-config app`",
+          "detail": "could not freeze the candidate: the repository's .git/config changed since Switchboard recorded it (you or a build run changed it; a build run may have written a filter or hook setting); review it with `git -C <tmp>/repos/app config --list --show-origin`, then run `switchboard repo trust-git-config app`",
           "error_kind": "freeze_failed"
         },
         "step": "2 the build run planted a filter -> freeze refused, no filter ran",
@@ -93,7 +93,7 @@
         ],
         "telegram": [
           "\ud83e\udded Queue 409 (guard) \u00b7 delivery",
-          "Delivery stopped (freeze_failed): could not freeze the candidate: the repository's .git/config changed since Switchboard recorded it (a build run may have written a filter or hook setting); review it with `git -C <tmp>/repos/app config --list --show-origin`, then run `switchboard repo trust-git-config app`"
+          "Delivery stopped (freeze_failed): could not freeze the candidate: the repository's .git/config changed since Switchboard recorded it (you or a build run changed it; a build run may have written a filter or hook setting); review it with `git -C <tmp>/repos/app config --list --show-origin`, then run `switchboard repo trust-git-config app`"
         ]
       },
       {
