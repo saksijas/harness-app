@@ -6,6 +6,7 @@
 // /api/executor (404) shows nothing. Every value is Core's, rendered as text.
 import { ApiError } from "../api/client";
 import { useExecutorStatus } from "../api/queries";
+import { reasonLabel } from "../lib/executor"; // M5 final fix C: the reason "setting" reads delivery.executor
 
 /** A byte count as the operator reads it (the saves file: KiB or MiB). */
 function size(bytes: number): string {
@@ -36,7 +37,7 @@ export function ExecutorSettings() {
             <dt>New deliveries get</dt>
             <dd>
               {s.new_admissions}
-              {s.reason && <span className="muted small"> ({s.reason})</span>}
+              {s.reason && <span className="muted small"> ({reasonLabel(s.reason)})</span>}{/* M5 final fix C */}
             </dd>
           </div>
         )}

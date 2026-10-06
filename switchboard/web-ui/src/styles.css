@@ -1132,3 +1132,11 @@ ul.hooks code {
   overflow-wrap: anywhere;
 }
 /* end M5 Task 11 */
+
+/* M5 final fix C: a Python delivery that fell back from LangGraph reads amber,
+   like a divergence (something the operator may want to look at, not an error). */
+.executor-fallback {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+/* end M5 final fix C */

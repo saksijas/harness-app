@@ -36,6 +36,13 @@ import { type APIRequestContext, type Page, chromium, expect, test } from "@play
 //  6. The finish does not show: the chip does not read "finished", the panel
 //     keeps a live node, the PR is missing from the timeline or from the
 //     inbox's "Delivered".
+//  7. (M5 final fix C, product review) The page words the position in jargon
+//     or says the wait more than once: the chip reads "at await_outcome ·
+//     waiting: agent working" (it reads "waiting for an outcome"); "agent
+//     working" is written by the chip or the panel as well as the timeline's
+//     own line (once on the page); the current node lists itself as `next`; a
+//     graph save shows a full UUID; Settings reads "(setting)" (it reads
+//     "(delivery.executor)").
 // The flow waits on visible state only, never on sleeps. Facts go to
 // tests/e2e/artifacts/m5_browser.e2e.json through the server; screenshots and
 // the trace stay in test-results/m5/ (never compared).
@@ -55,11 +62,15 @@ const REQUEST = "deliver: make queueing a locked task a 409 in app";
 const TITLE = "make queueing a locked task a 409 in app";
 const GRAPH_URL = /\/api\/workflows\/[^/?]+\/graph(?:\?|$)/;
 const TASK_URL = /\/api\/tasks\/[^/?]+(?:\?|$)/;
-const SAVE_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+// M5 final fix C: a save reads as its first eight characters (the whole UUID is
+// the title), so the unique-per-run part of a history line is " · <8 hex>".
+const SAVE_ID = / · [0-9a-f]{8}$/;
 
 // The chip once the build is validated and the review runs: the graph has
-// ended its invocation paused at `await_outcome`, Core's reason is the wait.
-const CHIP_AT_REVIEW = "LangGraph · deliver/1 · at await_outcome · waiting: agent working";
+// ended its invocation paused at `await_outcome`. M5 final fix C: the chip says
+// where it is in plain words; Core's wait ("agent working") is the timeline's
+// own line, written once.
+const CHIP_AT_REVIEW = "LangGraph · deliver/1 · waiting for an outcome";
 const CHIP_DONE = "LangGraph · deliver/1 · finished";
 
 // Agent text carrying HTML: every one of these must stay text. An `onerror`
@@ -280,7 +291,15 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   const current = nodes.locator("li[aria-current='step']");
   await expect(current).toHaveCount(1);
   await expect(current.locator(".node-name")).toHaveText("await_outcome");
-  await expect(current).toContainText("Waiting: agent working");
+  // M5 final fix C: the wait is written once, on the timeline's own line; the
+  // chip and the panel do not repeat it, and the current node is not its own next.
+  await expect(page.getByText("agent working"), "the wait is written more than once").toHaveCount(1);
+  await expect(page.locator("p.waiting", { hasText: "Waiting: agent working" })).toHaveCount(1);
+  await expect(current).not.toContainText("agent working");
+  await expect(current).not.toContainText("next:");
+  await expect(chip).not.toContainText("agent working");
+  await expect(chip).not.toContainText("await_outcome");
+  // end M5 final fix C
   expect(graphRequests.length, "opening the panel makes its request").toBeGreaterThanOrEqual(1);
   const history = panel.getByRole("list", { name: "Recent graph saves" });
   await expect(history.getByRole("listitem").first()).toBeVisible();
@@ -303,9 +322,10 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
     current_line: (await current.innerText()).split("\n").filter(Boolean),
     // The newest saves first; the save ids (unique per run) are not facts.
     history: (await history.getByRole("listitem").allInnerTexts()).map((t) =>
-      t.replace(SAVE_ID, "<save>"),
+      t.replace(SAVE_ID, " · <save>"),
     ),
     waiting_line: await page.locator("p.waiting").first().innerText(),
+    agent_working_written: await page.getByText("agent working").count(), // M5 final fix C
   });
 
   // 6. Settings (desktop): the acceptance that admitted the delivery, every
@@ -365,6 +385,9 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
       exec.version = LONG_VERSION;
       exec.waiting_on = { ...exec.waiting_on, reason: LONG_REASON, step_id: LONG_ID };
     }
+    // M5 final fix C: the wait is written once now, on the timeline's own line:
+    // that is where a long reason must wrap.
+    if (body.delivery?.open_step) body.delivery.waiting_reason = LONG_REASON;
     await route.fulfill({ status: real.status(), contentType: "application/json", json: body });
   });
   await page.route(GRAPH_URL, async (route) => {
@@ -383,9 +406,13 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   await expect(longChip).toContainText(LONG_VERSION);
   const longPanel = page.getByRole("region", { name: "Graph" });
   await longPanel.getByRole("button", { name: "Show graph" }).click();
-  await expect(
-    longPanel.getByRole("list", { name: "Recent graph saves" }).getByText(LONG_SAVE),
-  ).toBeVisible();
+  // M5 final fix C: a save reads as its first eight characters; the title has
+  // the whole (very long) id.
+  const longHistory = longPanel.getByRole("list", { name: "Recent graph saves" });
+  await expect(longHistory.getByText("1f0abcde", { exact: true })).toBeVisible();
+  await expect(longHistory.locator(`[title="${LONG_SAVE}"]`)).toHaveCount(1);
+  await expect(page.locator("p.waiting", { hasText: LONG_REASON })).toBeVisible();
+  // end M5 final fix C
   await expect(longPanel.getByRole("list", { name: "Graph nodes" }).locator(".node-name").last()).toHaveText(
     LONG_ID,
   );

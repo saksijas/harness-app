@@ -3,15 +3,22 @@
 // delivery (or an older server that sends no executor) has no panel and
 // makes no request. The nodes are one vertical list (phone first): the phases
 // in recipe order with the current node marked `aria-current="step"`, then
-// `await_outcome` with its wait and the link to its question, then the last
-// ten graph saves as positions. Everything shown is Core's rows or node names,
-// as text: no agent or GitHub text is here.
+// `await_outcome` with the link to its question, then the last ten graph saves
+// as positions. Everything shown is Core's rows or node names, as text: no
+// agent or GitHub text is here.
+//
+// M5 final fix C: the wait itself ("agent working") is the timeline's line, not
+// the panel's: the panel keeps only "Open the question" when the wait has one.
+// An executor that cannot run is the exception: its reason stays, with a "see
+// switchboard doctor" hint unless the reason already says so. The current node
+// is not listed as its own `next`, and a graph save reads node, step id and the
+// first eight characters of its save id (the title has the rest).
 import { useState } from "react";
 import { Link } from "react-router";
 import { useWorkflowGraph } from "../api/queries";
 import type { Executor, GraphOut, WaitingOn } from "../api/types";
+import { AWAIT, END, mentionsDoctor, shortId } from "../lib/executor"; // M5 final fix C
 
-const END = "__end__";
 const HISTORY_SHOWN = 10;
 
 export function GraphPanel({
@@ -58,19 +65,31 @@ function GraphBody({ id, workflowId }: { id: string; workflowId: string }) {
   return <Body id={id} graph={graph.data} />;
 }
 
-function Waiting({ wait }: { wait: WaitingOn }) {
+// M5 final fix C: only the link, and only when the wait has a question.
+function QuestionLink({ wait }: { wait: WaitingOn }) {
+  if (!wait.question_id) return null;
   return (
     <p className="small waiting">
-      Waiting: {wait.reason}
-      {wait.question_id && (
-        <>
-          {" · "}
-          <Link to={`/questions/${encodeURIComponent(wait.question_id)}`}>Open the question</Link>
-        </>
+      <Link to={`/questions/${encodeURIComponent(wait.question_id)}`}>Open the question</Link>
+    </p>
+  );
+}
+
+// M5 final fix C: an executor that cannot run says why, and where to look.
+function Unavailable({ wait }: { wait: WaitingOn | null }) {
+  const reason = wait?.reason ?? "";
+  return (
+    <p className="small warn unavailable">
+      {reason}
+      {!mentionsDoctor(reason) && (
+        <span className="muted doctor-hint">
+          {reason ? " · " : ""}see <code>switchboard doctor</code> (executor)
+        </span>
       )}
     </p>
   );
 }
+// end M5 final fix C
 
 function Body({ id, graph }: { id: string; graph: GraphOut }) {
   const nodes = graph.nodes ?? [];
@@ -78,12 +97,18 @@ function Body({ id, graph }: { id: string; graph: GraphOut }) {
   const position = graph.position;
   const here = position?.node ?? null;
   const wait = position?.waiting_on ?? null;
-  const next = position?.next ?? [];
-  const atAwait = here === "await_outcome";
+  // M5 final fix C: the current node is not its own next.
+  const next = (position?.next ?? []).filter((n) => n !== here);
+  const atAwait = here === AWAIT;
+  // M5 final fix C: a finished workflow has nothing left to run.
+  const unavailable = position?.available === false && here !== END;
   return (
     <div id={id} className="graph-body">
       {graph.graph && <p className="muted small wrap">{graph.graph}</p>}
-      {wait && !atAwait && <Waiting wait={wait} />}
+      {/* M5 final fix C */}
+      {unavailable && <Unavailable wait={wait} />}
+      {wait && !atAwait && <QuestionLink wait={wait} />}
+      {/* end M5 final fix C */}
       <ol className="graph-nodes stacked" aria-label="Graph nodes">
         {nodes.map((n) => {
           const current = n.name === here;
@@ -97,7 +122,8 @@ function Body({ id, graph }: { id: string; graph: GraphOut }) {
               {current && next.length > 0 && (
                 <span className="muted small wrap"> next: {next.join(", ")}</span>
               )}
-              {n.kind === "await" && atAwait && wait && <Waiting wait={wait} />}
+              {/* M5 final fix C: the link only, not the wait's reason */}
+              {n.kind === "await" && atAwait && wait && <QuestionLink wait={wait} />}
             </li>
           );
         })}
@@ -125,7 +151,10 @@ function Body({ id, graph }: { id: string; graph: GraphOut }) {
               {p.save_id && (
                 <>
                   {" · "}
-                  <span className="muted wrap">{p.save_id}</span>
+                  {/* M5 final fix C: eight characters; the title keeps the whole id */}
+                  <span className="muted wrap" title={p.save_id}>
+                    {shortId(p.save_id)}
+                  </span>
                 </>
               )}
             </li>

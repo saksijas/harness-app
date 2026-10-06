@@ -11,6 +11,13 @@
  *    accounts table (explicit roles and data-labels).
  * 7. The section offers an action (it is read-only: the setting changes in
  *    switchboard.yaml, the repair is a CLI).
+ *
+ * M5 final fix C (product review), failure modes written first:
+ * 8. "New deliveries get" reads "langgraph (setting)": the word the API sends
+ *    for "because delivery.executor says so" means nothing to the operator. It
+ *    reads "(delivery.executor)". Any other reason (a failed acceptance, a
+ *    missing graph) is shown exactly as sent, and a reason that merely
+ *    contains the word is not rewritten.
  */
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -29,6 +36,27 @@ test("the setting, what new admissions get and why", async () => {
   expect(admissions?.textContent).toContain("python");
   expect(admissions?.textContent).toContain("delivery.executor is python");
 });
+
+// M5 final fix C
+test("the reason 'setting' is shown as delivery.executor", async () => {
+  mockApi({ [ROUTE]: () => json(executorStatus({ new_admissions: "langgraph", reason: "setting" })) });
+  renderPage(<ExecutorSettings />);
+  const section = await screen.findByRole("region", { name: /workflow executor/i });
+  const admissions = within(section).getByText(/new deliveries/i).parentElement;
+  expect(admissions?.textContent).toBe("New deliveries getlanggraph (delivery.executor)");
+  expect(section.textContent).not.toContain("(setting)");
+});
+
+test("another reason is shown exactly as sent", async () => {
+  for (const reason of ["langgraph unavailable: not started", "settings changed", "default"]) {
+    mockApi({ [ROUTE]: () => json(executorStatus({ new_admissions: "python", reason })) });
+    const { unmount } = renderPage(<ExecutorSettings />);
+    const section = await screen.findByRole("region", { name: /workflow executor/i });
+    expect(within(section).getByText(/new deliveries/i).parentElement?.textContent).toContain(`python (${reason})`);
+    unmount();
+  }
+});
+// end M5 final fix C
 
 test("a failed check shows its fix as text, and a passing check none", async () => {
   mockApi({
