@@ -3,6 +3,7 @@ import { useAccountChecks, useCheckAccount, useMe, useRepos } from "../api/queri
 import type { Account, Repo } from "../api/types";
 import { AddRepo } from "../components/AddRepo";
 import { GithubLogin } from "../components/GithubLogin"; // M3c github login
+import { ExecutorSettings } from "../components/ExecutorSettings"; // M5 Task 11
 import { LinearCard } from "../components/LinearCard"; // M4L Task 12
 
 /** M2b label, for an account payload from before M3c (no `status`).
@@ -186,6 +187,9 @@ export function Settings({ checkPollMs }: Props = {}) {
         {repos.data?.map((r) => <RepoDelivery key={r.alias} repo={r} />)}
         {/* end M4 Task 19 */}
         <AddRepo />
+        {/* M5 Task 11 */}
+        <ExecutorSettings />
+        {/* end M5 Task 11 */}
         <h2>App</h2>
         <p className="muted small">Switchboard {__APP_VERSION__}</p>
       </section>

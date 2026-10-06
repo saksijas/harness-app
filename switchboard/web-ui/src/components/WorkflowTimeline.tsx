@@ -10,6 +10,8 @@ import type {
   Validation,
   Verdict,
 } from "../api/types";
+import { ExecutorChip } from "./ExecutorChip"; // M5 Task 11
+import { GraphPanel } from "./GraphPanel"; // M5 Task 11
 import { PrLink } from "./PrLink";
 import { QuestionCard } from "./QuestionCard";
 
@@ -112,6 +114,14 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
       {delivery.open_step && delivery.waiting_reason && (
         <p className="waiting">Waiting: {delivery.waiting_reason}</p>
       )}
+      {/* M5 Task 11: the executor, and its graph (collapsed, LangGraph only) */}
+      {delivery.executor && (
+        <p className="small executor-line">
+          <ExecutorChip executor={delivery.executor} />
+        </p>
+      )}
+      <GraphPanel workflowId={delivery.id} executor={delivery.executor} />
+      {/* end M5 Task 11 */}
       {candidates.isError && <p role="alert">{candidates.error.message}</p>}
       <ol className="rail" aria-label="Delivery phases">
         <li className="phase phase-brief">
