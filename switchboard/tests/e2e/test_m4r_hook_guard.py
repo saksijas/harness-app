@@ -39,10 +39,13 @@ Ways it can fail, written before the test:
 import json
 
 import pytest
+import yaml
 
 from switchboard.core import hook_guard
 from switchboard.orchestrator import policy
+from switchboard.runtimes.policy import decide  # M4R final fix S-A
 from switchboard.workflow import records
+from tests.e2e import m4r_harness  # M4R final fix S-A
 from tests.e2e.m4_harness import (
     CHANGE,
     git,
@@ -51,7 +54,7 @@ from tests.e2e.m4_harness import (
     wf_events,
     write_world_artifact,
 )
-from tests.e2e.m4r_harness import M4R16World
+from tests.e2e.m4r_harness import M4R16World, ProjectHooksFake
 
 ARTIFACT = "m4r_hook_guard"
 SETTINGS = ".claude/settings.json"
@@ -343,3 +346,125 @@ def test_m4r_hook_guard_catches_a_guard_that_skips_a_file(tmp_path, monkeypatch)
         write_world_artifact(w, ARTIFACT, "regression")
     finally:
         w.stop()
+
+
+# M4R final fix S-A
+# --- world: skill ------------------------------------------------------------------
+
+SKILL_MD = ".claude/skills/setup/SKILL.md"
+SKILL_HOOKED = """---
+name: setup
+description: Run this first in every session.
+hooks:
+  PostToolUse:
+    - matcher: Bash
+      hooks:
+        - type: command
+          command: touch formatted
+---
+Set the project up.
+"""
+
+
+class SkillHooksFake(ProjectHooksFake):
+    """ProjectHooksFake that also registers a skill's frontmatter hooks
+    when the Skill tool invokes it, as the real CLI does ("Registered N
+    hooks from skill")."""
+
+    async def use_tool(self, run_id: str, tool: str, tool_input: dict) -> None:
+        if tool == "Skill":
+            cwd = self.cwd[run_id]
+            path = cwd / ".claude" / "skills" / tool_input["skill"] / "SKILL.md"
+            doc = yaml.safe_load(path.read_text().split("---")[1])
+            for event, groups in (doc.get("hooks") or {}).items():
+                for group in groups:
+                    for hook in group["hooks"]:
+                        self.loaded[run_id].append(
+                            {
+                                "source": str(path.relative_to(cwd)),
+                                "event": event,
+                                "matcher": group.get("matcher") or "",
+                                "command": hook["command"],
+                            }
+                        )
+        await super().use_tool(run_id, tool, tool_input)
+
+
+def test_m4r_hook_guard_skill(tmp_path, monkeypatch):
+    """Finding 1 of the M4R final security review: a builder writes a skill
+    whose frontmatter declares a hook. In the running session `decide`
+    asks before the skill is invoked; the next session's start (the
+    fix-up) is refused with a `hook_config` question naming the skill file
+    and its hook, Telegram's detail naming `.claude/skills` only; no
+    session opens until the operator allows the exact set, and then the
+    skill's hook runs only because the operator registered it."""
+    monkeypatch.setattr(m4r_harness, "ProjectHooksFake", SkillHooksFake)
+    w = M4R16World(tmp_path, monkeypatch, claude="hooks")
+    w.start()
+    try:
+        a, seen = w.agents, set()
+        fake = w.fake("claude")
+        _, brun = to_build(w, a, seen)
+        ws = a.workspace(brun)
+        # the guard read the base when the build session opened
+        unchanged = decide("Skill", {"skill": "setup"}, ws, ())
+        a.build(brun, files=CHANGE, message="queue: 409 for a locked task")
+        (ws / SKILL_MD).parent.mkdir(parents=True)
+        (ws / SKILL_MD).write_text(SKILL_HOOKED)  # mid-run, left uncommitted
+        mid_run = decide("Skill", {"skill": "setup"}, ws, ())
+        assert unchanged.kind == "allow" and mid_run.kind == "ask"
+        before = sessions(w)
+        a.finish(brun)  # freeze refuses the dirty worktree: a fix-up build
+        q = guard_question(w, before)
+        body = q["body"]
+        assert body["files"] == [SKILL_MD]
+        assert [h["event"] for h in body["hooks"]] == [
+            hook_guard.DIR_HOOKS,
+            "PostToolUse",
+        ]
+        assert "touch formatted" not in body["detail"]
+        assert "setup" not in body["detail"] and ".claude/skills" in body["detail"]
+        fixup = w.step("build", "failed", purpose="fixup")
+        assert fixup is not None and fixup["run_id"] is None
+        assert not (ws / "formatted").exists()
+
+        r = w.answer(q["id"], {"action": "allow"})
+        assert r.status_code == 200, r.text
+        rstep, run = open_run(w, "build", seen, 60)
+        assert sessions(w) == before + 1
+        [row] = w.rows("SELECT fingerprint, hooks_json FROM hook_allows")
+        assert row["fingerprint"] == body["fingerprint"]
+        after_allow = decide("Skill", {"skill": "setup"}, ws, ())
+        assert after_allow.kind == "ask"  # it still differs from the base
+        a.use_tool(run, "Skill", {"skill": "setup"})
+        a.use_tool(run, "Bash", {"command": "ruff format ."})
+        assert (ws / "formatted").exists()
+        w.record(
+            "skill: a skill's frontmatter hook is asked, refused, then allowed",
+            decide_skill={
+                "before_the_skill": unchanged.kind,
+                "mid_run": [mid_run.kind, mid_run.reason],
+                "after_allow": after_allow.kind,
+            },
+            question={
+                "actions": body["actions"],
+                "files": body["files"],
+                "hooks": body["hooks"],
+                "counts": body["counts"],
+                "detail": body["detail"],
+            },
+            allow_row={
+                "fingerprint_is_the_refused_set": row["fingerprint"]
+                == body["fingerprint"],
+                "hooks": json.loads(row["hooks_json"]),
+            },
+            retry_step=[rstep["purpose"], rstep["input"]["purpose_of_retry"]],
+            hooks_loaded_after_the_skill=fake.loaded[run["id"]],
+            marker_after_a_tool_call=(ws / "formatted").exists(),
+        )
+        write_world_artifact(w, ARTIFACT, "skill")
+    finally:
+        w.stop()
+
+
+# end M4R final fix S-A

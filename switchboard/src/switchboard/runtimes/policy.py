@@ -374,6 +374,28 @@ def _readonly_bash(command: str, cwd: Path, *, allow_git: bool = True) -> bool:
     return True
 
 
+# M4R final fix S-A
+ASK_SKILL_CHANGED = (
+    "the build worktree's skills, agents or commands differ from the"
+    " delivery's base, and a skill can register hooks that run outside these"
+    " checks"
+)
+
+
+def _skills_changed(cwd: Path) -> bool:
+    """hook_guard.dirs_differ, compared live with the base the guard read
+    for this worktree; per worktree, not per skill, because the CLI resolves
+    a Skill name by a command's name, its frontmatter name or an alias, so
+    any changed file can answer to an unchanged skill's name. A cwd the
+    guard never read (plan and review checkouts) keeps the old rule."""
+    from switchboard.core import hook_guard  # core imports runtimes
+
+    return hook_guard.dirs_differ(cwd) is True
+
+
+# end M4R final fix S-A
+
+
 def decide(
     tool_name: str,
     tool_input: dict[str, Any],
@@ -409,6 +431,12 @@ def decide(
     if tool_name == "Skill":
         skill = tool_input.get("skill") if isinstance(tool_input, dict) else None
         ok = isinstance(skill, str) and SKILL_NAME.fullmatch(skill) is not None
+        # M4R final fix S-A: a skill can register hooks the CLI runs itself
+        # (never through decide). Ask while anything under the worktree's
+        # .claude/{skills,agents,commands} differs from the delivery's base.
+        if ok and _skills_changed(cwd):
+            return Decision("ask", ASK_SKILL_CHANGED)
+        # end M4R final fix S-A
         return Decision("allow") if ok else Decision("ask")
     if not isinstance(tool_input, dict):
         tool_input = {}

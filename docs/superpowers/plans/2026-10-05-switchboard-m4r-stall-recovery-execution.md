@@ -216,7 +216,7 @@ Task 17):
 | 6 recovery | `test_m4r_recovery.py` (2) | `m4r_recovery` | `cae9d293560a` |
 | 7 usage and caps | `test_m4r_usage_caps.py` (5) | `m4r_usage_caps` | `76218d2a65a6` |
 | 8 hooks | `test_m4r_hooks.py` (2) | `m4r_hooks` | `89ff3e6f6647` |
-| 9 hook guard | `test_m4r_hook_guard.py` (3) | `m4r_hook_guard` | `64000e80dfb0` |
+| 9 hook guard | `test_m4r_hook_guard.py` (4; world `skill` added by M4R final fix S-A) | `m4r_hook_guard` | `154f14404129` (was `64000e80dfb0`) |
 | 10 phone (Playwright) | `web-ui/e2e/m4r.spec.ts`, `tests/e2e/m4r_server.py` | `m4r_browser` | `bc954bc42168` |
 | harness smoke | `test_m4r_harness_smoke.py` (1) | `m4r_harness_smoke` | `e7da37598684` |
 
