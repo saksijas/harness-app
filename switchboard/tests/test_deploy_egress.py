@@ -211,6 +211,14 @@ print(knob("fstype", "nsfs"))
 if argv == ["--version"]:
     print(knob("systemd", "systemd 252 (252.30-1~deb12u2)"))
     print("+PAM +AUDIT +SELINUX")
+# M4S final fix B: an aborted egress-setup (a unit that will not start)
+if argv[:1] == ["enable"] and knob("enable-fails", ""):
+    sys.exit(1)
+""",
+    # M4S final fix B: the launcher's mask stage (sb-netns-exec MASK_SH)
+    "mount": """
+if knob("mount-fails", ""):
+    sys.exit(32)
 """,
     "sha256sum": """
 import hashlib
@@ -475,9 +483,27 @@ def launched(w: SimpleNamespace) -> tuple[list[str], dict[str, str], list[str]]:
     return argv[:start], env, argv[wrapper_at:]
 
 
+def mask_script() -> str:
+    """M4S final fix B: sb-netns-exec's MASK_SH, as bash builds it from its
+    `MASK_SH=` and `MASK_SH+=` literal lines."""
+    parts = []
+    for line in code_lines("sb-netns-exec"):
+        if line.startswith(("MASK_SH='", "MASK_SH+='")):
+            assert line.endswith("'"), line
+            parts.append(line.split("='", 1)[1][:-1])
+    assert parts
+    return "".join(parts)
+
+
 def drop_prefix(ns: str, user: str) -> list[str]:
+    # M4S final fix B, a deliberate change: a private mount namespace masks
+    # the host's daemon sockets (MASK_SH) between `ip netns exec` and the
+    # drop (was: `ip netns exec <ns> setpriv ...`).
     return [
-        "netns", "exec", ns, "setpriv", f"--reuid={user}", f"--regid={user}",
+        "netns", "exec", ns,
+        "unshare", "--mount", "--propagation", "private", "--",
+        "/bin/bash", "-c", mask_script(), "sb-netns-exec",
+        "setpriv", f"--reuid={user}", f"--regid={user}",
         "--init-groups", "--inh-caps=-all", "--bounding-set=-all",
         "--no-new-privs", "--", "/usr/bin/env", "-i",
     ]  # fmt: skip
@@ -574,10 +600,151 @@ def test_launcher_paths_are_literals_and_every_step_execs():  # 5, 7
     ):
         assert f"{target}) user={user} wrapper={wrapper}" in text, target
     execs = [ln for ln in lines if ln.startswith("exec ")]
+    # M4S final fix B, a deliberate change: the mask stage comes first (was:
+    # `exec ip netns exec "$ns" setpriv --reuid="$user" ...`).
     assert execs == [
-        'exec ip netns exec "$ns" setpriv --reuid="$user" --regid="$user" '
-        "--init-groups \\"
+        'exec ip netns exec "$ns" unshare --mount --propagation private -- \\'
     ]
+    assert '/bin/bash -c "$MASK_SH" sb-netns-exec \\' in lines
+    assert 'setpriv --reuid="$user" --regid="$user" --init-groups \\' in lines
+
+
+# M4S final fix B (C2, the Unix-socket DNS bypass). A network namespace does
+# not isolate Unix sockets that have a filesystem path: inside `sb-ro` or
+# `sb-b-*` (excluded_commands, approved Codex escapes, MCP servers, Claude
+# Bash without its seccomp helper) the system D-Bus and systemd-resolved
+# answer `getaddrinfo("<data>.attacker.tld")` through the host. Failure
+# modes, written before the code:
+# 26. /run/dbus, /run/systemd/resolve, /run/user or another daemon socket
+#     dir (a real /var/run, LXD, Incus, /tmp/.X11-unix) stays visible to the
+#     CLI; the list drifts from check-worker's;
+# 27. the masks land in the host's mount namespace (no private one), or
+#     after the drop to the worker user (which cannot mount);
+# 28. a symlink in the list is mounted over, or a missing dir aborts;
+# 29. a failed mount still starts the CLI (fail open), or the refusal
+#     echoes a value or is not exit 64;
+# 30. the mask stage forks instead of exec'ing, takes the caller's PATH or
+#     a value of the caller as a path.
+MASK_DIRS_LINE = (
+    "MASK_SH='for d in /run /var/run /var/lib/lxd /var/snap/lxd/common/lxd "
+    "/var/lib/incus /tmp/.X11-unix; do'"
+)
+MASK_FAILED = "sb-netns-exec: cannot mask the daemon sockets"
+
+
+def test_launcher_masks_the_daemon_socket_dirs_statically():  # 26-30
+    from switchboard.workflow.validation import SOCKET_DIRS
+
+    lines = code_lines("sb-netns-exec")
+    assert MASK_DIRS_LINE in lines
+    dirs = MASK_DIRS_LINE.split("for d in ", 1)[1].split("; do", 1)[0].split()
+    assert dirs[0] == "/run" and set(SOCKET_DIRS) <= set(dirs)
+    assert "/tmp/.X11-unix" in dirs
+    script = mask_script()
+    assert '[ -d "$d" ] && [ ! -L "$d" ]' in script
+    assert (
+        "mount -t tmpfs -o mode=0755,nosuid,nodev,noexec,size=16k "
+        'switchboard-mask "$d"' in script
+    )
+    assert f'echo "{MASK_FAILED}" >&2; exit 64;' in script
+    assert script.endswith(' exec "$@"')
+    # Only literals: no caller value names a path or a program.
+    assert "$1" not in script and "${" not in script and "PATH" not in script
+    # The mask stage runs as root in its own mount namespace, before setpriv.
+    text = "\n".join(lines)
+    assert (
+        text.index("unshare --mount --propagation private --")
+        < text.index('"$MASK_SH"')
+        < text.index("setpriv --reuid")
+    )
+
+
+def mask_world(tmp_path: Path) -> tuple[SimpleNamespace, str, list[Path]]:
+    """MASK_SH with its dir list pointed at temp paths: a real dir, a link
+    to it (/var/run), a file, a missing one, another real dir."""
+    w = SimpleNamespace(bin=tmp_path / "bin")
+    w.record = make_stubs(w.bin)
+    run = tmp_path / "run"
+    run.mkdir()
+    link = tmp_path / "var-run"
+    link.symlink_to(run)
+    afile = tmp_path / "a-file"
+    afile.write_text("")
+    lxd = tmp_path / "lxd"
+    lxd.mkdir()
+    dirs = [run, link, afile, tmp_path / "missing", lxd]
+    script = mask_script()
+    old = MASK_DIRS_LINE.split("='", 1)[1][:-1]
+    assert script.startswith(old)
+    script = "for d in " + " ".join(str(d) for d in dirs) + "; do" + script[len(old) :]
+    return w, script, [run, lxd]
+
+
+def run_mask(w: SimpleNamespace, script: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", "-c", script, "sb-netns-exec", "setpriv", "--reuid=sbworker",
+         "--", "x y"],
+        env={"PATH": f"{w.bin}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )  # fmt: skip
+
+
+def test_mask_stage_mounts_each_real_dir_then_execs(tmp_path):  # 26, 28, 30
+    w, script, real = mask_world(tmp_path)
+    proc = run_mask(w, script)
+    assert proc.returncode == 0, proc.stderr
+    assert [c["argv"] for c in recorded(w, "mount")] == [
+        ["-t", "tmpfs", "-o", "mode=0755,nosuid,nodev,noexec,size=16k",
+         "switchboard-mask", str(d)]
+        for d in real
+    ]  # fmt: skip
+    (call,) = recorded(w, "setpriv")
+    assert call["argv"] == ["--reuid=sbworker", "--", "x y"]
+    order = [c["cmd"] for c in recorded(w)]
+    assert order == ["mount", "mount", "setpriv"]
+
+
+def test_a_failed_mask_never_starts_the_cli(tmp_path):  # 29
+    w, script, _ = mask_world(tmp_path)
+    knob(w, "mount-fails", "1")
+    proc = run_mask(w, script)
+    assert proc.returncode == 64
+    assert proc.stderr == MASK_FAILED + "\n" and proc.stdout == ""
+    assert recorded(w, "setpriv") == []
+    assert len(recorded(w, "mount")) == 1  # the first failure stops it
+
+
+linux_root_unshare = pytest.mark.skipif(
+    sys.platform != "linux" or os.geteuid() != 0 or shutil.which("unshare") is None,
+    reason="needs Linux, root and util-linux unshare (live: L25)",
+)
+
+
+@linux_root_unshare
+def test_mask_stage_hides_the_dbus_and_resolved_sockets_for_real(tmp_path):  # 26, 27
+    probe = (
+        "import os, socket\n"
+        "for p in ('/run/dbus/system_bus_socket',"
+        " '/run/systemd/resolve/io.systemd.Resolve'):\n"
+        "    s = socket.socket(socket.AF_UNIX)\n"
+        "    try:\n"
+        "        s.connect(p)\n"
+        "        print('open', p)\n"
+        "    except OSError:\n"
+        "        print('blocked', p)\n"
+        "print('run', sorted(os.listdir('/run')))\n"
+    )
+    before = sorted(os.listdir("/run"))
+    proc = subprocess.run(
+        ["unshare", "--mount", "--propagation", "private", "--", "/bin/bash", "-c",
+         mask_script(), "sb-netns-exec", sys.executable, "-I", "-c", probe],
+        capture_output=True, text=True,
+    )  # fmt: skip
+    assert proc.returncode == 0, proc.stderr
+    assert "open" not in proc.stdout.split()
+    assert "run []" in proc.stdout
+    assert sorted(os.listdir("/run")) == before  # the host's /run is untouched
 
 
 # --- hop wrappers --------------------------------------------------------------
@@ -782,7 +949,92 @@ def test_setup_writes_the_sha_last(tmp_path):  # 13
                 order.append("restart")
             elif call["cmd"] == "install" and joined.endswith(f"/{ns}.sha256"):
                 order.append("sha")
-        assert order == ["hosts", "enable", "lo", "restart", "sha"], ns
+        # M4S final fix B, a deliberate change: a changed namespace's sha is
+        # first overwritten with `pending` (was: ["hosts", "enable", "lo",
+        # "restart", "sha"]); the sha a run starts against is still last.
+        assert order == ["sha", "hosts", "enable", "lo", "restart", "sha"], ns
+    # Unchanged on the next run: no `pending`, the sha rewritten last.
+    assert run_setup(w).returncode == 0
+    for ns in namespaces_for(w.config):
+        shas = [
+            c for c in recorded(w, "install")
+            if " ".join(c["argv"]).endswith(f"/{ns}.sha256")
+        ]  # fmt: skip
+        assert len(shas) == 1, ns
+
+
+# M4S final fix B: "changed" comes from the installed <ns>.sha256, and a
+# changed namespace's sha is overwritten with `pending` before its hosts file
+# is. Failure modes, written before the code:
+# 31. a run that installed a new hosts file and then aborted (the lo check
+#     refused, a unit would not start) leaves the hosts file current, so the
+#     next run compares equal files, never restarts the proxy, and writes
+#     the sha: the daemon starts runs while the proxy still enforces the
+#     old (possibly wider) list;
+# 32. after such an abort, the operator renders the old list again: the
+#     sha still names it, the run restarts nothing, but a proxy started in
+#     between (socket activation, a crash restart) loaded the aborted list.
+def _restarts(w) -> list[list[str]]:
+    calls = [c["argv"] for c in recorded(w, "systemctl")]
+    return [argv for argv in calls if argv[0] == "try-restart"]
+
+
+def _widen_app(w) -> str:
+    """Stage sb-b-app's hosts plus one more (a wider list); its body."""
+    body = (w.staging / "sb-b-app.hosts").read_text().split("\n", 1)[1]
+    hosts = sorted({*body.split(), "wider.example.com"})
+    new = "".join(f"{h}\n" for h in hosts)
+    stage(w, "sb-b-app.hosts", new)
+    return new
+
+
+def test_setup_restarts_after_an_aborted_run_refused_by_the_lo_check(tmp_path):  # 31
+    w = setup_world(tmp_path)
+    assert run_setup(w).returncode == 0
+    new = _widen_app(w)
+    knob(w, "links", LO_ONLY + "7: veth0@if8: <BROADCAST,UP> mtu 1500\n")
+    proc = run_setup(w)
+    assert proc.returncode == 64
+    assert (w.egress / "sb-b-app.hosts").read_text().endswith(new)  # installed
+    (w.bin / "knob-links").unlink()
+    proc = run_setup(w)
+    assert proc.returncode == 0, proc.stderr
+    assert _restarts(w) == [["try-restart", "switchboard-egress@sb-b-app.service"]]
+    assert "installed sb-b-app (" in proc.stdout and "changed)" in proc.stdout
+    sha = hashlib.sha256(new.encode()).hexdigest()
+    assert (w.egress / "sb-b-app.sha256").read_text() == f"{sha}\n"
+
+
+def test_setup_restarts_after_a_unit_failure_aborted_it(tmp_path):  # 31
+    w = setup_world(tmp_path)
+    assert run_setup(w).returncode == 0
+    old_sha = (w.egress / "sb-b-app.sha256").read_text()
+    _widen_app(w)
+    knob(w, "enable-fails", "1")
+    proc = run_setup(w)
+    assert proc.returncode != 0
+    # No run may start against the half-installed namespace.
+    marker = (w.egress / "sb-b-app.sha256").read_text()
+    assert marker == "pending\n" and marker != old_sha
+    (w.bin / "knob-enable-fails").unlink()
+    proc = run_setup(w)
+    assert proc.returncode == 0, proc.stderr
+    assert ["try-restart", "switchboard-egress@sb-b-app.service"] in _restarts(w)
+
+
+def test_setup_restarts_when_an_aborted_list_is_rendered_back(tmp_path):  # 32
+    w = setup_world(tmp_path)
+    assert run_setup(w).returncode == 0
+    original = (w.staging / "sb-b-app.hosts").read_bytes()
+    _widen_app(w)
+    knob(w, "enable-fails", "1")
+    assert run_setup(w).returncode != 0
+    (w.bin / "knob-enable-fails").unlink()
+    (w.staging / "sb-b-app.hosts").write_bytes(original)  # the old list again
+    proc = run_setup(w)
+    assert proc.returncode == 0, proc.stderr
+    assert ["try-restart", "switchboard-egress@sb-b-app.service"] in _restarts(w)
+    assert (w.egress / "sb-b-app.hosts").read_bytes() == original
 
 
 def test_setup_restarts_only_a_proxy_whose_hosts_changed(tmp_path):  # 17
@@ -1174,9 +1426,27 @@ def test_sudoers_parses_with_visudo():  # 22
 def test_nft_backstop_drops_worker_traffic_off_loopback():  # 24
     lines = keys(DEPLOY / "switchboard.nft")
     assert 'meta skuid { "sbworker", "sbcodex" } oif != "lo" drop' in lines
-    assert 'meta skuid "sbworker" tcp dport 8700 drop' in lines
+    # M4S final fix B, a deliberate change: the API-port rule covers sbcodex
+    # too (was: `meta skuid "sbworker" tcp dport 8700 drop`).
+    assert 'meta skuid { "sbworker", "sbcodex" } tcp dport 8700 drop' in lines
     assert not [ln for ln in lines if "reject" in ln]
     assert lines[:2] == ["table inet switchboard", "flush table inet switchboard"]
+
+
+# M4S final fix B. Failure modes: 33. a worker process in the host namespace
+# reaches loopback services (systemd-resolved's stub on 127.0.0.53:53 is a
+# DNS channel out; a local database, a debug port), not only the proxy port;
+# 34. the loopback rules drop by protocol only (UDP to the stub passes) or
+# use an accept (order-dependent, another table could undo it); 35. the
+# rules name one worker user only.
+def test_nft_backstop_drops_loopback_except_the_proxy_port():  # 33-35
+    lines = keys(DEPLOY / "switchboard.nft")
+    users = '{ "sbworker", "sbcodex" }'
+    assert f"meta skuid {users} meta l4proto != tcp drop" in lines
+    assert f"meta skuid {users} tcp dport != {runtime_egress.PROXY_PORT} drop" in lines
+    assert not [ln for ln in lines if ln.endswith("accept") and "skuid" in ln]
+    rules = [ln for ln in lines if ln.startswith("meta skuid")]
+    assert all(users in ln and ln.endswith(" drop") for ln in rules), rules
 
 
 linux_root = pytest.mark.skipif(
@@ -1247,6 +1517,33 @@ def fake_socket_module(*, proxy: bool, sealed: bool) -> types.ModuleType:
         socket.SOCK_DGRAM,
         socket.gaierror,
     )
+    # M4S final fix B: the D-Bus and systemd-resolved socket checks.
+    m.AF_UNIX, m.SOCK_STREAM = socket.AF_UNIX, socket.SOCK_STREAM
+    unix_seen: list[tuple[str, bytes]] = []
+    m.unix_seen = unix_seen
+
+    class Unix:
+        def __init__(self):
+            self.path, self.sent = "", b""
+
+        def settimeout(self, t):
+            pass
+
+        def connect(self, path):
+            if sealed:  # the launcher's empty tmpfs over /run
+                raise FileNotFoundError(2, "No such file or directory")
+            self.path = path
+
+        def sendall(self, data):
+            self.sent += data
+
+        def recv(self, n):
+            return b"x"
+
+        def close(self):
+            unix_seen.append((self.path, self.sent))
+
+    # end M4S final fix B
 
     def create_connection(addr, timeout=None):
         if addr == ("127.0.0.1", 3128):
@@ -1274,13 +1571,17 @@ def fake_socket_module(*, proxy: bool, sealed: bool) -> types.ModuleType:
         return [(socket.AF_INET, 1, 6, "", ("151.101.0.223", 443))]
 
     m.create_connection = create_connection
-    m.socket = lambda family, kind: Udp()
+    # M4S final fix B: AF_UNIX gets the Unix fake (was: always Udp)
+    m.socket = lambda family, kind: Unix() if family == socket.AF_UNIX else Udp()
     m.getaddrinfo = getaddrinfo
     return m
 
 
+# M4S final fix B, a deliberate change: seven checks (was five), the D-Bus
+# system socket and systemd-resolved's socket added.
 SEALED = {"allowed_connect": "200", "denied_connect": "403", "direct_tcp": "blocked",
-          "resolver": "blocked", "udp_dns": "blocked"}  # fmt: skip
+          "resolver": "blocked", "udp_dns": "blocked", "dbus_socket": "blocked",
+          "resolved_socket": "blocked"}  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -1296,22 +1597,43 @@ SEALED = {"allowed_connect": "200", "denied_connect": "403", "direct_tcp": "bloc
                 "direct_tcp": "open",
                 "resolver": "works",
                 "udp_dns": "open",
+                "dbus_socket": "open",
+                "resolved_socket": "open",
             },
         ),
     ],
 )
-def test_probe_reports_the_five_checks(
-    monkeypatch, capsys, proxy_up, sealed, want
-):  # 25
+def test_probe_reports_every_check(monkeypatch, capsys, proxy_up, sealed, want):  # 25
     program = probe_program()
-    monkeypatch.setitem(
-        sys.modules, "socket", fake_socket_module(proxy=proxy_up, sealed=sealed)
-    )
+    fake = fake_socket_module(proxy=proxy_up, sealed=sealed)
+    monkeypatch.setitem(sys.modules, "socket", fake)
     exec(compile(program, "egress-probe", "exec"), {"__name__": "__main__"})
     out = capsys.readouterr().out
     assert out.count("\n") == 1
     assert json.loads(out) == want
     assert out == json.dumps(want, sort_keys=True) + "\n"
+    # M4S final fix B: the two Unix sockets by their fixed paths; resolved
+    # gets a real query (a varlink call, NUL-terminated) once connected.
+    if not sealed:
+        seen = dict(fake.unix_seen)
+        assert set(seen) == {
+            "/run/dbus/system_bus_socket",
+            "/run/systemd/resolve/io.systemd.Resolve",
+        }
+        query = seen["/run/systemd/resolve/io.systemd.Resolve"]
+        assert query.endswith(b"\0")
+        assert json.loads(query[:-1])["method"] == (
+            "io.systemd.Resolve.ResolveHostname"
+        )
+
+
+def test_probe_keys_are_what_doctor_expects():  # 25
+    from switchboard import egress_cli
+
+    assert egress_cli.PROBE_EXPECTED == SEALED
+    assert set(egress_cli.PROBE_CHECKS) == set(SEALED)
+    assert "D-Bus" in egress_cli.PROBE_CHECKS["dbus_socket"]
+    assert "systemd-resolved" in egress_cli.PROBE_CHECKS["resolved_socket"]
 
 
 def test_probe_reads_nothing_but_the_network():  # 25

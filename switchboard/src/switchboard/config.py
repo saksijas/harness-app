@@ -15,6 +15,7 @@ from pydantic import (
     ConfigDict,  # M4 Task 1
     Field,
     PrivateAttr,  # M3c Task 9
+    ValidationError,  # M4S final fix B
     field_validator,
     model_validator,
 )
@@ -41,6 +42,15 @@ DEFAULT_DASHBOARD_DIR = Path(__file__).resolve().parents[2] / "web-ui" / "dist"
 DEFAULT_SANDBOX_DOMAINS: tuple[str, ...] = ()
 # end M4S Task 4
 # end M4S Task 3
+# M4S final fix B: the fix for a refused sandbox.network_allowed_domains
+# entry (config load) and for a non-empty list on a server (doctor).
+SANDBOX_DOMAINS_FIX = (
+    "list each host exactly, without `*`, in the egress.hosts of the repos "
+    "that need it (repos.yaml) and drop it from sandbox.network_allowed_domains; "
+    "on a server this list never reaches the namespace proxy, so run "
+    "`switchboard egress render` and the egress-setup step it prints afterwards"
+)
+# end M4S final fix B
 
 
 # M4S Task 19: model-provider credentials. A worker's model credential comes
@@ -306,6 +316,14 @@ class EgressSettings(BaseModel):
         default_factory=_default_model_hosts
     )
 
+    # M4S final fix B: `mode: off` written unquoted is YAML 1.1's false.
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _yaml_off(cls, v: Any) -> Any:
+        return "off" if v is False else v
+
+    # end M4S final fix B
+
     @field_validator("staging_dir")
     @classmethod
     def _staging_dir_absolute(cls, v: Path | None) -> Path | None:
@@ -452,7 +470,13 @@ class SandboxConfig(BaseModel):
     @field_validator("network_allowed_domains")
     @classmethod
     def _exact_domains(cls, v: list[str]) -> list[str]:
-        return validate_hosts(v, "sandbox.network_allowed_domains")
+        # M4S final fix B: the fix line with the refusal (an old wildcard
+        # entry is the usual case after the upgrade).
+        try:
+            return validate_hosts(v, "sandbox.network_allowed_domains")
+        except ValueError as exc:
+            raise ValueError(f"{exc}; fix: {SANDBOX_DOMAINS_FIX}") from None
+        # end M4S final fix B
 
     # end M4S Task 4
 
@@ -1180,6 +1204,33 @@ def load_config(config_dir: Path) -> Config:
     warn_network_validation(config.repos, repos_path)  # M4S Task 9
     config._remember_dir(config_dir, repos_sig)
     return config
+
+
+# M4S final fix B: a refused config as text for `serve`, `doctor` and every
+# other command (cli.main), instead of a traceback.
+def config_error_text(exc: ValidationError) -> str:
+    """One `<file> <setting>: <message>` per problem, joined with "; ".
+    Never the input value (pydantic's `input_value` would print a secret
+    set in the wrong place), no URL, no traceback."""
+    parts = []
+    errors = exc.errors(include_url=False, include_context=False, include_input=False)
+    for err in errors:
+        loc = [str(p) for p in err.get("loc", ())]
+        if exc.title == "Settings":
+            file = "switchboard.yaml"
+        elif loc[:1] == ["accounts"]:
+            file = "accounts.yaml"
+        elif loc[:1] == ["repos"]:
+            file = "repos.yaml"
+        else:
+            file = ""
+        where = " ".join(x for x in (file, ".".join(loc)) if x)
+        msg = str(err.get("msg", "")).removeprefix("Value error, ")
+        parts.append(f"{where}: {msg}" if where else msg)
+    return "; ".join(parts) or "invalid"
+
+
+# end M4S final fix B
 
 
 # M3c Task 6 fixes: `--config` defaults, so a printed fix line runs as

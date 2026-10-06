@@ -4,7 +4,8 @@
 # validation command of a candidate in its throwaway check checkout inside
 # bubblewrap: read-only /, the checkout writable, /tmp private, the accounts
 # root, the gh dir, (M4L) the Linear dir and the state dir masked by empty
-# tmpfs, no network (M4S: never; `network` must be 0), a fixed environment.
+# tmpfs, no network (M4S: never; `network` must be 0), (M4S final fix B)
+# the host's daemon socket dirs (/run, ...) masked too, a fixed environment.
 # `preflight` proves the sandbox works (bwrap
 # running /bin/true); only its failure is an infrastructure error. Constant
 # messages; exit 64 = refused by this wrapper.
@@ -18,6 +19,16 @@ set -euo pipefail
 # M4L Task 9: the daemon's Linear key dir (linear_config_dir) is masked too.
 read -r -a MASKS <<< "${SB_MASK_DIRS:-/srv/switchboard/accounts /srv/switchboard/gh /srv/switchboard/linear /var/lib/switchboard}"
 # end M4L Task 9
+# M4S final fix B (C2): --unshare-net does not isolate Unix sockets that
+# have a filesystem path. The system D-Bus (/run/dbus) and systemd-resolved
+# (/run/systemd/resolve) resolve any name through the host, so a command
+# could leak data as `<data>.attacker.tld`; /run also holds the container
+# daemons' and every session's sockets. Each real directory here (not a
+# symlink: /var/run usually links to /run) gets an empty tmpfs. /tmp (X11,
+# ICE) is already private. No test knob: the host always masks them.
+# workflow/validation.SOCKET_DIRS is the same list (a test pins the two).
+SOCKET_DIRS=(/run /var/run /var/lib/lxd /var/snap/lxd/common/lxd /var/lib/incus)
+# end M4S final fix B
 WORK_GROUP="${SB_WORK_GROUP:-sbwork}"
 refuse() { echo "check-worker: $1" >&2; exit 64; }
 # Portable "realpath -e" (plan review I2): GNU realpath has -e, macOS realpath
@@ -64,6 +75,13 @@ args=(--die-with-parent --new-session --unshare-pid --ro-bind / / --dev /dev --p
 # Masks before the checkout bind: a checkout under a masked dir stays
 # visible, and the bind never re-exposes a masked dir.
 for d in "${MASKS[@]}"; do [[ -d $d ]] && args+=(--tmpfs "$d"); done
+# M4S final fix B (C2): the daemon socket dirs, also before the bind.
+for d in "${SOCKET_DIRS[@]}"; do
+  if [[ -d $d && ! -L $d ]]; then
+    args+=(--tmpfs "$d")
+  fi
+done
+# end M4S final fix B
 args+=(--bind "$real" "$real")
 # M4S Task 9: always (was: unless network was 1)
 args+=(--unshare-net)

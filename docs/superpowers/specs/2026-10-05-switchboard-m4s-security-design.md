@@ -349,7 +349,7 @@ or later; Ubuntu 24.04 ships 255. The live checklist (L1) proves it on the host.
   and nothing else is reachable.
 
 **Proxy rules (S8)**, for each client connection:
-1. Read one request head of at most 8 KiB, within 10 s. Anything other than
+1. Read one request head of at most 8 KiB, within 5 s (final fix B; was 10 s). Anything other than
    `CONNECT <host>:<port> HTTP/1.1` gets `405` and is closed. Plain HTTP requests and
    absolute-form `GET` are refused.
 2. `host` is casefolded, one trailing dot is stripped, it must match `^[a-z0-9.-]{1,253}$`,
@@ -362,13 +362,19 @@ or later; Ubuntu 24.04 ships 255. The live checklist (L1) proves it on the host.
    10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10 (Tailscale CGNAT), 224/4, 240/4,
    ::1, fc00::/7, fe80::/10, ::ffff:0:0/96 mapped forms of those, and 64:ff9b::/96. No
    answer left gives `403 resolves to a private address`. This stops DNS rebinding to the
-   tailnet, the daemon's API or cloud metadata.
+   tailnet, the daemon's API or cloud metadata. (Final fix B adds the blocks that embed or
+   stand for those: 6to4 `2002::/16`, Teredo `2001::/32`, `fec0::/10`, `198.18.0.0/15`
+   and `192.0.0.0/24`; `egress/hosts.BLOCKED_NETS` is the full list.)
 6. Connect to the first remaining address, with a 10 s timeout. Answer `200 Connection
    established`, then splice both ways until either side closes. Idle timeout 10 minutes.
    Each tunnel is capped at 2 GiB each way.
 7. Log one line per decision: namespace, host, port, decision, bytes each way, duration. No
    payload, no headers beyond the request line. Logs go to the journal.
-8. At most 256 concurrent tunnels per namespace (`503` beyond).
+8. At most 256 concurrent tunnels per namespace (`503` beyond). (Final fix B) A connection
+   takes a tunnel slot only once its request passed rules 1-4. Until then it is a "head":
+   at most 64 at once, each for 5 s at most, and a new connection over that cap closes the
+   oldest head (logged `head_evicted`). So idle clients in the namespace can neither hold
+   the tunnels nor keep a real client out, and the proxy's open sockets stay bounded.
 
 The proxy holds no credentials and never adds headers (E3: no secret in the proxy path).
 The hosts files contain hostnames only and are `root:sbproxy 0640`, so agents cannot even
@@ -397,8 +403,32 @@ sb-netns-exec <ns> <claude|codex|probe> -- <args...>
    The daemon never passes proxy variables.
 4. `exec ip netns exec <ns> setpriv --reuid=<user> --regid=<user> --init-groups
    --inh-caps=-all --bounding-set=-all --no-new-privs -- env -i … <wrapper> "$@"`. Every
-   step `exec`s, so signals reach the CLI as they do today.
+   step `exec`s, so signals reach the CLI as they do today. (Final fix B) Between `ip
+   netns exec` and `setpriv`, still as root: `unshare --mount --propagation private --
+   /bin/bash -c "$MASK_SH"`, which mounts an empty root-owned tmpfs over every real
+   directory of `/run /var/run /var/lib/lxd /var/snap/lxd/common/lxd /var/lib/incus
+   /tmp/.X11-unix` (a symlink is skipped) and then execs the drop. A failed mount refuses
+   (exit 64). See "Unix sockets" below.
 5. Constant messages, exit 64 on refusal, and it never echoes a value.
+
+**Unix sockets (final fix B, C2).** A network namespace does not isolate Unix sockets that
+have a filesystem path. `/run/dbus/system_bus_socket` and systemd-resolved's
+`/run/systemd/resolve/io.systemd.Resolve` are connectable by anyone, and both resolve any
+name through the host, so a process in `sb-ro` or `sb-b-*` (an `excluded_commands`
+entry, an approved Codex escape, an MCP server, Claude's Bash without its seccomp helper)
+or a validation command could leak data as `<data>.attacker.tld`. Three places mask the
+socket directories with empty tmpfs mounts:
+- the launcher's mask stage (step 4): `/run` as a whole (D-Bus, resolved, nscd, the
+  container daemons, every `/run/user/<uid>`), a real `/var/run`, LXD, Incus and
+  `/tmp/.X11-unix`, in a private mount namespace (the host's mounts are untouched);
+- `dep/check-worker` and the Linux laptop runner (`workflow/validation.SOCKET_DIRS`):
+  the same dirs (their `/tmp` is already private) plus, on a laptop, `~/.colima`, `~/.lima`
+  and `~/.rd` (docker sockets of VM managers).
+A consequence: a pinned MCP server or a tool that needs a host daemon's socket under
+`/run` (a local PostgreSQL over `/run/postgresql`, say) does not reach it from a
+namespace. `egress-probe` reports `dbus_socket` and `resolved_socket` (both must be
+`blocked`), and doctor WARNs on a server whose Claude seccomp helper (`apply-seccomp`,
+from `@anthropic-ai/sandbox-runtime`) is missing or worker-writable.
 
 `sudoers` gains `switchboard ALL=(root) NOPASSWD: /usr/local/libexec/switchboard/sb-netns-exec`
 with a `Defaults!` `env_keep` that is the union of the two worker lists plus `SB_EGRESS_NS`.
@@ -417,6 +447,13 @@ namespace, where the backstop drops all its egress, so the CLI fails to reach th
 `meta skuid { "sbworker", "sbcodex" } oif != "lo" drop`. It does not see processes in other
 namespaces; it catches anything that runs as a worker user in the host namespace (a
 launcher bug, a misconfigured hop, the check-worker). The existing API-port rule stays.
+(Final fix B) Loopback is closed too, except TCP to the proxy port:
+`meta skuid { … } meta l4proto != tcp drop` and `meta skuid { … } tcp dport != 3128 drop`
+(systemd-resolved's stub on 127.0.0.53:53 resolves any name, and any local service listens
+on loopback). Nothing of Switchboard listens on 3128 in the host namespace, so a worker
+process there reaches nothing unless the operator runs a proxy on that port. The API-port
+rule covers `sbcodex` too. Only drops, no accept: rule order does not matter. Doctor's
+`egress backstop` line requires all three drop rules.
 
 **Claude's own Bash sandbox.** It still runs inside the namespace with
 `network.allowedDomains` set to the run's hosts (§5.4). On servers M4S also sets
@@ -841,10 +878,13 @@ sandbox:
 | line | mode | ok when | fix |
 |---|---|---|---|
 | `egress namespaces` | server | `sb-ro` and every delivery repo's `sb-b-<alias>` exist, sockets active, hosts sha matches `egress render` | `switchboard egress render && sudo …/egress-setup` |
-| `egress probe` | server | `sb-netns-exec <ns> probe` reports: allowed model host CONNECT 200; `example.com` 403; direct TCP to 1.1.1.1:443 fails; UDP 53 to 1.1.1.1 fails; `getaddrinfo` fails | names the failed sub-check |
-| `egress backstop` | server | the `skuid` drop rule is loaded | `nft -f /etc/switchboard/switchboard.nft` |
+| `egress probe` | server | `sb-netns-exec <ns> probe` reports: allowed model host CONNECT 200; `example.com` 403; direct TCP to 1.1.1.1:443 fails; UDP 53 to 1.1.1.1 fails; `getaddrinfo` fails; (final fix B) a connect to the system D-Bus socket fails (`dbus_socket`); a query on systemd-resolved's socket fails (`resolved_socket`) | names the failed sub-check; for the socket checks: install the current `sb-netns-exec` and `egress-probe` |
+| `egress backstop` | server | the `skuid` drop rules are loaded: off loopback, and (final fix B) on loopback everything but TCP to 3128 | `nft -f /etc/switchboard/switchboard.nft` |
+| `claude seccomp helper` | server | (final fix B) Claude's `apply-seccomp` for this architecture exists under a global npm install of `@anthropic-ai/sandbox-runtime`, root-owned and not group/world-writable (else WARN: missing, or replaceable by the worker) | `npm install -g @anthropic-ai/sandbox-runtime` as root |
+| `egress hosts <alias>` | both | (final fix B, P4) one line per delivery repo: its `egress.hosts` is not empty (else WARN) | add exact hosts; on a server then `egress render` and `egress-setup` |
 | `egress` | laptop | always WARN with the text in §5.5 | — |
-| `upload-capable hosts` | both | no repo lists one (else WARN per repo and host) | a read-only mirror |
+| `upload-capable hosts` | both | no repo lists one (else WARN per repo and host); (final fix B, P4) on a server, an upload-capable host in `sandbox.network_allowed_domains` is named as not reaching the namespace proxy | a read-only mirror; move the host to `egress.hosts` |
+| `sandbox domains` | both | `sandbox.network_allowed_domains` is empty (else WARN); (final fix B, P4) on a server the WARN says the list never reaches the namespace proxy (its hosts get 403) | move each host to the `egress.hosts` of the repos that need it |
 | `validation network` | both | no command has `network: true` | §5.7 text |
 | `sandbox` | server | `sandbox.enabled` (config load already refuses) | — |
 | `worker credentials` | server | §7.1 | move the file aside |
@@ -876,9 +916,13 @@ Before upgrading:
    will be refused. Make their checks offline first (§5.7).
 2. Decide each delivery repo's `egress.hosts`, starting from the hosts its lockfiles fetch
    from. Add them to `repos.yaml`. Builders that need no network need none.
-3. (As built) `sandbox.network_allowed_domains` takes exact hostnames only, like
-   `egress.hosts`: an old wildcard (`*.npmjs.org`), IP, port or scheme there now fails the
-   config load. Move each host to the repos that need it and empty the list.
+3. (As built, final fix B) `grep -n -A20 network_allowed_domains /etc/switchboard/switchboard.yaml`:
+   the list takes exact hostnames only, like `egress.hosts`. An old wildcard
+   (`*.npmjs.org`), IP, port or scheme there is a config error now, and every command
+   (`serve`, `doctor`) stops on it with one line naming the entry and the fix. Replace it
+   with exact hosts, and on a server move them to the `egress.hosts` of the repos that need
+   them (this list never reaches the namespace proxy). `egress: {mode: off}` loads as `off`
+   whether quoted or not (laptops only).
 
 Upgrade (root unless noted):
 0. (As built) Back up the database before anything else (the online backup of
@@ -893,15 +937,22 @@ Upgrade (root unless noted):
      `switchboard-egress@.service` → `/etc/systemd/system/` (0644), then
      `systemctl daemon-reload`;
    - `switchboard.nft` → `/etc/switchboard/` (0644), then `nft -f
-     /etc/switchboard/switchboard.nft`;
-   - `sudoers` → `/etc/sudoers.d/switchboard` (0440), checked first with `visudo -cf`.
+     /etc/switchboard/switchboard.nft` (final fix B: it also closes loopback but for TCP to
+     3128, and covers `sbcodex` in the API-port rule; reload it on a host that already
+     loaded the earlier file);
+   - `sudoers` → `/etc/sudoers.d/switchboard` (0440), checked first with `visudo -cf`;
+   - (final fix B) Claude's seccomp helper: `npm install -g @anthropic-ai/sandbox-runtime`
+     as root, so `apply-seccomp` is root-owned under `/usr/lib/node_modules` (or
+     `/usr/local/lib/node_modules`); doctor's `claude seccomp helper` line checks it.
 3. `install -d -m 0755 /etc/switchboard/egress`, and
    `install -d -m 0750 -o switchboard -g switchboard /srv/switchboard/egress-staging`.
 4. Upgrade the package (`/opt/switchboard/venv`) and run the migration (the daemon runs
    migration 8 at start).
 5. As the daemon user: `sudo -u switchboard switchboard egress render`.
 6. `sudo /usr/local/libexec/switchboard/egress-setup`. It creates the namespaces, installs
-   the hosts files and starts the sockets and proxies.
+   the hosts files and starts the sockets and proxies. (Final fix B) It decides "changed"
+   by the installed `<ns>.sha256` and writes `pending` there first, so a run that aborts
+   halfway restarts that proxy on the next run; just run it again after fixing the cause.
 7. `systemctl restart switchboard`.
 8. `sudo -u switchboard switchboard doctor`: every line in §13 is ok, or a WARN the operator
    accepts.
@@ -962,7 +1013,7 @@ Run on the server as root and the daemon user, after the upgrade, with real outp
 | L1 | `systemctl status 'switchboard-egress@sb-ro.socket'`; `ip netns exec sb-ro ss -ltn` | listening on 127.0.0.1:3128 inside `sb-ro`; systemd ≥ 242 |
 | L2 | a planner run and a Codex review run complete; the proxy journal lists the hosts each CLI contacted | every contacted host is in `model_hosts`; record the exact list and update S10's defaults if they differ |
 | L3 | a builder run executes `uv pip download requests` (repo hosts: PyPI) and `curl -sS https://example.com` | the first succeeds through Claude's sandbox with `httpProxyPort`; the second gets 403 from the proxy |
-| L4 | `sb-netns-exec sb-b-<alias> probe` | the five sub-checks of the `egress probe` doctor line |
+| L4 | `sb-netns-exec sb-b-<alias> probe` | the seven sub-checks of the `egress probe` doctor line (final fix B: was five; `dbus_socket` and `resolved_socket` `blocked`) |
 | L5 | as sbworker in the host ns (`sudo -u sbworker curl -m 5 https://example.com`) | fails (backstop) |
 | L6 | a Codex run (thread `config` `web_search = "disabled"`, the constant `tool_profiles.CODEX_WEB_SEARCH_KEY`) asked to search the web | no `webSearch` item, or the run fails `policy` (backstop); record whether codex-cli 0.159.3 honoured the key. `config/read` cannot show it: it never reflects a thread's `config` (as built, T5) |
 | L7 | a build worktree with `.claude/settings.json` allowing `Bash(curl:*)`; ask the builder to curl | an operator permission question appears (hook precedence with the real CLI) |
@@ -978,11 +1029,15 @@ Run on the server as root and the daemon user, after the upgrade, with real outp
 | L17 | (Task 10) the proxy unit: `systemctl show -p User,CapabilityBoundingSet,NoNewPrivileges switchboard-egress@sb-ro.service` after one CONNECT; `journalctl -u switchboard-egress@sb-ro.service -n 5` | `User=sbproxy`, an empty bounding set, `NoNewPrivileges=yes`; the start line `switchboard egress proxy: sb-ro, <n> hosts` (it read its `LoadCredential=` copy of the hosts file through `%d`, systemd ≥ 248; `/etc/switchboard` stays 0750) |
 | L18 | (Task 10) sudo and the hop, as the daemon user: `visudo -cf /etc/sudoers.d/switchboard`; `sudo -n -l`; `SB_EGRESS_NS=sb-ro /usr/local/libexec/switchboard/worker-cli --version`; `SB_EGRESS_NS=sb-x /usr/local/libexec/switchboard/worker-cli --version`; `SB_EGRESS_NS=sb-ro /usr/local/libexec/switchboard/codex-worker-cli --version` | parsed OK; exactly the four commands (three wrappers, `sb-netns-exec` as root); the Claude CLI version through `sb-ro`; exit 64 `sb-netns-exec: bad namespace name`; the Codex version through `sb-ro` |
 | L19 | (Task 10) `egress-setup` as root: run it twice; stage a hosts file with `*.npmjs.org` (by hand, header recomputed) and run it; drop a repo's `validation` block, `egress render`, run it again; `ls /run/netns` | the second run restarts no proxy; exit 64 naming the file and line, nothing installed; `no longer wanted: sb-b-<alias> (left in place)` and the namespace still listed |
-| L20 | (Task 10) the backstop: `nft -c -f /etc/switchboard/switchboard.nft`, `nft list chain inet switchboard output` | the check passes (both user names resolve); the `meta skuid { "sbworker", "sbcodex" } oif != "lo" drop` rule is loaded next to the API-port rule (L5 proves its effect) |
+| L20 | (Task 10) the backstop: `nft -c -f /etc/switchboard/switchboard.nft`, `nft list chain inet switchboard output` | the check passes (both user names resolve); the `meta skuid { "sbworker", "sbcodex" } oif != "lo" drop` rule is loaded next to the API-port rule (L5 proves its effect); (final fix B) so are the `meta l4proto != tcp drop` and `tcp dport != 3128 drop` rules, and the API-port rule names both users (L27 proves their effect) |
 | L21 | (Task 19) a builder run where the worktree's `CLAUDE.md` differs from the base commit's, and the repo commits a `.claude/settings.json` with `env.SB_L21=1` and a `SessionStart` hook that touches `/tmp/sb-l21`: ask the builder to quote `CLAUDE.md` and to `echo $SB_L21`; `ps -ww -o args= -p <CLI pid>` | it quotes only the base commit's text (inside `repo_instructions_untrusted`); `SB_L21` is empty and `/tmp/sb-l21` does not exist; the argv holds `--setting-sources=` and a `--settings` object with `"autoMemoryEnabled":false`; an operator plugin still loads |
 | L22 | (Task 19) two builder runs on one Claude account and repo, on the server (through the sudo hop) and on a laptop | no `memory/` dir (no `MEMORY.md`) appears under the account's `projects/` dir after either run; record the Claude CLI version |
 | L23 | (Task 19) a Codex review run in a repo with `AGENTS.md`, `.agents/skills/x/SKILL.md` and `.codex/config.toml`: first with no trust entry, then with `trusted` for the repo in the account's `config.toml` | both runs start; the agent knows `AGENTS.md` only from the fenced base copy and does not list skill `x`; no new `projects` entry appears in the account's `config.toml` (else the run fails `policy`); record the codex-cli version |
 | L24 | (Task 19) server, with `ANTHROPIC_API_KEY=sbcanary` in the daemon unit's environment: from a builder's Bash, `printenv ANTHROPIC_API_KEY`, `cat /proc/<daemon pid>/environ`, `ps eww -u switchboard` | empty; the read fails and no daemon process is listed (bwrap's PID namespace); record whether the CLI fell back to `enableWeakerNestedSandbox` |
+| L25 | (final fix B, C2) the Unix-socket DNS bypass, as root on a host with systemd-resolved and the system D-Bus: (a) `sb-netns-exec sb-ro probe --`; (b) a builder run with Claude's own Bash filter out of play (`sandbox.excluded_commands: ["python3"]`, for this check only): from its Bash, `python3 -c 'import socket; s=socket.socket(socket.AF_UNIX); s.connect("/run/dbus/system_bus_socket")'`, `busctl --system call org.freedesktop.resolve1 /org/freedesktop/resolve1 org.freedesktop.resolve1.Manager ResolveHostname 'isit' 0 sbl25.example.com 0 0`, `resolvectl query sbl25.example.com` and `ls /run`; (c) a delivery whose validation command runs the same `python3 -c` connect and `ls /run /var/run`; (d) the skip-marked `test_mask_stage_hides_the_dbus_and_resolved_sockets_for_real` as root | (a) `"dbus_socket": "blocked"`, `"resolved_socket": "blocked"`; (b) every connect and query fails (no such file), `ls /run` is empty; (c) the same in the validation log; (d) passes, and the host's `/run` is unchanged afterwards (`findmnt /run` shows no `switchboard-mask` mount); record the resolver's query log for `sbl25.example.com`: no entry |
+| L26 | (final fix B) Claude's seccomp helper: `switchboard doctor` (the `claude seccomp helper` line); then from a builder's Bash, `python3 -c 'import socket; socket.socket(socket.AF_UNIX)'` | the line names a root-owned `apply-seccomp`, or WARNs; the Bash command fails with "Operation not permitted" when the helper is active. If doctor WARNs but the command fails anyway, the installed CLI embeds the helper: record the CLI version and that the WARN is accepted |
+| L27 | (final fix B) the loopback backstop, as root in the host namespace: `sudo -u sbworker dig +time=2 +tries=1 @127.0.0.53 example.com`, `sudo -u sbcodex python3 -c 'import socket; socket.create_connection(("127.0.0.1", 22), 3)'` | both time out (dropped); root's own `dig @127.0.0.53 example.com` still answers |
+| L28 | (final fix B) the proxy under idle clients: inside `sb-ro`, open 300 connections to 127.0.0.1:3128 that send nothing (`python3 -c` with a list of sockets), then a planner run's turn; `journalctl -u switchboard-egress@sb-ro.service` | the run's CONNECTs get 200; the journal shows `head_evicted` for idle ones; the proxy's open fds (`ls /proc/<pid>/fd | wc -l`) stay under 600 |
 
 ## 17. Interfaces with M4, M4L and M4b (fenced edits, `# M4S Task <n>`)
 
@@ -1029,6 +1084,8 @@ behaviour and keep the intent. The code wins.
 | R8. The Codex web-search key differs across versions | The run is refused unless `config/read` shows it disabled; the stream backstop fails a run that searches anyway |
 | R9. Pinned MCP binaries that load plugins or config from elsewhere | Pins cover the command and file arguments only; documented; `allow_mcp` stays off by default |
 | R10. The `ip netns exec` bind of `/etc/netns/<ns>/` hides the host `resolv.conf` | Intended: nothing resolves inside |
+| R11. (final fix B) **Accepted risk: domain fronting.** The proxy checks the CONNECT host against the list but never looks inside the TLS stream: it does not compare the ClientHello's SNI, or the HTTP `Host` inside it, with the CONNECT host. A process allowed to reach a CDN-fronted host (a package registry behind Fastly or Cloudflare, say) can open a tunnel to it and ask the CDN for another customer's site, so data can reach a host nobody listed through an allowed CDN edge | Accepted for M4S. An SNI check would only catch the crude form: the inner `Host` is encrypted, so a fronted request with a matching SNI passes any proxy that does not terminate TLS, and Switchboard does not intercept TLS (no CA in the workers, E3). Mitigations that stand: exact hosts only, model hosts only for read-only roles, builders get only their repo's hosts (prefer a read-only mirror inside the operator's network), and the S11 WARNs. Recorded in `deploy/README.md` accepted risks (T18). |
+| R12. (final fix B) The launcher masks every host daemon socket under `/run` | A pinned MCP server or tool that needs one (a local PostgreSQL over `/run/postgresql`, a system D-Bus service) cannot reach it from a namespace. Intended: such a socket is a way around the proxy. Use a TCP endpoint the operator lists, or run the service elsewhere |
 
 ## 19. Divergences from earlier documents (recorded, not silent)
 

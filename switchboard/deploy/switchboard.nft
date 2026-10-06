@@ -16,7 +16,9 @@ flush table inet switchboard
 table inet switchboard {
   chain output {
     type filter hook output priority 0; policy accept;
-    meta skuid "sbworker" tcp dport 8700 drop
+    # M4S final fix B: both worker users (was: sbworker only).
+    meta skuid { "sbworker", "sbcodex" } tcp dport 8700 drop
+    # end M4S final fix B
     # M4S Task 10: the egress backstop (spec §5.3). Agent CLIs run in their
     # role's network namespace, which this host-namespace table does not
     # see; anything a worker user runs in the HOST namespace (a hop without
@@ -24,5 +26,15 @@ table inet switchboard {
     # only. drop, not reject, as above.
     meta skuid { "sbworker", "sbcodex" } oif != "lo" drop
     # end M4S Task 10
+    # M4S final fix B: and on loopback, TCP to the proxy port (3128) only.
+    # Loopback held other ways out: systemd-resolved's stub (127.0.0.53:53)
+    # resolves `<data>.attacker.tld` for anyone, and any local service
+    # listens there. Nothing of Switchboard listens on 3128 in the host
+    # namespace (each proxy socket is inside its namespace), so a worker
+    # process there reaches nothing unless the operator runs a proxy on that
+    # port. Drops only, no accept: the order of the rules does not matter.
+    meta skuid { "sbworker", "sbcodex" } meta l4proto != tcp drop
+    meta skuid { "sbworker", "sbcodex" } tcp dport != 3128 drop
+    # end M4S final fix B
   }
 }

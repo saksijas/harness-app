@@ -343,7 +343,9 @@ def test_claude_worker_refuses_without_a_config_dir() -> None:
 
 def test_nft_fallback_drops_worker_traffic_to_the_api() -> None:
     lines = keys(DEPLOY / "switchboard.nft")
-    assert 'meta skuid "sbworker" tcp dport 8700 drop' in lines
+    # M4S final fix B, a deliberate change: the API-port drop covers sbcodex
+    # too (was: `meta skuid "sbworker" tcp dport 8700 drop`).
+    assert 'meta skuid { "sbworker", "sbcodex" } tcp dport 8700 drop' in lines
     assert not [line for line in lines if "reject" in line]
 
 
@@ -1599,3 +1601,89 @@ def test_check_worker_network_0_runs_offline(tmp_path, wrapper_env):
 
 
 # end M4S Task 9
+
+
+# M4S final fix B (C2, the Unix-socket DNS bypass). Failure modes, written
+# before the code: (1) a network namespace (bwrap --unshare-net) does not
+# isolate Unix sockets that have a filesystem path, so a validation command
+# still connects to /run/dbus/system_bus_socket or systemd-resolved's
+# /run/systemd/resolve/io.systemd.Resolve and resolves `<data>.attacker.tld`
+# through the host; (2) /var/run is masked through its symlink only, so a
+# host whose /var/run is a real directory keeps /var/run/docker.sock and
+# friends; (3) a socket directory outside /run (LXD, Incus) stays reachable;
+# (4) a symlink in the list is mounted over (bwrap would follow it), or a
+# missing one breaks the command; (5) the masks come after the checkout bind
+# (a checkout under one would vanish) or a test knob can drop them on the
+# host; (6) the wrapper's list drifts from the laptop runner's
+# (workflow/validation.SOCKET_DIRS). /tmp (X11, ICE) is already a private
+# tmpfs.
+SOCKET_LOOP = 'for d in "${SOCKET_DIRS[@]}"; do'
+
+
+def socket_mask_args(dirs: list[str]) -> list[str]:
+    """What check-worker's socket-dir loop adds for `dirs`: its own lines,
+    run by bash with the list replaced (every platform)."""
+    lines = CHECK.read_text().splitlines()
+    start = lines.index(SOCKET_LOOP)
+    end = next(i for i in range(start, len(lines)) if lines[i] == "done")
+    script = "\n".join(
+        [
+            "args=()",
+            "SOCKET_DIRS=(" + " ".join(f"'{d}'" for d in dirs) + ")",
+            *lines[start : end + 1],
+            'if (( ${#args[@]} )); then printf "%s\\n" "${args[@]}"; fi',
+        ]
+    )
+    proc = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=True
+    )
+    return proc.stdout.splitlines()
+
+
+def test_check_worker_masks_the_daemon_socket_dirs() -> None:  # 1-3, 5, 6
+    from switchboard.workflow.validation import SOCKET_DIRS
+
+    lines = keys(CHECK)
+    (line,) = [ln for ln in lines if ln.startswith("SOCKET_DIRS=")]
+    assert line == "SOCKET_DIRS=(" + " ".join(SOCKET_DIRS) + ")"
+    assert SOCKET_DIRS[:2] == ("/run", "/var/run")
+    for d in ("/var/lib/lxd", "/var/snap/lxd/common/lxd", "/var/lib/incus"):
+        assert d in SOCKET_DIRS, d
+    assert "SB_" not in line  # no test knob: the host always masks them
+    # After /tmp's tmpfs and the credential masks, before the checkout bind.
+    raw = CHECK.read_text().splitlines()
+    assert raw.index(SOCKET_LOOP) < raw.index('args+=(--bind "$real" "$real")')
+    assert raw.index(SOCKET_LOOP) > next(
+        i for i, ln in enumerate(raw) if 'for d in "${MASKS[@]}"' in ln
+    )
+
+
+def test_check_worker_socket_masks_cover_real_dirs_only(tmp_path) -> None:  # 4
+    real = tmp_path / "run"
+    real.mkdir()
+    link = tmp_path / "var-run"
+    link.symlink_to(real)  # /var/run -> /run: masked once, as /run
+    afile = tmp_path / "a-file"
+    afile.write_text("")
+    lxd = tmp_path / "lxd"
+    lxd.mkdir()
+    dirs = [real, link, afile, tmp_path / "missing", lxd]
+    got = socket_mask_args([str(d) for d in dirs])
+    assert got == ["--tmpfs", str(real), "--tmpfs", str(lxd)]
+    assert socket_mask_args([str(tmp_path / "missing")]) == []
+
+
+@linux_only
+def test_check_worker_masks_run_on_the_host(tmp_path, wrapper_env):  # 1, 2, 5
+    for mode in ("run", "preflight"):
+        res = _check(tmp_path, mode, str(wrapper_env), ".", "10", "0", "--", "true")
+        assert res.returncode == 0, res.stderr
+        argv = (tmp_path / "bwrap.argv").read_text()
+        if os.path.isdir("/run") and not os.path.islink("/run"):
+            assert "--tmpfs /run " in argv
+            assert argv.index("--tmpfs /run ") < argv.index("--bind ")
+        if os.path.islink("/var/run"):
+            assert "--tmpfs /var/run " not in argv
+
+
+# end M4S final fix B

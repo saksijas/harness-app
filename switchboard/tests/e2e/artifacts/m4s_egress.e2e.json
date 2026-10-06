@@ -8,6 +8,15 @@
               "netns",
               "exec",
               "sb-b-platform",
+              "unshare",
+              "--mount",
+              "--propagation",
+              "private",
+              "--",
+              "/bin/bash",
+              "-c",
+              "for d in /run /var/run /var/lib/lxd /var/snap/lxd/common/lxd /var/lib/incus /tmp/.X11-unix; do if [ -d \"$d\" ] && [ ! -L \"$d\" ]; then mount -t tmpfs -o mode=0755,nosuid,nodev,noexec,size=16k switchboard-mask \"$d\" || { echo \"sb-netns-exec: cannot mask the daemon sockets\" >&2; exit 64; }; fi; done; exec \"$@\"",
+              "sb-netns-exec",
               "setpriv",
               "--reuid=sbcodex",
               "--regid=sbcodex",
@@ -106,6 +115,15 @@
               "netns",
               "exec",
               "sb-b-platform",
+              "unshare",
+              "--mount",
+              "--propagation",
+              "private",
+              "--",
+              "/bin/bash",
+              "-c",
+              "for d in /run /var/run /var/lib/lxd /var/snap/lxd/common/lxd /var/lib/incus /tmp/.X11-unix; do if [ -d \"$d\" ] && [ ! -L \"$d\" ]; then mount -t tmpfs -o mode=0755,nosuid,nodev,noexec,size=16k switchboard-mask \"$d\" || { echo \"sb-netns-exec: cannot mask the daemon sockets\" >&2; exit 64; }; fi; done; exec \"$@\"",
+              "sb-netns-exec",
               "setpriv",
               "--reuid=sbworker",
               "--regid=sbworker",
@@ -221,6 +239,13 @@
         ],
         "mutation": "sb-netns-exec NS_RE='^.+$'",
         "step": "3 REGRESSION caught: the launcher's namespace rule loosened"
+      },
+      {
+        "caught": [
+          "sb-ro: entered without masking the daemon sockets"
+        ],
+        "mutation": "sb-netns-exec: ip netns exec straight into setpriv",
+        "step": "4 REGRESSION caught: the launcher's mask stage removed"
       }
     ],
     "offline_validation": [
@@ -267,6 +292,15 @@
     ],
     "proxy": [
       {
+        "idle_clients": {
+          "head_cap": 64,
+          "heads_held_at_most_cap": true,
+          "idle_clients": 256,
+          "idle_reasons": [
+            "head_evicted"
+          ],
+          "real_client_status": 200
+        },
         "logs": [
           {
             "down": 74,

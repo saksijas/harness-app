@@ -56,7 +56,11 @@ from switchboard.egress import render as egress_render  # M4S Task 14
 from switchboard.egress.hosts import UPLOAD_CAPABLE  # M4S Task 14
 from switchboard.orchestrator import claude_brain
 from switchboard.runtimes.claude import ClaudeRuntime
-from switchboard.runtimes.egress import INSTALLED_DIR, NETNS_DIR  # M4S Task 14
+from switchboard.runtimes.egress import (  # M4S Task 14
+    INSTALLED_DIR,
+    NETNS_DIR,
+    PROXY_PORT,  # M4S final fix B
+)
 from switchboard.runtimes.home_confine import home_confinement
 
 # M4S Task 14: bound at import (tests stand a stub in for the module).
@@ -1605,6 +1609,11 @@ GIT_HOSTS = frozenset(
 STORE_HELPERS = ("osxkeychain", "manager", "manager-core", "libsecret", "wincred")
 _OIF_LO = re.compile(r'\boif(?:name)?\s*!=\s*"?lo"?(?![\w.-])')
 _SCP_HOST = re.compile(r"^(?:[^@/\s]+@)?([^:/\s]+):")
+# M4S final fix B: the loopback rules of deploy/switchboard.nft (`nft list`
+# may print a protocol by name or number).
+_L4_NOT_TCP = re.compile(r"\bl4proto\s*!=\s*(?:tcp|6)(?![\w.-])")
+_DPORT_NOT_PROXY = re.compile(rf"\btcp\s+dport\s*!=\s*{PROXY_PORT}(?![\w.-])")
+# end M4S final fix B
 
 
 def worker_home(user: str) -> Path:
@@ -1651,9 +1660,11 @@ def security_checks(
             _egress_probe(config, run, rows),
             _egress_backstop(config, run, uid_of or lookup_uid),
         ]
+        checks.append(_claude_seccomp(config, security))  # M4S final fix B
     else:
         checks.append(_laptop_egress(config))
     checks += [_upload_hosts(config), _sandbox_domains(config)]
+    checks += _egress_hosts(config)  # M4S final fix B (P4)
     checks.append(_validation_network(config))
     if server:
         checks.append(_worker_credentials(config, run, security))
@@ -1733,6 +1744,16 @@ def _probe_fix(config: Config, ns: str, key: str | None, text: str) -> str:
             f"lo (`ip -n {ns} addr`): restart switchboard-netns@{ns}.service, then "
             "run egress-setup"
         )
+    # M4S final fix B (C2)
+    if key in ("dbus_socket", "resolved_socket"):
+        return (
+            f"a host daemon answers over its Unix socket inside {ns} (a name "
+            "resolved through it leaves the host): install the current "
+            "deploy/sb-netns-exec and deploy/egress-probe in "
+            "/usr/local/libexec/switchboard (the launcher masks /run in a "
+            "private mount namespace)"
+        )
+    # end M4S final fix B
     argv = " ".join(egress_cli.probe_argv(ns))
     return f"run `{argv}` as root and fix what it says"
 
@@ -1779,7 +1800,9 @@ def _egress_probe(config: Config, run: Runner, rows: list[Any] | None) -> Check:
     return Check(
         name, True,
         f"{', '.join(sealed)}: CONNECT {PROBE_HOST} 200, example.com 403; direct "
-        "TCP, UDP 53 and name resolution blocked",
+        "TCP, UDP 53 and name resolution blocked"
+        # M4S final fix B (C2)
+        "; the D-Bus and systemd-resolved sockets masked",
     )  # fmt: skip
 
 
@@ -1787,8 +1810,10 @@ def _egress_backstop(
     config: Config, run: Runner, uid_of: Callable[[str], int]
 ) -> Check:
     """Spec §5.3: `meta skuid { workers } oif != "lo" drop` is loaded, so a
-    worker process in the host namespace reaches loopback only. `nft list`
-    may print a user by name (quoted or not) or by uid."""
+    worker process in the host namespace reaches loopback only; (M4S final
+    fix B) and the loopback drops (`meta l4proto != tcp`, `tcp dport !=
+    3128`), so only TCP to the proxy port. `nft list` may print a user by
+    name (quoted or not) or by uid."""
     name = "egress backstop"
     s = config.settings
     users = list(dict.fromkeys(u for u in (s.worker_user, s.codex_worker_user) if u))
@@ -1810,16 +1835,35 @@ def _egress_backstop(
         patterns.append(
             re.compile(r'(?<![\w.-])"?(?:' + "|".join(alternatives) + r')"?(?![\w.-])')
         )
+    # M4S final fix B: loopback is closed too, but for TCP to the proxy port
+    # (was: the oif rule alone passed, and loopback stayed open).
+    off_lo = lo_other = lo_tcp = False
     for line in res.stdout.splitlines():
         words = line.split()
-        if "skuid" not in words or "drop" not in words or not _OIF_LO.search(line):
+        if "skuid" not in words or "drop" not in words:
             continue
-        if all(p.search(line) for p in patterns):
-            return Check(
-                name, True,
-                f"loaded: {want} reach loopback only from the host namespace "
-                '(meta skuid ... oif != "lo" drop)',
-            )  # fmt: skip
+        if not all(p.search(line) for p in patterns):
+            continue
+        off_lo = off_lo or bool(_OIF_LO.search(line))
+        lo_other = lo_other or bool(_L4_NOT_TCP.search(line))
+        lo_tcp = lo_tcp or bool(_DPORT_NOT_PROXY.search(line))
+    if off_lo and lo_other and lo_tcp:
+        return Check(
+            name, True,
+            f"loaded: {want} reach only 127.0.0.1:{PROXY_PORT} (TCP) from the "
+            'host namespace (meta skuid ... oif != "lo" drop, meta l4proto != '
+            f"tcp drop, tcp dport != {PROXY_PORT} drop)",
+        )  # fmt: skip
+    if off_lo:
+        return Check(
+            name, False,
+            f"loaded, but loopback is open: {want} reach every local service "
+            "from the host namespace, systemd-resolved's stub (127.0.0.53:53) "
+            "included, which resolves any name (a way out); the current "
+            "deploy/switchboard.nft drops all but TCP to port "
+            f"{PROXY_PORT} on lo; {fix}",
+        )  # fmt: skip
+    # end M4S final fix B
     return Check(
         name, False,
         f"no rule drops what {want} send out of the host namespace (`meta skuid "
@@ -1844,12 +1888,24 @@ def _upload_hosts(config: Config) -> Check:
         for h in s.egress.all_model_hosts()
         if h in UPLOAD_CAPABLE
     ]
-    found += [
-        f"every builder can upload to {h} (sandbox.network_allowed_domains) with "
-        "any token it has or finds"
-        for h in s.sandbox.network_allowed_domains
-        if h in UPLOAD_CAPABLE
-    ]
+    # M4S final fix B (P4): on a server the list never reaches the namespace
+    # proxy (was: the laptop text in both modes).
+    if s.worker_user:
+        found += [
+            f"{h} is in sandbox.network_allowed_domains, which does not reach the "
+            "namespace proxy on a server (no builder uploads to it there); move it "
+            "to the egress.hosts of the repos that need it and empty the list"
+            for h in s.sandbox.network_allowed_domains
+            if h in UPLOAD_CAPABLE
+        ]
+    else:
+        found += [
+            f"every builder can upload to {h} (sandbox.network_allowed_domains) "
+            "with any token it has or finds"
+            for h in s.sandbox.network_allowed_domains
+            if h in UPLOAD_CAPABLE
+        ]
+    # end M4S final fix B
     found += [
         f"builders of {repo.alias} can upload to {h} with any token they have or find"
         for repo in config.repos
@@ -1868,6 +1924,20 @@ def _sandbox_domains(config: Config) -> Check:
     """Spec §12: network_allowed_domains reaches every builder of every repo."""
     name = "sandbox domains"
     extra = config.settings.sandbox.network_allowed_domains
+    # M4S final fix B (P4): on a server the namespace proxy allows the model
+    # hosts and the repo's egress.hosts only; this list never reaches it.
+    if extra and config.settings.worker_user:
+        return Check(
+            name, True,
+            f"sandbox.network_allowed_domains lists {', '.join(extra)}, but on a "
+            "server it does not reach the namespace proxy: a builder's proxy "
+            "allows the model hosts and its repo's egress.hosts only, so these "
+            "hosts get 403. fix: move each host to the egress.hosts of the repos "
+            "that need it and empty the list, then `switchboard egress render` "
+            f"and `{egress_cli.setup_command(config)}`",
+            warn=True,
+        )  # fmt: skip
+    # end M4S final fix B
     if extra:
         return Check(
             name, True,
@@ -1882,6 +1952,122 @@ def _sandbox_domains(config: Config) -> Check:
         "sandbox.network_allowed_domains is empty: a builder gets its own repo's "
         "egress.hosts only",
     )  # fmt: skip
+
+
+# M4S final fix B (P4)
+def _egress_hosts(config: Config) -> list[Check]:
+    """One line per delivery repo (a builder namespace): a WARN when its
+    egress.hosts is empty, so its builders reach the model hosts only and
+    installing dependencies fails."""
+    server = bool(config.settings.worker_user)
+    then = (
+        f", then `switchboard egress render` and `{egress_cli.setup_command(config)}`"
+        if server
+        else ""
+    )
+    lines = []
+    for repo in config.repos:
+        if not egress_render.has_builder_namespace(repo):
+            continue
+        name = f"egress hosts {repo.alias}"
+        if repo.egress.hosts:
+            listed = ", ".join(repo.egress.hosts)
+            detail = f"builders of {repo.alias} reach {listed} besides the model hosts"
+            lines.append(Check(name, True, detail))
+            continue
+        detail = (
+            f"{repo.alias} is a delivery repo but its egress.hosts is empty: "
+            "its builders reach the model hosts only, so installing "
+            "dependencies (pip, npm, cargo) fails. fix: add the exact hosts its "
+            "builds need (a package registry, better a read-only mirror) to "
+            f"the egress.hosts of {repo.alias} in repos.yaml{then}"
+        )
+        lines.append(Check(name, True, detail, warn=True))
+    return lines
+
+
+# Claude's Linux Bash sandbox blocks new Unix sockets (socket(AF_UNIX)) only
+# through its seccomp helper, apply-seccomp. The CLI (2.1.28x) looks for it
+# under a global npm install of @anthropic-ai/sandbox-runtime (`npm root -g`,
+# /usr/lib/node_modules, /usr/local/lib/node_modules, the user's ~/.npm and
+# ~/.npm-global lib dirs) and only logs when it is missing; sandboxed
+# commands then reach every Unix socket they can see. Tests replace the
+# roots, the architecture and the stat.
+SECCOMP_ROOTS = ("/usr/lib/node_modules", "/usr/local/lib/node_modules")
+SECCOMP_HOME_ROOTS = (".npm/lib/node_modules", ".npm-global/lib/node_modules")
+SECCOMP_REL = "@anthropic-ai/sandbox-runtime/vendor/seccomp/{arch}/apply-seccomp"
+SECCOMP_FIX = (
+    "npm install -g @anthropic-ai/sandbox-runtime (as root, so the helper is "
+    "root-owned under /usr/lib/node_modules or /usr/local/lib/node_modules)"
+)
+
+
+def seccomp_arch() -> str | None:
+    """The CLI's name for this machine's architecture, or None (no helper)."""
+    import platform
+
+    machine = platform.machine().lower()
+    return {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
+        machine
+    )
+
+
+def stat_helper(path: str) -> os.stat_result:
+    """stat() of a seccomp helper (follows symlinks: the real file)."""
+    return os.stat(path)
+
+
+def _claude_seccomp(config: Config, security: "SecurityHost") -> Check:
+    name = "claude seccomp helper"
+    arch = seccomp_arch()
+    if arch is None:
+        return Check(
+            name, True,
+            "no apply-seccomp build exists for this architecture (x64 and arm64 "
+            "only): Claude's Bash sandbox runs without its Unix socket filter; "
+            "the launcher's mask of the host's daemon sockets is the only guard",
+            warn=True,
+        )  # fmt: skip
+    roots = [Path(r) for r in SECCOMP_ROOTS]
+    user = config.settings.worker_user
+    with contextlib.suppress(KeyError, OSError, TypeError):
+        home = security.home_of(user)
+        roots += [home / rel for rel in SECCOMP_HOME_ROOTS]
+    rel = SECCOMP_REL.format(arch=arch)
+    for root in roots:
+        path = root / rel
+        if not path.is_file():
+            continue
+        try:
+            st = stat_helper(str(path))
+        except OSError:
+            continue
+        if st.st_uid != 0 or st.st_mode & 0o022:
+            return Check(
+                name, True,
+                f"the CLI uses {path}, owned by uid {st.st_uid} or group/world-"
+                "writable: the worker can replace it with one that filters "
+                f"nothing; fix: {SECCOMP_FIX}, then remove that copy",
+                warn=True,
+            )  # fmt: skip
+        return Check(
+            name, True,
+            f"{path}: Claude's Bash sandbox blocks new Unix sockets (seccomp)",
+        )  # fmt: skip
+    looked = ", ".join(str(r) for r in roots)
+    return Check(
+        name, True,
+        f"apply-seccomp ({arch}) not found under {looked}: Claude's Bash sandbox "
+        "then runs without its Unix socket filter (the CLI only logs it), so "
+        "sandboxed commands reach every Unix socket they can see (the launcher "
+        "masks the host's daemon sockets under /run, not those elsewhere). A CLI "
+        "build that embeds the helper needs none (live checklist L26 tells). "
+        f"fix: {SECCOMP_FIX}",
+        warn=True,
+    )  # fmt: skip
+
+
+# end M4S final fix B
 
 
 def _validation_network(config: Config) -> Check:

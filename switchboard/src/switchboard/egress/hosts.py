@@ -74,6 +74,16 @@ BLOCKED_NETS += tuple(
     for n in ("::/96", "::ffff:0:0:0/96", "64:ff9b:1::/48", "ff00::/8")
 )
 # end M4S Task 7
+# M4S final fix B: 6to4 (2002::/16) and Teredo (2001::/32) embed an IPv4
+# address (2002:a9fe:a9fe:: is 169.254.169.254), the deprecated site-local
+# fec0::/10, the benchmarking range 198.18.0.0/15 and the IETF protocol
+# block 192.0.0.0/24 (NAT64 discovery, 192.0.0.170/171): none is a public
+# host a CONNECT should reach.
+BLOCKED_NETS += tuple(
+    ipaddress.ip_network(n)
+    for n in ("2002::/16", "2001::/32", "fec0::/10", "198.18.0.0/15", "192.0.0.0/24")
+)
+# end M4S final fix B
 MAX_HOSTS = 32
 
 

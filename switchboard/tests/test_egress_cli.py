@@ -288,13 +288,23 @@ def test_the_units_execstart_parses_as_the_cli(tmp_path, monkeypatch):  # 5
     )
 
 
+# M4S final fix B, a deliberate change: the D-Bus and systemd-resolved
+# socket checks added (was five keys).
 SEALED = {"allowed_connect": "200", "denied_connect": "403", "direct_tcp": "blocked",
-          "resolver": "blocked", "udp_dns": "blocked"}  # fmt: skip
+          "resolver": "blocked", "udp_dns": "blocked", "dbus_socket": "blocked",
+          "resolved_socket": "blocked"}  # fmt: skip
 
 
 def test_probe_verdict(tmp_path):  # 6, 7
     assert egress_cli.PROBE_EXPECTED == SEALED
     assert egress_cli.probe_problems(json.dumps(SEALED) + "\n") == []
+    # M4S final fix B: a probe installed before the fix prints no socket
+    # checks; doctor names both instead of passing.
+    old = {k: v for k, v in SEALED.items() if not k.endswith("_socket")}
+    found = egress_cli.probe_problems(json.dumps(old))
+    assert len(found) == 2
+    assert egress_cli.PROBE_CHECKS["dbus_socket"] in found[0] + found[1]
+    assert egress_cli.PROBE_CHECKS["resolved_socket"] in found[0] + found[1]
     for key in SEALED:
         bad = {**SEALED, key: "open" if key != "allowed_connect" else "403"}
         problems = egress_cli.probe_problems(json.dumps(bad))

@@ -9,7 +9,8 @@
 # codex-worker-cli call it when the daemon sets SB_EGRESS_NS for a run, and
 # doctor runs `sb-netns-exec <ns> probe --` as root. It checks the namespace
 # (`sb-ro` or `sb-b-<alias>`, an nsfs mount under /run/netns, with a hosts
-# file installed by egress-setup), enters it (`ip netns exec`), drops to the
+# file installed by egress-setup), enters it (`ip netns exec`), (M4S final
+# fix B) masks the host's daemon socket dirs (MASK_SH below), drops to the
 # target's fixed worker user with no capabilities, an empty bounding set
 # and no_new_privs (`setpriv`), rebuilds the environment from nothing
 # (`env -i`): the target's names from the sudoers env_keep lists (the
@@ -83,6 +84,30 @@ done
 envs+=("HOME=$home" "USER=$user" "LOGNAME=$user" "PATH=/usr/local/bin:/usr/bin:/bin"
        "HTTPS_PROXY=$PROXY" "HTTP_PROXY=$PROXY" "https_proxy=$PROXY" "http_proxy=$PROXY"
        "NO_PROXY=" "no_proxy=" "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
-exec ip netns exec "$ns" setpriv --reuid="$user" --regid="$user" --init-groups \
+# M4S final fix B (C2): a network namespace does not isolate Unix sockets
+# that have a filesystem path. The system D-Bus (/run/dbus) and
+# systemd-resolved (/run/systemd/resolve) resolve any name through the
+# host, so anything in the namespace (excluded_commands, an approved Codex
+# escape, an MCP server, Claude's Bash without its seccomp helper) could
+# leak data as `<data>.attacker.tld`. Still root, in a private mount
+# namespace of its own (`unshare --mount --propagation private`, inside
+# `ip netns exec`'s), MASK_SH puts an empty root-owned tmpfs over every
+# real directory of the list (a symlink is skipped: /var/run usually links
+# to /run): every daemon socket under /run (D-Bus, resolved, nscd, the
+# container daemons, /run/user) and the rest; then execs the drop. A failed
+# mount refuses (exit 64): the CLI never starts unmasked. The host's mounts
+# are untouched. Only literals; the caller's arguments pass through "$@".
+MASK_SH='for d in /run /var/run /var/lib/lxd /var/snap/lxd/common/lxd /var/lib/incus /tmp/.X11-unix; do'
+# shellcheck disable=SC2016 # expanded by the inner bash, not here
+MASK_SH+=' if [ -d "$d" ] && [ ! -L "$d" ]; then'
+# shellcheck disable=SC2016
+MASK_SH+=' mount -t tmpfs -o mode=0755,nosuid,nodev,noexec,size=16k switchboard-mask "$d"'
+MASK_SH+=' || { echo "sb-netns-exec: cannot mask the daemon sockets" >&2; exit 64; };'
+# shellcheck disable=SC2016
+MASK_SH+=' fi; done; exec "$@"'
+exec ip netns exec "$ns" unshare --mount --propagation private -- \
+  /bin/bash -c "$MASK_SH" sb-netns-exec \
+  setpriv --reuid="$user" --regid="$user" --init-groups \
   --inh-caps=-all --bounding-set=-all --no-new-privs -- \
   /usr/bin/env -i "${envs[@]}" "$wrapper" "$@"
+# end M4S final fix B
