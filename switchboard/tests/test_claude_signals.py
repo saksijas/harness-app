@@ -300,7 +300,7 @@ async def test_running_totals_are_summed_over_models_in_one_segment(tmp_path):
     )
     first, second = rec.samples()
     assert (first.kind, second.kind) == ("running_total", "running_total")
-    assert first.segment == second.segment == "r_1:s-1"
+    assert first.segment == second.segment == "s-1"
     assert second.seq > first.seq
     assert (
         first.input_tokens,
@@ -336,8 +336,8 @@ async def test_a_resumed_session_continues_its_segment(tmp_path):
     await rt.start(spec(tmp_path), "start over")
     await feed(rt, FakeClient.instances[-1], totals(7, 1, session="s-2"))
     a, b, c, d = rec.samples()
-    assert a.segment == b.segment == c.segment == "r_1:s-1"
-    assert d.segment == "r_1:s-2"
+    assert a.segment == b.segment == c.segment == "s-1"
+    assert d.segment == "s-2"
     assert a.seq < b.seq < c.seq < d.seq
 
 
@@ -358,8 +358,8 @@ async def test_a_reset_starts_a_new_segment(tmp_path):
     rt, rec, client = await open_run(tmp_path)
     await feed(rt, client, totals(100, 10), reset, totals(30, 3, session="s-2"))
     before, after = rec.samples()
-    assert before.segment == "r_1:s-1"
-    assert after.segment == "r_1:s-2"
+    assert before.segment == "s-1"
+    assert after.segment == "s-2"
 
     # Even if the CLI kept the session id, the zeroed totals are a new
     # segment, and the rest of the connection stays in it.
@@ -367,7 +367,7 @@ async def test_a_reset_starts_a_new_segment(tmp_path):
     await feed(rt, client, totals(100, 10), reset, totals(30, 3), totals(60, 6))
     before, after, later = rec.samples()
     assert after.segment not in (before.segment, "")
-    assert after.segment.startswith("r_1:s-1")
+    assert after.segment.startswith("s-1")
     assert later.segment == after.segment
     assert after.seq < later.seq
 
@@ -396,7 +396,7 @@ async def test_per_turn_usage_without_model_usage_is_a_delta(tmp_path):
     # is unknown (Core marks the task's cost incomplete), kept in raw.
     assert sample.cost_usd is None
     assert sample.raw["total_cost_usd"] == 0.5
-    assert sample.segment == "r_1:s-1"
+    assert sample.segment == "s-1"
 
 
 # 9, 10, 11. errors, zeroed results, order
@@ -738,7 +738,7 @@ async def test_the_real_sdk_client_carries_every_signal(tmp_path):
     ]
     first, second = rec.samples()
     assert (first.segment, first.kind, first.input_tokens, first.output_tokens) == (
-        "r_1:s-1",
+        "s-1",
         "running_total",
         100,
         20,
@@ -749,7 +749,7 @@ async def test_the_real_sdk_client_carries_every_signal(tmp_path):
         0.25,
     )
     assert (second.segment, second.input_tokens, second.cost_usd) == (
-        "r_1:s-2",
+        "s-2",
         30,
         0.05,
     )
