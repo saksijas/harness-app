@@ -59,7 +59,7 @@ Verdicts: **port** (worth a new persona or prompt), **merge parts** (named ideas
 | [`config/review-checklists/agent-orchestration.md`](../reference/harness/config/review-checklists/agent-orchestration.md) | Nine recurring review classes, "Read before critique (Builder) or verdict (Reviewer)"; the reviewer appends one line when a correction reveals a new class; at most about 40 lines | `review.checklist` (reviewer only, read at `base_sha`, 20 KB cap) | **merge parts**: the generic classes into a starter checklist, and let the Builder read it (W1, W2); drop the INFRA-400 doc and `reference_docs` lines |
 | [`config/review-checklists/pr2-reboot.md`](../reference/harness/config/review-checklists/pr2-reboot.md) | Ten classes from a pricing product (one shared computation path, a typed refusal per failure, cache invalidation, the same gate on every path) | same | **merge parts**: the generic classes (W2); skip the fee, CircleCI and `test:capture` items |
 
-**The five `config/*.yaml` reference copies are empty (0 bytes) at `01b5011`.** That is `model-tiers`, `playbooks`, `policies`, `roles` and `roles.topology.example`. They were read from git instead: `git show a4a64a5:config/model-tiers.yaml` (and the same path form for the other four). The rows above describe the originals. Restoring the content into the reference folder is a small separate fix.
+**The five `config/*.yaml` reference copies** (`model-tiers`, `playbooks`, `policies`, `roles` and `roles.topology.example`) were first saved empty by mistake. They were restored in `06b20a9`, and every reference file now matches its original in git byte for byte.
 
 ## Worth porting
 
