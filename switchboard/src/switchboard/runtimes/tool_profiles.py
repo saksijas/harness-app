@@ -67,6 +67,26 @@ CODEX_WEB_SEARCH_KEY = "web_search"
 CODEX_WEB_SEARCH_OFF = "disabled"
 CODEX_SETTINGS = {CODEX_WEB_SEARCH_KEY: CODEX_WEB_SEARCH_OFF}
 
+# M4S final fix A (Important 3): every thread's `features` and `memories`.
+# On codex-cli 0.159.3 `apps` (a ChatGPT account's linked connectors, which
+# read and post through chatgpt.com), `plugins`, `remote_plugin`,
+# `browser_use` and `computer_use` are on by default; memories carry one
+# run's text into the next. `skill_mcp_dependency_install` is M3b's (a
+# skill may not install MCP servers). Not in CODEX_SETTINGS: that one is
+# frozen in the persona snapshot. Live checklist L-A1 confirms the names on
+# the pinned binary.
+CODEX_FEATURES_OFF = {
+    "skill_mcp_dependency_install": False,
+    "apps": False,
+    "plugins": False,
+    "remote_plugin": False,
+    "browser_use": False,
+    "computer_use": False,
+    "memories": False,
+}
+CODEX_MEMORIES_OFF = {"generate_memories": False, "use_memories": False}
+# end M4S final fix A
+
 
 def profile_for(capability: str) -> tuple[str, ...]:
     """The tool profile of a capability; anything but `build` is read-only

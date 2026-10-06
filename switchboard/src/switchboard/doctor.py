@@ -2748,10 +2748,20 @@ def _rule_of_two(
     if not report.verdicts:
         return Check(name, True, "no role to assess (no account, no orchestrator)")
     roles = ", ".join(dict.fromkeys(f"{v.role}/{v.runtime}" for v in report.verdicts))
+    # M4S final fix A (product review): on a laptop the network limits the
+    # evaluator reads are best effort (spec §10): the Claude Bash sandbox's
+    # domains only; the CLIs, Codex and approved escapes are not confined.
+    laptop = ""
+    if not config.settings.worker_user:
+        laptop = (
+            "; laptop: network limits are best effort (the Claude Bash sandbox's "
+            "domains only; the CLIs, Codex and approved escapes are not confined)"
+        )
+    # end M4S final fix A
     return Check(
         name, True,
         "no role holds all three legs (untrusted input, sensitive access, "
-        f"external) over the options the runtimes build: {roles}",
+        f"external) over the options the runtimes build: {roles}{laptop}",
     )  # fmt: skip
 
 

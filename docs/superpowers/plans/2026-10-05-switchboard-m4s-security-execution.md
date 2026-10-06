@@ -376,6 +376,8 @@ sha1 (`shasum`) at Task 18:
 | pre-PR exfiltration scan (Task 20) | `test_m4s_exfil_scan.py` | `m4s_exfil_scan.e2e.json` | `f0725c0dc09046c433e9c1d36fcbabca5b6c4fc8` |
 | orchestrator relay between runs (final fixes C, C2) | `test_m4s_relay.py` | `m4s_relay.e2e.json` | `6bd8a64c1f7cd09de11fa49533c35aa9fa3f1d1e` |
 | stack gate leaves CI out (final fix E) | `test_m4s_stack_ci.py` | `m4s_stack_ci.e2e.json` | `3d348893ab0c98d1bc364fca752f371f7248c724` (at fix E) |
+| MCP launchers, exfil scan and laptop git (final fix D) | `test_m4s_fix_d.py` | `m4s_fix_d.e2e.json` | `72b89f89022bd70b922c6f6fb9e2a2d6a9765771` (at merge) |
+| published text scanned before it is sent (final fix A) | `test_m4s_published_text.py` | `m4s_published_text.e2e.json` | `c322d94e068cc192eacc5b5077a4eb644cb8075b` (at merge) |
 
 Older artifacts that M4S changed, and why (each diff checked line by line):
 

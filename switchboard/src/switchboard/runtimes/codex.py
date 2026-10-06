@@ -90,6 +90,8 @@ from switchboard.runtimes.repo_context import (  # M4S Task 19
 
 # M4S Task 5
 from switchboard.runtimes.tool_profiles import (
+    CODEX_FEATURES_OFF,  # M4S final fix A
+    CODEX_MEMORIES_OFF,  # M4S final fix A
     CODEX_SETTINGS,
     CODEX_WEB_SEARCH_KEY,
     CODEX_WEB_SEARCH_OFF,
@@ -135,6 +137,8 @@ OPERATOR_LAYERS = frozenset(
 )
 # Thread `config` while repo MCP servers are off: a skill may not install the
 # MCP servers it depends on (stable, on by default in codex-cli 0.159.3).
+# M4S final fix A: UNUSED by the runtime (threads send CODEX_FEATURES_OFF,
+# which holds it); kept, never deleted.
 NO_SKILL_MCP_INSTALL = {"skill_mcp_dependency_install": False}
 MAX_NOTE_NAMES = 20  # server names listed in the run note
 MAX_NOTE_NAME = 40  # characters of each
@@ -204,6 +208,54 @@ def web_search_problem(result: Any) -> str | None:
 
 
 # end M4S Task 5
+
+
+# M4S final fix A (Important 3): connectors, plugins, browser and computer
+# use, and memories are off on every thread (tool_profiles.CODEX_FEATURES_OFF
+# and CODEX_MEMORIES_OFF). As for web search (Task 5), `config/read` never
+# shows the thread's own flags, so the check before the thread refuses any
+# layer (the account's config.toml, a managed or unknown layer) or the
+# effective view that turns one of them on, and a shape it cannot read; the
+# backstop after the thread is `_on_notification`: an `mcpToolCall` from a
+# server that is not pinned (a connector is one) fails the run.
+MCP_UNPINNED_RAN = (
+    "Codex called a tool of an MCP server that is not pinned (a connector or "
+    "a server Switchboard turned off; M4S)"
+)
+
+
+def features_problem(result: Any) -> str | None:
+    """Why `config/read`'s answer may turn a connector, plugin, browser or
+    computer use, or memories back on (None: nothing does). Names the layer
+    type and the key only, never a path or a value."""
+    if not isinstance(result, dict) or not isinstance(result.get("layers"), list):
+        return "config/read returned no layers"
+    sources: list[tuple[str, Any]] = [("the effective config", result.get("config"))]
+    for layer in result["layers"]:
+        name = layer.get("name") if isinstance(layer, dict) else None
+        kind = name.get("type") if isinstance(name, dict) else None
+        cfg = layer.get("config") if isinstance(layer, dict) else None
+        label = "layer " + json.dumps(str(kind)[:40])
+        sources.append((label, {} if cfg is None else cfg))
+    for where, cfg in sources:
+        if not isinstance(cfg, dict):
+            return f"{where} is malformed"
+        for table, keys in (
+            ("features", CODEX_FEATURES_OFF),
+            ("memories", CODEX_MEMORIES_OFF),
+        ):
+            value = cfg.get(table)
+            if value is None:
+                continue
+            if not isinstance(value, dict):
+                return f"{where} has a malformed {table} table"
+            for key in keys:
+                if value.get(key, False) is not False:
+                    return f"{where} sets {table}.{key}"
+    return None
+
+
+# end M4S final fix A
 
 
 # M4S Task 12: every MCP server of every config layer is turned off unless
@@ -532,6 +584,7 @@ class CodexRuntime:
             raise CodexSetupRefused(f"{mcp_refused} Also: {also}") from exc
         if mcp_refused is not None:
             raise mcp_refused
+        self._verify_features(result)  # M4S final fix A
         # M4S Task 19: the checkout and its repository untrusted, AGENTS.md
         # and the repository's skills off (runtimes/repo_context).
         roots = project_roots(spec.cwd, spec.git_dir)
@@ -549,7 +602,11 @@ class CodexRuntime:
         if servers or started:
             config["mcp_servers"] = {**servers, **started}
         # end M4S final fix D
-        config["features"] = dict(NO_SKILL_MCP_INSTALL)
+        # M4S final fix A: connectors, plugins, browser and computer use and
+        # memories off too (was: NO_SKILL_MCP_INSTALL only).
+        config["features"] = dict(CODEX_FEATURES_OFF)
+        config["memories"] = dict(CODEX_MEMORIES_OFF)
+        # end M4S final fix A
         config.update(CODEX_SETTINGS)  # M4S Task 5
         config.update(codex_config(spec.cwd, spec.git_dir))  # M4S Task 19
         project = {n for kind, n, _ in _layer_servers(result) if kind == "project"}
@@ -626,6 +683,43 @@ class CodexRuntime:
         )
 
     # end M4S Task 5
+
+    # M4S final fix A
+    @staticmethod
+    def _verify_features(result: Any) -> None:
+        """Refuse the run (before any thread) when a layer or the effective
+        view may turn a connector, plugin, browser or computer use, or
+        memories back on (the thread's flags turn them off)."""
+        problem = features_problem(result)
+        if problem is None:
+            return
+        raise CodexSetupRefused(
+            f"{REFUSED_PREFIX}Codex connectors, plugins, browser or computer use, "
+            f"or memories may be on ({problem}). Set them to false there or "
+            "remove the keys, then start the run again."
+        )
+
+    @staticmethod
+    def _pinned_servers(spec: RunSpec) -> frozenset[str]:
+        """The servers a run may call: pinned, and only while the repo
+        allows MCP (as `_thread_config` turns the rest off)."""
+        pins = spec.mcp_pins if spec.allow_mcp else None
+        return frozenset(pins.by_name()) if pins is not None else frozenset()
+
+    async def _unpinned_mcp_ran(self, session: _Session, call: dict[str, Any]) -> None:
+        """As `_web_search_ran`: stop the session, record the call, fail the
+        run `policy`. The server name is repo or account data: quoted, cut."""
+        assert self.callbacks
+        run_id = session.spec.run_id
+        if self._sessions.get(run_id) is session:
+            del self._sessions[run_id]
+        session.turn_active, session.queued = False, []
+        await session.conn.close()
+        await self._report_tool(run_id, call)
+        name = mcp_pins.q(str(call.get("server")))
+        await self.callbacks.failed(run_id, "policy", f"{MCP_UNPINNED_RAN}: {name}")
+
+    # end M4S final fix A
 
     @staticmethod
     def _mcp_note(names: Sequence[str], prefix: str = "") -> str:
@@ -957,6 +1051,13 @@ class CodexRuntime:
             if searched.get("type") == "webSearch":
                 await self._web_search_ran(session, searched)
                 return
+            # M4S final fix A: was only logged (`_report_tool`).
+            if searched.get("type") == "mcpToolCall" and str(
+                searched.get("server")
+            ) not in self._pinned_servers(session.spec):
+                await self._unpinned_mcp_ran(session, searched)
+                return
+            # end M4S final fix A
         # end M4S Task 5
         await cb.activity(run_id)
         if method == "turn/started":

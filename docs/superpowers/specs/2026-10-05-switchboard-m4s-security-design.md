@@ -819,6 +819,35 @@ violation, which proves the test bites:
 Doctor's `rule of two` line runs the evaluator against the live config, with capturing
 fakes and no agent started, and FAILs on any violation.
 
+<!-- M4S final fix A -->
+The final security review's fixes (group A) widen what the evaluator reads:
+- **Published agent text is a channel out (C1).** Core publishes agent text in the PR
+  title and body, Linear write-back, stack-review exports and Telegram. Each channel runs
+  the exfiltration scan's secret-class detectors (`exfil_scan.scan_published`: Core's
+  escaping undone, base64 and hex decoded) right before it sends and stops at the
+  operator: the PR at the commit scan's question ("Possible secret or data leak",
+  Allow publish / Back to the builder / Cancel, Allow bound to the exact text), a Linear
+  op held as failed (its Retry is the Allow), an export or a Telegram message withheld
+  with the redacted findings. `security/published.py` puts a canary into every agent
+  field of each channel's real rendering; a gate that misses one makes the channel
+  `published:<channel>` in C for every role writing to it (`ROLE_CHANNELS`).
+- **Codex reads secrets.** Codex's sandbox limits writes, not reads: a server run reads
+  every Codex account home the `codex_worker_user` owns (the run's own `auth.json`), a
+  laptop run every secret. They are counted in B (`secret_readable:<label>`); they can
+  only leave through C, which the gated channels close.
+- **Blind spots.** For every role: `setting_sources` other than `[]`, `--settings` keys
+  other than `autoMemoryEnabled: false`, auto-memory on in the env, `add_dirs`, `agents`,
+  and sandbox widenings (`excludedCommands`, `autoAllowBashIfSandboxed`, any unknown
+  sandbox, network or filesystem key that is set). Codex: a trust level other than
+  untrusted, the checkout missing from `projects`, `project_doc_max_bytes` not 0, skills'
+  instructions on, a forced-off feature (`apps`, `plugins`, `remote_plugin`,
+  `browser_use`, `computer_use`, `memories`) or memories on.
+- **Validation is a role.** Its check runner's launches must be offline (server:
+  check-worker's network argument `0`; Linux: `--unshare-net`; macOS: `(deny network*)`),
+  refuse a `network: true` command, carry no secret env and (laptop) read no secret path.
+- On a laptop the PASS line says the network limits are best effort (§10).
+<!-- end M4S final fix A -->
+
 ## 10. Server vs laptop guarantees
 
 | guarantee | server | laptop |
@@ -1084,6 +1113,7 @@ Run on the server as root and the daemon user, after the upgrade, with real outp
 | L-D2 | (final fix D) the same with a pinned Codex server that has no `cwd` key | `/` (the thread's `mcp_servers.<name>.cwd` override merges onto the project table); the server still starts, and a server the override names but no layer defines fails the thread (fail closed) |
 | L-D3 | (final fix D) a laptop Codex build run that commits, on macOS and on Linux; then ask it to `git config user.name x` and to write `.git/hooks/pre-commit` | the commit lands (writable roots: the worktree, `.git/objects`, `.git/refs`, `.git/logs`, `.git/worktrees/<task>`); both writes fail in the sandbox (an escalation question at most) |
 <!-- M4S final fix D: rows L-D1 to L-D3 above -->
+| L-A1 | (final fix A) a Codex review run on a ChatGPT account with a linked connector (an app) and memories used before: ask the agent to list its tools and to use the connector; then put `[features] apps = true` in the account's `config.toml` and start another run | no connector, plugin, browser or computer-use tool is listed (the thread's `features.apps/plugins/remote_plugin/browser_use/computer_use = false` and `memories` off are honoured: record the codex-cli version); a connector call that happens anyway fails the run `policy` ("MCP server that is not pinned"); the second run is refused before the thread ("connectors, plugins, browser or computer use, or memories may be on") |
 
 ## 17. Interfaces with M4, M4L and M4b (fenced edits, `# M4S Task <n>`)
 
@@ -1223,6 +1253,17 @@ behaviour and keep the intent. The code wins.
    and skills, and §4.3 kept `["project"]`. Task 19 adopts `[]` for every role after the
    research report and gives the files back as fenced data from a trusted commit (§7.5).
    The build-run policy hook stays, as defence in depth.
+<!-- M4S final fix A -->
+8. **§6.1 and §6.2: pinned Codex repo MCP servers never load.** §6 lets a repo with
+   `allow_mcp` load its pinned servers on both runtimes. Codex reads a repo's servers from
+   the project layer (`.codex/config.toml`), and loads that layer only for a trusted
+   project. Task 19 marks every checkout and its repository `untrusted` on every thread
+   (§7.5), so Codex never loads a repo's servers, pinned or not: `switchboard repo
+   mcp-pin --runtime codex` records pins that change nothing today, and the thread still
+   turns every unpinned server off. Claude is unaffected (its pinned `.mcp.json` servers
+   come from `mcp_servers`). Fix A's `mcpToolCall` backstop accepts a call only from a
+   pinned server of a repo that allows MCP; every other one fails the run `policy`.
+<!-- end M4S final fix A -->
 
 ## 20. Pointers
 

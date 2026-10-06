@@ -714,6 +714,13 @@ export <id> [--snapshot ss_…] [--pr N] [--out FILE]` (from the database; it ad
 freshness as last recorded and never calls GitHub). It is capped at 60 000 characters;
 PR and agent text is neutralised (no live links, images or mentions), and only the
 Switchboard-built PR links are live.
+<!-- M4S final fix A -->
+Before any export is handed out, the leak scan (the pre-PR scan's secret detectors,
+encoded forms included) reads it; with a finding the export is withheld: a notice with
+the redacted findings instead of the text (the CLI exits 1). Read the review on the
+dashboard; export it anyway, only if every finding is expected, with
+`switchboard stack-review export <id> --allow-findings`.
+<!-- end M4S final fix A -->
 
 ```bash
 switchboard stack-review add https://github.com/octo/app/pull/11 \
@@ -917,7 +924,7 @@ switchboard linear status                           # who the key is, mapping, l
 switchboard linear logout --yes                     # move the key aside (never deleted)
 switchboard stack-review add URL... [--repo A] [--persona-pr N] [--persona-stack N]  # a draft (M4b)
 switchboard stack-review list [--limit N]           # stack reviews, newest first
-switchboard stack-review export ID [--snapshot SS] [--pr N] [--out FILE]  # Markdown
+switchboard stack-review export ID [--snapshot SS] [--pr N] [--out FILE] [--allow-findings]  # Markdown
 switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH] [--canary]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
 ```

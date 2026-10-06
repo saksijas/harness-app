@@ -238,6 +238,12 @@
       "set"
     ],
     "thread_features": {
+      "apps": false,
+      "browser_use": false,
+      "computer_use": false,
+      "memories": false,
+      "plugins": false,
+      "remote_plugin": false,
       "skill_mcp_dependency_install": false
     },
     "thread_mcp_servers": {

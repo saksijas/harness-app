@@ -149,10 +149,32 @@ def exfil_allowed(core: Core, wf_id: str, cand: Candidate, qid: Any) -> bool:
     )
 
 
-def exfil_packet(question_id: str, findings: list[exfil_scan.Finding]) -> dict:
+def exfil_packet(
+    question_id: str,
+    findings: list[exfil_scan.Finding],
+    *,
+    published: bool = False,  # M4S final fix A: the PR text has findings
+) -> dict:
     """The packet `back_to_builder` becomes: the redacted finding list."""
     listed = "; ".join(exfil_scan.display(f) for f in findings)
     first = findings[0] if findings else None
+    # M4S final fix A
+    if published:
+        return {
+            **exfil_packet(question_id, findings),
+            "acceptance_criterion": (
+                "the pre-PR scan finds nothing in what the task branch adds to its "
+                "base, nor in the pull request's title and body"
+            ),
+            "required_correction": (
+                "remove the flagged content: the pull request is written from the "
+                "commit subjects, the plan and the review, so keep credentials, "
+                "tokens, environment or process dumps and encoded blobs out of "
+                "commit messages and of everything you write; rewrite the commits "
+                "that carry it (the branch is not on GitHub yet)"
+            ),
+        }
+    # end M4S final fix A
     return {
         "id": "c1",
         "ref": f"{question_id}/c1",
@@ -183,6 +205,44 @@ def exfil_packet(question_id: str, findings: list[exfil_scan.Finding]) -> dict:
 
 
 # end M4S Task 20
+
+
+# M4S final fix A (C1): the PR's title and body are agent text Core
+# publishes (plan and verdict summaries, notes, commit subjects, paths,
+# unresolved packets): scanned before the push and again right before
+# `gh pr create`, findings joining the commit scan's question.
+PR_TITLE = "(pull request title)"
+PR_BODY = "(pull request body)"
+
+
+def pr_texts(title: str, body_text: str) -> list[tuple[str, str]]:
+    return [(PR_TITLE, title), (PR_BODY, body_text)]
+
+
+def pr_text_findings(title: str, body_text: str) -> exfil_scan.ScanResult:
+    """The gate the publish step runs over the rendered title and body (the
+    Rule-of-Two probe checks this very function: security/published.py)."""
+    return exfil_scan.scan_published(pr_texts(title, body_text))
+
+
+def published_text_allowed(
+    core: Core, wf_id: str, cand: Candidate, qid: Any, digest: str
+) -> bool:
+    """`qid` is this candidate's scan question, answered `allow_publish` by
+    the operator, and it was asked about exactly this title and body."""
+    if not exfil_allowed(core, wf_id, cand, qid):
+        return False
+    q = _question(core, qid)
+    return q is not None and q.body.get("published_sha256") == digest
+
+
+def _pr_text(repo: RepoConfig, rows: dict) -> tuple[str, str]:
+    """The title and body `gh pr create` would get (blocking: git)."""
+    title = body.title(rows["task_title"], linear_keys=rows["linear_keys"])
+    return title, body.render(body_git(repo, rows))
+
+
+# end M4S final fix A
 
 
 def _config_paths(step: Step, cand: Candidate) -> list[str]:
@@ -698,6 +758,7 @@ class PublishStep:
         # M4S Task 20: the pre-PR exfiltration scan, before anything is
         # pushed (also for a draft, a retry and a Linear delivery), unless
         # the operator allowed this very candidate after its findings.
+        scan = exfil_scan.ScanResult()  # M4S final fix A: asked together below
         if not exfil_allowed(core, wf.id, cand, step.input.get("exfil_allowed_by")):
             scan = await asyncio.to_thread(
                 exfil_scan.scan_candidate,
@@ -706,10 +767,19 @@ class PublishStep:
                 cand.head_sha,
                 target=fetched.target_sha,
             )
-            if scan.findings:
-                await self._ask_exfil(view, step, cand, scan)
-                return None
         # end M4S Task 20
+        # M4S final fix A: and the title and body the PR will get, before
+        # anything is pushed (scanned again right before `gh pr create`).
+        keys = tuple(r.linear_team for r in e.config.repos if r.linear_team)
+        rows = body_rows(core, view, step, cand, team_keys=keys)  # on the loop
+        title, text = await asyncio.to_thread(_pr_text, repo, rows)
+        published, digest = await self._scan_pr_text(view, step, cand, title, text)
+        if scan.findings or published.findings:
+            await self._ask_exfil(
+                view, step, cand, scan, published=published, digest=digest
+            )
+            return None
+        # end M4S final fix A
         if not await self._push(view, step, cand, repo):
             return None
         return await self._pr(view, step, cand, repo)
@@ -823,27 +893,62 @@ class PublishStep:
 
     # M4S Task 20: the exfiltration scan's question --------------------------
 
+    # M4S final fix A
+    async def _scan_pr_text(
+        self, view: WorkflowView, step: Step, cand: Candidate, title: str, text: str
+    ) -> tuple[exfil_scan.ScanResult, str]:
+        """The PR text's findings (none when the operator allowed exactly
+        this text for this candidate) and its digest."""
+        texts = pr_texts(title, text)
+        digest = exfil_scan.published_sha256(texts)
+        qid = step.input.get("exfil_allowed_by")
+        if published_text_allowed(self.e.core, view.workflow.id, cand, qid, digest):
+            return exfil_scan.ScanResult(), digest
+        return await asyncio.to_thread(pr_text_findings, title, text), digest
+
+    # end M4S final fix A
+
     async def _ask_exfil(
         self,
         view: WorkflowView,
         step: Step,
         cand: Candidate,
         scan: exfil_scan.ScanResult,
+        *,
+        # M4S final fix A: the PR title and body's findings, their digest
+        # (what an Allow is bound to), and whether the branch was pushed.
+        published: exfil_scan.ScanResult | None = None,
+        digest: str | None = None,
+        pushed: bool = False,
     ) -> None:
         """The step fails with the scan's question (Allow publish / Back to
         the builder / Cancel), in one transaction; findings are redacted
         labels and places, never the matched text."""
         e, core, wf = self.e, self.e.core, view.workflow
         qid = new_id("q")
-        shown = scan.findings[:MAX_EXFIL_SHOWN]
-        n = len(scan.findings)
-        places = len({f.path for f in scan.findings})
+        # M4S final fix A
+        in_text = published.findings if published is not None else []
+        everything = [*scan.findings, *in_text]
+        shown = everything[:MAX_EXFIL_SHOWN]
+        n = len(everything)
+        places = len({f.path for f in everything})
+        where = "the diff"
+        if in_text:
+            where = "the diff and " if scan.findings else ""
+            where += "the pull request text"
+        done = (
+            "the branch was pushed; no pull request was opened"
+            if pushed
+            else "nothing was pushed"
+        )
         detail = (
-            f"Possible secret or data leak in the diff of candidate c{cand.seq} "
+            f"Possible secret or data leak in {where} of candidate c{cand.seq} "
             f"({cand.head_sha[:12]}): {n} finding{'' if n == 1 else 's'} in "
-            f"{places} place{'' if places == 1 else 's'}; nothing was pushed. "
+            f"{places} place{'' if places == 1 else 's'}; {done}. "
             "Allow publish only if every finding is expected."
         )
+        truncated = scan.truncated or bool(published and published.truncated)
+        # end M4S final fix A
         keep = {k: v for k, v in step.input.items() if k not in LAUNCH_KEYS}
         body = {
             "error_kind": "exfil_scan",
@@ -852,7 +957,7 @@ class PublishStep:
             "head_sha": cand.head_sha,
             "findings": [f.as_dict() for f in shown],
             "findings_total": n,
-            "truncated": scan.truncated or n > len(shown),
+            "truncated": truncated or n > len(shown),
             # Shown as a list by Telegram and the dashboard.
             "packets": [
                 {
@@ -875,11 +980,17 @@ class PublishStep:
                         "source": "exfil_scan",
                         "source_id": qid,
                         "outcome": "exfil_scan_back",
-                        "packets": [exfil_packet(qid, shown)],
+                        "packets": [exfil_packet(qid, shown, published=bool(in_text))],
                     }
                 },
             },
         }
+        # M4S final fix A: an Allow covers exactly the PR text it was asked about.
+        extra: dict[str, Any] = {}
+        if in_text:
+            body["published_sha256"] = digest
+            extra = {"published_findings": len(in_text)}
+        # end M4S final fix A
         with core.tx():
             if not transitions.cas_step_tx(
                 core, step.id, records.OPEN_STATES, "failed", error=detail
@@ -891,7 +1002,8 @@ class PublishStep:
                 "workflow.exfil_scan",
                 candidate_id=cand.id,
                 findings=n,
-                kinds=sorted({f.kind for f in scan.findings}),
+                kinds=sorted({f.kind for f in everything}),  # M4S final fix A
+                **extra,  # M4S final fix A
             )
             questions.raise_tx(
                 core,
@@ -1206,6 +1318,23 @@ class PublishStep:
             body_file = await asyncio.to_thread(
                 _make_body, e.state_dir, op_id, repo, rows
             )  # git and file IO, in a thread
+            # M4S final fix A: exactly what `gh pr create` gets, scanned
+            # (the rows may have changed since the scan before the push).
+            title = body.title(view.task.title, linear_keys=rows["linear_keys"])
+            text = await asyncio.to_thread(body_file.read_text, encoding="utf-8")
+            published, digest = await self._scan_pr_text(view, step, cand, title, text)
+            if published.findings:
+                await self._ask_exfil(
+                    view,
+                    step,
+                    cand,
+                    exfil_scan.ScanResult(),
+                    published=published,
+                    digest=digest,
+                    pushed=True,
+                )
+                return None
+            # end M4S final fix A
             self._check_open(view, step)
             self._attempt(op_id)
             try:
@@ -1214,7 +1343,7 @@ class PublishStep:
                     slug=wf.repo_slug,
                     base=wf.base_ref,
                     head=wf.branch,
-                    title=body.title(view.task.title, linear_keys=rows["linear_keys"]),
+                    title=title,  # M4S final fix A: the scanned title
                     body_file=body_file,
                     draft=draft,
                     runner=e.gh_runner,

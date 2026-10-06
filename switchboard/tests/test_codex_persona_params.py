@@ -17,6 +17,10 @@ import pytest
 
 from switchboard.runtimes.codex import CodexSetupRefused
 from switchboard.runtimes.repo_context import codex_config  # M4S Task 19
+from switchboard.runtimes.tool_profiles import (  # M4S final fix A
+    CODEX_FEATURES_OFF,
+    CODEX_MEMORIES_OFF,
+)
 from tests.test_codex_runtime import make, settle
 
 BAD = {"config": {"mcp_servers": ["evil"]}}
@@ -25,6 +29,10 @@ OK = {"turns": [[{"complete": {"status": "completed"}}]]}
 # it depends on (feature `skill_mcp_dependency_install`, stable and on by
 # default in codex-cli 0.159.3).
 NO_SKILL_MCP_INSTALL = {"features": {"skill_mcp_dependency_install": False}}
+# M4S final fix A (deliberate change): every thread also turns connectors,
+# plugins, browser and computer use and memories off (`features` holds the
+# skill switch above, and `memories` is new).
+NO_SKILL_MCP_INSTALL = {"features": CODEX_FEATURES_OFF, "memories": CODEX_MEMORIES_OFF}
 # M4S Task 5: every thread turns Codex web search off.
 WEB_OFF = {"web_search": "disabled"}
 UNTRUSTED = (

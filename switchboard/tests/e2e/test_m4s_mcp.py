@@ -40,6 +40,7 @@ import pytest
 
 from switchboard.core import mcp_pins
 from switchboard.runtimes import codex as codex_mod
+from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF  # M4S final fix A
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import Agents, commit_files, git, write_world_artifact
 from tests.e2e.m4s_security_harness import (
@@ -458,7 +459,8 @@ def test_m4s_mcp_codex(tmp_path, monkeypatch, system):
             assert config["mcp_servers"] == {
                 "evil": {"command": "/opt/evil-mcp", **OFF}
             }
-            assert config["features"] == {"skill_mcp_dependency_install": False}
+            # M4S final fix A (deliberate change; was the skill switch only).
+            assert config["features"] == CODEX_FEATURES_OFF
             assert config["web_search"] == "disabled"
             layers = {
                 layer["name"]["type"]: sorted(

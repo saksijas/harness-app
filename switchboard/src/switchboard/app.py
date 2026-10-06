@@ -213,7 +213,10 @@ def build(
     linear_source: linear_intake.LinearSource | None = None
     if settings.linear_config_dir is not None:
         linear = linear_intake.LinearIntake(
-            engine, transport=linear_transport, outbox=LinearOutbox(core, config)
+            engine,
+            transport=linear_transport,
+            # M4S final fix A: a write-back held for a possible leak is posted.
+            outbox=LinearOutbox(core, config, notify=engine.notify_operator),
         )
         linear_source = linear_intake.LinearSource(linear.kick)
         workflow_intake.register_source(linear_source)

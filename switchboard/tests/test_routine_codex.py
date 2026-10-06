@@ -37,7 +37,7 @@ import pytest
 
 from switchboard.core.store import new_id
 from switchboard.runtimes import worker_tools as wt
-from switchboard.runtimes.codex import NO_SKILL_MCP_INSTALL
+from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF  # M4S final fix A
 from switchboard.workflow import routine
 from switchboard.workflow.prompting import ROUTINE_OFF, ROUTINE_ON
 from tests import workflow_fixtures
@@ -136,7 +136,9 @@ async def test_codex_dynamic_tool_is_registered_and_answered(tmp_path, codex_too
     start = fake.received("thread/start")[0]
     assert start["dynamicTools"] == [wt.codex_dynamic_tool()]
     # (7) the M3 thread config is unchanged next to the tool
-    assert start["config"]["features"] == NO_SKILL_MCP_INSTALL
+    # M4S final fix A (deliberate change; was NO_SKILL_MCP_INSTALL, which
+    # CODEX_FEATURES_OFF holds).
+    assert start["config"]["features"] == CODEX_FEATURES_OFF
     assert "GIT_DIR" in start["config"]["shell_environment_policy"]["set"]
     assert start["sandbox"] == "read-only" and start["approvalPolicy"] == "on-request"
     text = first_turn_text(fake)
