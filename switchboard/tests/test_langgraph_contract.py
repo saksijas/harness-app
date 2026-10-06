@@ -59,16 +59,20 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver  # noqa: E402
 from langgraph.graph import END, START, StateGraph  # noqa: E402
 from langgraph.types import Command, interrupt  # noqa: E402
 
-try:  # Task 4's serializer; until it merges, the library's strict settings
-    from switchboard.workflow.graph.saves import strict_serde
-except ImportError:  # UNUSED once Task 4 lands
+# M5 Task 4: the contract runs against the store's strict serializer.
+from switchboard.workflow.graph.saves import strict_serde  # noqa: E402
 
-    def strict_serde():
-        return JsonPlusSerializer(
-            pickle_fallback=False,
-            allowed_json_modules=None,
-            allowed_msgpack_modules=None,
-        )
+
+# UNUSED since Task 4: the stand-in used before saves.strict_serde existed.
+def _fallback_strict_serde():
+    return JsonPlusSerializer(
+        pickle_fallback=False,
+        allowed_json_modules=None,
+        allowed_msgpack_modules=None,
+    )
+
+
+# end M5 Task 4
 
 
 class S(TypedDict, total=False):
