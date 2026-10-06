@@ -6,7 +6,7 @@ Task 3 of [pr2-controls-validation](2026-09-06-pr2-controls-validation.md) ("Liv
 disposition") is still active and unchecked; its original file list pointed at
 `docs/superpowers/plans/2026-09-06-pr2-throughput-experiments.md` for live evidence and
 disposition writes. That file is now archived, immutable historical evidence at
-[`docs/archive/plans/2026-09-06-pr2-throughput-experiments.md`](../../archive/plans/2026-09-06-pr2-throughput-experiments.md)
+`docs/archive/plans/2026-09-06-pr2-throughput-experiments.md`
 (baseline scorecard, trial log, and operating rules from the 2026-09-06 PR2 throughput
 experiments) and MUST NOT receive further writes.
 

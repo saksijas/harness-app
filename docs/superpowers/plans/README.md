@@ -22,21 +22,24 @@ observations in [Task 3 evidence](2026-09-06-pr2-controls-validation-evidence.md
 ## Historical foundation execution order
 
 The following delivered plans implemented the original
-[system design](../../archive/specs/2026-08-26-hermes-orchestration-system-design.md)
+system design (`docs/archive/specs/2026-08-26-hermes-orchestration-system-design.md`)
 (archived, INFRA-548).
 They preserve the original phase and authority history; they are not instructions to restart
 the five-phase program or prerequisites to constructing another universal facade.
+The archived documents named here (and the Harness code and `docs/` notes the plans in this
+directory cite by path) were removed from the tree in the Switchboard cleanup; they stay in
+git history (`git log --diff-filter=D --name-only -- docs/archive`).
 
-1. [Foundation and observation](../../archive/plans/2026-08-26-hermes-orchestrator-foundation.md)
+1. Foundation and observation (`docs/archive/plans/2026-08-26-hermes-orchestrator-foundation.md`)
    - Creates the Python package, validated configuration, SQLite event journal, private queue, fake adapters, dry-run scheduler, resource observation, and restart reconciliation.
    - Performs no live provider mutations.
-2. [Claude leads and Linear projection](../../archive/plans/2026-08-26-hermes-orchestrator-claude-linear.md)
+2. Claude leads and Linear projection (`docs/archive/plans/2026-08-26-hermes-orchestrator-claude-linear.md`)
    - Creates four isolated first-party Claude Max profiles, one persistent lead per project, resumable Claude Code turns, minimal Linear projection, and acknowledged profile rotation.
-3. [Codex Merger](../../archive/plans/2026-08-26-hermes-orchestrator-codex-merger.md)
+3. Codex Merger (`docs/archive/plans/2026-08-26-hermes-orchestrator-codex-merger.md`)
    - Adds read-only Codex App Server Merger threads, structured correction packets, deterministic GitHub merging, optimistic CircleCI handling, ancestry proof, and QA routing.
-4. [Resource governance and recovery](../../archive/plans/2026-08-26-hermes-orchestrator-resource-recovery.md)
+4. Resource governance and recovery (`docs/archive/plans/2026-08-26-hermes-orchestrator-resource-recovery.md`)
    - Adds managed process groups, calibrated admission, context rotation, learned stall playbooks, verified WIP checkpoints, immediate worktree cleanup, and crash reconciliation.
-5. [Restricted remote operations](../../archive/plans/2026-08-26-hermes-orchestrator-remote-operations.md)
+5. Restricted remote operations (`docs/archive/plans/2026-08-26-hermes-orchestrator-remote-operations.md`)
    - Adds the independently authenticated phone console, loopback launchd services, Tailscale Serve, restricted Photon commands, and Apple Watch verification.
 
 ## Authority progression

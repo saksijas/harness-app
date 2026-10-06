@@ -6,10 +6,17 @@
 - Highly prefer E2E tests as the sole testing mechanism. Use them to verify complex features work. At the end of E2E tests, produce a verifiable and repeatable artifact.
 - If you must test a system in isolation, first write down all the ways it could fail, then write the code.
 
-The CLI end-to-end harness lives in `tests/e2e/`: `run_cli(...)` drives
-`hermes-orchestrator` in-process against a throwaway state dir and config
-root, with fakes only at external boundaries, and each scenario writes a
-deterministic `*.e2e.json` artifact.
+The Switchboard end-to-end harness lives in `switchboard/tests/e2e/`. Each
+milestone has a world (`World` in `m4_harness.py`, `m4b_harness.py`,
+`m4r_harness.py`, `m5_harness.py` and so on) that runs the real daemon in-process
+against a throwaway state dir and config, with fakes only at external
+boundaries (agent runtimes, GitHub, Telegram, Linear). `run_cli(...)` drives the
+`switchboard` CLI in-process. Each scenario writes a deterministic
+`tests/e2e/artifacts/*.e2e.json` artifact and compares it with the committed
+file; `SWITCHBOARD_UPDATE_ARTIFACTS=1` rewrites the artifacts after an intended
+change.
+
+Run the tests from `switchboard/`: `uv run pytest -q`, and `uv run ruff check .`.
 
 ## Parallel execution (milestone builds)
 

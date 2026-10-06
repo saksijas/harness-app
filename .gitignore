@@ -10,19 +10,10 @@ build/
 *.db
 *.db-shm
 *.db-wal
-.testmondata
-.testmondata-shm
-.testmondata-wal
-.testmon-baseline.json
-.testmon-fullgate.json
-.testmon-collection.json
 .env
 .env.*
-config/projects.yaml
-config/profiles.yaml
-config/accounts.yaml
-config/linear.yaml
-config/policies.local.yaml
-config/providers.yaml
-config/mcp.yaml
-config/jobs.yaml
+# Local config left over from the removed Harness project: never commit it.
+/config/
+
+# Claude Code agent worktrees (local only)
+/.claude/worktrees/

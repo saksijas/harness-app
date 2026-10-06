@@ -4,7 +4,7 @@ Updated: 2026-09-12. This plan implements the [agent-centered contract](../specs
 
 ## Goal and existing implementation
 
-Make the exercised role/runtime configuration usable end to end without exposing provider identity plumbing to the agent. Existing [role_bindings.py](../../../src/hermes_orchestrator/role_bindings.py), [role_packages.py](../../../src/hermes_orchestrator/role_packages.py), [runtime.py](../../../src/hermes_orchestrator/runtime.py) and [merge_flow.py](../../../src/hermes_orchestrator/merge_flow.py) already contain bindings, package snapshots and composition. Verify them before adding anything.
+Make the exercised role/runtime configuration usable end to end without exposing provider identity plumbing to the agent. Existing `role_bindings.py`, `role_packages.py`, `runtime.py` and `merge_flow.py` already contain bindings, package snapshots and composition. Verify them before adding anything.
 
 Relevant Linear owners: INFRA-281/282, with INFRA-280/283 for the complete operation. See audit R1/R3/R6 for the actual composition and identity gaps. This document is not an instruction to redo completed code or retarget a live assignment.
 
