@@ -942,15 +942,23 @@ def new_db_name() -> str:
     return f"c1_{next(_DB_SEQ)}"
 
 
-async def _wait_for(path: Path, seconds: float) -> bool:
+async def _wait_for(path: Path, seconds: float, *, content: str | None = None) -> bool:
     """True once `path` exists; polled until a monotonic deadline (M4L final
-    fixes (11): wall time, however slowly the loop runs under load)."""
+    fixes (11): wall time, however slowly the loop runs under load). With
+    `content`, once it holds that text: the M4S gate at f770f5e read the
+    control's marker after it was created but before the escape wrote it."""
     deadline = time.monotonic() + seconds
+
+    def done() -> bool:
+        if not path.exists():
+            return False
+        return content is None or path.read_text() == content
+
     while time.monotonic() < deadline:
-        if path.exists():
+        if done():
             return True
         await asyncio.sleep(0.1)
-    return path.exists()
+    return done()
 
 
 # M4L final fixes (11): launchd may take long to start the control's app
@@ -1016,7 +1024,7 @@ async def test_macos_sandbox_stops_the_launchservices_escape(
         timeout=60,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert await _wait_for(marker, CONTROL_ESCAPE_SECONDS), (
+    assert await _wait_for(marker, CONTROL_ESCAPE_SECONDS, content="TOPSECRET\n"), (
         "the control escape did not run"
     )
     assert marker.read_text() == "TOPSECRET\n"
