@@ -648,6 +648,10 @@ class AgentSteps:
             )
             return
         ws_id, path = await self.workspace_for(view, step)
+        # M4R Task 11: the repo's after_create hooks once per build worktree,
+        # right after it exists (HookFailed / WorkspaceBusy reach the engine).
+        await self.engine.hooks.after_create(view, step, ws_id, path)
+        # end M4R Task 11
         await asyncio.to_thread(outputs.ensure_out_dir, path, step.id)
         checklist, delta = await self._git_facts(view, step)
         launch, composed = self.launch_for(
@@ -870,6 +874,19 @@ class AgentSteps:
             await self.reject(view, step, run, got, problems)
             return
         await self.engine.manager.close_session(run.id)
+        # M4R Task 11: the build run ends here: its after_run hooks, with its
+        # session closed, before the step moves on. A fatal one that did not
+        # pass fails the build instead (blockers already ask, so they win).
+        # A run taken over while they ran (stopped; a message met the busy
+        # workspace and failed it) is decided again, never accepted here.
+        if step.kind == "build":
+            failed = await self.engine.hooks.after_run(run)
+            if self.core.get_run(run.id).status != run.status:
+                return
+            if failed is not None and not (got.body or {}).get("blockers"):
+                await self.engine.hooks.hook_failed(view, step, failed)
+                return
+        # end M4R Task 11
         core, wf = self.core, view.workflow
         assert got.body is not None
         with core.tx():
@@ -1030,6 +1047,11 @@ class AgentSteps:
             await self.engine.manager.send(run.id, text, source="switchboard")
             return
         await self.engine.manager.close_session(run.id)
+        # M4R Task 11: the build run ends here (its output rejected for
+        # good): its after_run hooks, recorded only (the step fails anyway).
+        if step.kind == "build":
+            await self.engine.hooks.after_run(run)
+        # end M4R Task 11
         detail = "; ".join(problems)
         with core.tx():
             core._set_run_status_tx(run.id, "stopped", reason="output rejected")
