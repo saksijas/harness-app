@@ -109,13 +109,17 @@ def run(args: argparse.Namespace, config: Config) -> int:
         for step in result.root_steps:
             print(f"  {step}")
     # M3c Task 9 fixes: Codex skips an untrusted repo's AGENTS.md and .codex/.
+    # M4S Task 19 (was: "trust {path} in each account's config.toml:
+    # `switchboard codex-trust` prints the blocks"): untrusted is the design
+    # now (runtimes/repo_context), so the hint says no entry is needed.
     if any(a.provider == "codex" for a in config.accounts):
-        cfg = getattr(args, "config", None) or "<config dir>"
         print(
-            f"Codex accounts: trust {repo.path} in each account's config.toml: "
-            f"`switchboard codex-trust --config {cfg}` prints the blocks (as the "
-            "Codex user on a server; Codex also trusts it after a first build run)"
+            f"Codex accounts: no trust entry is needed for {repo.path}: every "
+            "Codex thread marks it untrusted, so its checkout's AGENTS.md, "
+            ".codex/ and skills never load; agents get the base branch's "
+            "AGENTS.md as data"
         )
+    # end M4S Task 19
     # end M3c Task 9 fixes
     print("a running daemon picks it up within 10 seconds")
     return 0

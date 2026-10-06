@@ -232,7 +232,23 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "GIT_ASKPASS": "",
         "GPG_AGENT_INFO": "",
         # end M4S Task 8
+        # M4S Task 19 (deliberate change): the model credentials are blanked
+        # too, and auto-memory is off (also in --settings, below).
+        "ANTHROPIC_API_KEY": "",
+        "ANTHROPIC_AUTH_TOKEN": "",
+        "CLAUDE_CODE_OAUTH_TOKEN": "",
+        "ANTHROPIC_FOUNDRY_API_KEY": "",
+        "AWS_BEARER_TOKEN_BEDROCK": "",
+        "OPENAI_API_KEY": "",
+        "CODEX_API_KEY": "",
+        "AZURE_OPENAI_API_KEY": "",
+        "GEMINI_API_KEY": "",
+        "GOOGLE_API_KEY": "",
+        "OPENROUTER_API_KEY": "",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        # end M4S Task 19
     }
+    assert options.settings == '{"autoMemoryEnabled": false}'  # M4S Task 19
     expected = isolation_options(tmp_path / "acct", SandboxConfig())
     assert options.env == expected["env"] and options.sandbox == expected["sandbox"]
     assert options.sandbox["enabled"] is True

@@ -43,11 +43,54 @@ DEFAULT_SANDBOX_DOMAINS: tuple[str, ...] = ()
 # end M4S Task 3
 
 
+# M4S Task 19: model-provider credentials. A worker's model credential comes
+# from its account dir only; every one of these names is scrubbed from the
+# Claude CLI env (blanked) and never passes the Codex allowlist, unless the
+# account names its own provider's key in `model_key_env` (doctor WARNs).
+# Inherited, a key reaches every sandboxed command the CLI starts, and on
+# macOS any same-user process can read the CLI's launch env.
+CLAUDE_CREDENTIAL_ENVS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "AWS_BEARER_TOKEN_BEDROCK",
+)
+CODEX_CREDENTIAL_ENVS = ("OPENAI_API_KEY", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY")
+MODEL_CREDENTIAL_ENVS: tuple[str, ...] = (
+    *CLAUDE_CREDENTIAL_ENVS,
+    *CODEX_CREDENTIAL_ENVS,
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+)
+PROVIDER_CREDENTIAL_ENVS = {
+    "claude": CLAUDE_CREDENTIAL_ENVS,
+    "codex": CODEX_CREDENTIAL_ENVS,
+}
+# end M4S Task 19
+
+
 class AccountConfig(BaseModel):
     alias: str
     provider: Literal["claude", "codex"]
     config_dir: Path
     max_runs: int = 1
+    # M4S Task 19: the one model-credential env name this account's runs may
+    # inherit from the daemon (None: the account dir's login only).
+    model_key_env: str | None = None
+
+    @model_validator(mode="after")
+    def _own_provider_key(self) -> Self:
+        allowed = PROVIDER_CREDENTIAL_ENVS[self.provider]
+        if self.model_key_env is not None and self.model_key_env not in allowed:
+            raise ValueError(
+                f"account {self.alias}: model_key_env must be one of "
+                f"{', '.join(allowed)} (a {self.provider} model credential)"
+            )
+        return self
+
+    # end M4S Task 19
 
 
 # M4 Task 1: per-repo delivery settings (spec §5, §6.3, §8) and the daemon's

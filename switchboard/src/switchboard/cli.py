@@ -13,14 +13,18 @@ from switchboard.core.personas import MODES
 from switchboard.core.service import Core
 from switchboard.core.store import connect
 
+# M4S Task 19: not needed any more (was: "Append these blocks to each Codex
+# account's config.toml ... without trust Codex ignores a repo's AGENTS.md").
+# Every Codex thread marks the checkout and its repository untrusted, and that
+# beats these entries (runtimes/repo_context). The command is kept, unchanged
+# on stdout; only the note says so.
 CODEX_TRUST_NOTE = (
-    "Append these blocks to each Codex account's config.toml (as the Codex "
-    "user, sbcodex on the server); without trust Codex ignores a repo's "
-    "AGENTS.md and .codex/config.toml. Codex also writes the entry itself on "
-    "an account's first build (workspace-write) run in a repo, so this is "
-    "only needed for accounts that have not run a build there yet, such as "
-    "one that only serves the read-only Reviewer."
+    "Not needed since M4S: Switchboard marks every Codex thread's checkout "
+    "and repository untrusted, which beats these entries, so a repo's own "
+    "AGENTS.md, .codex/ and skills never load from a checkout; agents get the "
+    "base branch's AGENTS.md as data instead. Adding the blocks changes nothing."
 )
+# end M4S Task 19
 CODEX_TRUST_HELP = (
     'Print a [projects."<repo>"] trust_level = "trusted" block per '
     "configured repo on stdout. " + CODEX_TRUST_NOTE

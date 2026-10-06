@@ -38,7 +38,9 @@ async def test_repo_native_loading_is_never_narrowed_by_the_persona(tmp_path) ->
     o = await options_for(tmp_path, instructions="x", skills=("a", "b"), plugins=())
     assert o.skills is None  # a skills list would HIDE the repo's own skills
     assert not o.agents
-    assert o.setting_sources == ["project"]
+    # M4S Task 19 (deliberate change; was ["project"]): the checkout's own
+    # setup never loads; its instructions arrive as fenced data instead.
+    assert o.setting_sources == []
     assert o.permission_mode == "default"
     assert not o.allowed_tools  # nothing auto-approved outside can_use_tool
 

@@ -23,7 +23,7 @@
             "\ud83e\udded CI workflow \u00b7 delivery",
             "This change edits agent or CI configuration:",
             "\u2022 .github/workflows/ci.yml",
-            "The reviewer will load them."
+            "Agents in this repo will follow these instructions, from the base branch after merge."
           ]
         },
         "step": "1 c1 adds .github/workflows/ci.yml -> asked before review"
@@ -62,7 +62,7 @@
             "\ud83e\udded CI workflow \u00b7 delivery",
             "This change edits agent or CI configuration:",
             "\u2022 .github/workflows/ci.yml",
-            "The reviewer will load them."
+            "Agents in this repo will follow these instructions, from the base branch after merge."
           ]
         },
         "step": "3 the builder kept ci.yml -> c2 is asked about again"
@@ -177,7 +177,7 @@
             "\u2022 .pre-commit-config.yaml",
             "\u2022 .vscode/tasks.json",
             "\u2022 docs/x",
-            "The reviewer will load them."
+            "Agents in this repo will follow these instructions, from the base branch after merge."
           ]
         },
         "step": "1 five CI paths (one a symlink) -> one question"

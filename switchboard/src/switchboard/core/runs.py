@@ -892,6 +892,19 @@ class RunManager:
             # w1b I3: recorded before the session opens, so a retry of a run
             # that crashed before its session started restates it.
             self.core.record_event("run", run.id, STEP_PROMPT_EVENT, text=text)
+        # M4S Task 19: a manual run gets the repository's instruction files
+        # from the default branch (its remote-tracking ref, else the local
+        # branch), never the worktree, fenced as data after the prompt (a
+        # step's Core-composed prompt carries its own, at its trusted base).
+        else:
+            from switchboard.workflow import repo_instructions
+
+            section = await asyncio.to_thread(
+                repo_instructions.manual_section, repo, role=role, runtime=runtime
+            )
+            if section:
+                text = f"{text}\n\n{section}"
+        # end M4S Task 19
         run = self.core.get_run(run.id)
         try:
             if resume:
