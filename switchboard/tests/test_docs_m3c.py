@@ -12,7 +12,6 @@ command that drifted from the code is a failure too.
 
 from pathlib import Path
 
-import pytest  # M5 Task 5: the strict xfail below (end M5 Task 5)
 import yaml
 
 from switchboard import doctor
@@ -289,11 +288,11 @@ DOCUMENTED_CHECKS = (
 DOCS_PENDING_M4S_T18: frozenset[str] = frozenset()
 # end M4S Task 18
 # end M4S Task 14
-# M5 Task 5: Task 17 documents the M5 lines. Until then the loop below
-# checks that doctor produces each of them, and the strict xfail at the end
-# of this file fails as soon as they are documented, so Task 17 empties
-# this set and drops the marker.
-DOCS_PENDING_M5_T17: frozenset[str] = frozenset(M5_DOCTOR_LINES)
+# M5 Task 5: Task 17 documents the M5 lines.
+# M5 Task 17: documented (deploy/README.md "Doctor lines (M5)", README
+# "Workflow executor (M5)"); the set is empty and the marker is gone.
+DOCS_PENDING_M5_T17: frozenset[str] = frozenset()
+# end M5 Task 17
 # end M5 Task 5
 
 
@@ -396,8 +395,9 @@ def test_the_m4s_doctor_lines_are_documented() -> None:
 
 
 # M5 Task 5: Task 17 documents the M5 lines, empties DOCS_PENDING_M5_T17
-# and removes this marker (strict: it fails once they are documented).
-@pytest.mark.xfail(strict=True, reason="M5 Task 17 documents the M5 doctor lines")
+# and removes the strict xfail marker.
+# M5 Task 17: the marker is removed (the lines are documented), and the test
+# checks every M5 line, not the (now empty) pending set.
 def test_the_m5_doctor_lines_are_documented() -> None:
     text = DEPLOY.read_text() + (ROOT / "README.md").read_text()
     assert not DOCS_PENDING_M5_T17
@@ -405,4 +405,5 @@ def test_the_m5_doctor_lines_are_documented() -> None:
     assert not missing, f"not documented yet: {missing}"
 
 
+# end M5 Task 17
 # end M5 Task 5

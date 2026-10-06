@@ -668,6 +668,73 @@ Introduce `langgraph` and its SQLite checkpointer inside the existing daemon.
 - Keep checkpoints in a separate SQLite file and include it with Core state in
   backup/recovery procedures.
 
+#### As built (M5)
+
+LangGraph workflow execution
+([design](2026-10-04-switchboard-m5-langgraph-design.md),
+[plan](../plans/2026-10-04-switchboard-m5-langgraph.md),
+[execution record](../plans/2026-10-04-switchboard-m5-langgraph-execution.md)). Built
+unattended by parallel waves on `switchboard-m5`, from the plan branch (M4R already merged
+to `main`, PR #21) at `3a5e7fb`. The default executor is still **Python**: LangGraph is
+opt-in with `delivery.executor: langgraph`, and `main` runs exactly as before until an
+operator sets it. All 117 M4, M4L, M4b, M4S and M4R E2E scenarios also run under
+LangGraph with byte-identical Core artifacts, and the ten restart points, the rulings and
+the graph saves worlds each have a scenario with a deterministic artifact. Nothing has run
+on a real host yet: the live checklist (deploy README, "M5 live checklist") is pending the
+operator. The final reviews and the fix round are recorded in the execution record.
+
+- **Seam and pinning.** `workflow/executors.py`: `PythonExecutor` is M4's `_advance` under
+  `_wf_lock`, unchanged; `engine.advance` hands a LangGraph workflow to
+  `workflow/graph/executor.py`. `admit_tx` writes `workflows.executor`,
+  `executor_version` and the reason in its compare-and-set; a workflow never changes
+  executor on its own, and an executor or graph version this daemon lacks is a waiting
+  reason, never a substitution. Acceptance runs at start only when needed.
+- **Graphs.** `deliver/1` and `review_stack/1` (`workflow/graph/spec.py`): one node per
+  phase of the recipe plus `await_outcome`, `failure`, `finish` and `close`. Every node
+  and the router is `async def`, reads the view from Core and asks the engine what to do;
+  graph state is ids only. An acting node takes the workflow lock itself (ruling X1), the
+  executor holds a per-thread invocation lock, and no-progress and double-conflict guards
+  live in the executor's per-invocation progress (X2). A terminal workflow's thread is
+  ended by Core (X3); `TaskClosed` runs in a `close` node (X4). One Core action per node
+  execution, saves with `durability="sync"`.
+- **Questions.** A pause is a graph interrupt at `await_outcome`, resumed with
+  `{"cause": "kick"}` only when its wait key changes; answers never travel through the
+  graph. Core validates and applies each answer first.
+- **Graph saves.** LangGraph's checkpoints are called graph saves everywhere
+  (`graph-saves.sqlite`, `workflow/graph/saves.py`, `delivery.graph_saves`, doctor line
+  `graph saves`); "checkpoint" stays M4R's restart checkpoint. A separate file with its own
+  connection, inside the state dir, 0600, a strict serializer (no `json` or pickle tag is
+  ever revived), integrity checks and SQLite's online backup. A save that is missing, older
+  or newer than Core changes nothing; a thread that cannot be read is superseded by a new
+  generation (`wf_...:g2`), its rows kept.
+- **Data and config.** Migration 10 (`workflows.executor_version`, `graph_threads`, one
+  index), additive, so M5 is the next free number after M4R's 9. `delivery.executor` and
+  `delivery.graph_saves`.
+- **Dependencies.** `langgraph` 1.0.10, `langgraph-checkpoint` 4.0.1,
+  `langgraph-checkpoint-sqlite` 3.0.3 and `langchain-core` 1.6.7, all MIT and pinned with
+  `==`; 24 new distributions in the lock, each licence-checked; `langgraph-api` and the
+  other server distributions refused; tracing forced off; no `langchain*`, `langsmith` or
+  `langgraph_sdk` import and no pickle in `switchboard/`; every LangGraph import lazy and
+  inside `workflow/graph/`.
+- **Operator surface.** `switchboard backup` (online, allowlisted, 0700/0600, a manifest;
+  run as the daemon user), `switchboard workflow executor <wf_id> python` (the one-way
+  repair, picked up within one tick), five doctor lines (`langgraph`, `langgraph tracing`,
+  `graph saves`, `executor`, `graph threads`; read-only and immutable, so doctor never
+  creates root-owned SQLite files), `GET /api/executor`, `GET /api/workflows/{id}/graph`,
+  the dashboard's executor chip, graph panel and Settings section, and the deploy
+  README's step 6e (dependencies, offline install, backup and recovery, upgrade order).
+- **Not changed.** No git call, no subprocess, no listener, no outbound connection, no
+  orchestrator wake, tool or text, no Telegram message and no question kind; M4S's and
+  M4R's surfaces are called unchanged. Core stays the only writer of `switchboard.db`.
+- **Found along the way, fixed.** M5's doctor work exposed a bug in shipped M4S: doctor's
+  read-only database open could leave root-owned `-wal` and `-shm` files that lock the
+  daemon out (PR #23). The wave-1 gate exposed a security bypass of M4R's
+  heartbeat: its git probe ran without the laptop `.git/config` guard (PR #24). The
+  engine's wave review found five issues in the seam, graphs and executor, fixed in
+  `424a92f`.
+- **Open:** see the execution record ("Open items" and "For the final review"); the
+  default executor stays `python` until real deliveries have run on LangGraph.
+
 ## Interfaces, verification, and defaults
 
 Extend task creation with mode and persona selections; expose persona CRUD, task outputs,
