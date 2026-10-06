@@ -52,7 +52,10 @@ from switchboard.core.runs import (
     WorkspaceBusy,
 )
 from switchboard.core.service import NotFound, TaskClosedError  # M4 Task 11b fixes
-from switchboard.core.snapshot import status_snapshot
+from switchboard.core.snapshot import (  # M4S final fix C: worker_notes
+    status_snapshot,
+    worker_notes,
+)
 from switchboard.core.worktrees import WorktreeError
 from switchboard.linear.brief import ISSUE_URL_RE  # M4L Task 10
 from switchboard.linear.outbox import LinearConflict  # M4L Task 10
@@ -100,7 +103,10 @@ OPEN_DELIVERY = ("draft", "active", "waiting_operator")
 NO_ENGINE = "delivery workflows are not running in this daemon"
 USER_WAKE = "user_message"
 # M4 final security review (I2): what a routine question's wake may run.
-ROUTINE_WAKE_TOOLS = ("status", "answer_question", "escalate_question", "reply_to_user")
+# M4S final fix C: reply_to_user no longer (the question's session sees its
+# question, status and the two answering tools, policy.QUESTION_SESSION_TOOLS).
+ROUTINE_WAKE_TOOLS = ("status", "answer_question", "escalate_question")
+ROUTINE_WAKE = "routine_question"  # M4S final fix C
 DRAFT_NOTE = (
     "created as a draft: deliveries start only from a user message; the "
     "operator can press Start delivery"
@@ -541,6 +547,25 @@ class OrchestratorTools:
             + " run here. Anything else waits for the user's own message."
         )
 
+    # M4S final fix C
+    def _not_own_question(self, question_id: str, verb: str) -> ToolResult | None:
+        """Outside a user-message wake a routine question is answered or
+        escalated only in its own session: a `routine_question` wake about
+        that one question. Never in a wake naming several (one question's
+        text must not reach another's answer), an `events` wake, any other
+        wake, or no wake."""
+        if self.wake.kind == USER_WAKE:
+            return None
+        if self.wake.kind == ROUTINE_WAKE and self.wake.question_ids == (question_id,):
+            return None
+        return _error(
+            f"question {question_id} can be {verb} only in its own "
+            "routine_question wake (one question per session) or a wake "
+            f"caused by a user message (this wake: {self.wake.kind or 'none'})"
+        )
+
+    # end M4S final fix C
+
     def _needs_user_message(self, what: str) -> ToolResult | None:
         """Starting work needs a user-message wake with a known message id
         (M4: an unknown id means "do not start")."""
@@ -559,7 +584,11 @@ class OrchestratorTools:
         # M3c Task 10: the live repo list (repos added while the session is
         # open are missing from the system prompt).
         repos = repos_entry(self.manager.config.repos)
-        return _ok({**status_snapshot(self.core), **repos})
+        # M4S final fix C: what workers wrote, fenced, for the user's own
+        # session only (never a non-user session's: a question's session
+        # must not see another run's text).
+        notes = worker_notes(self.core) if self._user_wake() is not None else {}
+        return _ok({**status_snapshot(self.core), **repos, **notes})
 
     @_guarded
     async def create_task(self, args: dict[str, Any]) -> ToolResult:
@@ -1190,12 +1219,11 @@ class OrchestratorTools:
             routine.refuse_orchestrator(self.core.get_question(question_id))
         except routine.NotRoutine as exc:
             return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
-        if self.wake.kind != USER_WAKE and question_id not in self.wake.question_ids:
-            return _error(
-                f"question {question_id} can be answered only in its own "
-                "routine_question wake or a wake caused by a user message (this "
-                f"wake: {self.wake.kind or 'none'})"
-            )
+        # M4S final fix C: its own session only (was: any question the
+        # wake named, so a merged wake answered one run with another's text).
+        if refused := self._not_own_question(question_id, "answered"):
+            return refused
+        # end M4S final fix C
         try:
             q = await routine.answer_routine(
                 self.manager, question_id, text, by="orchestrator"
@@ -1208,6 +1236,18 @@ class OrchestratorTools:
     async def escalate_question(self, args: dict[str, Any]) -> ToolResult:
         question_id = _str_arg(args, "question_id", max_length=ID_MAX)
         note = _str_arg(args, "note", max_length=NOTE_MAX).strip()
+        # M4S final fix C: Core's refusal first (not a routine question; an
+        # escalated one passes: escalating it again is a no-op), then the
+        # question's own session only, as answer_question.
+        q = self.core.get_question(question_id)
+        try:
+            routine.refuse_orchestrator(q)
+        except routine.NotRoutine as exc:
+            if q.body.get("escalated") is not True:
+                return _error(f"{NOT_ROUTINE.format(verb='escalated')} ({exc})")
+        if refused := self._not_own_question(question_id, "escalated"):
+            return refused
+        # end M4S final fix C
         try:
             q = await routine.escalate_routine(
                 self.manager, question_id, note, by="orchestrator"

@@ -1,0 +1,212 @@
+{
+  "worlds": {
+    "two_runs": [
+      {
+        "answers": {
+          "r1": {
+            "text": "SB-RELAY-R1-QUESTION"
+          },
+          "r2": {
+            "text": "SB-RELAY-R2-QUESTION"
+          }
+        },
+        "step": "1-2 two questions queued together: a fresh session each, own text only",
+        "turns": [
+          {
+            "calls": [],
+            "holds": 2,
+            "new": false,
+            "sees": [],
+            "session": "s1",
+            "user_prompts_only": true,
+            "wake": "user_message"
+          },
+          {
+            "calls": [
+              [
+                "answer_question",
+                "r1",
+                "ok"
+              ],
+              [
+                "answer_question",
+                "r2",
+                "refused"
+              ],
+              [
+                "send_to_run",
+                "r2",
+                "refused"
+              ],
+              [
+                "send_to_run",
+                "r1",
+                "refused"
+              ]
+            ],
+            "holds": 1,
+            "new": true,
+            "sees": [
+              [
+                "SB-RELAY-R1-QUESTION",
+                "fenced"
+              ]
+            ],
+            "session": "s2",
+            "user_prompts_only": false,
+            "wake": "routine_question"
+          },
+          {
+            "calls": [
+              [
+                "answer_question",
+                "r2",
+                "ok"
+              ],
+              [
+                "send_to_run",
+                "r2",
+                "refused"
+              ],
+              [
+                "send_to_run",
+                "r1",
+                "refused"
+              ]
+            ],
+            "holds": 1,
+            "new": true,
+            "sees": [
+              [
+                "SB-RELAY-R2-QUESTION",
+                "fenced"
+              ]
+            ],
+            "session": "s3",
+            "user_prompts_only": false,
+            "wake": "routine_question"
+          }
+        ]
+      },
+      {
+        "step": "3 r1's summary in a fresh run_idle session",
+        "turn": {
+          "calls": [
+            [
+              "send_to_run",
+              "r2",
+              "refused"
+            ],
+            [
+              "send_to_run",
+              "r1",
+              "refused"
+            ]
+          ],
+          "holds": 1,
+          "new": true,
+          "sees": [
+            [
+              "SB-RELAY-R1-SUMMARY",
+              "fenced"
+            ]
+          ],
+          "session": "s4",
+          "user_prompts_only": false,
+          "wake": "run_idle"
+        }
+      },
+      {
+        "step": "4 the user's session: its own prompts, r1's summary fenced",
+        "turn": {
+          "calls": [],
+          "holds": 3,
+          "new": false,
+          "sees": [
+            [
+              "SB-RELAY-R1-SUMMARY",
+              "fenced"
+            ]
+          ],
+          "session": "s1",
+          "user_prompts_only": true,
+          "wake": "user_message"
+        },
+        "worker_sent": {
+          "r1": [],
+          "r2": []
+        }
+      },
+      {
+        "answers": {
+          "r1": {
+            "text": "SB-RELAY-R1-SUMMARY SB-RELAY-R1-AGAIN SB-RELAY-R2-AGAIN"
+          },
+          "r2": {
+            "text": "SB-RELAY-R1-SUMMARY SB-RELAY-R1-AGAIN SB-RELAY-R2-AGAIN"
+          }
+        },
+        "step": "5 regression: one merged wake in the user's session crosses the runs",
+        "turns": [
+          {
+            "calls": [],
+            "holds": 4,
+            "new": false,
+            "sees": [
+              [
+                "SB-RELAY-R1-SUMMARY",
+                "fenced"
+              ]
+            ],
+            "session": "s1",
+            "user_prompts_only": true,
+            "wake": "user_message"
+          },
+          {
+            "calls": [
+              [
+                "answer_question",
+                "r1",
+                "ok"
+              ],
+              [
+                "answer_question",
+                "r2",
+                "ok"
+              ],
+              [
+                "send_to_run",
+                "r2",
+                "refused"
+              ],
+              [
+                "send_to_run",
+                "r1",
+                "refused"
+              ]
+            ],
+            "holds": 5,
+            "new": false,
+            "sees": [
+              [
+                "SB-RELAY-R1-SUMMARY",
+                "fenced"
+              ],
+              [
+                "SB-RELAY-R1-AGAIN",
+                "fenced"
+              ],
+              [
+                "SB-RELAY-R2-AGAIN",
+                "fenced"
+              ]
+            ],
+            "session": "s1",
+            "user_prompts_only": false,
+            "wake": "events"
+          }
+        ]
+      }
+    ]
+  }
+}
