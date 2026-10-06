@@ -398,7 +398,7 @@ The product reviewer ran 20 M4R E2E scenarios, vitest (301), migration 9 on a v8
 database, and doctor on fresh and upgraded configs. Fixed by P:
 
 - **P1:** the rollback claim was false (`SchemaTooNew`); step 0 is now a database backup.
-- **P2:** the cleanup proposal named the live `labelled` as UNUSED.
+- **P2:** the cleanup proposal listed the live `labelled` among the unused code.
 - **P3:** long Telegram labels shared one row; a label over 16 characters now gets its own
   row, and Cancel and Stop are alone.
 - **P4:** a hook fix needs a daemon restart; the `hook_failed` detail and the README say so.
@@ -434,7 +434,22 @@ a task worktree, so Restore failed and no build run started.
 
 ### Final counts
 
-PENDING_GATE
+Controller, 2026-10-06:
+
+- **Full suite at `cf35f57`** (every fix and M4S final merged): 6281 passed, 25 skipped,
+  24 deselected (live), **4 failed**. Each failure was a test that predated a deliberate
+  change merged since:
+  - `test_m4b_recovery` (2): fix P puts Cancel on its own Telegram row.
+  - `test_codex_signals` (the MCP case): M4S fix A fails a run that calls an unpinned
+    server.
+  - `test_heartbeat`'s nested-filter control: M4S Task 20 hardened `_git_raw`.
+  - All four were fixed in `0a8e7b7`; the only artifact change was `m4b_recovery`'s row
+    split. After it, those three files pass (68 tests).
+- **`tests/e2e`:** 120 passed, with no artifact drift.
+- **ruff:** clean. **OpenAPI:** the generated schema equals `web-ui/openapi.json`.
+- **Web UI:** vitest 308 passed. Browser flows `e2e`, `e2e:m4`, `e2e:m4l`, `e2e:m4b` and
+  `e2e:m4r`: 1, 2, 1, 1 and 1 passed.
+- **Live checklist (L1-L13):** pending the operator.
 
 ## Post-implementation cleanup proposal
 

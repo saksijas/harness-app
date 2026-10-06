@@ -97,7 +97,7 @@ from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.fake import FakeRuntime
-from switchboard.workflow import gitops
+from switchboard.workflow import gitops  # noqa: F401  (UNUSED since M4R final: the control uses plain git)
 from switchboard.workflow.gitops import GitTimeout
 from tests.test_worktrees import git, make_repo
 
@@ -635,13 +635,10 @@ async def test_a_planted_nested_repo_filter_never_runs(h):  # (22)
     assert await tick(h, minutes=1) == []
     assert h.hb.state(run.id).git_probe == "ok"
     assert not marker.exists()
-    # Control: the same pinned reader without the flag runs the filter.
-    gitops._git_raw(
-        repo,
-        ["status", "--porcelain=v2", "-z", "--untracked-files=all"],
-        admin_dir=gitops.admin_dir(repo, path),
-        work_tree=path,
-    )
+    # Control: plain git in the worktree runs the planted filter. (M4R final:
+    # was Core's `_git_raw` without the flag, but M4S Task 20 put
+    # `--ignore-submodules=all` into `_git_raw` itself, so it no longer can.)
+    git("status", "--porcelain=v2", "-z", "--untracked-files=all", cwd=path)
     assert marker.exists()
 
 

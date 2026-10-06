@@ -49,7 +49,9 @@ from tests.e2e.m4b_harness import (
 )
 
 ARTIFACT = "m4b_recovery"
-GATE_BUTTONS = [["Allow these changes", "Cancel review"]]  # M4b final fix 6
+# M4b final fix 6. M4R final fix P: Cancel is always alone on its row (was
+# [["Allow these changes", "Cancel review"]]).
+GATE_BUTTONS = [["Allow these changes"], ["Cancel review"]]
 
 
 def route_packet() -> dict:

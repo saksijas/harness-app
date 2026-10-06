@@ -110,7 +110,10 @@ def test_the_execution_record_states_what_is_pending():
     assert "pending the operator" in text
     for item in range(1, 13):
         assert f"L{item}" in text, item
-    assert "PLACEHOLDER" in text
+    # M4R final: the controller filled the final review in (was: a
+    # PLACEHOLDER was still expected); none may remain.
+    assert "PLACEHOLDER" not in text
+    assert "### Final counts" in text and "Full suite at `cf35f57`" in text
     assert "Post-implementation cleanup proposal" in text
     assert "migration 9" in text
 
