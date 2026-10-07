@@ -269,7 +269,7 @@ def _telegram(config: Config, environ: Mapping[str, str]) -> Check:
     return Check("telegram", False, missing)
 
 
-# What a finished `npm run build` leaves in web-ui/dist: the app shell and the
+# What a finished `pnpm run build` leaves in web-ui/dist: the app shell and the
 # service worker (written last; scripts/check-sw.mjs then verifies it).
 DASHBOARD_FILES = ("index.html", "sw.js")
 
@@ -287,7 +287,8 @@ def _dashboard(config: Config) -> Check:
     if missing:
         return Check(
             "dashboard", False,
-            f"{dist} has no {', '.join(missing)}: run `npm ci && npm run build` "
+            f"{dist} has no {', '.join(missing)}: run "
+            "`pnpm install --frozen-lockfile && pnpm run build` "
             "in web-ui (deploy/README.md, step 3)",
         )  # fmt: skip
     return Check("dashboard", True, f"built at {dist} (served under /app/)")

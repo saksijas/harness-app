@@ -127,7 +127,7 @@ def make_world(state: Path) -> PhoneWorld:
 
 def make_app(state: Path) -> FastAPI:
     if not (DIST / "index.html").is_file():
-        raise SystemExit(f"build the dashboard first (npm run build): {DIST}")
+        raise SystemExit(f"build the dashboard first (pnpm run build): {DIST}")
     w = make_world(state)
     app = w.make_app(DIST)
     w.manager.cap_interrupt_seconds = 0.2  # FakeRuntime's interrupt ends nothing

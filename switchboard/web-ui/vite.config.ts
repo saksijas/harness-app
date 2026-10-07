@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
-// The daemon serves the build under /app/ on its own origin. In `npm run dev`
+// The daemon serves the build under /app/ on its own origin. In `pnpm run dev`
 // the API is proxied to a local daemon; VITE_DEV_LOGIN is sent as the
 // Tailscale login header that `tailscale serve` adds in production.
 const daemon = process.env.SWITCHBOARD_URL ?? "http://127.0.0.1:8700";

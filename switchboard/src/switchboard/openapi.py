@@ -1,7 +1,7 @@
 """The API's OpenAPI schema, exported without running a server.
 
 The dashboard's TypeScript types are generated from the committed
-web-ui/openapi.json (`npm run gen:api`); tests/test_openapi.py fails when
+web-ui/openapi.json (`pnpm run gen:api`); tests/test_openapi.py fails when
 that file no longer matches the code, so an API change cannot silently break
 the dashboard.
 """

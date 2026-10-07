@@ -44,7 +44,7 @@ Failure modes pinned here (each one would be a false PASS or a late failure):
 16. The `--python` interpreter that doctor runs as ROOT for control probes is
     not root-owned, or is group/world-writable: whoever can replace it runs
     code as root.
-17. (M2b) A deploy that never ran `npm run build` (or a half-finished one):
+17. (M2b) A deploy that never ran `pnpm run build` (or a half-finished one):
     `/` silently keeps the M1 pages and `/app/` is 404. Doctor must FAIL the
     `dashboard` check (no index.html or no sw.js in dashboard_path) and say how
     to build it. Access stays Tailscale-only (user decision): doctor must not
@@ -698,7 +698,8 @@ def test_dashboard_must_be_built(host, missing) -> None:
         (host.settings.dashboard_dir / name).unlink()
     check = by_name(run_checks(host, TOKEN, FakeRunner()))["dashboard"]
     assert not check.ok
-    assert "npm ci && npm run build" in check.detail and "web-ui" in check.detail
+    assert "pnpm install --frozen-lockfile && pnpm run build" in check.detail
+    assert "web-ui" in check.detail
     for name in missing:
         assert name in check.detail
 

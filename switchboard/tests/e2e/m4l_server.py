@@ -123,7 +123,7 @@ class LinearBrowserWorld(LinearWorld):
 
 def make_app(state: Path) -> FastAPI:
     if not (DIST / "index.html").is_file():
-        raise SystemExit(f"build the dashboard first (npm run build): {DIST}")
+        raise SystemExit(f"build the dashboard first (pnpm run build): {DIST}")
     w = LinearBrowserWorld(state, pytest.MonkeyPatch())
     app = w.make_app()
     agents = Agents(w)

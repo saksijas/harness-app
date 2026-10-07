@@ -151,7 +151,7 @@ Then set the account paths in `accounts.yaml` to local directories. `repos.yaml`
 **3. Build the dashboard:**
 
 ```bash
-cd web-ui && npm ci && npm run build && cd ..
+cd web-ui && pnpm install --frozen-lockfile && pnpm run build && cd ..
 ```
 
 **4. Sign in.** The daemon does not need to be running for these steps:
@@ -184,7 +184,7 @@ tailscale serve --bg 8700     # in another terminal
 Open `https://<laptop>.<tailnet>.ts.net/app/`. A plain `localhost:8700` tab gets 403,
 because only Tailscale adds the login header. To work on the UI with hot reload, see
 [switchboard/README.md, "Run it locally"](switchboard/README.md#run-it-locally)
-(`VITE_DEV_LOGIN=... npm run dev`).
+(`VITE_DEV_LOGIN=... pnpm run dev`).
 
 **7. Telegram (optional).** Create a bot with @BotFather, send it a message from your
 private chat with it, and put your chat id in `telegram_chat_id`. Then put the token in
@@ -344,14 +344,14 @@ SWITCHBOARD_UPDATE_ARTIFACTS=1 uv run pytest -q tests/e2e   # rewrite E2E artifa
 **Dashboard** (from `switchboard/web-ui/`):
 
 ```bash
-npm run check                    # tsc --noEmit and vitest run
-npm run build
-npx playwright install chromium  # once
-npm run e2e                      # browser flow against the real daemon; also e2e:m4, e2e:m4l, e2e:m4b
+pnpm run check                    # tsc --noEmit and vitest run
+pnpm run build
+pnpm exec playwright install chromium  # once
+pnpm run e2e                      # browser flow against the real daemon; also e2e:m4, e2e:m4l, e2e:m4b
 ```
 
 After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` and then
-`npm run gen:api` in `web-ui/`.
+`pnpm run gen:api` in `web-ui/`.
 
 **Testing rules** ([AGENTS.md](AGENTS.md)):
 

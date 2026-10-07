@@ -14,7 +14,7 @@ type Step = { step: string } & Record<string, unknown>;
 
 // Locally a missing Chromium skips with a message; on CI it fails, so the
 // browser flow can never pass by not running.
-const NO_CHROMIUM = "Chromium is not installed: run `npx playwright install chromium`";
+const NO_CHROMIUM = "Chromium is not installed: run `pnpm exec playwright install chromium`";
 if (!existsSync(chromium.executablePath())) {
   if (process.env.CI) throw new Error(`${NO_CHROMIUM} (required when CI is set)`);
   test.skip(true, NO_CHROMIUM);
