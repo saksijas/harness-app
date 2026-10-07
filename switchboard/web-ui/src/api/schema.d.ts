@@ -1264,6 +1264,8 @@ export interface components {
             active_runs: number;
             /** Max Concurrent Runs */
             max_concurrent_runs: number;
+            /** Orchestrator Account */
+            orchestrator_account?: string | null;
         };
         /** CardOut */
         CardOut: {

@@ -256,6 +256,9 @@ class CapacityOut(BaseModel):
     accounts: list[AccountOut]
     max_concurrent_runs: int
     active_runs: int
+    # orchestrator failover: the account the orchestrator uses now (None
+    # while the orchestrator is off).
+    orchestrator_account: str | None = None
 
 
 class RepoOut(BaseModel):

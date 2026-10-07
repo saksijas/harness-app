@@ -204,6 +204,7 @@ def select_account(
     *,
     skip_percent: int = 90,
     exclude: Collection[str] = (),
+    ignore_busy: bool = False,  # orchestrator failover: it takes no run slot
 ) -> Selection:
     """The account a new `provider` run should use, and why the others
     cannot. Per account, in order: operator-disabled, not usable, flagged
@@ -211,7 +212,9 @@ def select_account(
     `skip_percent`. Among the accounts that can run: the first `preferred`
     one (M3b persona order), else the least used (unknown usage is 0), ties
     by alias. Over-limit accounts run only when no other account can. An
-    `exclude`d alias is skipped without a refusal row (Task 7)."""
+    `exclude`d alias is skipped without a refusal row (Task 7).
+    `ignore_busy` leaves max_runs out of the checks (the orchestrator takes
+    no run slot)."""
     now = core.clock()
     counts = {
         r["account"]: int(r["n"])
@@ -226,7 +229,9 @@ def select_account(
     for s in st.list_states(core):
         if s.provider != provider or s.alias in exclude:
             continue
-        reason = _off_reason(core, s) or _wait_reason(s, counts.get(s.alias, 0), now)
+        reason = _off_reason(core, s) or _wait_reason(
+            s, 0 if ignore_busy else counts.get(s.alias, 0), now
+        )
         if reason:
             refusals.append(Refusal(s.alias, reason))
             continue

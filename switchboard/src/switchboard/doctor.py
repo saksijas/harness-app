@@ -4142,3 +4142,32 @@ def account_login_checks(
 
 
 # end Fix accounts-live
+
+
+# Orchestrator failover: which account the orchestrator is using now, from the
+# daemon's database (read-only, like the saved verdicts above).
+def orchestrator_account_checks(config: Config) -> list[Check]:
+    if not config.settings.orchestrator_on:
+        return []
+    try:
+        primary = config.orchestrator_account_config().alias
+    except KeyError:
+        return []
+    used = primary
+    db = config.settings.db_path
+    if db.exists():
+        try:
+            conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                row = conn.execute(
+                    "SELECT value FROM kv WHERE key = 'orchestrator.account'"
+                ).fetchone()
+            finally:
+                conn.close()
+            used = row[0] if row and row[0] else primary
+        except sqlite3.Error:
+            pass
+    if used == primary:
+        return [Check("orchestrator account", True, f"using {primary}")]
+    detail = f"using {used} while {primary} is unavailable (switches back by itself)"
+    return [Check("orchestrator account", True, detail, warn=True)]

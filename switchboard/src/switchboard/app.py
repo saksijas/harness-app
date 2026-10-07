@@ -347,6 +347,16 @@ def build(
                 linear=linear,  # M4L Task 10
             )
         )
+        # orchestrator failover: each wake runs on the configured account
+        # while it is ready, else on another ready Claude account.
+        from switchboard.orchestrator.account import OrchestratorAccounts
+
+        def use_account(account: Any) -> None:
+            switch = getattr(brain, "use_account", None)
+            if switch is not None:
+                keep = model_key_envs(config).get(account.config_dir, ())
+                switch(account.config_dir, keep)
+
         # Default close timeout: it must cover ClaudeBrain's close budget.
         orch = orchestrator = Orchestrator(
             core,
@@ -354,6 +364,7 @@ def build(
             warn_user=send_to_user,
             repos=lambda: config.repos,  # M3c Task 10: repos added mid-session
             wake=wake,
+            accounts=OrchestratorAccounts(core, config, use_account),
         )
         # end M4 Task 16
         manager.listeners.append(orch.listener)
