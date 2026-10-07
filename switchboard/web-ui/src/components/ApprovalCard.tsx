@@ -4,7 +4,9 @@ import { api, unwrap } from "../api/client";
 import { keys } from "../api/queries";
 import type { ApprovalCardData, ApprovalGroupData } from "../api/types";
 import { clock } from "../lib/chatTime";
+import { headingPath, wantsTo } from "../lib/path";
 import { ShieldIcon } from "./icons";
+import { PathChip } from "./PathChip";
 import { answerErrorMessage, useAnswer } from "./QuestionCard";
 
 /** chat approvals: a permission question as an approval card, from Core's
@@ -62,11 +64,33 @@ function Note({ text }: { text: string }) {
   return text ? <p className="muted small orchestrator-note">Orchestrator: {text}</p> : null;
 }
 
-function Needs({ label }: { label: string }) {
+/** Core's kind label: a honey pill for a request outside the workspace, a
+ * screen-reader line for the rest (the title already says what it wants). */
+function KindPill({ kind, label }: { kind: string; label: string }) {
+  return kind === "outside" ? (
+    <span className="pill honey" data-testid="kind" title={label}>
+      Outside workspace
+    </span>
+  ) : (
+    <span className="sr-only" data-testid="kind">
+      Needs: {label}
+    </span>
+  );
+}
+
+function Shield() {
   return (
-    <p>
-      Needs: <strong data-testid="kind">{label}</strong>
-    </p>
+    <span className="shield-circle" aria-hidden="true">
+      <ShieldIcon size={16} />
+    </span>
+  );
+}
+
+function Key({ letter }: { letter: string }) {
+  return (
+    <kbd className="keycap" aria-hidden="true">
+      {letter}
+    </kbd>
   );
 }
 
@@ -110,6 +134,7 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
     );
   }
   const busy = answer.isPending || answer.isSuccess;
+  const path = headingPath(card.heading);
   return (
     <article
       className="card question approval"
@@ -117,17 +142,20 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
       data-question-id={card.question_id}
     >
       <Note text={card.note} />
-      <header className="row approval-head">
-        <span className="tile round" aria-hidden="true">
-          <ShieldIcon />
-        </span>
-        <strong className="grow">{who(card)}</strong>
-        <span className="muted small">
-          {card.repo} · {clock(card.created_at)}
-        </span>
+      <header className="approval-head">
+        <Shield />
+        <div className="grow">
+          <h3 className="approval-title">
+            {card.role === "manual" ? "Manual run" : card.role_label} wants to{" "}
+            {wantsTo(card.kind, card.tool)}
+          </h3>
+          <p className="approval-sub">
+            {card.task_title} · {card.repo} · {clock(card.created_at)}
+          </p>
+        </div>
+        <KindPill kind={card.kind} label={card.kind_label} />
       </header>
-      <Needs label={card.kind_label} />
-      <p className="small">{card.heading}</p>
+      {path ? <PathChip path={path} /> : <p className="small approval-heading">{card.heading}</p>}
       {card.description && (
         <p className="muted small">Agent&apos;s note (its own words): {card.description}</p>
       )}
@@ -135,9 +163,11 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
       <div className="actions">
         <button type="button" className="danger" disabled={busy} onClick={() => answer.mutate(allowAnswer(false))}>
           Deny
+          <Key letter="D" />
         </button>
         <button type="button" className="primary" disabled={busy} onClick={() => answer.mutate(allowAnswer(true))}>
           Allow
+          <Key letter="A" />
         </button>
         {card.offer && <Always questionId={card.question_id} label={card.offer.label} />}
       </div>
@@ -183,16 +213,16 @@ export function ApprovalGroup({
   return (
     <article className="card question approval group" aria-label="Approval requests">
       {members.map((c) => (c.note ? <Note key={c.question_id} text={c.note} /> : null))}
-      <header className="row approval-head">
-        <span className="tile round" aria-hidden="true">
-          <ShieldIcon />
-        </span>
-        <strong className="grow">{group.title}</strong>
-        <span className="muted small">
-          {group.repo} · {clock(group.created_at)}
-        </span>
+      <header className="approval-head">
+        <Shield />
+        <div className="grow">
+          <h3 className="approval-title">{group.title}</h3>
+          <p className="approval-sub">
+            {group.repo} · {clock(group.created_at)}
+          </p>
+        </div>
+        <KindPill kind={group.kind} label={group.kind_label} />
       </header>
-      <Needs label={group.kind_label} />
       <ul className="small">
         {members.map((c) => (
           <li key={c.question_id}>

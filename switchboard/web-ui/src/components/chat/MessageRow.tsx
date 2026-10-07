@@ -35,9 +35,11 @@ export function CopyButton({ text }: { text: string }) {
     );
   };
   return (
-    <button type="button" className="copy" onClick={copy}>
+    <button type="button" className="copy ghost" title="Copy" onClick={copy}>
       <CopyIcon />
-      <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+      <span className="sr-only" aria-live="polite">
+        {copied ? "Copied" : "Copy"}
+      </span>
     </button>
   );
 }
@@ -83,7 +85,13 @@ export function MessageRow({
       )}
       <div className="msg-body">
       {first ? (
-        <p className="msg-meta who">{who}</p>
+        <p className="msg-meta who">
+          <span className="who-name">{who}</span>
+          <time className="when-inline" dateTime={message.at} title={fullStamp(message.at)}>
+            {clock(message.at)}
+          </time>
+          {via && <span className="when-inline">{via.replace(" · ", "")}</span>}
+        </p>
       ) : (
         <span className="sr-only">{who}: </span>
       )}
@@ -109,14 +117,10 @@ export function MessageRow({
           </div>
         </div>
       )}
-      {!message.mine && last && <CopyButton text={message.text} />}
-      {last && !send && (
-        <p className="msg-meta when">
-          <time dateTime={message.at} title={fullStamp(message.at)}>
-            {clock(message.at)}
-          </time>
-          {via}
-        </p>
+      {!message.mine && !send && (
+        <span className="msg-copy">
+          <CopyButton text={message.text} />
+        </span>
       )}
       </div>
     </li>

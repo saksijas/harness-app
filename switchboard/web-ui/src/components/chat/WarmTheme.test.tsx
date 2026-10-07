@@ -59,7 +59,7 @@ test("Deny and Allow on two cards answer their own question ids", async () => {
   );
   expect(
     within(screen.getByTestId("b")).getAllByRole("button").map((b) => b.textContent),
-  ).toEqual(["Deny", "Allow", "Always allow reading code for Planner on app"]);
+  ).toEqual(["DenyD", "AllowA", "Always allow reading code for Planner on app"]);
   await userEvent.click(within(screen.getByTestId("b")).getByRole("button", { name: "Deny" }));
   await waitFor(() => expect(calls).toHaveLength(1));
   await userEvent.click(within(screen.getByTestId("a")).getByRole("button", { name: "Allow" }));

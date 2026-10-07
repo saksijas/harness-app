@@ -112,12 +112,12 @@ export function useThreadScroll({
     else run();
   }, [measure]);
 
-  /** Bring the newest waiting card into view. */
+  /** Bring the oldest waiting card into view (the thread is in time order). */
   const revealWaiting = useCallback(() => {
     const all = ref.current?.querySelectorAll<HTMLElement>('[data-waiting="true"]');
-    const last = all && all.length ? all[all.length - 1] : undefined;
+    const oldest = all && all.length ? all[0] : undefined;
     pinned.current = false;
-    last?.scrollIntoView?.({ block: "center" });
+    oldest?.scrollIntoView?.({ block: "center" });
     measure();
   }, [measure]);
 

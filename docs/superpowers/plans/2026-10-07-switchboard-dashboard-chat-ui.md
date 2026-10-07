@@ -160,3 +160,36 @@ button named "Latest" (the unseen count is its badge). Icons live in `components
 SVG, no dependency). The new tokens (`--mine`, `--lav`, `--send`, `--shadow` and so on) are checked by
 `themeContrast.test.ts`; `WarmTheme.test.tsx` covers Copy, the send button state and the approval
 buttons' question ids. No screenshots are committed.
+
+## Chat polish (2026-10-07)
+
+Keeps the dark palette; the operator's values go in the token fence as new tokens (`--honey-bg`,
+`--pill-bg`, `--card-edge`, `--nav-*`, `--chip-*`, `--faint`, `--sub`, `--send-idle*`) with light-mode
+twins in the same spirit (cream page, honey, mint and coral keep their meanings). One meaning per colour:
+honey is waiting and questions (Questions badge, the "N questions need you" pill, the approval border and
+shield), mint is running, done and the active tab underline, coral is the send button (only with text) and
+errors.
+
+| Spec | Used | Why |
+| --- | --- | --- |
+| `#636366` (timestamps, parent path) | `#89898c` (`--faint`) | `#636366` is 2.65:1 on the card; `#89898c` is the nearest grey that passes 4.5:1 on page, card and chip |
+| `#8E8E93` (subtitle), `#FAC775` on `#633806` / `#3A2A0E`, `#F2F2F7` on `#2C2C2E`, `#1D9E75` underline | unchanged | all pass (4.9, 6.4, 8.9, 12.5:1; the underline is non-text, 4.1:1) |
+| `#3A3A3C` idle send, muted arrow `#8E8E93` | unchanged | the arrow is an icon: 3.5:1 |
+| Light: honey badge `#F6DFAE` / `#5C3500`, pill `#F9EBC9`, card border `#D2A455`, active tab `#E8E4D8` + mint `#168564` | derived | text pairs checked by `themeContrast.test.ts` |
+
+Layout: the thread, status lines and composer are a 780px centred column; the header, banner and nav stay
+full width. The approval card is a 14px-radius honey-edged card: a 30px honey shield circle, "<Agent> wants
+to <verb>" (from Core's `kind`, refined by `tool` for an outside file; never agent text), "<task> · <repo> ·
+<time>", an "Outside workspace" pill, a path chip (filename, then the parent cut in the middle; the chevron
+shows the full path with a copy button; the cut is display only, in `lib/path.ts`), and Deny `D` / Allow
+`A` right-aligned below it (the letters are `aria-hidden`; "Always allow" and "Allow all N" keep Core's words
+and are quieter). The `a` / `d` hint line is gone; the keys are unchanged. Messages carry the time on the
+name row (the time of the group's first message) and a ghost copy icon (hover or focus; always visible
+on touch). "Search chat" is a 32px magnifier button with a tooltip. The questions banner is a centred pill
+that scrolls to the oldest pending card.
+
+Inbox (operator follow-up): `/` is the Inbox again (Inbox, Agents, Queue, Drafts) with #44's plain-English
+agent rows, no embedded chat and no Agents/Chat tabs; `Dashboard.tsx` and its tests are removed. The chat is
+only on the Chat tab, so `a` / `d` are live only there and `j` / `k` / `/` / Enter still work on the Inbox.
+The Inbox is a 1100px centred grid with 14px cards, the same badge and tab tokens, and status chips:
+honey waiting, mint working, coral failed.

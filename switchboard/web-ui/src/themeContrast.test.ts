@@ -19,6 +19,10 @@
  * 9. primary buttons and the count pill still use a literal `#fff`;
  * 10. the round send button's arrow (an icon) or the Allow button label falls
  *    below its contrast: the icon needs 3:1, the label 4.5:1.
+ * 11. chat polish: the operator's dark hexes drift (nav, pill, badge, path
+ *    chip), a polish text pair (timestamp, parent path, subtitle, pill, badge,
+ *    active tab) falls below 4.5:1, or coral comes back to the nav or the
+ *    Questions badge (coral is only the send button and errors).
  */
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
@@ -85,6 +89,20 @@ const REQUIRED = [
   "--honey",
   "--send",
   "--on-send",
+  "--honey-bg",
+  "--honey-text",
+  "--pill-bg",
+  "--card-edge",
+  "--nav-active-bg",
+  "--nav-active-text",
+  "--nav-underline",
+  "--chip-bg",
+  "--chip-border",
+  "--chip-name",
+  "--faint",
+  "--sub",
+  "--send-idle",
+  "--send-idle-icon",
 ];
 
 const SURFACES = [
@@ -105,6 +123,12 @@ const TEXT_PAIRS: [string, string[]][] = [
   ["--warn", SURFACES],
   ["--danger", SURFACES],
   ["--lav", ["--bg", "--panel", "--lav-soft"]],
+  // chat polish: timestamps and the parent path (--faint), subtitles (--sub)
+  ["--faint", ["--bg", "--panel", "--chip-bg"]],
+  ["--sub", ["--bg", "--panel", "--chip-bg"]],
+  ["--chip-name", ["--chip-bg"]],
+  ["--honey-text", ["--honey-bg", "--pill-bg"]],
+  ["--nav-active-text", ["--nav-active-bg"]],
 ];
 
 test("the token fence exists and both modes define the same tokens", () => {
@@ -150,6 +174,12 @@ for (const [mode, scheme] of [
     expect(ratio(c("--muted"), c("--border"))).toBeGreaterThanOrEqual(3);
     // Honey is only a border and tile colour; the tile's icon is --warn on --notice-bg.
     expect(ratio(c("--warn"), c("--notice-bg"))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test(`${mode}: the underline and the idle send arrow pass 3:1 (non-text)`, () => {
+    const c = (name: string) => hex(scheme[name]!, scheme);
+    expect(ratio(c("--nav-underline"), c("--nav-active-bg"))).toBeGreaterThanOrEqual(3);
+    expect(ratio(c("--send-idle-icon"), c("--send-idle"))).toBeGreaterThanOrEqual(3);
   });
 
   test(`${mode}: control borders and the focus ring pass 3:1 on every surface`, () => {
@@ -203,7 +233,56 @@ test("primary buttons and the count pill use --on-accent, never a literal white"
     return css.slice(at, css.indexOf("}", at));
   };
   expect(rule("button.primary")).toContain("color: var(--on-accent)");
-  expect(rule(".count")).toContain("color: var(--on-accent)");
+  // The Questions badge is honey, never coral (one meaning per colour).
+  expect(rule(".count")).toContain("background: var(--honey-bg)");
+  expect(rule(".count")).toContain("color: var(--honey-text)");
+});
+
+test("chat polish: the dark tokens are the operator's hexes (spec values that pass AA are kept)", () => {
+  expect(dark["--honey-bg"]).toBe("#633806");
+  expect(dark["--honey-text"]).toBe("#fac775");
+  expect(dark["--pill-bg"]).toBe("#3a2a0e");
+  expect(dark["--card-edge"]).toBe("#6b4a1a");
+  expect(dark["--nav-active-bg"]).toBe("#2c2c2e");
+  expect(dark["--nav-active-text"]).toBe("#f2f2f7");
+  expect(dark["--nav-underline"]).toBe("#1d9e75");
+  expect(dark["--chip-bg"]).toBe("#1c1c1e");
+  expect(dark["--chip-border"]).toBe("#3a3a3c");
+  expect(dark["--chip-name"]).toBe("#f2f2f7");
+  expect(dark["--sub"]).toBe("#8e8e93");
+  expect(dark["--send-idle"]).toBe("#3a3a3c");
+  expect(dark["--send"]).toBe("#d85a30");
+  // spec #636366 is 2.65:1 on the card; #89898c is the nearest grey that passes 4.5:1
+  expect(ratio("#636366", "#232220")).toBeLessThan(4.5);
+  expect(dark["--faint"]).toBe("#89898c");
+});
+
+test("the nav: active tab is neutral with a mint underline; no coral in the nav", () => {
+  const rule = (sel: string) => {
+    const at = css.indexOf(`\n${sel} {`);
+    expect(at, `${sel} has a rule`).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf("}", at));
+  };
+  const active = rule(".top nav a.active");
+  expect(active).toContain("background: var(--nav-active-bg)");
+  expect(active).toContain("color: var(--nav-active-text)");
+  expect(active).toContain("inset 0 -2px 0 var(--nav-underline)");
+  for (const sel of [".top nav a", ".top nav a.active", ".count"]) {
+    expect(rule(sel), sel).not.toMatch(/--accent|--send|--danger/);
+  }
+});
+
+test("the send button: neutral idle, coral when ready; the pill and the card use their tokens", () => {
+  expect(css).toMatch(/\.composer button\.send\[data-state="idle"\]\s*\{[^}]*background:\s*var\(--send-idle\)[^}]*color:\s*var\(--send-idle-icon\)/);
+  const pill = /\.need-pill\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  for (const part of ["background: var(--pill-bg)", "color: var(--honey-text)", "font-size: 12px", "border-radius: 999px"]) {
+    expect(pill).toContain(part);
+  }
+  expect(css).toMatch(/\.approval-item \.approval\s*\{[^}]*border:\s*1px solid var\(--card-edge\)[^}]*border-radius:\s*14px[^}]*padding:\s*14px 16px/);
+  expect(css).toMatch(/\.messages\s*\{[^}]*max-width:\s*780px/);
+  expect(css).toMatch(/\.composer\s*\{[^}]*max-width:\s*780px/);
+  expect(css).toMatch(/\.msg-copy\s*\{[^}]*opacity:\s*0/);
+  expect(css).toMatch(/@media \(hover: none\)\s*\{\s*\.msg-copy\s*\{[^}]*opacity:\s*1/);
 });
 
 test("approval buttons are 48px tall", () => {

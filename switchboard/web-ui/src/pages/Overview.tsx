@@ -65,7 +65,7 @@ export function Overview() {
   const data = overview.data;
 
   return (
-    <div className="panes">
+    <div className="panes overview">
       <Inbox overview={data} />
 
       <section aria-labelledby="runs-heading">

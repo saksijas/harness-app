@@ -2,7 +2,7 @@ import { NavLink, Route, Routes } from "react-router";
 import { useOverview } from "./api/queries";
 import { useLiveStatus } from "./live/LiveEvents";
 import { Chat } from "./pages/Chat";
-import { Dashboard } from "./pages/Dashboard"; // agents-panel
+import { Overview } from "./pages/Overview";
 import { NewTask } from "./pages/NewTask";
 import { Personas } from "./pages/Personas";
 import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
@@ -45,7 +45,7 @@ export function App() {
       <Nav />
       <main>
         <Routes>
-          <Route path="/" element={<Dashboard />} /> {/* agents-panel */}
+          <Route path="/" element={<Overview />} />
           <Route path="/questions" element={<Questions />} />
           <Route path="/questions/:questionId" element={<QuestionPage />} />
           <Route path="/runs/:runId" element={<RunDetail />} />
