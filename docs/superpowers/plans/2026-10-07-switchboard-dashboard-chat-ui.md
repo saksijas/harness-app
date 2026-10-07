@@ -1,0 +1,135 @@
+# Switchboard dashboard chat UI: friendlier chat and soft theme (plan, as built)
+
+> **For agentic workers:** the build is done (phases 1 and 2, front end only). Phase 3 is the next
+> step and is only outlined (§9). Read the spec first:
+> [`specs/2026-10-07-switchboard-dashboard-chat-ui-design.md`](../specs/2026-10-07-switchboard-dashboard-chat-ui-design.md).
+
+**Goal.** A dashboard chat that reads like a messenger on a 390 px phone, in a lighter,
+eye-comfortable palette (soft blue and green) that still follows the device's dark mode.
+
+**Architecture.** Front end only (`switchboard/web-ui`, React, pnpm). Pure TypeScript modules hold the
+rules (days, grouping, folding, opening position, optimistic send, search) so they are tested without
+a DOM; the page `Chat.tsx` wires them; presentational pieces live in `src/components/chat/`. No API,
+migration or Python change.
+
+**Tech stack.** React 19, TanStack Query, Vitest + Testing Library, Playwright (the M2b, M4 and M5
+browser flows).
+
+**Base.** `origin/main` at `7d0df08` (PR #40 merged), branch `switchboard-chat-ui`.
+
+## 1. Inputs, all unreviewed drafts from Switchboard's own agents
+
+| input | used for |
+|---|---|
+| the design spec (`t_24a0fa8d13cb`) | layout, grouping, behaviour, accessibility, findings F1-F8 |
+| its delivery plan (`t_24a0fa8d13cb`) | the E2E-first test list, the shared-file fences |
+| the research summary (`t_d4c0dbc8b37c`) | folding, day collapse, search, opening position, phases 1-3, decisions A-H |
+| the theme plan (`t_e56e012b82fa`) | the palette and token names |
+
+The spec's own §9a and part of its D2 (prompt cards and notices as typed chat rows) need an API
+change; that is phase 3 and was skipped on purpose.
+
+## 2. Merge decisions
+
+| # | where the drafts disagree or are silent | decision |
+|---|---|---|
+| M1 | **Palette.** Spec §5 puts the operator's bubble in blue and the orchestrator's in green. The theme plan puts the operator in soft green. | **The theme plan's palette.** Your messages are soft green (`--ok-soft`, edge `--ok-edge`) bubbles on the right; the orchestrator's replies sit on a soft blue (`--accent-soft`) surface. Token values are the theme plan's (`--bg #eaf2f7`, `--panel #f7fafc`, `--accent #2b67a0`, dark `--bg #1b2530` ...). |
+| M2 | **Token names.** Spec: `--field-edge`, `--bubble-*`, `--on-danger`. Theme plan: `--control-border`, `--accent-soft`, `--ok-soft`, `--on-accent` on accent and danger fills. | The theme plan's names (the existing ~100 `var(--...)` uses keep working). From the spec only `--notice-bg` and `--alert-bg` were added, with the spec's values, re-checked against the theme palette. `--ok-edge` (decorative) is new. No `--on-danger`: `--on-accent` passes on `--danger` in both modes (6.15 / 7.39). |
+| M3 | **Layout and behaviour.** | The spec's: full-height column, docked composer, opening at the newest message, sticky day separators, 5-minute grouping, local `HH:MM`, "via Telegram" tag only. The research's additions on top: folding, day collapse, search, unread divider, "N questions need you", Latest, optimistic send. |
+| M4 | **Orchestrator replies.** Research: full width, no narrow bubble. Spec: left bubble up to 85%. | Full width on a soft blue surface (corners joined inside a group). Your bubble is at most 85% (70% / 42 rem from 900 px). |
+| M5 | **Markdown.** Spec §4 said non-goal; research says light Markdown. | Light, safe Markdown for the orchestrator only, using the existing text-only `lib/markdown.tsx` (React elements only; raw HTML stays visible text; only `https://` links, `rel="noreferrer noopener"`, `target="_blank"`). Links inside the thread use `--text` with an underline, never `--accent` (the spec's 4.32:1 limit does not arise with the theme palette, but the rule is kept). Your own messages stay plain text. |
+| M6 | **"Never fold your newest reply."** Ambiguous. | The newest orchestrator reply, **and** your newest message, and every approval card, are never folded. Fold is past 14 lines, with long lines counted as wrapped (80 characters per line). |
+| M7 | **Day collapse.** Research: keep the latest active day, unread and waiting days open. | Open by default: today, the latest day with a server-confirmed message, any day with an unread reply or a waiting approval. Everything else is collapsed to its sticky header (with a message count). The reader's own toggles win. A message you have just sent (not yet confirmed) does not count as the latest active day, so yesterday does not fold away when you send the first message after midnight. |
+| M8 | **Unread.** The browser keeps the newest reply seen (`localStorage`, guarded; per viewer only). | The chat opens at the divider "N new" before the first unread reply, else at the bottom. Replies that arrive while the chat is open are not "unread"; they count on the Latest button. A first visit has no unread. |
+| M9 | **Optimistic send.** Spec: the failed text stays in the box. Research: show at once, Retry. | Show at once ("Sending..."), keep it until the server's copy arrives (matched one for one by words, with a one-minute grace), and on failure keep it with the reason, **Retry** and **Discard**. The composer is not locked while sending. |
+| M10 | **Search.** | Over the loaded messages only, said so on screen, case-insensitive plain text (not a regular expression). A result opens its day, unfolds the message, scrolls to it and outlines it for 2.5 s. |
+| M11 | **Approval cards (PR #40).** | Kept as they are (Allow, Deny, Always allow, batching, "Review each", collapse, `a`/`d`), restyled as outlined cards (2 px accent border) with 48 px buttons. They sit in the same flat time-ordered list as messages. Times in cards are local. |
+| M12 | **Contrast.** | Every text pair passes AA in both modes, tested from the stylesheet (§5). The primary-button fix: `button.primary` and `.count` use `--on-accent` (5.91 / 7.97 on `--accent`). |
+| M13 | **Shared-file fences.** | Colour tokens in `/* Theme: soft palette ... end Theme: soft palette */`; chat rules in `/* Chat UI ... end Chat UI */`. No colour literal may sit outside the theme fence (tested). |
+| M14 | **Phase 3 (message-type API).** | Skipped. See §9. |
+
+## 3. What was built (phases 1 and 2)
+
+| file | what |
+|---|---|
+| `src/styles.css` | the theme fence (tokens, `:focus-visible` ring), `button.primary` and `.count` on `--on-accent`, control borders on `--control-border`, the chat block |
+| `index.html`, `vite.config.ts` | `theme-color` for light and dark, manifest colours |
+| `src/lib/chatTime.ts` | local day keys, `HH:MM`, "Today / Yesterday / date" by calendar arithmetic (DST-safe) |
+| `src/lib/chatModel.ts` | rows: day separators, unread divider, grouping flags, day collapse, fold rules, opening position |
+| `src/lib/chatSend.ts` | optimistic send state, reconcile, retry |
+| `src/lib/chatSearch.ts` | search over loaded messages |
+| `src/lib/chatSeen.ts` | the newest reply seen (guarded `localStorage`) |
+| `src/components/chat/MessageRow.tsx`, `Composer.tsx`, `ChatSearch.tsx`, `useThreadScroll.ts` | bubble, docked growing composer (Enter / Shift+Enter / IME guard kept), search panel, scroll behaviour (open, pin within 80 px, keep place on "Load older", Latest) |
+| `src/pages/Chat.tsx` | wiring; the approval items now carry a key and a waiting count |
+| `src/components/ApprovalCard.tsx` | local times |
+
+## 4. Tests (failures written down first, per AGENTS.md)
+
+Each test file starts with its failure modes. They were written and run red before the code.
+
+| file | covers |
+|---|---|
+| `src/lib/chatTime.test.ts` | a message after local midnight is on the new day; the 25-hour and 23-hour DST days; year end; locale clock |
+| `src/lib/chatModel.test.ts` | grouping (5-minute window to the millisecond, sender, card, divider, midnight); day collapse and its exceptions; fold rules (14-line boundary, protected messages); opening position |
+| `src/lib/chatSend.test.ts` | optimistic send, one-for-one reconcile, failed send keeps text, Retry, grace timeout; search (case, plain text, newest first, snippet) |
+| `src/themeContrast.test.ts` | every text pair in both modes (4.5:1), primary button and count pill, control border and focus ring (3:1), no colour literal outside the fence, soft light page, green/blue bubble tokens, 48 px approval buttons |
+| `src/pages/ChatUi.test.tsx` | a hostile message renders inert; optimistic send, Retry, Discard; opening position (bottom, unread divider); pin and Latest; fold; day collapse; search jump; one time per group, no raw channel names; the "N questions need you" strip |
+| `src/pages/Chat.test.tsx`, `ChatApprovals.test.tsx` | updated to the new structure (flat list with day separators; a failed send stays in the thread); approvals behaviour unchanged |
+| Playwright `m2b.spec.ts`, `m4.spec.ts`, `m5.spec.ts` | chat text now read from `.msg-text` (was `li p`); M4 and M5 also assert the newest message and the composer are in the viewport |
+
+**Artifacts.** The browser flows record only the message text, and `.msg-text` yields the same
+strings as `li p` did, so `m2b_flow`, `m4_browser` and `m5_browser` regenerate byte for byte: no
+artifact changed.
+
+## 5. Contrast (computed by `themeContrast.test.ts`, WCAG 2.x)
+
+Text pairs, minimum over the six surfaces (page, panel, soft blue, soft green, notice, alert):
+
+| pair | light | dark |
+|---|---|---|
+| `--text` | 11.69 | 9.97 |
+| `--muted` | 5.08 | 5.67 |
+| `--accent` (links) | 4.80 | 5.79 |
+| `--ok` | 4.79 | 6.48 |
+| `--warn` | 4.95 | 6.52 |
+| `--danger` | 4.99 | 5.37 |
+| `--on-accent` on `--accent` / `--danger` | 5.91 / 6.15 | 7.97 / 7.39 |
+| `--control-border` on page / panel (3:1) | 3.38 / 3.65 | 3.90 / 3.38 |
+
+## 6. Fixes outside the chat, needed for the required checks
+
+- `playwright.config.ts`: `pnpm run e2e` also picked up `m5.spec.ts`, which needs the M5 server and
+  failed at its first step against the M2b server. It is now ignored there like M4*, and runs under
+  `pnpm run e2e:m5`.
+- `docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md`: a row for
+  `m4_keep_plans.e2e.json` (PR #39 added the artifact; `test_docs_m4.py` requires every `m4_*`
+  artifact to be listed).
+
+## 7. Checks
+
+```
+cd switchboard/web-ui && pnpm install --frozen-lockfile && pnpm exec vitest run && pnpm run build \
+  && pnpm run e2e && pnpm run e2e:m4 && pnpm run e2e:m5
+cd switchboard && uv run pytest -q tests/test_docs_*.py tests/e2e -k "m4 and not m4s" && uv run ruff check .
+```
+
+Results at the commit: vitest 474 passed (417 before: +57); `e2e`, `e2e:m4` (2), `e2e:m5` (1) pass;
+pytest 123 passed (docs 89 passed); ruff clean; artifacts unchanged.
+
+## 8. Known limits
+
+- jsdom has no layout: scroll position is tested with stubbed sizes, and the real-browser check is the
+  Playwright viewport assertions in M4 and M5 (newest message and composer in view, page not scrolling).
+- Search covers only loaded messages (stated on screen, with a hint to use Load older).
+- The "unread" marker is per browser (`localStorage`), so a second device has its own.
+- Approval cards and notices still come from the approvals API, not the conversation: Telegram-only
+  prompts, "PR opened" and account notices are not in the chat yet (phase 3).
+
+## 9. Next step: phase 3, the message-type API
+
+Not built. It needs the backend of spec §9a: `kind`, `ref` and `ref_type` on `MessageOut`, a migration
+for `messages.kind` and `messages.ref`, `Core.conversation` including `core_to_user` prompt rows (once
+per prompt, `web` channel when Telegram is off), notices written with kind `notice`, grant decisions
+recording their surface, regenerated OpenAPI and `schema.d.ts`. The front end is ready for it: rows
+are keyed entries with a sender, so a `notice` row type is one more entry kind, and the day, group and
+fold rules already treat cards as their own group.

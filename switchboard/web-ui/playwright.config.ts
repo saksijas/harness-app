@@ -26,7 +26,9 @@ export default defineConfig({
   // M4L Task 15: so does the M4L flow (playwright.m4l.config.ts).
   // M4b Task 20: and the M4b flow (playwright.m4b.config.ts).
   // M4R Task 13: and the M4R phone flow (playwright.m4r.config.ts).
-  testIgnore: ["m4.spec.ts", "m4l.spec.ts", "m4b.spec.ts", "m4r.spec.ts"],
+  // Chat UI: and the M5 flow (playwright.m5.config.ts); against this server it
+  // fails at its first step, so `pnpm run e2e` ignores it like the others.
+  testIgnore: ["m4.spec.ts", "m4l.spec.ts", "m4b.spec.ts", "m4r.spec.ts", "m5.spec.ts"],
   outputDir: "test-results",
   timeout: 90_000,
   workers: 1,

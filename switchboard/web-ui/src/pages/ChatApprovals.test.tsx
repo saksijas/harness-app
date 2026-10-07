@@ -39,7 +39,9 @@ const one: Approvals = {
 
 function rows(): string[] {
   const list = screen.getByRole("list", { name: "Conversation" });
-  return Array.from(list.children).map((li) => (li.textContent ?? "").slice(0, 30));
+  return Array.from(list.children)
+    .filter((li) => !li.classList.contains("day"))
+    .map((li) => (li.textContent ?? "").slice(0, 30));
 }
 
 test("cards sit in the thread in time order, with other operator questions", async () => {
@@ -80,10 +82,10 @@ test("cards sit in the thread in time order, with other operator questions", asy
   await screen.findByText("Always allowing X");
   await waitFor(() => expect(rows()).toHaveLength(5));
   const order = rows();
-  expect(order[0]).toMatch(/^first/);
+  expect(order[0]).toMatch(/^Youfirst/);
   expect(order[1]).toMatch(/^Planner · Queue 409/);
   expect(order[2]).toMatch(/^Always allowing X/);
-  expect(order[4]).toMatch(/^later/);
+  expect(order[4]).toMatch(/^Orchestratorlater/);
   expect(screen.queryByText(/rename\?/)).toBeNull();
 });
 

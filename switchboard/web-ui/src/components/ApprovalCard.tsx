@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, unwrap } from "../api/client";
 import { keys } from "../api/queries";
 import type { ApprovalCardData, ApprovalGroupData } from "../api/types";
+import { clock } from "../lib/chatTime";
 import { answerErrorMessage, useAnswer } from "./QuestionCard";
 
 /** chat approvals: a permission question as an approval card, from Core's
@@ -110,7 +111,7 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
       <header className="row">
         <strong>{who(card)}</strong>
         <span className="muted small">
-          {card.repo} · {card.created_at.slice(11, 16)}
+          {card.repo} · {clock(card.created_at)}
         </span>
       </header>
       <Needs label={card.kind_label} />
@@ -173,7 +174,7 @@ export function ApprovalGroup({
       <header className="row">
         <strong>{group.title}</strong>
         <span className="muted small">
-          {group.repo} · {group.created_at.slice(11, 16)}
+          {group.repo} · {clock(group.created_at)}
         </span>
       </header>
       <Needs label={group.kind_label} />

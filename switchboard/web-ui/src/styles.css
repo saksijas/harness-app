@@ -1,13 +1,26 @@
+/* Theme: soft palette. The dashboard's only colour literals live in this
+   fence; every other rule uses these tokens (src/themeContrast.test.ts
+   checks each text pair for WCAG AA in light and dark mode). Soft blue is
+   the accent and the orchestrator's surface; soft green is "ok" and the
+   operator's own bubble. Dark mode follows the device. */
 :root {
-  --bg: #f7f7f8;
-  --panel: #ffffff;
-  --text: #16181d;
-  --muted: #61656f;
-  --border: #dcdde1;
-  --accent: #2459d6;
-  --danger: #c0352b;
-  --ok: #1d7f45;
-  --warn: #a35f00;
+  --bg: #eaf2f7;
+  --panel: #f7fafc;
+  --text: #1e2b38;
+  --muted: #526273;
+  --border: #c9d7e3;
+  --control-border: #6f8599;
+  --accent: #2b67a0;
+  --on-accent: #ffffff;
+  --accent-soft: #dde9f5;
+  --ok: #2a7149;
+  --ok-soft: #e0f1e6;
+  --ok-edge: #9bc9ae;
+  --warn: #8a5700;
+  --danger: #b0362e;
+  --focus: var(--accent);
+  --notice-bg: #fdf3df;
+  --alert-bg: #fbe7e5;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light dark;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -17,17 +30,31 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f1115;
-    --panel: #171a21;
-    --text: #e7e9ee;
-    --muted: #9aa0ab;
-    --border: #2b2f39;
-    --accent: #7aa2ff;
-    --danger: #ff7a6e;
-    --ok: #5cd08d;
-    --warn: #f0b45a;
+    --bg: #1b2530;
+    --panel: #223040;
+    --text: #e3ebf2;
+    --muted: #a5b4c2;
+    --border: #3a4b5c;
+    --control-border: #6d8296;
+    --accent: #8cb8e6;
+    --on-accent: #10202f;
+    --accent-soft: #24384d;
+    --ok: #7fcf9f;
+    --ok-soft: #21392d;
+    --ok-edge: #3f7a58;
+    --warn: #e8b765;
+    --danger: #f2948b;
+    --focus: var(--accent);
+    --notice-bg: #3a2f17;
+    --alert-bg: #3d1f1d;
   }
 }
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* end Theme: soft palette */
 
 * {
   box-sizing: border-box;
@@ -100,7 +127,7 @@ main {
   padding: 0 7px;
   border-radius: 999px;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 0.8rem;
 }
 
@@ -292,24 +319,362 @@ pre.input {
   overflow: auto;
 }
 
-.messages li {
-  max-width: 85%;
-  margin: 6px 0;
-  padding: 8px 10px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
+/* Chat UI: a full-height column (header, scrolling thread, docked composer).
+   Only the thread scrolls; the page does not. */
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--top-h, 96px) - 24px);
+  min-height: 320px;
+  padding: 0;
+  overflow: hidden;
 }
 
-.messages li p {
-  margin: 0 0 4px;
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-head h2 {
+  margin: 0;
+  flex: 1;
+}
+
+.chat-head button {
+  min-height: 44px;
+}
+
+.need-strip {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  border: 0;
+  border-bottom: 1px solid var(--warn);
+  border-radius: 0;
+  background: var(--notice-bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.chat-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px 8px;
+}
+
+.chat-scroll > button {
+  display: flex;
+  margin: 8px auto;
+  min-height: 44px;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+}
+
+.messages li {
+  margin: 2px 0;
+  min-width: 0;
+}
+
+.messages li.day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  margin: 12px 0 4px;
+  padding: 4px 0;
+  background: var(--panel);
+}
+
+.messages li.day button {
+  min-height: 44px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.messages li.unread-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.messages li.unread-divider::before,
+.messages li.unread-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--accent);
+}
+
+.messages li.msg {
+  padding: 8px 12px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+}
+
+.messages li.msg.first {
+  margin-top: 12px;
+}
+
+/* Your messages: soft green bubbles on the right. */
+.messages li.mine {
+  align-self: flex-end;
+  max-width: 85%;
+  background: var(--ok-soft);
+  border-color: var(--ok-edge);
+}
+
+.messages li.mine:not(.first) {
+  border-top-right-radius: 4px;
+}
+
+.messages li.mine:not(.last) {
+  border-bottom-right-radius: 4px;
+}
+
+/* The orchestrator's replies: full width, a soft blue surface. */
+.messages li.theirs {
+  align-self: stretch;
+  background: var(--accent-soft);
+  border-radius: 12px;
+}
+
+.messages li.theirs:not(.first) {
+  border-top-left-radius: 4px;
+}
+
+.messages li.theirs:not(.last) {
+  border-bottom-left-radius: 4px;
+}
+
+@media (min-width: 900px) {
+  .messages li.mine {
+    max-width: min(70%, 42rem);
+  }
+}
+
+.messages li.mine.failed {
+  background: var(--alert-bg);
+  border-color: var(--danger);
+}
+
+.messages li.hit {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.msg-meta {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.msg-meta.who {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.msg-meta.when {
+  margin-top: 4px;
+  text-align: right;
+}
+
+.theirs .msg-meta.when {
+  text-align: left;
+}
+
+.msg-text {
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.msg-text .markdown {
+  white-space: normal;
+}
+
+.msg-text .markdown > :first-child {
+  margin-top: 0;
+}
+
+.msg-text .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.msg-text .markdown p {
+  margin: 0 0 8px;
+}
+
+.msg-text .markdown a {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.msg-text .markdown :not(pre) > code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.msg-text.folded {
+  max-height: calc(14 * 1.45em);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(black 75%, transparent);
+  mask-image: linear-gradient(black 75%, transparent);
+}
+
+.msg-fold {
+  min-height: 44px;
+  margin-top: 4px;
+  font-size: 0.8125rem;
+}
+
+.msg-state {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.messages li.failed .msg-state {
+  color: var(--danger);
+}
+
+.msg-state .actions {
+  margin: 4px 0 0;
+}
+
+.msg-state button {
+  min-height: 44px;
+}
+
+mark {
+  background: var(--notice-bg);
+  color: var(--text);
+  outline: 1px solid var(--warn);
+}
+
+.jump {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  min-height: 44px;
+  z-index: 2;
+}
+
+.chat-search {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-search input {
+  font-size: 1rem;
+}
+
+.chat-search ul {
+  max-height: 14em;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+
+.chat-search li button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   overflow-wrap: anywhere;
 }
 
-.messages li.mine {
-  margin-left: auto;
-  background: var(--bg);
+.chat-status {
+  padding: 0 12px;
 }
+
+.chat-status p {
+  margin: 4px 0;
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 12px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  font-size: 1rem;
+  line-height: 1.45;
+  max-height: calc(6 * 1.45em + 18px);
+  overflow-y: auto;
+}
+
+.composer button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Approval cards in the thread: outlined cards with 48 px buttons. */
+.messages li.approval-item {
+  margin: 8px 0;
+}
+
+.approval-item .card {
+  margin: 0;
+}
+
+.approval-item .approval {
+  border: 2px solid var(--accent);
+}
+
+.approval-item .actions button {
+  min-height: 48px;
+  flex: 1 1 8rem;
+  justify-content: center;
+}
+
+.approval-item.notice {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--notice-bg);
+}
+
+.approval-item.notice p {
+  margin: 0;
+}
+/* end Chat UI */
 
 button,
 .button,
@@ -325,7 +690,7 @@ button,
   min-height: 40px;
   padding: 6px 14px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background: var(--panel);
   cursor: pointer;
   text-decoration: none;
@@ -337,7 +702,7 @@ button,
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 button.danger {
@@ -356,7 +721,7 @@ textarea {
   width: 100%;
   padding: 8px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background: var(--bg);
 }
 
