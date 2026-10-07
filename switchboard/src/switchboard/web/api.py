@@ -798,6 +798,9 @@ def api_router(
     router.include_router(linear_api.linear_router(manager, linear))  # M4L Task 11
     router.include_router(sapi.stack_router(manager, engine))  # M4b Task 12
     router.include_router(hapi.health_router(manager))  # M4R Task 13
+    from switchboard.web.plans_api import plans_router  # keep-plans
+
+    router.include_router(plans_router(manager))
     # M5 Task 9
     router.include_router(xapi.executor_router(manager, engine))
     # end M5 Task 9

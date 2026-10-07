@@ -506,6 +506,34 @@ export const useTaskHealth = (taskId: string) =>
   });
 // end M4R Task 13
 
+// keep-plans: a task's saved plans (listed, then one's text). Keys start with
+// `keys.task(id)`, so the live events that refresh the task page refresh them
+// too. No retry: a 404 (an older server) is an answer.
+export const taskPlansKey = (id: string) => ["task", id, "plans"] as const;
+
+export const useTaskPlans = (taskId: string) =>
+  useQuery({
+    queryKey: taskPlansKey(taskId),
+    queryFn: () =>
+      unwrap(api.GET("/api/tasks/{task_id}/plans", { params: { path: { task_id: taskId } } })),
+    enabled: taskId !== "",
+    retry: false,
+  });
+
+export const useTaskPlan = (taskId: string, name: string | null) =>
+  useQuery({
+    queryKey: [...taskPlansKey(taskId), name] as const,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/tasks/{task_id}/plans/{name}", {
+          params: { path: { task_id: taskId, name: name ?? "" } },
+        }),
+      ),
+    enabled: taskId !== "" && name !== null,
+    retry: false,
+  });
+// end keep-plans
+
 // M5 Task 11: a delivery's graph (asked for only while its panel is open) and
 // the executor status for Settings. The graph key starts with
 // `keys.workflow(id)`, so the workflow events that refresh the timeline

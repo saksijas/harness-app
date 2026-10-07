@@ -1,0 +1,191 @@
+"""Keep a plan-mode run's `.switchboard/plan.md` when its worktree goes.
+
+A plan-mode run writes its design and plan to `<worktree>/.switchboard/plan.md`
+(uncommitted). Releasing the worktree deletes it, so before any removal the
+file is copied to `<state>/plans/<task_id>/plan-<UTC stamp>.md` and kept for
+good (nothing here deletes a copy).
+
+The file is agent-written, so untrusted: it is only ever read as bytes and
+shown as text, never executed or interpreted. The read refuses a symlink at
+any step (worktree, `.switchboard`, `plan.md`), anything that is not a regular
+file, and a file with other hard links; it stops at 1 MiB and appends a
+marker. The copy is created exclusively with mode 0600. `keep_plan` never
+raises: a failed save is logged and the removal goes on."""
+
+import logging
+import os
+import re
+import stat
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from switchboard.core.service import Core
+
+log = logging.getLogger(__name__)
+
+PLAN_DIR = ".switchboard"
+PLAN_FILE = "plan.md"
+MAX_PLAN_BYTES = 1024 * 1024
+TRUNCATION_MARKER = b"\n\n[switchboard: plan truncated at 1 MiB]\n"
+SAVED_NAME = re.compile(r"^plan-\d{8}T\d{6}Z(-\d{1,3})?\.md$")
+_TASK_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
+
+
+class PlanRefused(Exception):
+    """The plan file is not safe to read (symlink, not a regular file, ...)."""
+
+
+@dataclass(frozen=True)
+class SavedPlan:
+    name: str
+    size: int
+
+
+def _open_dir(name: str, dir_fd: int | None) -> int:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    return os.open(name, flags, dir_fd=dir_fd)
+
+
+def read_plan(worktree: Path) -> bytes | None:
+    """The worktree's plan.md (at most MAX_PLAN_BYTES, then the marker), or
+    None when there is none. Raises PlanRefused for a symlink, a non-regular
+    file or a hard-linked file."""
+    fds: list[int] = []
+    try:
+        try:
+            root = _open_dir(str(worktree), None)
+            fds.append(root)
+            sub = _open_dir(PLAN_DIR, root)
+            fds.append(sub)
+            fd = os.open(
+                PLAN_FILE,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                dir_fd=sub,
+            )
+            fds.append(fd)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:  # ELOOP (symlink), ENOTDIR, ...
+            raise PlanRefused(f"cannot open {PLAN_DIR}/{PLAN_FILE}: {exc}") from exc
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise PlanRefused(f"{PLAN_DIR}/{PLAN_FILE} is not a regular file")
+        if st.st_nlink > 1:
+            raise PlanRefused(f"{PLAN_DIR}/{PLAN_FILE} has other hard links")
+        data = b""
+        while len(data) <= MAX_PLAN_BYTES:
+            chunk = os.read(fd, MAX_PLAN_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+        if len(data) > MAX_PLAN_BYTES:
+            data = data[:MAX_PLAN_BYTES] + TRUNCATION_MARKER
+        return data
+    finally:
+        for f in fds:
+            os.close(f)
+
+
+def task_plans_dir(state_dir: Path, task_id: str) -> Path:
+    if not _TASK_ID.fullmatch(task_id) or ".." in task_id:
+        raise ValueError(f"unsafe task id: {task_id!r}")
+    return state_dir / "plans" / task_id
+
+
+def _write_copy(directory: Path, stamp: str, data: bytes) -> Path:
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for n in range(1, 1000):
+        suffix = "" if n == 1 else f"-{n}"
+        path = directory / f"plan-{stamp}{suffix}.md"
+        try:
+            fd = os.open(
+                path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+            )
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+        return path
+    raise OSError(f"no free plan name in {directory}")
+
+
+def keep_plan(
+    state_dir: Path,
+    task_id: str,
+    worktree: Path,
+    now: datetime,
+    journal: Callable[[str, int], None] | None = None,
+) -> Path | None:
+    """Copy `<worktree>/.switchboard/plan.md` into the state dir; the path of
+    the copy, or None (no file, or it was refused/failed: logged). Never
+    raises, so the caller's worktree removal always goes ahead."""
+    try:
+        data = read_plan(worktree)
+        if data is None:
+            return None
+        stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+        path = _write_copy(task_plans_dir(state_dir, task_id), stamp, data)
+    except Exception as exc:  # PlanRefused, OSError, ValueError, ...
+        log.warning("task %s: plan.md in %s not kept: %s", task_id, worktree, exc)
+        return None
+    if journal is not None:
+        try:
+            journal(str(path), len(data))
+        except Exception:
+            log.exception("task %s: recording task.plan_saved failed", task_id)
+    return path
+
+
+def keep_plan_for_task(
+    core: "Core", state_dir: Path, task_id: str, worktree: Path
+) -> Path | None:
+    """`keep_plan` for a task, journalling `task.plan_saved` (path, bytes)."""
+    return keep_plan(
+        state_dir,
+        task_id,
+        worktree,
+        core.clock(),
+        lambda path, size: core.record_task_event(
+            task_id, "task.plan_saved", path=path, bytes=size
+        ),
+    )
+
+
+def list_plans(state_dir: Path, task_id: str) -> list[SavedPlan]:
+    try:
+        directory = task_plans_dir(state_dir, task_id)
+        names = sorted(os.listdir(directory))
+    except (OSError, ValueError):
+        return []
+    out: list[SavedPlan] = []
+    for name in names:
+        if not SAVED_NAME.fullmatch(name):
+            continue
+        try:
+            st = os.lstat(directory / name)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            out.append(SavedPlan(name, st.st_size))
+    return out
+
+
+def read_saved(state_dir: Path, task_id: str, name: str) -> str | None:
+    """The saved copy's text, or None for an unknown name (a traversal
+    attempt never matches SAVED_NAME)."""
+    if not SAVED_NAME.fullmatch(name):
+        return None
+    try:
+        path = task_plans_dir(state_dir, task_id) / name
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except (OSError, ValueError):
+        return None
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return None
+        raw = f.read(MAX_PLAN_BYTES + len(TRUNCATION_MARKER))
+    return raw.decode("utf-8", errors="replace")

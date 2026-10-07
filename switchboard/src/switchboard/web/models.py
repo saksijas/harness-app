@@ -816,6 +816,17 @@ class TaskHealthOut(BaseModel):
     hook_runs_total: int
 
 
+# keep-plans: a saved copy of a plan-mode run's .switchboard/plan.md.
+class SavedPlanOut(BaseModel):
+    name: str
+    bytes: int
+
+
+class SavedPlanTextOut(BaseModel):
+    name: str
+    text: str  # agent-written: shown as text, never interpreted
+
+
 class OpenToolOut(BaseModel):
     name: str  # a plain tool name (heartbeat.tool_label), else "tool"
     minutes: int

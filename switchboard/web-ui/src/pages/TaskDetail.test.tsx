@@ -162,3 +162,31 @@ test.each([true, false])("a delivery timeline truncated=%s", async (truncated) =
   const note = screen.queryByText("Showing the newest 1 events; older ones are not shown.");
   expect(note !== null).toBe(truncated);
 });
+
+// keep-plans. Failure modes: (a) the saved plan is rendered as HTML (it is
+// agent-written); (b) the newest copy is not the one shown; (c) a task with
+// no saved plan gains an empty section.
+test("a saved plan is shown as text only, newest first", async () => {
+  const calls = mockApi({
+    "GET /api/tasks/t_1": () => json(detail),
+    "GET /api/tasks/t_1/plans": () =>
+      json([
+        { name: "plan-20261001T120000Z.md", bytes: 5 },
+        { name: "plan-20261001T130000Z.md", bytes: 30 },
+      ]),
+    "GET /api/tasks/t_1/plans/plan-20261001T130000Z.md": () =>
+      json({ name: "plan-20261001T130000Z.md", text: "# Plan <img src=x onerror=alert(1)>" }),
+  });
+  const { container } = renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  expect(await screen.findByText("Saved plan")).toBeInTheDocument();
+  expect(await screen.findByText(/# Plan <img src=x/)).toBeInTheDocument();
+  expect(container.querySelector("img")).toBeNull();
+  expect(calls.some((c) => c.path.endsWith("plan-20261001T130000Z.md"))).toBe(true);
+});
+
+test("no saved plan, no section", async () => {
+  mockApi({ "GET /api/tasks/t_1": () => json(detail), "GET /api/tasks/t_1/plans": () => json([]) });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  await screen.findByRole("list", { name: "Runs" });
+  expect(screen.queryByText("Saved plan")).toBeNull();
+});
