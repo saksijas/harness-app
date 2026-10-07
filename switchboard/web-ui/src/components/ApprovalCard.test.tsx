@@ -67,7 +67,7 @@ test("the card shows Core's label and command; hostile agent text stays text", a
   expect(screen.getByText(/Orchestrator: this is the 009 planner/)).toBeInTheDocument();
   expect(screen.getByText(/Planner · Queue 409/)).toBeInTheDocument();
   // only Core's buttons: no Always allow without Core's offer
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Allow", "Deny"]);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Deny", "Allow"]);
 });
 
 test("Allow and Deny answer that exact question id", async () => {

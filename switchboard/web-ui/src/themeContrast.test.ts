@@ -1,6 +1,6 @@
 // @vitest-environment node
 /*
- * The soft blue/green theme's contract (the stylesheet half; jsdom has no
+ * The warm theme's contract (mint, lavender, coral, honey, cream) (the stylesheet half; jsdom has no
  * cascade). Failure modes written down first:
  * 1. the token fence is missing, or the light and dark blocks define
  *    different tokens (a token that exists in one mode only);
@@ -13,16 +13,19 @@
  * 5. a colour literal sits outside the fence, so a later change bypasses
  *    this table;
  * 6. the light page is stark white or near-black, i.e. not soft;
- * 7. your bubble and the orchestrator's surface resolve to the same token;
+ * 7. your bubble (solid mint) loses its label contrast, or the orchestrator
+ *    gets a bubble again (replies are plain text beside a lavender avatar);
  * 8. `color-scheme: light dark` is gone (dark mode must follow the device);
- * 9. primary buttons and the count pill still use a literal `#fff`.
+ * 9. primary buttons and the count pill still use a literal `#fff`;
+ * 10. the round send button's arrow (an icon) or the Allow button label falls
+ *    below its contrast: the icon needs 3:1, the label 4.5:1.
  */
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-const START = "/* Theme: soft palette";
-const END = "/* end Theme: soft palette */";
+const START = "/* Theme: warm palette";
+const END = "/* end Theme: warm palette */";
 const fence = css.slice(css.indexOf(START), css.indexOf(END));
 
 function tokens(block: string): Record<string, string> {
@@ -75,9 +78,24 @@ const REQUIRED = [
   "--focus",
   "--notice-bg",
   "--alert-bg",
+  "--mine",
+  "--on-mine",
+  "--lav",
+  "--lav-soft",
+  "--honey",
+  "--send",
+  "--on-send",
 ];
 
-const SURFACES = ["--bg", "--panel", "--accent-soft", "--ok-soft", "--notice-bg", "--alert-bg"];
+const SURFACES = [
+  "--bg",
+  "--panel",
+  "--accent-soft",
+  "--ok-soft",
+  "--notice-bg",
+  "--alert-bg",
+  "--lav-soft",
+];
 // The status colours are only ever drawn on the surfaces they sit on.
 const TEXT_PAIRS: [string, string[]][] = [
   ["--text", SURFACES],
@@ -86,6 +104,7 @@ const TEXT_PAIRS: [string, string[]][] = [
   ["--ok", SURFACES],
   ["--warn", SURFACES],
   ["--danger", SURFACES],
+  ["--lav", ["--bg", "--panel", "--lav-soft"]],
 ];
 
 test("the token fence exists and both modes define the same tokens", () => {
@@ -121,6 +140,18 @@ for (const [mode, scheme] of [
     expect(ratio(onAccent, hex(scheme["--danger"]!, scheme))).toBeGreaterThanOrEqual(4.5);
   });
 
+  test(`${mode}: the mint bubble and Allow label pass 4.5:1; the send arrow passes 3:1`, () => {
+    const c = (name: string) => hex(scheme[name]!, scheme);
+    expect(ratio(c("--on-mine"), c("--mine"))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(c("--on-send"), c("--send"))).toBeGreaterThanOrEqual(3);
+    // The composer pill and the round jump button sit on --bg / --panel.
+    expect(ratio(c("--accent"), c("--panel"))).toBeGreaterThanOrEqual(3);
+    // The disabled send button (muted arrow on the border colour) is still an icon.
+    expect(ratio(c("--muted"), c("--border"))).toBeGreaterThanOrEqual(3);
+    // Honey is only a border and tile colour; the tile's icon is --warn on --notice-bg.
+    expect(ratio(c("--warn"), c("--notice-bg"))).toBeGreaterThanOrEqual(4.5);
+  });
+
   test(`${mode}: control borders and the focus ring pass 3:1 on every surface`, () => {
     for (const bg of ["--bg", "--panel"]) {
       expect(
@@ -143,7 +174,7 @@ test("the light page is soft: neither stark white nor dark", () => {
   expect(hex(light["--panel"]!, light).toLowerCase()).not.toBe("#ffffff");
   expect(luminance(bg)).toBeGreaterThan(0.75);
   expect(luminance(bg)).toBeLessThan(0.95);
-  // The dark page is a soft blue-grey, not black.
+  // The dark page is warm charcoal, not black.
   expect(luminance(hex(dark["--bg"]!, dark))).toBeGreaterThan(0.01);
 });
 
@@ -153,16 +184,21 @@ test("no colour literal outside the fence; dark mode follows the device", () => 
   expect(css).toContain("color-scheme: light dark");
 });
 
-test("your messages are green, the orchestrator's are blue, and they differ", () => {
+test("your messages are solid mint; the orchestrator's replies have no bubble", () => {
   const mine = /\.messages li\.mine[^{]*\{[^}]*background:\s*(var\(--[a-z-]+\))/.exec(css);
-  const theirs = /\.messages li\.theirs[^{]*\{[^}]*background:\s*(var\(--[a-z-]+\))/.exec(css);
-  expect(mine?.[1]).toBe("var(--ok-soft)");
-  expect(theirs?.[1]).toBe("var(--accent-soft)");
+  expect(mine?.[1]).toBe("var(--mine)");
+  const theirs = /\.messages li\.theirs[^{]*\{[^}]*\}/.exec(css);
+  expect(theirs?.[0]).not.toMatch(/background/);
+  expect(css).toMatch(/\.avatar\s*\{[^}]*background:\s*var\(--lav-soft\)/);
+});
+
+test("the send button is a round coral token fill", () => {
+  expect(css).toMatch(/\.composer button\.send\s*\{[^}]*border-radius:\s*50%[^}]*background:\s*var\(--send\)/);
 });
 
 test("primary buttons and the count pill use --on-accent, never a literal white", () => {
   const rule = (sel: string) => {
-    const at = css.indexOf(`${sel} {`);
+    const at = css.indexOf(`\n${sel} {`);
     expect(at, `${sel} has a rule`).toBeGreaterThanOrEqual(0);
     return css.slice(at, css.indexOf("}", at));
   };

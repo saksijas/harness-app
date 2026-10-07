@@ -12,6 +12,7 @@ import type {
 // chat approvals
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
 import { QuestionCard } from "../components/QuestionCard";
+import { ArrowDownIcon } from "../components/icons";
 import { useHotkeys } from "../lib/hotkeys";
 // end chat approvals
 import { ChatSearch } from "../components/chat/ChatSearch";
@@ -397,8 +398,18 @@ export function Chat() {
           </ol>
         </div>
         {!scroll.atBottom && (
-          <button type="button" className="primary jump" onClick={scroll.jumpToLatest}>
-            Latest ↓{unseen > 0 ? ` · ${unseen} new` : ""}
+          <button
+            type="button"
+            className="jump"
+            aria-label={`Latest${unseen > 0 ? ` · ${unseen} new` : ""}`}
+            onClick={scroll.jumpToLatest}
+          >
+            <ArrowDownIcon />
+            {unseen > 0 && (
+              <span className="jump-count" aria-hidden="true">
+                {unseen}
+              </span>
+            )}
           </button>
         )}
       </div>

@@ -1,6 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import type { Send } from "../../lib/chatSend";
 import { clock, fullStamp } from "../../lib/chatTime";
 import { Markdown } from "../../lib/markdown";
+import { CopyIcon, SparkleIcon } from "../icons";
 
 /** One message in the thread. Yours is a soft green bubble on the right
  * (plain text); the orchestrator's is full width and renders light, safe
@@ -15,6 +17,29 @@ export interface MessageView {
   text: string;
   channel?: string;
   send?: Send;
+}
+
+/** Copies the reply's text (exactly `text`: no sender label, no time). */
+export function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = () => {
+    void navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(false), 1500);
+      },
+      () => undefined,
+    );
+  };
+  return (
+    <button type="button" className="copy" onClick={copy}>
+      <CopyIcon />
+      <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+    </button>
+  );
 }
 
 export function MessageRow({
@@ -53,6 +78,10 @@ export function MessageRow({
   const via = message.channel === "telegram" ? " · via Telegram" : "";
   return (
     <li className={classes} data-key={message.key}>
+      {!message.mine && (
+        <span className="avatar-slot">{first && <span className="avatar"><SparkleIcon size={18} /></span>}</span>
+      )}
+      <div className="msg-body">
       {first ? (
         <p className="msg-meta who">{who}</p>
       ) : (
@@ -80,6 +109,7 @@ export function MessageRow({
           </div>
         </div>
       )}
+      {!message.mine && last && <CopyButton text={message.text} />}
       {last && !send && (
         <p className="msg-meta when">
           <time dateTime={message.at} title={fullStamp(message.at)}>
@@ -88,6 +118,7 @@ export function MessageRow({
           {via}
         </p>
       )}
+      </div>
     </li>
   );
 }

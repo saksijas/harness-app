@@ -4,6 +4,7 @@ import { api, unwrap } from "../api/client";
 import { keys } from "../api/queries";
 import type { ApprovalCardData, ApprovalGroupData } from "../api/types";
 import { clock } from "../lib/chatTime";
+import { ShieldIcon } from "./icons";
 import { answerErrorMessage, useAnswer } from "./QuestionCard";
 
 /** chat approvals: a permission question as an approval card, from Core's
@@ -96,7 +97,15 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
   if (!pending) {
     return (
       <div className="approval collapsed muted small" data-question-id={card.question_id}>
-        {who(card)} — {card.heading}: {card.outcome_line}
+        <span className="tile" aria-hidden="true">
+          <ShieldIcon size={16} />
+        </span>
+        <span className="grow">
+          {who(card)} — {card.heading}: {card.outcome_line}
+        </span>
+        <span className={`chip ${card.outcome === "denied" || card.outcome === "cancelled" ? "failed" : "done"}`}>
+          {card.outcome === "denied" ? "Denied" : card.outcome === "cancelled" ? "Cancelled" : "Done"}
+        </span>
       </div>
     );
   }
@@ -108,8 +117,11 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
       data-question-id={card.question_id}
     >
       <Note text={card.note} />
-      <header className="row">
-        <strong>{who(card)}</strong>
+      <header className="row approval-head">
+        <span className="tile round" aria-hidden="true">
+          <ShieldIcon />
+        </span>
+        <strong className="grow">{who(card)}</strong>
         <span className="muted small">
           {card.repo} · {clock(card.created_at)}
         </span>
@@ -121,11 +133,11 @@ export function ApprovalCard({ card }: { card: ApprovalCardData }) {
       )}
       {card.lines.length > 0 && <pre className="input">{card.lines.join("\n")}</pre>}
       <div className="actions">
-        <button type="button" className="primary" disabled={busy} onClick={() => answer.mutate(allowAnswer(true))}>
-          Allow
-        </button>
         <button type="button" className="danger" disabled={busy} onClick={() => answer.mutate(allowAnswer(false))}>
           Deny
+        </button>
+        <button type="button" className="primary" disabled={busy} onClick={() => answer.mutate(allowAnswer(true))}>
+          Allow
         </button>
         {card.offer && <Always questionId={card.question_id} label={card.offer.label} />}
       </div>
@@ -171,8 +183,11 @@ export function ApprovalGroup({
   return (
     <article className="card question approval group" aria-label="Approval requests">
       {members.map((c) => (c.note ? <Note key={c.question_id} text={c.note} /> : null))}
-      <header className="row">
-        <strong>{group.title}</strong>
+      <header className="row approval-head">
+        <span className="tile round" aria-hidden="true">
+          <ShieldIcon />
+        </span>
+        <strong className="grow">{group.title}</strong>
         <span className="muted small">
           {group.repo} · {clock(group.created_at)}
         </span>

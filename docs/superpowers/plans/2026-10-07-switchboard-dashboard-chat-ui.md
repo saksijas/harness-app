@@ -133,3 +133,30 @@ per prompt, `web` channel when Telegram is off), notices written with kind `noti
 recording their surface, regenerated OpenAPI and `schema.d.ts`. The front end is ready for it: rows
 are keyed entries with a sender, so a `notice` row type is one more entry kind, and the day, group and
 fold rules already treat cards as their own group.
+
+## Warm theme (2026-10-07)
+
+Replaces the soft blue and green values from #43 with a warm palette, keeping the token fence
+(`styles.css`, now "Theme: warm palette") and `themeContrast.test.ts`. Only token values and component
+styles changed; the chat behaviour is the same. Dark mode still follows the device (warm charcoal
+`#1c1b1a` page, `#232220` cards, `#2c2a28` borders).
+
+| Role | Reference | Used | Why |
+| --- | --- | --- | --- |
+| Operator bubble (`--mine`, white text) | `#1D9E75` | `#168564` | white on `#1D9E75` is 3.39:1; `#168564` is 4.59:1 |
+| Coral accent (`--accent`: links, primary text, count pill) | `#D85A30` | `#A9431F` light, `#F0916D` dark | white on `#D85A30` is 3.87:1; text on cream needs 4.5:1 (dark mode uses a light coral with dark text) |
+| Send button (`--send`, icon only) | `#D85A30` | `#D85A30` (unchanged) | an icon needs 3:1: the white arrow is 3.87:1 |
+| Lavender (`--lav`, avatar icon and text) | `#7F77DD` | `#5B53B8` light, `#B4AEF2` dark | `#7F77DD` is about 3.0:1 on its tint; `#5B53B8` is 5.1:1 |
+| Honey (`--honey`, borders only) | `#EF9F27` | unchanged; text uses `--warn` `#7A4C00` / `#F0B85A` | honey text on cream fails; the tile icon and "Waiting" chip use `--warn` on `--notice-bg` |
+| Cream (`--bg`) | `#F1EFE8` | unchanged | page; cards use `#FBFAF6` |
+
+Components: your messages are solid mint bubbles; orchestrator replies are plain text beside a round
+lavender avatar with an inline SVG sparkle, and a Copy button (copies the reply text only; Retry and
+attachments are not built). The composer is a pill with a round coral arrow-up send button (named
+"Send"; the disabled state uses the border colour). Approval cards have a honey shield tile, **Deny**
+(outlined) then **Allow** (filled mint; "Always allow" and "Allow all N" keep Core's wording), and an
+answered card is one line with a Done or Denied chip. The jump-to-latest button is a round arrow
+button named "Latest" (the unseen count is its badge). Icons live in `components/icons.tsx` (inline
+SVG, no dependency). The new tokens (`--mine`, `--lav`, `--send`, `--shadow` and so on) are checked by
+`themeContrast.test.ts`; `WarmTheme.test.tsx` covers Copy, the send button state and the approval
+buttons' question ids. No screenshots are committed.

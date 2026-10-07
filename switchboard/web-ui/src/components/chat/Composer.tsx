@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { ArrowUpIcon } from "../icons";
 
 /** The docked composer. It grows with the text up to six lines (the CSS caps
  * the height), then scrolls inside itself. Enter sends; Shift+Enter is a new
@@ -33,6 +34,7 @@ export function Composer({
       <textarea
         ref={box}
         aria-label="Message to the orchestrator"
+        placeholder="Message the orchestrator…"
         rows={1}
         maxLength={32000}
         value={value}
@@ -45,8 +47,8 @@ export function Composer({
           onSend();
         }}
       />
-      <button type="submit" className="primary" disabled={off || !value.trim()}>
-        Send
+      <button type="submit" className="send" aria-label="Send" disabled={off || !value.trim()}>
+        <ArrowUpIcon />
       </button>
     </form>
   );
