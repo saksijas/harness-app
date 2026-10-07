@@ -326,6 +326,40 @@ def last_unusable_reason(core: Core, alias: str) -> str | None:
 # end M3c Task 3
 
 
+# Fix accounts-live: what a probe last said about the login, and when.
+VERDICTS = ("ok", "auth", "duplicate", "drift")
+
+
+def last_verdict(conn: Any, alias: str) -> tuple[str, str] | None:
+    """(health, at) of the last probe verdict on the login (not `error`, not
+    `unknown`): the row itself while it holds one (`health_at` moves on
+    every check), else the latest such `account.health` event (when that
+    verdict was recorded). None: no probe ever said anything. Takes a plain
+    sqlite3 connection, so doctor can read a read-only one."""
+    row = conn.execute(
+        "SELECT health, health_at FROM accounts WHERE alias = ?", (alias,)
+    ).fetchone()
+    if row is None:
+        return None
+    if row[0] in VERDICTS and row[1]:
+        return row[0], row[1]
+    for data, at in conn.execute(
+        "SELECT data_json, at FROM events WHERE subject_type = 'account'"
+        " AND subject_id = ? AND kind = 'account.health' ORDER BY id DESC",
+        (alias,),
+    ):
+        try:
+            health = json.loads(data).get("health")
+        except (ValueError, AttributeError):
+            continue
+        if health in VERDICTS:
+            return health, at
+    return None
+
+
+# end Fix accounts-live
+
+
 # M3c final fixes: an `auth` probe replaces a `duplicate` / `drift` health, so
 # the flag survives a logout only in the event log.
 def pending_flag(core: Core, alias: str) -> str | None:
@@ -388,10 +422,14 @@ def accept_drift(
             raise ValueError(f"{alias} has no login change to accept")
         fp = _fingerprint(fp)
         # M3c final fixes: refused inside the transaction, before any write.
+        # Fix accounts-live: only an alias that holds the login now (its
+        # baseline, and its latest check saw no other login) refuses it, so
+        # swapped logins can each be accepted.
         holders = core.conn.execute(
             "SELECT alias FROM accounts WHERE alias != ? AND provider = ?"
-            " AND fingerprint = ? ORDER BY alias",
-            (alias, row["provider"], fp),
+            " AND fingerprint = ? AND (drift_fingerprint IS NULL"
+            " OR drift_fingerprint = ?) ORDER BY alias",
+            (alias, row["provider"], fp, fp),
         ).fetchall()
         for h in holders:
             if configured is None or h["alias"] in configured:

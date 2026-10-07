@@ -56,7 +56,8 @@ LOGIN = "account login claude-a"
     ({"health": "error", "health_detail": "timed out"},
      "probe error", "account check claude-a"),
     ({"cooldown_until": AGO_1H, "cooldown_kind": "weekly"}, "ready", None),
-    ({"health": "unknown"}, "ready", None),
+    # Fix accounts-live: never probed is not "ready" (was ("ready", None)).
+    ({"health": "unknown"}, "not checked", "account check claude-a"),
 ])  # fmt: skip
 def test_status_and_fix(kw, label, fix_has):
     s = account_status(state(**kw), NOW)

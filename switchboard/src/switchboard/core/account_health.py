@@ -42,6 +42,7 @@ from switchboard.runtimes.egress import EGRESS_NS_ENV, hop_env, plan_for  # M4S 
 from switchboard.runtimes.env import (
     CODEX_PASS_THROUGH,
     MODEL_CREDENTIAL_ENVS,  # M4S Task 19
+    SECURESTORAGE_ENV,  # Fix accounts-live
     codex_env,
     model_key_envs,  # M4S Task 19
 )
@@ -252,6 +253,7 @@ class AccountProber:
         """An allowlist (no SWITCHBOARD_* secret can reach the CLI)."""
         env = {k: os.environ[k] for k in CODEX_PASS_THROUGH if k in os.environ}
         env["CLAUDE_CONFIG_DIR"] = str(config_dir)
+        env[SECURESTORAGE_ENV] = str(config_dir)  # Fix accounts-live
         env.update(self.egress_env())  # M4S Task 11
         # M4S Task 19: the account's own model_key_env, as its runs get it
         # (without it an env-key account probes as "not logged in").

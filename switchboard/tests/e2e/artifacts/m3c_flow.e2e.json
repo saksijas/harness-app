@@ -619,16 +619,15 @@
     "cli_list": [
       0,
       [
-        "claude-a      claude  cooling (weekly) until Oct 09 09:00Z    -",
+        "claude-a      claude  cooling (weekly) until Oct 09 09:00Z    -                       live",
         "  override: switchboard account enable claude-a --clear-cooldown --config <tmp>/cfg",
         "  warning: not needed: the account comes back by itself when the cooldown ends; cleared early, the limit hits again (a weekly limit will hit again at once and stays for days)",
-        "claude-b      claude  probe error                             -",
-        "  fix: switchboard account check claude-b --config <tmp>/cfg",
-        "claude-c      claude  cooling (weekly) until Oct 09 09:00Z    -",
+        "claude-b      claude  ready                                   -                       live",
+        "claude-c      claude  cooling (weekly) until Oct 09 09:00Z    -                       live",
         "  override: switchboard account enable claude-c --clear-cooldown --config <tmp>/cfg",
         "  warning: not needed: the account comes back by itself when the cooldown ends; cleared early, the limit hits again (a weekly limit will hit again at once and stays for days)",
-        "codex-a       codex   ready                                   session 10%, weekly 95%",
-        "codex-b       codex   ready                                   session 10%, weekly 20%"
+        "codex-a       codex   ready                                   session 10%, weekly 95% live",
+        "codex-b       codex   ready                                   session 10%, weekly 20% live"
       ]
     ],
     "step": "8 account health with fix lines, --config and override warnings"

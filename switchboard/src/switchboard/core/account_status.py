@@ -49,7 +49,8 @@ def account_status(
     s: AccountState, now: datetime, config_hint: str | None = None
 ) -> AccountStatus:
     """Priority: disabled > needs login > duplicate > drift > cooling >
-    probe error > ready. `fix` is a ready-to-run command, None when ready."""
+    probe error > not checked > ready. `fix` is a ready-to-run command,
+    None when ready."""
     a = s.alias
     if s.disabled:
         return AccountStatus("disabled", _cmd(f"account enable {a}", config_hint))
@@ -73,4 +74,8 @@ def account_status(
         )
     if s.health == "error":
         return AccountStatus("probe error", _cmd(f"account check {a}", config_hint))
+    # Fix accounts-live: no check has said anything about this login yet
+    # (never probed, or a login change just accepted): never "ready".
+    if s.health == "unknown":
+        return AccountStatus("not checked", _cmd(f"account check {a}", config_hint))
     return AccountStatus("ready", None)

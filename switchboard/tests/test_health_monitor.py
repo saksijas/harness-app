@@ -319,6 +319,8 @@ async def test_a_recovered_account_starts_the_task_queued_behind_it(harness, con
 #   auth probe leaves the reason "" and a later re-login never re-enables;
 # - an account dropped from and re-added to accounts.yaml comes back without
 #   `account enable` because the auth probe replaced "not in config".
+#   (Fix accounts-live reverses this one: putting the alias back is what
+#   brings it back; its login is still judged by the probe.)
 
 
 def counting_pump():
@@ -425,17 +427,24 @@ async def test_auth_probe_after_enable_and_run_auth_failure_rearms_relogin(
     assert st.get_state(core, "claude-a").usable is True
 
 
-async def test_auth_probe_keeps_not_in_config_so_readding_needs_enable(core, config):
+async def test_readded_alias_is_back_but_its_login_is_still_judged(core, config):
+    # Fix accounts-live: was test_auth_probe_keeps_not_in_config_so_readding_
+    # needs_enable. Re-adding the alias now undoes the sync's own switch-off;
+    # a logout is still a logout until a verified login.
+    from switchboard.core.health_monitor import LOGGED_OUT
+
     capacity.sync_accounts(core, config.accounts)
     capacity.sync_accounts(core, [config.accounts[1]])  # claude-a dropped
     assert st.last_unusable_reason(core, "claude-a") == "not in config"
     results = {"claude-a": ProbeResult("auth", "not logged in"), "claude-b": ok()}
     m, _ = monitor(core, config, results)  # re-added (sync_accounts with both)
+    assert st.get_state(core, "claude-a").usable is True
     await m.check()
-    assert st.last_unusable_reason(core, "claude-a") == "not in config"
+    assert st.last_unusable_reason(core, "claude-a") == LOGGED_OUT
+    assert st.get_state(core, "claude-a").usable is False
     results["claude-a"] = ok("a" * 16)
     await m.check()
-    assert st.get_state(core, "claude-a").usable is False  # needs account enable
+    assert st.get_state(core, "claude-a").usable is True  # the login verified
 
 
 # --- Codex fingerprint source (real prober, fake app-server) -----------------

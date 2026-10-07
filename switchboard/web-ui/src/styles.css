@@ -548,7 +548,8 @@ td {
 
 /* Fix commands (with --config <dir>), health details and gh messages have
    no break opportunity: they wrap instead of widening the page. */
-table.accounts td,
+/* Settings cards fit: `table.accounts td` left this list (see the block
+   below): `anywhere` let the table squeeze a column to one letter. */
 .add-repo,
 .add-repo [role="alert"] {
   overflow-wrap: anywhere;
@@ -1140,3 +1141,89 @@ ul.hooks code {
   color: var(--warn);
 }
 /* end M5 final fix C */
+
+/* Fix: Settings cards fit (desktop ~2000 px and the 390 px phone). On
+   desktop the Accounts card was the narrow column, and `overflow-wrap:
+   anywhere` on every account cell let the table squeeze a column to one
+   letter ("Chec / k now", "claude- / b", a fix command letter by letter).
+   Cells now break a word only when it alone is wider than the cell
+   (break-word keeps each word's width in the column's minimum); buttons and
+   aliases never break; the fix command is its own full-width row and is the
+   only text that wraps anywhere (a long --config path has no space); a
+   table still too wide scrolls inside its card, never widening the page. */
+@media (min-width: 900px) {
+  .panes.settings {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+/* A grid item's automatic minimum is its content's min-content: without
+   this, the table (no longer squeezable letter by letter) would stretch
+   its card past the phone instead of scrolling inside it. */
+.panes.settings > section {
+  min-width: 0;
+}
+
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+table.accounts td {
+  overflow-wrap: break-word;
+}
+
+/* The executor's acceptance table borrows the accounts card layout and
+   inherited `anywhere` from .executor-settings ("Chec / k", "pas / s"): its
+   short columns keep their words; only the detail (a graph-saves path)
+   wraps anywhere. */
+table.accounts.acceptance th,
+table.accounts.acceptance td {
+  overflow-wrap: break-word;
+}
+
+table.accounts.acceptance td[data-label="Detail"] {
+  overflow-wrap: anywhere;
+}
+
+table.accounts .nowrap {
+  white-space: nowrap;
+}
+
+/* The row and its fix line read as one account. */
+table.accounts tr:has(+ tr.fix-row) td {
+  border-bottom: 0;
+}
+
+table.accounts tr.fix-row td {
+  padding-top: 0;
+}
+
+table.accounts .fix-line button {
+  margin: 0 0 0 6px;
+}
+
+table.accounts .fix-command {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+@media (max-width: 600px) {
+  /* One card per account (its row and its fix line). */
+  table.accounts tbody.account {
+    display: block;
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.accounts tbody.account tr {
+    border-bottom: 0;
+  }
+
+  table.accounts tr.fix-row td:first-child {
+    font-weight: normal;
+  }
+}
+/* end Fix: Settings cards fit */
