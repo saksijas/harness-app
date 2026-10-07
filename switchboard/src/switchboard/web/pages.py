@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from switchboard.core.runs import RunClosed, RunManager
 from switchboard.channels.tool_text import summarize
+from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.web.answers import form_to_answer
 from switchboard.web.api import start_or_409

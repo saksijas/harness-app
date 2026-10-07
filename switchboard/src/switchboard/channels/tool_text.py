@@ -48,7 +48,7 @@ def _preview(text: str, prefix: str) -> list[str]:
     ]
     if len(out) > MAX_PREVIEW_LINES:
         extra = len(out) - MAX_PREVIEW_LINES
-        out = out[:MAX_PREVIEW_LINES] + [f"…({extra} more lines)"]
+        out = [*out[:MAX_PREVIEW_LINES], f"…({extra} more lines)"]
     return out
 
 

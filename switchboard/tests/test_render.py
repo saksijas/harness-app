@@ -352,7 +352,9 @@ def test_bash_reads_as_sentence_and_one_command_per_line() -> None:
     text = perm(
         "Bash",
         {
-            "command": "cat a.md b.md ; echo ----; head -80 l.md; wc -l l.md && ls\npwd",
+            "command": (
+                "cat a.md b.md ; echo ----; head -80 l.md; wc -l l.md && ls\npwd"
+            ),
             "description": "Read related follow-ups and ledger",
         },
     )
@@ -379,8 +381,11 @@ def test_edit_write_and_multiedit_show_path_and_short_diff() -> None:
     t = perm("Write", {"file_path": "/a/n.md", "content": "hello\n" * 50})
     assert "Agent wants to write /a/n.md" in t and "+ hello" in t
     assert "more lines" in t and t.count("+ hello") <= 12
-    t = perm("MultiEdit", {"file_path": "/a/m.py", "edits": [
-        {"old_string": "a", "new_string": "b"}, {"old_string": "c", "new_string": "d"}]})  # fmt: skip
+    edits = [
+        {"old_string": "a", "new_string": "b"},
+        {"old_string": "c", "new_string": "d"},
+    ]
+    t = perm("MultiEdit", {"file_path": "/a/m.py", "edits": edits})
     assert "Agent wants to edit /a/m.py" in t and "- c\n+ d" in t
 
 
