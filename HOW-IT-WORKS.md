@@ -352,8 +352,9 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 | **M4b Stack review** | read-only review of a PR stack, per PR and across it | #13 |
 | **M4S Security (Rule of Two)** | namespaces and an allowlisting proxy, offline validation, tool profiles, MCP pins, the exfiltration scan, trusted repo instructions, orchestrator session isolation, the Rule-of-Two evaluator | #20 |
 | **M4R Stall recovery** | heartbeat (6 causes), automatic restart once, second stall asks, caps on time, tokens and cost, operator hooks, the hook guard | #21 |
-| fixes after release | doctor never creates root-owned database files (#23); the heartbeat's git probe goes through the `.git/config` guard (#24, security) | #23, #24 |
-| **M5 LangGraph executor** | opt-in LangGraph executor with Core still deciding, graph saves, crash recovery at 10 points, parity on every M4 scenario, backup, repair, dashboard graph | plan #22; build in progress |
+| fixes found during M5 | doctor never creates root-owned database files (#23); the heartbeat's git probe goes through the `.git/config` guard (#24, security) | #23, #24 |
+| **M5 LangGraph executor** | opt-in LangGraph executor with Core still deciding, graph saves, crash recovery at 10 points, parity on every M4 scenario, backup, repair, dashboard graph | #22 (plan), #27 |
+| **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
 
 **By the numbers**, at M5's latest gate:
 - **Tests:** about 6,500 Python tests and about 350 dashboard tests pass.
@@ -372,10 +373,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 
 - **Live checks are yours to run.** Each milestone ends with a live checklist that needs a real server, root and real accounts: M4S L1–L28 and M4R L1–L13, among others. Nothing in them has been run yet. The deploy README lists them.
 - **Laptop mode is best effort.** Full isolation needs server mode.
-- **Next:**
-  - finish M5's final reviews and fix round;
-  - a cleanup and release pass;
-  - then the [follow-ups](docs/superpowers/followups/README.md): a quota scheduler across accounts, private evals, an improvement lane, GitHub Issues intake, parallel plan execution inside Switchboard, a tool gateway, further prompt-injection hardening, and self-maintenance and self-improvement.
+- **Next:** the [follow-ups](docs/superpowers/followups/README.md), from 007 onwards: a quota scheduler across accounts, private evals, an improvement lane, GitHub Issues intake, parallel plan execution inside Switchboard, a tool gateway, further prompt-injection hardening, and self-maintenance and self-improvement. Follow-ups 015 and 016 (porting the useful Harness prompts and agent roles, and salvaging what the cleanup removed) are ready to plan.
 - **Outside signals:** the [research radar](docs/superpowers/research/README.md) tracks them, for example a comparison with OpenAI's Symphony in PR #25.
 
 ---

@@ -36,9 +36,10 @@ judgement of size; the two agreed within about 2% on 2026-10-05.
 | M4b PR-stack review | 21 | 21 | shipped (PR #13) |
 | M4S security hardening | 21 (18 planned + 3 added) | 21 | shipped (PR #20) |
 | M4R stall recovery | 17 | 17 | shipped (PR #21) |
-| M5 LangGraph | 19 (18 planned + 1 split out; plus 3 budgeted review and fix tasks) | 19 | final fixes merged; PR open (plan PR #22) |
-| cleanup and release | ~5 (not planned yet) | 0 | — |
-| **total** | **~205** | **200** | **≈ 98%** of tasks (2026-10-06, M5 built; cleanup and release left) |
+| M5 LangGraph | 19 (18 planned + 1 split out; plus 3 budgeted review and fix tasks) | 19 | shipped (PR #27; plan PR #22) |
+| cleanup | ~3 (not planned in advance) | ~3 | done (PR #28) |
+| release v1.0.0 | ~2 (not planned in advance) | 0 | in progress (CHANGELOG, release notes, version 1.0.0) |
+| **total** | **~205** | **~203** | **≈ 99%** of tasks (2026-10-06, M5 and the cleanup shipped; the release is in progress) |
 
 ## Milestones
 

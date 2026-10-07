@@ -5,11 +5,11 @@ Telegram; it creates tasks and starts Claude agents, each in its own git worktre
 question or permission request an agent raises reaches your phone as a Telegram message
 with buttons (and the dashboard); the run blocks until that exact question is answered.
 
-Status: **milestone M4S** (security hardening, the Rule of Two: per-role network
-namespaces with allowlisting proxies on a server, offline validation, CI config behind the
-operator's allow, pinned MCP servers, fixed tool profiles, repo instructions as data from a
-trusted commit, a pre-PR exfiltration scan; see [Security](#security)), on top of M4b's
-read-only review of an existing stack of GitHub PRs (see
+Status: **v1.0.0**, the first release (see the [CHANGELOG](../CHANGELOG.md)): milestone
+**M4S** (security hardening, the Rule of Two: per-role network namespaces with allowlisting
+proxies on a server, offline validation, CI config behind the operator's allow, pinned
+MCP servers, fixed tool profiles, repo instructions as data from a trusted commit, a pre-PR
+exfiltration scan; see [Security](#security)), on top of M4b's read-only review of an existing stack of GitHub PRs (see
 [Stack review](#stack-review-m4b)), M4L's Linear issues as delivery briefs,
 with journaled write-back (see [Linear intake](#linear-intake-m4l)), M4's automatic delivery (a chat
 request becomes a planned, approved, built, validated, independently reviewed pull
