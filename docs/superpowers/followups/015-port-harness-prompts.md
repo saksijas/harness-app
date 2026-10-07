@@ -92,3 +92,5 @@ If only one slice is picked up, take W1 and W3 together: they change only the Bu
 - Should W1 also give the Builder the repo checklist when the checklist grows past about 40 lines, or only the first N bytes?
 - Should the `fix` slot (W5) default to the Builder persona, so nothing changes until the operator picks a cheaper one?
 - Is a starter checklist (W2) also wanted for other registered repos, or only this one?
+
+**Draft design and plan (agent-written, not reviewed):** [plans/followups/2026-10-07-followup-015-port-harness-prompts-draft.md](../plans/followups/2026-10-07-followup-015-port-harness-prompts-draft.md)

@@ -18,7 +18,7 @@ process.env.SWITCHBOARD_E2E_PORT ??= String(await freePort());
 const PORT = Number(process.env.SWITCHBOARD_E2E_PORT);
 
 // The M2b end-to-end flow against the real daemon (tests/e2e/m2b_server.py)
-// serving the built dashboard. `npm run e2e` builds first, then runs this.
+// serving the built dashboard. `pnpm run e2e` builds first, then runs this.
 // Screenshots and traces go to test-results/ (git-ignored, never compared).
 export default defineConfig({
   testDir: "e2e",

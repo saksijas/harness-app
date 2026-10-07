@@ -1,4 +1,4 @@
-// Run after `vite build` (part of `npm run build`). The end-to-end test blocks
+// Run after `vite build` (part of `pnpm run build`). The end-to-end test blocks
 // the service worker, so its rules are checked here, on the built files:
 // - dist/sw.js never answers /api or /auth (no runtime caching; the one
 //   navigation fallback is limited to /app/ and denies /api/ and /auth/), so

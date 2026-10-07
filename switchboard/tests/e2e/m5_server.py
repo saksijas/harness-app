@@ -152,7 +152,7 @@ class BrowserWorld(World):
 
 def make_app(state: Path) -> FastAPI:
     if not (DIST / "index.html").is_file():
-        raise SystemExit(f"build the dashboard first (npm run build): {DIST}")
+        raise SystemExit(f"build the dashboard first (pnpm run build): {DIST}")
     mp = pytest.MonkeyPatch()
     m5_harness.install_socket_guard(mp)
     w = BrowserWorld(state, mp, executor="langgraph")

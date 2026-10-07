@@ -3,7 +3,7 @@
 The dashboard's TypeScript client is generated from that file. If an API
 change does not regenerate it, this test fails, so a backend change cannot
 silently break the UI. Fix: `uv run switchboard openapi --out
-web-ui/openapi.json`, then `cd web-ui && npm run gen:api` and `npm run check`.
+web-ui/openapi.json`, then `cd web-ui && pnpm run gen:api` and `pnpm run check`.
 """
 
 from switchboard.cli import main
@@ -14,7 +14,7 @@ def test_committed_schema_is_current() -> None:
     assert SCHEMA_PATH.is_file(), f"missing {SCHEMA_PATH}"
     assert SCHEMA_PATH.read_text() == render_schema(), (
         "web-ui/openapi.json is stale: run `uv run switchboard openapi --out "
-        "web-ui/openapi.json` and `cd web-ui && npm run gen:api`"
+        "web-ui/openapi.json` and `cd web-ui && pnpm run gen:api`"
     )
 
 

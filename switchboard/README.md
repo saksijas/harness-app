@@ -1070,14 +1070,14 @@ Build it (Node.js 22.12 or later; Node is needed only to build, not at runtime):
 
 ```bash
 cd switchboard/web-ui
-npm ci
-npm run build    # type-checks, builds web-ui/dist, checks the service worker
+pnpm install --frozen-lockfile
+pnpm run build    # type-checks, builds web-ui/dist, checks the service worker
 ```
 
 The daemon serves `web-ui/dist` under `/app/` (`dashboard_dir` in `switchboard.yaml`
 overrides the location). Without a build it still starts: `/` then shows the M1 inbox
 (always at `/inbox`) and `/app/` is 404. After changing the API:
-`uv run switchboard openapi --out web-ui/openapi.json`, then `npm run gen:api` in
+`uv run switchboard openapi --out web-ui/openapi.json`, then `pnpm run gen:api` in
 `web-ui/` (the typed client is generated from it; `tests/test_openapi.py` and the Vitest
 schema test fail while either is stale).
 
@@ -1105,12 +1105,12 @@ uv run switchboard serve --config ~/switchboard-config
 For a laptop, remove `bind_socket`, `worker_user` and `worker_cli` from
 `switchboard.yaml` (agents then run as you, listening on `bind_host:bind_port`) and set
 `worktree_root`, `db_path` and the repo and account paths to local directories. Build
-the dashboard once (`cd web-ui && npm ci && npm run build`), then open it through
+the dashboard once (`cd web-ui && pnpm install --frozen-lockfile && pnpm run build`), then open it through
 `tailscale serve --bg 8700` (`https://<laptop>.<tailnet>.ts.net/app/`) so the login
 header is added; a plain browser tab on `localhost:8700` gets 403.
 
 To work on the UI with hot reload, run the daemon as above and, in `web-ui/`,
-`VITE_DEV_LOGIN=<your tailscale_login> npm run dev`, then open
+`VITE_DEV_LOGIN=<your tailscale_login> pnpm run dev`, then open
 `http://localhost:5173/app/`. The Vite dev server proxies `/api` to the daemon on
 `127.0.0.1:8700` (`SWITCHBOARD_URL` overrides) and adds `Tailscale-User-Login:
 $VITE_DEV_LOGIN` itself, so only use it on your own machine.
@@ -1215,7 +1215,7 @@ is the proxy itself, run by systemd as `sbproxy` (deploy/README.md, step 6d).
 
 `doctor` runs on the host, as root, and checks worker isolation: the Telegram token is
 present, the dashboard is built (`index.html` and `sw.js` in `dashboard_dir`, else FAIL
-with the `npm ci && npm run build` fix), the sandbox is on with safe settings, no shell or interpreter is excluded from
+with the `pnpm install --frozen-lockfile && pnpm run build` fix), the sandbox is on with safe settings, no shell or interpreter is excluded from
 the sandbox, `worker_cli --version` works as the daemon user, clone roots are not
 group-writable and each repo's `.git/config` and `.git/hooks` are protected (immutable on
 Linux), and the worker user cannot
@@ -1519,7 +1519,7 @@ findings, wrong order, stale head, rerun, recovery, plus a harness smoke; artifa
 with a three-PR stack on the bare "GitHub" remote (`refs/pull/<n>/head` written by
 `update-ref`), the fake gh in read-only mode (any mutating `gh` call is recorded as
 forbidden, and every scenario asserts there was none and that the remote refs did not
-change) and scripted stack reviewers. `npm run e2e:m4b` runs the M4b browser flow
+change) and scripted stack reviewers. `pnpm run e2e:m4b` runs the M4b browser flow
 (`tests/e2e/m4b_server.py`, artifact `m4b_browser.e2e.json`). Nothing has run against
 real GitHub yet: the M4b live checklist is in deploy/README.md (step 11).
 
@@ -1539,7 +1539,7 @@ artifacts `tests/e2e/artifacts/m4r_*.e2e.json`) run on `tests/e2e/m4r_harness.py
 world with a scripted clock that a test advances (the tick is called by the test, never
 by wall time), a fake process probe with scripted CPU per pid, scripted agents, and hook
 commands through `DirectCheckRunner`; the usage and caps scenario runs the real Claude
-runtime against a scripted SDK client and the real Codex app-server path. `npm run
+runtime against a scripted SDK client and the real Codex app-server path. `pnpm run
 e2e:m4r` runs the M4R browser flow (`tests/e2e/m4r_server.py`, artifact
 `m4r_browser.e2e.json`): the second-stall card, Continue with a note, the Health card
 and Extend, on a phone-sized screen. `tests/test_docs_m4r.py` checks these docs and the
@@ -1556,7 +1556,7 @@ arms and a guard that fails any non-loopback socket. Each LangGraph run also wri
 graph companion, `tests/e2e/artifacts/m5_graph/<name>.graph.e2e.json`. **Parity:**
 `SWITCHBOARD_E2E_EXECUTOR=langgraph uv run pytest -q tests/e2e` runs every M4 to M4R
 scenario under LangGraph, and each must reproduce its committed Core artifact byte for
-byte. `npm run e2e:m5` runs the M5 browser flow (`tests/e2e/m5_server.py`, artifact
+byte. `pnpm run e2e:m5` runs the M5 browser flow (`tests/e2e/m5_server.py`, artifact
 `m5_browser.e2e.json`). `tests/test_docs_m5.py` checks these docs and the config example.
 The M5 live checklist (deploy/README.md, step 11) has an opt-in
 `tests/live/test_m5_live.py` for the items a test can drive (`-m live`); nothing has run
@@ -1565,13 +1565,13 @@ on a real host yet.
 Dashboard tests (from `web-ui/`):
 
 ```bash
-npx vitest run                     # components, live events, generated types
-npx tsc --noEmit                   # or both at once: npm run check
-npx playwright install chromium    # once
-npm run e2e                        # build, then the browser flow against the real daemon
+pnpm exec vitest run                     # components, live events, generated types
+pnpm exec tsc --noEmit                   # or both at once: pnpm run check
+pnpm exec playwright install chromium    # once
+pnpm run e2e                        # build, then the browser flow against the real daemon
 ```
 
-`npm run e2e` starts `tests/e2e/m2b_server.py` (the real app; fakes only for the agent
+`pnpm run e2e` starts `tests/e2e/m2b_server.py` (the real app; fakes only for the agent
 runtime and the orchestrator's model) and drives the dashboard in Chromium: the inbox,
 a new task, the agent's live activity, a question answered from the keyboard, the idle
 run under Ready to inspect, the chat, and queue reordering on a phone-sized screen. It

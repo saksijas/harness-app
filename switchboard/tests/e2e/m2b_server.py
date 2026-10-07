@@ -109,7 +109,7 @@ def make_app(port: int, state: Path) -> FastAPI:
     for key in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"):
         os.environ[key] = _ENV[key]
     if not (DIST / "index.html").is_file():
-        raise SystemExit(f"build the dashboard first (npm run build): {DIST}")
+        raise SystemExit(f"build the dashboard first (pnpm run build): {DIST}")
     make_repo(state / "repo")
     hook = {"type": "command", "command": LONG_HOOK}
     settings = {"hooks": {"Stop": [{"hooks": [hook]}]}}

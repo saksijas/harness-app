@@ -22,7 +22,7 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_M4R_PORT);
 // runs) and the run's heartbeat line -> the cap question -> Extend, against
 // the real daemon, delivery engine, heartbeat, stall policy and caps
 // (tests/e2e/m4r_server.py on the M4R E2E harness) serving the built
-// dashboard. `npm run e2e:m4r` builds first, then runs this. Phone width
+// dashboard. `pnpm run e2e:m4r` builds first, then runs this. Phone width
 // (390 px) throughout, UTC and en-US so every visible text is the same on
 // any host. Screenshots and the trace go to test-results/m4r/ (git-ignored,
 // kept, never compared); the facts go to

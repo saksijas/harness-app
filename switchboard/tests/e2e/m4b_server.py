@@ -153,7 +153,7 @@ class StackBrowserWorld(StackWorld):
 
 def make_app(state: Path) -> FastAPI:
     if not (DIST / "index.html").is_file():
-        raise SystemExit(f"build the dashboard first (npm run build): {DIST}")
+        raise SystemExit(f"build the dashboard first (pnpm run build): {DIST}")
     w = StackBrowserWorld(state, pytest.MonkeyPatch(), stack=BROWSER_STACK)
     app = w.make_app()
     agents = StackAgents(w)
