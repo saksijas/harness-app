@@ -45,6 +45,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Approvals */
+        get: operations["list_approvals_api_approvals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Many */
+        post: operations["answer_many_api_approvals_answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{question_id}/always": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Always */
+        post: operations["always_api_approvals__question_id__always_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -1111,6 +1162,14 @@ export interface components {
             /** Next Before */
             next_before: number | null;
         };
+        /** AlwaysOut */
+        AlwaysOut: {
+            /** Answered Questions */
+            answered_questions: string[];
+            grant: components["schemas"]["GrantOut"];
+            /** Text */
+            text: string;
+        };
         /** AnswerBody */
         AnswerBody: {
             /** Answer */
@@ -1125,6 +1184,29 @@ export interface components {
              * @enum {string}
              */
             choice: "grant" | "hour" | "no";
+        };
+        /** AnswerManyIn */
+        AnswerManyIn: {
+            /** Allow */
+            allow: boolean;
+            /** Question Ids */
+            question_ids: string[];
+        };
+        /** AnswerManyOut */
+        AnswerManyOut: {
+            /** Answered */
+            answered: string[];
+            /** Skipped */
+            skipped: string[];
+        };
+        /** ApprovalsOut */
+        ApprovalsOut: {
+            /** Cards */
+            cards: components["schemas"]["CardOut"][];
+            /** Groups */
+            groups: components["schemas"]["GroupOut"][];
+            /** Notices */
+            notices: components["schemas"]["NoticeOut"][];
         };
         /** BudgetPartOut */
         BudgetPartOut: {
@@ -1182,6 +1264,54 @@ export interface components {
             active_runs: number;
             /** Max Concurrent Runs */
             max_concurrent_runs: number;
+        };
+        /** CardOut */
+        CardOut: {
+            /** Answered At */
+            answered_at: string | null;
+            /** Created At */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Grant Id */
+            grant_id: string | null;
+            /** Group */
+            group: string | null;
+            /** Heading */
+            heading: string;
+            /** Kind */
+            kind: string;
+            /** Kind Label */
+            kind_label: string;
+            /** Lines */
+            lines: string[];
+            /** Note */
+            note: string;
+            offer: components["schemas"]["OfferOut"] | null;
+            /** Outcome */
+            outcome: string;
+            /** Outcome Line */
+            outcome_line: string;
+            /** Question Id */
+            question_id: string;
+            /** Repo */
+            repo: string;
+            /** Role */
+            role: string;
+            /** Role Label */
+            role_label: string;
+            /** Run Id */
+            run_id: string;
+            /** Runtime */
+            runtime: string;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string;
+            /** Task Title */
+            task_title: string;
+            /** Tool */
+            tool: string;
         };
         /** ChatBody */
         ChatBody: {
@@ -1554,6 +1684,26 @@ export interface components {
             /** Step Id */
             step_id: string | null;
         };
+        /** GroupOut */
+        GroupOut: {
+            /** Created At */
+            created_at: string;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Kind Label */
+            kind_label: string;
+            offer: components["schemas"]["OfferOut"] | null;
+            /** Question Ids */
+            question_ids: string[];
+            /** Repo */
+            repo: string;
+            /** Role Label */
+            role_label: string;
+            /** Title */
+            title: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1822,6 +1972,24 @@ export interface components {
             start: boolean;
             /** Title */
             title: string;
+        };
+        /** NoticeOut */
+        NoticeOut: {
+            /** At */
+            at: string;
+            /** Grant Id */
+            grant_id: string;
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+        };
+        /** OfferOut */
+        OfferOut: {
+            /** Kinds */
+            kinds: string[];
+            /** Label */
+            label: string;
         };
         /** OpenToolOut */
         OpenToolOut: {
@@ -3074,6 +3242,119 @@ export interface operations {
                 content?: never;
             };
             /** @description probing off / not configured */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_approvals_api_approvals_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_many_api_approvals_answer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerManyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerManyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    always_api_approvals__question_id__always_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlwaysOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;

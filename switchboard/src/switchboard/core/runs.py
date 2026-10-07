@@ -1312,16 +1312,24 @@ class RunManager:
         return grants.find(self.core, self.config, repo, self.grant_role(run), kind)
 
     async def permission_auto_allowed(
-        self, run_id: str, grant_id: str, tool: str, tool_input: Any
+        self,
+        run_id: str,
+        grant_id: str,
+        tool: str,
+        tool_input: Any,
+        question_id: str | None = None,  # chat approvals
     ) -> None:
-        """The audit event of one call a grant answered; never raises."""
+        """The audit event of one call a grant answered; never raises.
+        `question_id`: the waiting question it answered (apply_grants)."""
         from switchboard.core.grants import summarize
 
+        # chat approvals: the question a grant answered, for its card
+        extra = {"question_id": question_id} if question_id else {}
         try:
             self.core.record_event(
                 "run", run_id, "permission.auto_allowed",
                 grant_id=grant_id, tool=tool[:100],
-                summary=summarize(tool, tool_input),
+                summary=summarize(tool, tool_input), **extra,
             )  # fmt: skip
         except Exception:
             log.exception("could not audit a granted call of %s", run_id)
@@ -1332,7 +1340,7 @@ class RunManager:
         Returns the answered question ids. Never answers a Codex run's, the
         orchestrator's (it has none) or any other kind of question."""
         from switchboard.core import service
-        from switchboard.runtimes.policy import excluded_programs, request_kind
+        from switchboard.runtimes.policy import excluded_programs, request_kinds
 
         sandbox = self.config.settings.sandbox
         unsandboxed = (
@@ -1351,13 +1359,16 @@ class RunManager:
                 if not isinstance(tool, str) or not isinstance(tool_input, dict):
                     continue
                 read_only = self._snapshot(run).capability != "build"
-                kind = request_kind(
+                # chat approvals: every kind that may cover it (bash_read)
+                kinds = request_kinds(
                     tool, tool_input, Path(run.worktree),
                     unsandboxed=unsandboxed, allow_git=not read_only,
                 )  # fmt: skip
-                if kind is None:
-                    continue
-                grant_id = self.permission_grant(run.id, kind)
+                grant_id = next(
+                    (g for k in kinds if (g := self.permission_grant(run.id, k))),
+                    None,
+                )
+                # end chat approvals
                 if grant_id is None:
                     continue
                 await self.answer(q.id, {"allow": True}, by="grant", via="grant")
@@ -1366,9 +1377,21 @@ class RunManager:
             except Exception:
                 log.exception("could not apply grants to question %s", q.id)
                 continue
-            await self.permission_auto_allowed(run.id, grant_id, tool, tool_input)
+            await self.permission_auto_allowed(
+                run.id, grant_id, tool, tool_input, question_id=q.id
+            )  # chat approvals: question_id (the card's collapsed line)
             answered.append(q.id)
         return answered
+
+    # chat approvals
+    async def notify_approval_always(self, grant_id: str, text: str, via: str) -> None:
+        """An approval card's "Always allow" made a grant: its confirmation
+        line reaches the other surface (Telegram posts it)."""
+        await self._notify(
+            "approval_always", {"grant_id": grant_id, "text": text, "via": via}
+        )
+
+    # end chat approvals
 
     async def grant_proposed(self, grant_id: str) -> None:
         """A proposal reaches the operator (Telegram's listener posts it with
@@ -1639,6 +1662,11 @@ class RunManager:
                 )
         # end M4 Task 11b fixes
         q = self.core.answer_question(question_id, answer, by=by, via=via)
+        # chat approvals: the other surface collapses its card (Telegram
+        # edits its message; the dashboard follows the event stream).
+        if q.kind == "permission":
+            await self._notify("question_answered", {"question_id": q.id})
+        # end chat approvals
         if self._closed(q.run_id):
             # Defensive: a stopped or done run is never resumed by an answer.
             return q

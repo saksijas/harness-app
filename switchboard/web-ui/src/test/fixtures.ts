@@ -8,7 +8,40 @@ import type {
   Task,
 } from "../api/types";
 
+import type { ApprovalCardData } from "../api/types"; // chat approvals
+
 const AT = "2026-10-01T12:00:00+00:00";
+
+// chat approvals: one approval card as Core sends it (GET /api/approvals).
+export function approvalCard(overrides: Partial<ApprovalCardData> = {}): ApprovalCardData {
+  return {
+    question_id: "q_1",
+    run_id: "r_1",
+    task_id: "t_1",
+    task_title: "Queue 409",
+    role: "planner",
+    role_label: "Planner",
+    repo: "app",
+    runtime: "claude",
+    kind: "read",
+    kind_label: "reads code",
+    tool: "Bash",
+    heading: "Agent wants to run a command",
+    description: "",
+    lines: ["$ cat docs/ledger.md", "$ grep -n TODO src/a.py"],
+    status: "pending",
+    outcome: "pending",
+    outcome_line: "",
+    created_at: "2026-10-07T14:02:00+00:00",
+    answered_at: null,
+    offer: { label: "Always allow reading code for Planner on app", kinds: ["read", "bash_read"] },
+    group: '["read","planner","app","claude",["read","bash_read"]]',
+    note: "",
+    grant_id: null,
+    ...overrides,
+  };
+}
+// end chat approvals
 
 export function task(overrides: Partial<Task> = {}): Task {
   return {

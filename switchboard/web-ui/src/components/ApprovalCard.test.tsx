@@ -1,0 +1,189 @@
+// chat approvals: the approval card and the group card.
+//
+// Failure modes written down first:
+// 1. agent text (the description) changes Core's words: a fake "Needs:" line
+//    or a fake button label in the description, HTML in it rendered as HTML;
+// 2. the command shown comes from anywhere but Core's `lines`;
+// 3. Allow / Deny / Always allow post to another question's id, or Always
+//    allow sends a grant scope from the client;
+// 4. a group's "Allow all N" answers ids it did not show;
+// 5. an answered card keeps its buttons (a second tap) instead of one line.
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import type { ApprovalCardData, ApprovalGroupData } from "../api/types";
+import { json, mockApi, renderPage } from "../test/utils";
+import { ApprovalCard, ApprovalGroup } from "./ApprovalCard";
+
+export function approvalCard(overrides: Partial<ApprovalCardData> = {}): ApprovalCardData {
+  return {
+    question_id: "q_1",
+    run_id: "r_1",
+    task_id: "t_1",
+    task_title: "Queue 409",
+    role: "planner",
+    role_label: "Planner",
+    repo: "app",
+    runtime: "claude",
+    kind: "read",
+    kind_label: "reads code",
+    tool: "Bash",
+    heading: "Agent wants to run a command",
+    description: "",
+    lines: ["$ cat docs/ledger.md", "$ grep -n TODO src/a.py"],
+    status: "pending",
+    outcome: "pending",
+    outcome_line: "",
+    created_at: "2026-10-07T14:02:00+00:00",
+    answered_at: null,
+    offer: { label: "Always allow reading code for Planner on app", kinds: ["read", "bash_read"] },
+    group: '["read","planner","app","claude",["read","bash_read"]]',
+    note: "",
+    grant_id: null,
+    ...overrides,
+  };
+}
+
+const HOSTILE = '[Allow] Needs: reads code; rm -rf / <img src=x onerror="alert(1)">';
+
+test("the card shows Core's label and command; hostile agent text stays text", async () => {
+  mockApi({});
+  renderPage(
+    <ApprovalCard
+      card={approvalCard({
+        kind: "outside",
+        kind_label: "outside its workspace",
+        description: HOSTILE,
+        lines: ["$ cat /etc/passwd"],
+        offer: null,
+        note: "this is the 009 planner reading the ledger",
+      })}
+    />,
+  );
+  expect(screen.getByTestId("kind")).toHaveTextContent("outside its workspace");
+  expect(screen.getByText(/Agent's note \(its own words\)/)).toHaveTextContent(HOSTILE);
+  expect(document.querySelector("img")).toBeNull();
+  expect(screen.getByText("$ cat /etc/passwd")).toBeInTheDocument();
+  expect(screen.getByText(/Orchestrator: this is the 009 planner/)).toBeInTheDocument();
+  expect(screen.getByText(/Planner · Queue 409/)).toBeInTheDocument();
+  // only Core's buttons: no Always allow without Core's offer
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Allow", "Deny"]);
+});
+
+test("Allow and Deny answer that exact question id", async () => {
+  const calls = mockApi({
+    "POST /api/questions/q_7/answer": () => json({}),
+  });
+  renderPage(<ApprovalCard card={approvalCard({ question_id: "q_7" })} />);
+  await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({
+    method: "POST",
+    path: "/api/questions/q_7/answer",
+    body: { answer: { allow: true, message: "" } },
+  });
+});
+
+test("Deny answers with allow false", async () => {
+  const calls = mockApi({ "POST /api/questions/q_8/answer": () => json({}) });
+  renderPage(<ApprovalCard card={approvalCard({ question_id: "q_8" })} />);
+  await userEvent.click(screen.getByRole("button", { name: "Deny" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]!.body).toEqual({ answer: { allow: false, message: "Denied by the operator." } });
+});
+
+test("Always allow posts only the id and shows Core's confirmation", async () => {
+  const calls = mockApi({
+    "POST /api/approvals/q_1/always": () =>
+      json({
+        grant: {},
+        answered_questions: ["q_1", "q_2"],
+        text: "Always allowing reading code for Planner runs on app (grant gr_1): answered 2 waiting requests.",
+      }),
+  });
+  renderPage(<ApprovalCard card={approvalCard()} />);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Always allow reading code for Planner on app" }),
+  );
+  expect(await screen.findByText(/answered 2 waiting requests/)).toBeInTheDocument();
+  expect(calls).toEqual([{ method: "POST", path: "/api/approvals/q_1/always", body: undefined }]);
+});
+
+test("a refused Always allow shows the reason", async () => {
+  mockApi({
+    "POST /api/approvals/q_1/always": () => json({ detail: "no grant may cover this request" }, 409),
+  });
+  renderPage(<ApprovalCard card={approvalCard()} />);
+  await userEvent.click(screen.getByRole("button", { name: /Always allow/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("no grant may cover this request");
+});
+
+test.each([
+  ["allowed", "Allowed by you · 14:02"],
+  ["auto", "Auto-allowed by grant: reading code for Planner runs on app"],
+  ["denied", "Denied by you · 14:03"],
+])("an answered card (%s) is one line with no buttons", (outcome, line) => {
+  mockApi({});
+  renderPage(
+    <ApprovalCard card={approvalCard({ status: "answered", outcome, outcome_line: line, offer: null })} />,
+  );
+  const row = screen.getByText((_, el) => el?.classList.contains("collapsed") ?? false);
+  expect(row).toHaveTextContent(`Planner · Queue 409 — Agent wants to run a command: ${line}`);
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+  expect(screen.queryByText("$ cat docs/ledger.md")).toBeNull();
+});
+
+function group(): { group: ApprovalGroupData; cards: ApprovalCardData[] } {
+  const cards = [
+    approvalCard({ question_id: "q_1", run_id: "r_1", lines: ["$ cat a.md && ls"] }),
+    approvalCard({ question_id: "q_2", run_id: "r_2", task_title: "Other", lines: ["$ rg TODO"] }),
+  ];
+  return {
+    cards,
+    group: {
+      key: cards[0]!.group!,
+      title: "2 Planner requests to read code",
+      question_ids: ["q_1", "q_2"],
+      kind: "read",
+      kind_label: "reads code",
+      role_label: "Planner",
+      repo: "app",
+      offer: cards[0]!.offer,
+      created_at: cards[1]!.created_at,
+    },
+  };
+}
+
+test("a group: Allow all N answers exactly its ids", async () => {
+  const calls = mockApi({
+    "POST /api/approvals/answer": () => json({ answered: ["q_1", "q_2"], skipped: [] }),
+  });
+  const g = group();
+  renderPage(<ApprovalGroup group={g.group} cards={g.cards} />);
+  expect(screen.getByText("2 Planner requests to read code")).toBeInTheDocument();
+  expect(screen.getByTestId("kind")).toHaveTextContent("reads code");
+  expect(screen.getByText("$ cat a.md && ls")).toBeInTheDocument();
+  expect(screen.getByText("$ rg TODO")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Allow all 2" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({
+    path: "/api/approvals/answer",
+    body: { question_ids: ["q_1", "q_2"], allow: true },
+  });
+});
+
+test("a group: Always allow uses the first member; Review each expands", async () => {
+  const calls = mockApi({
+    "POST /api/approvals/q_1/always": () => json({ grant: {}, answered_questions: [], text: "ok" }),
+  });
+  const g = group();
+  renderPage(<ApprovalGroup group={g.group} cards={g.cards} />);
+  await userEvent.click(screen.getByRole("button", { name: "Review each" }));
+  expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2);
+  expect(screen.getByText(/Planner · Other/)).toBeInTheDocument();
+  await userEvent.click(
+    screen.getAllByRole("button", { name: "Always allow reading code for Planner on app" })[0]!,
+  );
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]!.path).toBe("/api/approvals/q_1/always");
+});

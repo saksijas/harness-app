@@ -101,3 +101,11 @@ export type GraphPoint = Schemas["GraphPointOut"];
 export type ExecutorStatus = Schemas["ExecutorStatusOut"];
 export type AcceptanceCheck = Schemas["AcceptanceCheckOut"];
 // end M5 Task 11
+
+// chat approvals: approval cards (core/approvals.py). Every field is Core's;
+// `description` is the agent's own words (text only).
+export type ApprovalCardData = Schemas["CardOut"];
+export type ApprovalGroupData = Schemas["GroupOut"];
+export type ApprovalNotice = Schemas["NoticeOut"];
+export type Approvals = Schemas["ApprovalsOut"];
+// end chat approvals

@@ -91,6 +91,10 @@ class WakeEvent:
     # M4 final security review (I2): the routine questions this wake is
     # about (a routine_question wake: one; a merged events wake: each one's).
     question_ids: tuple[str, ...] = ()
+    # chat approvals: the one permission question this wake is about (its
+    # reply_to_user line is shown above that question's card). Words only:
+    # it grants the tools nothing.
+    about_question: str | None = None
 
 
 # M4 Task 16: routine questions are informational wakes (they may share a
@@ -114,6 +118,7 @@ class WakeContext:
     message_id: str | None = None
     # M4 final security review (I2): see WakeEvent.question_ids.
     question_ids: tuple[str, ...] = ()
+    about_question: str | None = None  # chat approvals: see WakeEvent
 
 
 # end M4 Task 16
@@ -337,6 +342,8 @@ class Orchestrator:
                 f"A {q.kind} question {q.id} from run {run.id} (task {title}) "
                 "was sent to the user directly. You cannot answer it; do not relay "
                 "it again.",
+                # chat approvals: a reply in this wake is the card's note
+                about_question=q.id if q.kind == "permission" else None,
             )
         return None
 
@@ -566,11 +573,13 @@ class Orchestrator:
                 self.wake.kind = event.kind
                 self.wake.message_id = None
                 self.wake.question_ids = event.question_ids
+                self.wake.about_question = event.about_question  # chat approvals
                 try:
                     reply = await brain.ask(prompt)
                 finally:
                     self.wake.kind = self.wake.message_id = None
                     self.wake.question_ids = ()
+                    self.wake.about_question = None  # chat approvals
         except Exception:
             log.exception("orchestrator wake for %s failed", event.kind)
             return False

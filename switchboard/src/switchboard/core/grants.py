@@ -60,6 +60,7 @@ KIND_LABELS = {
     "edit_in_worktree": "edits inside the worktree",
     "read": "reads inside the worktree",
     "other_tool": "other tools (MCP)",
+    "bash_read": "read-only commands inside the worktree",  # chat approvals
 }
 HOUR = timedelta(hours=1)
 MAX_REASON = 500
@@ -141,6 +142,9 @@ class Grant:
 def _kinds_text(kinds: tuple[str, ...]) -> str:
     if ANY in kinds:
         return "every request (Bash, edits and reads inside the worktree, other tools)"
+    # chat approvals: what an approval card's "Always allow reading code" makes
+    if set(kinds) == {"read", "bash_read"}:
+        return "reading code (read-only tools and commands inside the worktree)"
     return ", ".join(KIND_LABELS.get(k, k) for k in kinds)
 
 

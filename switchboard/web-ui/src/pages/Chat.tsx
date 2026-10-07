@@ -1,13 +1,30 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { api, unwrap } from "../api/client";
-import { keys, useConversation } from "../api/queries";
-import type { Message } from "../api/types";
+import { keys, useApprovals, useConversation, useInbox } from "../api/queries";
+import type {
+  ApprovalCardData,
+  ApprovalGroupData,
+  Approvals,
+  Message,
+  Question,
+} from "../api/types";
+// chat approvals
+import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
+import { QuestionCard } from "../components/QuestionCard";
+import { useHotkeys } from "../lib/hotkeys";
+// end chat approvals
 import { describeEvent } from "../lib/format";
 import { useLiveEvents } from "../live/LiveEvents";
 
 /** The orchestrator conversation (Telegram and dashboard messages alike).
- * Message text is untrusted: React text only. */
+ * Message text is untrusted: React text only.
+ *
+ * chat approvals: the thread also holds the approval cards (permission
+ * questions, from Core's data only), the "Always allow" confirmations and
+ * the other questions waiting on the operator, in time order. `a` / `d`
+ * answer the newest pending card while the composer is empty and not
+ * focused. */
 export function Chat() {
   const client = useQueryClient();
   const conversation = useConversation();
@@ -18,6 +35,37 @@ export function Chat() {
   const [thread, setThread] = useState<Thread>(EMPTY);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
   const [working, setWorking] = useState<string | null>(null);
+  // chat approvals: the cards (Core's), other operator questions, notices
+  const approvals = useApprovals();
+  const inbox = useInbox();
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const items = approvalItems(approvals.data, inbox.data?.questions ?? [], expanded);
+  const newest = newestPending(items);
+  const hotkey = useMutation({
+    mutationFn: async ({ target, allow }: { target: Pending; allow: boolean }) => {
+      if (target.ids.length === 1) {
+        return unwrap(
+          api.POST("/api/questions/{question_id}/answer", {
+            params: { path: { question_id: target.ids[0]! } },
+            body: { answer: allowAnswer(allow) },
+          }),
+        );
+      }
+      return unwrap(
+        api.POST("/api/approvals/answer", { body: { question_ids: target.ids, allow } }),
+      );
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.approvals });
+      void client.invalidateQueries({ queryKey: keys.inbox });
+    },
+  });
+  const press = (allow: boolean) => {
+    if (newest && !hotkey.isPending) hotkey.mutate({ target: newest, allow });
+  };
+  // useHotkeys ignores keys typed into the composer (or any field).
+  useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && newest !== null);
+  // end chat approvals
   const head = conversation.data?.messages;
   useEffect(() => {
     if (head) setThread((current) => merge(current, head, "newer"));
@@ -63,6 +111,25 @@ export function Chat() {
   const shown = thread.order.length
     ? thread.order.map((id) => thread.byId.get(id)!)
     : page.messages;
+  // chat approvals: messages and cards in one thread, in time order (a
+  // message and a card at the same second: the message first).
+  const entries: { at: string; rank: number; node: ReactNode }[] = [
+    ...shown.map((m) => ({
+      at: m.created_at,
+      rank: 0,
+      node: (
+        <li key={m.id} className={m.direction === "user_to_orch" ? "mine" : "theirs"}>
+          <p>{m.text}</p>
+          <span className="muted small">
+            {m.channel} · {m.created_at.slice(11, 16)}
+          </span>
+        </li>
+      ),
+    })),
+    ...items.map((item) => ({ at: item.at, rank: 1, node: item.render(setExpanded) })),
+  ];
+  entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.rank - b.rank));
+  // end chat approvals
   const submit = () => {
     if (text.trim() && !post.isPending) post.mutate(text.trim());
   };
@@ -82,15 +149,16 @@ export function Chat() {
       )}
       {loadOlder.error && <p role="alert">{loadOlder.error.message}</p>}
       <ol className="messages" aria-label="Conversation">
-        {shown.map((m) => (
-          <li key={m.id} className={m.direction === "user_to_orch" ? "mine" : "theirs"}>
-            <p>{m.text}</p>
-            <span className="muted small">
-              {m.channel} · {m.created_at.slice(11, 16)}
-            </span>
-          </li>
-        ))}
+        {entries.map((e) => e.node)}
       </ol>
+      {/* chat approvals */}
+      {newest && (
+        <p className="muted small hint">
+          <kbd>a</kbd> allow · <kbd>d</kbd> deny the newest request (while the message box is empty)
+        </p>
+      )}
+      {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
+      {/* end chat approvals */}
       {working && (
         <p className="muted small" role="status">
           Working: {working}
@@ -163,3 +231,109 @@ export function merge(thread: Thread, page: Message[], side: "older" | "newer"):
   for (const m of page.slice(0, firstKnown + 1)) byId.set(m.id, m);
   return { order, byId };
 }
+
+// chat approvals ------------------------------------------------------------
+
+/** What `a` / `d` answer: one card's id, or a group's ids. */
+export interface Pending {
+  at: string;
+  ids: string[];
+}
+
+type Expand = (update: (current: Set<string>) => Set<string>) => void;
+
+interface Item {
+  at: string;
+  pending: Pending | null;
+  render: (expand: Expand) => ReactNode;
+}
+
+/** Cards, groups, notices and the other operator questions as thread
+ * items. A pending card in a group shows once, as the group, at its newest
+ * member's time, unless "Review each" expanded the group. */
+export function approvalItems(
+  data: Approvals | undefined,
+  questions: Question[],
+  expanded: Set<string>,
+): Item[] {
+  const items: Item[] = [];
+  const cards = data?.cards ?? [];
+  const grouped = new Set<string>();
+  for (const g of data?.groups ?? []) {
+    if (expanded.has(g.key)) continue;
+    for (const id of g.question_ids) grouped.add(id);
+    items.push(groupItem(g, cards));
+  }
+  for (const c of cards) {
+    if (!grouped.has(c.question_id)) items.push(cardItem(c));
+  }
+  for (const n of data?.notices ?? []) {
+    items.push({
+      at: n.at,
+      pending: null,
+      render: () => (
+        <li key={`n:${n.id}`} className="approval-item notice">
+          <p className="muted small" role="status">
+            {n.text}
+          </p>
+        </li>
+      ),
+    });
+  }
+  // The other questions waiting on the operator (gates, decisions,
+  // failures, escalated routine questions), each with its own card.
+  const cardIds = new Set(cards.map((c) => c.question_id));
+  for (const q of questions) {
+    if (cardIds.has(q.id) || (q.kind === "permission" && q.run_id)) continue;
+    if (q.kind === "routine" && q.body.escalated !== true) continue;
+    items.push({
+      at: q.created_at,
+      pending: null,
+      render: () => (
+        <li key={`q:${q.id}`} className="approval-item">
+          <QuestionCard question={q} />
+        </li>
+      ),
+    });
+  }
+  return items;
+}
+
+function groupItem(g: ApprovalGroupData, cards: ApprovalCardData[]): Item {
+  return {
+    at: g.created_at,
+    pending: { at: g.created_at, ids: g.question_ids },
+    render: (expand) => (
+      <li key={`g:${g.key}`} className="approval-item">
+        <ApprovalGroup
+          group={g}
+          cards={cards}
+          expanded={false}
+          onExpand={() => expand((s) => new Set(s).add(g.key))}
+        />
+      </li>
+    ),
+  };
+}
+
+function cardItem(c: ApprovalCardData): Item {
+  return {
+    at: c.created_at,
+    pending: c.status === "pending" ? { at: c.created_at, ids: [c.question_id] } : null,
+    render: () => (
+      <li key={`c:${c.question_id}`} className="approval-item">
+        <ApprovalCard card={c} />
+      </li>
+    ),
+  };
+}
+
+/** The newest pending card or group. */
+export function newestPending(items: Item[]): Pending | null {
+  let best: Pending | null = null;
+  for (const item of items) {
+    if (item.pending && (!best || item.pending.at >= best.at)) best = item.pending;
+  }
+  return best;
+}
+// end chat approvals

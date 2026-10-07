@@ -26,11 +26,16 @@ describe("keysFor", () => {
       keysFor(
         event({ subject_type: "question", subject_id: "q_1", kind: "question.raised", data: { run_id: "r_9" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9")]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals]);
     // An answer does not name its run: every open run view refreshes.
+    // chat approvals: and the chat's approval cards (a card collapses).
     expect(
       keysFor(event({ subject_type: "question", subject_id: "q_1", kind: "question.answered", data: {} })),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs]);
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals]);
+    // chat approvals: an "Always allow" grant's confirmation line.
+    expect(keysFor(event({ subject_type: "grant", subject_id: "gr_1", kind: "approval.always" }))).toEqual([
+      keys.approvals,
+    ]);
     expect(keysFor(event({ subject_type: "message", subject_id: "m_1" }))).toEqual([
       keys.conversation,
     ]);

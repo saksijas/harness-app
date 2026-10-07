@@ -1298,7 +1298,8 @@ is never in yolo.
 - a repo alias or `*`;
 - roles, or `*`: `planner`, `builder`, `reviewer`, `stack_reviewer`, `manual`;
 - request kinds, or `*`: `bash`, `edit_in_worktree`, `read` (inside the worktree),
-  `other_tool` (MCP tools);
+  `other_tool` (MCP tools), `bash_read` (Bash commands Core classifies as read-only
+  inside the worktree, a narrower part of `bash`);
 - an optional expiry.
 
 Core decides inside the policy check, before a question is raised. No model is
@@ -1324,6 +1325,40 @@ Its `rule of two` line names them too: the evaluator counts the lost "operator a
 asked calls" gate and a read-only role's Bash writes. Still, no role holds all three
 legs, because the sandbox's egress stays the operator's list. On a laptop without
 `worker_user` the commands run as you.
+
+### Approval cards (chat and Telegram)
+
+Permission questions appear in the orchestrator chat, live and in time order, as cards.
+Telegram shows the same words and buttons. A card shows:
+- **who and for what**: the role and the task's title;
+- **what it needs**: Core's kind label ("reads code", "edits files in its workspace",
+  "runs code (tests, builds)", "network", "outside its workspace", or "runs a command"
+  when Core cannot be sure). Core's classifier
+  (`runtimes/approval_kind.py`) works it out from the tool and the command. A chained
+  command counts as its most dangerous part. The agent's own description sits beside
+  it, marked "Agent's note (its own words)", and never replaces it;
+- **the exact command or path**, always visible.
+
+Its buttons always act on Core's question id:
+- **Allow** / **Deny**;
+- **Always allow `<kind>` for `<role>` on `<repo>`**. This makes a permission grant
+  through the operator's path: reads become `read` + `bash_read` (read-only commands
+  inside the worktree, the narrow kind), edits become `edit_in_worktree`, and any other
+  command becomes `bash`. It then answers every waiting question the grant covers and
+  posts a confirmation line. It is never offered for the network, for anything outside
+  the workspace, for a Codex run, or for anything on the "still ask" list above.
+
+Waiting cards that share a kind, a role and a repo become one card, for example "2
+Planner requests to read code" with **Allow all 2** and **Review each**. On Telegram,
+a batch's members are fixed when it is posted, so "Allow all" never answers a later
+question. An answered card collapses to one line on both surfaces: "Allowed by you ·
+14:02", "Auto-allowed by grant: …" or "Denied by you · 14:03".
+
+In the chat, `a` / `d` answer the newest waiting card while the message box is empty
+and not focused. The orchestrator may add one line above a card. That line is its reply
+during the wake about that one question. It only adds words and never answers anything.
+No model is called per card. `GET /api/approvals`, `POST /api/approvals/answer` and
+`POST /api/approvals/{id}/always` serve the dashboard.
 
 ### The Rule of Two (M4S)
 
