@@ -23,7 +23,7 @@
   - `records.py`: `gh_issues` row reads and writes inside `core.tx()`;
   - `writeback.py`: `OpSpec`, `desired_ops`, `marker`, `render_comment`;
   - `outbox.py`: `GhIssueOutbox`, the `gh_issue_ops` journal and reconcile;
-  - `intake.py`: `GitHubIssueSource`, `GitHubIssuesIntake` (the poller).
+  - `intake.py`: `GitHubIssuesSource`, `GitHubIssuesIntake` (the poller).
 - `sb/web/github_issues_api.py` and `switchboard github issues status` in `github_cli.py`.
 - Migration 11 adds `gh_issues`, `gh_issue_ops` and `tasks.github_issue`.
 - M4, M4L, M4S and M5 files get small fenced edits only (`# M4G Task <n>` … `# end M4G Task <n>`).
@@ -95,7 +95,7 @@
 - `github_issues/records.py`: `upsert_tx`, `set_intake_tx`, `record_task_tx`, `rows`, `row_for_task`, `open_count`.
 - `github_issues/writeback.py`: `OpSpec`, `desired_ops`, `marker`, `render_comment`, `MILESTONES`.
 - `github_issues/outbox.py`: `GhIssueOutbox`, `OpRow`, `ops_for_task`.
-- `github_issues/intake.py`: `GitHubIssueSource`, `GitHubIssuesIntake`, `PollStatus`, `Conflict`.
+- `github_issues/intake.py`: `GitHubIssuesSource`, `GitHubIssuesIntake`, `PollStatus`, `Conflict`.
 - `web/github_issues_api.py`: the router.
 
 **Modify (backend, fenced):**
@@ -682,7 +682,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Produces:
 
 ```python
-class GitHubIssueSource:
+class GitHubIssuesSource:
     name = "github_issue"
     secret_envs: tuple[str, ...] = core.github.TOKEN_ENVS
     def secret_dirs(self, config: Config) -> tuple[Path, ...]:
@@ -858,7 +858,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 9: App wiring, orchestrator, snapshot, E2E harness
 
 **Files:**
-- Modify: `switchboard/src/switchboard/app.py` (fenced): `build(..., github_issues_autopoll: bool = True)`; construct `IssuesApi`, `GhIssueOutbox` and `GitHubIssuesIntake` when `github_issues.enabled`; `register_source(GitHubIssueSource(...))` and `unregister_source` on shutdown; the loop in the lifespan; `app.state.github_issues`.
+- Modify: `switchboard/src/switchboard/app.py` (fenced): `build(..., github_issues_autopoll: bool = True)`; construct `IssuesApi`, `GhIssueOutbox` and `GitHubIssuesIntake` when `github_issues.enabled`; `register_source(GitHubIssuesSource(...))` and `unregister_source` on shutdown; the loop in the lifespan; `app.state.github_issues`.
 - Modify: `switchboard/src/switchboard/orchestrator/tools.py`, `policy.py`, `prompt.py` (fenced): `deliver_github_issue(issue: str, start: bool = False)`.
 - Modify: `switchboard/src/switchboard/core/snapshot.py` (fenced): `github_issues: {open, max_open, waiting, needs_you}`.
 - Create: `switchboard/tests/e2e/m4g_harness.py`: `GitHubIssuesWorld(World)`, as `m4l_harness.LinearWorld` does. It adds the `fake_gh` issue state, `operator_login`, an enabled repo `acme/web` (alias `web`), helpers `label(issue, by)`, `assign`, `comment`, `edit_body`, `close`, `transfer`, `poll()`, `pump()`, `issue_rows()`, `ops()`, `comments_on(issue)`, `forbidden()`, and `issues_write` on.

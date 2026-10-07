@@ -140,6 +140,10 @@ named in the pick.
 
 ## The design in one picture
 
+A `GitHubIssuesSource` (`name = "github_issue"`) sits behind M4's existing `IntakeSource`
+protocol and is registered with `register_source` alongside M4L's `LinearSource`; the poller
+(`GitHubIssuesIntake`) and the outbox (`GhIssueOutbox`) mirror M4L's.
+
 ```text
  GitHub (REST via `gh api`, github.com)                Switchboard daemon (Core)
  ──────────────────────────────────────                ─────────────────────────────────────────────
@@ -275,7 +279,7 @@ enabled repo per minute, this stays far under the 5,000 requests an hour a token
 
 - `GitHubAuth` and `github_auth(config)` from `core/github.py`: the daemon's `gh_config_dir`,
   token environment variables (`TOKEN_ENVS`) dropped from the gh child, stderr never echoed.
-- `GitHubIssueSource.secret_envs = core.github.TOKEN_ENVS` and
+- `GitHubIssuesSource.secret_envs = core.github.TOKEN_ENVS` and
   `secret_dirs(config) = (config.gh_config_dir,)`. `register_source` refuses a source that
   does not declare them, and M4S's tracker-token canary test
   (`tests/test_rule_of_two.py::test_tracker_tokens_never_reach_a_worker`) then covers the new
