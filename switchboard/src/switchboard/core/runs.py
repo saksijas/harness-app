@@ -19,6 +19,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     hook_guard,
     mcp_pins,  # M4S Task 12
     persona_resolve,
+    plan_keep,
     session_move,
     worktrees,
 )
@@ -2587,6 +2588,14 @@ class RunManager:
                     task.worktree,
                 )
             else:
+                # keep-plans: the plan is copied out before anything touches
+                # the worktree (never raises).
+                plan_keep.keep_plan_for_task(
+                    self.core,
+                    self.config.settings.db_path.parent,
+                    task_id,
+                    Path(task.worktree),
+                )
                 # M4R Task 11: the repo's before_remove hooks (spec §9.2),
                 # now that every run of the task stopped; they never raise
                 # and never keep the worktree.

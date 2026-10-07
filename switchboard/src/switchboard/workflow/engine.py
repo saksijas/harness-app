@@ -37,6 +37,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     cooldowns,  # M4R Task 9
     hook_guard,
     persona_store,
+    plan_keep,
     stalls,  # M4R Task 9
     usage,  # M4R Task 12
     worktrees,
@@ -1989,6 +1990,12 @@ class DeliveryEngine:
         for ws in live:
             # The build worktree is usually gone already (close_task released
             # it); release_worktree is a no-op on a missing path.
+            plan_keep.keep_plan_for_task(  # keep-plans: before the removal
+                self.core,
+                self.config.settings.db_path.parent,
+                task.id,
+                Path(ws.path),
+            )
             await asyncio.to_thread(worktrees.release_worktree, repo, Path(ws.path))
             transitions.release_workspace(self.core, ws.id, f"task {status}")
 

@@ -6,6 +6,7 @@ import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
 import type { Run } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
+import { SavedPlan } from "../components/SavedPlan"; // keep-plans
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
 import { WorkflowTimeline } from "../components/WorkflowTimeline"; // M4 Task 19
 
@@ -149,6 +150,7 @@ export function TaskDetail() {
         {/* M4R Task 13: usage against the caps, stalls, hook runs. */}
         <TaskHealthCard taskId={t.id} />
         {/* end M4R Task 13 */}
+        <SavedPlan taskId={t.id} /> {/* keep-plans */}
         {delivery && <WorkflowTimeline task={t} delivery={delivery} />}
         {/* M4b final fix 8: a stack task's steps and its running review. */}
         {t.stack_review_id && <StackSteps reviewId={t.stack_review_id} />}

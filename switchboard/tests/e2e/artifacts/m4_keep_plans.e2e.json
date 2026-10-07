@@ -1,0 +1,72 @@
+[
+  {
+    "event": {
+      "bytes": 59,
+      "kind": "task.plan_saved"
+    },
+    "mode": "0o600",
+    "plans": [
+      {
+        "bytes": 59,
+        "name": "plan-20261005T090000Z.md"
+      }
+    ],
+    "step": "1 plan survives its worktree",
+    "task": "t1",
+    "text_is_json_string": true,
+    "worktree_removed": true
+  },
+  {
+    "dir_symlink": [],
+    "file_symlink": [],
+    "step": "2 symlinks refused"
+  },
+  {
+    "fifo": [],
+    "hard_link": [],
+    "step": "3 fifo and hard link refused"
+  },
+  {
+    "kept_x": 1048576,
+    "marker": "\n\n[switchboard: plan truncated at 1 MiB]\n",
+    "plans": [
+      {
+        "bytes": 1048617,
+        "name": "plan-20261005T090000Z.md"
+      }
+    ],
+    "step": "4 huge plan truncated"
+  },
+  {
+    "plans": [],
+    "step": "5 no plan is a no-op"
+  },
+  {
+    "plans": [],
+    "step": "6 failed save still removes the worktree"
+  },
+  {
+    "plans": [
+      {
+        "bytes": 7,
+        "name": "plan-20261005T090000Z-2.md"
+      },
+      {
+        "bytes": 7,
+        "name": "plan-20261005T090000Z-3.md"
+      },
+      {
+        "bytes": 6,
+        "name": "plan-20261005T090000Z.md"
+      }
+    ],
+    "step": "7 same-second saves both kept"
+  },
+  {
+    "attempts": 10,
+    "statuses": [
+      404
+    ],
+    "step": "8 traversal and unknown names are 404"
+  }
+]
