@@ -89,6 +89,8 @@ Run from a `jo-loans` Claude Code session. The full agent reports and the token-
 4. **Agents stop re-inventing it.** Personas and the orchestrator get a `watch_pr` tool and an instruction: never write a polling loop for PR state; ask Core to watch it.
 5. **The audit.** A one-off `switchboard audit pr-watchers` (or a research-radar task) reads local Claude Code and Codex history on this machine. It counts watcher loops written from scratch, classifies their flaws with the list above, and estimates the tokens and dollars wasted. It produces a report in `docs/superpowers/research/reports/`. It reads only session logs, never credentials, and output is redacted.
 
+6. **A merge starts the next step.** When a watched docs PR merges, Core lists the specs and plans under `docs/superpowers/` that don't have a build yet. A plan counts as built once its execution record exists or a delivery references it. For each one, Core creates a **draft** build delivery, and the operator taps **Start delivery**. That keeps the rule that deliveries start only from the operator. It replaces the manual step of telling the orchestrator "merged". Asked for 2026-10-07: the workflow is brainstorm, spec, writing-plans, plan, one docs PR, and on merge, queue the builds.
+
 ## Open questions
 
 - **Delivery PRs vs any PR.** Watching any PR on demand implies reading third-party repos; the M4b rules on read-only access apply.
