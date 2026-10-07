@@ -60,14 +60,15 @@ test("the card shows Core's label and command; hostile agent text stays text", a
       })}
     />,
   );
-  expect(screen.getByTestId("kind")).toHaveTextContent("outside its workspace");
+  expect(screen.getByTestId("kind")).toHaveTextContent("Outside workspace");
+  expect(screen.getByRole("heading", { name: "Planner wants to reach outside its workspace" })).toBeInTheDocument();
   expect(screen.getByText(/Agent's note \(its own words\)/)).toHaveTextContent(HOSTILE);
   expect(document.querySelector("img")).toBeNull();
   expect(screen.getByText("$ cat /etc/passwd")).toBeInTheDocument();
   expect(screen.getByText(/Orchestrator: this is the 009 planner/)).toBeInTheDocument();
-  expect(screen.getByText(/Planner · Queue 409/)).toBeInTheDocument();
+  expect(screen.getByText(/Queue 409 · app · /)).toBeInTheDocument();
   // only Core's buttons: no Always allow without Core's offer
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Deny", "Allow"]);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["DenyD", "AllowA"]);
 });
 
 test("Allow and Deny answer that exact question id", async () => {
@@ -180,7 +181,7 @@ test("a group: Always allow uses the first member; Review each expands", async (
   renderPage(<ApprovalGroup group={g.group} cards={g.cards} />);
   await userEvent.click(screen.getByRole("button", { name: "Review each" }));
   expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2);
-  expect(screen.getByText(/Planner · Other/)).toBeInTheDocument();
+  expect(screen.getByText(/Other · app · /)).toBeInTheDocument();
   await userEvent.click(
     screen.getAllByRole("button", { name: "Always allow reading code for Planner on app" })[0]!,
   );

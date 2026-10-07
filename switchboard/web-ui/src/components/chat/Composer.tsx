@@ -47,7 +47,7 @@ export function Composer({
           onSend();
         }}
       />
-      <button type="submit" className="send" aria-label="Send" disabled={off || !value.trim()}>
+      <button type="submit" className="send" data-state={off || !value.trim() ? "idle" : "ready"} aria-label="Send" disabled={off || !value.trim()}>
         <ArrowUpIcon />
       </button>
     </form>

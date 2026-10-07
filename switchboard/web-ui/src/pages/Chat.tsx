@@ -12,7 +12,7 @@ import type {
 // chat approvals
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
 import { QuestionCard } from "../components/QuestionCard";
-import { ArrowDownIcon } from "../components/icons";
+import { ArrowDownIcon, HelpCircleIcon, SearchIcon } from "../components/icons";
 import { useHotkeys } from "../lib/hotkeys";
 // end chat approvals
 import { ChatSearch } from "../components/chat/ChatSearch";
@@ -353,10 +353,13 @@ export function Chat() {
         <h2 id="chat-heading">Orchestrator</h2>
         <button
           type="button"
+          className="icon-button"
+          aria-label="Search chat"
+          title="Search chat"
           aria-expanded={searching}
           onClick={() => setSearching((s) => !s)}
         >
-          Search chat
+          <SearchIcon />
         </button>
       </div>
       {searching && (
@@ -374,9 +377,12 @@ export function Chat() {
         </p>
       )}
       {waiting > 0 && (
-        <button type="button" className="need-strip" onClick={() => scroll.revealWaiting()}>
-          {waiting} {waiting === 1 ? "question needs" : "questions need"} you
-        </button>
+        <div className="need-wrap">
+          <button type="button" className="need-pill" onClick={() => scroll.revealWaiting()}>
+            <HelpCircleIcon size={14} />
+            {waiting} {waiting === 1 ? "question needs" : "questions need"} you
+          </button>
+        </div>
       )}
       <div className="chat-body">
         <div className="chat-scroll" ref={scroll.ref} onScroll={scroll.onScroll}>
@@ -418,11 +424,6 @@ export function Chat() {
       </div>
       <div className="chat-status">
         {/* chat approvals */}
-        {newest && (
-          <p className="muted small hint">
-            <kbd>a</kbd> allow · <kbd>d</kbd> deny the newest request (while the message box is empty)
-          </p>
-        )}
         {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
         {/* end chat approvals */}
         {working && (

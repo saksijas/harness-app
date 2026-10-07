@@ -1,75 +1,5 @@
-/* agents-panel: the dashboard layout and the agents list. Colours come from
+/* agents-panel: the agents list. Colours come from
    the theme tokens in styles.css only. */
-
-.dashboard {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-
-.dashboard-tabs {
-  display: flex;
-  gap: 8px;
-}
-
-.dashboard-tabs [role="tab"] {
-  flex: 1;
-  justify-content: center;
-  min-height: 44px;
-  border-color: var(--control-border);
-}
-
-.dashboard-tabs [role="tab"][aria-selected="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  font-weight: 600;
-}
-
-.dashboard-tabs .count {
-  margin-left: 4px;
-}
-
-.dash-pane {
-  min-width: 0;
-}
-
-/* The chat card sizes itself (its own full-height column); the left pane is
-   the plain Inbox / Agents / Queue page in one column. */
-.dash-agents .panes {
-  grid-template-columns: 1fr;
-}
-
-/* Phone: one pane at a time, chosen by the tabs. */
-@media (max-width: 899px) {
-  .dashboard[data-pane="agents"] .dash-chat,
-  .dashboard[data-pane="chat"] .dash-agents {
-    display: none;
-  }
-}
-
-@media (min-width: 900px) {
-  .dashboard {
-    grid-template-columns: 2fr 3fr;
-    align-items: start;
-  }
-
-  .dashboard-tabs {
-    display: none;
-  }
-
-  .dashboard-tabs + .dash-agents {
-    grid-column: 1;
-  }
-
-  .dash-chat {
-    position: sticky;
-    top: calc(var(--top-h, 96px) + 12px);
-  }
-}
-
-.dashboard-tabs {
-  grid-column: 1 / -1;
-}
 
 .agents li {
   display: grid;
@@ -84,20 +14,8 @@
   background: var(--notice-bg);
 }
 
-.agent-state.state-waiting-on-you {
-  border-color: var(--warn);
-  color: var(--warn);
-  font-weight: 600;
-}
 
-.agent-state.state-running {
-  color: var(--ok);
-}
 
-.agent-state.state-failed {
-  border-color: var(--danger);
-  color: var(--danger);
-}
 
 .agent-activity {
   white-space: normal;

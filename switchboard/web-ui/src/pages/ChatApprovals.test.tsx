@@ -82,10 +82,10 @@ test("cards sit in the thread in time order, with other operator questions", asy
   await screen.findByText("Always allowing X");
   await waitFor(() => expect(rows()).toHaveLength(5));
   const order = rows();
-  expect(order[0]).toMatch(/^Youfirst/);
-  expect(order[1]).toMatch(/^Planner · Queue 409/);
+  expect(order[0]).toMatch(/^You.*first/);
+  expect(order[1]).toMatch(/^Planner wants to/);
   expect(order[2]).toMatch(/^Always allowing X/);
-  expect(order[4]).toMatch(/^Orchestratorlater/);
+  expect(order[4]).toMatch(/^Orchestrator.*later/);
   expect(screen.queryByText(/rename\?/)).toBeNull();
 });
 

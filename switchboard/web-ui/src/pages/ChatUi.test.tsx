@@ -366,11 +366,12 @@ test("a group shows its sender and time once; the channel is never the raw name"
   // "You" once for the group of two; the label of the second is for screen readers only.
   expect(within(list).getAllByText("You")).toHaveLength(2); // group of two, then the phone message
   expect(within(list).getAllByText("Orchestrator")).toHaveLength(1);
-  // One time per group: [first, second], [reply], [phone] = 3 times, not 4.
+  // One time per group, on the name row: [first, second], [reply], [phone] = 3 times, not 4.
   const times = list.querySelectorAll("time");
   expect(times).toHaveLength(3);
-  expect(times[0]).toHaveAttribute("datetime", t2);
-  expect(times[0]!.textContent).toBe(clock(t2));
+  expect(times[0]).toHaveAttribute("datetime", t1);
+  expect(times[0]!.textContent).toBe(clock(t1));
+  expect(times[0]!.parentElement).toHaveTextContent("You");
   expect(times[0]).toHaveAttribute("title");
   // Telegram is a quiet tag; `api` and `web` never show.
   expect(within(list).getByText(/via Telegram/)).toBeInTheDocument();
