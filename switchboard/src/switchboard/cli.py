@@ -270,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         # Fix accounts-live: each account's login, probed now.
         checks += doctor.account_login_checks(config, os.path.abspath(args.config))
+        checks += doctor.orchestrator_account_checks(config)  # orchestrator failover
         print(doctor.format_report(checks))
         return 0 if all(c.ok for c in checks) else 1
 

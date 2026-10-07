@@ -51,3 +51,5 @@ Today a delivery is one task: plan → build → checks → review → PR. Big w
 - Should the plan schema for tasks (dependencies, owned files) be a new structured section of the plan output, or a separate "task graph" output?
 - Should conflicting edits to one shared file be serialised automatically?
 - Should the default maximum wave width be the run limit, or lower?
+
+**Draft plans (agent-written, not reviewed):** [plans/followups/README.md](../plans/followups/README.md)

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
+from switchboard.core import session_move  # orchestrator failover
 from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
 from switchboard.core.service import Core
 from switchboard.core.snapshot import (  # M4S final fix C: idle_summary, notes
@@ -32,6 +33,12 @@ from switchboard.core.snapshot import (  # M4S final fix C: idle_summary, notes
     orchestrator_title,  # M4S final fix C2
     status_snapshot,
     worker_notes,
+)
+from switchboard.orchestrator.account import (  # orchestrator failover
+    ACCOUNT_KEY,
+    SESSION_ACCOUNT_KEY,
+    OrchestratorAccounts,
+    clock_text,
 )
 from switchboard.orchestrator.prompt import repos_entry  # M3c Task 10
 from switchboard.workflow.prompting import fence  # M4S final fix C
@@ -178,7 +185,15 @@ class Orchestrator:
         repos: Callable[[], list[RepoConfig]] | None = None,
         # M4 Task 16: shared with OrchestratorTools (app.build).
         wake: WakeContext | None = None,
+        # orchestrator failover: which Claude account each wake uses.
+        accounts: OrchestratorAccounts | None = None,
     ) -> None:
+        self.accounts = accounts
+        self._open_account: str | None = None  # the account the session opened on
+        self._note = ""  # one line for the next user prompt (a fresh session)
+        self._no_account: str | None = None  # the outage already announced
+        self._deferred = False  # this event was re-queued behind kept ones
+        self._timer: asyncio.TimerHandle | None = None
         self.wake = wake if wake is not None else WakeContext()  # M4 Task 16
         self.repos = repos  # M3c Task 10
         self.core = core
@@ -421,6 +436,9 @@ class Orchestrator:
                     f"The orchestrator could not handle a {event.kind} event; it "
                     "was dropped. Questions still reach you directly."
                 )
+        if self._deferred:  # orchestrator failover: re-queued in order
+            self._deferred = False
+            return
         if not handled and event.kind == "user_message":
             # Kept, not finished: re-submitted on recovery, replayed on restart.
             self._kept.append(event)
@@ -431,6 +449,11 @@ class Orchestrator:
 
     async def _handle(self, event: WakeEvent) -> bool:
         """Run one wake; False when the orchestrator is unavailable."""
+        # orchestrator failover: the account this wake runs on, chosen first.
+        if not await self._pick_account(event):
+            return False
+        if self._deferred:
+            return True
         if self._degraded:
             # The session was already reset when this outage began and has not
             # had a good turn since: one short attempt, no reset, no warning.
@@ -479,6 +502,104 @@ class Orchestrator:
         )
         return False
 
+    # --- orchestrator failover -------------------------------------------
+
+    async def _pick_account(self, event: WakeEvent) -> bool:
+        """Choose the account this wake runs on and move the session there
+        when it lives elsewhere. False: no Claude account is ready (the
+        wake is not run; told once)."""
+        accounts = self.accounts
+        if accounts is None:
+            return True
+        choice = accounts.choose()
+        if choice.alias is None:
+            await self._outage(choice.until)
+            return False
+        self._no_account = None
+        old = accounts.current()
+        reason, line = "", ""
+        if choice.alias != old:
+            words, why = accounts.why_not(old)
+            if choice.alias == accounts.primary():
+                reason, line = f"{choice.alias} is ready again", (
+                    f"{choice.alias} is back; using it again"
+                )
+            else:
+                reason, line = why, f"{old} {words}; using {choice.alias}"
+        accounts.apply(accounts.account(choice.alias))
+        if event.kind == USER_WAKE:
+            await self._carry_session(choice.alias)
+        if choice.alias != old:
+            try:
+                accounts.record_switch(old, choice.alias, reason)
+            except Exception:
+                log.exception("could not record the orchestrator account switch")
+            fresh = " (the conversation restarts from the current status)"
+            await self._warn(line + (fresh if self._note else ""))
+        elif self.core.get_kv(ACCOUNT_KEY) is None:
+            self.core.set_kv(ACCOUNT_KEY, choice.alias)
+        if self._kept:
+            self._flush_kept(event)
+        return True
+
+    async def _carry_session(self, alias: str) -> None:
+        """The user's session transcript must be in `alias`'s config dir:
+        copied from the account that holds it, else a fresh session."""
+        accounts = self.accounts
+        assert accounts is not None
+        sid = self.core.get_kv(SESSION_KEY)
+        holder = self.core.get_kv(SESSION_ACCOUNT_KEY) or accounts.primary()
+        if self._open and self._open_account != alias:
+            await self._close_brain()
+        if not sid or holder == alias:
+            return
+        try:
+            await accounts.move(sid, holder, alias)
+        except (session_move.SessionMoveError, KeyError) as exc:
+            log.warning("orchestrator session not copied to %s: %s", alias, exc)
+            self.core.set_kv(SESSION_KEY, None)
+            self._fresh = True
+            self._note = (
+                "Your earlier session could not move to this account; you "
+                "start fresh from the status snapshot below.\n\n"
+            )
+        self.core.set_kv(SESSION_ACCOUNT_KEY, alias)
+
+    async def _outage(self, until: Any) -> None:
+        """No Claude account is ready: one message with when the first
+        comes back; one timer re-submits the kept messages then."""
+        when = clock_text(until, self.core.clock()) if until is not None else None
+        text = (
+            "No Claude account is ready for the orchestrator"
+            + (f"; the first is back at {when}." if when else " and none will "
+               "come back by itself: check the accounts.")
+            + " Your messages are kept and handled then."
+        )
+        key = when or "never"
+        if self._no_account != key:
+            self._no_account = key
+            await self._warn(text)
+        if until is not None and self._timer is None:
+            delay = (until - self.core.clock()).total_seconds()
+            loop = asyncio.get_running_loop()
+            self._timer = loop.call_later(
+                min(max(delay, 1.0), 3600.0) + 1.0, self._timer_fired
+            )
+
+    def _timer_fired(self) -> None:
+        self._timer = None
+        self._flush_kept(None)
+
+    def _flush_kept(self, current: WakeEvent | None) -> None:
+        """Re-queue the user messages kept while no account was ready, in
+        order, ahead of `current` when that is a user message too."""
+        kept, self._kept = self._kept, []
+        if current is not None and current.kind == USER_WAKE and kept:
+            kept.append(current)
+            self._deferred = True
+        for event in kept:
+            self.submit(dataclasses.replace(event, replayed=True))
+
     async def _succeeded(self) -> None:
         if not self._degraded:
             return
@@ -515,11 +636,16 @@ class Orchestrator:
             return await self._attempt_fresh(event, retry=retry, timeout=timeout)
         try:
             prompt = self._prompt(event, retry=retry, reset=reset)
+            if self._note:  # orchestrator failover: a session that did not move
+                prompt = self._note + prompt
             async with asyncio.timeout(timeout or self.wake_timeout):
                 if not self._open:
                     resume = None if self._fresh else self.core.get_kv(SESSION_KEY)
                     await self.brain.open(resume)
                     self._open = True
+                    self._open_account = (
+                        self.accounts.current() if self.accounts else None
+                    )
                 # M4 Task 16: the tools see this wake only during the turn.
                 self.wake.kind = event.kind
                 self.wake.message_id = (
@@ -532,8 +658,11 @@ class Orchestrator:
                     self.wake.kind = self.wake.message_id = None
                     self.wake.question_ids = ()
                 # end M4 Task 16
+            self._note = ""
             if reply.session_id:
                 self.core.set_kv(SESSION_KEY, reply.session_id)
+                if self.accounts is not None:  # the transcript is in this account
+                    self.core.set_kv(SESSION_ACCOUNT_KEY, self.accounts.current())
                 self._fresh = False
         except Exception:
             log.exception("orchestrator wake for %s failed", event.kind)
@@ -629,6 +758,9 @@ class Orchestrator:
             )
 
     async def close(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
         # M4S final fix C: a non-user wake's session cut off mid-wake too.
         if self._live is not None and self._live is not self.brain:
             await self._close_session(self._live)

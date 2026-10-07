@@ -102,3 +102,5 @@ From the 2026-10-06 radar check, which compared 012 with Uber's article and with
 4. **Server-level default with per-tool overrides (S, optional).** Uber sets policy per server, with per-tool overrides. A "linear: read" group enabled for a role in one setting keeps the config short as tools grow. Skip until the registry has more than a handful of entries.
 
 Not adopted: Uber's AutoCrawler (already ruled out above), and its trust in tool responses (Switchboard fences them). Response Projection stays "Later". Uber describes it as the model adding a field of nested paths that the gateway uses to trim the response, which probably adds schema tokens to every call (my inference, not Uber's figure); file output plus grep avoids that.
+
+**Draft plans (agent-written, not reviewed):** [plans/followups/README.md](../plans/followups/README.md)

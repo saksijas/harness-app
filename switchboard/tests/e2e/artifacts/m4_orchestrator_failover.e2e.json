@@ -1,0 +1,109 @@
+[
+  {
+    "accounts": [
+      "claude-a"
+    ],
+    "session": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "session_in": "claude-a",
+    "settings": "claude-a",
+    "step": "1 claude-a ready",
+    "using": "claude-a"
+  },
+  {
+    "accounts": [
+      "claude-a",
+      "claude-c"
+    ],
+    "chat": [
+      "claude-a is at its limit until 11:30; using claude-c"
+    ],
+    "copied": true,
+    "session": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "session_in": "claude-c",
+    "settings": "claude-c",
+    "step": "2 claude-a at its limit: claude-c, session copied",
+    "switches": [
+      {
+        "from": "claude-a",
+        "reason": "session cooldown until 2026-10-05T11:30:00+00:00",
+        "to": "claude-c"
+      }
+    ],
+    "using": "claude-c"
+  },
+  {
+    "n": 1,
+    "session": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "session_in": "claude-c",
+    "settings": "claude-c",
+    "step": "3 restart: claude-c, one switch",
+    "using": "claude-c"
+  },
+  {
+    "asked": 0,
+    "chat": [
+      "No Claude account is ready for the orchestrator; the first is back at 11:30. Your messages are kept and handled then."
+    ],
+    "step": "4 all cooling: told once, nothing asked"
+  },
+  {
+    "accounts": [
+      "claude-a",
+      "claude-a",
+      "claude-a"
+    ],
+    "chat": [
+      "claude-a is back; using it again"
+    ],
+    "handled": [
+      "first while down",
+      "second while down",
+      "third"
+    ],
+    "session": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "session_in": "claude-a",
+    "settings": "claude-a",
+    "step": "5 claude-a back: kept messages in order on claude-a",
+    "switches": [
+      {
+        "from": "claude-c",
+        "reason": "claude-a is ready again",
+        "to": "claude-a"
+      }
+    ],
+    "using": "claude-a"
+  },
+  {
+    "copied": true,
+    "session": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "session_in": "claude-c",
+    "settings": "claude-c",
+    "step": "6 restart mid-switch: claude-c again, one new switch",
+    "switches": [
+      {
+        "from": "claude-a",
+        "reason": "session cooldown until 2026-10-05T14:40:00+00:00",
+        "to": "claude-c"
+      }
+    ],
+    "using": "claude-c"
+  },
+  {
+    "chat": "claude-c is at its limit until 14:40; using claude-b (the conversation restarts from the current status)",
+    "note": true,
+    "session": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "session_in": "claude-b",
+    "settings": "claude-b",
+    "step": "7 copy impossible: fresh session on claude-b, with a note",
+    "switch": {
+      "from": "claude-c",
+      "reason": "session cooldown until 2026-10-05T14:40:00+00:00",
+      "to": "claude-b"
+    },
+    "using": "claude-b"
+  },
+  {
+    "step": "8 done",
+    "total_switches": 4
+  }
+]

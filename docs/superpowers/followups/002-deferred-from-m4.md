@@ -13,3 +13,5 @@ Each item below can become its own follow-up file when it is picked up.
 - **macOS validation sandbox.** It is best effort today: allow-default with denials. Move to a deny-default profile, or run validation in a VM or container on the Mac.
 - **Validation `step_id` in `ValidationOut`.** The timeline currently infers which step a validation belongs to.
 - **Suite speed.** The full suite takes 7-13 minutes. Consider `pytest-xdist`.
+
+**Draft plans (agent-written, not reviewed):** [plans/followups/README.md](../plans/followups/README.md)
