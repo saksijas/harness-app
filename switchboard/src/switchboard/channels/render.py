@@ -7,6 +7,7 @@ from typing import Any
 
 from switchboard.channels import action_labels
 from switchboard.channels.telegram_api import Buttons
+from switchboard.channels.tool_text import MAX_VALUE, one_line, summarize
 from switchboard.core.models import Question, Run, Task, agent_title  # M4L Task 6
 from switchboard.text import MAX_UNITS as MAX_UNITS  # re-exported
 from switchboard.text import truncate as truncate
@@ -438,6 +439,24 @@ def _workflow_callback(
 # end M4 Task 9
 
 
+MAX_TOOL_TEXT = 1500
+_MORE = "\n…({n} more characters, full text on the dashboard)"
+
+
+def _permission_body(q: Question) -> str:
+    """A sentence, the agent's own description as plain data, and the command
+    or preview one item per line; the whole body is capped."""
+    s = summarize(q.body.get("tool"), q.body.get("input"))
+    head = s.heading
+    if not q.body.get("tool") and q.body.get("title"):
+        head = one_line(q.body["title"], MAX_VALUE)
+    lines = [head, s.note] if s.note else [head]
+    block = "\n".join(s.prefix + c for c in s.lines)
+    if len(block) > MAX_TOOL_TEXT:
+        block = block[:MAX_TOOL_TEXT] + _MORE.format(n=len(block) - MAX_TOOL_TEXT)
+    return "\n".join(lines) + ("\n\n" + block if block else "")
+
+
 def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendered:
     link = question_link(base_url, q.id)
     # M4R Task 13: `agent_title`, never a Linear title (spec §6.4); the
@@ -447,11 +466,7 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
     buttons: Buttons | None = None
     hint = ""
     if q.kind in ("permission", "approval"):
-        title = q.body.get("title") or (
-            f"{q.body.get('tool', 'A tool')} needs your approval"
-        )
-        detail = json.dumps(q.body.get("input", {}), indent=1, ensure_ascii=False)
-        body = f"{q.kind.capitalize()}: {title}\n{detail}"
+        body = _permission_body(q)
         buttons = [[_button("Allow", q.id, "y"), _button("Deny", q.id, "n")]]
     elif q.kind == "failure":
         body = (
