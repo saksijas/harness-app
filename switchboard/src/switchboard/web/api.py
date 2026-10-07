@@ -806,6 +806,11 @@ def api_router(
 
     router.include_router(grants_router(manager))
     # end yolo mode
+    # chat approvals: approval cards in the orchestrator chat
+    from switchboard.web.approvals_api import approvals_router
+
+    router.include_router(approvals_router(manager))
+    # end chat approvals
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

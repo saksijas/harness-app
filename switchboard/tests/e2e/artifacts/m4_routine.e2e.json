@@ -99,14 +99,15 @@
     "step": "2 permission question refused to the orchestrator",
     "telegram": [
       [
-        "\u2753 Queue 409 \u00b7 run r1 \u00b7 claude",
+        "\u2753 Builder \u00b7 Queue 409 \u00b7 run r1 \u00b7 claude",
+        "Needs: runs code (tests, builds)",
         "Agent wants to run a command",
         "$ make e2e"
       ]
     ]
   },
   {
-    "edits": 1,
+    "edits": 2,
     "late_answer_refused": true,
     "question": {
       "answer": {
@@ -278,7 +279,7 @@
         "https://box.ts.net/app/tasks/t1/plan"
       ],
       [
-        "\u2753 Queue 409 \u00b7 run r1 \u00b7 claude",
+        "\u2753 Builder \u00b7 Queue 409 \u00b7 run r1 \u00b7 claude",
         "https://box.ts.net/q/q4"
       ],
       [

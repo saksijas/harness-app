@@ -1,0 +1,233 @@
+// chat approvals: the cards in the orchestrator thread.
+//
+// Failure modes written down first:
+// 1. cards out of time order, or a grouped card shown twice (alone and in
+//    its group);
+// 2. a live answer (the other surface) leaves the card pending;
+// 3. `a` / `d` answer while the operator types, with text in the box, or
+//    answer an older card than the newest;
+// 4. the shortcuts break Enter-to-send;
+// 5. another operator question (a plan gate) is missing from the thread, or
+//    a routine question nobody escalated is shown.
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import type { Approvals } from "../api/types";
+import { approvalCard, event, message, question } from "../test/fixtures";
+import { json, latestSource, mockApi, renderPage } from "../test/utils";
+import { Chat } from "./Chat";
+
+const page = {
+  messages: [
+    message({ id: "m_1", text: "first", created_at: "2026-10-07T14:00:00+00:00" }),
+    message({
+      id: "m_2",
+      direction: "orch_to_user",
+      text: "later",
+      created_at: "2026-10-07T14:05:00+00:00",
+    }),
+  ],
+  next_before: null,
+  orchestrator_on: true,
+};
+
+const one: Approvals = {
+  cards: [approvalCard({ question_id: "q_1", created_at: "2026-10-07T14:02:00+00:00" })],
+  groups: [],
+  notices: [],
+};
+
+function rows(): string[] {
+  const list = screen.getByRole("list", { name: "Conversation" });
+  return Array.from(list.children).map((li) => (li.textContent ?? "").slice(0, 30));
+}
+
+test("cards sit in the thread in time order, with other operator questions", async () => {
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () =>
+      json({
+        ...one,
+        notices: [
+          { id: "n1", at: "2026-10-07T14:03:00+00:00", grant_id: "gr_1", text: "Always allowing X" },
+        ],
+      }),
+    "GET /api/inbox": () =>
+      json({
+        questions: [
+          question({ id: "q_1" }), // the permission card itself: not twice
+          question({
+            id: "q_gate",
+            run_id: null,
+            workflow_id: "w_1",
+            kind: "approval",
+            body: { gate: "plan", summary_plain: "Plan v1" },
+            task_title: "Plan task",
+            created_at: "2026-10-07T14:04:00+00:00",
+          }),
+          question({
+            id: "q_r",
+            kind: "routine",
+            body: { question: "rename?", escalated: false },
+            created_at: "2026-10-07T14:01:00+00:00",
+          }),
+        ],
+        runs: [],
+      }),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("$ cat docs/ledger.md", { exact: false });
+  await screen.findByText("Always allowing X");
+  await waitFor(() => expect(rows()).toHaveLength(5));
+  const order = rows();
+  expect(order[0]).toMatch(/^first/);
+  expect(order[1]).toMatch(/^Planner · Queue 409/);
+  expect(order[2]).toMatch(/^Always allowing X/);
+  expect(order[4]).toMatch(/^later/);
+  expect(screen.queryByText(/rename\?/)).toBeNull();
+});
+
+test("a group shows once; Review each expands it in place", async () => {
+  const cards = [
+    approvalCard({ question_id: "q_1", created_at: "2026-10-07T14:01:00+00:00" }),
+    approvalCard({ question_id: "q_2", task_title: "Other", created_at: "2026-10-07T14:02:00+00:00" }),
+  ];
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () =>
+      json({
+        cards,
+        groups: [
+          {
+            key: cards[0]!.group,
+            title: "2 Planner requests to read code",
+            question_ids: ["q_1", "q_2"],
+            kind: "read",
+            kind_label: "reads code",
+            role_label: "Planner",
+            repo: "app",
+            offer: cards[0]!.offer,
+            created_at: cards[1]!.created_at,
+          },
+        ],
+        notices: [],
+      }),
+  });
+  renderPage(<Chat />);
+  expect(await screen.findByText("2 Planner requests to read code")).toBeInTheDocument();
+  expect(screen.queryAllByRole("button", { name: "Allow" })).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Review each" }));
+  expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2);
+  expect(screen.queryByText("2 Planner requests to read code")).toBeNull();
+});
+
+test("answered on another surface: the card collapses live", async () => {
+  let data: Approvals = one;
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () => json(data),
+  });
+  renderPage(<Chat />);
+  await screen.findByRole("button", { name: "Allow" });
+  data = {
+    ...one,
+    cards: [
+      approvalCard({
+        question_id: "q_1",
+        created_at: "2026-10-07T14:02:00+00:00",
+        status: "answered",
+        outcome: "auto",
+        outcome_line: "Auto-allowed by grant: reading code for Planner runs on app",
+        offer: null,
+      }),
+    ],
+  };
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 30,
+        subject_type: "question",
+        subject_id: "q_1",
+        kind: "question.answered",
+        data: { by: "grant", via: "grant" },
+      }),
+    ),
+  );
+  expect(
+    await screen.findByText(/Auto-allowed by grant: reading code for Planner runs on app/),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+});
+
+test("a / d answer the newest pending card, never while typing", async () => {
+  const cards = [
+    approvalCard({ question_id: "q_old", created_at: "2026-10-07T14:01:00+00:00", group: "a" }),
+    approvalCard({ question_id: "q_new", created_at: "2026-10-07T14:03:00+00:00", group: "b" }),
+  ];
+  const calls = mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () => json({ cards, groups: [], notices: [] }),
+    "POST /api/questions/q_new/answer": () => json({}),
+    "POST /api/questions/q_old/answer": () => json({}),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2));
+  const box = screen.getByLabelText("Message to the orchestrator");
+  // typing "a" into the box is text, not a shortcut
+  await userEvent.type(box, "ad");
+  expect(box).toHaveValue("ad");
+  // text in the box (focus elsewhere): the shortcuts are off too
+  box.blur();
+  await userEvent.keyboard("a");
+  expect(calls.filter((c) => c.path.includes("/answer"))).toHaveLength(0);
+  // Enter still sends
+  await userEvent.type(box, "{Enter}");
+  await waitFor(() => expect(box).toHaveValue(""));
+  expect(calls.find((c) => c.path === "/api/chat")?.body).toEqual({ text: "ad" });
+  // empty and not focused: `d` denies the newest card
+  box.blur();
+  await userEvent.keyboard("d");
+  await waitFor(() => expect(calls.filter((c) => c.path.includes("/answer"))).toHaveLength(1));
+  const answered = calls.find((c) => c.path.includes("/answer"))!;
+  expect(answered.path).toBe("/api/questions/q_new/answer");
+  expect(answered.body).toEqual({ answer: { allow: false, message: "Denied by the operator." } });
+});
+
+test("a on a group allows all of it", async () => {
+  const cards = [
+    approvalCard({ question_id: "q_1", created_at: "2026-10-07T14:01:00+00:00" }),
+    approvalCard({ question_id: "q_2", created_at: "2026-10-07T14:02:00+00:00" }),
+  ];
+  const calls = mockApi({
+    "GET /api/conversation": () => json(page),
+    "GET /api/approvals": () =>
+      json({
+        cards,
+        groups: [
+          {
+            key: "k",
+            title: "2 Planner requests to read code",
+            question_ids: ["q_1", "q_2"],
+            kind: "read",
+            kind_label: "reads code",
+            role_label: "Planner",
+            repo: "app",
+            offer: null,
+            created_at: cards[1]!.created_at,
+          },
+        ],
+        notices: [],
+      }),
+    "POST /api/approvals/answer": () => json({ answered: ["q_1", "q_2"], skipped: [] }),
+  });
+  renderPage(<Chat />);
+  const group = await screen.findByRole("article", { name: "Approval requests" });
+  expect(within(group).getByRole("button", { name: "Allow all 2" })).toBeInTheDocument();
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+  expect(calls.find((c) => c.method === "POST")).toMatchObject({
+    path: "/api/approvals/answer",
+    body: { question_ids: ["q_1", "q_2"], allow: true },
+  });
+});

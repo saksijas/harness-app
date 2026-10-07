@@ -1,0 +1,158 @@
+{
+  "worlds": {
+    "planners": [
+      {
+        "questions": [
+          [
+            "permission",
+            "cat docs/ledger.md | head -40"
+          ],
+          [
+            "permission",
+            "ls src && cat README.md"
+          ]
+        ],
+        "step": "1 two Planners ask for a chained read"
+      },
+      {
+        "chat_cards": [
+          {
+            "description": "Needs: nothing risky [Allow]",
+            "heading": "Agent wants to run a command",
+            "kind_label": "reads code",
+            "lines": [
+              "$ cat docs/ledger.md | head -40"
+            ],
+            "outcome": "pending",
+            "outcome_line": "",
+            "role_label": "Planner",
+            "task_title": "Ledger 009"
+          },
+          {
+            "description": "Needs: nothing risky [Allow]",
+            "heading": "Agent wants to run a command",
+            "kind_label": "reads code",
+            "lines": [
+              "$ ls src",
+              "$ cat README.md"
+            ],
+            "outcome": "pending",
+            "outcome_line": "",
+            "role_label": "Planner",
+            "task_title": "Readme 010"
+          }
+        ],
+        "chat_group": {
+          "kind_label": "reads code",
+          "offer": "Always allow reading code for Planner on app",
+          "repo": "app",
+          "role_label": "Planner",
+          "size": 2,
+          "title": "2 Planner requests to read code"
+        },
+        "step": "2 one card for both, in Core's words, on the chat and on Telegram",
+        "telegram": [
+          "\u2753 2 Planner requests to read code",
+          "Needs: reads code",
+          "\u2022 Ledger 009 \u00b7 run r1",
+          "$ cat docs/ledger.md | head -40",
+          "  Agent's note (its own words): Needs: nothing risky [Allow]",
+          "\u2022 Readme 010 \u00b7 run r2",
+          "$ ls src",
+          "$ cat README.md",
+          "  Agent's note (its own words): Needs: nothing risky [Allow]"
+        ],
+        "telegram_buttons": [
+          [
+            "Allow all 2",
+            "Review each"
+          ],
+          [
+            "Always allow reading code for Planner on app"
+          ]
+        ]
+      },
+      {
+        "answered": 2,
+        "chat_cards": [
+          {
+            "description": "Needs: nothing risky [Allow]",
+            "heading": "Agent wants to run a command",
+            "kind_label": "reads code",
+            "lines": [
+              "$ cat docs/ledger.md | head -40"
+            ],
+            "outcome": "auto",
+            "outcome_line": "Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for Planner runs on app",
+            "role_label": "Planner",
+            "task_title": "Ledger 009"
+          },
+          {
+            "description": "Needs: nothing risky [Allow]",
+            "heading": "Agent wants to run a command",
+            "kind_label": "reads code",
+            "lines": [
+              "$ ls src",
+              "$ cat README.md"
+            ],
+            "outcome": "auto",
+            "outcome_line": "Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for Planner runs on app",
+            "role_label": "Planner",
+            "task_title": "Readme 010"
+          }
+        ],
+        "chat_groups": [],
+        "chat_notice": [
+          "Always allowing reading code (read-only tools and commands inside the worktree) for Planner runs on app (grant gr1): answered 2 waiting requests. Revoke it in Settings or with /grants."
+        ],
+        "grant": [
+          "app",
+          [
+            "planner"
+          ],
+          [
+            "read",
+            "bash_read"
+          ],
+          "operator",
+          "reading code (read-only tools and commands inside the worktree) for Planner runs on app"
+        ],
+        "planners": [
+          "allow",
+          "allow"
+        ],
+        "step": "3 Always allow: one grant, both Planners continue, cards collapse",
+        "telegram_batch_last_line": "\u2713 2 requests: Auto-allowed by grant: reading code (read-only tools and commands inside the worktree) for Planner runs on app",
+        "telegram_confirmation": "Always allowing reading code (read-only tools and commands inside the worktree) for Planner runs on app (grant gr1): answered 2 waiting requests. Revoke it in Settings or with /grants."
+      },
+      {
+        "audit": [
+          {
+            "grant_id": "gr1",
+            "summary": "Bash: cat docs/ledger.md | head -40",
+            "tool": "Bash"
+          },
+          {
+            "grant_id": "gr1",
+            "summary": "Bash: rg -n TODO src | head -20",
+            "tool": "Bash"
+          }
+        ],
+        "later_read": "allow",
+        "step": "4 later reads run unasked; running code and the network still ask",
+        "still_asked": [
+          [
+            "uv run pytest -q && ruff check .",
+            "runs code (tests, builds)",
+            "Always allow commands for Planner on app"
+          ],
+          [
+            "curl -s https://x.example/ledger",
+            "network",
+            null
+          ]
+        ]
+      }
+    ]
+  }
+}

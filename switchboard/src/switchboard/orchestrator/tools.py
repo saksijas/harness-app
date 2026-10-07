@@ -1071,6 +1071,17 @@ class OrchestratorTools:
         if not text:
             raise ToolInputError("text is empty")
         await self.send_to_user(text)
+        # chat approvals: in the wake about one permission question, the
+        # line is also that card's note (shown above it; it answers nothing)
+        about = self.wake.about_question
+        if about and self.wake.kind == "question":
+            from switchboard.core.approvals import note_from_orchestrator
+
+            try:
+                note_from_orchestrator(self.manager, about, text)
+            except Exception:
+                log.exception("could not attach a note to %s", about)
+        # end chat approvals
         return _ok("sent")
 
     # M4 Task 16 -------------------------------------------------------------

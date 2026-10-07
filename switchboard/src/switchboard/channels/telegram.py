@@ -9,7 +9,10 @@ from typing import Any
 
 import httpx
 
-from switchboard.channels import grants_telegram  # yolo mode
+from switchboard.channels import (
+    approval_cards,  # chat approvals
+    grants_telegram,  # yolo mode
+)
 from switchboard.channels.render import (
     DashboardOnly,  # M4 Task 9
     HooksDashboardOnly,  # M4R final fix P
@@ -26,7 +29,10 @@ from switchboard.channels.render import (
     text_reply_to_answer,
 )
 from switchboard.channels.telegram_api import Buttons, TelegramApi, TelegramError
-from switchboard.core import grants  # yolo mode
+from switchboard.core import (
+    approvals,  # chat approvals
+    grants,  # yolo mode
+)
 from switchboard.core.models import Message, Question
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
@@ -114,6 +120,10 @@ class Outgoing:
     buttons: Buttons | None = None
     message_id: str | None = None  # messages row to stamp with Telegram's id
     reply_to: int | None = None
+    edit_of: int | None = None  # chat approvals: edit this Telegram message
+    # chat approvals: collapse this question's messages when the outbox gets
+    # here (after the answer's audit trail is written)
+    collapse_of: str | None = None
 
 
 class TelegramChannel:
@@ -141,6 +151,11 @@ class TelegramChannel:
         self._outbox: asyncio.Queue[Outgoing] = asyncio.Queue()
         self._last_sent = float("-inf")
         self._queued: set[str] = set()  # messages rows waiting in the outbox
+        # chat approvals: questions whose own message a tap is marking now,
+        # and the batches posted (id -> (members, messages row id)).
+        self._tapping: set[str] = set()
+        self._batches: dict[str, tuple[list[str], str | None]] = {}
+        self._batch_rows: set[str] = set()  # messages rows of batch messages
 
     # --- outgoing ------------------------------------------------------
 
@@ -175,14 +190,131 @@ class TelegramChannel:
                 log.exception("could not post grant proposal %s", data)
             return
         # end yolo mode
+        # chat approvals: a card answered anywhere collapses here; an
+        # "Always allow" posts its confirmation line.
+        if kind == "question_answered":
+            self._outbox.put_nowait(Outgoing("", collapse_of=str(data["question_id"])))
+            return
+        if kind == "approval_always":
+            try:
+                text = str(data.get("text", ""))
+                row = self.core.record_message("core_to_user", "telegram", text)
+                self.post(text, message_id=row.id)
+            except Exception:
+                log.exception("could not post an Always allow line %s", data)
+            return
+        # end chat approvals
         # M4 Task 9; M4 Task 13a: an escalated routine question is posted
         # now (post_question skips one that is not escalated, D15).
         if kind not in ("question", "workflow_question", "question_escalated"):
             return
         try:
+            # chat approvals: a permission question joining a group is
+            # posted as one batch message
+            if kind == "question" and self._post_batch(data["question_id"]):
+                return
+            # end chat approvals
             self.post_question(data["question_id"])
         except Exception:
             log.exception("could not queue question %s for Telegram", data)
+
+    # chat approvals ------------------------------------------------------
+
+    def _post_batch(self, question_id: str) -> bool:
+        """Post one batch message when this permission question shares its
+        group with others still waiting; False to post it alone."""
+        q = self.core.get_question(question_id)
+        if not approvals.is_card(q):
+            return False
+        mine = approvals.card(self.manager, q)
+        if mine.group is None:
+            return False
+        members = [
+            c for c in approvals.pending_cards(self.manager) if c.group == mine.group
+        ][: approvals.MAX_GROUP]
+        if len(members) < 2 or members[-1].question_id != q.id:
+            return False
+        ids = [c.question_id for c in members]
+        bid = approvals.save_batch(self.manager, ids)
+        rendered = approval_cards.render_batch(members, bid, self.base_url)
+        row = self.core.record_message(
+            "core_to_user", "telegram", rendered.text, question_id=q.id
+        )
+        self._batches[bid] = (ids, row.id)
+        self._batch_rows.add(row.id)
+        self.post(rendered.text, buttons=rendered.buttons, message_id=row.id)
+        return True
+
+    def _collapse(self, question_id: str) -> None:
+        """Edit the Telegram messages that show this question once it is
+        answered (on any surface): its own card, and a batch whose members
+        are all answered now."""
+        q = self.core.get_question(question_id)
+        if not approvals.is_card(q) or q.status == "pending":
+            return
+        _, line, _ = approvals.outcome(self.manager, q)
+        row = self.core.question_message(q.id, "telegram")
+        batch_rows = self._batch_rows
+        if (
+            row is not None
+            and row.external_id is not None
+            and row.id not in batch_rows
+            and q.id not in self._tapping
+        ):
+            self._edit(int(row.external_id), answered_text(row.text, line))
+        for bid, (ids, row_id) in list(self._batches.items()):
+            if q.id not in ids or row_id is None:
+                continue
+            members = [self.core.get_question(i) for i in ids]
+            if any(m.status == "pending" for m in members):
+                continue
+            lines = {approvals.outcome(self.manager, m)[1] for m in members}
+            summary = lines.pop() if len(lines) == 1 else "all answered"
+            batch_row = self.core.get_message(row_id)
+            del self._batches[bid]
+            if batch_row.external_id is not None:
+                note = f"{len(members)} requests: {summary}"
+                self._edit(
+                    int(batch_row.external_id), answered_text(batch_row.text, note)
+                )
+
+    def _edit(self, telegram_message_id: int, text: str) -> None:
+        text, _ = outgoing(text, None, self.base_url)  # M4S final fix A
+        self._outbox.put_nowait(Outgoing(text, edit_of=telegram_message_id))
+
+    async def _batch_note(self, data: str) -> str:
+        try:
+            bid, action = approval_cards.parse_batch(data)
+            ids = approvals.load_batch(self.manager, bid)
+        except ValueError:
+            return INVALID_BUTTON
+        pending = [
+            i for i in ids if self.core.get_question(i).status == "pending"
+        ]  # fmt: skip
+        if not pending:
+            return "These requests are already answered."
+        if action == "a":
+            out = await approvals.answer_many(
+                self.manager, pending, True, via="telegram"
+            )
+            n = len(out["answered"])
+            return f"✓ Allowed {n} request{'s' if n != 1 else ''}"
+        if action == "r":
+            for i in pending:
+                self._queue_question(self.core.get_question(i), None)
+            return f"Posted {len(pending)} requests one by one below."
+        return await self._always(pending[0])
+
+    async def _always(self, question_id: str) -> str:
+        try:
+            _, _, text = await approvals.always_allow(
+                self.manager, question_id, via="telegram"
+            )
+        except (approvals.ApprovalError, grants.GrantError) as exc:
+            return str(exc)
+        return f"✓ {text}"
+
+    # end chat approvals
 
     def post_question(self, question_id: str) -> None:
         q = self.core.get_question(question_id)
@@ -253,6 +385,11 @@ class TelegramChannel:
             if q.run_id is None:
                 task = wq.task_of(self.core, q)
                 rendered = render_workflow_question(q, task, self.base_url)
+            # chat approvals: a permission question is an approval card
+            elif approvals.is_card(q):
+                card = approvals.card(self.manager, q)
+                rendered = approval_cards.render_card(card, self.base_url)
+            # end chat approvals
             else:
                 run = self.core.get_run(q.run_id)
                 task = self.core.get_task(run.task_id)
@@ -289,6 +426,20 @@ class TelegramChannel:
         A timeout may mean Telegram got the message after all, so a retry can
         duplicate it. That is acceptable: answers are compare-and-set.
         """
+        # chat approvals: an edit (a card collapsing) is tried once
+        if item.collapse_of is not None:
+            try:
+                self._collapse(item.collapse_of)
+            except Exception:
+                log.exception("could not collapse %s on Telegram", item.collapse_of)
+            return
+        if item.edit_of is not None:
+            try:
+                await self.api.edit_message_text(self.chat_id, item.edit_of, item.text)
+            except (TelegramError, httpx.TransportError) as exc:
+                log.warning("could not edit Telegram message %s: %r", item.edit_of, exc)
+            return
+        # end chat approvals
         delay = 1.0
         buttons = item.buttons
         while True:
@@ -432,11 +583,19 @@ class TelegramChannel:
         if grants_telegram.is_grant_button(data):
             return await grants_telegram.handle_button(self.manager, data)
         # end yolo mode
+        # chat approvals: a batch's buttons (`b:`)
+        if approval_cards.is_batch_button(data):
+            return await self._batch_note(data)
+        # end chat approvals
         try:
             question_id, token = parse_callback(str(callback.get("data", "")))
             q = self.core.get_question(question_id)
         except (ValueError, NotFound):
             return INVALID_BUTTON
+        # chat approvals: a card's "Always allow" (`a:<id>:w`)
+        if token == "w" and approvals.is_card(q):
+            return await self._always(q.id)
+        # end chat approvals
         # M4b final fix 6: a workflow question's kind picks its labels
         # ("Cancel review" for a stack review).
         workflow = None
@@ -526,6 +685,10 @@ class TelegramChannel:
         question_message: dict[str, Any] | None,
     ) -> str:
         """Answer through core (compare-and-set); return the note for the user."""
+        # chat approvals: this tap marks its own message (below), so the
+        # answered-anywhere collapse skips it
+        if question_message is not None:
+            self._tapping.add(q.id)
         try:
             await self.manager.answer(q.id, answer, via="telegram")
         except AlreadyAnswered as exc:
@@ -536,8 +699,16 @@ class TelegramChannel:
             return f"Invalid answer: {exc}"
         except (NotFound, RunClosed):
             return INVALID_BUTTON
+        finally:
+            self._tapping.discard(q.id)  # chat approvals
         if question_message is not None:
-            await self._mark_answered(int(question_message["message_id"]), q.id, choice)
+            # chat approvals: a card collapses to the same line as on the web
+            mark = choice
+            if approvals.is_card(q):
+                answered = self.core.get_question(q.id)
+                mark = approvals.outcome(self.manager, answered)[1] or choice
+            # end chat approvals
+            await self._mark_answered(int(question_message["message_id"]), q.id, mark)
         return f"✓ {choice}"
 
     async def _mark_answered(

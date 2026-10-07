@@ -31,7 +31,13 @@ export const keys = {
   candidates: (id: string) => ["workflow", id, "candidates"] as const,
   publication: (id: string) => ["workflow", id, "publication"] as const,
   output: (id: string, outputId: string) => ["workflow", id, "output", outputId] as const,
+  approvals: ["approvals"] as const, // chat approvals
 };
+
+// chat approvals: the approval cards of the orchestrator chat
+export const useApprovals = () =>
+  useQuery({ queryKey: keys.approvals, queryFn: () => unwrap(api.GET("/api/approvals")) });
+// end chat approvals
 
 export const useMe = () =>
   useQuery({ queryKey: keys.me, queryFn: () => unwrap(api.GET("/api/me")) });

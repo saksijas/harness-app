@@ -410,7 +410,7 @@ def _skills_changed(cwd: Path) -> bool:
 # sandbox is off, and, read-only with unpinned git, any git command). Codex
 # never consults this (an approval there runs outside its sandbox), nor does
 # the orchestrator (orchestrator/policy.py).
-REQUEST_KINDS = ("bash", "edit_in_worktree", "read", "other_tool")
+REQUEST_KINDS = ("bash", "edit_in_worktree", "read", "other_tool", "bash_read")
 GRANT_ALLOWED = "grant:"  # Decision.reason prefix of a grant's allow
 BASH_TOOLS = frozenset({"Bash", "BashOutput", "KillShell"})
 NEVER_GRANTED = frozenset({"Skill", "AskUserQuestion", WORKER_TOOL_ID, *WEB_TOOLS})
@@ -509,6 +509,39 @@ def request_kind(
 # end yolo mode
 
 
+# chat approvals
+def request_kinds(
+    tool_name: str,
+    tool_input: dict[str, Any],
+    cwd: Path,
+    *,
+    unsandboxed: frozenset[str] | None,
+    allow_git: bool = True,
+) -> tuple[str, ...]:
+    """Every grant kind that may cover one asked call, narrowest first; ()
+    when none may. A sandboxed Bash command Core's classifier calls a read
+    (runtimes/approval_kind.py: every part a read-only program, no write,
+    no expansion, every path inside the worktree) is also `bash_read`, the
+    kind an approval card's "Always allow reading code" grants."""
+    from switchboard.runtimes.approval_kind import classify_command
+
+    kind = request_kind(
+        tool_name, tool_input, cwd, unsandboxed=unsandboxed, allow_git=allow_git
+    )
+    if kind is None:
+        return ()
+    if (
+        kind == "bash"
+        and tool_name == "Bash"
+        and classify_command(tool_input.get("command"), cwd) == "read"
+    ):
+        return ("bash_read", "bash")
+    return (kind,)
+
+
+# end chat approvals
+
+
 def decide(
     tool_name: str,
     tool_input: dict[str, Any],
@@ -540,13 +573,15 @@ def decide(
     )  # fmt: skip
     if granted is None or d.kind != "ask":
         return d
-    kind = request_kind(
+    # chat approvals: every kind that may cover it, narrowest first
+    kinds = request_kinds(
         tool_name, tool_input, cwd, unsandboxed=unsandboxed, allow_git=allow_git
     )
-    grant = granted(kind) if kind is not None else None
+    grant = next((g for g in map(granted, kinds) if g), None)
+    # end chat approvals
     if grant:
         return Decision("allow", GRANT_ALLOWED + grant)
-    if tool_name == "Bash" and kind is None:
+    if tool_name == "Bash" and not kinds:
         return Decision("ask", d.reason or ASK_UNSANDBOXED)
     return d
 
