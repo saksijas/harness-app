@@ -53,3 +53,5 @@ evidence Switchboard already records, not from an agent's opinion:
 - 001: the work report and stall detector, which produce much of the evidence
 - 004: self-review and maintenance
 - `../research/`: outside trends
+
+**Draft design and plan (agent-written, not reviewed):** [plans/followups/2026-10-07-followup-003-self-improvement-draft.md](../plans/followups/2026-10-07-followup-003-self-improvement-draft.md)
