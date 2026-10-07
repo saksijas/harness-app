@@ -82,3 +82,5 @@ the phone in under a minute.
   N hours of silence)?
 - Should the digest also cover the controller's own build process (subagent waves), or
   only Switchboard deliveries?
+
+**Draft plans (agent-written, not reviewed):** [plans/followups/README.md](../plans/followups/README.md)
