@@ -680,6 +680,17 @@
           "max_concurrent_runs": {
             "title": "Max Concurrent Runs",
             "type": "integer"
+          },
+          "orchestrator_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orchestrator Account"
           }
         },
         "required": [

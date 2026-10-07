@@ -168,6 +168,12 @@ class ClaudeBrain:
         # the one non-user wake this brain's session serves (`ephemeral`).
         self.session_kind: str | None = None
 
+    def use_account(self, config_dir: Path, keep_env: Sequence[str] = ()) -> None:
+        """Orchestrator failover: the account the next session opens on (an
+        open session keeps the account it started on)."""
+        self.config_dir = config_dir
+        self.keep_env = tuple(keep_env)
+
     # M4S final fix C
     def ephemeral(self, kind: str) -> "ClaudeBrain":
         """A brain for one non-user wake of `kind`: the same account,

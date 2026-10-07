@@ -716,12 +716,23 @@ def api_router(
             )
         return rows
 
+    def orchestrator_account() -> str | None:
+        from switchboard.orchestrator.account import ACCOUNT_KEY
+
+        try:
+            return core.get_kv(ACCOUNT_KEY) or (
+                manager.config.orchestrator_account_config().alias
+            )
+        except KeyError:
+            return None
+
     @router.get("/accounts")
     async def accounts() -> CapacityOut:
         return CapacityOut(
             accounts=account_rows(),
             max_concurrent_runs=settings.max_concurrent_runs,
             active_runs=len(core.list_runs(statuses=ACTIVE_RUN_STATUSES)),
+            orchestrator_account=orchestrator_account() if chat is not None else None,
         )
 
     @router.post(

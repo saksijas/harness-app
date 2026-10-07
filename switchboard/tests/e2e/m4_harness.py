@@ -289,6 +289,14 @@ class ScriptedBrain:
         )
         return result
 
+    # orchestrator failover: the account each wake ran on, and the session
+    # id this brain answers with (a UUID where a scenario copies the file).
+    account: str | None = None
+    session_id = "orch-session-1"
+
+    def use_account(self, config_dir: Path, keep_env: Any = ()) -> None:
+        self.account = config_dir.name
+
     async def open(self, session_id: str | None) -> None:
         return None
 
@@ -297,6 +305,7 @@ class ScriptedBrain:
 
     async def ask(self, prompt: str) -> BrainReply:
         self.w.brain_prompts.append(prompt)
+        self.w.brain_accounts.append(self.account)
         event = prompt.removeprefix(RETRY_NOTE)
         head = event.split("\n\nStatus snapshot:\n", 1)[0]
         if head.startswith("[user_message]") and "deliver:" in head:
@@ -329,7 +338,7 @@ class ScriptedBrain:
                             "escalate_question", {"question_id": qid[1], "note": text}
                         )
                     break
-        return BrainReply("orch-session-1", False, "")
+        return BrainReply(self.session_id, False, "")
 
     async def call_in_wake(self, kind: str, tool: str, args: dict[str, Any]) -> Any:
         """Run one tool as if inside a wake of `kind`. Needs Task 16's wake
@@ -411,6 +420,7 @@ class World:
         self.runtimes: dict[str, Any] = {}
         self.brain: ScriptedBrain | None = None
         self.brain_prompts: list[str] = []
+        self.brain_accounts: list[str | None] = []  # orchestrator failover
         self.brain_calls: list[dict[str, Any]] = []
         self.brain_script: dict[str, Any] = {}
         self.wf_id: str | None = None
