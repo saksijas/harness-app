@@ -59,8 +59,9 @@ These rules shape the whole design:
 
 ## What it can do today
 
-Each milestone has a spec, a plan and an execution record (see the
-[documentation map](#documentation-map)).
+**v1.0.0** is the first release, and it includes every milestone below (see the
+[CHANGELOG](CHANGELOG.md)). Each milestone has a spec, a plan and an execution record (see
+the [documentation map](#documentation-map)).
 
 - **M1 Core:** tasks, runs in per-task worktrees, durable questions, phone web pages.
 - **M2 Telegram and orchestrator:** a Telegram bot (long polling) and one long-lived
@@ -99,12 +100,17 @@ Each milestone has a spec, a plan and an execution record (see the
   Python come with it
   ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#as-built-m5)).
 
-**Next:**
+**Next:** everything after v1.0.0 is a [follow-up](docs/superpowers/followups/README.md),
+one file each, picked into a milestone in the operator's order:
 
-- **Follow-ups:** a work report, self-improvement, self-maintenance and items deferred from
-  M4 ([follow-ups](docs/superpowers/followups/README.md)).
-- **Cleanup:** a pass after M5 that proposes what to remove from the repo (each execution
-  record ends with its proposal; nothing is deleted without your approval).
+- **007 onwards:** a quota scheduler across accounts (007), private evals (008), an
+  improvement lane (009), GitHub Issues intake (010), the Symphony-style lifecycle (011), a
+  tool gateway (012), parallel plan execution (013) and further prompt-injection hardening
+  (014). The earlier ideas (001 work report, 002 items deferred from M4, 003
+  self-improvement, 004 self-maintenance) follow as they fit.
+- **015 and 016,** which the Harness cleanup (#28) left ready to plan:
+  [port the useful Harness prompts and agent roles](docs/superpowers/followups/015-port-harness-prompts.md)
+  and [what the cleanup removed that Switchboard can still use](docs/superpowers/followups/016-harness-salvage.md).
 
 ## Quick start: run locally
 
@@ -383,6 +389,7 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
 │   ├── research/             research radar: prompt and report template
 │   └── ledger.md             estimated vs actual time per milestone
 ├── .claude/skills/           delivery-ledger: how milestone work is planned and reported
+├── CHANGELOG.md              what is in each release
 ├── HOW-IT-WORKS.md           detailed walk-through of the platform
 ├── README.md                 this file
 └── AGENTS.md                 agent rules for this repo

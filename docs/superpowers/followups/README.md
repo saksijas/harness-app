@@ -1,6 +1,6 @@
 # Switchboard follow-ups
 
-Feature ideas and upgrades for after the first release (M4 → M4L → M4b → M5). The operator
+Feature ideas and upgrades for after the first release (v1.0.0, which is M1 to M5). The operator
 drops ideas here, and each one waits until it is picked into a milestone.
 
 ## How to use this directory
@@ -37,11 +37,11 @@ drops ideas here, and each one waits until it is picked into a milestone.
 
 ## Order (operator, 2026-10-05)
 
-1. Finish M4b (PR #13).
-2. **005 Security hardening (M4S)**: "ship before more features".
-3. **006 Stall recovery (M4R)**.
-4. **M5 LangGraph**, as planned (the operator chose to keep it).
-5. Then 007 quota, 008 evals, 009 improvement lane, 010 GitHub Issues. 001, 003 and 004 follow as they fit.
+1. Finish M4b (PR #13). Done.
+2. **005 Security hardening (M4S)**: "ship before more features". Done (PR #20).
+3. **006 Stall recovery (M4R)**. Done (PR #21).
+4. **M5 LangGraph**, as planned (the operator chose to keep it). Done (PR #27).
+5. Now: 007 quota, 008 evals, 009 improvement lane, 010 GitHub Issues. 001, 003 and 004 follow as they fit. 015 and 016 (from the Harness cleanup, PR #28) are ready to plan.
 
 **Already built (no follow-up needed): the plan artifact.** The approved plan is stored (M4), and the reviewer checks the PR against the plan and its acceptance criteria (`workflow/prompts/review-v1.md`).
 
