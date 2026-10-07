@@ -24,9 +24,9 @@ test("shows every agent with its latest activity and waiting questions", async (
   renderPage(<Overview />);
   expect(await screen.findByText("Fix the README")).toBeInTheDocument();
   expect(screen.getByLabelText("Latest activity of Fix the README")).toHaveTextContent(
-    "Bash: npm test",
+    "Running a command",
   );
-  expect(screen.getByRole("link", { name: "question waiting" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Review and approve" })).toHaveAttribute(
     "href",
     "/questions/q_9",
   );
@@ -60,8 +60,9 @@ test("/ focuses the filter, j/k select, Enter opens the run", async () => {
   await userEvent.keyboard("{Enter}"); // activates the focused button instead
   expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
   screen.getByRole("button", { name: "Queue" }).blur();
+  // agents-panel: the run waiting on you sorts first, so row two is r_1.
   await userEvent.keyboard("j{Enter}");
-  expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_2");
+  expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_1");
 });
 
 test("Enter with nothing selected opens nothing; no row starts selected", async () => {
@@ -72,9 +73,9 @@ test("Enter with nothing selected opens nothing; no row starts selected", async 
   await userEvent.keyboard("{Enter}");
   expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
   await userEvent.keyboard("j");
-  expect(view.container.querySelector(".runs li.selected")).toHaveTextContent("Fix the README");
+  expect(view.container.querySelector(".runs li.selected")).toHaveTextContent("Add a changelog");
   await userEvent.keyboard("{Enter}");
-  expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_1");
+  expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_2");
 });
 
 test("an untitled run's activity is labelled by its id", async () => {
