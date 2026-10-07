@@ -66,6 +66,15 @@ def model_key_envs(config: "Config") -> dict[Path, tuple[str, ...]]:
 
 
 # end M4S Task 19
+# Fix accounts-live: the Claude CLI keys its macOS Keychain item on this
+# variable when it is set (`Claude Code-credentials-<sha256[:8] of it>`), else
+# on CLAUDE_CONFIG_DIR. One inherited from the daemon's shell (Claude Code
+# sets it for the sessions it starts) sends a run's credential lookup to
+# another item than the one `account login` wrote and the probe read ("Not
+# logged in" while `account list` said ready). Every Claude CLI switchboard
+# starts gets it pinned to the account's own config dir: the same item as
+# without it, whatever the daemon inherited.
+SECURESTORAGE_ENV = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 CODEX_PASS_THROUGH = (
     "PATH",
     "HOME",

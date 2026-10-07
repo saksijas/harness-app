@@ -3955,3 +3955,84 @@ def run_checks(  # the checks above, then the M5 lines
 
 
 # end M5 Task 5
+
+
+# Fix accounts-live: one `account <alias>` line per account, from a probe made
+# now (never the saved verdict). A definite logout and two aliases on one
+# current login FAIL with their fix; a probe that fails is a WARN naming the
+# last verdict a probe gave and when. Run by `switchboard doctor` (cli.py),
+# outside run_checks, so the checks above keep their own tests' fakes.
+from switchboard.core.account_health import AccountProber  # noqa: E402
+from switchboard.core.account_state import last_verdict  # noqa: E402
+
+
+def _saved_verdicts(config: Config) -> dict[str, tuple[str, str] | None]:
+    """{alias: st.last_verdict} read-only from the daemon's database ({}
+    when it is missing or unreadable; doctor never creates it)."""
+    db = config.settings.db_path
+    if not db.exists():
+        return {}
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            return {a.alias: last_verdict(conn, a.alias) for a in config.accounts}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
+
+
+def account_login_checks(
+    config: Config, config_hint: str | None = None, prober: Any = None
+) -> list[Check]:
+    accounts = list(config.accounts)
+    if not accounts:
+        return []
+    prober = prober or AccountProber(config)
+
+    async def probe_all() -> list[Any]:
+        return await asyncio.gather(*(prober.probe(a) for a in accounts))
+
+    results = dict(
+        zip([a.alias for a in accounts], asyncio.run(probe_all()), strict=True)
+    )
+    saved = _saved_verdicts(config)
+    flag = f" --config {shlex.quote(config_hint)}" if config_hint else ""
+    checks = []
+    for a in accounts:
+        r, name = results[a.alias], f"account {a.alias}"
+        login = f"fix: switchboard account login {a.alias}{flag}"
+        if r.status == "auth":
+            checks.append(Check(name, False, f"not logged in (live); {login}"))
+            continue
+        if r.status != "ok":
+            verdict = saved.get(a.alias)
+            last = (
+                f"last checked {verdict[1]} ({verdict[0]})"
+                if verdict
+                else "never checked"
+            )
+            detail = f"probe failed ({r.detail}); {last}"
+            checks.append(Check(name, True, detail, warn=True))
+            continue
+        other = next(
+            (
+                b.alias
+                for b in accounts
+                if b.alias != a.alias
+                and b.provider == a.provider
+                and r.fingerprint is not None
+                and results[b.alias].status == "ok"
+                and results[b.alias].fingerprint == r.fingerprint
+            ),
+            None,
+        )
+        if other is not None:
+            detail = f"same login as {other} (live); {login} with a different account"
+            checks.append(Check(name, False, detail))
+            continue
+        checks.append(Check(name, True, f"{r.detail} (live)"))
+    return checks
+
+
+# end Fix accounts-live

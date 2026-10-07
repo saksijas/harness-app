@@ -263,6 +263,8 @@ def main(argv: list[str] | None = None) -> int:
             canary=canary,
             env_file=args.env_file,  # M5 final fix B: the tracing fix names it
         )
+        # Fix accounts-live: each account's login, probed now.
+        checks += doctor.account_login_checks(config, os.path.abspath(args.config))
         print(doctor.format_report(checks))
         return 0 if all(c.ok for c in checks) else 1
 

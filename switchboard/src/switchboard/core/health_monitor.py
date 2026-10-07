@@ -102,6 +102,56 @@ def needs_fingerprint(core: Core, s: st.AccountState) -> bool:
 # end M3c final fixes
 
 
+# Fix accounts-live: duplicates are judged by the logins accounts hold now.
+def holds(s: st.AccountState, login: str) -> bool:
+    """Whether `s` holds `login` now: it is its verified baseline and its
+    latest check did not see another login (no different pending one). An
+    alias whose login moved elsewhere (a swap) holds nothing old."""
+    return s.fingerprint == login and s.drift_fingerprint in (None, login)
+
+
+def _holder(
+    core: Core,
+    cur: st.AccountState,
+    logins: Sequence[str | None],
+    configured: Collection[str],
+) -> st.AccountState | None:
+    """Another configured account of `cur`'s provider holding one of
+    `logins` now (the baseline holder wins: `cur` never holds it too)."""
+    wanted = {x for x in logins if x}
+    return next(
+        (
+            s
+            for s in st.list_states(core)
+            if s.alias != cur.alias
+            and s.alias in configured
+            and s.provider == cur.provider
+            and any(holds(s, x) for x in wanted)
+        ),
+        None,
+    )
+
+
+def _duplicate_detail(alias: str, holder: str, config_hint: str | None) -> str:
+    return (
+        f"same login as {holder}; "
+        f"{_login_fix(alias, config_hint)} with a "  # M3c Task 6 fixes
+        "different account"
+    )
+
+
+def _drift_detail(alias: str, config_hint: str | None) -> str:
+    return (
+        "the login changed since it was verified; fix: if this is "
+        f"still your account run switchboard account check {alias} "
+        f"--accept-login{_config_flag(config_hint)}, else "
+        f"{_login_fix(alias, config_hint)}"  # M3c Task 6 fixes
+    )
+
+
+# end Fix accounts-live
+
+
 class HealthMonitor:
     def __init__(
         self,
@@ -225,7 +275,45 @@ class HealthMonitor:
         except Exception:
             log.exception("applying the probe of %s failed", account.alias)
             recovered = False
+        # Fix accounts-live: this result may end another alias's collision.
+        try:
+            recovered = bool(self.reconcile(skip=account.alias)) or recovered
+        except Exception:
+            log.exception("re-judging duplicate logins failed")
         return account.alias, result, recovered
+
+    def _configured(self) -> set[str]:
+        return {a.alias for a in self.accounts}
+
+    def reconcile(self, skip: str | None = None) -> list[str]:
+        """Fix accounts-live: re-judge every `duplicate` from the current
+        logins of all configured accounts. One whose login nobody else
+        holds any more is no duplicate: `ok` when that login is its
+        baseline (or it has none yet, which then becomes it), else `drift`
+        (the login changed; `--accept-login` takes it). Synchronous (no
+        await), so it never interleaves with an apply. Returns the aliases
+        that became pickable again. `skip`: the alias whose own probe was
+        just applied (its verdict is fresh and saw the whole reply, a legacy
+        fingerprint included)."""
+        core, configured, back = self.core, self._configured(), []
+        for s in st.list_states(core):
+            if s.alias in (skip,) or s.alias not in configured:
+                continue
+            if s.health != "duplicate":
+                continue
+            login = s.drift_fingerprint or s.fingerprint
+            if login is None or _holder(core, s, (login,), configured):
+                continue
+            if s.fingerprint is None or s.fingerprint == login:
+                st.set_fingerprint(core, s.alias, login)
+                st.record_health(core, s.alias, "ok", "logged in")
+                if s.usable:
+                    back.append(s.alias)
+            else:
+                st.record_health(
+                    core, s.alias, "drift", _drift_detail(s.alias, self.config_hint)
+                )
+        return back
 
     async def _say(self, text: str) -> None:
         if self.notify is None:
@@ -289,26 +377,17 @@ class HealthMonitor:
         health, detail = "ok", r.detail
         fp = r.fingerprint
         if fp:
-            configured = {a.alias for a in self.accounts}
-            holder = next(
-                (
-                    s
-                    for s in st.list_states(core)
-                    if s.alias != alias
-                    and s.alias in configured
-                    and s.provider == cur.provider
-                    and s.fingerprint is not None
-                    and s.fingerprint in (fp, r.legacy_fingerprint)
-                ),
-                None,
-            )
+            # Fix accounts-live: the holder is judged by current logins
+            # (`holds`), so a swap is never a stale duplicate.
+            holder = _holder(core, cur, (fp, r.legacy_fingerprint), self._configured())
             if holder is not None:
                 health = "duplicate"
-                detail = (
-                    f"same login as {holder.alias}; "
-                    f"{_login_fix(alias, self.config_hint)} with a "  # M3c Task 6 fixes
-                    "different account"
-                )
+                detail = _duplicate_detail(alias, holder.alias, self.config_hint)
+                # Fix accounts-live: the new login is recorded as pending, so
+                # this alias stops holding its old baseline (a swap clears)
+                # and `--accept-login` has it once nobody else holds it.
+                if cur.fingerprint != fp and cur.drift_fingerprint != fp:
+                    st.set_fingerprint(core, alias, fp, drift=True)
             elif cur.fingerprint is None or (
                 r.legacy_fingerprint is not None
                 and cur.fingerprint == r.legacy_fingerprint
@@ -318,12 +397,7 @@ class HealthMonitor:
                 st.set_fingerprint(core, alias, fp)
             elif cur.fingerprint != fp:
                 health = "drift"
-                detail = (
-                    "the login changed since it was verified; fix: if this is "
-                    f"still your account run switchboard account check {alias} "
-                    f"--accept-login{_config_flag(self.config_hint)}, else "
-                    f"{_login_fix(alias, self.config_hint)}"  # M3c Task 6 fixes
-                )
+                detail = _drift_detail(alias, self.config_hint)
                 if cur.drift_fingerprint != fp:
                     st.set_fingerprint(core, alias, fp, drift=True)
             elif cur.drift_fingerprint is not None:

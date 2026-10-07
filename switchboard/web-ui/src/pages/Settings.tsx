@@ -31,20 +31,47 @@ function usageText(a: Account): string {
     .join(", ");
 }
 
+/** Settings cards fit: copies the fix command alone (never its label).
+ * Shown only where the browser offers a clipboard. */
+function CopyFix({ alias, text }: { alias: string; text: string }) {
+  const [copied, setCopied] = useState(false);
+  const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+  if (!clipboard) return null;
+  return (
+    <button
+      type="button"
+      className="nowrap"
+      aria-label={`Copy the fix for ${alias}`}
+      onClick={() =>
+        void clipboard.writeText(text).then(
+          () => setCopied(true),
+          () => setCopied(false),
+        )
+      }
+    >
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
 /** The fix line: nothing for a ready account; a fix that is only an override
- * (a cooldown ends by itself) is labelled so, with its warning. */
-function FixLine({ a }: { a: Account }) {
+ * (a cooldown ends by itself) is labelled so, with its warning.
+ * Settings cards fit: its own full-width row under the account's row (one
+ * cell spanning every column), the command as code with a copy button. */
+function FixRow({ a, columns }: { a: Account; columns: number }) {
   if (!a.fix || !a.status || a.status === "ready") return null;
   const warning = a.fix_warning || (a.status.startsWith("cooling") ? COOLING_WARNING : null);
-  if (warning) {
-    return (
-      <>
-        <div className="warn small">{warning}</div>
-        <div className="muted small fix">override: {a.fix}</div>
-      </>
-    );
-  }
-  return <div className="muted small fix">fix: {a.fix}</div>;
+  return (
+    <tr role="row" className="fix-row">
+      <td role="cell" colSpan={columns} data-label="Fix">
+        {warning && <div className="warn small">{warning}</div>}
+        <div className="fix-line small">
+          <span className="muted">{warning ? "override:" : "fix:"}</span>{" "}
+          <code className="fix-command">{a.fix}</code> <CopyFix alias={a.alias} text={a.fix} />
+        </div>
+      </td>
+    </tr>
+  );
 }
 
 // M4 Task 19
@@ -150,7 +177,7 @@ export function Settings({ checkPollMs }: Props = {}) {
   const now = new Date();
 
   return (
-    <div className="panes two">
+    <div className="panes two settings">
       <section aria-labelledby="access-heading">
         <h2 id="access-heading">Access</h2>
         {me.isError && <p role="alert">{me.error.message}</p>}
@@ -206,65 +233,71 @@ export function Settings({ checkPollMs }: Props = {}) {
             ) : (
               // Explicit roles: on a phone the rows are cards (display: block),
               // which drops the implicit table semantics.
-              <table role="table" className="accounts" aria-labelledby="capacity-heading">
-                <thead role="rowgroup">
-                  <tr role="row">
-                    <th role="columnheader">Account</th>
-                    <th role="columnheader">Provider</th>
-                    <th role="columnheader">Runs</th>
-                    <th role="columnheader">State</th>
-                    <th role="columnheader">Usage</th>
-                    <th role="columnheader">Health</th>
-                  </tr>
-                </thead>
-                <tbody role="rowgroup">
+              // Settings cards fit: a table wider than its card scrolls
+              // inside it instead of widening the page.
+              <div className="table-scroll">
+                <table role="table" className="accounts" aria-labelledby="capacity-heading">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader">Account</th>
+                      <th role="columnheader">Provider</th>
+                      <th role="columnheader">Runs</th>
+                      <th role="columnheader">State</th>
+                      <th role="columnheader">Usage</th>
+                      <th role="columnheader">Health</th>
+                    </tr>
+                  </thead>
                   {(accounts.data.accounts as Account[]).map((a) => {
                     // A server-side check polled past its limit is given up:
                     // the row can be checked again.
                     const stale = a.checking === true && givenUp(a.alias);
                     const busy = checks.pending.has(a.alias) || (a.checking === true && !stale);
                     return (
-                      <tr role="row" key={a.alias}>
-                        <td role="cell" data-label="Account">
-                          {a.alias}
-                        </td>
-                        <td role="cell" data-label="Provider">
-                          {a.provider}
-                        </td>
-                        <td role="cell" data-label="Runs">
-                          {a.active_runs}/{a.max_runs}
-                        </td>
-                        <td role="cell" data-label="State">
-                          <span>{a.status ? a.status : accountState(a, now)}</span>
-                          <FixLine a={a} />
-                        </td>
-                        <td role="cell" data-label="Usage">
-                          {usageText(a)}
-                        </td>
-                        <td role="cell" data-label="Health">
-                          {a.health_detail && (
-                            <div className="muted small">{a.health_detail}</div>
-                          )}
-                          {busy && <div className="muted small">checking…</div>}
-                          {stale && !busy && (
-                            <div className="muted small">
-                              still checking on the server; Check now to look again
-                            </div>
-                          )}
-                          <button
-                            type="button"
-                            aria-label={`Check ${a.alias} now`}
-                            disabled={busy}
-                            onClick={() => checks.run(a.alias)}
-                          >
-                            Check now
-                          </button>
-                        </td>
-                      </tr>
+                      // One row group per account: its row and its fix line.
+                      <tbody role="rowgroup" className="account" key={a.alias}>
+                        <tr role="row">
+                          <td role="cell" data-label="Account">
+                            <span className="nowrap">{a.alias}</span>
+                          </td>
+                          <td role="cell" data-label="Provider">
+                            {a.provider}
+                          </td>
+                          <td role="cell" data-label="Runs">
+                            {a.active_runs}/{a.max_runs}
+                          </td>
+                          <td role="cell" data-label="State">
+                            <span>{a.status ? a.status : accountState(a, now)}</span>
+                          </td>
+                          <td role="cell" data-label="Usage">
+                            {usageText(a)}
+                          </td>
+                          <td role="cell" data-label="Health">
+                            {a.health_detail && (
+                              <div className="muted small health-detail">{a.health_detail}</div>
+                            )}
+                            {busy && <div className="muted small">checking…</div>}
+                            {stale && !busy && (
+                              <div className="muted small">
+                                still checking on the server; Check now to look again
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              className="nowrap"
+                              aria-label={`Check ${a.alias} now`}
+                              disabled={busy}
+                              onClick={() => checks.run(a.alias)}
+                            >
+                              Check now
+                            </button>
+                          </td>
+                        </tr>
+                        <FixRow a={a} columns={6} />
+                      </tbody>
                     );
                   })}
-                </tbody>
-              </table>
+                </table>
+              </div>
             )}
             {Object.entries(checks.errors).map(([alias, message]) => (
               <p role="alert" key={alias}>
