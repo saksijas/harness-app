@@ -32,6 +32,10 @@ TOOL_NAMES = (
     "create_stack_review",
     "rerun_stack_review",
     # end M4b Task 13
+    # yolo mode: proposes a permission grant; only the operator's tap
+    # creates it (core/grants.py). It never decides a request itself.
+    "propose_grant",
+    # end yolo mode
 )
 # M4S Task 2: every tool above is in exactly one of these two (pinned by
 # tests/test_m4s_wake.py). A wake that is not the user's own message carries
@@ -51,6 +55,9 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         "deliver_linear_issue",
         "create_stack_review",
         "rerun_stack_review",
+        # yolo mode: only when the operator asks (a worker's text must not
+        # get a grant proposed; the operator's tap is the second wall).
+        "propose_grant",
     }
 )
 # The rest, with the reason each is safe from any wake.

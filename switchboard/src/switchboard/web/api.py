@@ -801,6 +801,11 @@ def api_router(
     # M5 Task 9
     router.include_router(xapi.executor_router(manager, engine))
     # end M5 Task 9
+    # yolo mode: permission grants
+    from switchboard.web.grants_api import grants_router
+
+    router.include_router(grants_router(manager))
+    # end yolo mode
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

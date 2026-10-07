@@ -470,6 +470,47 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"review_id": {"type": "string", "maxLength": ID_MAX}}, ["review_id"]),
     ),
     # end M4b Task 13
+    # yolo mode
+    (
+        "propose_grant",
+        "Propose a permission grant when the user asks to stop being asked "
+        "to approve agent requests. It creates NOTHING: the user gets the "
+        "proposal in plain words with Grant, Grant for 1 hour and No, and "
+        "only their tap creates it. You never approve a permission request "
+        "yourself. scope.repo: a repo alias or *; scope.roles: * or some of "
+        "planner, builder, reviewer, stack_reviewer, manual; scope.kinds: * "
+        "or some of bash, edit_in_worktree, read, other_tool. Web tools, "
+        "changed skills, edits outside the worktree, Codex approvals and "
+        "Switchboard's own gates are never covered. Only while you handle a "
+        "user message.",
+        _schema(
+            {
+                "scope": {
+                    "type": "object",
+                    "properties": {
+                        "repo": {"type": "string", "maxLength": REPO_MAX},
+                        "roles": {
+                            "type": "array",
+                            "items": {"type": "string", "maxLength": 20},
+                            "minItems": 1,
+                            "maxItems": 5,
+                        },
+                        "kinds": {
+                            "type": "array",
+                            "items": {"type": "string", "maxLength": 20},
+                            "minItems": 1,
+                            "maxItems": 4,
+                        },
+                    },
+                    "required": ["repo", "roles", "kinds"],
+                    "additionalProperties": False,
+                },
+                "reason": {"type": "string", "maxLength": 500},
+            },
+            ["scope", "reason"],
+        ),
+    ),
+    # end yolo mode
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1248,6 +1289,38 @@ class OrchestratorTools:
         except routine.NotRoutine as exc:
             return _error(f"{NOT_ROUTINE.format(verb='answered')} ({exc})")
         return _ok({"question_id": q.id, "status": q.status})
+
+    # yolo mode
+    @_guarded
+    async def propose_grant(self, args: dict[str, Any]) -> ToolResult:
+        """A `proposed` grant and its operator notice; never a grant."""
+        from switchboard.core import grants
+
+        if refused := self._needs_user_message("propose_grant runs"):
+            return refused
+        scope = args.get("scope")
+        if not isinstance(scope, dict):
+            raise ToolInputError("scope must be an object with repo, roles, kinds")
+        reason = _str_arg(args, "reason", "", max_length=grants.MAX_REASON).strip()
+        aliases = tuple(r.alias for r in self.manager.config.repos)
+        try:
+            g = grants.propose(
+                self.core, repo=scope.get("repo"), roles=scope.get("roles"),
+                kinds=scope.get("kinds"), reason=reason, repos=aliases,
+            )  # fmt: skip
+        except grants.GrantError as exc:
+            raise ToolInputError(str(exc)) from exc
+        await self.manager.grant_proposed(g.id)
+        return _ok(
+            {
+                "proposal_id": g.id,
+                "status": "proposed",
+                "asked": g.question(),
+                "note": "nothing is granted until the user taps Grant",
+            }
+        )
+
+    # end yolo mode
 
     @_guarded
     async def escalate_question(self, args: dict[str, Any]) -> ToolResult:

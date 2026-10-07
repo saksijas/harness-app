@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from switchboard.channels import grants_telegram  # yolo mode
 from switchboard.channels.render import (
     DashboardOnly,  # M4 Task 9
     HooksDashboardOnly,  # M4R final fix P
@@ -25,6 +26,7 @@ from switchboard.channels.render import (
     text_reply_to_answer,
 )
 from switchboard.channels.telegram_api import Buttons, TelegramApi, TelegramError
+from switchboard.core import grants  # yolo mode
 from switchboard.core.models import Message, Question
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
@@ -49,12 +51,15 @@ MAX_RETRY_AFTER = 3600
 UserText = Callable[[str, str], Awaitable[None]]
 
 OFFSET_KEY = "telegram.offset"
+# yolo mode: both name /grants (channels/grants_telegram.py).
 HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
-    "/stop <run_id>. Answer a question with its buttons or by replying to it."
+    "/stop <run_id>, /grants. Answer a question with its buttons or by replying "
+    "to it."
 )
 ORCHESTRATOR_OFF = (
-    "The orchestrator is off. Use /status, /inbox, /stop <run_id> or the web page."
+    "The orchestrator is off. Use /status, /inbox, /stop <run_id>, /grants or the "
+    "web page."
 )
 INVALID_BUTTON = "That button is no longer valid."
 # M4S final fix A (C1): every message leaves through `post`, and many carry
@@ -159,6 +164,17 @@ class TelegramChannel:
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises: it runs inside RunManager.question."""
+        # yolo mode: a grant proposal, with its Grant / 1 hour / No buttons.
+        if kind == "grant_proposed":
+            try:
+                g = grants.get(self.core, data["grant_id"])
+                text, buttons = grants_telegram.proposal_message(g)
+                row = self.core.record_message("core_to_user", "telegram", text)
+                self.post(text, buttons=buttons, message_id=row.id)
+            except Exception:
+                log.exception("could not post grant proposal %s", data)
+            return
+        # end yolo mode
         # M4 Task 9; M4 Task 13a: an escalated routine question is posted
         # now (post_question skips one that is not escalated, D15).
         if kind not in ("question", "workflow_question", "question_escalated"):
@@ -411,6 +427,11 @@ class TelegramChannel:
         await self._ack(callback_id, note)
 
     async def _callback_note(self, callback: dict[str, Any]) -> str:
+        # yolo mode: grant buttons (`g:`), never a question's
+        data = str(callback.get("data", ""))
+        if grants_telegram.is_grant_button(data):
+            return await grants_telegram.handle_button(self.manager, data)
+        # end yolo mode
         try:
             question_id, token = parse_callback(str(callback.get("data", "")))
             q = self.core.get_question(question_id)
@@ -548,6 +569,12 @@ class TelegramChannel:
             reply = self._inbox_text()
         elif name == "/stop" and arg:
             reply = await self._stop(arg)
+        # yolo mode
+        elif name == "/grants":
+            text, buttons = grants_telegram.list_message(self.manager)
+            self.post(truncate(text, f"{self.base_url}/"), buttons=buttons or None)
+            return
+        # end yolo mode
         else:
             reply = HELP
         self.post(truncate(reply, f"{self.base_url}/"))

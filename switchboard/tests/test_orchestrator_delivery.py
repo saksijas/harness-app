@@ -746,6 +746,11 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "rerun_stack_review": {"review_id": "sr_1"},
         # M4S final fix C, a deliberate change: the user's phone too.
         "reply_to_user": {"text": "on it"},
+        # yolo mode, a deliberate change: grant proposals are refused too.
+        "propose_grant": {
+            "scope": {"repo": "app", "roles": ["*"], "kinds": ["*"]},
+            "reason": "x",
+        },
     }
 
 

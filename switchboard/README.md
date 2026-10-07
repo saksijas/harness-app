@@ -1272,6 +1272,59 @@ laptop without `worker_user`, agents run as you and can reach the local API; M3c
 home read confinement keeps Claude's sandboxed Bash out of your home's credential
 locations, best effort (see [Accounts and repos](#accounts-and-repos-m3c)).
 
+### Yolo mode
+
+`yolo: true` on a repo in `repos.yaml` stops the permission questions for that repo's
+Claude runs (builder, planner, reviewer, stack reviewer and manual runs). It works like
+`claude --dangerously-skip-permissions`, but only inside the sandbox. Every Bash command
+runs without asking, chained ones included, and so do edits inside the worktree.
+
+These still hold:
+- the Claude Bash sandbox, the egress allowlist, the credential scrub and read
+  confinement;
+- web tools stay denied;
+- these still ask: edits or reads outside the worktree, writes to `.git`/`.claude`, a
+  `Skill` call while the worktree's skills changed, a command in
+  `sandbox.excluded_commands`, and any command while the sandbox is off;
+- `AskUserQuestion` still reaches you;
+- every operator gate (plan, agent/CI config, exfil scan, hooks, stall and cap
+  questions) is unchanged, and Core alone publishes.
+
+Codex still asks: a Codex approval means running outside its sandbox. The orchestrator
+is never in yolo.
+
+**Permission grants** are the narrower form. `yolo: true` is the config-level grant
+(repo, all roles, all requests). A grant has:
+- a repo alias or `*`;
+- roles, or `*`: `planner`, `builder`, `reviewer`, `stack_reviewer`, `manual`;
+- request kinds, or `*`: `bash`, `edit_in_worktree`, `read` (inside the worktree),
+  `other_tool` (MCP tools);
+- an optional expiry.
+
+Core decides inside the policy check, before a question is raised. No model is
+involved, and the decision is deterministic and instant. A grant never covers the
+"still ask" list above, Codex approvals, or the orchestrator's own session. Grants are
+made or revoked in four places:
+- the dashboard's Settings > **Permission grants** card (active grants with Revoke,
+  and a "+ Grant" form);
+- `/grants` in Telegram (Revoke buttons);
+- `GET`/`POST`/`DELETE /api/grants`;
+- `switchboard grants list|add|revoke`.
+
+The orchestrator never decides a request. When you ask it to stop bothering you, it
+calls `propose_grant`. You then get the proposal in plain words ("Allow Bash for
+Planner runs on app without asking?") with **Grant**, **Grant for 1 hour** and **No**.
+Only your tap creates the grant. A new grant also answers the permission questions it
+covers that are already waiting.
+
+Each call a grant answers is a `permission.auto_allowed` event on the run's timeline,
+with the grant id, the tool and a short summary. `switchboard doctor` prints a
+`WARN yolo <alias>` line per yolo repo and a `WARN grant <id>` line per stored grant.
+Its `rule of two` line names them too: the evaluator counts the lost "operator answers
+asked calls" gate and a read-only role's Bash writes. Still, no role holds all three
+legs, because the sandbox's egress stays the operator's list. On a laptop without
+`worker_user` the commands run as you.
+
 ### The Rule of Two (M4S)
 
 No role may hold all three of these at once without a human in the loop: **untrusted

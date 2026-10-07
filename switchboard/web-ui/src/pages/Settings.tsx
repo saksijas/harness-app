@@ -5,6 +5,7 @@ import { AddRepo } from "../components/AddRepo";
 import { GithubLogin } from "../components/GithubLogin"; // M3c github login
 import { ExecutorSettings } from "../components/ExecutorSettings"; // M5 Task 11
 import { LinearCard } from "../components/LinearCard"; // M4L Task 12
+import { PermissionGrants } from "../components/PermissionGrants"; // yolo mode
 
 /** M2b label, for an account payload from before M3c (no `status`).
  * Cooldowns are stored, not cleared: one that has passed means ready. */
@@ -217,6 +218,9 @@ export function Settings({ checkPollMs }: Props = {}) {
         {/* M5 Task 11 */}
         <ExecutorSettings />
         {/* end M5 Task 11 */}
+        {/* yolo mode */}
+        <PermissionGrants />
+        {/* end yolo mode */}
         <h2>App</h2>
         <p className="muted small">Switchboard {__APP_VERSION__}</p>
       </section>

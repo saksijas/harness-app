@@ -415,6 +415,22 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end M5 Task 2
+    # yolo mode: scoped permission grants (core/grants.py). Additive: one
+    # table, one index; nothing existing changes.
+    (
+        11,
+        (
+            "CREATE TABLE permission_grants ("
+            " id TEXT PRIMARY KEY, repo TEXT NOT NULL,"
+            " roles_json TEXT NOT NULL, kinds_json TEXT NOT NULL,"
+            " expires_at TEXT, status TEXT NOT NULL,"
+            " reason TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, decided_at TEXT)",
+            "CREATE INDEX permission_grants_status"
+            " ON permission_grants(status, created_at)",
+        ),
+    ),
+    # end yolo mode
 ]
 
 

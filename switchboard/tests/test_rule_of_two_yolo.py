@@ -1,0 +1,89 @@
+# switchboard/tests/test_rule_of_two_yolo.py
+"""The Rule-of-Two evaluator accounts for yolo mode honestly.
+
+Failure modes written down before the code:
+1. the evaluator never learns a run is yolo (it reads the built options, and
+   yolo lives in the policy closure), so the report claims the operator
+   still answers every asked call;
+2. a yolo builder keeps `operator_answers_asked_calls` as its human gate;
+3. a yolo read-only role (planner, reviewer) is still described as unable
+   to write its checkout, though any Bash command now runs unasked;
+4. a yolo run whose Bash sandbox is not fail-closed (it could fall back to
+   running unsandboxed) is not named as unasked commands outside the
+   sandbox (C), or the violation is hidden;
+5. the probe judges read-only roles only on the first repo, so a yolo repo
+   that is not first is never assessed for them;
+6. a Codex run of a yolo repo is reported as yolo (it never is);
+7. a repo without yolo changes its verdict.
+"""
+
+from typing import Any
+
+from switchboard.runtimes import sandbox as sandbox_mod
+from switchboard.security import probe
+from tests.test_rule_of_two import assess, clean, make_config, one
+
+
+def yolo_config(tmp_path, **kw: Any):
+    cfg = make_config(tmp_path, server=True, **kw)
+    cfg.repos[0].yolo = True
+    return cfg
+
+
+async def test_yolo_builder_holds_two_legs_and_loses_the_ask_gate(tmp_path) -> None:
+    v = await one(yolo_config(tmp_path), tmp_path, "builder")
+    clean(v)
+    assert v.facts.yolo is True
+    assert "bash_unasked" in v.legs.sensitive_access
+    assert "operator_answers_asked_calls" not in v.legs.human_gate
+    assert "review_then_human_merge" in v.legs.human_gate
+
+
+async def test_yolo_read_only_roles_can_write_their_checkout(tmp_path) -> None:
+    for role in ("planner", "stack_reviewer"):
+        v = await one(yolo_config(tmp_path), tmp_path, role)
+        clean(v)
+        assert v.facts.yolo is True
+        assert {"bash_unasked", "writes_checkout"} <= set(v.legs.sensitive_access)
+
+
+async def test_yolo_never_reaches_codex(tmp_path) -> None:
+    v = await one(yolo_config(tmp_path), tmp_path, "builder", runtime="codex")
+    assert v.facts.yolo is False
+
+
+async def test_yolo_without_a_fail_closed_sandbox_is_a_violation(
+    tmp_path, monkeypatch
+) -> None:
+    real = sandbox_mod.sandbox_settings
+
+    def leaky(*a: Any, **kw: Any):
+        out = real(*a, **kw)
+        return {**out, "failIfUnavailable": False} if out else out
+
+    monkeypatch.setattr(sandbox_mod, "sandbox_settings", leaky)
+    v = await one(yolo_config(tmp_path), tmp_path, "builder")
+    assert v.violates()
+    assert "yolo:bash_unasked_unsandboxed" in v.legs.external
+
+
+async def test_read_only_roles_are_assessed_on_every_yolo_repo(tmp_path) -> None:
+    cfg = make_config(tmp_path, server=True)
+    second = cfg.repos[0].model_copy(
+        update={"alias": "second", "path": tmp_path / "second", "yolo": True}
+    )
+    cfg.repos.append(second)
+    report: probe.Assessment = await assess(
+        cfg, tmp_path, roles=("planner",), runtimes=("claude",), orchestrator=False
+    )
+    got = {(v.repo, v.facts.yolo) for v in report.verdicts}
+    assert got == {("platform", False), ("second", True)}
+    assert not report.violations()
+
+
+async def test_without_yolo_nothing_changes(tmp_path) -> None:
+    v = await one(make_config(tmp_path, server=True), tmp_path, "builder")
+    clean(v)
+    assert v.facts.yolo is False
+    assert "bash_unasked" not in v.legs.sensitive_access
+    assert "operator_answers_asked_calls" in v.legs.human_gate

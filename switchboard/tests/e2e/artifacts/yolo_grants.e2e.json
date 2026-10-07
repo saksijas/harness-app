@@ -1,0 +1,91 @@
+{
+  "worlds": {
+    "grant": [
+      {
+        "question": [
+          "permission",
+          "Bash",
+          "uv run pytest -q && ruff check . | tee lint.txt"
+        ],
+        "step": "1 the Planner's chained command waits for the operator"
+      },
+      {
+        "buttons": [
+          "Grant",
+          "Grant for 1 hour",
+          "No"
+        ],
+        "grants_in_force": [],
+        "question_status": "pending",
+        "step": "2 propose_grant: a proposal only; the question still waits",
+        "telegram": [
+          "Permission grant proposed by the orchestrator:",
+          "Allow Bash for Planner runs on app without asking?"
+        ]
+      },
+      {
+        "ack": "\u2713 Grant: Bash for Planner runs on app; answered 1 waiting request(s)",
+        "first_call": "allow",
+        "grant": [
+          "active",
+          "Bash for Planner runs on app",
+          "operator"
+        ],
+        "step": "3 the tap creates the grant and answers the waiting question"
+      },
+      {
+        "audit": [
+          {
+            "grant_id": "gr1",
+            "summary": "Bash: uv run pytest -q && ruff check . | tee lint.txt",
+            "tool": "Bash"
+          },
+          {
+            "grant_id": "gr1",
+            "summary": "Bash: git log --oneline -5 && ls src",
+            "tool": "Bash"
+          }
+        ],
+        "grant_events": [
+          "grant.proposed",
+          "grant.created"
+        ],
+        "outside_read": [
+          "Read",
+          "asked",
+          "denied by the operator"
+        ],
+        "questions": [
+          [
+            "permission",
+            "answered",
+            "grant"
+          ],
+          [
+            "permission",
+            "answered",
+            "user"
+          ]
+        ],
+        "second_call": "allow",
+        "step": "4-5 later calls run unasked and are audited; the never-covered ask",
+        "web_fetch": "deny"
+      }
+    ],
+    "yolo": [
+      {
+        "audit": [
+          {
+            "grant_id": "yolo:app",
+            "summary": "Bash: uv run pytest -q && ruff check . | tee lint.txt",
+            "tool": "Bash"
+          }
+        ],
+        "chained": "allow",
+        "questions": [],
+        "step": "1 yolo: the Builder's chained command runs with no question",
+        "web_search": "deny"
+      }
+    ]
+  }
+}

@@ -427,6 +427,14 @@ def build(
             except Exception:
                 log.exception("routine question escalation failed; will retry")
             # end M4 Task 13a
+            # yolo mode: a grant made outside the daemon (`switchboard grants
+            # add`, a repos.yaml yolo turned on) answers the permission
+            # questions already waiting that it covers.
+            try:
+                await manager.apply_grants()
+            except Exception:
+                log.exception("applying permission grants failed; will retry")
+            # end yolo mode
 
     async def close_live_sessions() -> None:
         # Leave DB statuses alone so recover() resumes these runs on next boot.

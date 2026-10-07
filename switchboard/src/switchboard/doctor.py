@@ -25,7 +25,7 @@ import subprocess
 import sys
 import tomllib
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence  # yolo mode: Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -1676,7 +1676,11 @@ def security_checks(
     checks.append(_mcp_pins(config))
     if not server:
         checks.append(_git_config_guard(config))
-    checks.append(_rule_of_two(config, security, environ, views))
+    # yolo mode: the evaluator judges the grants in force; one WARN each.
+    stored = stored_grants(config)
+    checks.append(_rule_of_two(config, security, environ, views, stored))
+    checks += _yolo_checks(config, stored)
+    # end yolo mode
     # M4S final fix D: only for repos with workflows at the default branch.
     if (ci := _ci_secrets(config)) is not None:
         checks.append(ci)
@@ -2736,6 +2740,7 @@ def _rule_of_two(
     security: SecurityHost,
     environ: Mapping[str, str] | None,
     views: dict[str, Any],
+    stored: Sequence[Any] = (),  # yolo mode: the grants in force
 ) -> Check:
     """Task 15's evaluator over the options the real runtimes build for this
     config (capturing fakes: no CLI starts, no network), each Codex account
@@ -2750,7 +2755,10 @@ def _rule_of_two(
         return views.get(str(spec.config_dir), probe.DEFAULT_CODEX_READ)
 
     try:
-        report = assess(config, codex_config_read=codex_view, environ=environ)
+        extra = {"grants": tuple(stored)} if stored else {}  # yolo mode
+        report = assess(
+            config, codex_config_read=codex_view, environ=environ, **extra
+        )
     except Exception as exc:  # the evaluator broke: no role is vouched for
         why = f"{type(exc).__name__}: {str(exc)[:160]}"
         return Check(
@@ -2773,8 +2781,22 @@ def _rule_of_two(
                 "`orchestrator_enabled: false` turns it off"
             )
         return Check(name, False, f"{'; '.join(map(_legs_text, bad))}; {fix}")
+    # yolo mode: say which repos run Bash unasked (the evaluator counted it:
+    # B grows, the builder's "operator answers asked calls" gate is gone).
+    yolo = [r.alias for r in config.repos if r.yolo]
+    yolo += [f"grant {g.id}" for g in stored]
+    yolo_note = (
+        f"; yolo: {', '.join(yolo)} (requests run unasked there, inside the "
+        "sandbox; still no role holds all three legs)"
+        if yolo
+        else ""
+    )
+    # end yolo mode
     if not report.verdicts:
-        return Check(name, True, "no role to assess (no account, no orchestrator)")
+        return Check(
+            name, True,
+            f"no role to assess (no account, no orchestrator){yolo_note}",
+        )  # fmt: skip
     roles = ", ".join(dict.fromkeys(f"{v.role}/{v.runtime}" for v in report.verdicts))
     # M4S final fix A (product review): on a laptop the network limits the
     # evaluator reads are best effort (spec §10): the Claude Bash sandbox's
@@ -2786,11 +2808,94 @@ def _rule_of_two(
             "domains only; the CLIs, Codex and approved escapes are not confined)"
         )
     # end M4S final fix A
+    laptop += yolo_note  # yolo mode
     return Check(
         name, True,
         "no role holds all three legs (untrusted input, sensitive access, "
         f"external) over the options the runtimes build: {roles}{laptop}",
     )  # fmt: skip
+
+
+# yolo mode
+def stored_grants(config: Config) -> list[Any]:
+    """The grants in force in the daemon's database (read-only, like the
+    other DB lines); [] without a database or before migration 11."""
+    from switchboard.core import grants
+    from switchboard.core.store import iso, utcnow
+
+    try:
+        db = _read_only_db(config.settings.db_path)
+    except sqlite3.Error:
+        return []
+    if db is None:
+        return []
+    try:
+        rows = grants.stored(db, ("active",))  # type: ignore[arg-type]
+    except sqlite3.Error:
+        return []
+    finally:
+        db.conn.close()
+    now = iso(utcnow())
+    return [g for g in rows if g.live(now)]
+
+
+def _yolo_checks(config: Config, stored: Sequence[Any] | None = None) -> list[Check]:
+    """One WARN per grant in force (a repo with `yolo: true`, then each
+    stored grant): what runs unasked, what still protects the operator, and
+    as whom the commands run."""
+    s = config.settings
+    who = (
+        f"as {s.worker_user}"
+        if s.worker_user
+        else "run as you (laptop: no worker_user; the sandbox's denyRead still "
+        "hides your credential locations)"
+    )
+    sandbox = (
+        "the Claude Bash sandbox (its egress allowlist, denyRead and git pin)"
+        if s.sandbox.enabled
+        else "NOTHING: the sandbox is off, so no grant covers a command "
+        "(fix: sandbox.enabled: true)"
+    )
+    still = (
+        f"Still holding them: {sandbox}; the credential scrub; web tools "
+        "denied; edits outside the worktree, a changed-skill Skill call and "
+        "excluded commands still ask; every operator gate is unchanged and "
+        "Core alone publishes. Codex still asks (an approval runs outside its "
+        "sandbox); the orchestrator is never covered. Audit: "
+        "permission.auto_allowed events"
+    )
+    out = []
+    for repo in config.repos:
+        if not repo.yolo:
+            continue
+        out.append(
+            Check(
+                f"yolo {repo.alias}", True,
+                f"Claude runs of {repo.alias} (builder, planner, reviewer, stack "
+                "reviewer, manual) run every Bash command without asking, "
+                f"chained ones included, and every other request a grant can "
+                f"cover; commands {who}. {still}; fix: set yolo: false in "
+                "repos.yaml to be asked again",
+                warn=True,
+            )
+        )  # fmt: skip
+    if stored is None:
+        stored = stored_grants(config)
+    for g in stored:
+        until = f" until {g.expires_at}" if g.expires_at else " (no expiry)"
+        out.append(
+            Check(
+                f"grant {g.id}", True,
+                f"Claude runs: {g.describe()} run without asking{until}; "
+                f"commands {who}. {still}; fix: switchboard grants revoke "
+                f"{g.id} (or Revoke in Settings or /grants)",
+                warn=True,
+            )
+        )  # fmt: skip
+    return out
+
+
+# end yolo mode
 
 
 # end M4S Task 14

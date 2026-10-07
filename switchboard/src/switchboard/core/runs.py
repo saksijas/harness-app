@@ -1289,6 +1289,93 @@ class RunManager:
 
     # end M4 Task 13a
 
+    # yolo mode: permission grants (core/grants.py), decided by Core.
+    def grant_role(self, run: Run) -> str:
+        """The grant role of a run: a run without a step is "manual"."""
+        from switchboard.core.grants import PERSONA_ROLES
+
+        if run.step_id is None:
+            return "manual"
+        return PERSONA_ROLES.get(self._snapshot(run).role, "manual")
+
+    def permission_grant(self, run_id: str, kind: str) -> str | None:
+        """The grant in force covering this run's request `kind`, or None
+        (runtimes/claude.py asks it through policy.decide). Claude runs only:
+        a Codex approval runs outside its sandbox, so it always asks."""
+        from switchboard.core import grants
+
+        run = self.core.get_run(run_id)
+        if run.runtime != "claude":
+            return None
+        repo = self.core.get_task(run.task_id).repo
+        return grants.find(self.core, self.config, repo, self.grant_role(run), kind)
+
+    async def permission_auto_allowed(
+        self, run_id: str, grant_id: str, tool: str, tool_input: Any
+    ) -> None:
+        """The audit event of one call a grant answered; never raises."""
+        from switchboard.core.grants import summarize
+
+        try:
+            self.core.record_event(
+                "run", run_id, "permission.auto_allowed",
+                grant_id=grant_id, tool=tool[:100],
+                summary=summarize(tool, tool_input),
+            )  # fmt: skip
+        except Exception:
+            log.exception("could not audit a granted call of %s", run_id)
+
+    async def apply_grants(self) -> list[str]:
+        """Answer every pending permission question a grant in force now
+        covers (a grant made after the question was raised), auditing each.
+        Returns the answered question ids. Never answers a Codex run's, the
+        orchestrator's (it has none) or any other kind of question."""
+        from switchboard.core import service
+        from switchboard.runtimes.policy import excluded_programs, request_kind
+
+        sandbox = self.config.settings.sandbox
+        unsandboxed = (
+            excluded_programs(sandbox.excluded_commands) if sandbox.enabled else None
+        )
+        answered: list[str] = []
+        for q in self.core.all_pending_questions():
+            if q.kind != "permission" or q.run_id is None:
+                continue
+            try:
+                run = self.core.get_run(q.run_id)
+                if run.runtime != "claude" or not run.worktree:
+                    continue
+                tool = q.body.get("tool")
+                tool_input = q.body.get("input")
+                if not isinstance(tool, str) or not isinstance(tool_input, dict):
+                    continue
+                read_only = self._snapshot(run).capability != "build"
+                kind = request_kind(
+                    tool, tool_input, Path(run.worktree),
+                    unsandboxed=unsandboxed, allow_git=not read_only,
+                )  # fmt: skip
+                if kind is None:
+                    continue
+                grant_id = self.permission_grant(run.id, kind)
+                if grant_id is None:
+                    continue
+                await self.answer(q.id, {"allow": True}, by="grant", via="grant")
+            except service.AlreadyAnswered:
+                continue
+            except Exception:
+                log.exception("could not apply grants to question %s", q.id)
+                continue
+            await self.permission_auto_allowed(run.id, grant_id, tool, tool_input)
+            answered.append(q.id)
+        return answered
+
+    async def grant_proposed(self, grant_id: str) -> None:
+        """A proposal reaches the operator (Telegram's listener posts it with
+        its Grant / Grant for 1 hour / No buttons; the dashboard lists it)."""
+        await self._notify("grant_proposed", {"grant_id": grant_id})
+
+    # end yolo mode
+
     # M4R Task 4: record the sample (core/usage.py, spec §7.1) whatever the
     # run's status: a stopped run's last result still spent its tokens.
     async def usage(self, run_id: str, sample: UsageSample) -> None:

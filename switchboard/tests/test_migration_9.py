@@ -168,7 +168,8 @@ def test_version_8_database_with_m4s_rows_migrates_to_9_intact(tmp_path):
     # M4L, M4b and M4S did for their predecessors.
     m9 = _upto(9)
     # M5 Task 2 (deliberate): migration 10 exists now, so M4R is 9 but not last.
-    assert m4r_version() == 9 and MIGRATIONS[-1][0] == 10 and m9[-1][0] == 9
+    # yolo mode (deliberate): migration 11 is the latest now.
+    assert m4r_version() == 9 and MIGRATIONS[-1][0] == 11 and m9[-1][0] == 9
     # end M5 Task 2
     path = tmp_path / "s.db"
     old = _v8_db(path)
@@ -205,7 +206,7 @@ def test_fresh_database_has_every_table_column_and_index_of_spec_11(tmp_path):
     # (2)
     conn = connect(tmp_path / "s.db")
     # M5 Task 2 (deliberate): the latest build is 10 now.
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 11  # yolo mode
     # end M5 Task 2
     for table, columns in NEW_TABLES.items():
         got = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
@@ -242,8 +243,8 @@ def test_an_m4s_build_refuses_a_version_9_database(tmp_path):
 def test_this_build_refuses_a_version_11_database(tmp_path):
     # (3) M5 Task 2 (deliberate): this build is 10 now; a future build is 11.
     path = tmp_path / "s.db"
-    connect(path).execute("PRAGMA user_version = 11")
-    with pytest.raises(SchemaTooNew, match="version 11"):
+    connect(path).execute("PRAGMA user_version = 12")  # yolo mode: this build is 11
+    with pytest.raises(SchemaTooNew, match="version 12"):
         connect(path)
 
 
