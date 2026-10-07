@@ -347,6 +347,7 @@ shown for those, and why is under "Final review and fix wave"):
 | 11 capacity | `test_m4_capacity.py` | `m4_capacity.e2e.json` | `3957d12392d826b5b59879466416f394aa2e69cb` (was `a2d63f3` at `bed93d9`) |
 | 12 agent-config gate | `test_m4_agent_config.py` | `m4_agent_config.e2e.json` | `aed2cc4f6ae0023eb7a33492139a394226de6ff3` (was `a8bce6f` at `bed93d9`) |
 | 13 admission, independence | `test_m4_admission.py` | `m4_admission.e2e.json` | `35935fa745bd8829817b85a3d2640d392331af66` (was `e7b801e` at `bed93d9`) |
+| follow-up fix: orchestrator account failover | `test_m4_orchestrator_failover.py` | `m4_orchestrator_failover.e2e.json` | `e1bd52b3bb3b1ce1b4cb7952e287b60741a6a277` |
 | 14 M3 carry-overs | `test_m4_carryovers.py` | `m4_carryovers.e2e.json` | `7f49d81e50fcf157acb3930ebdda18ec6f0193c7` |
 | browser flow (Task 24) | `web-ui/e2e/m4.spec.ts` | `m4_browser.e2e.json` | `5a684bbf3fea7da4e8ea157f3e50bceec958acbf` (and the screenshots `m4-plan-gate.png`, `m4-timeline.png`, `m4-pr.png` and the trace in `web-ui/test-results/m4/`, not committed) |
 
