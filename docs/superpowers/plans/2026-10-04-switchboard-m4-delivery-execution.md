@@ -351,7 +351,6 @@ shown for those, and why is under "Final review and fix wave"):
 | 14 M3 carry-overs | `test_m4_carryovers.py` | `m4_carryovers.e2e.json` | `7f49d81e50fcf157acb3930ebdda18ec6f0193c7` |
 | follow-up fix (PR #39) kept plans | `test_m4_keep_plans.py` | `m4_keep_plans.e2e.json` | `331423f40727549d3a122d32deb2c84028fcae25` |
 | browser flow (Task 24) | `web-ui/e2e/m4.spec.ts` | `m4_browser.e2e.json` | `5a684bbf3fea7da4e8ea157f3e50bceec958acbf` (and the screenshots `m4-plan-gate.png`, `m4-timeline.png`, `m4-pr.png` and the trace in `web-ui/test-results/m4/`, not committed) |
-| keep a plan-mode run's plan (PR #39, after the M4 build) | `test_m4_keep_plans.py` | `m4_keep_plans.e2e.json` | `2f9271a` |
 
 Earlier artifacts M4 changed deliberately (sha1 at `bed93d9`): `m2_flow.e2e.json`
 `ec5394a3335934f8cd1b776b4ad1839d26d18822` (Task 16, aliased message ids),
