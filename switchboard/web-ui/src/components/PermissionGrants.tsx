@@ -1,0 +1,172 @@
+// yolo mode: Settings' "Permission grants" card (core/grants.py). It lists
+// the grants in force (a repos.yaml `yolo: true` says how to turn it off; a
+// stored one has Revoke), the orchestrator's proposals waiting for the
+// operator (Grant, Grant for 1 hour, No), and a "+ Grant" form with the scope
+// picks. Every text is Core's, rendered as text.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ApiError, api, unwrap } from "../api/client";
+import type { components } from "../api/schema";
+
+type Grant = components["schemas"]["GrantOut"];
+type Choice = "grant" | "hour" | "no";
+
+const KEY = ["grants"] as const;
+const LABELS: Record<Choice, string> = { grant: "Grant", hour: "Grant for 1 hour", no: "No" };
+
+function useGrants() {
+  return useQuery({ queryKey: KEY, queryFn: () => unwrap(api.GET("/api/grants")), retry: false });
+}
+
+function useGrantActions() {
+  const client = useQueryClient();
+  const settled = () => client.invalidateQueries({ queryKey: KEY });
+  const add = useMutation({
+    mutationFn: (body: components["schemas"]["GrantIn"]) => unwrap(api.POST("/api/grants", { body })),
+    onSettled: settled,
+  });
+  const revoke = useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.DELETE("/api/grants/{grant_id}", { params: { path: { grant_id: id } } })),
+    onSettled: settled,
+  });
+  const answer = useMutation({
+    mutationFn: ({ id, choice }: { id: string; choice: Choice }) =>
+      unwrap(
+        api.POST("/api/grants/{grant_id}/answer", {
+          params: { path: { grant_id: id } },
+          body: { choice },
+        }),
+      ),
+    onSettled: settled,
+  });
+  return { add, revoke, answer };
+}
+
+function until(g: Grant): string {
+  return g.expires_at ? ` until ${new Date(g.expires_at).toLocaleString()}` : "";
+}
+
+export function PermissionGrants() {
+  const grants = useGrants();
+  const { add, revoke, answer } = useGrantActions();
+  const [repo, setRepo] = useState("*");
+  const [roles, setRoles] = useState<string[]>([]);
+  const [kinds, setKinds] = useState<string[]>([]);
+  const [hour, setHour] = useState(false);
+  const data = grants.data;
+  const toggle = (list: string[], set: (v: string[]) => void, value: string) =>
+    set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+  const error = add.error ?? revoke.error ?? answer.error;
+  // A server without /api/grants (older daemon) shows nothing.
+  if (grants.error instanceof ApiError && grants.error.status === 404) return null;
+
+  return (
+    <section className="permission-grants" aria-labelledby="grants-heading">
+      <h2 id="grants-heading">Permission grants</h2>
+      <p className="muted small">
+        Requests a grant covers run without asking you. Never covered: web tools, changed skills,
+        edits outside the worktree, Codex approvals and Switchboard&apos;s own gates.
+      </p>
+      {grants.isError && <p role="alert">{grants.error.message}</p>}
+      {error && <p role="alert">{error.message}</p>}
+      {data && data.active.length === 0 && (
+        <p className="muted">No grants: every request asks you.</p>
+      )}
+      {data && data.active.length > 0 && (
+        <ul aria-label="Active grants">
+          {data.active.map((g) => (
+            <li key={g.id}>
+              {g.text}
+              {until(g)}
+              {g.source === "config" ? (
+                <span className="muted small"> (repos.yaml yolo: true; set it to false to revoke)</span>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Revoke ${g.text}`}
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(g.id)}
+                >
+                  Revoke
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {data && data.proposed.length > 0 && (
+        <ul aria-label="Proposed grants">
+          {data.proposed.map((g) => (
+            <li key={g.id}>
+              <span>Allow {g.text} without asking?</span>
+              {g.reason && <div className="muted small">Orchestrator&apos;s reason: {g.reason}</div>}
+              {(Object.keys(LABELS) as Choice[]).map((choice) => (
+                <button
+                  key={choice}
+                  type="button"
+                  disabled={answer.isPending}
+                  onClick={() => answer.mutate({ id: g.id, choice })}
+                >
+                  {LABELS[choice]}
+                </button>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {data && (
+        <form
+          aria-label="New grant"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add.mutate({
+              repo,
+              roles: roles.length ? roles : ["*"],
+              kinds: kinds.length ? kinds : ["*"],
+              expires_at: hour ? new Date(Date.now() + 3600_000).toISOString() : null,
+              reason: "",
+            });
+          }}
+        >
+          <label>
+            Repo{" "}
+            <select value={repo} onChange={(e) => setRepo(e.target.value)}>
+              <option value="*">every repo</option>
+              {data.repos.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
+          <fieldset>
+            <legend>Roles (none picked: all)</legend>
+            {data.roles.map((r) => (
+              <label key={r}>
+                <input type="checkbox" checked={roles.includes(r)} onChange={() => toggle(roles, setRoles, r)} />{" "}
+                {r}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset>
+            <legend>Requests (none picked: all)</legend>
+            {data.kinds.map((k) => (
+              <label key={k}>
+                <input type="checkbox" checked={kinds.includes(k)} onChange={() => toggle(kinds, setKinds, k)} />{" "}
+                {k}
+              </label>
+            ))}
+          </fieldset>
+          <label>
+            <input type="checkbox" checked={hour} onChange={() => setHour(!hour)} /> for 1 hour only
+          </label>
+          <button type="submit" disabled={add.isPending}>
+            + Grant
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+// end yolo mode

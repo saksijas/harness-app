@@ -442,7 +442,8 @@ async def test_no_engine_is_an_error(sw):
 def test_tool_list_policy_and_prompt_agree():
     names = tuple(name for name, _, _ in TOOL_SPECS)
     assert names == TOOL_NAMES
-    assert names[-2:] == ("create_stack_review", "rerun_stack_review")
+    # yolo mode, a deliberate change: propose_grant follows them.
+    assert names[-3:-1] == ("create_stack_review", "rerun_stack_review")
     text = " ".join(system_prompt([]).split())
     for name in ("create_stack_review", "rerun_stack_review"):
         assert orchestrator_allows(f"{MCP_PREFIX}{name}", {}, [])

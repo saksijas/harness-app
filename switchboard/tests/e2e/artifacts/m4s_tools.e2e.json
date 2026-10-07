@@ -188,7 +188,8 @@
                 "mcp__switchboard__escalate_question",
                 "mcp__switchboard__deliver_linear_issue",
                 "mcp__switchboard__create_stack_review",
-                "mcp__switchboard__rerun_stack_review"
+                "mcp__switchboard__rerun_stack_review",
+                "mcp__switchboard__propose_grant"
               ],
               "mcp_servers": [
                 "switchboard"

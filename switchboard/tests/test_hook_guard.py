@@ -732,6 +732,7 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         "interrupt_run", "stop_run", "close_task", "reply_to_user",
         "create_delivery", "answer_question", "escalate_question",
         "deliver_linear_issue", "create_stack_review", "rerun_stack_review",
+        "propose_grant",  # yolo mode: a proposal; writes no configuration
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

@@ -54,6 +54,8 @@ TOOL_NAMES = [
     "deliver_linear_issue",
     # M4b Task 13, a deliberate change: read-only stack reviews.
     "create_stack_review", "rerun_stack_review",
+    # yolo mode, a deliberate change: proposes a grant; never grants one.
+    "propose_grant",
 ]  # fmt: skip
 
 

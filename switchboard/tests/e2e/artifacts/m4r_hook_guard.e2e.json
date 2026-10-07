@@ -191,6 +191,7 @@
           "deliver_linear_issue",
           "escalate_question",
           "interrupt_run",
+          "propose_grant",
           "reorder_queue",
           "reply_to_user",
           "rerun_stack_review",
