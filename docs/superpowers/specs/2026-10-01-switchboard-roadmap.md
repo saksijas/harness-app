@@ -735,6 +735,23 @@ operator. The final reviews and the fix round are recorded in the execution reco
 - **Open:** see the execution record ("Open items" and "For the final review"); the
   default executor stays `python` until real deliveries have run on LangGraph.
 
+### M4G — GitHub Issues intake
+
+Follow-up 010, after v1.0.0 (M1–M5 merged). Planned, **not built**. Design:
+[2026-10-07-switchboard-m4g-github-issues-intake-design.md](2026-10-07-switchboard-m4g-github-issues-intake-design.md);
+plan: [2026-10-07-switchboard-m4g-github-issues-intake.md](../plans/2026-10-07-switchboard-m4g-github-issues-intake.md)
+(15 tasks, six waves). GitHub issues take the same path as Linear issues: a
+`GitHubIssuesSource` behind M4's intake seam picks up open issues in repos with
+`github_issues: true` that carry the `switchboard` label and are assigned to the operator,
+auto-starts planning only when the operator added the label (anyone else's label waits for a
+Start tap), and hands agents a brief fenced as untrusted data with a Switchboard-written title.
+It reuses the M4L patterns (poller, intake states, journaled outbox, E2E worlds) in a parallel
+`github_issues/` package, adds no new secret (the gh token stays on the host), and takes
+migration 11. Write-back is three exactly-once comments (plan approved, PR opened, stopped);
+the PR body's `Closes #N` closes the issue on merge, and a `github_refs` freeze refusal stops
+any delivery's commit messages from closing other issues. The decisions made unattended are
+listed in the design (G1–G20) for review, with six open questions.
+
 ## Interfaces, verification, and defaults
 
 Extend task creation with mode and persona selections; expose persona CRUD, task outputs,
