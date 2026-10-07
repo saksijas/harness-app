@@ -223,7 +223,7 @@ test("scrolled up, a new reply does not move the view; Latest brings it back", a
   expect(await screen.findByText("three")).toBeInTheDocument();
   expect(scroller().scrollTop).toBe(100); // not moved
   const latest = screen.getByRole("button", { name: /Latest/ });
-  expect(latest).toHaveTextContent("1 new");
+  expect(latest).toHaveAccessibleName("Latest · 1 new");
   await userEvent.click(latest);
   expect(scroller().scrollTop).toBe(1000);
   expect(screen.queryByRole("button", { name: /Latest/ })).toBeNull();
