@@ -25,7 +25,7 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_M5_PORT);
 // task page shows the chip and the opened graph panel (m5-graph.png) and
 // Settings the acceptance table; back on the phone neither widens the page,
 // a long id or reason wraps; the review finishes and the chip reads
-// "finished". `npm run e2e:m5` builds first, then runs this. The project
+// "finished". `pnpm run e2e:m5` builds first, then runs this. The project
 // starts at phone width (390 px); the spec resizes the window where the
 // flow says desktop. UTC and en-US so every visible text is the same on any
 // host. Screenshots and the trace go to test-results/m5/ (git-ignored, kept,

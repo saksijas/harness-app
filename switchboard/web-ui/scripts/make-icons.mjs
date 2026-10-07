@@ -1,6 +1,6 @@
 // Writes the PWA icons (public/icons/icon-192.png, icon-512.png): a dark
 // square with three switch bars. Pure Node (zlib), no image tooling needed.
-// Run once with `npm run icons` and commit the PNGs.
+// Run once with `pnpm run icons` and commit the PNGs.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 

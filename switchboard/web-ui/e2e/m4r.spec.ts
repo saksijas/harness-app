@@ -23,7 +23,7 @@ import { type APIRequestContext, type Locator, type Page, chromium, expect, test
 
 type Step = { step: string } & Record<string, unknown>;
 
-const NO_CHROMIUM = "Chromium is not installed: run `npx playwright install chromium`";
+const NO_CHROMIUM = "Chromium is not installed: run `pnpm exec playwright install chromium`";
 if (!existsSync(chromium.executablePath())) {
   if (process.env.CI) throw new Error(`${NO_CHROMIUM} (required when CI is set)`);
   test.skip(true, NO_CHROMIUM);

@@ -22,7 +22,7 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_M4B_PORT);
 // reviewers' results filling live -> export -> a PR moves -> Check now ->
 // stale -> Rerun (refused until restacked) -> snapshot 2 running, against
 // the real daemon and stack-review engine (tests/e2e/m4b_server.py, on the
-// M4b E2E harness's StackWorld) serving the built dashboard. `npm run
+// M4b E2E harness's StackWorld) serving the built dashboard. `pnpm run
 // e2e:m4b` builds first, then runs this. Phone width (390 px) throughout.
 // Screenshots and the trace go to test-results/m4b/ (git-ignored, kept,
 // never compared); the facts go to tests/e2e/artifacts/m4b_browser.e2e.json

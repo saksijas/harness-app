@@ -19,7 +19,7 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_M4_PORT);
 
 // The M4 browser flow (Task 24) against the real daemon and delivery engine
 // (tests/e2e/m4_server.py, built on the M4 E2E harness) serving the built
-// dashboard. `npm run e2e:m4` builds first, then runs this. Phone width
+// dashboard. `pnpm run e2e:m4` builds first, then runs this. Phone width
 // (390 px) throughout. Screenshots and the trace go to test-results/m4/
 // (git-ignored, kept, never compared); the facts go to
 // tests/e2e/artifacts/m4_browser.e2e.json through the server.

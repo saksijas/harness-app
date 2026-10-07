@@ -21,7 +21,7 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_M4L_PORT);
 // Start -> plan gate -> approve -> reviewed PR, with the Linear write-back
 // rows, against the real daemon, delivery engine and Linear intake
 // (tests/e2e/m4l_server.py, on the M4L E2E harness with FakeLinear) serving
-// the built dashboard. `npm run e2e:m4l` builds first, then runs this. Phone
+// the built dashboard. `pnpm run e2e:m4l` builds first, then runs this. Phone
 // width (390 px) throughout. Screenshots and the trace go to
 // test-results/m4l/ (git-ignored, kept, never compared); the facts go to
 // tests/e2e/artifacts/m4l_browser.e2e.json through the server.

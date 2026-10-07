@@ -581,6 +581,8 @@ apt install git sudo python3 bubblewrap socat nftables curl
 curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 # Node.js 22.12 or later, only to build the dashboard (not needed at runtime):
 curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && apt install nodejs
+# pnpm comes from corepack (it ships with Node); web-ui/package.json pins the version:
+corepack enable
 node --version    # v22.12 or later (web-ui/package.json: engines.node >=22.12.0)
 ```
 
@@ -654,14 +656,14 @@ cd /opt/switchboard/app/switchboard
 UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv sync --frozen --no-dev
 install -D -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/claude \
   /opt/switchboard/claude/claude
-(cd web-ui && npm ci --ignore-scripts && npm run build)
+(cd web-ui && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
 ```
 
 The CLI is copied out of the virtualenv so `sbworker` runs a root-owned binary whose
 version matches the SDK. The dashboard is built into `web-ui/dist`, which the daemon
 serves under `/app/` (`dashboard_dir` in `switchboard.yaml` overrides the location);
 Node is needed only for this build. `--ignore-scripts`: no dependency needs an install
-script, so none runs as root. `npm run build` type-checks, builds, and fails if the
+script, so none runs as root. `pnpm run build` type-checks, builds, and fails if the
 service worker would ever answer `/api` requests (`scripts/check-sw.mjs`). Without a
 build the daemon still starts, `/` shows the M1 pages and `/app/` is 404;
 `switchboard doctor` FAILs its `dashboard` check.
@@ -2614,7 +2616,7 @@ cd /opt/switchboard/app && git pull
 cd switchboard && UV_PYTHON_INSTALL_DIR=/opt/switchboard/python uv sync --frozen --no-dev
 install -m 0755 .venv/lib/python3.13/site-packages/claude_agent_sdk/_bundled/claude \
   /opt/switchboard/claude/claude
-(cd web-ui && npm ci --ignore-scripts && npm run build)
+(cd web-ui && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
 systemctl restart switchboard
 ```
 
