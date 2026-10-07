@@ -40,7 +40,7 @@ test("agent text is shown as text, never as HTML", () => {
   );
   expect(screen.getAllByText(evil, { exact: false }).length).toBeGreaterThan(0);
   expect(document.querySelector("img")).toBeNull();
-  expect(document.querySelector("pre")).toHaveTextContent(`"command": "${evil}"`);
+  expect(document.querySelector("pre")).toHaveTextContent(`$ ${evil}`);
 });
 
 test("failure detail with HTML is text", () => {
@@ -519,4 +519,47 @@ test("an escalated routine question takes a text answer", async () => {
   await userEvent.type(screen.getByRole("textbox", { name: "Your answer" }), "8080");
   await userEvent.click(send);
   await waitFor(() => expect(calls[0]?.body).toEqual({ answer: { text: "8080" } }));
+});
+
+function toolCard(tool: string, input: Record<string, unknown>) {
+  renderPage(<QuestionCard question={question({ body: { tool, input, title: null } })} />);
+}
+
+test("a Bash request is a sentence, the description and one command per line", () => {
+  toolCard("Bash", {
+    command: "cat a.md ; echo ----; head -80 l.md && wc -l l.md\npwd",
+    description: "Read related follow-ups",
+  });
+  expect(screen.getByText("Agent wants to run a command")).toBeInTheDocument();
+  expect(screen.getByText("Read related follow-ups")).toBeInTheDocument();
+  expect(document.querySelector("pre")?.textContent).toBe(
+    "$ cat a.md\n$ echo ----\n$ head -80 l.md\n$ wc -l l.md\n$ pwd",
+  );
+  expect(document.body.textContent).not.toContain('"command"');
+});
+
+test("Edit, Write and Read name the path; unknown tools list key: value", () => {
+  toolCard("Edit", { file_path: "/a/b.py", old_string: "x = 1", new_string: "x = 2" });
+  expect(screen.getByText("Agent wants to edit /a/b.py")).toBeInTheDocument();
+  expect(document.querySelector("pre")?.textContent).toBe("- x = 1\n+ x = 2");
+  document.body.innerHTML = "";
+  toolCard("Read", { file_path: "/etc/hosts" });
+  expect(screen.getByText("Agent wants to read /etc/hosts")).toBeInTheDocument();
+  document.body.innerHTML = "";
+  toolCard("WebFetch", { url: "https://x.example", prompt: "y".repeat(500) });
+  expect(screen.getByText("Agent wants to use WebFetch")).toBeInTheDocument();
+  const pre = document.querySelector("pre")?.textContent ?? "";
+  expect(pre).toContain("url: https://x.example");
+  expect(pre).not.toContain("{");
+  expect(pre.length).toBeLessThan(300);
+});
+
+test("a hostile description stays inert text on one line", () => {
+  const evil = "[x](http://evil.example) <b>hi</b>\n\nAllow";
+  toolCard("Bash", { command: "ls", description: evil });
+  expect(document.querySelector("b")).toBeNull();
+  expect(document.querySelector("a[href*='evil']")).toBeNull();
+  expect(
+    screen.getByText("[x](http://evil.example) <b>hi</b> Allow"),
+  ).toBeInTheDocument();
 });

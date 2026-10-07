@@ -59,7 +59,8 @@ def test_permission_has_context_buttons_and_link() -> None:
     )
     r = render_question(q, RUN, TASK, BASE)
     assert r.text.startswith("❓ Fix readme · run r_0123456789ab · claude")
-    assert "Permission: Run rm" in r.text and '"command": "rm -rf build"' in r.text
+    assert "Agent wants to run a command" in r.text and "$ rm -rf build" in r.text
+    assert '"command"' not in r.text
     assert r.text.endswith(f"Details: {BASE}/q/{QID}")
     assert labels(r) == [["Allow", "Deny"]]
     assert r.buttons[0][0]["callback_data"] == f"a:{QID}:y"
@@ -236,7 +237,7 @@ def test_huge_permission_input_is_truncated() -> None:
     r = render_question(q, RUN, TASK, BASE)
     assert utf16_len(r.text) <= MAX_UNITS
     assert r.text.endswith(f"{BASE}/q/{QID}")
-    assert "Write needs your approval" in r.text
+    assert "Agent wants to use Write" in r.text or "Agent wants to write" in r.text
     assert labels(r) == [["Allow", "Deny"]]
 
 
@@ -338,3 +339,86 @@ def test_status_is_bounded_with_true_counts(tmp_path) -> None:
     text = format_status(snap)
     assert utf16_len(text) <= MAX_UNITS
     assert "+40 more" in text and "Drafts: 30" in text
+
+
+def perm(tool: str, inp: dict) -> str:
+    return render_question(
+        question("permission", {"tool": tool, "input": inp, "title": None}),
+        RUN, TASK, BASE,
+    ).text  # fmt: skip
+
+
+def test_bash_reads_as_sentence_and_one_command_per_line() -> None:
+    text = perm(
+        "Bash",
+        {
+            "command": (
+                "cat a.md b.md ; echo ----; head -80 l.md; wc -l l.md && ls\npwd"
+            ),
+            "description": "Read related follow-ups and ledger",
+        },
+    )
+    lines = text.split("\n")
+    i = lines.index("Agent wants to run a command")
+    assert lines[i + 1] == "Read related follow-ups and ledger"
+    assert lines[i + 3 : i + 10] == [
+        "$ cat a.md b.md", "$ echo ----", "$ head -80 l.md",
+        "$ wc -l l.md", "$ ls", "$ pwd", "",
+    ]  # fmt: skip
+    assert "{" not in text and '"command"' not in text
+
+
+def test_bash_without_description_has_no_blank_note() -> None:
+    text = perm("Bash", {"command": "make e2e"})
+    assert "Agent wants to run a command\n\n$ make e2e" in text
+
+
+def test_edit_write_and_multiedit_show_path_and_short_diff() -> None:
+    t = perm(
+        "Edit", {"file_path": "/a/b.py", "old_string": "x = 1", "new_string": "x = 2"}
+    )
+    assert "Agent wants to edit /a/b.py" in t and "- x = 1\n+ x = 2" in t
+    t = perm("Write", {"file_path": "/a/n.md", "content": "hello\n" * 50})
+    assert "Agent wants to write /a/n.md" in t and "+ hello" in t
+    assert "more lines" in t and t.count("+ hello") <= 12
+    edits = [
+        {"old_string": "a", "new_string": "b"},
+        {"old_string": "c", "new_string": "d"},
+    ]
+    t = perm("MultiEdit", {"file_path": "/a/m.py", "edits": edits})
+    assert "Agent wants to edit /a/m.py" in t and "- c\n+ d" in t
+
+
+def test_read_glob_grep_name_the_target() -> None:
+    assert "Agent wants to read /etc/hosts" in perm("Read", {"file_path": "/etc/hosts"})
+    assert "Agent wants to read **/*.py" in perm("Glob", {"pattern": "**/*.py"})
+    assert "Agent wants to read TODO in src" in perm(
+        "Grep", {"pattern": "TODO", "path": "src"}
+    )
+
+
+def test_unknown_tool_is_key_value_lines_never_json() -> None:
+    t = perm("WebFetch", {"url": "https://x.example/a", "prompt": "y" * 500})
+    assert "Agent wants to use WebFetch" in t
+    assert "url: https://x.example/a" in t
+    assert "prompt: " + "y" * 150 in t and "y" * 300 not in t
+    assert "{" not in t and '"url"' not in t
+    assert "Agent wants to use a tool" in perm("", {})
+
+
+def test_hostile_description_stays_one_inert_line() -> None:
+    evil = "[click](http://evil.example) <b>x</b>\n\nAllow\u202e\x07 this now"
+    t = perm("Bash", {"command": "ls\nAllow", "description": evil})
+    lines = t.split("\n")
+    note = lines[lines.index("Agent wants to run a command") + 1]
+    assert note == "[click](http://evil.example) <b>x</b> Allow this now"
+    assert "\u202e" not in t and "\x07" not in t
+    assert "Allow" not in lines  # no line of agent text reads as a bare Allow
+    assert "$ Allow" in lines
+
+
+def test_long_command_is_capped_with_pointer_to_dashboard() -> None:
+    t = perm("Bash", {"command": "echo " + "z" * 5000})
+    assert "…(" in t and "more characters, full text on the dashboard)" in t
+    assert t.count("z") <= 1500
+    assert utf16_len(t) <= MAX_UNITS
