@@ -110,10 +110,12 @@ export function Chat() {
           disabled={!page.orchestrator_on || post.isPending}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              submit();
-            }
+            // Enter sends; Shift+Enter is a new line. An IME composing (for
+            // example Japanese input) uses Enter to confirm, never to send.
+            if (event.key !== "Enter" || event.shiftKey) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            submit();
           }}
         />
         <button

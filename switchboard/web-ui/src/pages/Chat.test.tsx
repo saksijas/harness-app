@@ -174,3 +174,26 @@ test("the composer is locked while a message is being sent", async () => {
   expect(box).toBeEnabled();
   expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
 });
+
+// Operator 2026-10-06: Enter sends, Shift+Enter is a new line, and Enter while
+// an IME is composing (e.g. Japanese input) never sends half a word.
+test("Enter sends, Shift+Enter adds a line, IME Enter does not send", async () => {
+  const calls = mockApi({
+    "GET /api/conversation": () => json(page),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  const box = await screen.findByLabelText("Message to the orchestrator");
+  await userEvent.type(box, "line one{Shift>}{Enter}{/Shift}line two");
+  expect(box).toHaveValue("line one\nline two");
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  box.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true }),
+  );
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  await userEvent.type(box, "{Enter}");
+  await waitFor(() => expect(box).toHaveValue(""));
+  expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+    text: "line one\nline two",
+  });
+});
