@@ -6,7 +6,8 @@ import { keys, useOverview } from "../api/queries";
 import type { Overview as OverviewData } from "../api/types";
 import { Inbox } from "../components/Inbox";
 import { QueueList } from "../components/QueueList";
-import { ago, describeEvent } from "../lib/format";
+import { AgentsPanel } from "../components/AgentsPanel"; // agents-panel
+import { sortAgents } from "../lib/plainActivity"; // agents-panel
 import { step, useHotkeys } from "../lib/hotkeys";
 
 export function Overview() {
@@ -42,7 +43,7 @@ export function Overview() {
   });
 
   const needle = filter.trim().toLowerCase();
-  const runs = (overview.data?.runs ?? []).filter(
+  const runs = sortAgents(overview.data?.runs ?? []).filter( // agents-panel: waiting first
     (run) => !needle || `${run.title} ${run.id} ${run.status}`.toLowerCase().includes(needle),
   );
   const index = selected < 0 ? -1 : Math.min(selected, runs.length - 1);
@@ -81,29 +82,9 @@ export function Overview() {
             if (event.key === "Escape") event.currentTarget.blur();
           }}
         />
-        {runs.length === 0 && <p className="muted">No agents running.</p>}
-        <ul className="runs">
-          {runs.map((run, i) => (
-            <li key={run.id} className={i === index ? "selected" : undefined}>
-              <div className="row">
-                <Link to={`/runs/${run.id}`}>{run.title || run.id}</Link>
-                <span className={`badge status-${run.status}`}>{run.status}</span>
-              </div>
-              <div className="latest" aria-label={`Latest activity of ${run.title || run.id}`}>
-                {run.latest ? describeEvent(run.latest) : "—"}
-              </div>
-              <div className="muted small">
-                {run.runtime} · {run.account} · {ago(run.last_activity_at)}
-                {run.pending_question_id && (
-                  <>
-                    {" · "}
-                    <Link to={`/questions/${run.pending_question_id}`}>question waiting</Link>
-                  </>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        {/* agents-panel */}
+        <AgentsPanel runs={runs} selected={index} />
+        {/* end agents-panel */}
       </section>
 
       <section aria-labelledby="queue-heading">
