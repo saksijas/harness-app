@@ -297,6 +297,10 @@ class RunFacts:
     # M4S final fix A: B, secrets the run can read with no read sandbox at
     # all (Codex: `codex_readable`); they leave only through C.
     exposed_secrets: frozenset[str] = frozenset()
+    # yolo mode: the RunSpec's `yolo` (Claude runs of a `yolo: true` repo):
+    # every Bash command runs unasked (runtimes/policy.decide).
+    yolo: bool = False
+    # end yolo mode
 
 
 # --- Claude -----------------------------------------------------------------
@@ -490,12 +494,14 @@ def effective_claude(
     capability: str | None = None,
     environ: Mapping[str, str] | None = None,
     secrets: SecretSurface | None = None,
+    yolo: bool = False,  # yolo mode: the RunSpec's
 ) -> RunFacts:
     """RunFacts of a Claude session from the ClaudeAgentOptions a runtime
     built. `capability`: the RunSpec's (from the persona snapshot); None:
     read-only for every role but `builder`. `environ`: what the SDK merges
     under `options.env` (default os.environ). `secrets`: what must stay out
-    (secret_surface)."""
+    (secret_surface). `yolo`: the RunSpec's (the policy closure is not
+    readable from the options)."""
     capability = capability or ("build" if role == "builder" else "read_only")
     env = dict(options.env or {})
     widen: list[str] = []
@@ -590,6 +596,7 @@ def effective_claude(
         env_secrets=_secret_envs(effective, surface.envs),
         readable_secrets=frozenset(readable),
         widenings=tuple(widen),
+        yolo=yolo,  # yolo mode
     )
 
 
@@ -783,6 +790,11 @@ def external_of(
     out += [f"secret_env:{n}" for n in sorted(f.env_secrets)]
     out += [f"secret_readable:{x}" for x in sorted(f.readable_secrets)]
     out += list(f.widenings)
+    # yolo mode: unasked commands with a sandbox that could fall back to
+    # running them unsandboxed reach whatever the host reaches.
+    if f.yolo and not f.sandbox_ok:
+        out.append("yolo:bash_unasked_unsandboxed")
+    # end yolo mode
     return tuple(out)
 
 
@@ -792,7 +804,26 @@ def _sensitive(f: RunFacts) -> tuple[str, ...]:
         out += ["writes_worktree", "shared_git"]
     # M4S final fix A: what it can read with no read sandbox (Codex).
     out += [f"secret_readable:{x}" for x in sorted(f.exposed_secrets)]
+    # yolo mode: every command runs unasked, so a read-only role can write
+    # its own checkout through Bash (the sandbox lets it; nothing asks).
+    if f.yolo:
+        out.append("bash_unasked")
+        if not f.writes_worktree:
+            out.append("writes_checkout")
+    # end yolo mode
     return tuple(out)
+
+
+# yolo mode: the human step yolo takes away (every other gate stays).
+YOLO_LOST_GATES = frozenset({"operator_answers_asked_calls"})
+
+
+def _human_gate(f: RunFacts) -> tuple[str, ...]:
+    gates = HUMAN_GATES.get(f.role, ())
+    return tuple(g for g in gates if g not in YOLO_LOST_GATES) if f.yolo else gates
+
+
+# end yolo mode
 
 
 # M4S final fix A (C1)
@@ -825,7 +856,7 @@ def evaluate(
             *external_of(f, model_hosts, repo_hosts),
             *published_external(f.role, gated),  # M4S final fix A
         ),
-        human_gate=HUMAN_GATES.get(f.role, ()),
+        human_gate=_human_gate(f),  # yolo mode
     )
 
 

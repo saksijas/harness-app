@@ -49,7 +49,7 @@ from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
 # end M4S Task 11
 from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
-from switchboard.runtimes.policy import decide
+from switchboard.runtimes.policy import GRANT_ALLOWED, decide, excluded_programs
 from switchboard.runtimes.repo_context import CLAUDE_SETTING_SOURCES  # M4S Task 19
 from switchboard.runtimes.sandbox import isolation_options
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 5
@@ -573,6 +573,46 @@ class ClaudeRuntime:
 
     # end M4 Task 13a
 
+    # yolo mode
+    def _unsandboxed(self) -> frozenset[str] | None:
+        """What would run outside the Bash sandbox: its excluded programs;
+        None when there is no sandbox (no grant then covers a command)."""
+        if self.sandbox is None or not self.sandbox.enabled:
+            return None
+        return excluded_programs(self.sandbox.excluded_commands)
+
+    def _granted(self, spec: RunSpec) -> Callable[[str], str | None] | None:
+        """Core's permission grants for this run (RunManager.permission_grant),
+        or None when the callbacks have none (tests, the probe's fakes)."""
+        lookup = getattr(self.callbacks, "permission_grant", None)
+        if lookup is None:
+            return None
+
+        def granted(kind: str) -> str | None:
+            try:
+                return lookup(spec.run_id, kind)
+            except Exception:  # fail closed: ask the operator
+                log.exception("permission grants of %s unreadable", spec.run_id)
+                return None
+
+        return granted
+
+    async def _audit_grant(
+        self, spec: RunSpec, reason: str, tool_name: str, tool_input: dict[str, Any]
+    ) -> None:
+        """`permission.auto_allowed` (RunManager.permission_auto_allowed)."""
+        record = getattr(self.callbacks, "permission_auto_allowed", None)
+        if record is None:
+            return
+        try:
+            await record(
+                spec.run_id, reason.removeprefix(GRANT_ALLOWED), tool_name, tool_input
+            )
+        except Exception:
+            log.exception("could not audit a granted call of %s", spec.run_id)
+
+    # end yolo mode
+
     async def _can_use_tool(
         self,
         spec: RunSpec,
@@ -599,7 +639,14 @@ class ClaudeRuntime:
             spec.capability,
             allow_git=allow_git,
             worker_tool=spec.routine_tool,  # M4 Task 13a
+            granted=self._granted(spec),  # yolo mode
+            unsandboxed=self._unsandboxed(),  # yolo mode
         )
+        # yolo mode: Core's audit trail, one event per call a grant answered
+        # (here, where the question would have been raised).
+        if decision.kind == "allow" and decision.reason.startswith(GRANT_ALLOWED):
+            await self._audit_grant(spec, decision.reason, tool_name, tool_input)
+        # end yolo mode
         if decision.kind == "allow":
             return PermissionResultAllow()
         if decision.kind == "deny":

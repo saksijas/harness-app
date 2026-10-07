@@ -630,6 +630,11 @@ class RepoConfig(BaseModel):
     # M4S Task 20: fixture paths the pre-PR exfiltration scan skips.
     exfil_scan: ExfilScanConfig = Field(default_factory=ExfilScanConfig)
     # end M4S Task 20
+    # yolo mode: Claude runs of this repo's tasks run every Bash command
+    # unasked (inside the Bash sandbox; runtimes/policy.decide). Off by
+    # default; doctor WARNs per repo with it on.
+    yolo: bool = False
+    # end yolo mode
 
     @field_validator("github")
     @classmethod

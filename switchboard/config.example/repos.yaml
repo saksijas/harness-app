@@ -47,6 +47,28 @@ repos: []
 #     # file; a change refuses the run until you pin again. An npx/uvx launcher
 #     # or a command inside a worktree or /tmp cannot be pinned.
 #     # allow_mcp: false  # true lets this repo's pinned MCP servers run
+#     # --- Yolo mode ------------------------------------------------------------
+#     # SECURITY: with yolo: true, Claude runs of this repo's tasks (builder,
+#     # planner, reviewer, stack reviewer, manual runs) run EVERY Bash command
+#     # without asking you, chained ones included, like
+#     # `claude --dangerously-skip-permissions` inside the sandbox. A prompt
+#     # injection in an issue, PR or repo file can then run any command the
+#     # sandbox allows: it can rewrite the worktree and reach the hosts in
+#     # egress.hosts. On a laptop without worker_user those commands run as
+#     # you (the sandbox's denyRead still hides your credential locations).
+#     # Still in place: the Claude Bash sandbox, the egress allowlist, the
+#     # credential scrub and read confinement; web tools stay denied; edits
+#     # outside the worktree, a changed-skill Skill call, a command in
+#     # sandbox.excluded_commands and any command while the sandbox is off
+#     # still ask; every operator gate (plan, CI/agent config, exfil scan,
+#     # hooks, stall and cap questions) is unchanged and Core alone publishes.
+#     # Codex is unchanged (a Codex approval runs OUTSIDE its sandbox, so it
+#     # always asks), and the orchestrator is never in yolo. yolo: true is the
+#     # config-level permission grant (app, *, *); narrower grants live in the
+#     # dashboard (Settings > Permission grants), /grants and `switchboard
+#     # grants`. Each call a grant answers is a `permission.auto_allowed` event
+#     # on the run's timeline; doctor WARNs `yolo <alias>` while it is on.
+#     # yolo: false
 #     # --- Egress (M4S) ------------------------------------------------------
 #     # The exact hosts this repo's builder may reach besides the model hosts:
 #     # its namespace's proxy on a server, its Claude Bash sandbox everywhere.

@@ -3,6 +3,7 @@ import re
 import shlex
 import stat
 import string
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -396,6 +397,118 @@ def _skills_changed(cwd: Path) -> bool:
 # end M4R final fix S-A
 
 
+# yolo mode
+# Permission grants (core/grants.py; `repos.yaml` `yolo: true` is the
+# config-level grant (repo, *, *)). A grant turns exactly one answer around:
+# an `ask` whose request kind it covers becomes an allow, with no question.
+# Never a deny (web tools, a read-only role's edit) and never these asks,
+# which no grant covers (`request_kind` is None): a Skill call (the changed-
+# skill hook-guard check), AskUserQuestion, Switchboard's worker tool, an edit
+# outside the worktree or into a protected dir, a read outside the worktree,
+# and a Bash command that would run outside the Claude Bash sandbox (an
+# excluded command, `dangerouslyDisableSandbox`, any command while the
+# sandbox is off, and, read-only with unpinned git, any git command). Codex
+# never consults this (an approval there runs outside its sandbox), nor does
+# the orchestrator (orchestrator/policy.py).
+REQUEST_KINDS = ("bash", "edit_in_worktree", "read", "other_tool")
+GRANT_ALLOWED = "grant:"  # Decision.reason prefix of a grant's allow
+BASH_TOOLS = frozenset({"Bash", "BashOutput", "KillShell"})
+NEVER_GRANTED = frozenset({"Skill", "AskUserQuestion", WORKER_TOOL_ID, *WEB_TOOLS})
+ASK_UNSANDBOXED = (
+    "no permission grant covers this command: it would run outside the Claude"
+    " Bash sandbox (sandbox off, an excluded command, or an escape flag)"
+)
+_WORDS = re.compile(r"[A-Za-z0-9_.+-]+")
+_QUOTES = re.compile(r"[\\'\"]")
+Granted = Callable[[str], "str | None"]  # request kind -> grant id or None
+
+
+def excluded_programs(patterns: Any) -> frozenset[str]:
+    """The program names of `sandbox.excluded_commands` entries (`docker`,
+    `docker:*`, `/usr/bin/docker compose` -> docker), as doctor reads them."""
+    out: set[str] = set()
+    for pattern in patterns or ():
+        words = str(pattern).split()
+        if words:
+            name = Path(words[0].removesuffix(":*").rstrip("*")).name
+            if name:
+                out.add(name)
+    return frozenset(out)
+
+
+def _bash_in_sandbox(
+    tool_input: dict[str, Any], unsandboxed: frozenset[str] | None, allow_git: bool
+) -> bool:
+    command = tool_input.get("command")
+    if unsandboxed is None or not isinstance(command, str) or not command.strip():
+        return False
+    if tool_input.get("dangerouslyDisableSandbox"):
+        return False
+    # Every word of the command, quotes and escapes dropped, paths split:
+    # `d"ocker"`, `/usr/bin/docker` and `x && docker` all name docker.
+    words = set(_WORDS.findall(_QUOTES.sub("", command).replace("/", " ")))
+    if words & unsandboxed:
+        return False
+    return allow_git or "git" not in words
+
+
+def _in_worktree(cwd: Path, raw: Any) -> bool:
+    """Inside the worktree after resolving symlinks; protected dirs allowed
+    (reads only). Never raises."""
+    if not isinstance(raw, str) or raw.startswith("~"):
+        return False
+    try:
+        joined = Path(raw) if Path(raw).is_absolute() else cwd / raw
+        return joined.resolve().is_relative_to(cwd.resolve())
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def request_kind(
+    tool_name: str,
+    tool_input: dict[str, Any],
+    cwd: Path,
+    *,
+    unsandboxed: frozenset[str] | None,
+    allow_git: bool = True,
+) -> str | None:
+    """The grant kind of one asked call, or None when no grant may cover it."""
+    if tool_name in NEVER_GRANTED or not isinstance(tool_input, dict):
+        return None
+    if tool_name in BASH_TOOLS:
+        if tool_name != "Bash":
+            return "bash"  # its own background shell's output / stop
+        ok = _bash_in_sandbox(tool_input, unsandboxed, allow_git)
+        return "bash" if ok else None
+    if tool_name in EDIT_TOOLS:
+        paths = [tool_input[k] for k in PATH_KEYS if k in tool_input]
+        try:
+            ok = bool(paths) and all(
+                isinstance(p, str) and is_path_inside(cwd, p) for p in paths
+            )
+        except (OSError, ValueError, RuntimeError):
+            ok = False
+        return "edit_in_worktree" if ok else None
+    if tool_name in READ_TOOLS:
+        paths = [tool_input[k] for k in PATH_KEYS if k in tool_input]
+        if not all(_in_worktree(cwd, p) for p in paths):
+            return None
+        for key in PATTERN_KEYS:
+            value = tool_input.get(key)
+            if value is not None and (
+                not isinstance(value, str)
+                or value.startswith("~")
+                or Path(value).is_absolute()
+                or ".." in value
+            ):
+                return None
+        return "read"
+    return "other_tool"
+
+
+# end yolo mode
+
+
 def decide(
     tool_name: str,
     tool_input: dict[str, Any],
@@ -405,6 +518,8 @@ def decide(
     *,
     allow_git: bool = True,
     worker_tool: bool = False,  # M4 Task 13a
+    granted: Granted | None = None,  # yolo mode
+    unsandboxed: frozenset[str] | None = None,  # yolo mode: None = no sandbox
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -413,7 +528,41 @@ def decide(
     repo's real config (see core.worktrees.readonly_git_env), so no `git`
     command is auto-allowed. `worker_tool=True`: the run was given
     Switchboard's own `ask_orchestrator` server (RunSpec.routine_tool).
+    `granted` (yolo mode): the run's permission grants, asked with the
+    request kind of an `ask` (`request_kind`); a grant id turns it into an
+    allow with reason GRANT_ALLOWED + id. `unsandboxed`: the sandbox's
+    excluded programs; None: the sandbox is off.
     """
+    # yolo mode
+    d = _decide(
+        tool_name, tool_input, cwd, commands, capability,
+        allow_git=allow_git, worker_tool=worker_tool,
+    )  # fmt: skip
+    if granted is None or d.kind != "ask":
+        return d
+    kind = request_kind(
+        tool_name, tool_input, cwd, unsandboxed=unsandboxed, allow_git=allow_git
+    )
+    grant = granted(kind) if kind is not None else None
+    if grant:
+        return Decision("allow", GRANT_ALLOWED + grant)
+    if tool_name == "Bash" and kind is None:
+        return Decision("ask", d.reason or ASK_UNSANDBOXED)
+    return d
+
+
+def _decide(
+    tool_name: str,
+    tool_input: dict[str, Any],
+    cwd: Path,
+    commands: tuple[str, ...],
+    capability: str,
+    *,
+    allow_git: bool,
+    worker_tool: bool,
+) -> Decision:
+    """`decide` without grants (the rules before them, unchanged)."""
+    # end yolo mode
     if tool_name == "AskUserQuestion":
         return Decision("allow")  # routed to the operator by the runtime itself
     # M4S Task 5: the web tools are off for every role (spec §4), before any

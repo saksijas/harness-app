@@ -501,6 +501,7 @@ class _RoleWorld:
         self.environ = environ
         self.egress = _ProbeEgress(config)
         self.claude_options: list[Any] = []
+        self.grants: Sequence[Any] = ()  # yolo mode: assess(grants=)
         sink = self.claude_options
         self.claude = _CaptureClaude.for_config(
             config,
@@ -534,6 +535,20 @@ def _hosts(config: Config, repo_alias: str | None) -> tuple[frozenset[str], ...]
     extras = set(s.sandbox.network_allowed_domains)
     repo = next((r for r in config.repos if r.alias == repo_alias), None)
     return model, frozenset(extras | set(repo.egress.hosts if repo else ()))
+
+
+# yolo mode
+def _yolo(world: "_RoleWorld", role: str, runtime: str, alias: str) -> bool:
+    """Bash runs unasked for this role on this repo: its `yolo: true` or a
+    grant in force covering Bash (core/grants.py). Never Codex."""
+    repo = next((r for r in world.config.repos if r.alias == alias), None)
+    return runtime == "claude" and (
+        (repo is not None and repo.yolo)
+        or any(g.covers(alias, role, "bash") for g in world.grants)
+    )
+
+
+# end yolo mode
 
 
 def _pinned(spec: RunSpec | None) -> frozenset[str]:
@@ -593,6 +608,7 @@ async def _probe_role(
                 capability=spec.capability,
                 environ=environ,
                 secrets=secrets,
+                yolo=_yolo(world, role, runtime, alias),  # yolo mode
             )
         else:
             conn = world.codex.conns[run.id]
@@ -1344,6 +1360,7 @@ async def assess(
     wake_probe: bool = True,
     wakes: Sequence[str | None] = NON_USER_WAKES,
     platform: str = sys.platform,  # M4S final fix A: validation's sandbox
+    grants: Sequence[Any] = (),  # yolo mode: core/grants.Grant in force
 ) -> Assessment:
     """Every role's verdict, in a stable order: each worker role in `roles`
     on each runtime of `runtimes` that has an account (a builder on every
@@ -1370,6 +1387,7 @@ async def assess(
         environ=environ,
         codex_config_read=codex_config_read,
     )
+    world.grants = tuple(grants)  # yolo mode
     verdicts: list[RoleVerdict] = []
     gated = published.probe_channels()  # M4S final fix A
     try:
@@ -1387,7 +1405,13 @@ async def assess(
                 continue
             # end M4S final fix A
             for runtime in _available(config, runtimes):
-                for alias in aliases if role == "builder" else aliases[:1]:
+                # yolo mode: the other roles on every yolo repo too (their
+                # runs there are judged differently).
+                yolo = [r.alias for r in config.repos if r.yolo]
+                yolo += [g.repo for g in grants if g.repo in aliases]
+                some = list(dict.fromkeys([*aliases[:1], *yolo]))
+                for alias in aliases if role == "builder" else some:
+                    # end yolo mode
                     try:
                         v = await _probe_role(
                             world, role, runtime, alias, secrets, gated
