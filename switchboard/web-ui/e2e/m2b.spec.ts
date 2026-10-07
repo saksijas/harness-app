@@ -186,7 +186,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByText(/^Working:/)).toHaveCount(0);
   steps.push({
     step: "7 the orchestrator's reply streams into the chat",
-    conversation: await conversation.locator("li p").allInnerTexts(),
+    conversation: await conversation.locator(".msg-text").allInnerTexts(), // chat UI: the message text
   });
 
   // 8. On a phone: three tasks queued, the first starts (one slot, the idle

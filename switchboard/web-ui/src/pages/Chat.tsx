@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, unwrap } from "../api/client";
 import { keys, useApprovals, useConversation, useInbox } from "../api/queries";
 import type {
@@ -14,15 +14,33 @@ import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/Approval
 import { QuestionCard } from "../components/QuestionCard";
 import { useHotkeys } from "../lib/hotkeys";
 // end chat approvals
+import { ChatSearch } from "../components/chat/ChatSearch";
+import { Composer } from "../components/chat/Composer";
+import { type MessageView, MessageRow } from "../components/chat/MessageRow";
+import { useThreadScroll } from "../components/chat/useThreadScroll";
+import { type Entry, buildRows, foldProtected, openingTarget, shouldFold } from "../lib/chatModel";
+import { readSeen, writeSeen } from "../lib/chatSeen";
+import {
+  type Send,
+  newSend,
+  reconcileSends,
+  retrySend,
+  sendFailed,
+  sendPosted,
+} from "../lib/chatSend";
+import { dayKey } from "../lib/chatTime";
 import { describeEvent } from "../lib/format";
 import { useLiveEvents } from "../live/LiveEvents";
 
 /** The orchestrator conversation (Telegram and dashboard messages alike).
- * Message text is untrusted: React text only.
+ * Message text is untrusted: your own is React text; the orchestrator's goes
+ * through the safe Markdown renderer (text only, no HTML).
  *
- * chat approvals: the thread also holds the approval cards (permission
- * questions, from Core's data only), the "Always allow" confirmations and
- * the other questions waiting on the operator, in time order. `a` / `d`
+ * The page is one full-height column: header, the scrolling thread, the
+ * docked composer. The thread holds the messages (grouped, with local times
+ * and day separators) and, in time order, the approval cards (chat
+ * approvals): permission questions from Core's data only, the "Always allow"
+ * confirmations and the other questions waiting on the operator. `a` / `d`
  * answer the newest pending card while the composer is empty and not
  * focused. */
 export function Chat() {
@@ -88,113 +106,321 @@ export function Chat() {
     return () => clearTimeout(timer);
   }, [working]);
 
-  const post = useMutation({
-    mutationFn: (message: string) => unwrap(api.POST("/api/chat", { body: { text: message } })),
-    // The composer is locked while sending, so the text is still the sent one.
-    onSuccess: () => setText(""),
-    onSettled: () => void client.invalidateQueries({ queryKey: keys.conversation }),
-  });
   const loadOlder = useMutation({
     mutationFn: (before: string) =>
       unwrap(api.GET("/api/conversation", { params: { query: { before, limit: 50 } } })),
     onSuccess: (page) => {
+      scroll.keepPlace(); // before the older messages are merged in
       setThread((current) => merge(current, page.messages, "older"));
       setOlderCursor(page.next_before ?? null);
     },
   });
 
+  const page = conversation.data;
+  // Until the first merge lands (one effect later) show the page itself.
+  const shown = useMemo(
+    () => (thread.order.length ? thread.order.map((id) => thread.byId.get(id)!) : (page?.messages ?? [])),
+    [thread, page?.messages],
+  );
+
+  // Optimistic sends: a message shows the moment it is sent, with Retry if it
+  // fails, and goes when the server's own copy arrives.
+  const [sends, setSends] = useState<Send[]>([]);
+  const counter = useRef(0);
+  const dispatch = async (send: Send) => {
+    try {
+      await unwrap(api.POST("/api/chat", { body: { text: send.text } }));
+      setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "the message was not sent";
+      setSends((cur) => cur.map((s) => (s.id === send.id ? sendFailed(s, reason) : s)));
+    } finally {
+      void client.invalidateQueries({ queryKey: keys.conversation });
+    }
+  };
+  const submit = () => {
+    const body = text.trim();
+    if (!body || !page?.orchestrator_on) return;
+    counter.current += 1;
+    const send = newSend(`s${counter.current}`, body, new Date().toISOString(), [...shown, ...sends]);
+    setSends((cur) => [...cur, send]);
+    setText("");
+    void dispatch(send);
+  };
+  const retry = (id: string) => {
+    const failed = sends.find((s) => s.id === id);
+    if (!failed) return;
+    const again = retrySend(failed);
+    setSends((cur) => cur.map((s) => (s.id === id ? again : s)));
+    void dispatch(again);
+  };
+  useEffect(() => {
+    setSends((cur) => {
+      const next = reconcileSends(cur, shown, Date.now());
+      return next.length === cur.length ? cur : next;
+    });
+  }, [shown]);
+  const anyPosted = sends.some((s) => s.status === "posted");
+  useEffect(() => {
+    if (!anyPosted) return;
+    const timer = setTimeout(
+      () => setSends((cur) => reconcileSends(cur, shown, Date.now() + 1)),
+      61_000,
+    );
+    return () => clearTimeout(timer);
+  }, [anyPosted, shown]);
+
+  // What the reader had seen when the chat opened, and the messages loaded
+  // at that moment: replies newer than that are "unread", the opening
+  // position is their divider, and the day they sit in stays open.
+  const [seenAtOpen] = useState<number | null>(readSeen);
+  const opening = useRef<Set<string> | null>(null);
+  if (opening.current === null && shown.length) {
+    opening.current = new Set(shown.map((m) => `m:${m.id}`));
+  }
+
+  const views = new Map<string, MessageView>();
+  const entries: Entry[] = [];
+  for (const m of shown) {
+    const key = `m:${m.id}`;
+    const mine = m.direction === "user_to_orch";
+    views.set(key, { key, at: m.created_at, mine, text: m.text, channel: m.channel });
+    entries.push({
+      key,
+      at: m.created_at,
+      sender: mine ? "mine" : "theirs",
+      text: m.text,
+      unread:
+        !mine &&
+        seenAtOpen !== null &&
+        (opening.current?.has(key) ?? false) &&
+        Date.parse(m.created_at) > seenAtOpen,
+    });
+  }
+  const newestAt = entries.reduce((max, e) => (e.at > max ? e.at : max), "");
+  for (const s of sends) {
+    const key = `s:${s.id}`;
+    const at = newestAt > s.at ? newestAt : s.at; // a pending send is the newest
+    views.set(key, { key, at, mine: true, text: s.text, send: s });
+    entries.push({ key, at, sender: "mine", text: s.text, local: true });
+  }
+  const cards = new Map<string, Item>();
+  for (const item of items) {
+    cards.set(item.key, item);
+    entries.push({ key: item.key, at: item.at, sender: "card", waiting: item.waiting > 0 });
+  }
+  const waiting = items.reduce((sum, item) => sum + item.waiting, 0);
+
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
+  const rows = buildRows(entries, { now: new Date().toISOString(), toggled });
+  const keep = foldProtected(entries);
+  const target = openingTarget(entries);
+
+  const newestTheirs = entries.reduce(
+    (max, e) => (e.sender === "theirs" ? Math.max(max, Date.parse(e.at)) : max),
+    0,
+  );
+  const [seenThrough, setSeenThrough] = useState<number | null>(seenAtOpen);
+  const scroll = useThreadScroll({
+    ready: shown.length > 0,
+    opening: target,
+    token: `${rows.length}:${rows.at(-1)?.key ?? ""}`,
+    onBottom: () => {
+      if (newestTheirs > 0) {
+        setSeenThrough(newestTheirs);
+        writeSeen(newestTheirs);
+      }
+    },
+  });
+  const unseen = entries.filter(
+    (e) => e.sender === "theirs" && Date.parse(e.at) > (seenThrough ?? newestTheirs),
+  ).length;
+
+  // Search over the loaded messages; a tap jumps to the result in context.
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hit, setHit] = useState<string | null>(null);
+  const pick = (key: string, at: string) => {
+    setToggled((cur) => ({ ...cur, [dayKey(at)]: true }));
+    setUnfolded((cur) => new Set(cur).add(key));
+    setSearching(false);
+    setHit(key);
+  };
+  useEffect(() => {
+    if (!hit) return;
+    scroll.reveal(hit);
+    const timer = setTimeout(() => setHit(null), 2500);
+    return () => clearTimeout(timer);
+  }, [hit, scroll.reveal]);
+
+  // One polite announcement per new reply (the list itself is not live).
+  const [announced, setAnnounced] = useState("");
+  const lastReply = useRef<string | null | undefined>(undefined);
+  const newestReply = [...shown].reverse().find((m) => m.direction === "orch_to_user");
+  useEffect(() => {
+    if (!shown.length) return;
+    const id = newestReply?.id ?? null;
+    if (lastReply.current !== undefined && id !== lastReply.current && newestReply) {
+      setAnnounced(`Orchestrator: ${newestReply.text.slice(0, 140)}`);
+    }
+    lastReply.current = id;
+  }, [shown, newestReply]);
+
+  // The chat takes the height under the top bar; the page itself never scrolls.
+  useLayoutEffect(() => {
+    const bar = document.querySelector<HTMLElement>(".top");
+    const set = () =>
+      document.documentElement.style.setProperty("--top-h", `${bar?.offsetHeight ?? 96}px`);
+    set();
+    window.addEventListener("resize", set);
+    return () => {
+      window.removeEventListener("resize", set);
+      document.documentElement.style.removeProperty("--top-h");
+    };
+  }, []);
+
   if (conversation.isPending) return <p className="muted">Loading…</p>;
   if (conversation.isError) return <p role="alert">{conversation.error.message}</p>;
-  const page = conversation.data;
-  const cursor = olderCursor === undefined ? page.next_before : olderCursor;
-  // Until the first merge lands (one effect later) show the page itself.
-  const shown = thread.order.length
-    ? thread.order.map((id) => thread.byId.get(id)!)
-    : page.messages;
-  // chat approvals: messages and cards in one thread, in time order (a
-  // message and a card at the same second: the message first).
-  const entries: { at: string; rank: number; node: ReactNode }[] = [
-    ...shown.map((m) => ({
-      at: m.created_at,
-      rank: 0,
-      node: (
-        <li key={m.id} className={m.direction === "user_to_orch" ? "mine" : "theirs"}>
-          <p>{m.text}</p>
-          <span className="muted small">
-            {m.channel} · {m.created_at.slice(11, 16)}
-          </span>
+  const cursor = olderCursor === undefined ? page!.next_before : olderCursor;
+  const off = !page!.orchestrator_on;
+
+  const renderRow = (row: (typeof rows)[number]): ReactNode => {
+    if (row.type === "day") {
+      return (
+        <li key={row.key} className="day">
+          <button
+            type="button"
+            aria-expanded={row.open}
+            onClick={() => setToggled((cur) => ({ ...cur, [row.dayKey]: !row.open }))}
+          >
+            {row.label}
+            {row.count > 0 && ` · ${row.count} ${row.count === 1 ? "message" : "messages"}`}{" "}
+            {row.open ? "▾" : "▸"}
+          </button>
         </li>
-      ),
-    })),
-    ...items.map((item) => ({ at: item.at, rank: 1, node: item.render(setExpanded) })),
-  ];
-  entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.rank - b.rank));
-  // end chat approvals
-  const submit = () => {
-    if (text.trim() && !post.isPending) post.mutate(text.trim());
+      );
+    }
+    if (row.type === "unread") {
+      return (
+        <li key={row.key} className="unread-divider" data-key="unread">
+          {row.count} new
+        </li>
+      );
+    }
+    const view = views.get(row.key);
+    if (view) {
+      const foldable = shouldFold(view.text, keep.has(row.key));
+      return (
+        <MessageRow
+          key={row.key}
+          message={view}
+          first={row.first}
+          last={row.last}
+          foldable={foldable}
+          folded={foldable && !unfolded.has(row.key)}
+          onToggleFold={() =>
+            setUnfolded((cur) => {
+              const next = new Set(cur);
+              if (!next.delete(row.key)) next.add(row.key);
+              return next;
+            })
+          }
+          hit={hit === row.key}
+          onRetry={() => retry(view.send!.id)}
+          onDiscard={() => setSends((cur) => cur.filter((s) => s.id !== view.send!.id))}
+        />
+      );
+    }
+    const card = cards.get(row.key);
+    if (!card) return null;
+    return (
+      <li
+        key={row.key}
+        className={card.notice ? "approval-item notice" : "approval-item"}
+        data-key={row.key}
+        data-waiting={card.waiting > 0 ? "true" : undefined}
+      >
+        {card.render(setExpanded)}
+      </li>
+    );
   };
 
   return (
     <section className="chat" aria-labelledby="chat-heading">
-      <h2 id="chat-heading">Orchestrator</h2>
-      {!page.orchestrator_on && (
-        <p role="status" className="muted">
+      <div className="chat-head">
+        <h2 id="chat-heading">Orchestrator</h2>
+        <button
+          type="button"
+          aria-expanded={searching}
+          onClick={() => setSearching((s) => !s)}
+        >
+          Search chat
+        </button>
+      </div>
+      {searching && (
+        <ChatSearch
+          entries={entries}
+          query={query}
+          onQuery={setQuery}
+          onPick={pick}
+          canLoadOlder={cursor != null}
+        />
+      )}
+      {off && (
+        <p role="status" className="muted chat-status">
           The orchestrator is off. Questions and runs still work here.
         </p>
       )}
-      {cursor != null && (
-        <button type="button" disabled={loadOlder.isPending} onClick={() => loadOlder.mutate(cursor)}>
-          Load older
+      {waiting > 0 && (
+        <button type="button" className="need-strip" onClick={() => scroll.revealWaiting()}>
+          {waiting} {waiting === 1 ? "question needs" : "questions need"} you
         </button>
       )}
-      {loadOlder.error && <p role="alert">{loadOlder.error.message}</p>}
-      <ol className="messages" aria-label="Conversation">
-        {entries.map((e) => e.node)}
-      </ol>
-      {/* chat approvals */}
-      {newest && (
-        <p className="muted small hint">
-          <kbd>a</kbd> allow · <kbd>d</kbd> deny the newest request (while the message box is empty)
-        </p>
-      )}
-      {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
-      {/* end chat approvals */}
-      {working && (
-        <p className="muted small" role="status">
-          Working: {working}
-        </p>
-      )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <textarea
-          aria-label="Message to the orchestrator"
-          rows={3}
-          maxLength={32000}
-          value={text}
-          disabled={!page.orchestrator_on || post.isPending}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            // Enter sends; Shift+Enter is a new line. An IME composing (for
-            // example Japanese input) uses Enter to confirm, never to send.
-            if (event.key !== "Enter" || event.shiftKey) return;
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            event.preventDefault();
-            submit();
-          }}
-        />
-        <button
-          type="submit"
-          className="primary"
-          disabled={!page.orchestrator_on || !text.trim() || post.isPending}
-        >
-          Send
-        </button>
-      </form>
-      {post.error && <p role="alert">{post.error.message}</p>}
+      <div className="chat-body">
+        <div className="chat-scroll" ref={scroll.ref} onScroll={scroll.onScroll}>
+          {cursor != null && (
+            <button
+              type="button"
+              disabled={loadOlder.isPending}
+              onClick={() => {
+                scroll.keepPlace();
+                loadOlder.mutate(cursor);
+              }}
+            >
+              Load older
+            </button>
+          )}
+          {loadOlder.error && <p role="alert">{loadOlder.error.message}</p>}
+          <ol className="messages" aria-label="Conversation">
+            {rows.map(renderRow)}
+          </ol>
+        </div>
+        {!scroll.atBottom && (
+          <button type="button" className="primary jump" onClick={scroll.jumpToLatest}>
+            Latest ↓{unseen > 0 ? ` · ${unseen} new` : ""}
+          </button>
+        )}
+      </div>
+      <div className="sr-only" aria-live="polite">
+        {announced}
+      </div>
+      <div className="chat-status">
+        {/* chat approvals */}
+        {newest && (
+          <p className="muted small hint">
+            <kbd>a</kbd> allow · <kbd>d</kbd> deny the newest request (while the message box is empty)
+          </p>
+        )}
+        {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
+        {/* end chat approvals */}
+        {working && (
+          <p className="muted small" role="status">
+            Working: {working}
+          </p>
+        )}
+      </div>
+      <Composer value={text} onChange={setText} onSend={submit} off={off} />
     </section>
   );
 }
@@ -243,8 +469,12 @@ export interface Pending {
 type Expand = (update: (current: Set<string>) => Set<string>) => void;
 
 interface Item {
+  key: string;
   at: string;
   pending: Pending | null;
+  /** How many questions this item asks of the operator (0 for a notice). */
+  waiting: number;
+  notice?: boolean;
   render: (expand: Expand) => ReactNode;
 }
 
@@ -269,14 +499,15 @@ export function approvalItems(
   }
   for (const n of data?.notices ?? []) {
     items.push({
+      key: `n:${n.id}`,
       at: n.at,
       pending: null,
+      waiting: 0,
+      notice: true,
       render: () => (
-        <li key={`n:${n.id}`} className="approval-item notice">
-          <p className="muted small" role="status">
-            {n.text}
-          </p>
-        </li>
+        <p className="muted small" role="status">
+          {n.text}
+        </p>
       ),
     });
   }
@@ -287,13 +518,11 @@ export function approvalItems(
     if (cardIds.has(q.id) || (q.kind === "permission" && q.run_id)) continue;
     if (q.kind === "routine" && q.body.escalated !== true) continue;
     items.push({
+      key: `q:${q.id}`,
       at: q.created_at,
       pending: null,
-      render: () => (
-        <li key={`q:${q.id}`} className="approval-item">
-          <QuestionCard question={q} />
-        </li>
-      ),
+      waiting: 1,
+      render: () => <QuestionCard question={q} />,
     });
   }
   return items;
@@ -301,30 +530,29 @@ export function approvalItems(
 
 function groupItem(g: ApprovalGroupData, cards: ApprovalCardData[]): Item {
   return {
+    key: `g:${g.key}`,
     at: g.created_at,
     pending: { at: g.created_at, ids: g.question_ids },
+    waiting: g.question_ids.length,
     render: (expand) => (
-      <li key={`g:${g.key}`} className="approval-item">
-        <ApprovalGroup
-          group={g}
-          cards={cards}
-          expanded={false}
-          onExpand={() => expand((s) => new Set(s).add(g.key))}
-        />
-      </li>
+      <ApprovalGroup
+        group={g}
+        cards={cards}
+        expanded={false}
+        onExpand={() => expand((s) => new Set(s).add(g.key))}
+      />
     ),
   };
 }
 
 function cardItem(c: ApprovalCardData): Item {
+  const pending = c.status === "pending";
   return {
+    key: `c:${c.question_id}`,
     at: c.created_at,
-    pending: c.status === "pending" ? { at: c.created_at, ids: [c.question_id] } : null,
-    render: () => (
-      <li key={`c:${c.question_id}`} className="approval-item">
-        <ApprovalCard card={c} />
-      </li>
-    ),
+    pending: pending ? { at: c.created_at, ids: [c.question_id] } : null,
+    waiting: pending ? 1 : 0,
+    render: () => <ApprovalCard card={c} />,
   };
 }
 

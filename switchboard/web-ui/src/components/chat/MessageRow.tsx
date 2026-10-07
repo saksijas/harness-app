@@ -1,0 +1,93 @@
+import type { Send } from "../../lib/chatSend";
+import { clock, fullStamp } from "../../lib/chatTime";
+import { Markdown } from "../../lib/markdown";
+
+/** One message in the thread. Yours is a soft green bubble on the right
+ * (plain text); the orchestrator's is full width and renders light, safe
+ * Markdown (text only: no raw HTML, https links with rel=noopener
+ * noreferrer, see lib/markdown.tsx). The sender label sits at the top of a
+ * group and the local time after its last message; a grouped-away label stays
+ * for screen readers. */
+export interface MessageView {
+  key: string;
+  at: string;
+  mine: boolean;
+  text: string;
+  channel?: string;
+  send?: Send;
+}
+
+export function MessageRow({
+  message,
+  first,
+  last,
+  foldable,
+  folded,
+  onToggleFold,
+  hit,
+  onRetry,
+  onDiscard,
+}: {
+  message: MessageView;
+  first: boolean;
+  last: boolean;
+  foldable: boolean;
+  folded: boolean;
+  onToggleFold: () => void;
+  hit: boolean;
+  onRetry: () => void;
+  onDiscard: () => void;
+}) {
+  const who = message.mine ? "You" : "Orchestrator";
+  const send = message.send;
+  const classes = [
+    "msg",
+    message.mine ? "mine" : "theirs",
+    first ? "first" : "",
+    last ? "last" : "",
+    send ? send.status : "",
+    hit ? "hit" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const via = message.channel === "telegram" ? " · via Telegram" : "";
+  return (
+    <li className={classes} data-key={message.key}>
+      {first ? (
+        <p className="msg-meta who">{who}</p>
+      ) : (
+        <span className="sr-only">{who}: </span>
+      )}
+      <div className={folded ? "msg-text folded" : "msg-text"}>
+        {message.mine ? message.text : <Markdown text={message.text} />}
+      </div>
+      {foldable && (
+        <button type="button" className="msg-fold" aria-expanded={!folded} onClick={onToggleFold}>
+          {folded ? "Show more" : "Show less"}
+        </button>
+      )}
+      {send && send.status !== "failed" && <p className="msg-state">Sending…</p>}
+      {send?.status === "failed" && (
+        <div className="msg-state">
+          <p role="alert">Not sent: {send.error}</p>
+          <div className="actions">
+            <button type="button" onClick={onRetry}>
+              Retry
+            </button>
+            <button type="button" onClick={onDiscard}>
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+      {last && !send && (
+        <p className="msg-meta when">
+          <time dateTime={message.at} title={fullStamp(message.at)}>
+            {clock(message.at)}
+          </time>
+          {via}
+        </p>
+      )}
+    </li>
+  );
+}

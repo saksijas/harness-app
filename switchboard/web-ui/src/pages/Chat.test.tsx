@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { event, message } from "../test/fixtures";
@@ -120,8 +120,12 @@ test("a refused message keeps the text and shows the reason", async () => {
   const box = await screen.findByLabelText("Message to the orchestrator");
   await userEvent.type(box, "hello");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  // The message stays in the thread as "Not sent", with the reason and Retry.
   expect(await screen.findByRole("alert")).toHaveTextContent("the orchestrator is off");
-  expect(box).toHaveValue("hello");
+  const list = screen.getByRole("list", { name: "Conversation" });
+  expect(within(list).getByText("hello")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  expect(box).toHaveValue("");
 });
 
 test("Load older keeps the boundary message when new ones arrive", async () => {
@@ -145,7 +149,7 @@ test("Load older keeps the boundary message when new ones arrive", async () => {
   );
   expect(await screen.findByText("msg 5")).toBeInTheDocument();
   const list = screen.getByRole("list", { name: "Conversation" });
-  expect(Array.from(list.querySelectorAll("li p")).map((p) => p.textContent)).toEqual([
+  expect(Array.from(list.querySelectorAll(".msg-text")).map((p) => p.textContent)).toEqual([
     "msg 1",
     "msg 2",
     "msg 3",
@@ -154,7 +158,7 @@ test("Load older keeps the boundary message when new ones arrive", async () => {
   ]);
 });
 
-test("the composer is locked while a message is being sent", async () => {
+test("a message shows at once and the composer stays usable while it is sent", async () => {
   let release: () => void = () => {};
   const calls = mockApi({
     "GET /api/conversation": () => json(page),
@@ -165,14 +169,17 @@ test("the composer is locked while a message is being sent", async () => {
   });
   renderPage(<Chat />);
   const box = await screen.findByLabelText("Message to the orchestrator");
-  await userEvent.type(box, "first{Control>}{Enter}{/Control}");
-  await waitFor(() => expect(box).toBeDisabled());
-  await userEvent.type(box, " more");
-  expect(box).toHaveValue("first");
-  act(() => release());
-  await waitFor(() => expect(box).toHaveValue(""));
+  await userEvent.type(box, "first{Enter}");
+  // Shown at once, marked as sending; the box is empty and still enabled.
+  const list = screen.getByRole("list", { name: "Conversation" });
+  expect(within(list).getByText("first")).toBeInTheDocument();
+  expect(within(list).getByText("Sending…")).toBeInTheDocument();
   expect(box).toBeEnabled();
-  expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  expect(box).toHaveValue("");
+  await userEvent.type(box, "second{Enter}");
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
+  expect(within(list).getAllByText("Sending…")).toHaveLength(2);
+  act(() => release());
 });
 
 // Operator 2026-10-06: Enter sends, Shift+Enter is a new line, and Enter while

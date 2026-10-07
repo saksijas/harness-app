@@ -1,0 +1,53 @@
+import { useLayoutEffect, useRef } from "react";
+
+/** The docked composer. It grows with the text up to six lines (the CSS caps
+ * the height), then scrolls inside itself. Enter sends; Shift+Enter is a new
+ * line; an IME composing (for example Japanese input) uses Enter to confirm,
+ * never to send. */
+export function Composer({
+  value,
+  onChange,
+  onSend,
+  off,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onSend: () => void;
+  off: boolean;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !el.scrollHeight) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return (
+    <form
+      className="composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSend();
+      }}
+    >
+      <textarea
+        ref={box}
+        aria-label="Message to the orchestrator"
+        rows={1}
+        maxLength={32000}
+        value={value}
+        disabled={off}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.shiftKey) return;
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          onSend();
+        }}
+      />
+      <button type="submit" className="primary" disabled={off || !value.trim()}>
+        Send
+      </button>
+    </form>
+  );
+}

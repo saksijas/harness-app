@@ -183,10 +183,13 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   await page.getByRole("button", { name: "Send" }).click();
   const conversation = page.getByRole("list", { name: "Conversation" });
   await expect(conversation.getByText(/^Started the delivery\./)).toBeVisible();
+  // Chat UI: the newest message and the docked composer are both on screen.
+  await expect(conversation.getByText(/^Started the delivery\./)).toBeInViewport();
+  await expect(page.getByLabel("Message to the orchestrator")).toBeInViewport();
   await checkPage(page, "chat", pages);
   steps.push({
     step: "1 the chat request starts a delivery and the orchestrator answers",
-    conversation: await conversation.locator("li p").allInnerTexts(),
+    conversation: await conversation.locator(".msg-text").allInnerTexts(), // chat UI: the message text
   });
 
   // 2. The planner hands in plan v1 (HTML in its text); the gate waits under

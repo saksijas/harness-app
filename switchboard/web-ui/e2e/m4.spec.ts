@@ -125,10 +125,15 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   await page.getByRole("button", { name: "Send" }).click();
   const conversation = page.getByRole("list", { name: "Conversation" });
   await expect(conversation.getByText(/^Started the delivery\./)).toBeVisible();
+  // Chat UI: the newest message and the docked composer are both on screen,
+  // and only the thread scrolls (the page itself does not).
+  await expect(conversation.getByText(/^Started the delivery\./)).toBeInViewport();
+  await expect(page.getByLabel("Message to the orchestrator")).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
   await checkPage(page, "chat", pages);
   steps.push({
     step: "1 the chat request starts a delivery and the orchestrator answers",
-    conversation: await conversation.locator("li p").allInnerTexts(),
+    conversation: await conversation.locator(".msg-text").allInnerTexts(), // chat UI: the message text
   });
 
   // 2. The planner hands in plan v1; the gate shows under "Needs you" live.
