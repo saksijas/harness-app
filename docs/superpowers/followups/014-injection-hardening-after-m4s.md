@@ -34,3 +34,5 @@ The report confirms that M4S matches where the field has converged: Rule of Two,
 | Size caps on untrusted input (denial-of-wallet). Partly built already: M4L briefs are capped at 32k characters | S | GitInject |
 
 Tool gateway items (Code Mode CLI, response projection and redaction) are in [012](012-tool-gateway.md).
+
+**Draft plans (agent-written, not reviewed):** [plans/followups/README.md](../plans/followups/README.md)

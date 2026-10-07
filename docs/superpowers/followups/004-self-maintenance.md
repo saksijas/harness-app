@@ -41,3 +41,5 @@ Scheduled **maintenance jobs**. Each one is a Switchboard workflow (read-only by
 - 003: self-improvement (the same delivery pipeline, different input)
 - 002: deferred items (suite speed, macOS sandbox)
 - The post-implementation cleanup after M5, which is the first manual run of the dead-code job
+
+**Draft plans (agent-written, not reviewed):** [plans/followups/README.md](../plans/followups/README.md)
