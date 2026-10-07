@@ -21,3 +21,5 @@ One scheduler across Claude and Codex accounts that knows which key is free, bac
 - **Capacity view.** One view (dashboard and Telegram `status`) shows every account's window, used and remaining capacity, and reset time.
 - **429s.** A 429 mid-run marks the account as cooling and resumes on another eligible account, never a builder account for review.
 - **Empty windows.** When the whole runtime is empty, waiting tasks are listed once in Telegram with their resume time.
+
+**Draft design and plan (agent-written, not reviewed):** [plans/followups/2026-10-07-followup-007-quota-scheduler-draft.md](../plans/followups/2026-10-07-followup-007-quota-scheduler-draft.md)

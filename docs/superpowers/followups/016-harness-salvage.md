@@ -172,3 +172,5 @@ Also worth a look soon, because each is small: the `monthly_spend` and model-spe
 - [012 tool gateway](012-tool-gateway.md): command cards, `--help` data, secrets by reference.
 - [014 injection hardening](014-injection-hardening-after-m4s.md): confirmed commands, timeouts test.
 - [Harness reference folder](../reference/harness/README.md): prompts, roles, configs and the 45 restored docs.
+
+**Draft design and plan (agent-written, not reviewed):** [plans/followups/2026-10-07-followup-016-harness-salvage-draft.md](../plans/followups/2026-10-07-followup-016-harness-salvage-draft.md)
