@@ -24,7 +24,45 @@ Flaws found in those 227 watchers:
 | watches comments only, ignoring checks | 10 |
 | misses inline (review-thread) comments | 8 |
 
-The operator wants the same audit run on **this** machine's history, and wants one correct, reusable watcher instead.
+The operator wants one correct, reusable watcher instead. The same audit was run on **this** machine; see the next section.
+
+## Audit on this machine (2026-10-07)
+
+Run from a `jo-loans` Claude Code session. The full agent reports and the token-counting scripts sit in that session's temporary scratchpad; copy them somewhere permanent if they're needed later.
+
+**Findings**
+- **Nobody asked for any of it.** The operator never asked an agent to babysit or watch a PR; the agents built pollers unprompted.
+- **About 10 separate implementations** (9 built, 1 proposed), none reusing another:
+  - **7 Claude Code sessions with ad-hoc pollers** (31 scripts). Sessions: `710e8089`, `bff23b48`, `0c034b45`, `8da82f82`, `0daafbd0`, `b7fc8e29`, `1050f55a`.
+  - **Harness orchestrator "CI custody":** about 20k lines of code plus 32k lines of tests, in 6 stacked layers (`ci_window`, `ci_settlement`, `github`, `operator_notify`, `ci_watch_followup`, `watches`).
+  - The copy of it in harness-app (imported 2026-09-30, deleted in the cleanup on 2026-10-06).
+  - This follow-up (proposal only).
+- **All 9 that ran had visible flaws.**
+  - **The session pollers:**
+    - hit the 10-minute Bash cap and were killed;
+    - ended silently or expired;
+    - claimed green too early;
+    - put duplicate watchers on one PR;
+    - reported stale results;
+    - none stops on merge or close, and none reads review comments.
+  - **Harness:**
+    - **False "CI green" on `jo-loans`.** The repo is configured `ci: none`, so 6 PRs (#4069, #4101, #4104, #4106, #4130, #4133) were marked resolved without CI ever being checked, and the notifier would have worded that "CI green".
+    - **No limits:** no timeout or backoff by default, and watches never expire.
+    - **Blind spots:** it misses runs that finish between ticks, and ignores the branch's required checks.
+    - **Refused the job:** it refused the `jo-loans` watch on 2026-10-05.
+- **Cost at API prices** (cache writes estimated):
+  - about **$69** for the 7 pollers (a lower bound);
+  - about **$97** for all CI-status checks across 36 sessions;
+  - about **$6–9** for the Hermes side;
+  - about **$7** for writing this proposal.
+
+  Most of the cost is **cache reads**: every poll tick re-reads a large session context. The cost of building Harness's CI custody isn't measured (it was built in a teammate's sessions).
+
+**Requirements this adds to "What done looks like" below:**
+- a hard **timeout**;
+- **stop on merge or close**;
+- **wait for the branch's required checks**, and treat a repo with no CI as "no CI", never as "green";
+- **run outside the main agent session**, so no model re-reads its context for each poll.
 
 ## Today
 
