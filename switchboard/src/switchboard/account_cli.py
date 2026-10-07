@@ -1,7 +1,10 @@
 """`switchboard account ...` commands: list, check, login, disable, enable (M3c).
 
-- `list` reads Core only (no probe: it works while a provider is down) and
-  prints no path, token or fingerprint beyond 8 characters.
+- `list` probes every account now (Fix accounts-live: a saved verdict is
+  never shown as current), each within the probe timeout, and marks each
+  line `live`, or `last checked <time>` when its probe failed (it still
+  works while a provider is down). It prints no path, token or fingerprint
+  beyond 8 characters.
 - `check` probes now through the real HealthMonitor rules (duplicate, drift,
   re-enable of a probe-disabled account); `--accept-login` first makes a
   pending login change the baseline.
@@ -33,6 +36,7 @@ from switchboard.config import AccountConfig, Config
 from switchboard.core import account_state as st
 from switchboard.core import capacity
 from switchboard.core.account_health import AccountProber
+from switchboard.core.account_state import ProbeResult  # Fix accounts-live
 from switchboard.core.account_status import AccountStatus, account_status
 from switchboard.core.health_monitor import (  # M3c final fixes
     LOGGED_OUT,
@@ -50,7 +54,8 @@ LOGIN_VERIFIED = "login verified by the operator"
 
 # M3c Task 6 fixes: each command's --help text, with its exit codes.
 DESCRIPTIONS = {
-    "list": "Show each account's status, usage and fix line. Never probes.\n\n"
+    "list": "Probe each account now and show its status, usage and fix line,\n"
+    "marked live, or `last checked <time>` when the probe failed.\n\n"
     "exit codes: 0 always; 2 on a usage error or when the database cannot be opened\n"
     "(run it as the daemon user)",
     "check": "Probe logins now (all accounts, or ALIAS) and print each status.\n\n"
@@ -106,7 +111,25 @@ def _usage_text(s: st.AccountState) -> str:
     return ", ".join(parts) or "-"
 
 
-def _rows(core: Core, configured: set[str], hint: str) -> list[dict[str, str | None]]:
+# Fix accounts-live
+def _checked(result: ProbeResult | None, before: tuple[str, str] | None) -> str:
+    """`live` when this probe answered (logged in or not); else when the
+    last verdict a probe gave (`st.last_verdict`, read before it) was taken."""
+    if result is not None and result.status in ("ok", "auth"):
+        return "live"
+    return f"last checked {before[1]}" if before else "never checked"
+
+
+# end Fix accounts-live
+
+
+def _rows(
+    core: Core,
+    configured: set[str],
+    hint: str,
+    results: Mapping[str, ProbeResult] | None = None,  # Fix accounts-live
+    before: Mapping[str, tuple[str, str] | None] | None = None,
+) -> list[dict[str, str | None]]:
     now = core.clock()
     rows: list[dict[str, str | None]] = []
     for s in st.list_states(core):
@@ -123,6 +146,10 @@ def _rows(core: Core, configured: set[str], hint: str) -> list[dict[str, str | N
                 "fix": status.fix,
                 "warning": status.warning,  # M3c Task 6 fixes
                 "fingerprint": (s.fingerprint or "")[:8] or None,
+                # Fix accounts-live
+                "checked": _checked(
+                    (results or {}).get(s.alias), (before or {}).get(s.alias)
+                ),
             }
         )
     return rows
@@ -152,7 +179,11 @@ def _print_check(core: Core, aliases: Sequence[str], hint: str) -> bool:
         all_ok &= ok
         lines = _fix_lines(status)
         if lines:
-            print(f"{alias}: {status.label}")
+            # Fix accounts-live: a detail that carries no command of its own
+            # ("not logged in") says why.
+            why = s.health_detail if s.health == "auth" else None
+            why = f" ({why})" if why and "fix:" not in why else ""
+            print(f"{alias}: {status.label}{why}")
             print("\n".join(lines))
         else:
             label = "ok" if ok else status.label
@@ -255,20 +286,27 @@ def run(
         st.set_disabled(core, alias, True, args.reason or "")
         print(f"disabled {alias}")
         return 0
+    prober = prober or AccountProber(config)
+    # M3c Task 6 fixes: the monitor's fix lines name this config dir.
+    monitor = HealthMonitor(core, config.accounts, prober, config_hint=config_hint)
     if cmd == "list":
-        rows = _rows(core, set(known), config_hint)
+        # Fix accounts-live: probe now; a failed probe keeps (and names the
+        # time of) the last verdict a probe gave.
+        before = {a: st.last_verdict(core.conn, a) for a in known}
+        results = asyncio.run(monitor.check())
+        rows = _rows(core, set(known), config_hint, results, before)
         if args.json:
             print(json.dumps(rows))
             return 0
         for r in rows:
-            print(f"{r['alias']:<14}{r['provider']:<8}{r['status']:<40}{r['usage']}")
+            print(
+                f"{r['alias']:<14}{r['provider']:<8}{r['status']:<40}"
+                f"{r['usage']:<24}{r['checked']}"
+            )
             lines = _fix_lines(AccountStatus(r["status"], r["fix"], r["warning"]))
             if lines:
                 print("\n".join(lines))
         return 0
-    prober = prober or AccountProber(config)
-    # M3c Task 6 fixes: the monitor's fix lines name this config dir.
-    monitor = HealthMonitor(core, config.accounts, prober, config_hint=config_hint)
     if cmd == "check":
         if args.accept_login:
             try:

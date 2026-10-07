@@ -11,6 +11,31 @@ function Command({ text }: { text: string }) {
   );
 }
 
+// Settings cards fit: the server's off fix is "<command>, then <step>";
+// the code block holds the command alone (with `--config <dir>`, so a copied
+// line runs as written), the step follows as plain text.
+const LOGIN = /^(?:.*\s)?switchboard linear login$/;
+
+function splitFix(fix: string): { command: string; then: string | null } {
+  const cut = fix.indexOf(", then ");
+  if (cut < 0) return { command: fix, then: null };
+  let command = fix.slice(0, cut).trim();
+  if (LOGIN.test(command)) command = `${command} --config <dir>`;
+  const rest = fix.slice(cut + 2).trim();
+  return { command, then: /[.!?]$/.test(rest) ? rest : `${rest}.` };
+}
+
+function Fix({ text }: { text: string }) {
+  const { command, then } = splitFix(text);
+  return (
+    <>
+      <Command text={command} />
+      {then && <p className="muted small">{then}</p>}
+    </>
+  );
+}
+// end Settings cards fit
+
 /** M4L final fixes (8): which repository takes which team's (and
  * project's) issues, from GET /api/repos; plain text. */
 function Mapping() {
@@ -71,7 +96,7 @@ export function LinearCard() {
           {s.fix && (
             <>
               <p className="muted small">Run this in a terminal on the host:</p>
-              <Command text={s.fix} />
+              <Fix text={s.fix} />
             </>
           )}
         </>
@@ -84,7 +109,7 @@ export function LinearCard() {
               : "Linear: not signed in"}
           </p>
           {!s.signed_in && s.problem && <p className="warn small">{s.problem}</p>}
-          {!s.signed_in && s.fix && <Command text={s.fix} />}
+          {!s.signed_in && s.fix && <Fix text={s.fix} />}
           <dl className="facts">
             <div>
               <dt>Last poll</dt>

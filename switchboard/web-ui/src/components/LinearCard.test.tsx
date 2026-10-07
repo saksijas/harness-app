@@ -30,15 +30,36 @@ function card(): HTMLElement {
   return screen.getByRole("region", { name: "Linear" });
 }
 
-test("off: 'Linear is off' and the login command as copyable code; no Poll now", async () => {
+// Settings cards fit: the off hint put prose ("then restart the daemon")
+// inside the code block, so a copied line did not run. Failure modes: the
+// code block holds more than the command; the command lacks `--config
+// <dir>`; the follow-up step is lost instead of shown as plain text; a
+// server fix that has no follow-up is split or changed.
+test("off: 'Linear is off', the login command alone as code, then plain text; no Poll now", async () => {
   mockApi({ "GET /api/linear": () => json(linearOff()) });
   renderPage(<LinearCard />);
   expect(await screen.findByText("Linear is off (linear_config_dir is not set)")).toBeInTheDocument();
-  const command = within(card()).getByText("switchboard linear login, then restart the daemon");
+  const command = within(card()).getByText("switchboard linear login --config <dir>");
   expect(command.tagName).toBe("CODE");
+  expect(command.textContent).toBe("switchboard linear login --config <dir>");
   expect(command.parentElement?.tagName).toBe("PRE");
   expect(command.parentElement).toHaveClass("command");
+  const after = within(card()).getByText("then restart the daemon.");
+  expect(after.tagName).toBe("P");
+  expect(after.closest("pre")).toBeNull();
+  expect(card().querySelector("pre")?.textContent).not.toMatch(/restart/);
   expect(within(card()).queryByRole("button")).toBeNull();
+});
+
+test("off: a server fix that already names the config dir keeps it", async () => {
+  mockApi({
+    "GET /api/linear": () =>
+      json({ ...linearOff(), fix: "switchboard linear login --config /etc/sb, then restart the daemon" }),
+  });
+  renderPage(<LinearCard />);
+  const command = await within(card()).findByText("switchboard linear login --config /etc/sb");
+  expect(command.tagName).toBe("CODE");
+  expect(within(card()).getByText("then restart the daemon.")).toBeInTheDocument();
 });
 
 test("on and signed in: who, workspace, last poll, open deliveries", async () => {

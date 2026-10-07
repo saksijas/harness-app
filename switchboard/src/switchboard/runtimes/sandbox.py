@@ -12,7 +12,11 @@ from switchboard.config import SandboxConfig
 from switchboard.runtimes.egress import EgressPlan, hop_env, proxy_port  # M4S Task 11
 
 # M4S Task 19
-from switchboard.runtimes.env import MODEL_CREDENTIAL_ENVS, scrubbed_overrides
+from switchboard.runtimes.env import (
+    MODEL_CREDENTIAL_ENVS,
+    SECURESTORAGE_ENV,  # Fix accounts-live
+    scrubbed_overrides,
+)
 from switchboard.runtimes.repo_context import claude_env, claude_settings
 
 # end M4S Task 19
@@ -140,6 +144,7 @@ def isolation_options(
     # end M4S Task 11
     env = {
         "CLAUDE_CONFIG_DIR": str(config_dir),
+        SECURESTORAGE_ENV: str(config_dir),  # Fix accounts-live
         **scrubbed_overrides(),
         **hop_env(egress),  # M4S Task 11: {} without a server plan
     }

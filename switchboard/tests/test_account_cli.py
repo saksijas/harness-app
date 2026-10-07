@@ -13,8 +13,9 @@ Failure modes pinned here (written before the code):
 4. re-logging an alias into a different account is drift with the
    `--accept-login` fix, not silently adopted; `--accept-login` without an
    alias or without a pending change exits 2 and changes nothing;
-5. `list` never probes (it must work while a provider is down) and never
-   prints a path, a token or a fingerprint beyond 8 characters;
+5. `list` shows a saved verdict as current (Fix accounts-live: it probes
+   every account now; test_account_live has the rest), and it never prints a
+   path, a token or a fingerprint beyond 8 characters;
 6. `enable` on an unknown alias still prints `unknown account: X`, exit 2;
 7. `disable` sets the operator flag, which a good probe never clears, and
    `enable` clears it;
@@ -236,7 +237,7 @@ def test_login_env_is_an_allowlist(tmp_path, monkeypatch):
         assert leaked == []
 
 
-def test_list_never_probes_and_shows_fix_lines(tmp_path, capsys):
+def test_list_probes_now_and_shows_fix_lines(tmp_path, capsys):
     cfg = setup(tmp_path)
     assert (
         main(
@@ -254,13 +255,18 @@ def test_list_never_probes_and_shows_fix_lines(tmp_path, capsys):
     )
     assert main(["account", "list", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out
-    assert "claude-a" in out and "ready" in out
+    # Fix accounts-live: claude-a was never logged in; the probe says so now
+    # (it read "ready" from the saved, never-probed row before).
+    assert "claude-a" in out and "needs login" in out and "ready" not in out
+    assert f"fix: switchboard account login claude-a --config {cfg}" in out
     assert (
         "disabled" in out
         and f"fix: switchboard account enable claude-b --config {cfg}" in out
     )
     assert str(tmp_path / "claude-a") not in out  # no account directories
-    assert calls(tmp_path, "claude-a") == [] and calls(tmp_path, "claude-b") == []
+    probe = ["auth", "status", "--json"]
+    assert [c["args"] for c in calls(tmp_path, "claude-a")] == [probe]
+    assert [c["args"] for c in calls(tmp_path, "claude-b")] == [probe]
 
 
 def test_list_json_has_no_paths_and_short_fingerprints(tmp_path, monkeypatch, capsys):
@@ -658,7 +664,12 @@ def test_accept_login_is_one_transaction(tmp_path, monkeypatch, capsys):
 def test_drift_without_a_pending_login_says_run_check(tmp_path, monkeypatch, capsys):
     cfg, core = logged_in(tmp_path, monkeypatch, capsys)
     st.record_health(core, "claude-a", "drift", "the login changed")
+    # Fix accounts-live: `list` probes now; a probe that cannot run keeps the
+    # saved (flagged) verdict, which is what this test reads.
+    cli = tmp_path / "claude"
+    cli.chmod(0o644)
     main(["account", "list", "--config", str(cfg)])
+    cli.chmod(0o755)
     out = capsys.readouterr().out
     assert f"fix: switchboard account check claude-a --config {cfg}" in out
     assert "--accept-login" not in out

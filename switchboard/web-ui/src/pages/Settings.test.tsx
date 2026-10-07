@@ -34,6 +34,21 @@
  *     forever; or polling stops but the row stays disabled for good.
  * 12. Checking account B clears A's "checking…" (A can be clicked again:
  *     double probe) or replaces A's error.
+ *
+ * Settings cards fit (desktop, ~2000 px; the operator's first local run):
+ * 13. "Check now" breaks mid-word ("Chec / k now"): the cell's
+ *     `overflow-wrap: anywhere` reaches the button, which has no nowrap.
+ * 14. An alias breaks mid-word ("claude- / b") for the same reason.
+ * 15. The fix command sits inside the narrow State cell and, with
+ *     `overflow-wrap: anywhere` on every cell, wraps letter by letter down a
+ *     column a few characters wide. It must be its own full-width line under
+ *     the row (one cell spanning every column), the command in code style
+ *     (only the code may wrap anywhere), with a copy button that copies the
+ *     command alone (never the "fix:" label).
+ * 16. A cooldown's override and its warning lose their labels when moved.
+ * 17. The Accounts card is the narrow column (3fr / 2fr) while it holds the
+ *     six-column table; a table too wide for its card widens the page
+ *     instead of scrolling inside the card (390 px phone included).
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -67,6 +82,19 @@ function row(alias: string): HTMLElement {
   const tr = cell.closest("tr");
   if (!tr) throw new Error(`no row for ${alias}`);
   return tr;
+}
+
+/** The full-width fix line under an account's row (Settings cards fit). */
+function fixRow(alias: string): HTMLElement {
+  const next = row(alias).nextElementSibling;
+  if (!(next instanceof HTMLElement) || !next.classList.contains("fix-row")) {
+    throw new Error(`no fix line under ${alias}`);
+  }
+  return next;
+}
+
+function hasFixRow(alias: string): boolean {
+  return row(alias).nextElementSibling?.classList.contains("fix-row") ?? false;
 }
 
 test("shows the login, capacity, account states, repositories and version", async () => {
@@ -183,19 +211,20 @@ test("shows health status, usage and a fix line with Check now, and keeps old pa
   expect(within(row("claude-a")).getByText("ready")).toBeInTheDocument();
   expect(within(row("claude-a")).getByText("logged in")).toBeInTheDocument();
   expect(within(row("claude-b")).getByText("needs login")).toBeInTheDocument();
-  expect(within(row("claude-b")).getByText("fix: switchboard account login claude-b")).toBeInTheDocument();
+  expect(fixRow("claude-b")).toHaveTextContent("fix: switchboard account login claude-b");
   // Health detail is text, never markup.
   expect(within(row("claude-b")).getByText("<b>not logged in</b>")).toBeInTheDocument();
   expect(container.querySelector("td b")).toBeNull();
   expect(within(row("claude-c")).getByText("needs re-login")).toBeInTheDocument(); // M2b fallback
   // A cooldown ends by itself: the clear-cooldown command is an override, not a fix.
   expect(within(row("codex-a")).getByText("cooling (weekly) until Oct 09 09:00Z")).toBeInTheDocument();
-  expect(within(row("codex-a")).queryByText(/^fix:/)).toBeNull();
-  expect(within(row("codex-a")).getByText(/comes back by itself/)).toBeInTheDocument();
+  expect(within(fixRow("codex-a")).queryByText(/^fix:/)).toBeNull();
+  expect(within(fixRow("codex-a")).getByText(/comes back by itself/)).toBeInTheDocument();
   // Fix lines (with --config) are rendered as the server sent them.
-  expect(
-    within(row("codex-a")).getByText("override: switchboard account enable codex-a --clear-cooldown --config /etc/sb"),
-  ).toBeInTheDocument();
+  expect(fixRow("codex-a")).toHaveTextContent(
+    "override: switchboard account enable codex-a --clear-cooldown --config /etc/sb",
+  );
+  expect(hasFixRow("claude-a")).toBe(false); // ready: no fix line
   expect(screen.queryByText(/account login claude-a/)).toBeNull();
   expect(container.textContent).not.toContain("/home/me");
   expect(container.textContent).not.toContain("abcd1234");
@@ -282,16 +311,16 @@ test("the accounts table keeps explicit table roles for its phone card layout", 
   // Explicit, not implicit: CSS display:block on a phone drops the implicit ones.
   expect(table).toHaveAttribute("role", "table");
   const groups = table.querySelectorAll("thead, tbody");
-  expect(groups).toHaveLength(2);
+  expect(groups).toHaveLength(1 + 4); // Settings cards fit: one row group per account
   for (const g of groups) expect(g).toHaveAttribute("role", "rowgroup");
   const rows = table.querySelectorAll("tr");
-  expect(rows).toHaveLength(5);
+  expect(rows).toHaveLength(5 + 2); // Settings cards fit: plus the fix lines of claude-b and codex-a
   for (const r of rows) expect(r).toHaveAttribute("role", "row");
   const headers = table.querySelectorAll("th");
   expect(headers).toHaveLength(6);
   for (const h of headers) expect(h).toHaveAttribute("role", "columnheader");
   const cells = table.querySelectorAll("td");
-  expect(cells).toHaveLength(4 * 6);
+  expect(cells).toHaveLength(4 * 6 + 2); // Settings cards fit: one full-width cell per fix line
   for (const c of cells) expect(c).toHaveAttribute("role", "cell");
   expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
     "Account", "Provider", "Runs", "State", "Usage", "Health",
@@ -462,4 +491,58 @@ test("shows each repository's delivery settings, read-only", async () => {
     expect(within(region).queryByRole("textbox")).toBeNull();
     expect(within(region).queryByRole("checkbox")).toBeNull();
   }
+});
+
+// Settings cards fit (failure modes 13-17).
+test("the fix command is its own full-width line in code style, with a copy button", async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const long = "switchboard account login claude-b --config /Users/someone/switchboard-config";
+  mockApi({
+    "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
+    "GET /api/accounts": () => {
+      const data = healthAccounts();
+      data.accounts[1] = { ...data.accounts[1]!, fix: long } as never;
+      return json(data);
+    },
+    "GET /api/repos": () => json([]),
+  });
+  renderPage(<Settings />, { path: "/settings", route: "/settings" });
+  await screen.findByRole("cell", { name: "claude-b" });
+  const line = fixRow("claude-b");
+  // One cell spanning every column of the table.
+  const cells = within(line).getAllByRole("cell");
+  expect(cells).toHaveLength(1);
+  expect(cells[0]).toHaveAttribute("colspan", "6");
+  // The command alone is the code; the label is plain text.
+  const code = within(line).getByText(long);
+  expect(code.tagName).toBe("CODE");
+  expect(code).toHaveClass("fix-command");
+  expect(line).toHaveTextContent(`fix: ${long}`);
+  // Not in the State cell any more.
+  expect(within(row("claude-b")).queryByText(long)).toBeNull();
+  // The copy button copies the command, never the label.
+  await userEvent.click(within(line).getByRole("button", { name: "Copy the fix for claude-b" }));
+  expect(writeText).toHaveBeenCalledWith(long);
+  expect(await within(line).findByRole("button", { name: "Copy the fix for claude-b" })).toHaveTextContent(
+    "Copied",
+  );
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+});
+
+test("Check now and the alias never break mid-word; the table scrolls in its own card", async () => {
+  mockApi({
+    "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
+    "GET /api/accounts": () => json(healthAccounts()),
+    "GET /api/repos": () => json([]),
+  });
+  const { container } = renderPage(<Settings />, { path: "/settings", route: "/settings" });
+  await screen.findByRole("cell", { name: "claude-b" });
+  for (const alias of ["claude-a", "claude-b", "claude-c", "codex-a"]) {
+    expect(within(row(alias)).getByRole("button", { name: `Check ${alias} now` })).toHaveClass("nowrap");
+    expect(within(row(alias)).getByText(alias)).toHaveClass("nowrap");
+  }
+  const table = screen.getByRole("table", { name: "Accounts" });
+  expect(table.parentElement).toHaveClass("table-scroll");
+  expect(container.querySelector(".panes")).toHaveClass("settings");
 });

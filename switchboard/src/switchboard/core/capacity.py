@@ -17,6 +17,10 @@ _ACTIVE = ",".join(f"'{s}'" for s in ACTIVE_RUN_STATUSES)
 # aliases, or an alias re-logged into another account) is never picked; it
 # needs the operator (`fix:` in health_detail).
 FLAGGED_HEALTH = ("duplicate", "drift")
+# Fix accounts-live: the reason sync_accounts switches a removed alias off
+# with, and the one it records when the alias is put back.
+REMOVED = "not in config"
+BACK = "back in config"
 _FLAGGED = ",".join(f"'{h}'" for h in FLAGGED_HEALTH)
 # end M3c Task 3
 
@@ -28,8 +32,9 @@ def sync_accounts(core: Core, accounts: list[AccountConfig]) -> None:
     fingerprint, disabled, typed cooldown, usage) survives every sync.
 
     An account removed from accounts.yaml must not be picked again (its
-    config_dir is unknown). Re-adding it later needs `switchboard account
-    enable`, like any other unusable account.
+    config_dir is unknown). Fix accounts-live: put back, it is usable again
+    when that removal is what switched it off (its latest switch-off reason
+    is REMOVED); a run's or the health monitor's switch-off stays.
     """
     aliases = [a.alias for a in accounts]
     with core.tx():
@@ -41,6 +46,17 @@ def sync_accounts(core: Core, accounts: list[AccountConfig]) -> None:
                 " max_runs = excluded.max_runs",
                 (a.alias, a.provider, str(a.config_dir), a.max_runs),
             )
+        # Fix accounts-live: undo only this sync's own switch-off.
+        for a in accounts:
+            row = core.conn.execute(
+                "SELECT usable FROM accounts WHERE alias = ?", (a.alias,)
+            ).fetchone()
+            if not row["usable"] and _removed(core, a.alias):
+                core.conn.execute(
+                    "UPDATE accounts SET usable = 1 WHERE alias = ?", (a.alias,)
+                )
+                core._event("account", a.alias, "account.usable", reason=BACK)
+        # end Fix accounts-live
         marks = ",".join("?" for _ in aliases)
         gone = core.conn.execute(
             f"SELECT alias FROM accounts WHERE usable = 1 AND alias NOT IN ({marks})",
@@ -50,9 +66,7 @@ def sync_accounts(core: Core, accounts: list[AccountConfig]) -> None:
             core.conn.execute(
                 "UPDATE accounts SET usable = 0 WHERE alias = ?", (row["alias"],)
             )
-            core._event(
-                "account", row["alias"], "account.unusable", reason="not in config"
-            )
+            core._event("account", row["alias"], "account.unusable", reason=REMOVED)
 
 
 def pick_account(
@@ -319,7 +333,7 @@ def _switched_off_help(core: Core, provider: str, config_hint: str | None) -> st
 
 
 def _removed(core: Core, alias: str) -> bool:
-    return st.last_unusable_reason(core, alias) == "not in config"
+    return st.last_unusable_reason(core, alias) == REMOVED
 
 
 # end M3c final review
