@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from switchboard.channels.tool_text import summarize
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.web.answers import form_to_answer
@@ -16,6 +17,7 @@ from switchboard.workflow import questions as wq  # M4 Task 9
 # Jinja2Templates autoescapes .html templates; agent text is untrusted, so
 # templates must never use |safe.
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+TEMPLATES.env.globals["tool_summary"] = summarize
 
 
 def pages_router(manager: RunManager, *, dashboard: bool = False) -> APIRouter:

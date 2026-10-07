@@ -8,8 +8,11 @@
 {% else %}
 <form method="post">
   {% if q.kind in ('permission', 'approval') %}
-    <h3>{{ q.body.title or q.body.tool }}</h3>
-    <pre>{{ q.body.get('input', {}) | tojson(indent=2) }}</pre>
+    {% set ts = tool_summary(q.body.get('tool'), q.body.get('input')) %}
+    <h3>{{ ts.heading }}</h3>
+    {% if ts.note %}<p>{{ ts.note }}</p>{% endif %}
+    {% if ts.lines %}<pre>{% for l in ts.lines %}{{ ts.prefix }}{{ l }}
+{% endfor %}</pre>{% endif %}
     <input type="text" name="message" placeholder="Reason (optional)">
     <button name="decision" value="allow">Allow</button>
     <button name="decision" value="deny">Deny</button>

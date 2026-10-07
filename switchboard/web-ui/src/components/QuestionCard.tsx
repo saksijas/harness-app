@@ -284,19 +284,78 @@ export function QuestionCard({
   );
 }
 
+const SPLIT = /\s*(?:&&|;|\n)\s*/;
+
+function oneLine(value: unknown, cap = 200): string {
+  const raw = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  const text = raw.split(/\s+/).filter(Boolean).join(" ");
+  return text.length <= cap ? text : `${text.slice(0, cap - 1)}…`;
+}
+
+function preview(text: string, mark: string, max = 40): string[] {
+  const rows = text.split("\n").map((r) => mark + r);
+  return rows.length > max
+    ? [...rows.slice(0, max), `…(${rows.length - max} more lines)`]
+    : rows;
+}
+
+/** A tool request as a heading, the agent's description and a block. It is
+ * all agent text, rendered as React text only (never HTML or Markdown). */
+export function describeTool(
+  tool: string,
+  input: unknown,
+): { heading: string; note: string; lines: string[] } {
+  const data = (input && typeof input === "object" ? input : {}) as Body;
+  const note = str(data.description) ? oneLine(data.description, 300) : "";
+  const path = oneLine(data.file_path ?? data.path ?? "");
+  if (tool === "Bash" && typeof data.command === "string") {
+    return {
+      heading: "Agent wants to run a command",
+      note,
+      lines: data.command
+        .split(SPLIT)
+        .filter((c) => c.trim())
+        .map((c) => `$ ${c}`),
+    };
+  }
+  if ((tool === "Edit" || tool === "MultiEdit") && path) {
+    const edits = Array.isArray(data.edits) ? (data.edits as Body[]) : [data];
+    const lines = edits.flatMap((e) => [
+      ...(typeof e.old_string === "string" ? preview(e.old_string, "- ") : []),
+      ...(typeof e.new_string === "string" ? preview(e.new_string, "+ ") : []),
+    ]);
+    return { heading: `Agent wants to edit ${path}`, note: "", lines };
+  }
+  if (tool === "Write" && path) {
+    const lines = typeof data.content === "string" ? preview(data.content, "+ ") : [];
+    return { heading: `Agent wants to write ${path}`, note: "", lines };
+  }
+  if (tool === "Read" || tool === "Glob" || tool === "Grep") {
+    const target = [oneLine(data.pattern ?? ""), path].filter(Boolean).join(" in ");
+    return { heading: `Agent wants to read ${target || "files"}`, note, lines: [] };
+  }
+  return {
+    heading: `Agent wants to use ${oneLine(tool, 60) || "a tool"}`,
+    note: "",
+    lines: Object.entries(data).map(([k, v]) => `${oneLine(k, 40)}: ${oneLine(v)}`),
+  };
+}
+
 function ToolRequest({ body }: { body: Body }) {
   const tool = str(body.tool);
+  const d = describeTool(tool, body.input);
+  const title = str(body.title) ? oneLine(body.title) : "";
   return (
     <>
-      <p>{str(body.title) || (tool ? `${tool} needs your approval` : "Approve?")}</p>
+      <p>{d.heading}</p>
+      {title && <p className="small">{title}</p>}
       {tool && (
         <p className="small">
           Tool: <code>{tool}</code>
         </p>
       )}
-      {body.input !== undefined && (
-        <pre className="input">{JSON.stringify(body.input, null, 2)}</pre>
-      )}
+      {d.note && <p className="small">{d.note}</p>}
+      {d.lines.length > 0 && <pre className="input">{d.lines.join("\n")}</pre>}
       {str(body.text) && <pre className="input">{str(body.text)}</pre>}
     </>
   );

@@ -137,7 +137,10 @@ def test_untrusted_text_is_escaped(env):
         "permission",
         {
             "tool": "Bash",
-            "input": {"c": "</pre><b>x"},
+            "input": {
+                "command": "</pre><b>x",
+                "description": "<script>alert(1)</script>",
+            },
             "title": "<script>alert(1)</script>",
         },
     )

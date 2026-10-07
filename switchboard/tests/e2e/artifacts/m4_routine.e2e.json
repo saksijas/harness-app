@@ -100,10 +100,8 @@
     "telegram": [
       [
         "\u2753 Queue 409 \u00b7 run r1 \u00b7 claude",
-        "Permission: Run make e2e",
-        "{",
-        " \"command\": \"make e2e\"",
-        "}"
+        "Agent wants to run a command",
+        "$ make e2e"
       ]
     ]
   },
