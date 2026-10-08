@@ -19,6 +19,7 @@ import { ChatSearch } from "../components/chat/ChatSearch";
 import { Composer } from "../components/chat/Composer";
 import { type MessageView, MessageRow } from "../components/chat/MessageRow";
 import { NoticePill } from "../components/NoticePill"; // repolish Task 18
+import { WorkingIndicator } from "../components/WorkingIndicator"; // repolish Task 20
 import { useThreadScroll } from "../components/chat/useThreadScroll";
 import { type Entry, buildRows, foldProtected, openingTarget, shouldFold } from "../lib/chatModel";
 import { readSeen, writeSeen } from "../lib/chatSeen";
@@ -62,7 +63,9 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   // of the latest page (the boundary after "Load older") stays on screen.
   const [thread, setThread] = useState<Thread>(EMPTY);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
-  const [working, setWorking] = useState<string | null>(null);
+  // repolish Task 20: the latest operator send and what the orchestrator did since.
+  const [turn, setTurn] = useState<Turn | null>(null);
+  // end repolish Task 20
   // chat approvals: the cards (Core's), other operator questions, notices
   const approvals = useApprovals();
   const inbox = useInbox();
@@ -99,22 +102,19 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (head) setThread((current) => merge(current, head, "newer"));
   }, [head]);
 
-  // "Working: <tool>" while the orchestrator acts. Its reply ends the turn;
-  // the reply_to_user tool event lands after the reply's message, so it must
-  // clear the line too, and a silent turn clears it after a minute.
+  // repolish Task 20: this turn's steps are the orchestrator.tool events since
+  // the send. Its reply ends the turn; the reply_to_user tool event lands
+  // after the reply's message and is not a step.
   useLiveEvents((event) => {
-    if (event.kind === "orchestrator.tool") {
-      setWorking(event.data.tool === "reply_to_user" ? null : describeEvent(event));
+    if (event.kind === "orchestrator.tool" && event.data.tool !== "reply_to_user") {
+      const line = event.step?.text || describeEvent(event);
+      setTurn((t) => (t && t.replyAt === null ? { ...t, lines: [...t.lines, line] } : t));
     }
     if (event.kind === "message.recorded" && event.data.direction === "orch_to_user") {
-      setWorking(null);
+      setTurn((t) => (t && t.replyAt === null ? { ...t, replyAt: Date.now() } : t));
     }
   });
-  useEffect(() => {
-    if (working === null) return;
-    const timer = setTimeout(() => setWorking(null), 60_000);
-    return () => clearTimeout(timer);
-  }, [working]);
+  // end repolish Task 20
 
   const loadOlder = useMutation({
     mutationFn: (before: string) =>
@@ -143,6 +143,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
     } catch (error) {
       const reason = error instanceof Error ? error.message : "the message was not sent";
+      setTurn(null); // repolish Task 20: nothing was sent, nothing is being worked on
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendFailed(s, reason) : s)));
     } finally {
       void client.invalidateQueries({ queryKey: keys.conversation });
@@ -154,6 +155,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     counter.current += 1;
     const send = newSend(`s${counter.current}`, body, new Date().toISOString(), [...shown, ...sends]);
     setSends((cur) => [...cur, send]);
+    setTurn({ sentAt: Date.now(), lines: [], replyAt: null }); // repolish Task 20: shows at once
     setText("");
     void dispatch(send);
   };
@@ -162,6 +164,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (!failed) return;
     const again = retrySend(failed);
     setSends((cur) => cur.map((s) => (s.id === id ? again : s)));
+    setTurn({ sentAt: Date.now(), lines: [], replyAt: null }); // repolish Task 20
     void dispatch(again);
   };
   useEffect(() => {
@@ -343,6 +346,17 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   const cursor = olderCursor === undefined ? page!.next_before : olderCursor;
   const off = !page!.orchestrator_on;
 
+  // repolish Task 20: the indicator sits right after the newest operator message.
+  const mineKeys = new Set(entries.filter((e) => e.sender === "mine").map((e) => e.key));
+  const lastMine = [...rows].reverse().find((r) => "key" in r && mineKeys.has(r.key))?.key;
+  const indicator = (key: string): ReactNode =>
+    turn && key === lastMine ? (
+      <li key={`working:${key}`} className="working-row" data-key="working">
+        <WorkingIndicator sentAt={turn.sentAt} toolLines={turn.lines} replyAt={turn.replyAt} />
+      </li>
+    ) : null;
+  // end repolish Task 20
+
   const renderRow = (row: (typeof rows)[number]): ReactNode => {
     if (row.type === "day") {
       return (
@@ -468,7 +482,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
           )}
           {loadOlder.error && <p role="alert">{loadOlder.error.message}</p>}
           <ol className="messages" aria-label="Conversation">
-            {rows.map(renderRow)}
+            {rows.map((row) => [renderRow(row), indicator(row.key)] /* repolish Task 20 */)}
           </ol>
         </div>
         {!scroll.atBottom && (
@@ -496,16 +510,19 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
         {/* chat approvals */}
         {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
         {/* end chat approvals */}
-        {working && (
-          <p className="muted small" role="status">
-            Working: {working}
-          </p>
-        )}
       </div>
       <Composer value={text} onChange={setText} onSend={submit} off={off} />
     </section>
   );
 }
+
+// repolish Task 20
+interface Turn {
+  sentAt: number;
+  lines: string[];
+  replyAt: number | null;
+}
+// end repolish Task 20
 
 interface Thread {
   order: string[]; // message ids, oldest first

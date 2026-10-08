@@ -583,3 +583,17 @@ async def test_can_use_tool_denies_a_hidden_switchboard_tool(brain) -> None:
 
 
 # end M4S final fix C
+
+
+# repolish Task 20 (spec §13.4, R12)
+def test_prompt_carries_the_tldr_rule_once(tmp_path) -> None:
+    from switchboard.orchestrator.prompt import TLDR_RULE, question_system_prompt
+
+    repos = [RepoConfig(alias="app", path=tmp_path / "repo")]
+    text = " ".join(system_prompt(repos).split())
+    assert text.count(" ".join(TLDR_RULE.split())) == 1
+    assert "three sentences" in TLDR_RULE
+    assert "Short replies need no summary" in TLDR_RULE
+    # the routine-question session is not a chat reply: no summary rule there
+    assert "three sentences" not in question_system_prompt(repos)
+# end repolish Task 20

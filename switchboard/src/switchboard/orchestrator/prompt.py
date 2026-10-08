@@ -39,6 +39,7 @@ Rules:
 plain lines, no tables, no Markdown formatting. The one exception: wrap config \
 keys, file names, commands and identifiers in backticks (`remote_plugin`, \
 `config.toml`).
+- {tldr_rule}
 - Permission, approval, decision and failure questions, and every delivery \
 question (plan approval, failures, the correction cap), go to the user directly \
 from Switchboard. You cannot answer, change or withhold them, and you must never \
@@ -107,6 +108,14 @@ STACK_RULE = (
 )
 # end M4b Task 13
 
+# repolish Task 20 (spec §13.4, R12)
+TLDR_RULE = (
+    "When a reply is longer than three sentences, open it with a one- or "
+    "two-sentence summary of the answer, then give the details under short "
+    "headings. Short replies need no summary."
+)
+# end repolish Task 20
+
 # M3c Task 10: at most this many repos ride in each status snapshot.
 REPOS_CAP = 50
 
@@ -124,7 +133,11 @@ def repos_entry(repos: list[RepoConfig]) -> dict[str, object]:
 def system_prompt(repos: list[RepoConfig]) -> str:
     lines = [f"- {r.alias} = {r.path}" for r in repos] or ["- (none configured)"]
     return (
-        _PROMPT.format(persona_cap=LIST_CAP, stack_rule=STACK_RULE)  # M4b Task 13
+        _PROMPT.format(
+            persona_cap=LIST_CAP,
+            stack_rule=STACK_RULE,  # M4b Task 13
+            tldr_rule=TLDR_RULE,  # repolish Task 20
+        )
         + "\n".join(lines)
         + "\n"
     )

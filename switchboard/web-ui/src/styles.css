@@ -2538,3 +2538,35 @@ table.accounts .fix-command {
 .action-resolved { margin: var(--s1) 0 0; }
 .approval-wrap > p[role], .question-wrap > p[role] { margin: var(--s2) 0 0; }
 /* end repolish Task 19 */
+
+/* repolish Task 20 */
+.working-row { list-style: none; padding: var(--s1) var(--s4); }
+.working-bubble {
+  display: inline-flex; align-items: center; min-height: var(--tap);
+  padding: 0 var(--s4); border-radius: var(--r-lg, 16px);
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.working-dots { display: inline-flex; gap: var(--s1); }
+.working-dots i {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--text-3);
+  animation: working-bounce 1.2s ease-in-out infinite;
+}
+.working-dots i:nth-child(2) { animation-delay: 0.15s; }
+.working-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes working-bounce {
+  0%, 60%, 100% { opacity: 0.35; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+.working-head {
+  display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap);
+  background: none; border: 0; padding: 0; color: var(--text-2); font-size: var(--fs-sm);
+}
+.working-steps.working .working-head > :first-child { animation: status-spin 1s linear infinite; }
+.working-head[aria-expanded="true"] > :last-child { transform: rotate(90deg); }
+.working-lines { margin: 0 0 0 var(--s5); padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-sm); }
+.working-lines li { padding: var(--s1) 0; overflow-wrap: anywhere; }
+.working-quiet { margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .working-dots i, .working-steps.working .working-head > :first-child { animation: none; }
+}
+/* end repolish Task 20 */

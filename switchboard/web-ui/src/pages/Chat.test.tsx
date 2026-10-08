@@ -40,7 +40,8 @@ test("history, sending, and replies arriving live", async () => {
       }),
     ),
   );
-  expect(await screen.findByRole("status")).toHaveTextContent("Working: start_run task_id=t_2");
+  // repolish Task 20: the "Working: <tool>" line became the working indicator
+  expect(await screen.findByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
   replies = [...page.messages, message({ id: "m_3", direction: "orch_to_user", text: "Started." })];
   act(() =>
     latestSource().emit(
@@ -234,3 +235,46 @@ test("a notice between two replies is one note, not a bubble, and its markup sta
   expect(document.querySelectorAll("li.msg.theirs.first")).toHaveLength(2);
 });
 // end repolish Task 18
+
+// repolish Task 20
+test("the typing bubble shows on send, becomes Working, then Worked for", async () => {
+  let replies = page.messages;
+  mockApi({
+    "GET /api/conversation": () => json({ ...page, messages: replies }),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  expect(screen.queryByLabelText("The orchestrator is typing")).toBeNull();
+  await userEvent.type(
+    screen.getByLabelText("Message to the orchestrator"),
+    "start it{Control>}{Enter}{/Control}",
+  );
+  expect(screen.getByLabelText("The orchestrator is typing")).toBeInTheDocument();
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 30,
+        subject_type: "orchestrator",
+        subject_id: "orchestrator",
+        kind: "orchestrator.tool",
+        data: { tool: "start_run", summary: "task_id=t_2", ok: true },
+      }),
+    ),
+  );
+  expect(await screen.findByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
+  replies = [...page.messages, message({ id: "m_9", direction: "orch_to_user", text: "Started." })];
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 31,
+        subject_type: "message",
+        subject_id: "m_9",
+        kind: "message.recorded",
+        data: { direction: "orch_to_user", channel: "web" },
+      }),
+    ),
+  );
+  expect(await screen.findByRole("button", { name: /Worked for \d+s/ })).toBeInTheDocument();
+});
+// end repolish Task 20
