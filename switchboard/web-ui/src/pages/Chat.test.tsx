@@ -262,7 +262,10 @@ test("the typing bubble shows on send, becomes Working, then Worked for", async 
       }),
     ),
   );
-  expect(await screen.findByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
+  const head = await screen.findByRole("button", { name: /Working… 1 step/ });
+  await userEvent.click(head);
+  expect(screen.getByText("Started a task")).toBeInTheDocument(); // ruling C19
+  expect(screen.queryByText(/start_run|t_2/)).toBeNull();
   replies = [...page.messages, message({ id: "m_9", direction: "orch_to_user", text: "Started." })];
   act(() =>
     latestSource().emit(

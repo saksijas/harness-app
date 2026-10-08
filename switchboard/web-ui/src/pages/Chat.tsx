@@ -20,6 +20,7 @@ import { Composer } from "../components/chat/Composer";
 import { type MessageView, MessageRow } from "../components/chat/MessageRow";
 import { NoticePill } from "../components/NoticePill"; // repolish Task 18
 import { WorkingIndicator } from "../components/WorkingIndicator"; // repolish Task 20
+import { toolLine } from "../components/orchestratorTools"; // repolish Task 20
 import { useThreadScroll } from "../components/chat/useThreadScroll";
 import { type Entry, buildRows, foldProtected, openingTarget, shouldFold } from "../lib/chatModel";
 import { readSeen, writeSeen } from "../lib/chatSeen";
@@ -32,7 +33,6 @@ import {
   sendPosted,
 } from "../lib/chatSend";
 import { dayKey } from "../lib/chatTime";
-import { describeEvent } from "../lib/format";
 import { useLiveEvents } from "../live/LiveEvents";
 // repolish Task 19
 import { useNavigate } from "react-router";
@@ -107,7 +107,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   // after the reply's message and is not a step.
   useLiveEvents((event) => {
     if (event.kind === "orchestrator.tool" && event.data.tool !== "reply_to_user") {
-      const line = event.step?.text || describeEvent(event);
+      const line = toolLine(event.data.tool); // ruling C19: fixed sentences, no ids
       setTurn((t) => (t && t.replyAt === null ? { ...t, lines: [...t.lines, line] } : t));
     }
     if (event.kind === "message.recorded" && event.data.direction === "orch_to_user") {

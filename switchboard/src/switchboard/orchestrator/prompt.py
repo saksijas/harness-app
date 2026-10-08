@@ -110,9 +110,9 @@ STACK_RULE = (
 
 # repolish Task 20 (spec §13.4, R12)
 TLDR_RULE = (
-    "When a reply is longer than three sentences, open it with a one- or "
-    "two-sentence summary of the answer, then give the details under short "
-    "headings. Short replies need no summary."
+    "When a reply is longer than three sentences, open with a one- or "
+    "two-sentence summary, then the details in short paragraphs. "
+    "Short replies need no summary."
 )
 # end repolish Task 20
 

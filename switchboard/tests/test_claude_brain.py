@@ -594,6 +594,9 @@ def test_prompt_carries_the_tldr_rule_once(tmp_path) -> None:
     assert text.count(" ".join(TLDR_RULE.split())) == 1
     assert "three sentences" in TLDR_RULE
     assert "Short replies need no summary" in TLDR_RULE
+    # ruling C20: replies also go to Telegram as plain text, so no headings
+    assert "short paragraphs" in TLDR_RULE and "headings" not in TLDR_RULE
+    assert "no markdown" in text.lower()
     # the routine-question session is not a chat reply: no summary rule there
     assert "three sentences" not in question_system_prompt(repos)
 # end repolish Task 20
