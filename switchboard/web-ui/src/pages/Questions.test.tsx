@@ -47,7 +47,7 @@ test("j/k move the selection and a/d answer the selected question", async () => 
 test("an empty inbox says so", async () => {
   mockApi({ "GET /api/inbox": () => json({ questions: [], runs: [] }) });
   renderPage(<Questions />);
-  expect(await screen.findByText("Nothing waiting.")).toBeInTheDocument();
+  expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
 });
 
 test("a single question page (the notification link)", async () => {
@@ -169,7 +169,7 @@ test("a cancelled question's 409 names the tool when there is no title", async (
   });
   renderPage(<Questions />);
   await userEvent.click(await screen.findByRole("button", { name: /Deny/ }));
-  await screen.findByText("Nothing waiting.");
+  await screen.findByText("You're all caught up.");
   const notice = screen.getByRole("region", { name: "Not answered" });
   expect(notice).toHaveTextContent("Write");
   expect(notice).toHaveTextContent("This question was cancelled.");
@@ -183,7 +183,7 @@ test("a question arriving into an empty inbox is not selected; a does nothing", 
     "POST /api/questions/q_1/answer": () => json(question()),
   });
   const { client } = renderPage(<Questions />);
-  await screen.findByText("Nothing waiting.");
+  await screen.findByText("You're all caught up.");
   current = { ...inbox, questions: [inbox.questions[0]!] };
   await act(() => client.invalidateQueries({ queryKey: ["inbox"] }));
   const card = await screen.findByRole("article");

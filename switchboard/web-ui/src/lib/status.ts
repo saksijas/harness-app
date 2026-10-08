@@ -73,3 +73,13 @@ export function ringFor(s: Status): { tone: "working" | "attention" | "success" 
     default: return { tone: "neutral", icon: "pause", motion: "none" };
   }
 }
+
+// repolish Task 5
+const ROLE_NAMES: Record<string, string> = { build: "Builder", plan: "Planner", review: "Reviewer" };
+
+/** The word a person sees for a run's role; unknown roles are capitalized. */
+export function roleName(role: string): string {
+  if (Object.hasOwn(ROLE_NAMES, role)) return ROLE_NAMES[role]!;
+  return role ? role.charAt(0).toUpperCase() + role.slice(1) : "Agent";
+}
+// end repolish Task 5
