@@ -200,7 +200,7 @@ test("the row menu moves a task and the first row cannot move to top (repolish T
   await userEvent.click(within(rowOf("Second")).getByLabelText("Actions for Second"));
   const menu = within(rowOf("Second"));
   expect(menu.getByRole("button", { name: "Move to bottom" })).toBeInTheDocument();
-  expect(menu.getByRole("button", { name: "Start now" })).toBeInTheDocument();
+  expect(menu.queryByRole("button", { name: "Start now" })).toBeNull();
   await userEvent.click(menu.getByRole("button", { name: "Move to top" }));
   await waitFor(() =>
     expect(calls.find((c) => c.path === "/api/queue/reorder")?.body).toEqual({ task_ids: ["t_b", "t_a"] }),
@@ -215,18 +215,6 @@ test("the row menu moves a task and the first row cannot move to top (repolish T
   expect(top).toBeDisabled();
   await userEvent.click(top);
   expect(calls.filter((c) => c.path === "/api/queue/reorder")).toHaveLength(before);
-});
-
-test("Start now shows the refusal inside the row (repolish Task 16)", async () => {
-  mockApi({
-    "GET /api/overview": () => json(data),
-    "POST /api/tasks/t_b/queue": () => json({ detail: "runtime locked" }, 409),
-  });
-  renderPage(<Agents />);
-  await screen.findByText("Second");
-  await userEvent.click(within(rowOf("Second")).getByLabelText("Actions for Second"));
-  await userEvent.click(within(rowOf("Second")).getByRole("button", { name: "Start now" }));
-  expect(await within(rowOf("Second")).findByRole("alert")).toHaveTextContent("runtime locked");
 });
 
 test("a long press on the handle drags; a click on it does not open the task (repolish Task 16)", async () => {

@@ -27,9 +27,6 @@ interface Props {
   onReorder: (taskIds: string[]) => void;
   busy?: boolean;
   // repolish Task 16
-  onStart?: (taskId: string) => void;
-  /** The refusal of "Start now", shown inside that task's row. */
-  startError?: { id: string; message: string } | null;
   selectedId?: string | null;
   onSelect?: (taskId: string) => void;
   // end repolish Task 16
@@ -41,8 +38,6 @@ export function QueueList({
   tasks,
   onReorder,
   busy = false,
-  onStart, // repolish Task 16
-  startError = null, // repolish Task 16
   selectedId = null, // repolish Task 16
   onSelect, // repolish Task 16
 }: Props) {
@@ -193,25 +188,8 @@ export function QueueList({
               >
                 Move to bottom
               </button>
-              {onStart && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={(event) => {
-                    closeMenu(event.currentTarget);
-                    onStart(task.id);
-                  }}
-                >
-                  Start now
-                </button>
-              )}
             </div>
           </details>
-          {startError?.id === task.id && (
-            <p role="alert" className="row-error">
-              {startError.message}
-            </p>
-          )}
           {/* end repolish Task 16 */}
           <button
             type="button"

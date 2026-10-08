@@ -2473,7 +2473,6 @@ table.accounts .fix-command {
   background: var(--panel);
 }
 .queue .row-menu-list button { min-height: 44px; text-align: left; }
-.queue .row-error { flex-basis: 100%; margin: 0; color: var(--danger); }
 @media (max-width: 1023px) {
   .queue .move-btn { display: none; }
 }

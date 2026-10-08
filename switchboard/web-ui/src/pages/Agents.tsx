@@ -47,14 +47,6 @@ export function Agents() {
   const desktop = useIsDesktop();
   const inbox = useInbox();
   const [queueSel, setQueueSel] = useState<string | null>(null);
-  const [startError, setStartError] = useState<{ id: string; message: string } | null>(null);
-  const startNow = useMutation({
-    mutationFn: (taskId: string) =>
-      unwrap(api.POST("/api/tasks/{task_id}/queue", { params: { path: { task_id: taskId } } })),
-    onMutate: () => setStartError(null),
-    onError: (error, taskId) => setStartError({ id: taskId, message: error.message }),
-    onSettled: () => void client.invalidateQueries({ queryKey: keys.overview }),
-  });
   // end repolish Task 16
 
   const queueDraft = useMutation({
@@ -177,8 +169,6 @@ export function Agents() {
             tasks={data.queue}
             busy={reorder.isPending}
             onReorder={(ids) => reorder.mutate(ids)}
-            onStart={(id) => startNow.mutate(id)} // repolish Task 16
-            startError={startError}
             selectedId={queueSel}
             onSelect={setQueueSel}
           />
