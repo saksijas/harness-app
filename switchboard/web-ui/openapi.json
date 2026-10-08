@@ -236,6 +236,17 @@
               }
             ]
           },
+          "minutes_since_output": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes Since Output"
+          },
           "pending_question_id": {
             "anyOf": [
               {

@@ -2577,3 +2577,51 @@ table.accounts .fix-command {
 .run-more-menu button { white-space: nowrap; min-height: var(--tap); }
 .run-hint { margin: calc(-1 * var(--s3)) 0 0; text-align: center; }
 /* end repolish Task 11 */
+/* repolish Task 16: queue handle, row menu, Done today */
+.queue li { position: relative; transition: transform 0.12s; flex-wrap: wrap; }
+.queue li.dragging { transition: none; z-index: 2; opacity: 0.9; }
+.queue li.selected { outline: 1px solid var(--accent); }
+.queue .drag-handle {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.queue .row-menu { position: relative; }
+.queue .row-menu > summary {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  list-style: none;
+}
+.queue .row-menu > summary::-webkit-details-marker { display: none; }
+.queue .row-menu-list {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+.queue .row-menu-list button { min-height: 44px; text-align: left; }
+@media (max-width: 1023px) {
+  .queue .move-btn { display: none; }
+}
+.done-today > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+/* end repolish Task 16 */

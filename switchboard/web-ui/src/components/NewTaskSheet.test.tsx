@@ -44,6 +44,13 @@ describe("New task sheet (repolish Task 6)", () => {
     expect(plus).toHaveFocus();
   });
 
+  it("the sheet title is the only New task heading (repolish Task 6 follow-up)", async () => {
+    app("/tasks/new");
+    await screen.findByRole("dialog", { name: "New task" });
+    const headings = screen.getAllByRole("heading", { name: "New task", level: 2, hidden: true });
+    expect(headings).toHaveLength(1);
+  });
+
   it("cold /tasks/new shows the chat behind the open sheet", async () => {
     app("/tasks/new");
     expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();

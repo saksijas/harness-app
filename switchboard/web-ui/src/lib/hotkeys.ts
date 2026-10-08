@@ -17,12 +17,15 @@ export function useHotkeys(handlers: Handlers, enabled = true): void {
   useEffect(() => {
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      // repolish Task 16: "Alt+ArrowUp" handlers; other Alt keys stay free.
+      const name = event.altKey ? `Alt+${event.key}` : event.key;
+      if (event.metaKey || event.ctrlKey || (event.altKey && !latest.current[name]) || isTyping(event.target)) return;
+      // end repolish Task 16
       // Enter on a focused button or link must activate it, not the shortcut.
       if (event.key === "Enter" && event.target instanceof Element && event.target.closest("a, button")) {
         return;
       }
-      const handler = latest.current[event.key];
+      const handler = latest.current[name]; // repolish Task 16
       if (!handler) return;
       event.preventDefault();
       handler(event);
