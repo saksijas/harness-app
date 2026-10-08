@@ -26,26 +26,52 @@
  * M3b (Task 10):
  * 10. The run's persona and effective setup are invisible on the run page; a
  *     run from before M3b (setup: null) breaks it.
+ * repolish Task 11 (Task → Plan → Work → Result):
+ * 11. No non-hidden step yet reads "Builder is undefined".
+ * 12. A plan with zero done reads "Step 0 of 3" (k = first active + 1, else
+ *     done + 1, capped at n).
+ * 13. "mostly" claimed when no folder holds more than half.
+ * 14. The composer's interrupt path is reachable by a single tap on Send.
+ * 15. Details collapsed hides the run id from tests (they read `data-run-id`).
  */
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { event, personaSnapshot, question, run, setupOut, task } from "../test/fixtures";
+import type { ApiEvent, RunDetail as RunDetailData } from "../api/types";
+import { FilesSummary } from "../components/FilesSummary";
+import { PlanChecklist } from "../components/PlanChecklist";
+import { event as baseEvent, personaSnapshot, question, run, setupOut, task } from "../test/fixtures";
 import { type Call, json, latestSource, mockApi, renderPage } from "../test/utils";
-import { RunDetail } from "./RunDetail";
+import { RunDetail, statusSentence } from "./RunDetail";
 
-// Counts how often the feed renders its lines (the real describeEvent runs).
-const format = vi.hoisted(() => ({ calls: 0 }));
-vi.mock("../lib/format", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../lib/format")>();
+// repolish Task 11: the page shows the server's steps; fixture events get the
+// step the server would serve (narration for text, a tool line for tools).
+function event(overrides: Partial<ApiEvent> = {}): ApiEvent {
+  const e = baseEvent(overrides);
+  if (e.step !== undefined || e.subject_type !== "run") return e;
+  const d = e.data as Record<string, string>;
+  if (e.kind === "run.message") {
+    return { ...e, step: { kind: "narration", icon: "say", text: d.text ?? "", group: null } };
+  }
+  if (e.kind === "run.tool") {
+    return { ...e, step: { kind: "tool", icon: "run", text: `${d.tool}: ${d.summary}`, group: "run" } };
+  }
+  return e;
+}
+
+// Counts how often the timeline groups its lines (the real groupSteps runs).
+const steps = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("../lib/steps", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/steps")>();
   return {
     ...real,
-    describeEvent: (...args: Parameters<typeof real.describeEvent>) => {
-      format.calls += 1;
-      return real.describeEvent(...args);
+    groupSteps: (...args: Parameters<typeof real.groupSteps>) => {
+      steps.calls += 1;
+      return real.groupSteps(...args);
     },
   };
 });
+// end repolish Task 11
 
 function api(overrides = {}) {
   return mockApi({
@@ -154,6 +180,7 @@ test("files changed are listed", async () => {
   const files = await screen.findByRole("list", { name: "Files changed" });
   await waitFor(() => expect(files).toHaveTextContent("README.md +3 −1"));
   expect(files).toHaveTextContent("notes.md new");
+  expect(screen.getByText("2 files changed — mostly top level (2)")).toBeInTheDocument(); // repolish Task 11
 });
 
 test("files: binary, truncation, totals and the backend's error", async () => {
@@ -175,7 +202,9 @@ test("files: binary, truncation, totals and the backend's error", async () => {
   await waitFor(() => expect(files).toHaveTextContent("logo.png binary"));
   expect(files).not.toHaveTextContent("null");
   expect(screen.getByText("and 2 more")).toBeInTheDocument();
-  expect(screen.getByText(/5 files · \+6 −1 in the 3 shown/)).toBeInTheDocument();
+  // repolish Task 11: one line, then a folder with its totals (binary counts 0).
+  expect(screen.getByText("5 files changed — mostly top level (3)")).toBeInTheDocument();
+  expect(screen.getByText("+6 −1")).toBeInTheDocument();
 });
 
 test("files: the backend's error is shown", async () => {
@@ -187,7 +216,7 @@ test("files: the backend's error is shown", async () => {
   expect(await screen.findByText("Files unavailable: no branch yet")).toBeInTheDocument();
 });
 
-test("send, interrupt-and-send and stop (with confirmation)", async () => {
+test("send, send-now (interrupts) and stop (with confirmation)", async () => {
   const calls = api({
     "POST /api/runs/r_1/send": () => json({ status: "sent" }),
     "POST /api/runs/r_1/stop": () => json(run({ status: "stopped" })),
@@ -203,7 +232,9 @@ test("send, interrupt-and-send and stop (with confirmation)", async () => {
     mode: "queue",
   });
   await userEvent.type(box, "Stop that");
-  await userEvent.click(screen.getByRole("button", { name: "Interrupt and send" }));
+  // repolish Task 11: interrupting needs its own tap in the ⋯ menu.
+  await userEvent.click(screen.getByText("More send options"));
+  await userEvent.click(screen.getByRole("button", { name: "Send now (interrupts current step)" }));
   await waitFor(() =>
     expect(calls.filter((c) => c.path === "/api/runs/r_1/send").at(-1)?.body).toEqual({
       text: "Stop that",
@@ -234,7 +265,7 @@ test("interrupt posts once and a 409 is shown inline", async () => {
     "POST /api/runs/r_1/interrupt": () => json({ detail: "run is not running" }, 409),
   });
   open();
-  await userEvent.click(await screen.findByRole("button", { name: "Interrupt" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Pause" })); // repolish Task 11
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Interrupt failed: run is not running",
   );
@@ -247,7 +278,7 @@ test("a closed run explains why it cannot be steered", async () => {
   expect(await screen.findByText(/This run is stopped/)).toBeInTheDocument();
   expect(screen.getByLabelText("Message to the agent")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Interrupt" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Pause" })).toBeDisabled(); // repolish Task 11
   expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
 });
 
@@ -334,10 +365,10 @@ test("typing a message does not re-render the feed", async () => {
   open();
   const box = await screen.findByLabelText("Message to the agent");
   await screen.findByText("Reading the code");
-  const before = format.calls;
+  const before = steps.calls;
   await userEvent.type(box, "hello there");
   expect(box).toHaveValue("hello there");
-  expect(format.calls).toBe(before);
+  expect(steps.calls).toBe(before);
 });
 
 test("a refetched newest page that overlaps keeps the older lines", async () => {
@@ -417,14 +448,15 @@ test("a 409 notice outlives the question card", async () => {
   });
   open();
   await userEvent.click(await screen.findByRole("button", { name: /Allow/ }));
-  await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
+  // repolish Task 11: the run page is an article too; look for the card.
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Permission question" })).toBeNull());
   expect(calls.filter((c) => c.path === "/api/inbox").length).toBeGreaterThan(1);
   expect(screen.getByRole("alert")).toHaveTextContent(
     "Claude wants to push: Already answered by mustafa via telegram.",
   );
 });
 
-test("shows the run's setup between steering and files", async () => {
+test("shows the run's setup under Details, before the result", async () => {
   api({
     "GET /api/runs/r_1": () =>
       json({
@@ -437,7 +469,9 @@ test("shows the run's setup between steering and files", async () => {
   open();
   const heading = await screen.findByRole("heading", { name: "Setup" });
   expect(screen.getByText("Persona text.", { selector: "pre" })).toBeInTheDocument();
-  const files = screen.getByRole("heading", { name: "Files changed" });
+  // repolish Task 11: setup lives in the Details disclosure.
+  expect(heading.closest("details")).toHaveClass("run-details");
+  const files = screen.getByRole("heading", { name: "Result" });
   expect(heading.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -454,3 +488,192 @@ test("a run from before setup was recorded says so", async () => {
   open();
   expect(await screen.findByText(/before setup was recorded/)).toBeInTheDocument();
 });
+
+// repolish Task 11: Task → Plan → Work → Result.
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+
+function stepEvent(kind: string, group: string | null, text: string, id = 10): ApiEvent {
+  return baseEvent({ id, kind: "run.tool", data: { summary: text }, step: { kind, icon: "run", text, group } });
+}
+
+function renderRun(
+  o: Partial<RunDetailData> & { events?: ApiEvent[] } = {},
+  overrides: Parameters<typeof api>[0] = {},
+) {
+  const { events = [], ...detail } = o;
+  const calls = api({
+    "GET /api/runs/r_1": () => json({ ...run(), ...detail, events: [] }),
+    "GET /api/runs/r_1/activity": () => json({ events, next_before: null }),
+    ...overrides,
+  });
+  open();
+  return calls;
+}
+
+function detail(o: Partial<RunDetailData> & { pending_question_id?: string | null } = {}) {
+  return { ...run(), events: [], persona: personaSnapshot(), ...o } as RunDetailData & {
+    pending_question_id?: string | null;
+  };
+}
+
+test("leads with a status sentence (repolish Task 11)", async () => {
+  renderRun({
+    status: "running",
+    role: "build",
+    created_at: minutesAgo(14),
+    events: [stepEvent("tool", "run", "Ran the tests")],
+  });
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+    "Builder — Ran the tests. Started 14 min ago.",
+  );
+  expect(document.querySelector("article.run")).toHaveAttribute("data-run-id", "r_1");
+});
+
+test("the status sentence, state by state", () => {
+  const now = Date.parse("2026-10-08T12:00:00Z");
+  const at = (n: number) => new Date(now - n * 60_000).toISOString();
+  const s = (o: Parameters<typeof detail>[0], latest: string | null = null) =>
+    statusSentence(detail({ created_at: at(14), last_activity_at: at(5), ...o }), latest, now);
+  expect(s({ status: "running" }, "Ran the tests")).toBe("Builder — Ran the tests. Started 14 min ago.");
+  expect(s({ status: "running" }, "Audit first.")).toBe("Builder — Audit first. Started 14 min ago.");
+  expect(s({ status: "running" })).toBe("Builder is starting. Started 14 min ago.");
+  expect(s({ status: "starting", role: "plan" })).toBe("Planner is starting. Started 14 min ago.");
+  expect(s({ status: "running", pending_question_id: "q_1" })).toBe("Builder needs you.");
+  expect(s({ status: "waiting" })).toBe("Builder needs you.");
+  const quiet = { minutes_since_output: 12 } as NonNullable<RunDetailData["heartbeat"]>;
+  expect(s({ status: "running", heartbeat: quiet })).toBe("Builder has been quiet for 12 min.");
+  expect(s({ status: "idle", role: "review" })).toBe("Reviewer finished its turn 5 min ago.");
+  expect(s({ status: "failed" })).toBe("Builder stopped after an error.");
+  expect(s({ status: "done" })).toBe("Builder finished 5 min ago.");
+  expect(s({ status: "stopped" })).toBe("Builder finished 5 min ago.");
+});
+
+test("a hidden step is not the latest step", async () => {
+  renderRun({
+    created_at: minutesAgo(3),
+    events: [stepEvent("tool", "read", "Read a.py", 10), stepEvent("hidden", null, "noise", 11)],
+  });
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+    "Builder — Read a.py. Started 3 min ago.",
+  );
+});
+
+test("the plan checklist: done, in progress, to do", () => {
+  render(
+    <PlanChecklist
+      items={[
+        { text: "Read the code", state: "done" },
+        { text: "Write the fix", state: "active" },
+        { text: "Run the tests", state: "pending" },
+      ]}
+    />,
+  );
+  const plan = screen.getByRole("list", { name: "Plan" });
+  const items = within(plan).getAllByRole("listitem");
+  expect(items.map((li) => li.textContent)).toEqual(["✓Read the code", "●Write the fix", "○Run the tests"]);
+  expect(within(items[0]!).getByRole("img", { name: "done" })).toBeInTheDocument();
+  expect(within(items[1]!).getByRole("img", { name: "in progress" })).toBeInTheDocument();
+  expect(within(items[2]!).getByRole("img", { name: "to do" })).toBeInTheDocument();
+  expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
+});
+
+test("the plan step count with nothing active", () => {
+  const items = (states: ("done" | "pending")[]) => states.map((state, i) => ({ text: `s${i}`, state }));
+  const { rerender } = render(<PlanChecklist items={items(["pending", "pending", "pending"])} />);
+  expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
+  rerender(<PlanChecklist items={items(["done", "pending", "pending"])} />);
+  expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
+  rerender(<PlanChecklist items={items(["done", "done", "done"])} />);
+  expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
+});
+
+test("the run page shows its plan, or how long it has run", async () => {
+  renderRun({ created_at: minutesAgo(14), plan: [{ text: "Only step", state: "active" }] });
+  expect(await screen.findByRole("list", { name: "Plan" })).toHaveTextContent("Only step");
+  expect(screen.getByText("Step 1 of 1")).toBeInTheDocument();
+  cleanup();
+  renderRun({ created_at: minutesAgo(14), plan: null });
+  expect(await screen.findByText("Running for 14 min")).toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Plan" })).toBeNull();
+});
+
+function changed(paths: string[], total = paths.length) {
+  return {
+    base: "abc",
+    total,
+    error: null,
+    files: paths.map((path) => ({ path, added: 1, deleted: 0, untracked: false })),
+  };
+}
+
+test("files summary: mostly one folder", () => {
+  const paths = [
+    ...Array.from({ length: 196 }, (_, i) => `docs/page-${i}.md`),
+    ...Array.from({ length: 12 }, (_, i) => `src/m${i}.ts`),
+  ];
+  render(<FilesSummary files={changed(paths)} />);
+  expect(screen.getByText("208 files changed — mostly docs (196)")).toBeInTheDocument();
+  const list = screen.getByRole("list", { name: "Files changed" });
+  expect(list).toHaveTextContent("docs196+196 −0");
+  expect(list).toHaveTextContent("src12+12 −0");
+  expect(screen.getByText("m3.ts")).toHaveAttribute("title", "src/m3.ts");
+});
+
+test("files summary: an even spread claims no folder", () => {
+  const paths = ["a", "b", "c"].flatMap((d) => Array.from({ length: 4 }, (_, i) => `${d}/f${i}.py`));
+  render(<FilesSummary files={changed(paths)} />);
+  expect(screen.getByText("12 files changed")).toBeInTheDocument();
+  expect(screen.queryByText(/mostly/)).toBeNull();
+  cleanup();
+  const half = [
+    ...Array.from({ length: 6 }, (_, i) => `a/f${i}`),
+    ...Array.from({ length: 6 }, (_, i) => `b/f${i}`),
+  ];
+  render(<FilesSummary files={changed(half)} />);
+  expect(screen.getByText("12 files changed")).toBeInTheDocument();
+  expect(screen.queryByText(/mostly/)).toBeNull();
+});
+
+test("Send queues; only the overflow item interrupts", async () => {
+  const calls = renderRun({}, { "POST /api/runs/r_1/send": () => json({ status: "queued" }) });
+  const modes = () =>
+    calls.filter((c) => c.path === "/api/runs/r_1/send").map((c) => (c.body as { mode: string }).mode);
+  const box = await screen.findByLabelText("Message to the agent");
+  expect(box).toHaveAttribute("placeholder", "Message Builder…");
+  await userEvent.type(box, "one");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(modes()).toEqual(["queue"]));
+  expect(calls.some((c) => c.path === "/api/runs/r_1/interrupt")).toBe(false);
+  await userEvent.type(box, "two");
+  await userEvent.click(screen.getByText("More send options"));
+  await userEvent.click(screen.getByRole("button", { name: "Send now (interrupts current step)" }));
+  await waitFor(() => expect(modes()).toEqual(["queue", "interrupt"]));
+});
+
+test("Details holds repo, branch, account, run id and the heartbeat", async () => {
+  renderRun({
+    heartbeat: {
+      last_output_at: null,
+      last_tool_at: null,
+      last_git_change_at: null,
+      minutes_since_output: 2,
+      minutes_since_tool: null,
+      minutes_since_git_change: null,
+      open_tool: null,
+      open_tools: 0,
+      cpu: "unknown",
+      git_probe: "ok",
+      stalls: 0,
+      updated_at: minutesAgo(0),
+    },
+  });
+  const summary = await screen.findByText("Details");
+  const details = summary.closest("details")!;
+  await waitFor(() => expect(within(details).getByLabelText("Repo")).toHaveTextContent("app"));
+  expect(within(details).getByLabelText("Worker")).toHaveTextContent(
+    "claude · claude-a · build · branch sb/t_1",
+  );
+  expect(within(details).getByLabelText("Heartbeat")).toHaveTextContent("last output 2 min ago");
+  expect(details).toHaveTextContent("r_1");
+});
+// end repolish Task 11

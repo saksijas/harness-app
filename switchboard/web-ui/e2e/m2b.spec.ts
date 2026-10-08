@@ -28,7 +28,8 @@ async function control(request: APIRequestContext, path: string, data?: unknown)
 }
 
 async function feedLines(page: Page): Promise<string[]> {
-  return page.getByRole("list", { name: "Activity" }).locator("li > :not(time)").allInnerTexts();
+  // repolish Task 11: the run page's timeline: one line per step or group.
+  return page.getByRole("list", { name: "Activity" }).locator(":scope > li").allInnerTexts();
 }
 
 /** The muted "nothing here" line, or the entries' link texts, of one inbox group. */
@@ -77,11 +78,11 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await runLink.click();
   await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
   // Wait for the literal values before recording them (no point-in-time reads).
-  await expect(page.locator("#run-heading + p .badge")).toHaveText("running");
+  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("running");
   await expect(page.getByLabel("Worker")).toHaveText(/^claude · claude-a · build · branch sb\//);
   steps.push({
     step: "2 a task is created and started from the form",
-    run_status: await page.locator("#run-heading + p .badge").innerText(),
+    run_status: await page.locator(".run-details .badge") /* repolish Task 11 */.innerText(),
     worker: await page.getByLabel("Worker").innerText(),
   });
 
@@ -91,7 +92,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     tool: "Bash",
     input: { command: "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123 uv run pytest -q" },
   });
-  await expect(page.getByText("Bash: GITHUB_TOKEN=*** uv run pytest -q")).toBeVisible();
+  // repolish Task 11: the timeline says the step; the command is in the raw log.
+  await expect(page.getByRole("list", { name: "Activity" }).getByText("Ran the tests")).toBeVisible();
   await expect(page.getByText("ghp_abcdefghijklmnopqrstuvwxyz0123")).toHaveCount(0);
   await page.screenshot({ path: "test-results/m2b-run.png", fullPage: true });
   steps.push({
@@ -161,9 +163,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     failures: await group(page, "Failures"),
   };
   await ready.getByRole("link", { name: "Fix the README" }).click();
-  await expect(page.locator("#run-heading + p .badge")).toHaveText("idle");
+  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("idle");
   // The badge (run query) and the feed (activity + stream) update separately.
-  await expect(page.getByRole("list", { name: "Activity" }).getByText("status → idle")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Activity" }).getByText("Finished its turn")).toBeVisible(); // repolish Task 11
   const files = page.getByRole("list", { name: "Files changed" });
   await expect(files.getByText("USAGE.md")).toBeVisible();
   // Answering moves the run waiting -> running with its own run.status event
@@ -172,7 +174,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   steps.push({
     step: "6 the run continues, goes idle and is ready to inspect",
     inbox: inboxGroups,
-    run_status: await page.locator("#run-heading + p .badge").innerText(),
+    run_status: await page.locator(".run-details .badge") /* repolish Task 11 */.innerText(),
     feed: await feedLines(page),
     files_changed: await files.getByRole("listitem").allInnerTexts(),
   });
@@ -237,6 +239,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     .getByRole("region", { name: "Ready to inspect" })
     .getByRole("link", { name: "Fix the README" })
     .click();
+  // repolish Task 11: the run's setup lives under its Details disclosure.
+  await page.locator(".run-details > summary").click();
   const setup = page.getByRole("region", { name: "Setup" });
   await expect(setup).toBeVisible();
   for (const summary of ["What the repository ships", "Instructions sent"]) {
