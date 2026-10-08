@@ -178,7 +178,7 @@ test("Settings links to Agents and personas", async () => {
 test("Personas shows a Settings back link on phones", async () => {
   mockMatchMedia(false);
   renderApp(<App />, { route: "/settings/agents" });
-  expect(await screen.findByRole("heading", { name: /Agents . personas/ })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 2, name: /Agents . personas/ })).toBeInTheDocument();
   expect(document.querySelector("a.back-link")).toHaveAttribute("href", "/settings");
 });
 // end repolish Task 5

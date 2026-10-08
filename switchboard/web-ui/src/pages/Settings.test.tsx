@@ -54,7 +54,29 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { json, mockApi, renderPage } from "../test/utils";
-import { Settings } from "./Settings";
+import { AccountsCard } from "./Settings";
+// repolish Task 21: Settings is six pages; these tests drive the moved cards
+// together, as the one page they used to share. SettingsLayout.test.tsx
+// checks that each card is on exactly one page.
+import { Advanced } from "./settings/Advanced";
+import { Connections } from "./settings/Connections";
+import { General } from "./settings/General";
+import { Permissions } from "./settings/Permissions";
+import { Repositories } from "./settings/Repositories";
+
+function Settings({ checkPollMs }: { checkPollMs?: number } = {}) {
+  return (
+    <>
+      <General />
+      <Connections />
+      <Repositories />
+      <Advanced />
+      <Permissions />
+      <AccountsCard checkPollMs={checkPollMs} />
+    </>
+  );
+}
+// end repolish Task 21
 
 const HOUR = 3_600_000;
 
@@ -536,7 +558,7 @@ test("Check now and the alias never break mid-word; the table scrolls in its own
     "GET /api/accounts": () => json(healthAccounts()),
     "GET /api/repos": () => json([]),
   });
-  const { container } = renderPage(<Settings />, { path: "/settings", route: "/settings" });
+  renderPage(<Settings />, { path: "/settings", route: "/settings" });
   await screen.findByRole("cell", { name: "claude-b" });
   for (const alias of ["claude-a", "claude-b", "claude-c", "codex-a"]) {
     expect(within(row(alias)).getByRole("button", { name: `Check ${alias} now` })).toHaveClass("nowrap");
@@ -544,5 +566,4 @@ test("Check now and the alias never break mid-word; the table scrolls in its own
   }
   const table = screen.getByRole("table", { name: "Accounts" });
   expect(table.parentElement).toHaveClass("table-scroll");
-  expect(container.querySelector(".panes")).toHaveClass("settings");
 });
