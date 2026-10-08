@@ -9,7 +9,7 @@
  * 4. an unknown /settings/x shows a blank page;
  * 5. two pages both render the same card (the Accounts card twice).
  */
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { App } from "../../App";
 import { overview } from "../../test/fixtures";
@@ -92,9 +92,9 @@ test.each(SETTINGS_PAGES)("$label holds exactly its cards", async (p) => {
   mockMatchMedia(true);
   renderApp(`/settings/${p.slug}`);
   await screen.findByRole("heading", { level: 1, name: p.label });
-  await screen.findByRole("heading", { level: 2, name: CARDS[p.slug][0] });
-  // Let the other cards of the page settle (all load from mocked endpoints).
-  await new Promise((r) => setTimeout(r, 50));
-  const h2s = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-  expect(h2s).toEqual(CARDS[p.slug]);
+  // The cards load from mocked endpoints; wait until the page has them all.
+  await waitFor(() => {
+    const h2s = screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(h2s).toEqual(CARDS[p.slug]);
+  });
 });
