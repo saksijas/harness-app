@@ -2342,3 +2342,7 @@ table.accounts .fix-command {
   min-height: var(--tap);
 }
 /* end repolish Task 5 */
+
+/* repolish Task 5: the full-screen plan editor sits above the phone tab bar (z 20), or Save/Close are unreachable */
+.editor { z-index: 30; }
+/* end repolish Task 5 */

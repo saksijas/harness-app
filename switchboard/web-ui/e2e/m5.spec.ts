@@ -194,7 +194,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
 
   // 2. The planner hands in plan v1 (HTML in its text); the gate waits under
   //    "Needs you" live.
-  await nav.getByRole("link", { name: "Agents" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
   await control(page.request, "/_test/agent/plan", {
     md: PLAN_MD,
@@ -465,7 +465,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
 
   // 9. The inbox: the PR is under "Delivered" (the code's group for it;
   //    "Ready to inspect" lists idle runs and stack reviews, none here).
-  await nav.getByRole("link", { name: "Agents" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const delivered = page.getByRole("region", { name: "Delivered" });
   const prLink = delivered.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();

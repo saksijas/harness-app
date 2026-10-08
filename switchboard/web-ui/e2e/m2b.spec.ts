@@ -48,7 +48,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
 
   // 1. The dashboard opens on the inbox; the API needs the Tailscale header.
-  await page.goto("/app/agents"); // repolish Task 4
+  await page.goto("/app/inbox"); // repolish Task 5
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
   await expect(page.getByText("Nothing waits on you.")).toBeVisible();
   const me = await (await page.request.get("/api/me")).json();
@@ -104,7 +104,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     kind: "permission",
     body: { tool: "Bash", input: { command: "git push" }, title: "Claude wants to run git push" },
   });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const needsYou = page.getByRole("region", { name: "Needs you" });
   await expect(needsYou.getByRole("link", { name: "Claude wants to run git push" })).toBeVisible();
   // The nav count comes from the overview, the group from the inbox query.
@@ -129,7 +129,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(card).toHaveClass(/focused/);
   await page.keyboard.press("a");
   const received = await control(page.request, "/_test/agent/answer");
-  await expect(page.getByText("Nothing waiting.")).toBeVisible();
+  await expect(page.getByText("You're all caught up.")).toBeVisible();
   const question = await (await page.request.get(`/api/questions/${asked.question_id}`)).json();
   steps.push({
     step: "5 a with nothing selected sends nothing; j then a allows",
@@ -151,7 +151,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
   await control(page.request, "/_test/agent/say", { text: "Pushed; added USAGE.md." });
   await control(page.request, "/_test/agent/idle", { summary: "Added a Usage section." });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click();
   const ready = page.getByRole("region", { name: "Ready to inspect" });
   await expect(ready.getByRole("link", { name: "Fix the README" })).toBeVisible();
   await expect(page.getByText("Nothing waits on you.")).toBeVisible();
@@ -232,7 +232,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     const width = page.viewportSize()?.width ?? 0;
     return box !== null && box.x >= 0 && box.x + box.width <= width;
   };
-  await nav.getByRole("link", { name: "Agents" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click();
   await page
     .getByRole("region", { name: "Ready to inspect" })
     .getByRole("link", { name: "Fix the README" })

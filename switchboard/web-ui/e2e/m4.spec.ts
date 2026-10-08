@@ -137,7 +137,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   });
 
   // 2. The planner hands in plan v1; the gate shows under "Needs you" live.
-  await nav.getByRole("link", { name: "Agents" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
   await control(page.request, "/_test/agent/plan", {
     md: PLAN_MD,
@@ -325,7 +325,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   });
 
   // 7. The inbox lists the PR under "Delivered", ready for review.
-  await nav.getByRole("link", { name: "Agents" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const delivered = page.getByRole("region", { name: "Delivered" });
   const prLink = delivered.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();

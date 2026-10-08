@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ApiError } from "../api/client";
-import { useInbox, useQuestion } from "../api/queries";
+import { useInbox, useOverview, useQuestion } from "../api/queries";
+import { Inbox } from "../components/Inbox"; // repolish Task 5
 import type { Question } from "../api/types";
 import { QuestionCard, answerErrorMessage, questionLabel } from "../components/QuestionCard";
 import { step, useHotkeys } from "../lib/hotkeys";
@@ -21,6 +22,7 @@ interface Notice {
  * and a selected question that disappears leaves nothing selected. */
 export function Questions() {
   const inbox = useInbox();
+  const overview = useOverview(); // repolish Task 5: the groups below the cards
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const noticeIds = useRef(0);
@@ -84,6 +86,9 @@ export function Questions() {
           onAnswerError={onAnswerError}
         />
       ))}
+      {/* repolish Task 5 */}
+      {overview.data && <Inbox overview={overview.data} />}
+      {/* end repolish Task 5 */}
     </section>
   );
 }
