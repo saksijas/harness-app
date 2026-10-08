@@ -56,6 +56,9 @@ test("the heartbeat line names the last tool, the last change and the open tool"
   expect(line).toHaveTextContent(
     "last output 9 min ago · last tool 2 min ago · last change 14 min ago · running: Bash 6 min, CPU advancing · 1 stall",
   );
+  // repolish Task 11: the line lives in the run's Details disclosure.
+  expect(line.closest("details")).toHaveClass("run-details");
+  // end repolish Task 11
 });
 
 test("no open tool, nothing measured, no stalls", async () => {
