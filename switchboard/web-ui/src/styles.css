@@ -2324,3 +2324,20 @@ table.accounts .fix-command {
   .status-spin .status-ring::after { animation: none; }
 }
 /* end repolish Task 2 */
+
+/* repolish Task 10 */
+.timeline { display: flex; flex-direction: column; gap: var(--s3); }
+.raw-toggle { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--text-2); min-height: var(--tap); }
+.tl-list, .raw-log, .tl-group ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.tl { display: flex; align-items: flex-start; gap: var(--s2); color: var(--text-2); font-size: var(--fs-sm); }
+.tl-group { flex-direction: column; }
+.tl-group ol { padding-left: var(--s5); }
+.tl-group button { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); background: none; border: 0; color: var(--text-2); font: inherit; cursor: pointer; text-align: left; }
+.tl-group button[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.tl-narration strong { font-weight: 600; color: var(--text); }
+.tl-pill span { padding: var(--s1) var(--s3); border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-xs); }
+.tl-error { color: var(--danger); }
+.tl-live .icon { color: var(--working); }
+.raw-log code { font: var(--fs-sm)/1.4 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.tl-hidden { font-size: var(--fs-xs); margin: 0; }
+/* end repolish Task 10 */

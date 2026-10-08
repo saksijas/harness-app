@@ -49,6 +49,9 @@ function str(value: unknown): string {
 
 /** One safe sentence for a Core event. */
 export function plainActivity(event: ApiEvent): string {
+  // repolish Task 10: the server's plain-English step wins.
+  if (event.step && event.step.kind !== "hidden" && event.step.text) return event.step.text;
+  // end repolish Task 10
   const d = event.data;
   // A sentence the server already wrote wins; only a non-empty string counts.
   const given = clean(str(d.activity));
