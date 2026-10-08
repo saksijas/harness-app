@@ -306,6 +306,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await accountsTable.getByRole("button", { name: "Check claude-a now" }).click();
   const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
   await expect(checkAlert).toBeVisible();
+  expect(await overflow(), "Agents & accounts is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
   const accountRow = await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts();
   const checkNowText = await checkAlert.innerText();
   await page.goto("/app/settings/repositories"); // repolish Task 21
@@ -316,6 +317,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await page.getByLabel("Repository (owner/name)").fill(longSlug);
   await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
   const pickerText = await pickerAlert.innerText(); // repolish Task 21
+  expect(await overflow(), "Repositories is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
   await page.goto("/app/settings/connections"); // repolish Task 21
   // M3c github login: GitHub is not set up here, so the section shows the
   // CLI command (with --config <dir>), which must wrap at phone width too.

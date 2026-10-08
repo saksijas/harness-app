@@ -46,9 +46,11 @@
  *     (only the code may wrap anywhere), with a copy button that copies the
  *     command alone (never the "fix:" label).
  * 16. A cooldown's override and its warning lose their labels when moved.
- * 17. The Accounts card is the narrow column (3fr / 2fr) while it holds the
- *     six-column table; a table too wide for its card widens the page
- *     instead of scrolling inside the card (390 px phone included).
+ * 17. A table too wide for its card widens the page instead of scrolling
+ *     inside the card (390 px phone included).
+ *
+ * repolish Task 21: Settings is six pages; the tests below render the moved
+ * cards together, SettingsLayout.test.tsx checks which page holds which.
  */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

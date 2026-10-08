@@ -79,20 +79,22 @@ test("an unknown settings page says Not found. inside the layout", async () => {
   expect(screen.getByRole("navigation", { name: "Settings" })).toBeInTheDocument();
 });
 
-const seen = new Map<string, string[]>();
+const CARDS: Record<string, string[]> = {
+  general: ["Access", "App"],
+  connections: ["GitHub", "Linear"],
+  repositories: ["Configured repositories"],
+  agents: ["Personas", "Accounts"],
+  permissions: ["Permission grants"],
+  advanced: ["Workflow executor"],
+};
 
-test.each(SETTINGS_PAGES)("collects the card headings of $label", async (p) => {
+test.each(SETTINGS_PAGES)("$label holds exactly its cards", async (p) => {
   mockMatchMedia(true);
   renderApp(`/settings/${p.slug}`);
   await screen.findByRole("heading", { level: 1, name: p.label });
-  for (const h of await screen.findAllByRole("heading", { level: 2 })) {
-    const t = h.textContent ?? "";
-    seen.set(t, [...(seen.get(t) ?? []), p.slug]);
-  }
-});
-
-test("each card heading appears on exactly one page", () => {
-  for (const [heading, pages] of seen) expect(pages, heading).toHaveLength(1);
-  for (const h of ["Access", "GitHub", "Linear", "Repositories", "Accounts", "Permission grants", "Workflow executor", "App"])
-    expect(seen.has(h), h).toBe(true);
+  await screen.findByRole("heading", { level: 2, name: CARDS[p.slug][0] });
+  // Let the other cards of the page settle (all load from mocked endpoints).
+  await new Promise((r) => setTimeout(r, 50));
+  const h2s = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  expect(h2s).toEqual(CARDS[p.slug]);
 });

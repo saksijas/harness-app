@@ -7,7 +7,7 @@ export function Repositories() {
   const repos = useRepos();
   return (
     <section>
-      <h2 id="repos-heading">Repositories</h2>
+      <h2 id="repos-heading">Configured repositories</h2>
       {repos.isError && <p role="alert">{repos.error.message}</p>}
       {repos.data &&
         (repos.data.length === 0 ? (
