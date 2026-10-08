@@ -44,7 +44,7 @@ import { useLiveEvents } from "../live/LiveEvents";
  * confirmations and the other questions waiting on the operator. `a` / `d`
  * answer the newest pending card while the composer is empty and not
  * focused. */
-export function Chat() {
+export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   const client = useQueryClient();
   const conversation = useConversation();
   const [text, setText] = useState("");
@@ -351,6 +351,7 @@ export function Chat() {
     <section className="chat" aria-labelledby="chat-heading">
       <div className="chat-head">
         <h2 id="chat-heading">Orchestrator</h2>
+        {headerExtra}
         <button
           type="button"
           className="icon-button"

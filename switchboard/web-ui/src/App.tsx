@@ -1,7 +1,7 @@
 import { NavLink, Route, Routes } from "react-router";
 import { useOverview } from "./api/queries";
 import { useLiveStatus } from "./live/LiveEvents";
-import { Chat } from "./pages/Chat";
+import { ChatPage } from "./pages/ChatPage"; // chat-agents
 import { Overview } from "./pages/Overview";
 import { NewTask } from "./pages/NewTask";
 import { Personas } from "./pages/Personas";
@@ -53,7 +53,7 @@ export function App() {
           <Route path="/tasks/:taskId" element={<TaskDetail />} />
           <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
           <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
-          <Route path="/chat" element={<Chat />} />
+          <Route path="/chat" element={<ChatPage />} /> {/* chat-agents */}
           <Route path="/personas" element={<Personas />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<p className="muted">Not found.</p>} />
