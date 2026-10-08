@@ -48,6 +48,81 @@ All notable changes to Switchboard are recorded here. The format follows
 
 - The old Inbox groups component and the Chat agents drawer.
 
+## [1.1.0] - 2026-10-08
+
+PRs #30 to #45, merged 2026-10-06 to 2026-10-07; database schema 11. The release notes are
+in [docs/superpowers/releases/v1.1.0.md](docs/superpowers/releases/v1.1.0.md).
+
+### Added
+
+- **Yolo mode and permission grants.** `yolo: true` on a repo stops the permission
+  questions for its Claude runs, inside the sandbox. A permission grant is the narrower
+  form (a repo, roles, request kinds and an optional expiry), made on the dashboard's
+  Settings card, with `/grants` in Telegram, through `/api/grants` or with
+  `switchboard grants list|add|revoke`. The orchestrator can only propose a grant
+  (`propose_grant`); your tap creates it. Migration 11 adds the `permission_grants` table.
+  ([#35](https://github.com/saksijas/harness-app/pull/35))
+- **Approval cards in chat and Telegram:** plain words, the exact command, and **Allow**,
+  **Deny** and **Always allow** (which makes a permission grant). Cards of the same kind,
+  role and repo are batched. ([#40](https://github.com/saksijas/harness-app/pull/40))
+- **A friendlier chat:** grouping, local times, a docked composer, folding and search.
+  ([#43](https://github.com/saksijas/harness-app/pull/43))
+- **An agents panel** beside the chat, with plain-English live activity. ([#44](https://github.com/saksijas/harness-app/pull/44))
+- **A warm theme** (mint, lavender, coral, honey, cream) with rounded cards and a pill
+  composer, replacing #43's soft blue/green theme. ([#45](https://github.com/saksijas/harness-app/pull/45))
+- The chat sends on Enter; Shift+Enter is a new line. ([#30](https://github.com/saksijas/harness-app/pull/30))
+
+### Changed
+
+- **The dashboard uses pnpm** (lockfile, scripts, docs and doctor's fix line). A server needs
+  `corepack enable` once. ([#36](https://github.com/saksijas/harness-app/pull/36))
+
+### Fixed
+
+- Account status is probed live (no stale "ready" or duplicate), and the Settings cards fit
+  the screen. ([#33](https://github.com/saksijas/harness-app/pull/33))
+- Permission questions read as a sentence and a command, not raw JSON. ([#34](https://github.com/saksijas/harness-app/pull/34))
+- A plan-mode run's `.switchboard/plan.md` is kept when its worktree is removed. ([#39](https://github.com/saksijas/harness-app/pull/39))
+- The orchestrator falls back to a ready Claude account when its own is at its limit, and
+  doctor's `orchestrator account` line says which one it uses. ([#42](https://github.com/saksijas/harness-app/pull/42))
+
+### Docs
+
+- Follow-up 017 (one correct PR watcher owned by Core), this machine's PR-watcher audit,
+  and its proposed merge trigger (a merged docs PR would queue draft build deliveries; not
+  built yet).
+  ([#31](https://github.com/saksijas/harness-app/pull/31), [#32](https://github.com/saksijas/harness-app/pull/32), [#38](https://github.com/saksijas/harness-app/pull/38))
+- The follow-up plans the platform wrote: recovered drafts for 003, 007, 008, 010, 015 and
+  016, then every delivery plan and summary, with an index
+  ([docs/superpowers/plans/followups/](docs/superpowers/plans/followups/README.md)).
+  ([#37](https://github.com/saksijas/harness-app/pull/37), [#41](https://github.com/saksijas/harness-app/pull/41))
+- This release's docs PR: the docs brought back in line with the code (schema 11, the hook
+  lists, the live checklist ranges, pnpm, the `grants` command) and the
+  ["Upgrading to v1.1"](switchboard/deploy/README.md#upgrading-to-v11) note.
+
+### Security
+
+- Yolo and grants lift only the permission question, inside the sandbox. They never cover
+  web tools, edits or reads outside the worktree, writes to `.git` or `.claude`, a changed
+  skill, an excluded command, Codex approvals or the orchestrator's own session, and every
+  operator gate and Core's publication are unchanged. Each call they answer is a
+  `permission.auto_allowed` event, and `switchboard doctor` WARNs `yolo <alias>` and
+  `grant <id>` while one is on. **Neither yolo nor "Always allow" has had a live security
+  review yet.**
+
+### Known limits
+
+- **The live checklists are still pending**, now including item 22 (yolo and grants). None
+  has run on a real server, against real GitHub or Linear, or with real accounts.
+- **There is no CI yet.** The test results are the ones recorded in each PR.
+
+### Upgrading
+
+Back up the database first, then follow
+["Upgrading to v1.1"](switchboard/deploy/README.md#upgrading-to-v11): install the code
+(`corepack enable` once for pnpm), back up, restart, run `switchboard doctor`. The database
+migrates itself to schema 11, and a v1.0.0 build refuses it, so a rollback needs the backup.
+
 ## [1.0.0] - 2026-10-06
 
 The first release. Switchboard is a phone-first orchestrator for Claude and Codex coding
@@ -234,4 +309,5 @@ migrates itself (schema 10), and an older build refuses it, so a rollback needs 
 If you are crossing earlier milestones too, follow the section for each one, listed under
 ["Updating"](switchboard/deploy/README.md#updating).
 
+[1.1.0]: https://github.com/saksijas/harness-app/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/saksijas/harness-app/releases/tag/v1.0.0

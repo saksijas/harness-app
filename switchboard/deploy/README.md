@@ -2242,6 +2242,16 @@ Run after the first deploy and after every update.
     `graph-saves.sqlite` (or "absent") and `manifest.json`; the same command as root exits 2.
     Then run the "M5 live checklist" below once and record each result in the M5 execution
     record ("Live checklist"), before setting `delivery.executor: langgraph` for real work.
+22. Yolo mode and permission grants (v1.1). `switchboard doctor` shows no `yolo` or `grant`
+    WARN while no repo has `yolo: true` and no grant exists, and an `orchestrator account`
+    line ("using <alias>") when the orchestrator is on. `sudo -u switchboard switchboard
+    grants list --config /etc/switchboard` exits 0 and prints "no permission grants: every
+    request asks you" (as root it exits 2: run it as the daemon user). Set `yolo: true` on a
+    scratch repo in `/var/lib/switchboard/repos.yaml` and restart: doctor shows `WARN yolo
+    <alias>`, and its `rule of two` line names the repo. Ask an agent in that repo to run a
+    Bash command: no question arrives, and the run's timeline shows a
+    `permission.auto_allowed` event. Set `yolo: false` again, restart, and check the WARN is
+    gone. Unverified until run here.
 
 ### M4 live checklist (unverified until run here)
 
@@ -3045,6 +3055,57 @@ switchboard -g switchboard
 `systemctl start switchboard`. Everything recorded after the upgrade stays only in the
 moved-aside file. `graph-saves.sqlite`, if it exists, is ignored by the old build and stays
 where it is.
+
+### Upgrading to v1.1
+
+v1.1 (PRs #30 to #45, see the CHANGELOG) adds yolo mode and permission grants. The database
+moves to schema 11 (migration 11, additive: the `permission_grants` table and one index).
+Repos get a new key, `yolo`, which defaults to `false`. Nothing runs without asking until
+you set `yolo: true` on a repo or create a permission grant. The dashboard build now uses
+**pnpm** instead of npm. No wrapper, sudoers file, `check-worker` or systemd unit changed:
+`git diff --stat v1.0.0 HEAD -- switchboard/deploy` lists this README only. Unverified until
+run here, like the live checklists.
+
+The order is the same as for M5: install the new code and environment, **back up the
+database**, restart, then `switchboard doctor`.
+
+1. Get the code without restarting: `cd /opt/switchboard/app && git pull`.
+2. Once, as root: `corepack enable` (step 1; pnpm ships with Node through corepack). If
+   `web-ui/node_modules` was installed by npm, move it aside first
+   (`mv /opt/switchboard/app/switchboard/web-ui/node_modules
+   /opt/switchboard/app/switchboard/web-ui/node_modules.npm`): pnpm will not reuse it.
+   Then run the commands under ["Updating"](#updating), except the restart.
+3. **Back up the database, before the restart:**
+
+   ```bash
+   sudo -u switchboard switchboard backup --config /etc/switchboard --out /var/backups/switchboard
+   ```
+
+   The manifest says `schema_version: 10`. The daemon migrates to schema 11 at its first
+   start, and a v1.0.0 build refuses a schema-11 database, so a rollback needs this backup.
+4. `systemctl restart switchboard`. The database migrates itself (migration 11). Existing
+   tasks, runs and workflows are untouched; there are no grants yet.
+5. `switchboard doctor`. New lines: `orchestrator account` ("using <alias>", a WARN while it
+   has fallen back to another Claude account), and a `WARN yolo <alias>` per repo with
+   `yolo: true` and a `WARN grant <id>` per grant in force, only once you turn one on. The
+   `rule of two` line names those repos and grants too. The `account <alias>` lines now
+   probe each login live and say `(live)`.
+6. Checklist item 22 (step 11).
+
+**Before you turn on yolo or "Always allow".** Both let Claude's Bash commands and edits
+inside the worktree run without asking, inside the sandbox; the gates, the egress allowlist
+and Core's publication are unchanged. Read [Yolo mode](../README.md#yolo-mode) and
+[Approval cards](../README.md#approval-cards-chat-and-telegram) first. Neither has had a live
+security review yet.
+
+**Rollback needs the step-3 backup.** An older build refuses the migrated database
+(`SchemaTooNew`: "database is at schema version 11; this build knows up to 10. Upgrade
+Switchboard."). The `permission_grants` table means nothing to v1.0.0, but it refuses the
+file anyway, so the backup is the only way back. Restore it the way the M5 rollback does
+(["Upgrading to M5"](#upgrading-to-m5)): stop the daemon, move the schema-11 database and its
+`-wal` and `-shm` files aside (never delete them), install the backup's `switchboard.db` at
+0600 owned by the daemon user, put the v1.0.0 code back and start. Everything recorded after
+the upgrade, grants included, stays only in the moved-aside file.
 
 
 ## Appendix: laptop mode
