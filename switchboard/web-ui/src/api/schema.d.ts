@@ -2221,6 +2221,16 @@ export interface components {
             /** Summary Plain */
             summary_plain?: string | null;
         };
+        /** PlanItemOut */
+        PlanItemOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "active" | "done";
+            /** Text */
+            text: string;
+        };
         /**
          * PlanVersionOut
          * @description One accepted plan version (agent or operator); the text is at
@@ -2505,6 +2515,8 @@ export interface components {
             /** Last Activity At */
             last_activity_at: string;
             persona: components["schemas"]["PersonaSnapshotOut"];
+            /** Plan */
+            plan?: components["schemas"]["PlanItemOut"][] | null;
             /** Role */
             role: string;
             /** Runtime */

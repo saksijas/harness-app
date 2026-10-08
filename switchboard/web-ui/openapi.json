@@ -3900,6 +3900,29 @@
         "title": "PlanEditIn",
         "type": "object"
       },
+      "PlanItemOut": {
+        "properties": {
+          "state": {
+            "enum": [
+              "pending",
+              "active",
+              "done"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "state"
+        ],
+        "title": "PlanItemOut",
+        "type": "object"
+      },
       "PlanVersionOut": {
         "description": "One accepted plan version (agent or operator); the text is at\nGET /workflows/{wf}/outputs/{id}.",
         "properties": {
@@ -4782,6 +4805,20 @@
           },
           "persona": {
             "$ref": "#/components/schemas/PersonaSnapshotOut"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlanItemOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
           },
           "role": {
             "title": "Role",

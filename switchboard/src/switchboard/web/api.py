@@ -571,6 +571,7 @@ def api_router(
             # M4R Task 13: the heartbeat line (Task 5's snapshot).
             heartbeat=hapi.run_heartbeat(core, manager.config.settings, run_id),
             # end M4R Task 13
+            plan=core.latest_run_plan(run_id),  # repolish Task 9
         )
 
     @router.get("/runs/{run_id}/activity")
