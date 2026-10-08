@@ -35,8 +35,7 @@ export function Inbox({ overview }: { overview: Overview }) {
   const linearWaiting = useLinearNeedsYou().length; // M4L Task 12
 
   return (
-    <section className="inbox" aria-labelledby="inbox-heading">
-      <h2 id="inbox-heading">Inbox</h2>
+    <section className="inbox" aria-label="Inbox groups"> {/* repolish Task 5: the page owns the one "Inbox" heading */}
       {inbox.isError && <p role="alert">{inbox.error.message}</p>}
 
       <section aria-labelledby="needs-heading">

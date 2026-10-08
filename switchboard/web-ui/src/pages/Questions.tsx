@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ApiError } from "../api/client";
-import { useInbox, useQuestion } from "../api/queries";
+import { useInbox, useOverview, useQuestion } from "../api/queries";
+import { Inbox } from "../components/Inbox"; // repolish Task 5
 import type { Question } from "../api/types";
 import { QuestionCard, answerErrorMessage, questionLabel } from "../components/QuestionCard";
 import { step, useHotkeys } from "../lib/hotkeys";
@@ -21,6 +22,7 @@ interface Notice {
  * and a selected question that disappears leaves nothing selected. */
 export function Questions() {
   const inbox = useInbox();
+  const overview = useOverview(); // repolish Task 5: the groups below the cards
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const noticeIds = useRef(0);
@@ -53,7 +55,7 @@ export function Questions() {
   if (inbox.isError) return <p role="alert">{inbox.error.message}</p>;
   return (
     <section aria-labelledby="questions-heading">
-      <h2 id="questions-heading">Waiting on you ({questions.length})</h2>
+      <h2 id="questions-heading">Inbox</h2>{/* repolish Task 5 */}
       {notices.length > 0 && (
         <section aria-label="Not answered" className="card">
           {notices.map((notice) => (
@@ -71,7 +73,7 @@ export function Questions() {
           ))}
         </section>
       )}
-      {questions.length === 0 && <p className="muted">Nothing waiting.</p>}
+      {questions.length === 0 && <p className="muted">You're all caught up.</p>}
       <p className="muted small hint">
         <kbd>j</kbd>/<kbd>k</kbd> select · <kbd>a</kbd> allow · <kbd>d</kbd> deny
       </p>
@@ -84,6 +86,9 @@ export function Questions() {
           onAnswerError={onAnswerError}
         />
       ))}
+      {/* repolish Task 5 */}
+      {overview.data && <Inbox overview={overview.data} />}
+      {/* end repolish Task 5 */}
     </section>
   );
 }

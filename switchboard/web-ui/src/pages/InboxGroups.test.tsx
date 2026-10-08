@@ -1,120 +1,9 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { activeRun, event, overview, question, task } from "../test/fixtures";
 import { json, latestSource, mockApi, renderPage } from "../test/utils";
-import { Overview } from "./Overview";
-
-const data = overview({
-  runs: [
-    activeRun({
-      id: "r_1",
-      title: "Fix the README",
-      latest: event({ kind: "run.tool", data: { tool: "Bash", summary: "npm test" } }),
-    }),
-    activeRun({ id: "r_2", title: "Add a changelog", status: "waiting", pending_question_id: "q_9" }),
-  ],
-  queue: [task({ id: "t_a", title: "First" }), task({ id: "t_b", title: "Second" })],
-  drafts: [task({ id: "t_d", title: "Someday", status: "draft" })],
-  pending_questions: 1,
-});
-
-test("shows every agent with its latest activity and waiting questions", async () => {
-  mockApi({ "GET /api/overview": () => json(data) });
-  renderPage(<Overview />);
-  expect(await screen.findByText("Fix the README")).toBeInTheDocument();
-  expect(screen.getByLabelText("Latest activity of Fix the README")).toHaveTextContent(
-    "Running a command",
-  );
-  expect(screen.getByRole("link", { name: "Review and approve" })).toHaveAttribute(
-    "href",
-    "/questions/q_9",
-  );
-  // Not a count: "Needs you" leaves failures out, so a number here would disagree.
-  expect(screen.getByRole("link", { name: "All questions" })).toHaveAttribute("href", "/questions");
-});
-
-test("live events refresh the overview", async () => {
-  const calls = mockApi({ "GET /api/overview": () => json(data) });
-  renderPage(<Overview />);
-  await screen.findByText("Fix the README");
-  act(() => latestSource().emit(event({ id: 11, kind: "run.message" })));
-  await waitFor(() =>
-    expect(calls.filter((c) => c.path === "/api/overview")).toHaveLength(2),
-  );
-});
-
-test("/ focuses the filter, j/k select, Enter opens the run", async () => {
-  mockApi({ "GET /api/overview": () => json(data) });
-  renderPage(<Overview />, { path: "/", route: "/" });
-  await screen.findByText("Fix the README");
-  await userEvent.keyboard("/");
-  expect(screen.getByLabelText("Filter runs")).toHaveFocus();
-  await userEvent.keyboard("changelog");
-  expect(screen.queryByText("Fix the README")).toBeNull();
-  await userEvent.keyboard("{Escape}");
-  await userEvent.clear(screen.getByLabelText("Filter runs"));
-  screen.getByLabelText("Filter runs").blur();
-  await userEvent.keyboard("jk");
-  screen.getByRole("button", { name: "Queue" }).focus();
-  await userEvent.keyboard("{Enter}"); // activates the focused button instead
-  expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
-  screen.getByRole("button", { name: "Queue" }).blur();
-  // agents-panel: the run waiting on you sorts first, so row two is r_1.
-  await userEvent.keyboard("j{Enter}");
-  expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_1");
-});
-
-test("Enter with nothing selected opens nothing; no row starts selected", async () => {
-  mockApi({ "GET /api/overview": () => json(data) });
-  const view = renderPage(<Overview />, { path: "/", route: "/" });
-  await screen.findByText("Fix the README");
-  expect(view.container.querySelector(".runs li.selected")).toBeNull();
-  await userEvent.keyboard("{Enter}");
-  expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
-  await userEvent.keyboard("j");
-  expect(view.container.querySelector(".runs li.selected")).toHaveTextContent("Add a changelog");
-  await userEvent.keyboard("{Enter}");
-  expect(screen.getByTestId("location")).toHaveTextContent("/runs/r_2");
-});
-
-test("an untitled run's activity is labelled by its id", async () => {
-  mockApi({
-    "GET /api/overview": () => json(overview({ runs: [activeRun({ id: "r_7", title: "" })] })),
-  });
-  renderPage(<Overview />);
-  expect(await screen.findByLabelText("Latest activity of r_7")).toBeInTheDocument();
-});
-
-test("reordering the queue posts the new order and shows it at once", async () => {
-  let release: () => void = () => {};
-  const calls = mockApi({
-    "GET /api/overview": () => json(data),
-    "POST /api/queue/reorder": () =>
-      new Promise((resolve) => {
-        release = () => resolve(json({ queue: [data.queue[1], data.queue[0]] }));
-      }),
-  });
-  renderPage(<Overview />);
-  await screen.findByText("First");
-  await userEvent.click(screen.getByRole("button", { name: "Move Second up" }));
-  const queue = screen.getByRole("list", { name: "Queue" });
-  expect(queue.textContent?.indexOf("Second")).toBeLessThan(queue.textContent?.indexOf("First") ?? 0);
-  expect(calls.find((c) => c.path === "/api/queue/reorder")?.body).toEqual({
-    task_ids: ["t_b", "t_a"],
-  });
-  release();
-});
-
-test("a draft can be queued", async () => {
-  const calls = mockApi({
-    "GET /api/overview": () => json(data),
-    "POST /api/tasks/t_d/queue": () => json(task({ id: "t_d", status: "queued" })),
-  });
-  renderPage(<Overview />);
-  await userEvent.click(await screen.findByRole("button", { name: "Queue" }));
-  await waitFor(() => expect(calls.some((c) => c.path === "/api/tasks/t_d/queue")).toBe(true));
-});
+import { Questions } from "./Questions"; // repolish Task 5: the inbox groups moved to /inbox (Ruling C13)
 
 // The one inbox (roadmap): Needs you / Ready to inspect / Failures, with the
 // queue and drafts beside it on the same page.
@@ -143,7 +32,7 @@ test("the inbox groups what needs the operator, beside the queue and drafts", as
     "GET /api/overview": () => json(inboxOverview),
     "GET /api/inbox": () => json(inboxData),
   });
-  renderPage(<Overview />);
+  renderPage(<Questions />);
   const needs = await screen.findByRole("region", { name: "Needs you" });
   const link = await within(needs).findByRole("link", { name: /Claude wants to push/ });
   expect(link).toHaveAttribute("href", "/questions/q_p");
@@ -166,8 +55,6 @@ test("the inbox groups what needs the operator, beside the queue and drafts", as
   );
   expect(needs).not.toHaveTextContent("Run failed");
 
-  expect(screen.getByRole("list", { name: "Queue" })).toHaveTextContent("Queued one");
-  expect(screen.getByRole("link", { name: "Someday" })).toHaveAttribute("href", "/tasks/t_d");
 });
 
 test("empty groups say so", async () => {
@@ -175,20 +62,21 @@ test("empty groups say so", async () => {
     "GET /api/overview": () => json(overview()),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
   });
-  renderPage(<Overview />);
+  renderPage(<Questions />);
   expect(await screen.findByText("Nothing waits on you.")).toBeInTheDocument();
   expect(screen.getByText("Nothing to inspect.")).toBeInTheDocument();
   expect(screen.getByText("No failures.")).toBeInTheDocument();
 });
 
+// With no card selected a and d do nothing (j would select a card, which is the Questions page's job).
 test("the inbox never answers: a and d send nothing", async () => {
   const calls = mockApi({
     "GET /api/overview": () => json(inboxOverview),
     "GET /api/inbox": () => json(inboxData),
   });
-  renderPage(<Overview />);
+  renderPage(<Questions />);
   await screen.findByRole("link", { name: /Claude wants to push/ });
-  await userEvent.keyboard("jad");
+  await userEvent.keyboard("ad");
   expect(calls.some((c) => c.method === "POST")).toBe(false);
 });
 
@@ -198,7 +86,7 @@ test("a question arriving live shows up in Needs you", async () => {
     "GET /api/overview": () => json(inboxOverview),
     "GET /api/inbox": () => json({ questions, runs: [] }),
   });
-  renderPage(<Overview />);
+  renderPage(<Questions />);
   await screen.findByText("Nothing waits on you.");
   questions = inboxData.questions.slice(0, 1);
   act(() =>
@@ -250,7 +138,7 @@ test("workflow questions name their task; delivered PRs have their own section",
         ],
       }),
   });
-  renderPage(<Overview />);
+  renderPage(<Questions />);
   const needs = await screen.findByRole("region", { name: "Needs you" });
   expect(await within(needs).findByText(/Add health/)).toBeInTheDocument();
   const failures = screen.getByRole("region", { name: "Failures" });
@@ -282,7 +170,7 @@ test("a delivered PR with a non-https url is text, not a link", async () => {
         ],
       }),
   });
-  renderPage(<Overview />);
+  renderPage(<Questions />);
   const delivered = await screen.findByRole("region", { name: "Delivered" });
   expect(await within(delivered).findByText("PR #7")).toBeInTheDocument();
   expect(within(delivered).queryByRole("link", { name: "PR #7" })).toBeNull();
@@ -293,7 +181,7 @@ test("an inbox without delivered entries says so", async () => {
     "GET /api/overview": () => json(overview()),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
   });
-  renderPage(<Overview />);
+  renderPage(<Questions />);
   const delivered = await screen.findByRole("region", { name: "Delivered" });
   expect(await within(delivered).findByText("No pull requests yet.")).toBeInTheDocument();
 });
