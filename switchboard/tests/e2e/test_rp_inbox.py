@@ -8,13 +8,17 @@ Ways it can fail, written before the test:
 5. a malformed or unknown key that writes an event;
 6. a snooze in the past accepted, or one a year ahead kept;
 7. one broken row breaking the list;
-8. a title that carries a question body, a command or a path.
+8. a title that carries a question body, a command or a path;
+9. (fix round 1) a routine question the orchestrator still owns listed for
+   the operator, or a clear that hides the same key's later activity.
 """
 
+import asyncio
 import json
 import os
 from datetime import timedelta
 
+from switchboard.workflow.routine import escalate_routine
 from tests.e2e.m4_harness import ARTIFACTS
 from tests.e2e.rp_harness import RPWorld
 
@@ -135,7 +139,33 @@ def test_rp_inbox(tmp_path, monkeypatch):
         _post(w, keys["question"], "snooze", w.clock.now + timedelta(days=365))
         steps["clamped_days"] = w.latest_snooze_days(keys["question"])
         steps["inbox_events"] = [e["kind"] for e in w.events_of_kind("inbox.")]
+
+        # fix round 1 (review 2): a clear ends at newer activity for its key
+        w.clock.advance(timedelta(minutes=1))
+        steps["clear_finished"] = _post(w, keys["finished"], "clear")
+        steps["finished_while_cleared"] = "finished" in _kinds(w)
+        w.clock.advance(timedelta(minutes=1))
+        w.agents.say(idle, "One more thing.")
+        w.call(w.manager.turn_finished, idle["id"], "done again")
+        w.settle()
+        steps["finished_after_new_turn"] = "finished" in _kinds(w)
+
+        # fix round 1 (review 1): a routine question is the orchestrator's
+        # (held in its wake here) until it is escalated to the operator
+        w.__dict__["brain_hold"] = w.call(asyncio.Event)
+        routine = w.ask(w.manual_run("Routine ask"), "routine", {"question": "Which?"})
+
+        def routine_row() -> list:
+            got = [i for i in _items(w) if i["question_id"] == routine]
+            badge = w.api("GET", "/api/overview").json()["needs_you"]
+            return [[i["kind"], i["title"], i["primary"]] for i in got] + [badge]
+
+        steps["routine_before_escalation"] = routine_row()
+        w.call(escalate_routine, w.manager, routine, "over to you", by="core")
+        steps["routine_after_escalation"] = routine_row()
     finally:
+        if (hold := w.__dict__.get("brain_hold")) is not None:
+            w.call(hold.set)
         w.stop()
     rendered = json.dumps(steps, indent=2, sort_keys=True) + "\n"
     path = ARTIFACTS / "rp_inbox.e2e.json"

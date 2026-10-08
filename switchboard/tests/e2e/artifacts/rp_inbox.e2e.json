@@ -59,12 +59,15 @@
   "clamped_days": 7,
   "clear_again": 200,
   "clear_delivery": 200,
+  "clear_finished": 200,
   "clear_question": 409,
   "clear_stuck": 409,
   "cleared_after_restore": [],
   "cleared_list": [
     "delivery"
   ],
+  "finished_after_new_turn": true,
+  "finished_while_cleared": false,
   "inbox_events": [
     "inbox.snoozed",
     "inbox.snoozed",
@@ -133,5 +136,16 @@
   "needs_you": 4,
   "needs_you_snoozed": 3,
   "restore": 200,
+  "routine_after_escalation": [
+    [
+      "question",
+      "Builder has a question",
+      "Answer"
+    ],
+    4
+  ],
+  "routine_before_escalation": [
+    3
+  ],
   "snooze": 200
 }

@@ -13,7 +13,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from switchboard.core.models import ACTIVE_RUN_STATUSES, Question, Run, short_title
+from switchboard.core.models import (
+    ACTIVE_RUN_STATUSES,
+    ROUTINE_KIND,
+    Question,
+    Run,
+    short_title,
+)
 from switchboard.core.service import Core
 from switchboard.status import role_name
 
@@ -120,7 +126,9 @@ def _all(core: Core, now: datetime) -> list[InboxItem]:
     runs = {r.id: r for r in core.list_runs()}
     titles = {t.id: t.title for t in core.list_tasks()}
     items: list[InboxItem] = []
-    pending = core.all_pending_questions()
+    # fix round 1 (review 1): a routine question is the orchestrator's until
+    # it is escalated to the operator (workflow/routine.py).
+    pending = [q for q in core.all_pending_questions() if not _orchestrators(q)]
     # a failed run is explained by its failure question, pending or answered
     explained = {q.run_id for q in pending if q.kind == "failure" and q.run_id}
     explained |= {
@@ -141,13 +149,19 @@ def _all(core: Core, now: datetime) -> list[InboxItem]:
         task_id: str | None = run.task_id if run else None
         if run is None and q.workflow_id is not None:
             from switchboard.workflow import questions as wq
-            from switchboard.workflow import records
 
-            task_id = wq.task_of(core, q).id
-            if q.step_id:
-                role = records.get_step(core, q.step_id).kind
+            task_id = wq.task_of(core, q).id  # role stays None (spec §12.2)
+        escalated = None
+        if q.kind == ROUTINE_KIND:  # handed over: that is its newest activity
+            got = core.events_for("question", q.id)
+            escalated = max(
+                (e["at"] for e in got if e["kind"] == "question.escalated"),
+                default=None,
+            )
         base: dict[str, Any] = dict(
-            at=_latest(q.created_at, run.last_activity_at if run else None),
+            at=_latest(
+                q.created_at, run.last_activity_at if run else None, escalated
+            ),
             role=role, run_id=q.run_id, question_id=q.id, task_id=task_id,
             href=f"/questions/{q.id}", detail=detail_of(task_id), primary="Answer",
         )  # fmt: skip
@@ -180,7 +194,7 @@ def _all(core: Core, now: datetime) -> list[InboxItem]:
         _guarded(f"question {q.id}", lambda q=q: question_item(q), items)
     for r in runs.values():
         _guarded(f"run {r.id}", lambda r=r: run_item(r), items)
-    for d in _delivered(core):
+    for d in _source("deliveries", _delivered, core):
         _guarded(
             f"delivery {d.task_id}",
             lambda d=d: _item(
@@ -190,7 +204,7 @@ def _all(core: Core, now: datetime) -> list[InboxItem]:
             ),
             items,
         )  # fmt: skip
-    for s in _stack_reviews(core):
+    for s in _source("stack reviews", _stack_reviews, core):
         _guarded(
             f"stack review {s.id}",
             lambda s=s: _item(
@@ -204,6 +218,21 @@ def _all(core: Core, now: datetime) -> list[InboxItem]:
     return items
 
 
+def _orchestrators(q: Question) -> bool:
+    """A pending routine question the orchestrator still owns."""
+    body = q.body if isinstance(q.body, dict) else {}
+    return q.kind == ROUTINE_KIND and body.get("escalated") is not True
+
+
+def _source(what: str, read: Callable[[Core], list[Any]], core: Core) -> list[Any]:
+    """One source of items; a failing one is logged and left out."""
+    try:
+        return read(core)
+    except Exception:
+        log.exception("inbox: %s skipped", what)
+        return []
+
+
 def _stack_detail(s: Any) -> str:
     """`octo/app #12, #13`: the repo and its PR numbers (no free text)."""
     numbers = ", ".join(f"#{n}" for n in s.numbers if isinstance(n, int))
@@ -211,19 +240,19 @@ def _stack_detail(s: Any) -> str:
 
 
 def _paused(core: Core, run_id: str, now: datetime) -> bool:
-    """The run's latest well-formed rate-limit event is a rejection whose
-    `resets_at` (epoch seconds) is still in the future. An ill-typed one
-    (a `resets_at` that is not a number) is ignored."""
+    """The run's latest rate-limit event is a rejection whose `resets_at`
+    (epoch seconds) is still in the future, or not a usable number (paused,
+    time unknown)."""
     latest = None
     for e in core.events_for("run", run_id):
-        at = e.get("resets_at")
-        if e["kind"] == RATE_LIMIT and isinstance(at, int) and not isinstance(at, bool):
+        if e["kind"] == RATE_LIMIT:
             latest = e
-    return (
-        latest is not None
-        and latest.get("status") == "rejected"
-        and latest["resets_at"] > now.timestamp()
-    )
+    if latest is None or latest.get("status") != "rejected":
+        return False
+    at = latest.get("resets_at")
+    if not isinstance(at, int) or isinstance(at, bool):
+        return True
+    return at > now.timestamp()
 
 
 def _delivered(core: Core) -> list[Any]:
@@ -261,10 +290,14 @@ def _visible(
     try:
         if st is None or st["kind"] == "inbox.restored":
             return not cleared
+        # a clear or a snooze ends at the item's newer activity (fix round 1)
+        fresh = _when(item.at) > _when(st["at"])
         if st["kind"] == "inbox.cleared":
+            if fresh:
+                return not cleared
             return cleared and _when(st["at"]) > now - CLEARED_DAYS
         # snoozed: in force until `until`, or until newer activity
-        in_force = _when(st["until"]) > now and _when(item.at) <= _when(st["at"])
+        in_force = _when(st["until"]) > now and not fresh
         return not in_force and not cleared
     except (TypeError, ValueError, KeyError):
         log.exception("inbox: bad state for %s ignored", item.key)
@@ -315,12 +348,18 @@ def snooze(core: Core, key: str, until: datetime, *, now: datetime) -> datetime:
 
 
 def clear(core: Core, key: str, *, now: datetime) -> None:
-    """Done with it: hidden until restored. A second clear is a no-op."""
+    """Done with it: hidden until restored or until newer activity. A clear
+    of an item still cleared is a no-op."""
     item = _find(core, key, now)
     if item.kind in UNCLEARABLE:
         raise InboxNotClearable(key)
-    if (_state(core).get(key) or {}).get("kind") == "inbox.cleared":
-        return
+    st = _state(core).get(key)
+    if (
+        st is not None
+        and st["kind"] == "inbox.cleared"
+        and not _visible(item, st, now, cleared=False)
+    ):
+        return  # still cleared
     core.record_event("inbox", key, "inbox.cleared")
 
 
