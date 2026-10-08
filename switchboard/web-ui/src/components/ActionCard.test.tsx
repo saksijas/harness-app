@@ -177,8 +177,13 @@ describe("delivery cards in the chat (repolish Task 19)", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Review" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/tasks/t_9");
   });
-  it("a closed task's card is one line reading Closed", async () => {
+  it("a done task (Core closes every delivered task) keeps its choices", async () => {
     renderWith(() => ({ questions: [], runs: [], delivered: [shipped({ task_status: "done" })], stack_reviews: [] }));
+    const card = await screen.findByRole("article", { name: "PR ready" });
+    expect(within(card).getAllByRole("button")).toHaveLength(3);
+  });
+  it("a cancelled task's card is one line reading Closed", async () => {
+    renderWith(() => ({ questions: [], runs: [], delivered: [shipped({ task_status: "cancelled" })], stack_reviews: [] }));
     const card = await screen.findByRole("article", { name: "PR ready" });
     expect(within(card).queryAllByRole("button")).toHaveLength(0);
     expect(within(card).getByText(/Closed ·/)).toBeInTheDocument();

@@ -229,9 +229,11 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   }
   // repolish Task 19: one delivery card per delivered task, at delivered_at.
   const delivered = inbox.data?.delivered ?? [];
+  // Core closes every delivered task `done` itself (engine.finish_delivered),
+  // so `done` is the delivered state: only a cancelled task reads "Closed".
   const closed = new Set(
     delivered
-      .filter((d) => d.task_status === "done" || d.task_status === "cancelled")
+      .filter((d) => d.task_status === "cancelled")
       .map((d) => d.task_id),
   );
   for (const d of deliveryCards(delivered, closed)) {
