@@ -1456,8 +1456,12 @@ export interface components {
             /** Delivered At */
             delivered_at?: string | null;
             pr: components["schemas"]["PrOut"];
+            /** Short Title */
+            readonly short_title: string;
             /** Task Id */
             task_id: string;
+            /** Task Status */
+            task_status?: string | null;
             /** Title */
             title: string;
             /** Workflow Id */
@@ -2049,6 +2053,8 @@ export interface components {
             direction: string;
             /** Id */
             id: string;
+            /** Kind */
+            kind?: string | null;
             /** Question Id */
             question_id: string | null;
             /** Text */

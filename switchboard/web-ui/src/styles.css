@@ -2428,3 +2428,113 @@ table.accounts .fix-command {
   padding: 0 var(--s3); border-radius: var(--r-md); color: var(--text-2); text-decoration: none; }
 .settings-subnav a[aria-current="page"] { background: var(--surface-3); color: var(--text); }
 /* end repolish Task 21 */
+
+/* repolish Task 18 */
+.messages li.notice-row {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+}
+.notice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 90%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.notice-pill .notice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notice-pill time {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.notice-pill svg {
+  flex: none;
+  color: var(--text-2);
+}
+/* end repolish Task 18 */
+/* repolish Task 19: the one action-card frame (spec §13.3) */
+.action-card {
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-lg);
+  padding: var(--s3) var(--s4);
+  background: var(--panel);
+  min-width: 0;
+}
+.action-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.action-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.action-avatar::before { content: attr(data-initial); }
+.action-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.action-body { margin-top: var(--s2); min-width: 0; overflow-wrap: anywhere; }
+.action-body > :first-child { margin-top: 0; }
+.action-body .input { margin: 0 0 var(--s2); }
+.action-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.action-choices button {
+  min-height: var(--tap);
+  flex: 0 1 auto;
+  justify-content: center;
+  border-radius: var(--r-md);
+}
+.action-choices button.danger {
+  background: transparent;
+  border-color: var(--control-border);
+  color: var(--text);
+}
+.action-choices button.primary {
+  background: var(--mine);
+  border-color: var(--mine);
+  color: var(--on-mine);
+}
+.action-more {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s3);
+  margin-top: var(--s2);
+  font-size: var(--fs-sm);
+}
+.action-more a, .action-more button { min-height: var(--tap); display: inline-flex; align-items: center; }
+.action-card.resolved { padding: var(--s2) var(--s4); border-color: var(--border); }
+.action-card.resolved .action-head { gap: var(--s2); }
+.action-resolved { margin: var(--s1) 0 0; }
+.approval-wrap > p[role], .question-wrap > p[role] { margin: var(--s2) 0 0; }
+/* end repolish Task 19 */

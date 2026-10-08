@@ -1112,9 +1112,25 @@
           "pr": {
             "$ref": "#/components/schemas/PrOut"
           },
+          "short_title": {
+            "readOnly": true,
+            "title": "Short Title",
+            "type": "string"
+          },
           "task_id": {
             "title": "Task Id",
             "type": "string"
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
           },
           "title": {
             "title": "Title",
@@ -1135,7 +1151,8 @@
         "required": [
           "task_id",
           "title",
-          "pr"
+          "pr",
+          "short_title"
         ],
         "title": "DeliveredOut",
         "type": "object"
@@ -3108,6 +3125,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           },
           "question_id": {
             "anyOf": [

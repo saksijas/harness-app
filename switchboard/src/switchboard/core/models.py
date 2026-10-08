@@ -156,6 +156,10 @@ class Message:
     question_id: str | None
     external_id: str | None
     created_at: str
+    # repolish Task 18: "notice" or None (chat); last and defaulted so a
+    # select of explicit columns still builds.
+    kind: str | None = None
+    # end repolish Task 18
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:

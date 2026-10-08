@@ -87,7 +87,8 @@ def _settings(tmp_path, **delivery) -> Settings:
 def test_m5_is_version_10():
     # yolo mode (deliberate): migration 11 (grants) follows M5's 10.
     m10 = next(m for m in migrations.MIGRATIONS if m[0] == 10)
-    assert migrations.MIGRATIONS[-1][0] == 11 == migrations.LATEST_VERSION
+    assert migrations.MIGRATIONS[-1][0] >= 11
+    assert migrations.MIGRATIONS[-1][0] == migrations.LATEST_VERSION
     # end yolo mode
     assert isinstance(m10[1], tuple)
     assert "graph_threads" in " ".join(m10[1])

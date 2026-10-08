@@ -885,10 +885,11 @@ class Core:
         text: str,
         *,
         question_id: str | None = None,
+        kind: str | None = None,  # repolish Task 18
     ) -> Message:
         with self.tx():
             message_id = self._record_message_tx(  # M4 Task 1
-                direction, channel, text, question_id=question_id
+                direction, channel, text, question_id=question_id, kind=kind
             )
         return self.get_message(message_id)
 
@@ -900,6 +901,7 @@ class Core:
         text: str,
         *,
         question_id: str | None = None,
+        kind: str | None = None,  # repolish Task 18
     ) -> str:
         """Inside a transaction: the same insert and event record_message
         always wrote. Returns the message id."""
@@ -912,8 +914,8 @@ class Core:
         message_id = new_id("m")
         self.conn.execute(
             "INSERT INTO messages (id, direction, channel, text, question_id,"
-            " created_at) VALUES (?,?,?,?,?,?)",
-            (message_id, direction, channel, text, question_id, self.now()),
+            " created_at, kind) VALUES (?,?,?,?,?,?,?)",  # repolish Task 18
+            (message_id, direction, channel, text, question_id, self.now(), kind),
         )
         # Not a state transition: this row only tells the live stream that
         # the conversation changed (the text stays in messages).
@@ -923,6 +925,7 @@ class Core:
             "message.recorded",
             direction=direction,
             channel=channel,
+            kind=kind,  # repolish Task 18
         )
         return message_id
 

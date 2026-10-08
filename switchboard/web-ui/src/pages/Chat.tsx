@@ -11,13 +11,14 @@ import type {
 } from "../api/types";
 // chat approvals
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
-import { QuestionCard } from "../components/QuestionCard";
+import { ChatQuestionCard } from "../components/QuestionCard"; // repolish Task 19: the chat variant
 import { ArrowDownIcon, HelpCircleIcon, SearchIcon } from "../components/icons";
 import { useHotkeys } from "../lib/hotkeys";
 // end chat approvals
 import { ChatSearch } from "../components/chat/ChatSearch";
 import { Composer } from "../components/chat/Composer";
 import { type MessageView, MessageRow } from "../components/chat/MessageRow";
+import { NoticePill } from "../components/NoticePill"; // repolish Task 18
 import { useThreadScroll } from "../components/chat/useThreadScroll";
 import { type Entry, buildRows, foldProtected, openingTarget, shouldFold } from "../lib/chatModel";
 import { readSeen, writeSeen } from "../lib/chatSeen";
@@ -32,6 +33,10 @@ import {
 import { dayKey } from "../lib/chatTime";
 import { describeEvent } from "../lib/format";
 import { useLiveEvents } from "../live/LiveEvents";
+// repolish Task 19
+import { useNavigate } from "react-router";
+import { ActionCard, deliveryCards } from "../components/ActionCard";
+// end repolish Task 19
 
 /** The orchestrator conversation (Telegram and dashboard messages alike).
  * Message text is untrusted: your own is React text; the orchestrator's goes
@@ -48,6 +53,10 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   const client = useQueryClient();
   const conversation = useConversation();
   const [text, setText] = useState("");
+  // repolish Task 19: delivery cards open a task and fill the composer.
+  const navigate = useNavigate();
+  const chatRef = useRef<HTMLElement>(null);
+  // end repolish Task 19
   // Every message seen, by id, in conversation order: each latest-page
   // refetch and each older page is merged in, so a message that slides out
   // of the latest page (the boundary after "Load older") stays on screen.
@@ -182,8 +191,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
 
   const views = new Map<string, MessageView>();
   const entries: Entry[] = [];
+  const notices = new Map<string, { text: string; at: string }>(); // repolish Task 18
   for (const m of shown) {
     const key = `m:${m.id}`;
+    // repolish Task 18: a notice is its own entry, never a reply.
+    if (m.kind === "notice") {
+      notices.set(key, { text: m.text, at: m.created_at });
+      entries.push({ key, at: m.created_at, sender: "notice", text: m.text });
+      continue;
+    }
+    // end repolish Task 18
     const mine = m.direction === "user_to_orch";
     views.set(key, { key, at: m.created_at, mine, text: m.text, channel: m.channel });
     entries.push({
@@ -210,6 +227,46 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     cards.set(item.key, item);
     entries.push({ key: item.key, at: item.at, sender: "card", waiting: item.waiting > 0 });
   }
+  // repolish Task 19: one delivery card per delivered task, at delivered_at.
+  const delivered = inbox.data?.delivered ?? [];
+  // Core closes every delivered task `done` itself (engine.finish_delivered),
+  // so `done` is the delivered state: only a cancelled task reads "Closed".
+  const closed = new Set(
+    delivered
+      .filter((d) => d.task_status === "cancelled")
+      .map((d) => d.task_id),
+  );
+  for (const d of deliveryCards(delivered, closed)) {
+    cards.set(d.key, {
+      key: d.key,
+      at: d.at,
+      pending: null,
+      waiting: 0,
+      render: () => (
+        <ActionCard
+          kind="delivery"
+          avatar={{ role: null, status: d.resolved ? "done" : "ready" }}
+          title={d.title}
+          resolved={d.resolved}
+          choices={[
+            { label: "Review", tone: "primary", onChoose: () => navigate(`/tasks/${d.taskId}`) },
+            { label: "Open PR", onChoose: () => window.open(d.url, "_blank", "noopener") },
+            {
+              label: "Ask for changes",
+              onChoose: () => {
+                setText(`About ${d.shortTitle}: `);
+                chatRef.current
+                  ?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message to the orchestrator"]')
+                  ?.focus();
+              },
+            },
+          ]}
+        />
+      ),
+    });
+    entries.push({ key: d.key, at: d.at, sender: "card", waiting: false });
+  }
+  // end repolish Task 19
   const waiting = items.reduce((sum, item) => sum + item.waiting, 0);
 
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -309,6 +366,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
         </li>
       );
     }
+    // repolish Task 18
+    const notice = notices.get(row.key);
+    if (notice) {
+      return (
+        <li key={row.key} className="notice-row" data-key={row.key}>
+          <NoticePill text={notice.text} at={notice.at} />
+        </li>
+      );
+    }
+    // end repolish Task 18
     const view = views.get(row.key);
     if (view) {
       const foldable = shouldFold(view.text, keep.has(row.key));
@@ -348,7 +415,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   };
 
   return (
-    <section className="chat" aria-labelledby="chat-heading">
+    <section className="chat" aria-labelledby="chat-heading" ref={chatRef} /* repolish Task 19 */>
       <div className="chat-head">
         <h2 id="chat-heading">Orchestrator</h2>
         {headerExtra}
@@ -537,7 +604,7 @@ export function approvalItems(
       at: q.created_at,
       pending: null,
       waiting: 1,
-      render: () => <QuestionCard question={q} />,
+      render: () => <ChatQuestionCard question={q} />, // repolish Task 19
     });
   }
   return items;
