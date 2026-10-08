@@ -254,3 +254,35 @@ class Persona:
             archived=bool(d.pop("archived")),
             **d,
         )
+
+
+# repolish Task 3: the short title cards show (spec §7.3). Pure, no LLM.
+SHORT_MAX = 28
+_CUTS = (" (", " — ", " - ", ". ", "\n")
+
+
+def short_title(title: str) -> str:
+    text = " ".join(title.split())
+    _head, sep, rest = text.partition(": ")
+    if sep and rest.strip():
+        text = rest
+    for cut in _CUTS:
+        before = text.split(cut, 1)[0]
+        if before.strip():
+            text = before
+    text = text.strip(" .:;,—-()")
+    if not text:
+        text = " ".join(title.split())
+    if not text:
+        return ""
+    text = text[0].upper() + text[1:]
+    if len(text) <= SHORT_MAX:
+        return text
+    cut = text[: SHORT_MAX - 1]
+    space = cut.rfind(" ")
+    if space > 0:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:—-") + "…"
+
+
+# end repolish Task 3

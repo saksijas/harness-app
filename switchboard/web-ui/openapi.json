@@ -266,6 +266,11 @@
             ],
             "title": "Session Id"
           },
+          "short_title": {
+            "readOnly": true,
+            "title": "Short Title",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -304,7 +309,8 @@
           "created_at",
           "title",
           "latest",
-          "pending_question_id"
+          "pending_question_id",
+          "short_title"
         ],
         "title": "ActiveRunOut",
         "type": "object"
@@ -1044,6 +1050,11 @@
             "title": "Repo",
             "type": "string"
           },
+          "short_title": {
+            "readOnly": true,
+            "title": "Short Title",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1079,7 +1090,8 @@
           "branch",
           "created_at",
           "mode",
-          "persona_id"
+          "persona_id",
+          "short_title"
         ],
         "title": "CreatedTaskOut",
         "type": "object"
@@ -6558,6 +6570,11 @@
             "title": "Runs",
             "type": "array"
           },
+          "short_title": {
+            "readOnly": true,
+            "title": "Short Title",
+            "type": "string"
+          },
           "stack_review_id": {
             "anyOf": [
               {
@@ -6606,7 +6623,8 @@
           "mode",
           "persona_id",
           "runs",
-          "events"
+          "events",
+          "short_title"
         ],
         "title": "TaskDetailOut",
         "type": "object"
@@ -6742,6 +6760,11 @@
             "title": "Repo",
             "type": "string"
           },
+          "short_title": {
+            "readOnly": true,
+            "title": "Short Title",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -6777,7 +6800,8 @@
           "branch",
           "created_at",
           "mode",
-          "persona_id"
+          "persona_id",
+          "short_title"
         ],
         "title": "TaskOut",
         "type": "object"

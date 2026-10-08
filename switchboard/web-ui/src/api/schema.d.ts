@@ -1146,6 +1146,8 @@ export interface components {
             runtime: string;
             /** Session Id */
             session_id: string | null;
+            /** Short Title */
+            readonly short_title: string;
             /** Status */
             status: string;
             /** Task Id */
@@ -1372,6 +1374,8 @@ export interface components {
             refused?: components["schemas"]["RefusedStartOut"] | null;
             /** Repo */
             repo: string;
+            /** Short Title */
+            readonly short_title: string;
             /** Status */
             status: string;
             /** Title */
@@ -3001,6 +3005,8 @@ export interface components {
             repo: string;
             /** Runs */
             runs: components["schemas"]["RunOut"][];
+            /** Short Title */
+            readonly short_title: string;
             /** Stack Review Id */
             stack_review_id?: string | null;
             /** Status */
@@ -3050,6 +3056,8 @@ export interface components {
             queue_pos: number | null;
             /** Repo */
             repo: string;
+            /** Short Title */
+            readonly short_title: string;
             /** Status */
             status: string;
             /** Title */
