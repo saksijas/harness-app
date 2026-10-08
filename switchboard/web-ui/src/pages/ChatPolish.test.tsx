@@ -161,7 +161,7 @@ test("the Inbox at / has no chat and no Agents/Chat tabs, and a / d answer nothi
     "GET /api/conversation": () => conversation([]),
     "GET /api/approvals": () => json({ cards: [approvalCard()], groups: [], notices: [] }),
   });
-  renderPage(<App />, { route: "/*" });
+  renderPage(<App />, { path: "/agents", route: "/*" }); // repolish Task 4
   expect(await screen.findByRole("heading", { name: "Inbox" })).toBeInTheDocument();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.queryByPlaceholderText("Message the orchestrator…")).toBeNull();

@@ -1,0 +1,94 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useLocation } from "react-router";
+import { useOverview } from "../api/queries";
+import { useLiveStatus } from "../live/LiveEvents";
+import { NamedIcon, type IconName } from "./icons";
+
+// repolish Task 4: four places. Detail pages keep their parent tab active.
+const TABS: { to: string; label: string; icon: IconName; owns: (p: string) => boolean }[] = [
+  { to: "/", label: "Chat", icon: "chat", owns: (p) => p === "/" || p.startsWith("/tasks/new") },
+  { to: "/inbox", label: "Inbox", icon: "inbox", owns: (p) => p.startsWith("/inbox") || p.startsWith("/questions") },
+  {
+    to: "/agents",
+    label: "Agents",
+    icon: "agents",
+    owns: (p) => /^\/(agents|runs|tasks|stack-reviews)/.test(p) && !p.startsWith("/tasks/new"),
+  },
+  { to: "/settings", label: "Settings", icon: "settings", owns: (p) => p.startsWith("/settings") },
+];
+
+export function useIsDesktop(): boolean {
+  const query = "(min-width: 1024px)";
+  const read = () => typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+  const [desktop, setDesktop] = useState(read);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(query);
+    const on = () => setDesktop(mql.matches);
+    on();
+    mql.addEventListener("change", on);
+    return () => mql.removeEventListener("change", on);
+  }, []);
+  return desktop;
+}
+
+function Tabs() {
+  const { pathname } = useLocation();
+  const overview = useOverview();
+  const pending = overview.data?.pending_questions ?? 0;
+  const working = (overview.data?.runs ?? []).some((r) => r.status === "starting" || r.status === "running");
+  return (
+    <nav aria-label="Main">
+      {TABS.map((t) => {
+        const active = t.owns(pathname);
+        return (
+          <Link key={t.to} to={t.to} aria-current={active ? "page" : undefined} className={active ? "active" : undefined}>
+            <NamedIcon name={t.icon} size={22} />
+            <span>{t.label}</span>
+            {t.to === "/inbox" && pending > 0 && (
+              <span className="count" aria-label={`${pending} need you`}>
+                {pending}
+              </span>
+            )}
+            {t.to === "/agents" && working && <span className="pulse-dot" aria-label="Agents working" />}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+const BANNER = {
+  connecting: "Reconnecting…",
+  offline: "You're offline. Changes will show when the connection is back.",
+};
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const desktop = useIsDesktop();
+  const status = useLiveStatus();
+  return (
+    <div className={desktop ? "shell shell-desktop" : "shell shell-phone"}>
+      {/* a div, not <aside>: the Chat page's agents panel is the page's only "complementary" */}
+      {desktop && (
+        <div className="rail">
+          <Tabs />
+        </div>
+      )}
+      <div className="shell-main">
+        <span className={`conn-dot conn-${status}`} role="img" aria-label={`Live updates: ${status}`} />
+        {status !== "live" && (
+          <div className="conn-banner" role="status" aria-live="polite">
+            {BANNER[status]}
+          </div>
+        )}
+        <main>{children}</main>
+      </div>
+      {!desktop && (
+        <footer className="tabbar">
+          <Tabs />
+        </footer>
+      )}
+    </div>
+  );
+}
+// end repolish Task 4

@@ -48,7 +48,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
 
   // 1. The dashboard opens on the inbox; the API needs the Tailscale header.
-  await page.goto("/app/");
+  await page.goto("/app/agents"); // repolish Task 4
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
   await expect(page.getByText("Nothing waits on you.")).toBeVisible();
   const me = await (await page.request.get("/api/me")).json();
@@ -67,7 +67,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
 
   // 2. A task is created and started from the New task form.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New task" }).click();
+  await page.goto("/app/tasks/new"); // repolish Task 4
   await page.getByLabel("Title").fill("Fix the README");
   await page.getByLabel("What should the agent do?").fill("Add a Usage section.");
   await page.getByRole("button", { name: "Start now" }).click();
@@ -104,14 +104,14 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     kind: "permission",
     body: { tool: "Bash", input: { command: "git push" }, title: "Claude wants to run git push" },
   });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
   const needsYou = page.getByRole("region", { name: "Needs you" });
   await expect(needsYou.getByRole("link", { name: "Claude wants to run git push" })).toBeVisible();
   // The nav count comes from the overview, the group from the inbox query.
   const questionsLink = page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: /^Questions/ });
-  await expect(questionsLink).toHaveText("Questions1");
+    .getByRole("link", { name: /^Inbox/ });
+  await expect(questionsLink).toHaveText("Inbox1");
   steps.push({
     step: "4 the agent's question waits under Needs you",
     question_id: asked.question_id,
@@ -151,7 +151,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
   await control(page.request, "/_test/agent/say", { text: "Pushed; added USAGE.md." });
   await control(page.request, "/_test/agent/idle", { summary: "Added a Usage section." });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
   const ready = page.getByRole("region", { name: "Ready to inspect" });
   await expect(ready.getByRole("link", { name: "Fix the README" })).toBeVisible();
   await expect(page.getByText("Nothing waits on you.")).toBeVisible();
@@ -198,7 +198,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     });
     expect(created.status()).toBe(201);
   }
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
   const queue = page.getByRole("list", { name: "Queue" });
   await expect(queue.getByRole("link")).toHaveText(["Bump the version", "Tag the release"]);
   // The list moves at once (optimistic); the server's answer is awaited too.
@@ -232,7 +232,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     const width = page.viewportSize()?.width ?? 0;
     return box !== null && box.x >= 0 && box.x + box.width <= width;
   };
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: "Agents" }).click();
   await page
     .getByRole("region", { name: "Ready to inspect" })
     .getByRole("link", { name: "Fix the README" })
@@ -249,14 +249,14 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const runOverflow = await overflow();
   expect(runOverflow, "the run page is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m2b-phone-run.png", fullPage: true });
-  await nav.getByRole("link", { name: "Personas" }).click();
+  await page.goto("/app/settings/agents"); // repolish Task 4
   await expect(page.getByRole("list", { name: "Personas" }).getByRole("listitem").first()).toBeVisible();
   const personasOverflow = await overflow();
   expect(personasOverflow, "the Personas page is wider than the phone").toBeLessThanOrEqual(0);
   const inboxOnScreen = await onScreen("Inbox");
   expect(inboxOnScreen, "Inbox scrolled out of the nav").toBe(true);
   await page.screenshot({ path: "test-results/m2b-phone-personas.png", fullPage: true });
-  await nav.getByRole("link", { name: "New task" }).click();
+  await page.goto("/app/tasks/new"); // repolish Task 4
   await expect(page.getByRole("heading", { name: "New task", level: 2 })).toBeVisible();
   // One control per label: a select wrapped in its label once matched
   // getByLabel("Mode") twice ("Default for this mode" is a Persona option).
@@ -402,7 +402,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(
       await Promise.all(
-        ["Inbox", "Questions", "Chat", "New task", "Personas", "Settings"].map(
+        ["Chat", "Inbox", "Agents", "Settings"].map(
           async (name) => [name, await onScreen(new RegExp(`^${name}`))],
         ),
       ),

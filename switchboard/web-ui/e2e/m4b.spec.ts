@@ -182,7 +182,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   await checkPage(page, "export", pages);
   const exportText = await exported.inputValue();
   await head.getByRole("button", { name: "Export" }).click();
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
   const ready = page.getByRole("link", { name: "Stack review: octo/app #11 → #12 → #13" });
   await expect(ready).toBeVisible();
   await checkPage(page, "inbox", pages);
