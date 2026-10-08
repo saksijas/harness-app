@@ -660,6 +660,16 @@ class DeliveredOut(BaseModel):
     pr: PrOut
     workflow_id: str | None = None
     delivered_at: str | None = None
+    # repolish Task 19: the chat's delivery card ("PR ready: {short title}",
+    # "Closed" once the task is done or cancelled).
+    task_status: str | None = None
+
+    @computed_field
+    @property
+    def short_title(self) -> str:
+        return _short_title(self.title)
+
+    # end repolish Task 19
 
 
 class RefusedStartOut(BaseModel):

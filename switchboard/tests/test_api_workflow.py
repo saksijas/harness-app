@@ -477,6 +477,12 @@ async def test_inbox_lists_delivered_with_pr(api, world):
     assert [
         (x["task_id"], x["title"], x["pr"]["number"]) for x in inbox["delivered"]
     ] == [(d.task_id, "Shipped", 7)]
+    # repolish Task 19: the chat's delivery card reads the short title and
+    # whether the task is closed.
+    (item,) = inbox["delivered"]
+    assert item["short_title"] == "Shipped"
+    assert item["task_status"] == world.core.get_task(d.task_id).status
+    # end repolish Task 19
 
 
 # --- (7) guards -----------------------------------------------------------------
