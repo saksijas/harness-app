@@ -2313,3 +2313,68 @@ table.accounts .fix-command {
 }
 .composer-plus:hover { color: var(--text); background: var(--surface-3); }
 /* end repolish Task 6 */
+
+/* repolish Task 5: the Agents page, one column of status sections */
+.agents-page {
+  display: grid;
+  gap: var(--s4);
+  max-width: 720px;
+  margin-inline: auto;
+}
+.agents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.agents-head h1 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.agents-add {
+  min-width: var(--tap);
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-lg);
+}
+.agents-page ul.runs li {
+  min-width: 0;
+}
+.agents-page .agent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.agents-page .agent-row > a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agents-page .agent-activity {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* end repolish Task 5 */
+
+/* repolish Task 5: the Settings link row and the phone back link */
+.settings-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  padding: 0 var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+/* end repolish Task 5 */

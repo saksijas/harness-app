@@ -51,7 +51,7 @@ export function QueueList({ tasks, onReorder, busy = false }: Props) {
           <span className="handle" aria-hidden="true">
             ⋮⋮
           </span>
-          <Link to={`/tasks/${task.id}`}>{task.title}</Link>
+          <Link to={`/tasks/${task.id}`} title={task.title}>{task.short_title || task.title}</Link> {/* repolish Task 5 */}
           <span className="spacer" />
           <button
             type="button"

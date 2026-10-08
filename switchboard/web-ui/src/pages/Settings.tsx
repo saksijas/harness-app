@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Link } from "react-router"; // repolish Task 5
+import { NamedIcon } from "../components/icons"; // repolish Task 5
 import { useAccountChecks, useCheckAccount, useMe, useRepos } from "../api/queries";
 import type { Account, Repo } from "../api/types";
 import { AddRepo } from "../components/AddRepo";
@@ -179,6 +181,11 @@ export function Settings({ checkPollMs }: Props = {}) {
 
   return (
     <div className="panes two settings">
+      {/* repolish Task 5 */}
+      <Link className="settings-row" to="/settings/agents">
+        Agents &amp; personas <NamedIcon name="chevron" />
+      </Link>
+      {/* end repolish Task 5 */}
       <section aria-labelledby="access-heading">
         <h2 id="access-heading">Access</h2>
         {me.isError && <p role="alert">{me.error.message}</p>}

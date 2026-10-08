@@ -100,7 +100,7 @@ export const RefreshIcon = ({ size = 14 }: { size?: number }) => (
 export type IconName =
   | "dots" | "spinner" | "hand" | "moon" | "alert" | "eye" | "check" | "clock" | "pause"
   | "chat" | "inbox" | "agents" | "settings" // repolish Task 4
-  | "chevron" | "say" | "read" | "search" | "edit" | "run" | "web" | "helper" | "play" | "question" | "plan" | "dot" | "tool"; // repolish Task 10
+  | "chevron" | "say" | "read" | "search" | "edit" | "run" | "web" | "helper" | "play" | "question" | "plan" | "dot" | "tool"; // repolish Task 10 (chevron shared with Task 5)
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -185,7 +185,7 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
         </Icon>
       );
     // end repolish Task 4
-    // repolish Task 10
+    // repolish Task 10 (chevron shared with Task 5)
     case "chevron":
       return (
         <Icon size={size}>
