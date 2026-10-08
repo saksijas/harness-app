@@ -208,7 +208,7 @@ def test_rp_inbox(tmp_path, monkeypatch):
         w.client.post(f"/api/inbox/items/{keys['question']}/snooze", json={"until": far})
         steps["clamped_days"] = w.latest_snooze_days(keys["question"])
     finally:
-        w.close()
+        w.stop()
     rendered = json.dumps(w.aliases.apply(steps), indent=2, sort_keys=True) + "\n"
     path = ARTIFACTS / "rp_inbox.e2e.json"
     if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
@@ -934,7 +934,7 @@ def _run(tmp_path, monkeypatch, telegram: bool) -> dict:
         w.warn_user("The orchestrator session was reset.")
         return {"conversation": _conversation(w), "rows": w.message_rows()}
     finally:
-        w.close()
+        w.stop()
 
 
 def test_rp_notices(tmp_path, monkeypatch):
@@ -997,7 +997,7 @@ import { relativeTime } from "../lib/chatTime";
 export function NoticePill({ text, at }: { text: string; at: string }) {
   return (
     <div className="notice-pill" role="note">
-      <Icon name="alert" />
+      <NamedIcon name="alert" />
       <span>{text}</span>
       <time dateTime={at} title={new Date(at).toLocaleString()}>{relativeTime(at)}</time>
     </div>
