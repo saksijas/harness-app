@@ -10,7 +10,18 @@ import "../agents-panel.css";
  * Every string from an agent (title, role, account, activity) is a React
  * text child: no Markdown, no HTML, no `title=` tooltips. The activity line
  * is `plainActivity`, never a command, pattern or tool summary. */
-export function AgentsPanel({ runs, selected }: { runs: ActiveRun[]; selected: number }) {
+export function AgentsPanel({
+  runs,
+  selected,
+  onReview,
+  reviewLabel = "Review and approve",
+}: {
+  runs: ActiveRun[];
+  selected: number;
+  /** Chat page: called first with the question id; true means handled. */
+  onReview?: (questionId: string) => boolean;
+  reviewLabel?: string;
+}) {
   if (runs.length === 0) return <p className="muted">No agents running.</p>;
   return (
     <ul className="runs agents">
@@ -41,8 +52,14 @@ export function AgentsPanel({ runs, selected }: { runs: ActiveRun[]; selected: n
               <Link to={`/tasks/${run.task_id}`}>Task</Link>
             </div>
             {run.pending_question_id && (
-              <Link className="button review" to={`/questions/${run.pending_question_id}`}>
-                Review and approve
+              <Link
+                className="button review"
+                to={`/questions/${run.pending_question_id}`}
+                onClick={(event) => {
+                  if (onReview?.(run.pending_question_id!)) event.preventDefault();
+                }}
+              >
+                {reviewLabel}
               </Link>
             )}
           </li>
