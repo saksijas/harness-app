@@ -1410,6 +1410,16 @@
             "title": "Kind",
             "type": "string"
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "subject_id": {
             "title": "Subject Id",
             "type": "string"
@@ -1428,6 +1438,53 @@
           "data"
         ],
         "title": "EventOut",
+        "type": "object"
+      },
+      "EventStepOut": {
+        "description": "The plain-English step of a run event (switchboard.steps).",
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "icon",
+          "text",
+          "group"
+        ],
+        "title": "EventStepOut",
         "type": "object"
       },
       "ExecutorOut": {

@@ -1,0 +1,61 @@
+"""repolish Task 8 (and Task 9's plan rows): every event of a scripted build,
+paged and live, with the step the API serves.
+
+Ways it can fail, written before the test:
+1. an ill-typed field (resets_at "soon", todos not a list, an unknown tool)
+   raises: the activity page 500s or the live stream dies;
+2. agent text keeps its markup, second line or bidi mark;
+3. an absolute path reaches step text;
+4. the live frame's step differs from the paged one for the same event id;
+5. auto-allowed permissions, `running` statuses or `allowed` rate limits show;
+6. a malformed TodoWrite writes a plan event (Task 9).
+"""
+
+import json
+import os
+
+from tests.e2e.m4_harness import ARTIFACTS
+from tests.e2e.rp_harness import BIDI, CANARY, RPWorld
+
+
+def test_rp_steps(tmp_path, monkeypatch):
+    w = RPWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        w.mark()
+        run = w.scripted_build()
+        events = w.activity(run["id"])
+        live = {e["id"]: e for e in w.live_events(after=events[0]["id"] - 1)}
+    finally:
+        w.stop()
+    rows = []
+    for e in events:
+        step = e["step"]
+        assert step is not None, e["kind"]
+        assert live[e["id"]]["step"] == step, f"live and paged differ for {e['kind']}"
+        text = step["text"]
+        assert "\n" not in text and "<" not in text and BIDI[0] not in text, text
+        assert "/tmp/" not in text and "/Users/" not in text, text
+        assert len(text) <= 120
+        rows.append(
+            [
+                e["kind"],
+                e["data"].get("tool"),
+                step["kind"],
+                step["icon"],
+                step["group"],
+                text,
+                step["resets_at"],
+            ]
+        )
+    hidden = {r[0] for r in rows if r[2] == "hidden"}
+    assert {"permission.auto_allowed", "run.runtime.rate_limit"} <= hidden
+    for e, r in zip(events, rows, strict=True):
+        if e["kind"] == "run.status" and e["data"].get("status") == "running":
+            assert r[2] == "hidden", r
+    assert CANARY not in json.dumps(rows)
+    rendered = json.dumps({"steps": rows}, indent=2, sort_keys=True) + "\n"
+    path = ARTIFACTS / "rp_steps.e2e.json"
+    if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
+        path.write_text(rendered)
+    assert path.read_text() == rendered
