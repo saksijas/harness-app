@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.13, FastAPI/pydantic, SQLite (`uv`), React 19, react-router 8, TanStack Query 5, Vite 8, Vitest 5, Playwright 1.63, pnpm; new: `vaul` + `@radix-ui/react-dialog`.
 
-**Spec:** [`specs/2026-10-08-switchboard-repolish-design.md`](../specs/2026-10-08-switchboard-repolish-design.md) (Part I umbrella, Part II Phases 0–1). Research input: [`research/reports/2026-10-08-switchboard-repolish.md`](../research/reports/2026-10-08-switchboard-repolish.md).
+**Spec:** [`specs/2026-10-08-switchboard-repolish-design.md`](../specs/2026-10-08-switchboard-repolish-design.md) (Part I Foundations, Part II Phases 0–1; Phases 2–5 are Part III, built by `2026-10-08-switchboard-repolish-p25.md`). Research input: [`research/reports/2026-10-08-switchboard-repolish.md`](../research/reports/2026-10-08-switchboard-repolish.md).
 
 **Base:** `main` at `309364c`; build branch `switchboard-repolish-p01`. Paths: `web/` = `switchboard/web-ui/src/`, `sb/` = `switchboard/src/switchboard/`, `e2e/` = `switchboard/tests/e2e/`. If a later merge moves a name, the code wins; keep the intent.
 

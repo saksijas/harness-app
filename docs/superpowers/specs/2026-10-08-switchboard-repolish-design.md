@@ -8,26 +8,41 @@ Inputs:
   [`research/reports/2026-10-08-switchboard-repolish.md`](../research/reports/2026-10-08-switchboard-repolish.md)
   ("the research" below; section names refer to it);
 - the code on `main` at `309364c`;
-- the operator's decisions R1–R4 below (brainstorming session, 2026-10-08).
+- the operator's decisions R1–R4 below (brainstorming session, 2026-10-08), and the rulings R5–R17
+  made while designing Phases 2–5 (same table).
 
 Paths: `web/` = `switchboard/web-ui/src/`, `sb/` = `switchboard/src/switchboard/`. If a later merge
 moves a name, the code wins and the plan keeps the intent.
 
-This spec has two layers:
+This is the one design for the whole repolish, Phases 0–5. It is organised in three parts:
 
-- **Part I, umbrella:** the rules that apply to every phase (IA, status vocabulary, tokens, copy,
-  libraries, phase order). Later phases are specced against it.
-- **Part II, Phases 0 and 1:** the full design for the first build. Phases 2–5 each get their own
-  spec when they start.
+- **Part I, Foundations (all phases):** information architecture, the status vocabulary, tokens,
+  copy rules, libraries and the phase order.
+- **Part II, Phases 0–1:** the shell, tokens and copy; the activity translator and the run page.
+- **Part III, Phases 2–5:** one Inbox; the crew row and action cards in the chat; the Settings
+  split; the command palette, task cards from the chat, templates and the keyboard map.
 
 ## Operator decisions (binding)
 
 | # | decision |
 |---|---|
-| R1 | **Umbrella spec plus Phases 0–1 first.** Phases 2–5 get their own spec → plan → build cycle later. |
+| R1 | **All phases 0–5 are designed in this spec and ship in PR #49 (operator, 2026-10-08).** |
 | R2 | **Dark only, near-black.** The research's token block replaces the warm light theme and the deep-space dark palette (PR #46/#47). No light mode, no `prefers-color-scheme` branch. |
 | R3 | **The event→step translation lives on the backend; the browser only groups and renders.** One source of truth for every surface (dashboard, Telegram, crew notes). |
 | R4 | **Old routes redirect, never 404.** Telegram links and bookmarks keep working. |
+| R5 | **No Web Push** (earlier operator decision). The research's "push notifications" become the Inbox tab badge and the browser tab title count; Telegram keeps its own notifications. |
+| R6 | **Snooze and done are events, not a table.** `inbox.snoozed` (`until`), `inbox.cleared` and `inbox.restored` on subject type `inbox`, subject id = the item key. No migration: the `events` table fits. A snooze ends at `until` or at the item's next activity, whichever comes first. |
+| R7 | **Inbox items are computed on the server** by a pure `sb/inbox.py` and served at a new `GET /api/inbox/items`. `GET /api/inbox` stays as it is (the chat's cards read it). |
+| R8 | **No bulk Pause all / Resume all.** There is no API for it, and pausing means interrupting live runs; per-row actions only. |
+| R9 | **Crew notes are steps.** A crew avatar's note is its run's latest non-hidden step text cut to 60 characters; the avatar is the role initial on a role tint. No emoji, no LLM summary. |
+| R10 | **Only notices get a message kind.** Migration (the next free number; 12 at `309364c`) adds `messages.kind TEXT` (null = chat). Account-health and orchestrator warnings write `notice`. Prompt rows (§9a of the chat UI spec) are not moved into the conversation API: question, approval, delivery and task-draft cards stay derived in the browser from `/api/inbox`, `/api/approvals` and `/api/overview`, the same data the Inbox shows. |
+| R11 | **Task origin is recorded.** `task.created` events gain `origin` (`"orchestrator"`, `"dashboard"`, `"linear"`, `"telegram"`, `"workflow"`; older events: none) and `TaskOut.origin: str | None` serves it. A task-draft card shows for drafts whose origin is `orchestrator`. |
+| R12 | **TL;DR first is a prompt rule.** The orchestrator's system prompt (`sb/orchestrator/prompt.py`) gains the rule; no post-processing of replies. Long replies fold by the chat's existing fold rule. |
+| R13 | **Permission presets are grant shortcuts.** Three presets per repo over the existing grants API: "Ask me first" (revoke this repo's stored grants), "Edit freely in their own copy" (grant `read`, `bash_read`, `edit_in_worktree` to every role), "Edit and run commands" (adds `bash`). Each takes a duration (1 hour, today, until revoked). Read-only investigation is the Plan task mode, not a permission, and the copy says so. `yolo: true` stays a repos.yaml setting. |
+| R14 | **The palette never acts destructively.** ⌘K commands navigate, open the New task sheet, open a run, task or question by short title, open a Settings tab and show the keyboard map. Stop, pause and grant stay on their pages. |
+| R15 | **Templates are static.** Three chips in the New task sheet's empty state (Bug fix, Docs sync, Dependency bump) prefill the title prefix and a body skeleton. No server storage. |
+| R16 | **Settings routes.** `/settings/general`, `/settings/connections`, `/settings/repositories`, `/settings/agents`, `/settings/permissions`, `/settings/advanced`. On phones `/settings` is a grouped list; on desktop it shows General with a sub-nav. |
+| R17 | **Swipe has buttons.** Every swipe action (Inbox rows) also exists as a visible button in the row's ⋯ menu and as a key on desktop. |
 
 ## What exists today (main @ `309364c`)
 
@@ -49,7 +64,7 @@ This spec has two layers:
 
 ---
 
-# Part I — Umbrella
+# Part I — Foundations (all phases)
 
 ## 1. Information architecture
 
@@ -146,12 +161,15 @@ handled when sonner arrives.
 
 0 shell, tokens, copy → 1 activity translator and run detail → 2 one Inbox → 3 crew row and inline
 action cards → 4 Settings split → 5 power polish (cmdk, NL task cards, templates, keyboard map).
-The research's "Phased Implementation" lists each phase's contents; Phases 2–5 are specced later
-against Part I.
+Two implementation plans build it, both in this PR:
+[`plans/2026-10-08-switchboard-repolish-p01.md`](../plans/2026-10-08-switchboard-repolish-p01.md)
+(Phases 0–1, Tasks 1–13) and
+[`plans/2026-10-08-switchboard-repolish-p25.md`](../plans/2026-10-08-switchboard-repolish-p25.md)
+(Phases 2–5, Tasks 14–27).
 
 ---
 
-# Part II — Phases 0 and 1
+# Part II — Phases 0–1
 
 ## 7. Phase 0: shell, tokens, copy
 
@@ -327,12 +345,12 @@ time instead (§8.3).
 - The plan event is best effort: a malformed TodoWrite input writes no `run.plan` and logs a
   warning; the run is unaffected.
 
-## 9. What stays the same
+## 9. What stays the same in Phases 0–1
 
 Telegram (except `short_title` in heads and `status_label()` words), every API path, the chat's
 message model and cards, question and approval behaviour, auth, the PWA service worker check.
 
-## 10. Testing
+## 10. Testing (Phases 0–1)
 
 Per `AGENTS.md`: E2E first, deterministic artifacts.
 
@@ -360,7 +378,7 @@ Per `AGENTS.md`: E2E first, deterministic artifacts.
 - Existing Vitest suites are updated for new routes and words; `themeContrast.test.ts` is rewritten
   (§3). Existing Python and Playwright E2E suites keep passing.
 
-## 11. Done means
+## 11. Done means (Phases 0–1)
 
 - Four tabs on a phone, a rail on desktop; old routes redirect.
 - Dark-only tokens, AA everywhere, 44px targets, safe areas.
@@ -370,6 +388,270 @@ Per `AGENTS.md`: E2E first, deterministic artifacts.
 - Artifacts committed; `uv run pytest -q`, `uv run ruff check .`, `pnpm check` and `pnpm e2e:rp`
   green.
 
+---
+
+# Part III — Phases 2–5
+
+Built on Part II's interfaces: `statusOf`, `statusOfTask`, `statusLabel`, `ringFor`, `StatusRing`
+and `roleName` (`web/lib/status.ts`, `web/components/StatusRing.tsx`); `status_label` (`sb/status.py`);
+`short_title`; `AppShell`, `useIsDesktop` (`web/components/AppShell.tsx`); `useNewTask`
+(`web/components/NewTaskSheet.tsx`); `Step`, `step_for`, `step_dict` (`sb/steps.py`); `groupSteps`
+(`web/lib/steps.ts`); and the E2E world `RPWorld` (`tests/e2e/rp_harness.py`).
+
+## 12. Phase 2: one Inbox
+
+### 12.1 What it merges
+
+Today the operator's attention is split three ways: the Questions page (`web/pages/Questions.tsx`,
+every pending question), the `Inbox` component (`web/components/Inbox.tsx`: needs you, ready to
+inspect, failures, delivered, stack reviews, Linear) and the Agents page's queue. Phase 2 makes one
+list at `/inbox`, sorted by urgency then age, in three sections:
+
+| Section | Item kinds (in this order inside the section) |
+|---|---|
+| **Needs you** | `approval` (a pending `permission` question), `question` (any other pending question except failures), `stuck` (a failure question, or a failed run with none); Linear issues waiting on the operator stay as today's `LinearIssues filter="needs_you"` block under this section |
+| **Ready to review** | `delivery` (a delivered workflow with its PR), `stack_review` (a completed stack review), `finished` (a run `idle` with no pending question) |
+| **Heads up** | `paused` (a run whose latest rate-limit event is `rejected` with `resets_at` still in the future) |
+
+Done items leave the list; a "Cleared" filter shows the operator's cleared items of the last 7 days.
+
+### 12.2 Server: `sb/inbox.py` (R7)
+
+```python
+@dataclass(frozen=True)
+class InboxItem:
+    key: str             # stable: "<kind>:<subject id>", e.g. "question:q_1", "stuck:r_1"
+    kind: str            # approval | question | stuck | delivery | stack_review | finished | paused
+    section: str         # needs_you | ready | heads_up
+    title: str           # one plain sentence: what is needed ("Builder has a question")
+    detail: str          # the task's short title (empty when the title already names it)
+    at: str              # ISO time of the item's latest activity (sorting, "4 min ago")
+    role: str | None     # the run's role (avatar), None for workflow items
+    href: str            # /questions/<id>, /runs/<id>, /tasks/<id> or /stack-reviews/<id>
+    primary: str | None  # the one-tap action's label ("Answer", "Review"), else None
+    run_id: str | None
+    question_id: str | None
+    task_id: str | None
+
+def inbox_items(core: Core, *, now: datetime, cleared: bool = False) -> list[InboxItem]
+```
+
+- Pure over Core reads plus `now`; one row that fails to build is logged and skipped, never raised.
+- Titles use `status_label`, `role_name` (the Python twin of `roleName`, added to `sb/status.py`)
+  and `short_title`; never a question body, a command or a path. Approval titles: "{Role} wants to
+  run a command" / "{Role} wants to edit files" / "{Role} wants to use a tool", by the question's
+  request kind.
+- Order: section, then kind in the table's order, then `at` newest first.
+- Snooze and clear (R6): `POST /api/inbox/items/{key}/snooze {until}`, `POST /api/inbox/items/{key}/clear`
+  and `POST /api/inbox/items/{key}/restore` write `inbox.snoozed`, `inbox.cleared` and
+  `inbox.restored` events. An item is hidden while a snooze is in force; a snooze ends at `until` or
+  when the item's `at` is newer than the snooze event (new activity). Cleared items are hidden unless
+  `cleared=true`. An `approval`, `question` or `stuck` item cannot be cleared (409 "Answer it first"),
+  only snoozed. Keys are validated against `^[a-z_]+:[A-Za-z0-9_]+$` (422 otherwise).
+- `GET /api/inbox/items?cleared=false` → `InboxItemsOut {items: list[InboxItemOut], needs_you: int}`.
+- `OverviewOut.needs_you: int` (Needs you items not snoozed) becomes the tab badge's source;
+  `pending_questions` stays for older clients.
+
+### 12.3 Inbox page
+
+`web/pages/Inbox.tsx` replaces Phase 0's `/inbox → Questions` mapping. The `Inbox` component is
+removed once nothing renders it.
+
+- Row: a `StatusRing` avatar (role initial; ring from the kind: approval/question → `needs_you`,
+  stuck → `stuck`, delivery/stack_review/finished → `ready`, paused → `quiet`), the bold `title`, a
+  second line `{detail} · {relative time}`, and the primary button when `primary` is set. The
+  primary button opens `href`; nothing is answered from the list (today's Inbox promise).
+- Gestures (R17): swipe right opens; swipe left shows the snooze choices (1 hour, this evening 20:00,
+  tomorrow 08:00, local time). Pointer events and CSS transforms, no library; a swipe needs 80px of
+  horizontal travel and is cancelled by vertical movement over 10px first. Each row has a ⋯ menu with
+  the same actions plus Clear when allowed.
+- Desktop keys: J/K select, Enter open, E clear, H snooze 1 hour, U undo the last snooze or clear.
+  The selection is the item key, never the index.
+- Toasts (`sonner`): "Snoozed until 8:00 PM · Undo", "Cleared · Undo". Never for errors: an error
+  shows inline in its row.
+- Zero state: "You're all caught up." and, while runs work, "{n} agents are working. They'll show
+  up here if they need you."
+- `/questions/:questionId` keeps today's question page. The tab badge and the document title
+  ("(3) Switchboard") show `needs_you` (R5).
+
+### 12.4 Agents › Up next and Done today
+
+- Queue reorder on phones: a 44px drag handle, long-press 300 ms to drag; a ⋯ menu per row with
+  "Move to top", "Move to bottom" and "Start now" (the existing `POST /api/queue/reorder` and
+  `POST /api/tasks/{id}/queue`). Desktop keeps today's controls and adds ⌥↑/⌥↓ on the selected row.
+- "Done today": runs that ended (`done`, `stopped`) since local midnight, from `/api/inbox`'s
+  `runs`; collapsed by default.
+
+### 12.5 Failure modes
+
+1. The same question shows twice (as `question` and `approval`), or with different words in the
+   Inbox and on Agents.
+2. A snoozed item never comes back after new activity, or comes back before its time.
+3. Clearing an unanswered question hides work the operator still owes.
+4. A swipe while scrolling the list snoozes a row.
+5. E or H acts on the wrong row after the list changes under the selection.
+
+## 13. Phase 3: the crew and the cards
+
+### 13.1 Crew row
+
+`web/components/CrewRow.tsx` replaces the phone drawer and the agents column of
+`web/pages/ChatPage.tsx` (`ChatAgents`, `AgentsDrawer`):
+
+- Phones: a horizontally scrolling row under the chat header. Desktop (≥ 1024px): a right-hand crew
+  panel, one card per agent, collapsible to avatars (state kept per device in `localStorage`,
+  guarded with try/catch).
+- One item per active run and per queued task: an avatar (role initial on a role tint) with
+  `StatusRing`, the `short_title`, and a note: the latest non-hidden step text
+  (`ActiveRunOut.latest.step.text`) cut to 60 characters (R9), or "Up next" for a queued task.
+- Order: needs you, stuck, working, quiet, waiting, up next; inside a status, newest activity first.
+- Tap opens the run (or the task). The panel keeps today's j/k movement inside it.
+- `ChatAgents`, `AgentsDrawer` and `AgentsPanel` are removed once nothing renders them.
+
+### 13.2 Notices (R10)
+
+- A migration (the next free number) adds `messages.kind TEXT` (null = chat).
+  `Core.record_message(..., kind: str | None = None)` stores it; `MessageOut.kind: str | None`.
+- `app.py` gets `send_notice(text)` beside `send_to_user`: the same delivery (Telegram when it is
+  on, else a `web` row) recorded with `kind="notice"`. The health monitor's `notify` and the
+  orchestrator's `warn_user` use it; orchestrator replies keep `send_to_user`.
+- `TelegramChannel.send_to_user(text, kind=None)` passes `kind` to the row it records.
+- The chat draws a `notice` row as a centred pill (icon plus text), never as an orchestrator bubble.
+
+### 13.3 Action cards
+
+`web/components/ActionCard.tsx` is the one card frame the chat and the Inbox share:
+
+```ts
+type ActionCardProps = {
+  kind: "question" | "approval" | "delivery" | "task_draft";
+  avatar: { role: string | null; status: Status };
+  title: string;
+  body?: ReactNode;
+  choices: { label: string; onChoose: () => void; tone?: "primary" | "danger" }[]; // at most 3
+  more?: { label: string; href?: string; onChoose?: () => void }[];
+  resolved?: { text: string; at: string };
+};
+```
+
+- `ApprovalCard` and the chat variant of `QuestionCard` render through `ActionCard`; their answers,
+  409 handling and Telegram parity do not change. A question with more than three choices shows the
+  first two plus "More…", which opens the question page. Given more than three choices, `ActionCard`
+  renders the first three and logs an error in development.
+- Delivery cards (new): one per `/api/inbox` `delivered` item, placed at `delivered_at`: "PR ready:
+  {short title}" with Review (`/tasks/<id>`), Open PR (the PR URL, new tab) and Ask for changes
+  (focuses the composer with "About {short title}: "). Keyed by task id, so a refetch never adds a
+  second card.
+- Answered cards collapse to one line: "You allowed this · 2:14 PM", "Answered on Telegram ·
+  2:14 PM" (from `answered_via`).
+
+### 13.4 Working indicator and TL;DR (R12)
+
+- After the operator sends, a three-dot typing bubble shows within 300 ms until the first
+  `orchestrator.tool` event or reply. While the orchestrator works it reads "Working… {n} steps"
+  (the `orchestrator.tool` events since the send), expanding to their plain lines; when the reply
+  lands it reads "Worked for {s}s", collapsed. With no event or reply after 60 s it reads "No reply
+  yet" and stops animating.
+- `sb/orchestrator/prompt.py` gains the rule: a reply longer than three sentences opens with a one-
+  or two-sentence summary, then the details under short headings.
+
+### 13.5 Failure modes
+
+1. A crew note shows agent markup or a path (it must come from step text only).
+2. A notice renders as a bubble, or a reply renders as a notice.
+3. An approval card shows four buttons, or loses its exact command.
+4. The typing bubble never goes away when the orchestrator is off.
+5. Delivery cards duplicate on every refetch.
+
+## 14. Phase 4: Settings split (R16)
+
+`web/pages/Settings.tsx` becomes a layout with six pages. Today's cards move, unchanged inside:
+
+| Page | Holds (existing components) | New |
+|---|---|---|
+| General | the Access identity, the App card | "You're signed in as {email} via Tailscale." |
+| Connections | `GithubLogin`, `LinearCard` | status cards: "Connected as @{login}" / "Not connected", the CLI command under "Set up manually" |
+| Repositories | the repo list, `RepoDelivery`, `AddRepo` | per repo: checks by friendly name, raw commands under "Advanced" |
+| Agents & personas | `Personas` (Phase 0), the Accounts card | account cards: health dot ("Healthy" / "Can't reach account — Check now"), "{n} of {cap} running", usage meter "72% of weekly limit used · resets Mon" |
+| Permissions | `PermissionGrants` | presets (R13), grant chips with a countdown ("48 min left") |
+| Advanced | `ExecutorSettings` | "You probably don't need this." |
+
+- Phones: `/settings` is a grouped list (icon, label, right-aligned status, chevron); each page has a
+  back link to it. Desktop: a left sub-nav beside the page; `/settings` shows General.
+- Presets (R13) per repo: a radio group with three choices and a duration select. Choosing one
+  revokes this repo's stored grants that differ, then creates the preset's grant through the existing
+  grants API (`POST /api/grants`, `DELETE /api/grants/{id}`). The result is a set of grants listed
+  below under "Customize by role" (today's form, with rows "Planner, Builder, Reviewer, Stack
+  reviewer, Manual" and columns "Read files · Edit files · Run read-only commands · Run any command ·
+  Other tools").
+- A preset shows as selected only when the stored grants for the repo match it exactly; otherwise
+  "Custom". A `yolo: true` repo shows "Auto (set in repos.yaml)" with the picker disabled.
+
+Failure modes: a preset change leaves an old grant in force; the picker claims "Ask me first" on a
+yolo repo; a countdown keeps running after expiry; a moved card loses its query invalidation;
+`/settings/permissions` opened cold on a phone has no way back.
+
+## 15. Phase 5: power polish
+
+### 15.1 Command palette (R14)
+
+`cmdk`, opened by ⌘K / Ctrl+K and by a search button in the header on phones. Groups: Go to (Chat,
+Inbox, Agents and the six Settings pages), Agents (each active run and queued task by short title),
+Inbox (each Needs you item), Actions (New task…, Keyboard shortcuts). Enter navigates or opens the
+sheet. Nothing in the palette stops, pauses or grants.
+
+### 15.2 Keyboard map
+
+"?" outside text fields opens a sheet listing every shortcut: global (⌘K, ?, g c / g i / g a / g s),
+Inbox (J/K/Enter/E/H/U), Agents queue (⌥↑/⌥↓) and the chat composer's. `web/lib/hotkeys.ts` gains a
+registry (`registerHotkey({keys, label, scope})`), so the sheet lists what is actually bound.
+
+### 15.3 Task-draft cards (R11)
+
+When the orchestrator creates a draft (its `create_task` tool), the chat shows a task-draft card at
+the task's `created_at`: the short title, the repo and the role, with Start (`POST /api/tasks/{id}/queue`),
+Edit (opens the New task sheet prefilled; saving updates the draft) and Later (collapses the card,
+the draft stays). Shown for drafts with `TaskOut.origin == "orchestrator"`.
+
+### 15.4 Templates (R15)
+
+Three chips in the New task sheet while the title and description are both empty: "Bug fix" (title
+prefix "Fix: ", body "What happens:\nWhat should happen:\nHow to reproduce:"), "Docs sync" ("Docs: ",
+"Which docs:\nWhat changed in the code:") and "Dependency bump" ("Bump ", "Package:\nFrom → to:\nWhy:").
+
+Failure modes: ⌘K steals a browser shortcut it should not (only ⌘K/Ctrl+K, never a bare letter);
+the palette lists a run that ended; Start on a task-draft card double-queues (the API's 409 shows
+inline); a template overwrites typed text; "?" fires while typing a question mark.
+
+## 16. Testing (Phases 2–5)
+
+- **Python E2E** on `RPWorld`:
+  - `test_rp_inbox.py`: a pending approval, a question, a failed run, a delivered workflow, a
+    finished run and a rejected rate limit → `GET /api/inbox/items` sections, kinds, titles and
+    order; snooze hides, new activity brings back, expiry on the scripted clock brings back, clear of
+    a delivery, 409 on clearing a question, restore → `artifacts/rp_inbox.e2e.json`.
+  - `test_rp_notices.py`: a health notice and an orchestrator warning with Telegram off and on →
+    `kind` on the recorded rows and on `GET /api/conversation`; replies stay null →
+    `artifacts/rp_notices.e2e.json`.
+  - `test_rp_origin.py`: tasks created by the dashboard form, the orchestrator tool and Linear intake
+    carry their `origin` on `TaskOut` and on the overview → `artifacts/rp_origin.e2e.json`.
+- **Playwright**: `rp.spec.ts` gains a "phases 2–5" test per project: Inbox sections, a swipe and a
+  keyboard snooze with Undo; the crew row at 390px (scrolls, notes ≤ 60 characters, no canary
+  elements); a delivery card and a task-draft card in the chat; Settings at 390px as a list and at
+  1280px with a sub-nav, and a preset change shown as grant chips; ⌘K to a run; "?" opens the map.
+  Facts go to `rp_browser.e2e.json` under new step names; screenshots to `test-results/rp/`.
+- Vitest is written before the code it tests.
+
+## 17. Done means (Phases 2–5)
+
+- One Inbox with snooze, clear and undo, by touch and by keyboard; the tab badge counts Needs you.
+- A crew row on phones and a crew panel on desktop; notices as pills; one card frame for questions,
+  approvals, deliveries and task drafts, collapsing when resolved.
+- Settings in six pages, with presets over grants.
+- ⌘K, the keyboard map, task-draft cards and templates.
+- `uv run pytest -q`, `uv run ruff check .`, `pnpm check` and every `pnpm e2e:*` green; artifacts
+  committed.
+
 ## As built
 
-(Filled in when Phases 0–1 merge.)
+(Filled in per phase as it merges: Phases 0–1 by p01 Task 13, Phases 2–5 by p25 Task 27.)
