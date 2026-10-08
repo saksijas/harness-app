@@ -98,7 +98,8 @@ export const RefreshIcon = ({ size = 14 }: { size?: number }) => (
 
 // repolish Task 2: the status icons, looked up by name (StatusRing).
 export type IconName =
-  | "dots" | "spinner" | "hand" | "moon" | "alert" | "eye" | "check" | "clock" | "pause";
+  | "dots" | "spinner" | "hand" | "moon" | "alert" | "eye" | "check" | "clock" | "pause"
+  | "chat" | "inbox" | "agents" | "settings"; // repolish Task 4
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -154,6 +155,35 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
           <path d="M9 6v12M15 6v12" />
         </Icon>
       );
+    // repolish Task 4: the four tab icons
+    case "chat":
+      return (
+        <Icon size={size}>
+          <path d="M4 5h16v11H9l-5 4z" />
+        </Icon>
+      );
+    case "inbox":
+      return (
+        <Icon size={size}>
+          <path d="M3 13l3-8h12l3 8v6H3zM3 13h5a4 4 0 0 0 8 0h5" />
+        </Icon>
+      );
+    case "agents":
+      return (
+        <Icon size={size}>
+          <circle cx="9" cy="8" r="3" />
+          <path d="M3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5" />
+        </Icon>
+      );
+    case "settings":
+      return (
+        <Icon size={size}>
+          <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+          <circle cx="16" cy="7" r="2" />
+          <circle cx="8" cy="17" r="2" />
+        </Icon>
+      );
+    // end repolish Task 4
   }
 }
 // end repolish Task 2

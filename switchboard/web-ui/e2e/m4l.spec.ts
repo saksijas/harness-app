@@ -130,7 +130,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
 
   // 2. Ana labels an issue assigned to the operator; a poll puts it under
   //    "Needs you" live (no reload), waiting for Start.
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: "Agents" }).click();
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
   const issue = await control(page.request, "/_test/linear/issue", {
     title: TITLE,
@@ -175,7 +175,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     criteria: ["POST /queue answers 409 for a locked task"],
   });
   const gateState = await control(page.request, "/_test/agent/finish", {});
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: "Agents" }).click();
   const gateLink = needsYou.getByRole("listitem").getByRole("link").first();
   await expect(gateLink).toBeVisible();
   // Started: the issue left the Linear list.
@@ -268,7 +268,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   });
 
   // 6. The inbox lists the PR under "Delivered"; nothing from Linear waits.
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: "Agents" }).click();
   const delivered = page.getByRole("region", { name: "Delivered" });
   await expect(delivered.getByRole("link", { name: "PR #1" })).toBeVisible();
   await expect(needsYou.getByText("Nothing waits on you.")).toBeVisible();

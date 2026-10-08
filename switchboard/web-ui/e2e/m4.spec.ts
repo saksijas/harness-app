@@ -119,7 +119,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
 
   // 1. The operator asks for the work in the dashboard chat; the scripted
   //    model calls create_delivery and answers; the plan step starts.
-  await page.goto("/app/chat");
+  await page.goto("/app/");
   await expect(page.getByRole("heading", { name: "Orchestrator" })).toBeVisible();
   await page.getByLabel("Message to the orchestrator").fill(REQUEST);
   await page.getByRole("button", { name: "Send" }).click();
@@ -137,7 +137,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   });
 
   // 2. The planner hands in plan v1; the gate shows under "Needs you" live.
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: "Agents" }).click();
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
   await control(page.request, "/_test/agent/plan", {
     md: PLAN_MD,
@@ -325,7 +325,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   });
 
   // 7. The inbox lists the PR under "Delivered", ready for review.
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: "Agents" }).click();
   const delivered = page.getByRole("region", { name: "Delivered" });
   const prLink = delivered.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();

@@ -51,14 +51,14 @@ function narrow(matches: boolean) {
   }));
 }
 
-test("the panel is on /chat, not on /", async () => {
+test("the panel is on /chat (redirected to /), not on /agents", async () => {
   routes();
   const chat = renderPage(<App />, { path: "/chat", route: "/*" });
   const panel = await screen.findByRole("complementary");
   expect(await within(panel).findByText("Stuck one")).toBeInTheDocument();
   chat.unmount();
   routes();
-  renderPage(<App />, { route: "/*" });
+  renderPage(<App />, { path: "/agents", route: "/*" }); // repolish Task 4
   expect(await screen.findByRole("heading", { name: "Inbox" })).toBeInTheDocument();
   expect(screen.queryByRole("complementary")).toBeNull();
   expect(screen.queryByPlaceholderText("Message the orchestrator…")).toBeNull();

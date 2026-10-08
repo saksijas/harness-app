@@ -94,7 +94,12 @@ export function latestSource(): FakeEventSource {
 
 function Where() {
   const location = useLocation();
-  return <div data-testid="location">{location.pathname}</div>;
+  return (
+    <>
+      <div data-testid="location">{location.pathname}</div>
+      <div data-testid="search" hidden>{location.search}</div> {/* repolish Task 4 */}
+    </>
+  );
 }
 
 /** Render `ui` at `path` (matched by `route`) with query client, live
@@ -122,3 +127,39 @@ export function renderPage(
   );
   return { client, ...result };
 }
+
+// repolish Task 4: render the whole app at a route with a fixture overview.
+import { overview as overviewFixture } from "./fixtures";
+import type { Overview } from "../api/types";
+
+/** Stub `window.matchMedia`: every query answers `matches`. */
+export function mockMatchMedia(matches: boolean): void {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+/** Render `ui` (the App) at `route`; `router.location` reads the live location. */
+export function renderApp(
+  ui: ReactElement,
+  { route = "/", overview = {} }: { route?: string; overview?: Partial<Overview> } = {},
+) {
+  mockApi({
+    "GET /api/overview": () => json(overviewFixture(overview)),
+    "GET /api/inbox": () => json({ questions: [], runs: [] }),
+  });
+  const rendered = renderPage(ui, { path: route, route: "/*" });
+  const router = {
+    get location() {
+      return {
+        pathname: rendered.getByTestId("location").textContent ?? "",
+        search: rendered.getByTestId("search").textContent ?? "",
+      };
+    },
+  };
+  return { ...rendered, router };
+}
+// end repolish Task 4

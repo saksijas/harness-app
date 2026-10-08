@@ -153,7 +153,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   //    the one question. It waits in the inbox under Failures.
   const world = await control(page.request, "/_test/second_stall", {});
   await page.goto("/app/");
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: "Agents" }).click();
   const failures = page.getByRole("region", { name: "Failures" });
   const stallLink = failures.getByRole("link", { name: "Delivery stalled" });
   await expect(stallLink).toBeVisible();
@@ -215,7 +215,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
 
   // 6. The token cap: the cap card, Extend by 50%.
   const capped = await control(page.request, "/_test/cap", {});
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: "Agents" }).click();
   const capLink = failures.getByRole("link", { name: "Budget cap reached" });
   await expect(capLink).toBeVisible();
   await capLink.click();
