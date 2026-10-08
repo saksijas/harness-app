@@ -1,7 +1,7 @@
 // repolish Task 20
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkingIndicator, workingState } from "./WorkingIndicator";
 
 describe("workingState (repolish Task 20)", () => {
@@ -15,7 +15,27 @@ describe("workingState (repolish Task 20)", () => {
     expect(workingState(0, 60_001, 0, null).phase).toBe("silent"));
   it("not silent at 60 s exactly, nor once a step arrived", () => {
     expect(workingState(0, 60_000, 0, null).phase).toBe("typing");
-    expect(workingState(0, 600_000, 1, null).phase).toBe("working");
+    expect(workingState(0, 600_000, 1, null, 599_000).phase).toBe("working");
+  });
+  it("a turn with steps but no event for 60 s drops to silent", () => {
+    expect(workingState(0, 70_000, 2, null, 5_000).phase).toBe("silent");
+    expect(workingState(0, 65_000, 2, null, 5_000).phase).toBe("working");
+    expect(workingState(0, 65_001, 2, null, 5_000).phase).toBe("silent");
+  });
+});
+
+describe("WorkingIndicator safety exit (fake timers)", () => {
+  afterEach(() => vi.useRealTimers());
+  it("stuck 'Working…' becomes 'No reply yet' after 60 s without an event", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    render(<WorkingIndicator sentAt={1_000_000} toolLines={["a"]} replyAt={null} lastEventAt={1_000_000} />);
+    expect(screen.getByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(59_000));
+    expect(screen.getByRole("button", { name: /Working… 1 step/ })).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(screen.getByText("No reply yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 
@@ -45,7 +65,7 @@ describe("WorkingIndicator", () => {
       <WorkingIndicator sentAt={now - 61_000} toolLines={[]} replyAt={null} />,
     );
     expect(screen.getByText("No reply yet")).toBeInTheDocument();
-    expect(container.querySelector(".working-dots, .animating")).toBeNull();
+    expect(container.querySelector(".working-dots, .working-steps.working")).toBeNull();
   });
 });
 // end repolish Task 20

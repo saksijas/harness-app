@@ -33,6 +33,7 @@ test("history, sending, and replies arriving live", async () => {
     latestSource().emit(
       event({
         id: 20,
+        at: new Date().toISOString(),
         subject_type: "orchestrator",
         subject_id: "orchestrator",
         kind: "orchestrator.tool",
@@ -47,6 +48,7 @@ test("history, sending, and replies arriving live", async () => {
     latestSource().emit(
       event({
         id: 21,
+        at: new Date().toISOString(),
         subject_type: "message",
         subject_id: "m_3",
         kind: "message.recorded",
@@ -255,6 +257,7 @@ test("the typing bubble shows on send, becomes Working, then Worked for", async 
     latestSource().emit(
       event({
         id: 30,
+        at: new Date().toISOString(),
         subject_type: "orchestrator",
         subject_id: "orchestrator",
         kind: "orchestrator.tool",
@@ -271,6 +274,7 @@ test("the typing bubble shows on send, becomes Working, then Worked for", async 
     latestSource().emit(
       event({
         id: 31,
+        at: new Date().toISOString(),
         subject_type: "message",
         subject_id: "m_9",
         kind: "message.recorded",
@@ -281,3 +285,92 @@ test("the typing bubble shows on send, becomes Working, then Worked for", async 
   expect(await screen.findByRole("button", { name: /Worked for \d+s/ })).toBeInTheDocument();
 });
 // end repolish Task 20
+
+// repolish Task 20 fix round 1
+test("a refetch showing a newer reply ends the turn (no live event needed)", async () => {
+  let replies = page.messages;
+  mockApi({
+    "GET /api/conversation": () => json({ ...page, messages: replies }),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  await userEvent.type(
+    screen.getByLabelText("Message to the orchestrator"),
+    "start it{Control>}{Enter}{/Control}",
+  );
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 40,
+        at: new Date().toISOString(),
+        subject_type: "orchestrator",
+        subject_id: "orchestrator",
+        kind: "orchestrator.tool",
+        data: { tool: "start_run", summary: "task_id=t_2", ok: true },
+      }),
+    ),
+  );
+  await screen.findByRole("button", { name: /Working… 1 step/ });
+  replies = [
+    ...page.messages,
+    message({
+      id: "m_9",
+      direction: "orch_to_user",
+      text: "Started.",
+      created_at: new Date(Date.now() + 1000).toISOString(),
+    }),
+  ];
+  // the stream missed the reply's message.recorded; a later message event refetches
+  act(() =>
+    latestSource().emit(
+      event({
+        id: 41,
+        subject_type: "message",
+        subject_id: "m_8",
+        kind: "message.recorded",
+        data: { direction: "user_to_orch", channel: "web" },
+      }),
+    ),
+  );
+  expect(await screen.findByRole("button", { name: /Worked for \d+s/ })).toBeInTheDocument();
+});
+
+test("a reply or tool event from before the send does not touch the turn", async () => {
+  mockApi({
+    "GET /api/conversation": () => json(page),
+    "POST /api/chat": () => json({ status: "queued" }, 202),
+  });
+  renderPage(<Chat />);
+  await screen.findByText("Two runs.");
+  await userEvent.type(
+    screen.getByLabelText("Message to the orchestrator"),
+    "start it{Control>}{Enter}{/Control}",
+  );
+  const before = new Date(Date.now() - 60_000).toISOString();
+  act(() => {
+    latestSource().emit(
+      event({
+        id: 50,
+        at: before,
+        subject_type: "orchestrator",
+        subject_id: "orchestrator",
+        kind: "orchestrator.tool",
+        data: { tool: "status", summary: "", ok: true },
+      }),
+    );
+    latestSource().emit(
+      event({
+        id: 51,
+        at: before,
+        subject_type: "message",
+        subject_id: "m_old",
+        kind: "message.recorded",
+        data: { direction: "orch_to_user", channel: "web" },
+      }),
+    );
+  });
+  expect(screen.getByLabelText("The orchestrator is typing")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Worked for|Working…/ })).toBeNull();
+});
+// end repolish Task 20 fix round 1

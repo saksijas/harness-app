@@ -108,10 +108,17 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   useLiveEvents((event) => {
     if (event.kind === "orchestrator.tool" && event.data.tool !== "reply_to_user") {
       const line = toolLine(event.data.tool); // ruling C19: fixed sentences, no ids
-      setTurn((t) => (t && t.replyAt === null ? { ...t, lines: [...t.lines, line] } : t));
+      const at = Date.parse(event.at);
+      // only this turn's steps: an event stamped before the send is an earlier turn's
+      setTurn((t) =>
+        t && t.replyAt === null && at >= t.sentAt
+          ? { ...t, lines: [...t.lines, line], lastEventAt: Date.now() }
+          : t,
+      );
     }
     if (event.kind === "message.recorded" && event.data.direction === "orch_to_user") {
-      setTurn((t) => (t && t.replyAt === null ? { ...t, replyAt: Date.now() } : t));
+      const at = Date.parse(event.at);
+      setTurn((t) => (t && t.replyAt === null && at > t.sentAt ? { ...t, replyAt: at } : t));
     }
   });
   // end repolish Task 20
@@ -133,6 +140,19 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     [thread, page?.messages],
   );
 
+  // repolish Task 20: a refetch that shows a reply newer than the send ends the
+  // turn even when the stream missed its message.recorded.
+  useEffect(() => {
+    setTurn((t) => {
+      if (!t || t.replyAt !== null) return t;
+      const reply = shown.find(
+        (m) => m.direction === "orch_to_user" && Date.parse(m.created_at) > t.sentAt,
+      );
+      return reply ? { ...t, replyAt: Date.parse(reply.created_at) } : t;
+    });
+  }, [shown]);
+  // end repolish Task 20
+
   // Optimistic sends: a message shows the moment it is sent, with Retry if it
   // fails, and goes when the server's own copy arrives.
   const [sends, setSends] = useState<Send[]>([]);
@@ -143,7 +163,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
     } catch (error) {
       const reason = error instanceof Error ? error.message : "the message was not sent";
-      setTurn(null); // repolish Task 20: nothing was sent, nothing is being worked on
+      setTurn((t) => (t?.id === send.id ? null : t)); // repolish Task 20: only its own turn
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendFailed(s, reason) : s)));
     } finally {
       void client.invalidateQueries({ queryKey: keys.conversation });
@@ -155,7 +175,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     counter.current += 1;
     const send = newSend(`s${counter.current}`, body, new Date().toISOString(), [...shown, ...sends]);
     setSends((cur) => [...cur, send]);
-    setTurn({ sentAt: Date.now(), lines: [], replyAt: null }); // repolish Task 20: shows at once
+    setTurn(newTurn(send.id)); // repolish Task 20: shows at once
     setText("");
     void dispatch(send);
   };
@@ -164,7 +184,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (!failed) return;
     const again = retrySend(failed);
     setSends((cur) => cur.map((s) => (s.id === id ? again : s)));
-    setTurn({ sentAt: Date.now(), lines: [], replyAt: null }); // repolish Task 20
+    setTurn(newTurn(again.id)); // repolish Task 20
     void dispatch(again);
   };
   useEffect(() => {
@@ -352,7 +372,12 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   const indicator = (key: string): ReactNode =>
     turn && key === lastMine ? (
       <li key={`working:${key}`} className="working-row" data-key="working">
-        <WorkingIndicator sentAt={turn.sentAt} toolLines={turn.lines} replyAt={turn.replyAt} />
+        <WorkingIndicator
+          sentAt={turn.sentAt}
+          toolLines={turn.lines}
+          replyAt={turn.replyAt}
+          lastEventAt={turn.lastEventAt}
+        />
       </li>
     ) : null;
   // end repolish Task 20
@@ -518,9 +543,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
 
 // repolish Task 20
 interface Turn {
+  id: string; // the send it belongs to
   sentAt: number;
   lines: string[];
   replyAt: number | null;
+  lastEventAt: number;
+}
+
+function newTurn(id: string): Turn {
+  const now = Date.now();
+  return { id, sentAt: now, lines: [], replyAt: null, lastEventAt: now };
 }
 // end repolish Task 20
 
