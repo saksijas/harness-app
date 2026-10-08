@@ -284,6 +284,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   expect(stackRequestOverflow, "the stack request is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m4b-phone-stack-request.png", fullPage: true });
   // end M4b Task 16
+  await page.keyboard.press("Escape"); // repolish Task 16: /tasks/new is a modal sheet; close it to reach the tabs
   // M3c: Settings with the account list (Check now answers 409 here: this
   // build has no health checks) and the Add repo form (GitHub is not set up:
   // the picker's 409 message, with its fix, must wrap; so must a long slug).
