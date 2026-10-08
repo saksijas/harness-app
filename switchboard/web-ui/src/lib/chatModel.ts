@@ -12,7 +12,7 @@ export interface Entry {
   /** ISO instant. */
   at: string;
   /** mine = the operator, theirs = the orchestrator, card = a prompt card. */
-  sender: "mine" | "theirs" | "card";
+  sender: "mine" | "theirs" | "card" | "notice"; // repolish Task 18: notice
   text?: string;
   /** A card the operator still has to answer. */
   waiting?: boolean;
@@ -130,6 +130,7 @@ export function buildRows<E extends Entry>(entries: E[], opts: BuildOptions): Ro
       previous !== null &&
       previous.sender === e.sender &&
       e.sender !== "card" &&
+      e.sender !== "notice" &&
       Date.parse(e.at) - Date.parse(previous.at) <= GROUP_WINDOW_MS;
     const row: EntryRow<E> = { type: "entry", key: e.key, entry: e, first: !joins, last: true };
     if (joins && previousRow) previousRow.last = false;

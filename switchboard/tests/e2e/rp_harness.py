@@ -6,6 +6,8 @@ as in m4r_harness."""
 import json
 from typing import Any
 
+import yaml
+
 from tests.e2e.m4_harness import H, to_build
 from tests.e2e.m4r_harness import M4RWorld
 
@@ -110,3 +112,38 @@ class RPWorld(M4RWorld):
                 after = got[-1]["id"]
         finally:
             streams.lifetime = lifetime
+
+
+# repolish Task 18: notices (spec §13.2, R10).
+class RPNoticeWorld(RPWorld):
+    """RPWorld with Telegram switchable (off: no chat id, so notices are
+    `web` rows) and handles on the notice and reply paths."""
+
+    def __init__(
+        self, tmp_path: Any, monkeypatch: Any, *, telegram: bool = True, **kw: Any
+    ) -> None:
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        super().__init__(tmp_path, monkeypatch, **kw)
+        if not telegram:
+            path = self.cfg / "switchboard.yaml"
+            data = yaml.safe_load(path.read_text())
+            data.pop("telegram_chat_id", None)
+            path.write_text(yaml.safe_dump(data))
+
+    def send_notice(self, text: str) -> None:
+        self.call(self.app.state.send_notice, text)
+
+    def orchestrator_reply(self, text: str) -> None:
+        self.call(self.app.state.send_to_user, text)
+
+    def warn_user(self, text: str) -> None:
+        self.call(self.app.state.orchestrator.warn_user, text)
+
+    def message_rows(self) -> list[list]:
+        rows = self.core.conn.execute(
+            "SELECT direction, channel, kind FROM messages ORDER BY rowid"
+        ).fetchall()
+        return [[r["direction"], r["channel"], r["kind"]] for r in rows]
+
+
+# end repolish Task 18

@@ -2324,3 +2324,37 @@ table.accounts .fix-command {
   .status-spin .status-ring::after { animation: none; }
 }
 /* end repolish Task 2 */
+
+/* repolish Task 18 */
+.messages li.notice-row {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+}
+.notice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 90%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.notice-pill .notice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notice-pill time {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.notice-pill svg {
+  flex: none;
+  color: var(--text-2);
+}
+/* end repolish Task 18 */

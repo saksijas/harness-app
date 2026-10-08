@@ -119,6 +119,7 @@ class MessageOut(BaseModel):
     text: str
     question_id: str | None
     created_at: str
+    kind: str | None = None  # repolish Task 18: "notice" or null (chat)
 
 
 class InboxOut(BaseModel):
