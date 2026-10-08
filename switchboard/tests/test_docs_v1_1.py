@@ -16,14 +16,15 @@ DOCS = REPO / "docs" / "superpowers"
 DEPLOY = ROOT / "deploy" / "README.md"
 ROADMAP = DOCS / "specs" / "2026-10-01-switchboard-roadmap.md"
 LATEST = migrations.LATEST_VERSION
+DASH = "\u2013"  # HOW-IT-WORKS writes the ranges with an en dash
 
 
 def _section(text: str, heading: str) -> str:
     """From `heading` to the next heading of the same or a higher level."""
     level = heading.split(" ", 1)[0]
     start = text.index(heading)
-    rest = text[start + len(heading):]
-    stops = [m.start() for m in re.finditer(r"^#{1,%d} " % len(level), rest, re.M)]
+    rest = text[start + len(heading) :]
+    stops = [m.start() for m in re.finditer(rf"^#{{1,{len(level)}}} ", rest, re.M)]
     return heading + (rest[: stops[0]] if stops else rest)
 
 
@@ -88,7 +89,7 @@ def test_live_checklist_ranges_match_the_deploy_guide():
     m4r = _checklist_count(guide, "### M4R live checklist")
 
     def quotes(text: str, n: int) -> bool:
-        return f"L1-L{n}" in text or f"L1–L{n}" in text
+        return f"L1-L{n}" in text or f"L1{DASH}L{n}" in text
 
     readme = (ROOT / "README.md").read_text()
     roadmap = ROADMAP.read_text()
@@ -96,9 +97,10 @@ def test_live_checklist_ranges_match_the_deploy_guide():
     assert quotes(readme, m4s)
     assert quotes(roadmap, m4s) and quotes(roadmap, m4r)
     assert quotes(how, m4s) and quotes(how, m4r)
-    for path, text in ((ROOT / "README.md", readme), (ROADMAP, roadmap), (REPO / "HOW-IT-WORKS.md", how)):
-        for stale in ("L1-L24", "L1–L24", "L1-L12", "L1–L12"):
-            assert stale not in text, (path, stale)
+    docs = {"switchboard/README.md": readme, "roadmap": roadmap, "HOW-IT-WORKS.md": how}
+    for name, text in docs.items():
+        for n in (24, 12):  # the stale M4S and M4R ranges
+            assert not quotes(text, n), (name, n)
 
 
 def test_versions_agree():
@@ -119,7 +121,7 @@ def test_versions_agree():
 
 def test_changelog_covers_every_pr_since_1_0_0():
     changelog = (REPO / "CHANGELOG.md").read_text()
-    section = changelog[changelog.index("## [1.1.0]"): changelog.index("## [1.0.0]")]
+    section = changelog[changelog.index("## [1.1.0]") : changelog.index("## [1.0.0]")]
     for n in range(30, 46):
         assert re.search(rf"pull/{n}\b", section), n
     assert "upgrading-to-v11" in section
@@ -128,7 +130,8 @@ def test_changelog_covers_every_pr_since_1_0_0():
 
 def test_no_npm_build_commands_in_docs():
     npm = re.compile(r"(?<![p\w])npm\s+(run|ci)\b")
-    for path in (REPO / "README.md", REPO / "HOW-IT-WORKS.md", ROOT / "README.md", DEPLOY):
+    for path in (REPO / "README.md", REPO / "HOW-IT-WORKS.md", ROOT / "README.md",
+                 DEPLOY):  # fmt: skip
         hit = npm.search(path.read_text())
         assert hit is None, (path, hit and hit.group(0))
     assert "pnpm run e2e:m4l" in " ".join((ROOT / "README.md").read_text().split())

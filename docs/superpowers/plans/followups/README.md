@@ -22,6 +22,6 @@ The kinds:
 | 014 injection hardening | [summary](2026-10-07-followup-014-injection-hardening-summary.md) |
 | 015 port Harness prompts | [draft](2026-10-07-followup-015-port-harness-prompts-draft.md) · [delivery plan, with 003](2026-10-07-followup-003-015-delivery-plan.md) |
 | 016 Harness salvage | [summary draft](2026-10-07-followup-016-harness-salvage-draft.md) · [Part A delivery plan](2026-10-07-followup-016-part-a-delivery-plan.md) |
-| Dashboard agents panel | [delivery plan](2026-10-07-dashboard-agents-panel-delivery-plan.md) |
+| Dashboard agents panel (shipped, #44) | [delivery plan](2026-10-07-dashboard-agents-panel-delivery-plan.md) |
 
-The chat UI spec and the theme plan go into the chat UI PR, with the code that builds them.
+The chat UI [spec](../../specs/2026-10-07-switchboard-dashboard-chat-ui-design.md) and [plan](../2026-10-07-switchboard-dashboard-chat-ui.md) shipped with the code that builds them (#43).

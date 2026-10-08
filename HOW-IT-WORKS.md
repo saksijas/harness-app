@@ -535,8 +535,8 @@ It uses the runtimes' own signals, a process probe and a git fingerprint of the 
 **Caps.** Every task has caps on agent time, tokens and cost (defaults: 180 minutes, 20M tokens, $60). Reaching a cap **asks**: "Extend by 50% and continue", Take over, or stop. Nothing stops silently.
 
 **Hooks.** You can run your own scripts at fixed points:
-- **Workspace hooks:** `after_create`, `before_run`, `after_run`, `before_publish`. They run in the task's worktree through `check-worker` hook mode, offline.
-- **Event hooks:** stalled, capped, delivered, failed. Root-owned scripts that get a JSON payload on stdin.
+- **Workspace hooks:** `after_create`, `before_run`, `after_run`, `before_publish`, `before_remove`. They run in the task's worktree through `check-worker` hook mode, offline.
+- **Event hooks:** `stalled`, `cap_reached`, `question`, `delivered`, `cancelled`, `failed`. Root-owned scripts that get a JSON payload on stdin; `fatal: true` is allowed only on `stalled`, `cap_reached` and `question` (a step is open).
 
 Each hook is fatal or non-fatal according to a policy table.
 
@@ -607,7 +607,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, the event log | the Core SQLite database (one writer; additive migrations, now version 10) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, the event log | the Core SQLite database (one writer; additive migrations, now version 11) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
@@ -624,7 +624,8 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
   - questions with buttons;
   - `/status` (runs, the queue, drafts; agent-written titles are marked `[agent-written]`);
   - "PR opened" and failure notices;
-  - `/watch` and `/watches` for the [PR watcher](#4a-the-pr-watcher).
+  - `/watch` and `/watches` for the [PR watcher](#4a-the-pr-watcher);
+  - approval cards for permission questions (Allow, Deny, Always allow) and `/grants` to revoke a permission grant.
 
   It never shows agent text that hasn't been checked.
 - **Dashboard (installable PWA):** four places, Home, Tasks, Chat and Settings, described in [The dashboard](#the-dashboard) below.
@@ -638,6 +639,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
   - `audit pr-watchers`
   - `backup`
   - `workflow executor` (move a workflow between executors)
+  - `grants list` / `grants add` / `grants revoke` (permission grants)
   - `openapi`
 
   [switchboard/README.md](switchboard/README.md) has all of them.
@@ -695,6 +697,7 @@ Other things worth knowing:
 | fixes found during M5 | doctor never creates root-owned database files (#23); the heartbeat's git probe goes through the `.git/config` guard (#24, security) | #23, #24 |
 | **M5 LangGraph executor** | opt-in LangGraph executor with Core still deciding, graph saves, crash recovery at 10 points, parity on every M4 scenario, backup, repair, dashboard graph | #22 (plan), #27 |
 | **Cleanup** | the old Harness project removed (1,336 files), leaving a Switchboard-only repo; what is still useful is kept under `docs/superpowers/reference/harness/` | #28 |
+| **v1.1** (after v1.0.0) | yolo mode and permission grants (migration 11); approval cards with Always allow; orchestrator account failover; a plan-mode run keeps its `plan.md`; live account probes; a friendlier chat, the agents panel and a warm theme; the dashboard on pnpm; follow-up 017 and the follow-up plans index | #30–#45 |
 | **Repolish** | a phone-first, chat-first dashboard: four tabs, dark only, the run page as a story, one Inbox with snooze, a crew row, action cards, Settings pages with permission presets, a command palette; plain-English steps and a plan on the run API | #49 |
 | **Phase 2a PR watcher** | Core watches every delivery PR (and any PR you name) by code, one notice per condition, Send to builder as a fix delivery on the PR's branch, a Haiku judge bound to the head SHA, delta re-review (off), merged docs PR drafts its plans, `audit pr-watchers` | Phase 2a PR |
 | **Phase 2b GitHub issues** | a labelled GitHub issue assigned to you becomes a delivery; the labeller is checked; the brief is fenced and cleaned; exactly-once comments back; the PR closes the issue on merge; every delivery's commit messages are refused if they close any issue | PR #63 |

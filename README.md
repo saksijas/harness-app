@@ -59,9 +59,10 @@ These rules shape the whole design:
 
 ## What it can do today
 
-**v1.0.0** is the first release, and it includes every milestone below (see the
-[CHANGELOG](CHANGELOG.md)). Each milestone has a spec, a plan and an execution record (see
-the [documentation map](#documentation-map)).
+**v1.1.0** is the current release. v1.0.0, the first, includes every milestone below, and
+v1.1.0 adds what is listed under "Since v1.0.0" (see the [CHANGELOG](CHANGELOG.md)). Each
+milestone has a spec, a plan and an execution record (see the
+[documentation map](#documentation-map)).
 
 - **M1 Core:** tasks, runs in per-task worktrees, durable questions, phone web pages.
 - **M2 Telegram and orchestrator:** a Telegram bot (long polling) and one long-lived
@@ -100,6 +101,19 @@ the [documentation map](#documentation-map)).
   Python come with it
   ([roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md#as-built-m5)).
 
+**Since v1.0.0** (v1.1.0, PRs #30 to #45):
+
+- **Yolo mode and permission grants:** `yolo: true` on a repo, or a narrower grant (repo,
+  roles, request kinds, expiry), lets Claude runs skip the permission question inside the
+  sandbox; the gates stay. See [Yolo mode](switchboard/README.md#yolo-mode).
+- **Approval cards** in the chat and on Telegram: plain words, the exact command, and
+  Allow, Deny and Always allow.
+- **Orchestrator account failover:** the orchestrator moves to a ready Claude account when
+  its own is at its limit.
+- **Kept plans:** a plan-mode run's `plan.md` survives its worktree.
+- **The dashboard:** a friendlier chat, an agents panel with live activity in plain English,
+  and a warm theme. It now builds with pnpm.
+
 **Next:** everything after v1.0.0 is a [follow-up](docs/superpowers/followups/README.md),
 one file each, picked into a milestone in the operator's order:
 
@@ -111,6 +125,8 @@ one file each, picked into a milestone in the operator's order:
 - **015 and 016,** which the Harness cleanup (#28) left ready to plan:
   [port the useful Harness prompts and agent roles](docs/superpowers/followups/README.md#015--port-the-useful-harness-prompts-and-agent-roles)
   and [what the cleanup removed that Switchboard can still use](docs/superpowers/followups/README.md#016--harness-salvage-the-rest).
+- The platform's own draft plans for several follow-ups are in the
+  [follow-up plans index](docs/superpowers/plans/followups/README.md), unreviewed.
 
 ## Quick start: run locally
 
@@ -242,11 +258,15 @@ section for each milestone you cross
 [M4L](switchboard/deploy/README.md#upgrading-to-m4l),
 [M4b](switchboard/deploy/README.md#upgrading-to-m4b),
 [M4S](switchboard/deploy/README.md#upgrading-to-m4s),
-[M5](switchboard/deploy/README.md#upgrading-to-m5)). The database migrates itself. M4S
+[M5](switchboard/deploy/README.md#upgrading-to-m5),
+[v1.1](switchboard/deploy/README.md#upgrading-to-v11)). The database migrates itself. M4S
 needs root steps in a fixed order (a database backup first, then a new user, the units,
 sudoers, `egress-setup`, the nftables backstop last); a rollback needs that backup. M5
 needs only the new code and environment, then `switchboard backup` **before** the
 restart (an M4R build refuses the schema-10 database, so a rollback needs that backup).
+v1.1 adds migration 11 (permission grants) and builds the dashboard with pnpm: run
+`corepack enable` once, and back up before the restart again, because a v1.0.0 build
+refuses the schema-11 database.
 
 ## How it works
 
@@ -299,10 +319,12 @@ All links are relative to the repository root.
 | [HOW-IT-WORKS.md](HOW-IT-WORKS.md) | Detailed walk-through: every step of a delivery, the safety model, stall recovery, the engine and its executors, what each milestone built | anyone new |
 | [Design spec](docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md) | The original goal, requirements, architecture and "As built" notes for M1–M3a | anyone new |
 | [Roadmap](docs/superpowers/specs/2026-10-01-switchboard-roadmap.md) | Milestones M2b–M5, ownership model and "As built" summaries; it overrides the design spec where they differ | planning |
-| Milestone designs: [M4](docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md), [M4L](docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md), [M4b](docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md), [M4S](docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md), [M4R](docs/superpowers/specs/2026-10-05-switchboard-m4r-stall-recovery-design.md) | Detailed designs, including the decisions made during unattended runs | reviewers |
+| Milestone designs: [M4](docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md), [M4L](docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md), [M4b](docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md), [M4S](docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md), [M4R](docs/superpowers/specs/2026-10-05-switchboard-m4r-stall-recovery-design.md), [M5](docs/superpowers/specs/2026-10-04-switchboard-m5-langgraph-design.md), [dashboard chat UI](docs/superpowers/specs/2026-10-07-switchboard-dashboard-chat-ui-design.md) | Detailed designs, including the decisions made during unattended runs | reviewers |
 | [Plans index](docs/superpowers/plans/README.md) | Every milestone plan and its **execution record** (what was built, decisions, open items) | developers |
 | [Delivery ledger](docs/superpowers/ledger.md) | Estimated time compared with actual time per milestone, and lessons learned | planning |
 | [Follow-ups](docs/superpowers/followups/README.md) | The phased roadmap after the first release, one section per item, with a status | operator |
+| [Follow-up plans](docs/superpowers/plans/followups/README.md) | Draft plans and delivery plans the platform wrote for the follow-ups (unreviewed) | operator, planning |
+| [Release notes](docs/superpowers/releases/) | The notes for each release ([v1.0.0](docs/superpowers/releases/v1.0.0.md), [v1.1.0](docs/superpowers/releases/v1.1.0.md)) | operator |
 | [Research radar](docs/superpowers/research/README.md) | How to track what the wider agent ecosystem adopts; prompt and report template | operator, agents |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents in this repo (E2E-first testing, parallel execution of milestone builds) | agents |
 
@@ -384,9 +406,11 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
 │   └── config.example/       switchboard.yaml, accounts.yaml, repos.yaml
 ├── docs/superpowers/
 │   ├── specs/                design spec, roadmap, milestone designs
-│   ├── plans/                milestone plans and execution records
+│   ├── plans/                milestone plans and execution records; followups/ holds the follow-up plans
 │   ├── followups/            the phased roadmap after the first release (one README)
 │   ├── research/             research radar: prompt and report template
+│   ├── releases/             release notes per version
+│   ├── reference/            kept Harness prompts, roles and docs (follow-ups 015, 016)
 │   └── ledger.md             estimated vs actual time per milestone
 ├── .claude/skills/           delivery-ledger: how milestone work is planned and reported
 ├── CHANGELOG.md              what is in each release
@@ -410,6 +434,9 @@ After an API change, run `uv run switchboard openapi --out web-ui/openapi.json` 
   doctor's `egress` line says what holds). On macOS, validation runs under
   `sandbox-exec`, also best effort, and that live check has not been run on a Mac yet. Use
   a server for real isolation.
+- **Yolo mode and "Always allow" are opt-in** and lift only the permission question, inside
+  the sandbox; doctor WARNs while one is on. Neither has had a live security review yet
+  ([Yolo mode](switchboard/README.md#yolo-mode)).
 - **Access is through Tailscale only.** There is no other login, and Funnel must never be
   used.
 - Question text, including code excerpts, passes through Telegram's servers. This is an
