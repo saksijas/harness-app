@@ -334,6 +334,8 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   // 6. Settings (desktop): the acceptance that admitted the delivery, every
   //    check passed.
   await nav.getByRole("link", { name: "Settings" }).click();
+  // repolish Task 21: the executor is on the Advanced page.
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Advanced" }).click();
   const executorSection = page.getByRole("region", { name: "Workflow executor" });
   await expect(executorSection).toBeVisible();
   const table = executorSection.getByRole("table", { name: "Acceptance checks" });

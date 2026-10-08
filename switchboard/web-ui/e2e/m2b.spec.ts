@@ -282,7 +282,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // M3c: Settings with the account list (Check now answers 409 here: this
   // build has no health checks) and the Add repo form (GitHub is not set up:
   // the picker's 409 message, with its fix, must wrap; so must a long slug).
-  await nav.getByRole("link", { name: "Settings" }).click();
+  // repolish Task 21: Settings is six pages; each card is checked on its own.
+  await page.goto("/app/settings/agents");
   const accountsTable = page.getByRole("table", { name: "Accounts" });
   // exact: the Health cell's name now includes "Check claude-a now".
   await expect(accountsTable.getByRole("cell", { name: "claude-a", exact: true })).toBeVisible();
@@ -305,12 +306,19 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await accountsTable.getByRole("button", { name: "Check claude-a now" }).click();
   const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
   await expect(checkAlert).toBeVisible();
+  expect(await overflow(), "Agents & accounts is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
+  const accountRow = await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts();
+  const checkNowText = await checkAlert.innerText();
+  await page.goto("/app/settings/repositories"); // repolish Task 21
   await page.getByRole("button", { name: "Add repo" }).click();
   const pickerAlert = page.getByRole("alert").filter({ hasText: "GitHub is not set up" });
   await expect(pickerAlert).toBeVisible();
   const longSlug = `octo/${"a-very-long-repository-name-without-breaks".repeat(3)}`;
   await page.getByLabel("Repository (owner/name)").fill(longSlug);
   await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
+  const pickerText = await pickerAlert.innerText(); // repolish Task 21
+  expect(await overflow(), "Repositories is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
+  await page.goto("/app/settings/connections"); // repolish Task 21
   // M3c github login: GitHub is not set up here, so the section shows the
   // CLI command (with --config <dir>), which must wrap at phone width too.
   const githubSection = page.getByRole("region", { name: "GitHub" });
@@ -329,10 +337,10 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // Read before leaving Settings (M4 Task 19 visits the delivery pages next).
   const settingsFacts = {
     // By DOM: at phone width the rows are cards (display: block).
-    account_row: await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts(),
+    account_row: accountRow,
     account_roles: accountRoles,
-    check_now: await checkAlert.innerText(),
-    picker: await pickerAlert.innerText(),
+    check_now: checkNowText,
+    picker: pickerText,
     github_command: githubCommand, // M3c github login
   };
   // M4 Task 19: a delivered workflow's timeline (long SHAs, paths, slug,

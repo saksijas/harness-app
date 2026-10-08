@@ -55,12 +55,6 @@ test("the table scrolls inside its own card", () => {
   expect(scroll).toMatch(/max-width:\s*100%/);
   // A grid item grows to its content's min-content unless told otherwise:
   // the card would stretch past the phone instead of the table scrolling.
-  expect(rule(block, ".panes.settings > section")).toMatch(/min-width:\s*0/);
-});
-
-test("on desktop the Accounts column is at least as wide as the left one", () => {
-  const grid = rule(block, ".panes.settings");
-  const fr = [...grid.matchAll(/minmax\(0,\s*(\d+(?:\.\d+)?)fr\)/g)].map((m) => Number(m[1]));
-  expect(fr).toHaveLength(2);
-  expect(fr[1]!).toBeGreaterThanOrEqual(fr[0]!);
+  // repolish Task 21: the page column is the grid item now.
+  expect(rule(css, ".settings-page")).toMatch(/min-width:\s*0/);
 });

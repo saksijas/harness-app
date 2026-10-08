@@ -1,7 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router"; // repolish Task 5
-import { useIsDesktop } from "../components/AppShell"; // repolish Task 5
 import { api, unwrap } from "../api/client";
 import { personaKeys, usePersonas } from "../api/queries";
 import type { Persona } from "../api/types";
@@ -16,7 +14,6 @@ function status(p: Persona): string {
  * start afterwards. Personas are cards rather than a table so the page
  * works at phone width; the form replaces the list while it is open. */
 export function Personas() {
-  const desktop = useIsDesktop(); // repolish Task 5
   const client = useQueryClient();
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Persona | "new" | null>(null);
@@ -35,12 +32,8 @@ export function Personas() {
   return (
     <section aria-labelledby="personas-heading">
       {/* repolish Task 5 */}
-      {!desktop && (
-        <Link className="back-link" to="/settings">
-          Settings
-        </Link>
-      )}
-      <h2 id="personas-heading">Agents &amp; personas</h2>
+      {/* repolish Task 21: the back link lives in SettingsLayout */}
+      <h2 id="personas-heading">Personas</h2>
       {/* end repolish Task 5 */}
       <p className="muted small">
         A persona is a role (plan, build, review) with its own runtime, model and instructions.

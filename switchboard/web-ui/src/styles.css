@@ -2108,19 +2108,6 @@ ul.hooks code {
    aliases never break; the fix command is its own full-width row and is the
    only text that wraps anywhere (a long --config path has no space); a
    table still too wide scrolls inside its card, never widening the page. */
-@media (min-width: 900px) {
-  .panes.settings {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  }
-}
-
-/* A grid item's automatic minimum is its content's min-content: without
-   this, the table (no longer squeezable letter by letter) would stretch
-   its card past the phone instead of scrolling inside it. */
-.panes.settings > section {
-  min-width: 0;
-}
-
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -2429,6 +2416,19 @@ table.accounts .fix-command {
 .crew-panel[data-collapsed="true"] .crew-card { justify-content: center; padding: var(--s2) 0; }
 .crew-panel[data-collapsed="true"] .crew-toggle { font-size: var(--fs-xs); padding-inline: var(--s1); }
 /* end repolish Task 17 */
+
+/* repolish Task 21: Settings layout */
+.settings-list { display: grid; gap: var(--s2); }
+.settings-row-label { display: inline-flex; align-items: center; gap: var(--s3); }
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
+.settings-layout[data-wide="true"] { grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
+.settings-page { min-width: 0; }
+.settings-subnav { display: flex; flex-direction: column; gap: 2px; }
+.settings-subnav a { display: flex; align-items: center; gap: var(--s3); min-height: var(--tap);
+  padding: 0 var(--s3); border-radius: var(--r-md); color: var(--text-2); text-decoration: none; }
+.settings-subnav a[aria-current="page"] { background: var(--surface-3); color: var(--text); }
+/* end repolish Task 21 */
+
 /* repolish Task 18 */
 .messages li.notice-row {
   display: flex;
