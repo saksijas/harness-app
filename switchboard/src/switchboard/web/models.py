@@ -6,12 +6,18 @@ of the M1 endpoints is unchanged by typing them.
 
 from typing import Any, Literal
 
+# repolish Task 3
 from pydantic import (  # M4 Task 17: Field; Wave 3 review B: field_validator
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     field_validator,
 )
+
+from switchboard.core.models import short_title as _short_title
+
+# end repolish Task 3
 
 
 class MeOut(BaseModel):
@@ -35,6 +41,14 @@ class TaskOut(BaseModel):
     created_at: str
     mode: str
     persona_id: str | None
+
+    # repolish Task 3
+    @computed_field
+    @property
+    def short_title(self) -> str:
+        return _short_title(self.title)
+
+    # end repolish Task 3
 
 
 class RunOut(BaseModel):
@@ -173,6 +187,14 @@ class ActiveRunOut(RunOut):
     title: str
     latest: EventOut | None  # newest assistant text or tool call
     pending_question_id: str | None
+
+    # repolish Task 3
+    @computed_field
+    @property
+    def short_title(self) -> str:
+        return _short_title(self.title)
+
+    # end repolish Task 3
 
 
 class OverviewOut(BaseModel):

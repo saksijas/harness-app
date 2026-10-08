@@ -47,6 +47,7 @@ export function task(overrides: Partial<Task> = {}): Task {
   return {
     id: "t_1",
     title: "Fix the README",
+    short_title: "Fix the README", // repolish Task 3
     body: "",
     repo: "app",
     linear_id: null,
@@ -94,7 +95,7 @@ export function event(overrides: Partial<ApiEvent> = {}): ApiEvent {
 }
 
 export function activeRun(overrides: Partial<ActiveRun> = {}): ActiveRun {
-  return { ...run(), title: "Fix the README", latest: null, pending_question_id: null, ...overrides };
+  return { ...run(), title: "Fix the README", short_title: "Fix the README", /* repolish Task 3 */ latest: null, pending_question_id: null, ...overrides };
 }
 
 export function question(overrides: Partial<Question> = {}): Question {
