@@ -227,14 +227,15 @@ class Step:
     kind: Literal["narration", "tool", "pill", "error", "question", "plan", "hidden"]
     icon: str        # a fixed icon name from a closed set, e.g. "read", "edit", "run", "pause"
     text: str        # one plain sentence, ≤ 120 chars, secret-free
-    group: str | None  # tool family for grouping ("read", "edit", "run", "search", "web", "helper"); None = never grouped
+    group: str | None  # tool family for grouping ("read", "edit", "run", "search", "web"); None = never grouped
+    resets_at: int | None = None  # epoch seconds, rate-limit pills only; the client renders the local time
 
-def step_for(event: Event, *, roles: RoleNames) -> Step
+def step_for(event: Event) -> Step
 ```
 
 Rules:
 
-- **Pure:** no I/O, no clock. `roles` maps account ids to role names for pill text.
+- **Pure:** no I/O, no clock, no config. Role names are not known here; pills say "its account", and the client may prefix the run's role.
 - **Inputs it may read:** `event.kind` and the fields `sb/activity.py` already made safe
   (`tool`, `summary`, `status`, `text` of `run.message`, rate-limit `resets_at`, account ids).
   Paths are reduced to their basename. The cleaning of `plainActivity.ts` (`clean()`: first
@@ -255,10 +256,10 @@ Mapping (the full table lives in the module; these are the contract):
 | `run.tool` Bash | tool/run: a known command family names itself ("Ran the tests" for pytest/vitest/jest/`pnpm test`/`uv run pytest`, "Ran the linter" for ruff/eslint, "Checked git" for read-only git, "Read lines {a}–{b} of {file}" for `sed -n a,bp file`, "Listed files" for ls/find); anything else "Ran a command" |
 | `run.tool` WebFetch, WebSearch | tool/web, "Read a web page" / "Searched the web" |
 | `run.tool` Task, Agent | standalone tool (group None), "Handed part of the work to a helper" |
-| `run.tool` TodoWrite | plan (see 8.2) |
+| `run.tool` TodoWrite | hidden; the `run.plan` event recorded with it is the plan step (8.2) |
 | `run.tool` AskUserQuestion, `question.raised` | question, "Asked you a question" |
 | `run.status` | pill: starting "Started", waiting "Waiting for you", idle "Finished its turn", failed → error "Stopped after an error", done "Finished", stopped "Stopped"; running → hidden |
-| `run.runtime.rate_limit` | pill, "Paused — {role}'s account hit its usage limit. Resuming at {local time}." (time rendered by the client from `resets_at`) |
+| `run.runtime.rate_limit` | `rejected`: pill, "Paused — its account hit its usage limit", `resets_at` set (the client appends "Resuming at {local time}"); `allowed_warning`: pill, "Getting close to its usage limit"; `allowed`, `unknown`: hidden |
 | `run.account_switched` | pill, "Moved to another account" |
 | `run.stalled` | error, "Went quiet and was checked on" |
 | `run.interrupted` | pill, "You interrupted it" |
@@ -352,8 +353,10 @@ Per `AGENTS.md`: E2E first, deterministic artifacts.
     no horizontal scroll at 390px;
   - run detail: status sentence, plan checklist, a grouped row that expands, raw-log toggle,
     "mostly …" files summary, composer send;
-  - writes `web-ui/e2e/artifacts/rp.e2e.json` (routes, element sizes, rendered strings) and
-    screenshots `rp-*.png` beside it, committed.
+  - like the M4 flows, the browser posts its transcript to the test server's `/_test/finish`,
+    which writes `tests/e2e/artifacts/rp_browser.e2e.json` (routes, tap-target failures, rendered
+    strings; compared, rewritten with `SWITCHBOARD_UPDATE_ARTIFACTS=1`); screenshots go to
+    `test-results/rp/` (git-ignored, kept for the operator's before/after review, never compared).
 - Existing Vitest suites are updated for new routes and words; `themeContrast.test.ts` is rewritten
   (§3). Existing Python and Playwright E2E suites keep passing.
 
