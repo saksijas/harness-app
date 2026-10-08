@@ -2305,3 +2305,61 @@ table.accounts .fix-command {
   }
 }
 /* end Fix: Settings cards fit */
+
+/* repolish Task 2 */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+
+.status-ring {
+  --status-tone: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--status-tone);
+  color: var(--status-tone);
+  box-sizing: border-box;
+}
+
+.status-md .status-ring {
+  width: 24px;
+  height: 24px;
+}
+
+.status-working .status-ring { --status-tone: var(--working); }
+.status-attention .status-ring { --status-tone: var(--attention); }
+.status-success .status-ring { --status-tone: var(--success); }
+.status-danger .status-ring { --status-tone: var(--danger); }
+.status-neutral .status-ring { --status-tone: var(--border); color: var(--text-2); }
+
+.status-spin .status-ring {
+  border-color: var(--border);
+  border-top-color: var(--status-tone);
+  animation: status-spin 1.2s linear infinite;
+}
+
+.status-spin .status-ring .icon { display: none; }
+
+.status-pulse .status-ring {
+  animation: status-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes status-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes status-pulse {
+  50% { opacity: 0.4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-ring { animation: none; }
+}
+/* end repolish Task 2 */
