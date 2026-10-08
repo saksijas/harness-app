@@ -7,18 +7,15 @@ const artifact = JSON.parse(
   readFileSync(new URL("../../../tests/e2e/artifacts/rp_status.e2e.json", import.meta.url), "utf8"),
 ) as { labels: [string, string][] };
 
+const rows = (key: string) => artifact.labels.filter(([s]) => s === key);
+const PLAIN: Status[] = ["up_next", "starting", "working", "waiting", "needs_you", "stuck", "ready", "done", "quiet"];
+
 describe("status vocabulary (repolish Task 2)", () => {
   it("matches the Python table word for word", () => {
-    const [plain, q12, q0, unknown] = [
-      artifact.labels.slice(0, 9),
-      artifact.labels[9],
-      artifact.labels[10],
-      artifact.labels[11],
-    ];
-    for (const [s, label] of plain) expect(statusLabel(s as Status)).toBe(label);
-    expect(statusLabel("quiet", 12)).toBe(q12![1]);
-    expect(statusLabel("quiet", 0)).toBe(q0![1]);
-    expect(statusLabel("unknown-kind" as Status)).toBe(unknown![1]);
+    for (const s of PLAIN) expect(statusLabel(s)).toBe(rows(s)[0]![1]);
+    expect(statusLabel("quiet", 12)).toBe(rows("quiet")[1]![1]);
+    expect(statusLabel("quiet", 0)).toBe(rows("quiet")[2]![1]);
+    expect(statusLabel("unknown-kind" as Status)).toBe(rows("unknown-kind")[0]![1]);
   });
   it("needs_you wins over run state", () => {
     expect(statusOf({ status: "running", pending_question_id: "q_1" })).toBe("needs_you");
@@ -41,6 +38,6 @@ describe("status vocabulary (repolish Task 2)", () => {
     expect(statusOfTask({ status: "delivered" })).toBe("ready");
   });
   it("every status has a ring with an icon", () => {
-    for (const [s] of artifact.labels.slice(0, 9)) expect(ringFor(s as Status).icon).toBeTruthy();
+    for (const s of PLAIN) expect(ringFor(s).icon).toBeTruthy();
   });
 });
