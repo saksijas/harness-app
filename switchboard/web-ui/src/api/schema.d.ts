@@ -267,6 +267,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inbox/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inbox Items */
+        get: operations["inbox_items_api_inbox_items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inbox/items/{key}/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear Item */
+        post: operations["clear_item_api_inbox_items__key__clear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inbox/items/{key}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Item */
+        post: operations["restore_item_api_inbox_items__key__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inbox/items/{key}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Snooze Item */
+        post: operations["snooze_item_api_inbox_items__key__snooze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/linear": {
         parameters: {
             query?: never;
@@ -1774,6 +1842,51 @@ export interface components {
             /** Step Id */
             step_id: string | null;
         };
+        /** InboxItemOut */
+        InboxItemOut: {
+            /** At */
+            at: string;
+            /** Detail */
+            detail: string;
+            /** Href */
+            href: string;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "approval" | "question" | "stuck" | "delivery" | "stack_review" | "finished" | "paused";
+            /** Primary */
+            primary: string | null;
+            /** Question Id */
+            question_id: string | null;
+            /** Role */
+            role: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "needs_you" | "ready" | "heads_up";
+            /** Task Id */
+            task_id: string | null;
+            /** Title */
+            title: string;
+        };
+        /** InboxItemsOut */
+        InboxItemsOut: {
+            /** Items */
+            items: components["schemas"]["InboxItemOut"][];
+            /** Needs You */
+            needs_you: number;
+        };
+        /** InboxOkOut */
+        InboxOkOut: {
+            /** Ok */
+            ok: boolean;
+        };
         /** InboxOut */
         InboxOut: {
             /**
@@ -2056,6 +2169,11 @@ export interface components {
             drafts: components["schemas"]["TaskOut"][];
             /** Last Event Id */
             last_event_id: number;
+            /**
+             * Needs You
+             * @default 0
+             */
+            needs_you: number;
             /** Pending Questions */
             pending_questions: number;
             /** Queue */
@@ -2658,6 +2776,19 @@ export interface components {
             tools?: string[];
             /** Warnings */
             warnings: string[];
+        };
+        /** SnoozeIn */
+        SnoozeIn: {
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+        };
+        /** SnoozedOut */
+        SnoozedOut: {
+            /** Until */
+            until: string;
         };
         /** StackCombinedOut */
         StackCombinedOut: {
@@ -3810,6 +3941,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboxOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inbox_items_api_inbox_items_get: {
+        parameters: {
+            query?: {
+                cleared?: boolean;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxItemsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_item_api_inbox_items__key__clear_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_item_api_inbox_items__key__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxOkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snooze_item_api_inbox_items__key__snooze_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnoozeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnoozedOut"];
                 };
             };
             /** @description Validation Error */

@@ -26,3 +26,22 @@ def status_label(status: str, quiet_minutes: int | None = None) -> str:
             return "Quiet for a while"
         return f"Quiet for {quiet_minutes} min"
     return _LABELS.get(status, "Waiting")
+
+
+# repolish Task 14: the Python twin of web/lib/status.ts roleName (p01 Task 5).
+_ROLES = {
+    "build": "Builder",
+    "plan": "Planner",
+    "review": "Reviewer",
+    "stack_review": "Stack reviewer",
+}
+
+
+def role_name(role: str | None) -> str:
+    """A run role as the operator reads it ("Builder"); None: "An agent"."""
+    if not role:
+        return "An agent"
+    return _ROLES.get(role, role.replace("_", " ").capitalize())
+
+
+# end repolish Task 14

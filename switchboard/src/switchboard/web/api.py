@@ -35,6 +35,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     TaskClosedError,
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
+from switchboard.inbox import needs_you_count  # repolish Task 14
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
 from switchboard.steps import step_dict  # repolish Task 8
 from switchboard.web import executor_api as xapi  # M5 Task 9
@@ -303,6 +304,9 @@ def api_router(
             runs=runs,
             pending_questions=len(pending),
             last_event_id=last_event_id,
+            # repolish Task 14: the tab badge's count.
+            needs_you=needs_you_count(core, now=core.clock()),
+            # end repolish Task 14
         )
 
     @router.get("/tasks")
@@ -827,6 +831,11 @@ def api_router(
 
     router.include_router(approvals_router(manager))
     # end chat approvals
+    # repolish Task 14: the one Inbox's items, snooze, clear and restore.
+    from switchboard.web.inbox_api import inbox_router
+
+    router.include_router(inbox_router(core))
+    # end repolish Task 14
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

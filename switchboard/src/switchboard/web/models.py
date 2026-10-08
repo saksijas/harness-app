@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 # repolish Task 3
 from pydantic import (  # M4 Task 17: Field; Wave 3 review B: field_validator
+    AwareDatetime,  # repolish Task 14
     BaseModel,
     ConfigDict,
     Field,
@@ -228,6 +229,9 @@ class OverviewOut(BaseModel):
     runs: list[ActiveRunOut]
     pending_questions: int
     last_event_id: int  # the live stream continues after this id
+    # repolish Task 14: Needs-you inbox items not snoozed (the tab badge).
+    needs_you: int = 0
+    # end repolish Task 14
 
 
 class ActivityPage(BaseModel):
@@ -971,3 +975,48 @@ CreatedTaskOut.model_rebuild()
 TaskDetailOut.model_rebuild()
 RepoOut.model_rebuild()
 # end M4 Task 17
+
+
+# repolish Task 14: the one Inbox (spec §12.2).
+class InboxItemOut(BaseModel):
+    key: str
+    kind: Literal[
+        "approval",
+        "question",
+        "stuck",
+        "delivery",
+        "stack_review",
+        "finished",
+        "paused",
+    ]
+    section: Literal["needs_you", "ready", "heads_up"]
+    title: str
+    detail: str
+    at: str
+    role: str | None
+    href: str
+    primary: str | None
+    run_id: str | None
+    question_id: str | None
+    task_id: str | None
+
+
+class InboxItemsOut(BaseModel):
+    items: list[InboxItemOut]
+    needs_you: int
+
+
+class SnoozeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    until: AwareDatetime  # a zoneless time is 422
+
+
+class SnoozedOut(BaseModel):
+    until: str
+
+
+class InboxOkOut(BaseModel):
+    ok: bool
+
+
+# end repolish Task 14

@@ -4,9 +4,10 @@ whose events cover every step kind. Fakes only at the external boundaries,
 as in m4r_harness."""
 
 import json
+from datetime import datetime, timedelta  # repolish Task 14
 from typing import Any
 
-from tests.e2e.m4_harness import H, to_build
+from tests.e2e.m4_harness import H, admit_to_review, asked, to_build  # repolish Task 14
 from tests.e2e.m4r_harness import M4RWorld
 
 CANARY = '<img src=x onerror="alert(1)">'
@@ -110,3 +111,62 @@ class RPWorld(M4RWorld):
                 after = got[-1]["id"]
         finally:
             streams.lifetime = lifetime
+
+    # repolish Task 14: the Inbox world's helpers.
+    def manual_run(self, title: str) -> dict:
+        """A manual task started through POST /api/tasks; its run row."""
+        body = {"title": title, "repo": "app", "start": True}
+        r = self.api("POST", "/api/tasks", json=body)
+        assert r.status_code == 201, r.text
+        tid = r.json()["id"]
+        return self.wait(
+            lambda: (got := self.api("GET", f"/api/tasks/{tid}").json()["runs"])
+            and got[0],
+            f"the run of {title!r}",
+        )
+
+    def ask(self, run: dict, kind: str, body: dict) -> str:
+        """The run's agent asks (the worker tool's callback); the question id."""
+        _, qid = asked(self, run["id"], kind, body)
+        return qid
+
+    def fail(self, run: dict, *, no_question: bool = False) -> None:
+        """The run's session crashes: the manager marks the run failed and
+        raises its failure question. `no_question`: the daemon died between
+        the two (the run is `failed` with no question)."""
+        if no_question:
+            set_status = self.core.set_run_status
+            self.call(set_status, run["id"], "failed", error_kind="crash")
+            return
+        rt = self.runtimes[run["runtime"]]
+        self.call(rt.callbacks.failed, run["id"], "crash", "boom")
+        self.settle()
+
+    def deliver_one(self, title: str) -> str:
+        """A delivery through plan, build and an approved review to
+        `delivered` with its PR; the task id."""
+        f = admit_to_review(self, self.agents, title)
+        self.agents.review(f["review_run"], verdict="approved")
+        self.agents.finish(f["review_run"])
+        self.wait(lambda: self.workflow()["status"] == "delivered", "delivered", 60)
+        self.settle()
+        return f["task"]
+
+    def events_of_kind(self, prefix: str) -> list[dict]:
+        """Every event whose kind starts with `prefix`, oldest first."""
+        sql = "SELECT id, kind FROM events WHERE kind LIKE ? ORDER BY id"
+        return self.rows(sql, f"{prefix}%")
+
+    def latest_snooze_days(self, key: str) -> int:
+        """Days between the latest `inbox.snoozed` of `key` and its `until`."""
+        got = [
+            e
+            for e in self.call(self.core.events_for, "inbox", key)
+            if e["kind"] == "inbox.snoozed"
+        ]
+        assert got, f"no snooze of {key}"
+        at = datetime.fromisoformat(got[-1]["at"])
+        until = datetime.fromisoformat(got[-1]["until"])
+        return round((until - at) / timedelta(days=1))
+
+    # end repolish Task 14
