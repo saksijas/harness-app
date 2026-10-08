@@ -1,7 +1,7 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
-import { activeRun, event, overview, task } from "../test/fixtures";
+import { expect, test, vi } from "vitest";
+import { activeRun, event, overview, run, task } from "../test/fixtures";
 import { json, latestSource, mockApi, mockMatchMedia, renderApp, renderPage } from "../test/utils";
 import { App } from "../App"; // repolish Task 5
 import { Agents } from "./Agents";
@@ -182,3 +182,130 @@ test("Personas shows a Settings back link on phones", async () => {
   expect(document.querySelector("a.back-link")).toHaveAttribute("href", "/settings");
 });
 // end repolish Task 5
+
+// repolish Task 16
+const rowOf = (name: string) => screen.getByRole("link", { name }).closest("li")!;
+
+test("the row menu moves a task and the first row cannot move to top (repolish Task 16)", async () => {
+  let flipped = false; // the server's order after the first reorder
+  const calls = mockApi({
+    "GET /api/overview": () => json(flipped ? { ...data, queue: [data.queue[1]!, data.queue[0]!] } : data),
+    "POST /api/queue/reorder": () => {
+      flipped = true;
+      return json({ queue: [data.queue[1], data.queue[0]] });
+    },
+  });
+  renderPage(<Agents />);
+  await screen.findByText("Second");
+  await userEvent.click(within(rowOf("Second")).getByLabelText("Actions for Second"));
+  const menu = within(rowOf("Second"));
+  expect(menu.getByRole("button", { name: "Move to bottom" })).toBeInTheDocument();
+  expect(menu.getByRole("button", { name: "Start now" })).toBeInTheDocument();
+  await userEvent.click(menu.getByRole("button", { name: "Move to top" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.path === "/api/queue/reorder")?.body).toEqual({ task_ids: ["t_b", "t_a"] }),
+  );
+  // First row (now "Second"): Move to top is disabled and sends nothing.
+  const before = calls.filter((c) => c.path === "/api/queue/reorder").length;
+  await waitFor(() =>
+    expect(screen.getByRole("list", { name: "Queue" }).querySelector("li")).toHaveTextContent("Second"),
+  );
+  await userEvent.click(within(rowOf("Second")).getByLabelText("Actions for Second"));
+  const top = within(rowOf("Second")).getByRole("button", { name: "Move to top" });
+  expect(top).toBeDisabled();
+  await userEvent.click(top);
+  expect(calls.filter((c) => c.path === "/api/queue/reorder")).toHaveLength(before);
+});
+
+test("Start now shows the refusal inside the row (repolish Task 16)", async () => {
+  mockApi({
+    "GET /api/overview": () => json(data),
+    "POST /api/tasks/t_b/queue": () => json({ detail: "runtime locked" }, 409),
+  });
+  renderPage(<Agents />);
+  await screen.findByText("Second");
+  await userEvent.click(within(rowOf("Second")).getByLabelText("Actions for Second"));
+  await userEvent.click(within(rowOf("Second")).getByRole("button", { name: "Start now" }));
+  expect(await within(rowOf("Second")).findByRole("alert")).toHaveTextContent("runtime locked");
+});
+
+test("a long press on the handle drags; a click on it does not open the task (repolish Task 16)", async () => {
+  const calls = mockApi({
+    "GET /api/overview": () => json(data),
+    "POST /api/queue/reorder": () => json({ queue: [data.queue[1], data.queue[0]] }),
+  });
+  renderPage(<Agents />);
+  await screen.findByText("Second");
+  const handle = screen.getByRole("button", { name: "Reorder Second" });
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    fireEvent.pointerDown(handle, { clientY: 100, pointerId: 1 });
+    act(() => void vi.advanceTimersByTime(310));
+    fireEvent.pointerMove(handle, { clientY: 20, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientY: 20, pointerId: 1 });
+    fireEvent.click(handle);
+  } finally {
+    vi.useRealTimers();
+  }
+  await waitFor(() =>
+    expect(calls.find((c) => c.path === "/api/queue/reorder")?.body).toEqual({ task_ids: ["t_b", "t_a"] }),
+  );
+  expect(calls.filter((c) => c.path === "/api/queue/reorder")).toHaveLength(1);
+  // A short press (no 300 ms hold) never drags.
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Reorder First" }), { clientY: 100, pointerId: 2 });
+  fireEvent.pointerUp(screen.getByRole("button", { name: "Reorder First" }), { clientY: 20, pointerId: 2 });
+  expect(calls.filter((c) => c.path === "/api/queue/reorder")).toHaveLength(1);
+});
+
+test("Alt+Arrow moves the selected queue row on a laptop, not while typing (repolish Task 16)", async () => {
+  mockMatchMedia(true);
+  const calls = mockApi({
+    "GET /api/overview": () => json(data),
+    "POST /api/queue/reorder": () => json({ queue: [data.queue[1], data.queue[0]] }),
+  });
+  renderPage(<Agents />);
+  await screen.findByText("Second");
+  await userEvent.click(rowOf("Second"));
+  await userEvent.click(screen.getByLabelText("Filter runs"));
+  await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
+  expect(calls.filter((c) => c.path === "/api/queue/reorder")).toHaveLength(0);
+  screen.getByLabelText("Filter runs").blur();
+  await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
+  await waitFor(() =>
+    expect(calls.find((c) => c.path === "/api/queue/reorder")?.body).toEqual({ task_ids: ["t_b", "t_a"] }),
+  );
+});
+
+test("Done today lists only runs ended since local midnight, collapsed (repolish Task 16)", async () => {
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const early = new Date(midnight.getTime() + 10 * 60_000).toISOString();
+  const late = new Date(midnight.getTime() - 10 * 60_000).toISOString();
+  mockApi({
+    "GET /api/overview": () => json(data),
+    "GET /api/inbox": () =>
+      json({
+        questions: [],
+        runs: [
+          run({ id: "r_today", status: "done", last_activity_at: early }),
+          run({ id: "r_yest", status: "done", last_activity_at: late }),
+          run({ id: "r_live", status: "running", last_activity_at: early }),
+        ],
+      }),
+  });
+  const { container } = renderPage(<Agents />);
+  const summary = await screen.findByText("Done today (1)");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  expect(container.querySelectorAll(".done-today li")).toHaveLength(1);
+  expect(container.querySelector('.done-today a[href="/runs/r_today"]')).not.toBeNull();
+});
+
+test("a quiet run reads Quiet for N min (repolish Task 16)", async () => {
+  mockApi({
+    "GET /api/overview": () =>
+      json(overview({ runs: [activeRun({ id: "r_z", title: "Slow", short_title: "Slow", minutes_since_output: 14 })] })),
+  });
+  renderPage(<Agents />);
+  expect(await screen.findByText(/Quiet for 14 min/)).toBeInTheDocument();
+});
+// end repolish Task 16

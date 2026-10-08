@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 import { task } from "../test/fixtures";
-import { QueueList, move } from "./QueueList";
+import { QueueList, move, moveTo } from "./QueueList"; // repolish Task 16
 
 const tasks = [
   task({ id: "t_a", title: "A" }),
@@ -54,3 +54,14 @@ test("nothing moves while a reorder is in flight", () => {
   for (const button of screen.getAllByRole("button")) expect(button).toBeDisabled();
   expect(screen.getAllByRole("listitem")[0]).toHaveAttribute("draggable", "false");
 });
+
+// repolish Task 16
+test("moveTo sends one task to an end and ignores a no-op", () => {
+  expect(moveTo(["a", "b", "c"], "c", "top")).toEqual(["c", "a", "b"]);
+  expect(moveTo(["a", "b", "c"], "a", "bottom")).toEqual(["b", "c", "a"]);
+  const same = ["a", "b"];
+  expect(moveTo(same, "a", "top")).toBe(same);
+  expect(moveTo(same, "b", "bottom")).toBe(same);
+  expect(moveTo(same, "zzz", "top")).toBe(same);
+});
+// end repolish Task 16

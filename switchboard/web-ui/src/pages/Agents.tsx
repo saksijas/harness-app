@@ -2,13 +2,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, unwrap } from "../api/client";
-import { keys, useOverview } from "../api/queries";
+import { keys, useInbox, useOverview } from "../api/queries"; // repolish Task 16
 import type { Overview as OverviewData } from "../api/types";
-import { QueueList } from "../components/QueueList";
+import { useIsDesktop } from "../components/AppShell"; // repolish Task 16
+import { QueueList, move as moveIds } from "../components/QueueList"; // repolish Task 16
 import { StatusRing } from "../components/StatusRing"; // repolish Task 5
 import { ago } from "../lib/format"; // repolish Task 5
 import { runActivity, sortAgents } from "../lib/plainActivity"; // agents-panel
-import { roleName, statusOf, type Status } from "../lib/status"; // repolish Task 5
+import { roleName, statusLabel, statusOf, type Status } from "../lib/status"; // repolish Task 5, 16
 import type { ActiveRun } from "../api/types"; // repolish Task 5
 import { step, useHotkeys } from "../lib/hotkeys";
 
@@ -42,6 +43,20 @@ export function Agents() {
     onSettled: () => void client.invalidateQueries({ queryKey: keys.overview }),
   });
 
+  // repolish Task 16
+  const desktop = useIsDesktop();
+  const inbox = useInbox();
+  const [queueSel, setQueueSel] = useState<string | null>(null);
+  const [startError, setStartError] = useState<{ id: string; message: string } | null>(null);
+  const startNow = useMutation({
+    mutationFn: (taskId: string) =>
+      unwrap(api.POST("/api/tasks/{task_id}/queue", { params: { path: { task_id: taskId } } })),
+    onMutate: () => setStartError(null),
+    onError: (error, taskId) => setStartError({ id: taskId, message: error.message }),
+    onSettled: () => void client.invalidateQueries({ queryKey: keys.overview }),
+  });
+  // end repolish Task 16
+
   const queueDraft = useMutation({
     mutationFn: (taskId: string) =>
       unwrap(api.POST("/api/tasks/{task_id}/queue", { params: { path: { task_id: taskId } } })),
@@ -61,7 +76,19 @@ export function Agents() {
   const move = (delta: number) =>
     setSelected(index === -1 ? 0 : step(index, delta, ordered.length));
 
+  // repolish Task 16: Alt+Up/Down moves the selected queue row (laptop).
+  const nudge = (delta: number) => {
+    if (!desktop || reorder.isPending || !queueSel) return;
+    const ids = (overview.data?.queue ?? []).map((t) => t.id);
+    const from = ids.indexOf(queueSel);
+    const next = moveIds(ids, from, from + delta);
+    if (next !== ids) reorder.mutate(next);
+  };
+  // end repolish Task 16
+
   useHotkeys({
+    "Alt+ArrowUp": () => nudge(-1), // repolish Task 16
+    "Alt+ArrowDown": () => nudge(1), // repolish Task 16
     "/": () => search.current?.focus(),
     j: () => move(1),
     k: () => move(-1),
@@ -75,15 +102,24 @@ export function Agents() {
   if (overview.isError) return <p role="alert">{overview.error.message}</p>;
   const data = overview.data;
 
+  // repolish Task 16: runs that ended since local midnight, newest first.
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const doneToday = (inbox.data?.runs ?? [])
+    .filter((r) => (r.status === "done" || r.status === "stopped") && new Date(r.last_activity_at) >= midnight)
+    .sort((a, b) => b.last_activity_at.localeCompare(a.last_activity_at));
+  // end repolish Task 16
+
   // repolish Task 5
   const noMatch = needle !== "" && ordered.length === 0 && data.runs.length > 0;
   const empty = !noMatch && ordered.length === 0 && data.queue.length === 0 && data.drafts.length === 0;
   const row = (run: ActiveRun) => {
     const name = run.title || run.id;
+    const status = statusOf(run); // repolish Task 16
     return (
       <li key={run.id} className={ordered[index] === run ? "selected" : undefined}>
         <div className="row agent-row">
-          <StatusRing status={statusOf(run)} showLabel={false} />
+          <StatusRing status={status} quietMinutes={run.minutes_since_output ?? undefined} showLabel={false} />
           <Link to={`/runs/${run.id}`} title={name}>
             {run.short_title || name}
           </Link>
@@ -92,7 +128,10 @@ export function Agents() {
         <div className="agent-activity" aria-label={`Latest activity of ${name}`}>
           {runActivity(run)}
         </div>
-        <div className="muted small agent-meta">{ago(run.last_activity_at)}</div>
+        <div className="muted small agent-meta">
+          {status === "quiet" && `${statusLabel(status, run.minutes_since_output ?? undefined)} · `}
+          {ago(run.last_activity_at)}
+        </div>
       </li>
     );
   };
@@ -138,10 +177,39 @@ export function Agents() {
             tasks={data.queue}
             busy={reorder.isPending}
             onReorder={(ids) => reorder.mutate(ids)}
+            onStart={(id) => startNow.mutate(id)} // repolish Task 16
+            startError={startError}
+            selectedId={queueSel}
+            onSelect={setQueueSel}
           />
           {reorder.error && <p role="alert">{reorder.error.message}</p>}
         </section>
       )}
+      {/* repolish Task 16 */}
+      {doneToday.length > 0 && (
+        <section aria-labelledby="done-heading">
+          <h2 id="done-heading" className="sr-only">
+            Done today
+          </h2>
+          <details className="done-today">
+            <summary>Done today ({doneToday.length})</summary>
+            <ul className="runs agents">
+              {doneToday.map((r) => (
+                <li key={r.id}>
+                  <div className="row agent-row">
+                    <StatusRing status="done" showLabel={false} />
+                    <Link to={`/runs/${r.id}`} title={r.id}>
+                      {roleName(r.role)}
+                    </Link>
+                    <span className="muted small">{ago(r.last_activity_at)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </section>
+      )}
+      {/* end repolish Task 16 */}
       {data.drafts.length > 0 && (
         <section aria-labelledby="drafts-heading">
           <h2 id="drafts-heading">Drafts</h2>

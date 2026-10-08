@@ -205,10 +205,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const reordered = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/api/queue/reorder"),
   );
-  await page.getByRole("button", { name: "Move Tag the release up" }).click();
+  // repolish Task 16: on a phone the ↑↓ buttons are gone; the ⋯ menu moves it.
+  await page.getByLabel("Actions for Tag the release").click();
+  await page.getByRole("button", { name: "Move to top" }).click();
   expect((await reordered).status()).toBe(200);
   await expect(queue.getByRole("link")).toHaveText(["Tag the release", "Bump the version"]);
-  await expect(page.getByRole("button", { name: "Move Tag the release up" })).toBeDisabled();
+  await page.getByLabel("Actions for Tag the release").click();
+  await expect(page.getByRole("button", { name: "Move to top" })).toBeDisabled();
+  await page.getByLabel("Actions for Tag the release").click();
+  // end repolish Task 16
   const overview = await (await page.request.get("/api/overview")).json();
   await page.screenshot({ path: "test-results/m2b-phone-inbox.png", fullPage: true });
   steps.push({
