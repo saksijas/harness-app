@@ -1,12 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AppShell } from "./components/AppShell"; // repolish Task 4
 import { ChatPage } from "./pages/ChatPage"; // chat-agents
-<<<<<<< HEAD
-import { Overview } from "./pages/Overview";
-=======
 import { Agents } from "./pages/Agents"; // repolish Task 5
-import { NewTask } from "./pages/NewTask";
->>>>>>> worktree-agent-ac01c405164e0f4e2
 import { Personas } from "./pages/Personas";
 import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage, Questions } from "./pages/Questions";

@@ -1,37 +1,34 @@
+// repolish Task 17: the crew replaces the agents drawer (spec §13.1).
 import { useState } from "react";
-import { useOverview } from "../api/queries";
-import { AgentsDrawer, ChatAgents, useWide } from "../components/ChatAgents";
+import { useIsDesktop } from "../components/AppShell";
+import { CrewPanel, CrewRow } from "../components/CrewRow";
 import { Chat } from "./Chat";
-import "../chat-agents.css";
 
-/** /chat (chat-agents): agents on the left (a drawer under 1100px), the
- * chat on the right. */
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem("sb.crewCollapsed") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** /: phones get the crew row above the chat; desktop gets the chat with the
+ * crew panel on the right. */
 export function ChatPage() {
-  const wide = useWide();
-  const [open, setOpen] = useState(false);
-  const overview = useOverview();
-  const count = overview.data?.runs.length ?? 0;
-  const button = wide ? null : (
-    <button
-      type="button"
-      className="agents-toggle"
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      onClick={() => setOpen(true)}
-    >
-      Agents
-      <span className="count">{count}</span>
-    </button>
-  );
+  const desktop = useIsDesktop();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  if (!desktop) {
+    return (
+      <div className="chat-page" data-wide="false">
+        <CrewRow />
+        <Chat />
+      </div>
+    );
+  }
   return (
-    <div className="chat-page" data-wide={wide ? "true" : "false"}>
-      {wide && (
-        <aside className="chat-agents" aria-labelledby="chat-agents-heading">
-          <ChatAgents />
-        </aside>
-      )}
-      <Chat headerExtra={button} />
-      {!wide && open && <AgentsDrawer onClose={() => setOpen(false)} />}
+    <div className="chat-page" data-wide="true" data-crew-collapsed={collapsed ? "true" : "false"}>
+      <Chat />
+      <CrewPanel onCollapsedChange={setCollapsed} />
     </div>
   );
 }
