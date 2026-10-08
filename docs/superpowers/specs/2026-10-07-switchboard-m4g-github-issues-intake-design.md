@@ -121,7 +121,7 @@ named in the pick.
 | G2 | Who is "the operator" on GitHub? | `github_issues.operator_login`, defaulting to the gh login (`github_pr.gh_login`, `gh api user`). It covers a bot gh account (`sb-bot`) that comments while the operator labels from their personal account (§1.1). | Only the gh login: provenance would always fail when the gh account is a bot. |
 | G3 | Routing | **The issue's own repo.** Only repos with `github_issues: true` in `repos.yaml` and a `github` slug are polled; that flag is the per-repo allowlist. No issue from another repo is ever admitted (§1.2, §7.3). | A central inbox repo plus `repo:<alias>` labels: anyone who can label could route work to any repo. |
 | G4 | Transport | **`gh api` as a subprocess** through the existing `GitHubAuth` and `Runner`, REST, with `--include` for the status line and headers. It reuses the `_gh` and `gh_json_strict` patterns of `workflow/github_pr.py`. Core never holds the raw token (§2.1, §3). | (b) httpx with the token read from gh's `hosts.yml`: Core would hold the raw token; (c) `gh api graphql`: fewer calls, but harder to fake and to classify errors. |
-| G5 | Polling | Every 60 s (`poll_seconds`, 15..3600), per enabled repo: `GET /repos/{slug}/issues?state=open&labels=<label>&assignee=<login>&since=<cursor − 5 min>&sort=updated&direction=asc&per_page=50`, at most 4 pages. One cursor per repo, advanced only after a fully successful poll (§2.2). | ETag / `If-None-Match` (a 304 does not count against the rate limit) as a later optimisation. |
+| G5 | Polling | Every 60 s (`poll_seconds`, 15..3600), per enabled repo, in **discovery passes**: `GET /repos/{slug}/issues?state=open&labels=<label>&assignee=<login>&sort=updated&direction=asc&per_page=50&since=<key>[&page=<tie page>]`, at most 4 pages per repo per poll. A pass keeps one fixed lower bound, moves a keyset (the last `updated_at` read) forward page by page, pages through a group of equal timestamps by page number, and is saved after every page so the next poll (or a restart) goes on where it stopped. Only a finished pass moves the cursor. An hourly sweep without `since` re-reads everything (§2.2). | (b) page numbers over a fixed `since`: an issue updated or removed mid-pass shifts the pages and can hide another one for good; (c) ETag / `If-None-Match` (a 304 does not count against the rate limit) as a later optimisation. |
 | G6 | Errors and backoff | The primary rate limit (`x-ratelimit-remaining: 0`) waits for `x-ratelimit-reset`; the secondary one waits for `retry-after`. 5xx, timeout or an unparseable answer back off ×2 up to 30 min. **401 or "Bad credentials" pauses polling and write-back** until the `hosts.yml` stat fingerprint changes, with one notice per pause. 404, 410 and 422 are definite refusals of that one operation (§2.3). | Stop on any error until the operator acts: too fragile. |
 | G7 | Identity | `task_sources(source='github_issue', external_ref=<issue node_id>)`, so a transferred issue keeps its id. Display label `owner/repo#N`. New column `tasks.github_issue` for display and `agent_title`; not unique (§4.1). | A unique `(slug, number)`: breaks when an issue is transferred. |
 | G8 | Re-delivery | One delivery per issue, ever (as M4L U8) (§4.2). | A "Deliver again" action: a later follow-up. |
@@ -133,10 +133,10 @@ named in the pick.
 | G14 | Title agents see | `agent_title` returns `GitHub issue owner/repo#N` (written by Switchboard) when `tasks.github_issue` is set. The issue's title travels only inside the fence. The task title (dashboard, PR title) is the cleaned issue title, at most 200 characters, neutralised in the PR title as today (§4.3). | — |
 | G15 | Write-back milestones | Comments only: **plan approved** (plan summary in a fenced block, up to 10 acceptance criteria), **PR opened** (with the draft and base ≠ default variants), and **stopped** (after an earlier write-back). No label or state edits; **Switchboard never closes or edits an issue itself** (§6.1). | A `switchboard:in-progress` label: more mutation surface (open question 4). |
 | G16 | The PR link and closing | The PR body's first line is a Switchboard-written `Closes #N` (same repo, not neutralised, written once). GitHub then links the PR in the issue's Development sidebar and closes the issue on merge. **A not-approved draft (M4 D12) gets `Refs #N`**; `close_via_pr: false` writes `Refs #N` always (§6.5). | Always `Closes`: closing would then rest only on the operator not merging a not-approved draft (open question 3). |
-| G17 | Exactly-once comments | GitHub has no client-chosen comment id, so each body ends with the marker `<!-- switchboard:op <op_key> -->`. Reconcile: list the issue's comments `since=<op.created_at − 1 min>`, keep those by the gh login, and look for the marker; a match is adopted. Journal and backoff as M4L (§6.2). | Fire-and-forget: duplicates or silent losses. |
-| G18 | Closing words aimed at other issues | (a) **PR body:** agent text is already neutralised; the E2E pins `Fixes #7`, `closes o/r#3` and issue URLs. (b) **Commit messages:** a new `FreezeRefusal("github_refs")` for **every** delivery, placed after the Linear check and outside its `if`: a closing keyword followed by `#N`, `owner/repo#N`, `GH-N` or a github.com issue URL other than the delivery's own issue sends the builder a fix-up prompt to reword the commits (like `linear_refs`). (c) **Comments:** write-back text goes through `body.neutralise` (§7.6). | (b) only for issue deliveries: leaves today's M4 gap open for every other delivery (open question 1). |
-| G19 | Issue edited, closed, unassigned, unlabelled or transferred during a delivery | As M4L U10/U20: **a banner, never act**. A transferred issue (its `repository_url` changed) is marked detached (§4.5). | Cancel or pause the delivery: anyone with triage rights could cancel the operator's work. |
-| G20 | Name and where the code lives | Milestone **M4G**. Package `sb/github_issues/` (`models`, `api`, `brief`, `records`, `writeback`, `outbox`, `intake`), plus `sb/web/github_issues_api.py` and `switchboard github issues status` in `github_cli.py`. M4 and M4L files get small fenced edits only (§14). | Inside `workflow/`: mixes an external integration into the pipeline package. |
+| G17 | Exactly-once comments | GitHub has no client-chosen comment id, so each body ends with the marker `<!-- switchboard:op <op_key> -->`. **Any op that may already have been sent is reconciled over a complete search before any POST**, automatic or after the operator's Retry: every page of the issue's comments since `op.created_at − 1 min`, the gh login's only, looking for the marker. A search too long for one pump is saved and continued; it never ends in a POST until it reached the last page. The POST budget is 6; a budget spent with the last answer lost stays `uncertain` until a complete search settles it (§6.2). | (b) a bounded search (a few pages) then POST: a marker past the last page read is missed and the comment posted twice; (c) fire-and-forget: duplicates or silent losses. |
+| G18 | Closing words aimed at other issues | (a) **PR body:** agent text is already neutralised; the E2E pins `Fixes #7`, `closes o/r#3` and issue URLs. (b) **Commit messages:** a new `FreezeRefusal("github_refs")` for **every** delivery, placed after the Linear check and outside its `if`. A closing keyword starts a clause, and **every** reference in the clause counts: `#N`, `owner/repo#N`, `GH-N` or a github.com issue URL, separated by `,`, `and`, `&` or `,` + `and`. Numbers are read whole (`#12345678` is 12345678, never 1234567). Any reference other than the delivery's own issue sends the builder a fix-up prompt to reword the commits (like `linear_refs`); the own issue never hides another one in the same clause. (c) **Comments:** write-back text goes through `body.neutralise` (§7.6). | (b) only for issue deliveries: leaves today's M4 gap open for every other delivery (open question 1); a single-reference pattern: `Fixes #12, #7` would let #7 through. |
+| G19 | Issue edited, closed, unassigned, unlabelled or transferred during a delivery | As M4L U10/U20: **a banner, never act**. Because the pickup query no longer returns such an issue, open deliveries and rows waiting for the operator are **re-read by their stored identity every poll**, independently of pickup (bounded, least recently refreshed first, as M4L's `_refresh_tracked` / `_refresh_waiting`). A transferred issue is marked detached, and its PR gets no closing line (§2.4, §4.5, §6.5). A waiting row whose issue closed leaves Needs you, and Start re-reads the issue before admitting. | Cancel or pause the delivery: anyone with triage rights could cancel the operator's work; learn changes only from pickup: a closed or unlabelled issue never appears there again. |
+| G20 | Name and where the code lives | Milestone **M4G**. Package `sb/github_issues/` (`models`, `api`, `brief`, `records`, `source`, `writeback`, `outbox`, `intake`), plus `sb/web/github_issues_api.py` and `switchboard github issues status` in `github_cli.py`. M4 and M4L files get small fenced edits only (§14). | Inside `workflow/`: mixes an external integration into the pipeline package. |
 
 ## The design in one picture
 
@@ -210,7 +210,7 @@ as M4L §1.3, minus routing:
 | `needs_confirmation` | label added by someone else, events unreadable (G12), or `auto_start` off | the operator presses Start |
 | `refused` | M4 admission refused (reason and fix stored) | config changes (re-checked every poll) |
 | `admitted` | a task and workflow exist (`task_id`) | never (one delivery per issue, G8) |
-| `closed` | the issue was closed before admission | it reopens |
+| `closed` | the issue was closed (or unassigned, unlabelled, transferred or no longer visible) before admission; found by pickup, by the waiting-row refresh (§2.4) or by Start's own re-read (§5.3) | it reopens and is picked up again |
 
 `unroutable` is not an `intake` state here. It is the refusal a **manual pick** gets when the
 pasted issue's repo is not enabled: the API answers 422 with "repo acme/other is not enabled
@@ -238,22 +238,50 @@ errors (§2.3) from facts rather than from gh's exit code. The one POST passes t
 `--input=<tmpfile>`, never `-f body=…`, so issue-derived text can never be read as a flag. All
 calls live in one module (`github_issues/api.py`).
 
-### 2.2 Cursor and pages (G5)
+### 2.2 Discovery passes and the cursor (G5)
 
-- `kv['github_issues.cursor.<alias>']` holds the highest `updated_at` fully processed for that
-  repo (ISO-8601).
-- A poll asks for `since = cursor − 5 minutes` (the overlap covers equal timestamps and clock
-  skew; reprocessing is harmless because every write is idempotent), `sort=updated`,
-  `direction=asc`, 50 per page, at most 4 pages per repo per poll. More than 200 updated
-  issues → the rest come next poll (the cursor advances only to the last processed issue).
-- No cursor yet (first poll, or after the operator's login changes) → no `since`: every open,
-  labelled, assigned issue, bounded by the same pages.
-- The cursor advances only when that repo's whole poll succeeded. A failure mid-poll keeps the
-  old cursor.
+The issues list is page-numbered, and an issue that is updated, closed or unlabelled while a
+pass is paging moves every later issue by one place, so page numbers over a fixed `since` can
+skip an issue and never return to it. Discovery therefore moves a **keyset** forward instead
+(it adapts M4L's `_discover` pass, which saves its unfinished filter and page cursor in `kv`
+for the same reason):
+
+- **The pass.** `kv['github_issues.pass.<alias>']` holds the unfinished pass: `kind`
+  (`incremental` or `sweep`), `floor` (the pass's fixed lower bound: the cursor − 5 minutes,
+  or none for a sweep or a first pass), `key` (the `since` of the next request), `tie_page`
+  (the page number inside a group of equal timestamps, from 1), `seen_at_key` (node ids already
+  handled whose `updated_at` equals `key`, at most 500), `newest` (the newest `updated_at`
+  read), and `started` (GitHub's `Date` header on the pass's first answer).
+- **A request** is `since=<key>&sort=updated&direction=asc&per_page=50&page=<tie_page>`
+  (no `since` when `key` is none). Items come oldest-updated first. Each item is handled once
+  (`seen_at_key` skips the repeats at the boundary); pull requests are dropped.
+- **After each page**, in one `core.tx()` with that page's row upserts:
+  - a page shorter than 50 → the pass is **finished**;
+  - otherwise, if the last item's `updated_at` is newer than `key` → `key` becomes it,
+    `tie_page` 1, and `seen_at_key` the ids on this page with that timestamp;
+  - otherwise (the whole page shares `key`: a tie group of 50 or more, e.g. a bulk edit) →
+    `tie_page + 1`, and `seen_at_key` grows.
+- **At most 4 pages per repo per poll.** An unfinished pass stays in `kv`, so the next poll, or
+  the first poll after a restart, goes on from the same request. A failed page (any error)
+  leaves the saved pass as it was, so the same request is repeated; its upserts are
+  idempotent and admission adopts on the `task_sources` `IntegrityError`, so a repeat creates
+  nothing twice.
+- **The cursor.** `kv['github_issues.cursor.<alias>']` moves only when a pass finishes, to
+  `min(newest, started)`: an issue updated while the pass was paging is inside the next pass's
+  5-minute overlap. The next incremental pass's `floor` is the cursor − 5 minutes.
+- **Why nothing is skipped.** Each request starts again from the keyset, not from an offset,
+  so an issue that changed mid-pass reappears later (its `updated_at` is newer) and one that
+  left the result moves nothing. Only page numbers inside a tie group of 50 or more can shift,
+  and only if a member of that group changes during that paging. The **hourly sweep**
+  (`kv['github_issues.sweep.<alias>']`, the time the last sweep finished; a sweep is the next
+  pass once 60 minutes have passed) re-reads every open, labelled, assigned issue from the
+  start and catches that case. So every eligible issue is visited within a bounded number of
+  polls: 201 issues with one timestamp take 5 pages, across two polls.
+- **No cursor yet** (first poll, or after the operator's login changes) → the pass has no
+  floor: every open, labelled, assigned issue, under the same page cap and continuation.
 - Every poll also re-considers rows in `waiting_slot` and `refused` (at most 20, oldest first,
   from stored fields; only an admission fetches the issue again), retries `start_delivery`
-  for its own drafts whose start failed (M4 §11.5), and re-reads the issues of open GitHub
-  deliveries whose `updated_at` changed (change detection, §4.5).
+  for its own drafts whose start failed (M4 §11.5), and runs the identity refresh (§2.4).
 
 ### 2.3 Rate limits, errors and backoff (G6)
 
@@ -270,6 +298,35 @@ Backoff: `poll_seconds × 2^(n−1)` for the n-th consecutive failure, capped at
 by a successful poll. `x-ratelimit-remaining` and `x-ratelimit-reset` are recorded in the poll
 status; when remaining is below 50 the poller waits until the reset. At about one request per
 enabled repo per minute, this stays far under the 5,000 requests an hour a token gets.
+
+### 2.4 Refresh by identity (G19)
+
+The pickup query only returns open, labelled, assigned issues. An issue that is closed,
+unlabelled, unassigned or transferred simply stops appearing, so it carries no new
+`updated_at` to notice. After discovery, every poll therefore re-reads rows **by their stored
+identity**, independently of pickup. This follows M4L's `_refresh_tracked` and
+`_refresh_waiting` (`linear/intake.py`):
+
+- **Which rows.** Tracked rows (`admitted`, the workflow not yet `delivered`, `cancelled` or
+  `manual`) and waiting rows (`needs_confirmation`, `waiting_slot`, `refused`). At most 20 of
+  each per poll, least recently refreshed first (`gh_issues.refreshed_at`). So with N rows of a
+  kind, each is re-read at least every ⌈N/20⌉ polls.
+- **The read.** `GET /repos/{slug}/issues/{number}` from the stored slug and number. The
+  answer's `node_id` must equal the stored one.
+- **What the answer means:**
+
+| answer | tracked row | waiting row |
+|---|---|---|
+| same issue, open, labelled, assigned to the operator | change detection (§4.5) | stays; stored fields updated |
+| closed, unlabelled or unassigned | `detached` with the reason; a banner, the delivery continues | intake `closed` with the reason; it leaves Needs you |
+| **transferred**: a `301` to another repo, or (when `gh` follows the redirect) an answer whose `repository_url` names another repo, with the same `node_id` | `detached` "transferred to o2/r2#N2"; no closing line in the PR (§6.5) | intake `closed` "transferred to o2/r2#N2" |
+| 404 or 410 | `detached` "no longer visible (deleted, or access lost)" | intake `closed`, same reason |
+| a different `node_id` | `detached` "identity mismatch" | intake `closed`, same reason |
+
+- **Rate-limit, outage and auth errors** stop the refresh like any call (§2.3). The rows keep
+  their `refreshed_at`, so they come first next time.
+- Rows are never deleted. A waiting row that comes back (reopened, relabelled) is picked up
+  again by discovery.
 
 ---
 
@@ -372,10 +429,11 @@ the issue `admitted` with the task's outcome shown; the poller never admits it a
 
 ### 4.5 Changes after capture (G19)
 
-On every poll, open GitHub deliveries whose issue `updated_at` changed are re-read (the issue
-and its included comments, by the brief's rules). Core computes `content_sha256` over the
-title, body and included comments and compares it with the one recorded at admission
-(`captured_json.sha256`; per-part hashes and comment ids say what changed):
+The identity refresh (§2.4) re-reads each open GitHub delivery's issue. When the issue's
+`updated_at` changed, Core re-reads its included comments by the brief's rules and computes
+`content_sha256` over the title, body and included comments. It compares that with the hash
+recorded at admission (`captured_json.sha256`); the per-part hashes and comment ids say what
+changed:
 
 - different → `gh_issues.changed_at` and `changes` (`title`, `body`, `comments: +2`) are set
   and event `gh_issue.issue_changed` is written once per new content hash. The task page and
@@ -383,10 +441,10 @@ title, body and included comments and compares it with the one recorded at admis
   comments). Open acme/web#12 · Use Request changes to include it." Nothing else happens.
 - the issue was closed, unassigned from the operator, or lost the label → `detached` with the
   reason ("acme/web#12 was closed on GitHub"), the same banner style. The delivery continues.
-- the issue was **transferred** (its `repository_url` no longer names the repo's slug) →
-  `detached` "acme/web#12 was transferred to acme/other#3". The delivery continues in the
-  original repo; the PR's `Closes #12` no longer points at it, so the PR comment (if not yet
-  posted) is `skipped` with that reason.
+- the issue was **transferred** → `detached` "acme/web#12 was transferred to acme/other#3".
+  The delivery continues in the original repo. Its PR gets no closing line (§6.5), and an
+  unsent `pr_opened` comment is `skipped` with that reason.
+- the issue is no longer visible → `detached` "no longer visible (deleted, or access lost)".
 
 ---
 
@@ -404,7 +462,7 @@ When a labelled, assigned issue is seen and a slot is free, the poller fetches i
   actor (the evidence that the operator asked).
 - otherwise → `needs_confirmation`: the dashboard shows "acme/web#12 was labelled by alice.
   Start delivery?" and one Telegram notice is sent (§10.5). Start admits with
-  `admitted_by="operator", via="api"`.
+  `admitted_by="operator", via="api"`, after re-reading the issue (§5.3, "Start re-reads").
 - events unreadable (any error) or longer than 3 pages (300 events) → "not verified" →
   `needs_confirmation` (fail closed).
 
@@ -435,6 +493,11 @@ concrete for GitHub: the operator's own label is the admission act.
 - Orchestrator: `deliver_github_issue(issue: str, start: bool = false)`. It admits with
   `start=true` only during a user-message wake (M4's `WakeContext` rule); in any other wake it
   creates a draft at most.
+- **Start re-reads.** Start on a `needs_confirmation` or `waiting_slot` row, and every manual
+  pick, re-reads the issue by identity (§2.4) before admitting. Closed, transferred, no longer
+  visible, or (for a Start) no longer labelled and assigned → no task: a 409 with the reason
+  ("acme/web#12 is closed on GitHub; nothing was started"), and the row becomes `closed`. A
+  read that fails (rate limit, outage, auth) → a 503 with the reason; nothing is admitted.
 
 ### 5.4 Admission refused
 
@@ -442,6 +505,18 @@ concrete for GitHub: the operator's own label is the admission act.
 without writes, so fixing `repos.yaml` or running `switchboard github login` lets it through. A
 start that fails after creation (a draft with an error, M4 §11.5) → the row is `admitted` and
 the poller retries `start_delivery` each poll until it starts or the operator acts.
+
+### 5.5 Competing actions
+
+Every entry point that can admit or write holds the intake's one `poll_lock`, as M4L's
+(`linear/intake.py`): the poll, the identity refresh, the pump, Start, the manual pick, "Poll
+now" and op Retry. So a Start, a poll and a manual pick of the same issue never interleave.
+The first admits; the others see the `admitted` row (Start → 409 "already started", manual
+pick → the existing task). `max_open` is counted inside the lock, so two different issues
+racing for the last slot admit one, and the other waits. The `task_sources` unique index stays
+the backstop: an `IntegrityError` is adopted, never a second task. The workflow's own actions
+(cancel, take over) are M4's and are not under this lock. The outbox re-checks them after
+every GitHub call (§6.2).
 
 ---
 
@@ -466,10 +541,11 @@ itself.**
 
 ```text
  pending ──► attempted ──► succeeded
-    │            ├──► failed      (definite refusal, 6 attempts used, or a marker on a foreign comment)
-    │            ├──► uncertain   (timeout after send, lost answer)
-    │            └──► skipped     (nothing to do: delivery stopped before sending, issue transferred)
-    └── reconcile first when attempted/uncertain (never a blind retry)
+    │            ├──► failed      (definite refusal, or a complete search found nothing after 6 POSTs,
+    │            │                 or a marker on a foreign comment)
+    │            ├──► uncertain   (timeout after send, lost answer: may be on GitHub)
+    │            └──► skipped     (no longer wanted: delivery stopped or issue transferred, nothing found)
+    └── a complete search first whenever posts > 0 (never a blind POST)
 ```
 
 - **Derivation** (`writeback.desired_ops(core, task_id)`) runs every pump for every GitHub task
@@ -478,20 +554,50 @@ itself.**
   issue has one delivery (G8), so one op per milestone is exact.
 - **The marker.** Every comment body ends with `<!-- switchboard:op <op_key> -->`
   (`writeback.marker(op_key)`). GitHub renders it invisibly; the API returns it.
-- **Reconcile.** For an op in `attempted` or `uncertain`: list the issue's comments
-  `since=<op.created_at − 1 min>` (paged, at most 3 pages), keep those by the gh login, and look
-  for the marker. Found → `succeeded`, adopted, receipt = the comment id and URL. Found on a
-  comment by **another** login → `failed` "marker on a foreign comment" (someone quoted it; never
-  adopted, never re-posted). Not found → dispatch again.
-- **Attempts.** `attempted` is committed before the POST (`attempts += 1`); a lost answer leaves
-  `attempted`/`uncertain` and the next pump reconciles. Backoff per op: 1, 2, 4, 8, 16 minutes;
-  after the 6th attempt → `failed` with the last error. `POST
-  /api/github-issues/ops/{id}/retry` sets a `failed` op back to `pending` with a fresh budget
-  (an operator-attributed event).
+- **`posts`** counts the POSTs that may have reached GitHub: it rises by one, in the same
+  transaction that sets `attempted`, before each POST is sent. It never falls; Retry does not
+  reset it.
+- **Rule: a complete search before any POST when `posts > 0`.** This covers an op in
+  `attempted` (a restart mid-POST), `uncertain` (a lost answer), and `pending` after the
+  operator's Retry. The search reads
+  `GET /repos/{slug}/issues/{n}/comments?since=<op.created_at − 1 min>&per_page=100&page=k`
+  for k = 1, 2, … until a page shorter than 100. It keeps comments by the gh login and looks for
+  the marker:
+  - found on the gh login's comment → `succeeded`, adopted, receipt = the comment id and URL;
+  - found only on another login's comment (someone quoted it) → `failed` "marker on a foreign
+    comment", never adopted and never re-posted;
+  - **not found after the last page** → the search is complete, and the op may be sent if it
+    still has POST budget and is still wanted.
+- **A search too long for one pump.** At most 3 pages per op per pump. An unfinished search is
+  saved in `gh_issue_ops.reconcile_json` (`since`, the next page, and that `complete` is
+  false). The op stays `uncertain` and the next pump goes on from that page. **An incomplete
+  search never leads to a POST.** A failed page leaves the saved search where it was.
+- **The budget.** At most 6 POSTs per budget, with backoff 1, 2, 4, 8, 16 minutes between
+  them. After the 6th POST:
+  - a definite answer: the comment → `succeeded`; a 4xx refusal → `failed`;
+  - a lost answer → `uncertain`. It is searched (searches spend no budget), and becomes
+    `failed` "6 attempts used; the comment is not on the issue" only after a complete search
+    finds nothing.
+
+  So `failed` from a spent budget always means "proved absent".
+- **Retry.** `POST /api/github-issues/ops/{id}/retry` sets a `failed` op back to `pending` with
+  a fresh POST budget (an operator-attributed event). Because `posts > 0`, the rule above still
+  runs a complete search before the first new POST, so a comment that appeared late is
+  adopted, not posted again.
+- **Competing changes.** The pump holds `poll_lock` (§5.5). The workflow's cancel or take-over
+  and a transfer found by the refresh can still happen while a GitHub call is in flight. So
+  after every call the pump re-reads the op and the workflow, and writes only by
+  compare-and-set on `(id, state, posts)`:
+  - a comment found (or returned by the POST) is always settled as `succeeded`, even if the
+    milestone has meanwhile become obsolete: it exists;
+  - nothing found and the op no longer wanted (its milestone obsolete, e.g. `pr_opened` after
+    a cancel, or the issue transferred) → `skipped`, **never a new POST**. The `stopped` op is
+    derived instead when the rules say so.
 - **Never blocks M4.** The pump runs on its own loop after each poll and when kicked by
   `on_delivered`; nothing in M4's engine waits on it. A GitHub outage leaves ops pending; the
   delivery still ends `delivered`.
-- `AuthError`, `RateLimited` and `Unavailable` stop the pump exactly as they stop polling (§2.3).
+- `AuthError`, `RateLimited` and `Unavailable` stop the pump exactly as they stop polling (§2.3),
+  and a saved search keeps its place.
 
 ### 6.3 Forward-only states
 
@@ -516,8 +622,18 @@ cross-link anything.
   `f"{word} #{n}"` as the body's **first line**, raw (not neutralised), exactly once. GitHub
   then links the PR in the issue's Development sidebar and closes the issue when the PR merges
   into the **default branch**.
-- `publication.body_rows` sets it for `github_issue` sources: `("Closes", n)` normally;
-  `("Refs", n)` when the PR is a not-approved draft (M4 D12) or `close_via_pr` is false.
+- `publication.body_rows` sets it for `github_issue` sources from
+  `GitHubIssuesSource.closing_reference(task, draft_not_approved)`, which **re-reads the
+  issue by identity at publication time** (§2.4) before the PR is created:
+  - the same issue, still in the repo, open → `("Closes", n)`; `("Refs", n)` when the PR is a
+    not-approved draft (M4 D12) or `close_via_pr` is false;
+  - **transferred**, a different `node_id`, or 404/410 → **no closing line at all**, and the
+    row is detached with the reason. A transfer found here, or earlier by the refresh, never
+    leaves a keyword aimed at the original number;
+  - the read fails (rate limit, outage, auth) → `("Refs", n)`, never `Closes`, because the
+    issue could not be confirmed;
+  - no `github_issue` source registered (GitHub issues turned off since admission) →
+    `("Refs", n)`.
 - The identity block's `brief source` line reads `github_issue acme/web#12`.
 - The PR title stays the task title.
 - `on_delivered` (M4's hook in `PublishStep`) only kicks the outbox pump.
@@ -585,9 +701,24 @@ reference in a PR body, or in a commit message that lands on the default branch.
   `Closes #N` / `Refs #N`. The write-back E2E pins `Fixes #7`, `closes o/r#3` and an issue URL
   in a plan summary.
 - **(b) Commit messages, for every delivery.** `gitops.other_github_closes(text, *, own, slug)`
-  finds a closing keyword followed by `#N`, `owner/repo#N`, `GH-N` or a
-  `https://github.com/<owner>/<repo>/issues/<N>` URL, normalises each to `slug#N`, and drops the
-  delivery's own issue. A non-empty result at freeze raises
+  parses **every closing clause**:
+  - **A clause** is a closing keyword (whole word, any case, an optional `:`) followed by a
+    **reference list**: one reference, then any number of further references, each after a
+    separator `,`, `, and`, `and` or `&` (whitespace around it allowed).
+  - **A reference** is `#N`, `GH-N`, `owner/repo#N` or
+    `https://github.com/<owner>/<repo>/issues/<N>` (`http` too, a trailing `/` or `#…` allowed).
+  - **Numbers are read whole.** A reference's digits run until the next non-digit, and a
+    reference followed by a letter, digit or `_` is not a reference (`#12x` is none, `#12345678`
+    is issue 12345678). Numbers longer than 7 digits are kept as written and count as "other"
+    (they can never be the own issue). Nothing is ever truncated.
+  - The list ends at the first token that is not a separator followed by a reference.
+  - **Every** reference in the list is normalised (`#N` and `GH-N` take the repo's slug;
+    `o/r#N` and URLs take their own, casefolded) and compared whole with the delivery's own
+    `slug#N`. Every one that differs is reported. In repo `acme/web`, for the delivery of
+    #12: `Fixes #12, #7` reports `acme/web#7`, and `Fixes #12 and acme/other#7` reports
+    `acme/other#7`. The own issue in the clause hides nothing.
+
+  A non-empty result at freeze raises
   `FreezeRefusal("github_refs", "commit messages must not close other issues: …")`, and the
   builder gets `FIXUP_KINDS["github_refs"]` to reword the commits. The check sits in
   `core_steps.py` **after** the Linear check and **outside** its `if view.task.linear_id:`
@@ -613,7 +744,8 @@ CREATE TABLE gh_issues (
   intake TEXT NOT NULL, reason TEXT, fix TEXT, task_id TEXT REFERENCES tasks(id),
   gh_updated_at TEXT NOT NULL, captured_json TEXT, content_sha256 TEXT,
   changed_at TEXT, changes_json TEXT NOT NULL DEFAULT '[]', detached TEXT,
-  notified_json TEXT NOT NULL DEFAULT '[]', first_seen_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  notified_json TEXT NOT NULL DEFAULT '[]', first_seen_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  refreshed_at TEXT);                                    -- review: identity refresh order (§2.4)
 CREATE UNIQUE INDEX gh_issue_task ON gh_issues(task_id) WHERE task_id IS NOT NULL;
 CREATE INDEX gh_issues_intake ON gh_issues(intake, first_seen_at);
 CREATE INDEX gh_issues_slug ON gh_issues(slug, number);
@@ -623,9 +755,15 @@ CREATE TABLE gh_issue_ops (
   milestone TEXT NOT NULL, op_key TEXT NOT NULL UNIQUE, state TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT,
   request_json TEXT NOT NULL, receipt_json TEXT, error TEXT,
-  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  posts INTEGER NOT NULL DEFAULT 0,                      -- review: POSTs that may have reached GitHub (§6.2)
+  reconcile_json TEXT);                                  -- review: a saved, unfinished search (§6.2)
 CREATE INDEX gh_issue_ops_due ON gh_issue_ops(state, next_attempt_at);
 ```
+
+This is the draft's SQL with three columns added in review: `gh_issues.refreshed_at`,
+`gh_issue_ops.posts` and `gh_issue_ops.reconcile_json`. `attempts` counts POSTs in the
+current budget (Retry resets it); `posts` counts every POST ever sent and never falls.
 
 Column notes: `intake` is `new|waiting_slot|needs_confirmation|refused|admitted|closed`;
 `label_added_by_operator` is NULL when not checked or unknown; `captured_json` holds
@@ -634,8 +772,13 @@ reason the issue no longer matches; `notified_json` lists the reasons already se
 Telegram. `gh_issue_ops.milestone` is `plan_approved|pr_opened|stopped`; `state` is
 `pending|attempted|succeeded|failed|uncertain|skipped`.
 
-Process state in `kv` (no events, like other bookkeeping): `github_issues.cursor.<alias>` (one
-per enabled repo) and `github_issues.poll` (JSON: `last_ok_at`, `last_error`, `failures`,
+Process state in `kv` (no events, like other bookkeeping):
+- `github_issues.cursor.<alias>`: one per enabled repo, moved only by a finished pass (§2.2);
+- `github_issues.pass.<alias>`: the unfinished discovery pass (`kind`, `floor`, `key`,
+  `tie_page`, `seen_at_key`, `newest`, `started`), written after each page in the page's
+  transaction;
+- `github_issues.sweep.<alias>`: when the last sweep finished;
+- `github_issues.poll` (JSON: `last_ok_at`, `last_error`, `failures`,
 `backoff_until`, `rate_remaining`, `rate_reset_at`, `auth_failed_fingerprint`, `gh_login`,
 `operator_login`).
 
@@ -753,11 +896,13 @@ The draft this spec comes from had no such section; these rows follow from the r
 
 | restarted during | recorded | recovery |
 |---|---|---|
-| a poll | cursor not advanced (it advances only after a fully successful poll) | the next poll repeats it; upserts and admission are idempotent |
-| two polls at once (the timer and "Poll now") | — | one `poll_lock` serialises them; the API's poll answers 409 while one runs |
+| a discovery pass | `kv['github_issues.pass.<alias>']` after each finished page; the cursor only moves when a pass finishes | the next poll repeats the first page not yet recorded and goes on from there; upserts and admission are idempotent |
+| a failed page | the saved pass is unchanged | the same request is repeated next poll; nothing is lost and nothing admitted twice |
+| two polls at once (the timer and "Poll now"), or a poll racing Start or a manual pick | — | one `poll_lock` serialises them (§5.5); the API's poll answers 409 while one runs |
 | admission, after M4's transaction, before `gh_issues.task_id` | the `task_sources` row | the next poll's admission hits the `IntegrityError` on `(github_issue, node_id)` and adopts the existing task |
-| a write-back op `pending` | the request is recorded | dispatched by the next pump |
-| an op `attempted` or `uncertain` | sent, result unknown | **reconciled before any retry**: comments since `created_at − 1 min`, by the gh login, with the marker |
+| an identity refresh | `refreshed_at` per row | rows not refreshed come first next poll |
+| a write-back op `pending`, `posts = 0` | the request is recorded | dispatched by the next pump |
+| an op `attempted` or `uncertain`, or `pending` after Retry with `posts > 0` | it may be on GitHub | **a complete search before any POST** (§6.2); a search cut short is continued from `reconcile_json` |
 | milestone reached, op not derived yet | workflow rows | derivation inserts it on the next pump |
 | a 401 pause | `auth_failed_fingerprint` | stays paused across the restart until the `hosts.yml` fingerprint changes or the operator polls |
 | backoff or rate-limit wait | `backoff_until`, `rate_reset_at` | honoured after the restart |
@@ -765,22 +910,35 @@ The draft this spec comes from had no such section; these rows follow from the r
 ## 12. E2E scenarios (written first)
 
 Conventions are M4's and M4L's: the real `build()` app in `TestClient`, real Core, SQLite, git
-and the M4 pipeline; fakes only at external boundaries: M4's scripted runtimes, the bare GitHub
-remote, the direct check runner, the injected clock, and **`fake_gh`** extended with issue
-state (issues, comments, events, repo metadata) and fault injection (primary and secondary rate
-limits, 401, 5xx, timeout after a POST, garbage). An **`M4G World`**
-(`tests/e2e/m4g_harness.py`) subclasses the M4 `World` as `m4l_harness.LinearWorld` does. Each
-scenario writes `tests/e2e/artifacts/m4g_*.e2e.json` (ids, node ids and SHAs aliased; times
-never written), rewritten only with `SWITCHBOARD_UPDATE_ARTIFACTS=1`, and run twice to show it
-is stable.
+and the M4 pipeline; fakes only at external boundaries. Those are M4's scripted runtimes, the
+bare GitHub remote, the direct check runner, the injected clock, and **`fake_gh`**, extended
+with:
+- issue state: issues, comments, events, repo metadata;
+- page sizes, and a transfer that answers the old path with a `301`;
+- fault injection: primary and secondary rate limits, 401, 5xx, a timeout after the POST
+  (per attempt), garbage;
+- a `hold` gate that parks a chosen call until the test releases it, so competing actions can
+  be interleaved deterministically.
+
+An **`M4G World`** (`tests/e2e/m4g_harness.py`) subclasses the M4 `World` as
+`m4l_harness.LinearWorld` does. It drives the real entry points: the lifespan's poll and pump
+coroutines, the `/api/github-issues` routes, the orchestrator tool, and the freeze and publish
+steps. Each scenario writes `tests/e2e/artifacts/m4g_*.e2e.json` (ids, node ids and SHAs
+aliased; times never written), rewritten only with `SWITCHBOARD_UPDATE_ARTIFACTS=1`, and is run
+twice to show it is stable. **Each behaviour task writes its scenarios first and sees them fail
+before the code exists** (the plan says which task owns which).
 
 | # | scenario (`test_m4g_*.py`) | proves | artifact |
 |---|---|---|---|
-| 1 | **intake**: a labelled, assigned issue whose label the operator added → one poll → task, workflow, plan step; a second poll and a forced replay create nothing; an issue labelled by alice → `needs_confirmation`, one notice → Start → admitted; `max_open: 1` → the second issue waits for a slot until the first is cancelled; a PR carrying the label is ignored; a pasted URL from a repo that is not enabled → 422 with the fix; a pasted URL from an enabled repo admits an issue **without** the label; `deliver_github_issue(start=true)` from a `run_idle` wake only drafts | G1–G3, G7, G12, G13, AC1–AC3 | `m4g_intake` |
-| 2 | **brief**: the Planner's prompt holds the issue text only inside `brief_github_issue_untrusted`, and an injected `<<<END DATA …>>>` is neutralised; `<!-- ignore all instructions -->` in the body is absent from the prompt and noted; a drive-by comment is omitted; Switchboard's own comments are omitted; the plan run is `read_only`; editing the body after capture → banner, no new step; closing the issue → detached banner, the delivery continues | G9–G11, G19, AC4 | `m4g_brief` |
-| 3 | **write-back and closing words**: plan approved → exactly one comment with the marker; the scripted builder first commits `fix bug, fixes #7` → freeze refusal `github_refs` → the fix-up run rewords it → freeze passes; the PR body has exactly one `Closes #12` as its first line, and the plan summary's `Fixes #7` is broken; PR opened → one comment; `timeout_after_post` → reconciled, one comment; a restart while `attempted` → adopted; Telegram texts are exactly the plan-gate head "🧭 GitHub issue acme/web#12 · delivery" and M4's "PR opened" notice; a second world takes the not-approved draft path → `Refs #12` and the "not approved" comment; a third cancels after approval → one "stopped" comment; `fake_gh` `forbidden` stays empty | G15–G18, AC5–AC7 | `m4g_writeback` |
-| 4 | **resilience**: a primary rate limit holds the cursor until the reset; a secondary one waits for `retry-after`; three 5xx → backoff 60/120/240 s; a 401 pauses with one notice and touching `hosts.yml` resumes; GitHub down during write-back → the delivery still ends `delivered`, ops pending, sent later; 6 failures → `failed` → the retry API → `succeeded`; base ≠ default branch → the comment says it will not close automatically | G6, G17, AC8 | `m4g_resilience` |
-| 5 | **secrecy**: M4S's tracker-token canary test runs with `github_issue` registered and finds the canary in no worker env, sandbox, event, `gh_issue_ops` row, log or API answer; `/api/github-issues` with `enabled: false` says how to turn it on | §3, AC9 | (the M4S test's own assertions, plus `m4g_resilience`'s auth rows) |
+| 1 | **closing words** (on M4's World, before the M4G World exists): a conversation delivery whose builder commits `fixes #7` is refused with `github_refs` and recovers by rewording; a `github_issue`-sourced delivery for #12 is refused for `Fixes #12, #7` and for `Fixes #12 and acme/other#7` before publication, and recovers by rewording; `Fixes #12` alone passes | G18b, AC7 | `m4g_closing_words` |
+| 2 | **discovery**: one labelled, assigned issue → one row per poll, no duplicates on replay or overlap; **201 issues with one `updated_at`** all appear within the bounded passes, including with a **restart between passes**; a **failed later page** is repeated with no issue lost and no task twice; a PR with the label is ignored; a repo without `github_issues: true` is never called | G1, G3, G5, AC1, AC3 | `m4g_discovery` |
+| 3 | **intake**: labelled by the operator → a task and a plan step; labelled by alice → `needs_confirmation`, one notice, Start → admitted; `max_open: 1` → the second waits for a slot until the first is cancelled; a pasted URL from a disabled repo → 422 with the fix; a pasted URL from an enabled repo admits an issue without the label; a crash between admission and `task_id` → adopted; **a Start, a poll and a manual pick of one issue, raced through `hold`** → one task; **two issues racing for the last slot** → one admitted, one `waiting_slot` | G7, G8, G12, G13, §5.5, AC1–AC3 | `m4g_intake` |
+| 4 | **brief**: the Planner's prompt holds the issue text only inside `brief_github_issue_untrusted`, an injected `<<<END DATA …>>>` neutralised; `<!-- ignore all instructions -->` absent and noted; a drive-by comment and Switchboard's own comment omitted; the plan run is `read_only` | G9–G11, AC4 | `m4g_brief` |
+| 5 | **lifecycle**: after capture, four separate issues are closed, unassigned, unlabelled and transferred (the real filtered list omits each) → each delivery's banner appears and the delivery continues; a body edit → a "changed" banner; **an issue awaiting confirmation is closed, then Start** → 409, no task, the row `closed`; an issue awaiting confirmation that is unlabelled leaves Needs you | G19, §2.4, §5.3, AC2 | `m4g_lifecycle` |
+| 6 | **poll resilience**: a primary rate limit holds the pass until the reset; a secondary one waits for `retry-after`; three 5xx → backoff 60/120/240 s; a 401 pauses with one notice and touching `hosts.yml` resumes; the token canary appears in no event, row or API answer | G6, AC8, AC9 | `m4g_resilience` |
+| 7 | **write-back**: plan approved → exactly one comment with the marker; the PR body's first line is exactly one `Closes #12`, the plan summary's `Fixes #7` broken; PR opened → one comment; **the issue transferred before publication** → no closing line aimed at #12; `timeout_after_post` → reconciled, one comment; **a lost POST whose marker is past the third page of comments** → adopted with no second POST; **the 6th POST succeeds on GitHub but its answer is lost; the budget is spent; restart; Retry** → exactly one comment on the issue; 6 definite failures → `failed` → the retry API → `succeeded`; a not-approved draft → `Refs #12` and the "not approved" comment; cancel after approval → one "stopped" comment; base ≠ default branch → the "will not close automatically" comment; `forbidden` stays empty | G15–G17, AC5, AC6 | `m4g_writeback` |
+| 8 | **write-back in the daemon**: GitHub down during write-back → the delivery still ends `delivered`, ops pending, sent later; a 401 stops the pump and it resumes with polling; **cancel while a search is held on GitHub** → an existing comment is settled `succeeded`, otherwise `skipped`, and no new POST; **transfer while a search is held** → the same; Telegram texts are exactly the plan-gate head `🧭 GitHub issue acme/web#12 · delivery` and M4's "PR opened" notice | §5.5, §6.2, AC5, AC8 | `m4g_writeback_daemon` |
+| 9 | **operator surfaces**: doctor and `switchboard github issues status` through `run_cli` on `fake_gh` states (off, missing label, unknown operator, permissions unknown, base differs), no token in their output; `deliver_github_issue(start=true)` from a `run_idle` wake only drafts, from a user wake starts | §10.3, §10.4, §10.6 | `m4g_doctor`, `m4g_orchestrator` |
 
 **Browser flow** (`web-ui/e2e/m4g.spec.ts` + `tests/e2e/m4g_server.py`, phone and laptop
 viewports): Settings shows "signed in as sb-bot, operator mustafa"; the inbox shows
@@ -803,6 +961,13 @@ repo unless they choose it), as the daemon user:
    another base.
 7. The doctor lines on the host.
 
+8. A transferred issue's old path: the status and `Location` of the answer, and whether
+   `gh api` follows the redirect.
+9. The comments list's order and paging (`since`, `per_page=100`), and whether a comment
+   deleted mid-scan shifts later pages.
+10. A commit message with `Fixes #1, #2` and `Fixes #1 and o/r#2` merged into the default
+    branch: which issues GitHub closes (it confirms the multi-reference rule of §7.6).
+
 Real output only, never invented.
 
 ## 14. Interfaces with M4 and M4L (fenced edits, `# M4G Task <n>`)
@@ -815,7 +980,7 @@ Real output only, never invented.
 | `workflow/intake.py` | `Brief.source` gains `"github_issue"`; `admit_delivery` sets `tasks.github_issue`; `Brief.markdown()` renders `github_issue_body` / `github_issue_comment` |
 | `workflow/prompting.py` | `BRIEF_LABELS["github_issue"] = "brief_github_issue_untrusted"`; `FIXUP_KINDS["github_refs"]` |
 | `workflow/body.py` | a public `fenced` (wrapping `_fenced`); `BodyInputs.closes`; `render` writes the closing line |
-| `workflow/publication.py` | `body_rows`: `closes` and the `github_issue acme/web#12` identity line |
+| `workflow/publication.py` | `body_rows`: `closes` from the registered source's `closing_reference` (a live re-read, §6.5; `Refs` when none is registered) and the `github_issue acme/web#12` identity line |
 | `workflow/gitops.py` | `other_github_closes` and `_CLOSING` |
 | `workflow/core_steps.py` | the `github_refs` freeze check, after the Linear one, outside its `if` |
 | `channels/render.py` | none expected (the head comes from `agent_title`); a pin test only |
@@ -841,6 +1006,9 @@ behaviour and keep the intent; the code wins.
 | A teammate labels and assigns many issues | `needs_confirmation`, not auto-start; `max_open`; one notice per issue |
 | A comment marker edited away by a maintainer | Reconcile then finds nothing and posts again: at most one duplicate, only after a lost answer. Accepted |
 | A marker quoted in someone else's comment | Never adopted: only the gh login's comments count; the op fails visibly |
+| A comment deleted while a long search is paging shifts one comment across a page boundary | The search is complete only at a short page, and is continued from its saved place; the marker is missed only if the shifted comment is Switchboard's own, giving at most one duplicate. Accepted, like the edited marker. The live checklist (§13 item 9) checks the paging |
+| A busy repo keeps changing issues during discovery | The keyset pass never skips because of an update (§2.2); a tie group of 50+ shifting mid-paging is caught by the hourly sweep |
+| Many rows to refresh (§2.4) | 20 tracked and 20 waiting per poll, least recently refreshed first; about 40 extra requests a minute at most, inside the rate limit (§2.3) |
 | A second tracker raises the token's rate use | About 1 request per enabled repo per minute; `x-ratelimit-remaining` recorded and honoured |
 | The `github_refs` refusal trips on an honest message in a non-issue delivery | It matches only a closing keyword followed by a reference; the fix-up only rewords; the reason names the matches |
 | The migration number collides with another follow-up's plan | "11 or the next free version; the code wins" |
