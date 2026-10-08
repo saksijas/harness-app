@@ -1,0 +1,144 @@
+"""repolish Task 14: the one Inbox on the server (spec §12.2, R6, R7).
+
+Ways it can fail, written before the test:
+1. a permission question listed as both approval and question;
+2. a failed run listed twice (from the run and from its failure question);
+3. a snooze that survives new activity or ends early;
+4. an unanswered question that can be cleared;
+5. a malformed or unknown key that writes an event;
+6. a snooze in the past accepted, or one a year ahead kept;
+7. one broken row breaking the list;
+8. a title that carries a question body, a command or a path.
+"""
+
+import json
+import os
+from datetime import timedelta
+
+from tests.e2e.m4_harness import ARTIFACTS
+from tests.e2e.rp_harness import RPWorld
+
+SECRETISH = "rm -rf /Users/me/project"
+ACCOUNTS = (*(f"claude-{c}" for c in "abcdefg"), "codex-a")
+
+
+def _items(w: RPWorld, cleared: bool = False) -> list[dict]:
+    flag = "true" if cleared else "false"
+    r = w.api("GET", f"/api/inbox/items?cleared={flag}")
+    assert r.status_code == 200, r.text
+    return r.json()["items"]
+
+
+def _kinds(w: RPWorld, cleared: bool = False) -> list[str]:
+    return [i["kind"] for i in _items(w, cleared)]
+
+
+def _row(i: dict) -> list:
+    return [
+        i["section"],
+        i["kind"],
+        i["title"],
+        i["detail"],
+        i["primary"],
+        i["href"].split("/")[1],
+    ]
+
+
+def _post(w: RPWorld, key: str, action: str, until=None) -> int:
+    body = None if until is None else {"until": until.isoformat()}
+    return w.api("POST", f"/api/inbox/items/{key}/{action}", json=body).status_code
+
+
+def test_rp_inbox(tmp_path, monkeypatch):
+    # every run below holds a slot and an account (one run per account)
+    w = RPWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
+    w.edit_settings(max_concurrent_runs=8)
+    w.start()
+    steps: dict = {}
+    try:
+        w.deliver_one("Delivered thing")  # a delivered workflow with its PR
+        build = w.scripted_build()  # its latest valid rate limit is a rejection
+        w.ask(build, "permission", {"tool": "Bash", "input": {"command": SECRETISH}})
+        asker = w.manual_run("Ask me")
+        w.ask(
+            asker,
+            "decision",
+            {"question": f"Delete {SECRETISH}?", "options": ["yes", "no"]},
+        )
+        w.fail(w.manual_run("Crash with a question"))  # (2) one stuck item, not two
+        w.fail(w.manual_run("Crash alone"), no_question=True)  # failed, no question
+        idle = w.manual_run("Finish a turn")
+        w.call(w.manager.turn_finished, idle["id"], "done")
+        w.settle()
+        # (7) a broken row: a pending question whose time is not a time
+        broken = w.manual_run("Broken row")
+        qid = w.ask(broken, "decision", {"question": "x"})
+        w.call(
+            lambda: w.core.conn.execute(
+                "UPDATE questions SET created_at = 'not a time' WHERE id = ?", (qid,)
+            )
+        )
+        items = _items(w)
+        steps["initial"] = [_row(i) for i in items]
+        steps["needs_you"] = w.api("GET", "/api/overview").json()["needs_you"]
+        assert all(SECRETISH not in json.dumps(i) for i in items)  # (8)
+        assert all("/Users/" not in i["title"] + i["detail"] for i in items)
+        keys = {i["kind"]: i["key"] for i in items}
+        kinds = [i["kind"] for i in items]
+        assert kinds.count("approval") == 1  # (1)
+        assert kinds.count("stuck") == 2  # (2) two failed runs, one row each
+        stuck = sorted(i["key"].split("_")[0] for i in items if i["kind"] == "stuck")
+        assert stuck == ["stuck:q", "stuck:r"], stuck
+
+        # (3) snooze a question: hidden; new activity on its run brings it back
+        until = w.clock.now + timedelta(hours=1)
+        steps["snooze"] = _post(w, keys["question"], "snooze", until)
+        steps["after_snooze"] = _kinds(w)
+        steps["needs_you_snoozed"] = w.api("GET", "/api/overview").json()["needs_you"]
+        w.clock.advance(timedelta(minutes=1))
+        w.agents.say(asker, "Still waiting on you.")
+        steps["after_activity"] = _kinds(w)
+
+        # snooze the delivery: hidden until the scripted clock passes `until`
+        _post(w, keys["delivery"], "snooze", until)
+        w.clock.advance(timedelta(minutes=58))
+        steps["before_expiry"] = _kinds(w)
+        w.clock.advance(timedelta(minutes=2))
+        steps["after_expiry"] = _kinds(w)
+
+        # (4) clear: allowed for a delivery, refused for a question; restore
+        steps["clear_delivery"] = _post(w, keys["delivery"], "clear")
+        steps["clear_again"] = _post(w, keys["delivery"], "clear")
+        steps["clear_question"] = _post(w, keys["question"], "clear")
+        steps["clear_stuck"] = _post(w, keys["stuck"], "clear")
+        steps["after_clear"] = _kinds(w)
+        steps["cleared_list"] = _kinds(w, cleared=True)
+        steps["restore"] = _post(w, keys["delivery"], "restore")
+        steps["after_restore"] = _kinds(w)
+        steps["cleared_after_restore"] = _kinds(w, cleared=True)
+
+        # (5) (6) bad keys and times write nothing
+        before = len(w.events_of_kind("inbox."))
+        steps["bad_keys"] = [
+            _post(w, "question:q_x'--", "clear"),
+            _post(w, "question:q_doesnotexist", "clear"),
+            _post(w, keys["question"], "snooze", w.clock.now - timedelta(minutes=1)),
+            w.api(
+                "POST",
+                f"/api/inbox/items/{keys['question']}/snooze",
+                json={"until": "2026-10-06T09:00:00"},  # naive: no zone
+            ).status_code,
+        ]
+        assert len(w.events_of_kind("inbox.")) == before, (
+            "a refused call wrote an event"
+        )
+        _post(w, keys["question"], "snooze", w.clock.now + timedelta(days=365))
+        steps["clamped_days"] = w.latest_snooze_days(keys["question"])
+        steps["inbox_events"] = [e["kind"] for e in w.events_of_kind("inbox.")]
+    finally:
+        w.stop()
+    rendered = json.dumps(steps, indent=2, sort_keys=True) + "\n"
+    path = ARTIFACTS / "rp_inbox.e2e.json"
+    if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
+        path.write_text(rendered)
+    assert path.read_text() == rendered
