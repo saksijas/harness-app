@@ -1,0 +1,52 @@
+{
+  "labels": [
+    [
+      "up_next",
+      "Up next"
+    ],
+    [
+      "starting",
+      "Starting\u2026"
+    ],
+    [
+      "working",
+      "Working"
+    ],
+    [
+      "waiting",
+      "Waiting"
+    ],
+    [
+      "needs_you",
+      "Needs you"
+    ],
+    [
+      "stuck",
+      "Stuck"
+    ],
+    [
+      "ready",
+      "Ready to review"
+    ],
+    [
+      "done",
+      "Done"
+    ],
+    [
+      "quiet",
+      "Quiet for a while"
+    ],
+    [
+      "quiet",
+      "Quiet for 12 min"
+    ],
+    [
+      "quiet",
+      "Quiet for a while"
+    ],
+    [
+      "unknown-kind",
+      "Waiting"
+    ]
+  ]
+}
