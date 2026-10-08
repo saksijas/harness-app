@@ -5,7 +5,7 @@
   color-scheme: dark;
   --bg: #0b0b0d; --surface-1: #141418; --surface-2: #1c1c22; --surface-3: #26262e;
   --border: rgb(255 255 255 / .08);
-  --text: #f2f2f5; --text-2: #a8a8b3; --text-3: #6e6e7a;
+  --text: #f2f2f5; --text-2: #a8a8b3; --text-3: #8c8c98;
   --accent: #7c8cff; --accent-bubble: #2a2f5a; --on-accent: #0b0b0d;
   --working: #5aa9ff; --attention: #ffb547; --success: #4fd18b; --danger: #ff6b6b;
   --on-danger: #0b0b0d;
@@ -28,9 +28,9 @@
   --faint: var(--text-3);
   --border-strong: color-mix(in srgb, var(--text) 24%, transparent);
   --control-border: color-mix(in srgb, var(--text) 40%, transparent);
-  --input-border: var(--border);
+  --input-border: var(--control-border);
   --input-bg: var(--surface-2);
-  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --focus: var(--accent);
   --ring: color-mix(in srgb, var(--accent) 30%, transparent);
   --glow: transparent;
@@ -64,7 +64,7 @@
   --code-text: var(--accent);
   --log-bg: var(--bg);
   --err-edge: color-mix(in srgb, var(--danger) 40%, transparent);
-  --err-chip-bg: color-mix(in srgb, var(--danger) 20%, transparent);
+  --err-chip-bg: color-mix(in srgb, var(--danger) 16%, transparent);
   --err-chip-text: var(--danger);
 }
 @media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; } }
