@@ -1,135 +1,87 @@
-/* Theme: warm palette. The dashboard's only colour literals live in this
-   fence; every other rule uses these tokens (src/themeContrast.test.ts
-   checks each text pair for WCAG AA in light and dark mode). Mint is the
-   operator's own bubble and "ok", lavender the orchestrator (avatar and
-   tints), coral the accent (send, primary actions, links), honey pending,
-   waiting and questions, cream the light page. Fills that carry text are
-   darkened just enough to pass; the originals are in the chat UI plan.
-   Dark mode follows the device.
-   One meaning per colour (chat polish): honey is waiting and questions, mint
-   is running, done and the active tab, coral is the send button and errors. */
+/* Tokens (repolish Task 1): dark only, near-black. The dashboard's only colour
+   literals live in this fence; src/themeContrast.test.ts checks every text pair
+   at WCAG AA. Names follow the repolish spec §3. */
 :root {
-  --bg: #f1efe8;
-  --panel: #fbfaf6;
-  --text: #2a2823;
-  --muted: #5e5a50;
-  --border: #ddd8ca;
-  --control-border: #7d786a;
-  --accent: #a9431f;
-  --on-accent: #ffffff;
-  --accent-soft: #fbece5;
-  --ok: #12684d;
-  --ok-soft: #ddf1e9;
-  --ok-edge: #a5d4c2;
-  --warn: #7a4c00;
-  --danger: #a93421;
-  --focus: #a9431f;
-  --notice-bg: #faefd6;
-  --alert-bg: #f9e3dc;
-  --mine: #168564;
-  --on-mine: #ffffff;
-  --lav: #5b53b8;
-  --lav-soft: #e9e7fa;
-  --honey: #ef9f27;
-  --send: #d85a30;
-  --on-send: #ffffff;
-  --honey-bg: #f6dfae;
-  --honey-text: #5c3500;
-  --pill-bg: #f9ebc9;
-  --card-edge: #d2a455;
-  --nav-active-bg: #e8e4d8;
-  --nav-active-text: #2a2823;
-  --nav-underline: #168564;
-  --chip-bg: #f1efe8;
-  --chip-border: #cfc9b8;
-  --chip-name: #2a2823;
-  --faint: #6c675b;
-  --sub: #5e5a50;
-  --send-idle: #dcd7c9;
-  --send-idle-icon: #6b665a;
-  --card: #fbfaf6;
-  --raised: #f1efe8;
-  --border-strong: #9a9484;
-  --input-border: #7d786a;
-  --input-bg: #f1efe8;
-  --code-bg: #ece9df;
-  --code-text: #3c3489;
-  --log-bg: #f1efe8;
-  --err-edge: #e0b3a4;
-  --err-chip-bg: #f9e3dc;
-  --err-chip-text: #8a2b17;
-  --ring: rgb(91 83 184 / 30%);
-  --glow: rgb(127 119 221 / 0%);
-  --shadow: 0 2px 8px rgb(0 0 0 / 22%);
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  color-scheme: light dark;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 16px;
-  line-height: 1.45;
+  color-scheme: dark;
+  --bg: #0b0b0d; --surface-1: #141418; --surface-2: #1c1c22; --surface-3: #26262e;
+  --border: rgb(255 255 255 / .08);
+  --text: #f2f2f5; --text-2: #a8a8b3; --text-3: #6e6e7a;
+  --accent: #7c8cff; --accent-bubble: #2a2f5a; --on-accent: #0b0b0d;
+  --working: #5aa9ff; --attention: #ffb547; --success: #4fd18b; --danger: #ff6b6b;
+  --on-danger: #0b0b0d;
+  --scrim: rgb(0 0 0 / .5);
+  --highlight: inset 0 1px 0 rgb(255 255 255 / .06);
+  --font: ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+  --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 28px; --lh: 1.5;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --r-sm: 8px; --r-md: 14px; --r-lg: 20px; --r-pill: 999px;
+  --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 220ms;
+  --tap: 44px;
+  --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
+  /* aliases for names the components already use (removed as phases touch them) */
+  --panel: var(--surface-1);
+  --card: var(--surface-2);
+  --raised: var(--surface-2);
+  --muted: var(--text-2);
+  --sub: var(--text-2);
+  --faint: var(--text-3);
+  --border-strong: color-mix(in srgb, var(--text) 24%, transparent);
+  --control-border: color-mix(in srgb, var(--text) 40%, transparent);
+  --input-border: var(--border);
+  --input-bg: var(--surface-2);
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --focus: var(--accent);
+  --ring: color-mix(in srgb, var(--accent) 30%, transparent);
+  --glow: transparent;
+  --shadow: 0 2px 10px var(--scrim);
+  --ok: var(--success);
+  --ok-soft: color-mix(in srgb, var(--success) 14%, transparent);
+  --ok-edge: color-mix(in srgb, var(--success) 40%, transparent);
+  --warn: var(--attention);
+  --notice-bg: color-mix(in srgb, var(--attention) 14%, transparent);
+  --alert-bg: color-mix(in srgb, var(--danger) 14%, transparent);
+  --mine: var(--accent-bubble);
+  --on-mine: var(--text);
+  --lav: var(--accent);
+  --lav-soft: var(--accent-bubble);
+  --honey: var(--attention);
+  --honey-bg: color-mix(in srgb, var(--attention) 22%, transparent);
+  --honey-text: var(--attention);
+  --pill-bg: color-mix(in srgb, var(--attention) 18%, transparent);
+  --card-edge: color-mix(in srgb, var(--attention) 40%, transparent);
+  --send: var(--accent);
+  --on-send: var(--on-accent);
+  --send-idle: var(--surface-3);
+  --send-idle-icon: var(--text-3);
+  --nav-active-bg: var(--surface-3);
+  --nav-active-text: var(--text);
+  --nav-underline: var(--accent);
+  --chip-bg: var(--surface-2);
+  --chip-border: var(--border);
+  --chip-name: var(--text);
+  --code-bg: var(--surface-2);
+  --code-text: var(--accent);
+  --log-bg: var(--bg);
+  --err-edge: color-mix(in srgb, var(--danger) 40%, transparent);
+  --err-chip-bg: color-mix(in srgb, var(--danger) 20%, transparent);
+  --err-chip-text: var(--danger);
 }
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; } }
+/* end tokens */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0a0f;
-    --panel: #0f0f15;
-    --card: #16161e;
-    --raised: #1e1e28;
-    --text: #f4f4f8;
-    --muted: #9a9aa8;
-    --border: #24242e;
-    --border-strong: #34343f;
-    --input-border: #24242e;
-    --input-bg: #16161e;
-    --control-border: #6a6a7c;
-    --accent: #f0916d;
-    --on-accent: #0a0a0f;
-    --accent-soft: #3a2a22;
-    --ok: #6fd0a9;
-    --ok-soft: #1f3029;
-    --ok-edge: #2f6a55;
-    --warn: #f0b85a;
-    --danger: #f2988a;
-    --focus: #f0916d;
-    --notice-bg: #35290f;
-    --alert-bg: #3b221d;
-    --mine: #178665;
-    --on-mine: #ffffff;
-    --lav: #b4aef2;
-    --lav-soft: #2d2a47;
-    --honey: #ef9f27;
-    --send: #d85a30;
-    --on-send: #ffffff;
-    --honey-bg: #633806;
-    --honey-text: #fac775;
-    --pill-bg: #3a2a0e;
-    --card-edge: #6b4a1a;
-    --nav-active-bg: #2c2c2e;
-    --nav-active-text: #f2f2f7;
-    --nav-underline: #1d9e75;
-    --chip-bg: #16161e;
-    --chip-border: #34343f;
-    --chip-name: #f2f2f7;
-    --faint: #888896;
-    --sub: #9a9aa8;
-    --send-idle: #3a3a3c;
-    --send-idle-icon: #8e8e93;
-    --code-bg: #1e1e28;
-    --code-text: #cecbf6;
-    --log-bg: #0a0a0f;
-    --err-edge: #4a1b0c;
-    --err-chip-bg: #4a1b0c;
-    --err-chip-text: #f5c4b3;
-    --ring: rgb(127 119 221 / 30%);
-    --glow: rgb(127 119 221 / 6%);
-    --shadow: 0 2px 10px rgb(0 0 0 / 50%);
-  }
+/* repolish Task 1 */
+html, body { background: var(--bg); color: var(--text); font: var(--fs-md)/var(--lh) var(--font); }
+input, textarea, select { font-size: max(16px, 1em); }
+button, a.button, [role="button"], input[type="checkbox"], input[type="radio"] {
+  min-height: var(--tap); min-width: var(--tap);
 }
+/* end repolish Task 1 */
 
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-/* end Theme: warm palette */
 
 * {
   box-sizing: border-box;
