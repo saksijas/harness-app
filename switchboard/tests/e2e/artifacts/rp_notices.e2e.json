@@ -1,0 +1,87 @@
+{
+  "migration": {
+    "old_row": [
+      "m1",
+      null
+    ],
+    "version_ok": true
+  },
+  "telegram": {
+    "conversation": [
+      [
+        "orch_to_user",
+        "telegram",
+        "notice",
+        "Account claude-a needs a login <img src="
+      ],
+      [
+        "orch_to_user",
+        "telegram",
+        null,
+        "Here is the summary."
+      ],
+      [
+        "orch_to_user",
+        "telegram",
+        "notice",
+        "The orchestrator session was reset."
+      ]
+    ],
+    "rows": [
+      [
+        "orch_to_user",
+        "telegram",
+        "notice"
+      ],
+      [
+        "orch_to_user",
+        "telegram",
+        null
+      ],
+      [
+        "orch_to_user",
+        "telegram",
+        "notice"
+      ]
+    ]
+  },
+  "web": {
+    "conversation": [
+      [
+        "orch_to_user",
+        "web",
+        "notice",
+        "Account claude-a needs a login <img src="
+      ],
+      [
+        "orch_to_user",
+        "web",
+        null,
+        "Here is the summary."
+      ],
+      [
+        "orch_to_user",
+        "web",
+        "notice",
+        "The orchestrator session was reset."
+      ]
+    ],
+    "rows": [
+      [
+        "orch_to_user",
+        "web",
+        "notice"
+      ],
+      [
+        "orch_to_user",
+        "web",
+        null
+      ],
+      [
+        "orch_to_user",
+        "web",
+        "notice"
+      ]
+    ]
+  }
+}

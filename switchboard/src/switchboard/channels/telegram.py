@@ -172,9 +172,9 @@ class TelegramChannel:
         text, buttons = outgoing(text, buttons, self.base_url)  # M4S final fix A
         self._outbox.put_nowait(Outgoing(text, buttons, message_id, reply_to))
 
-    async def send_to_user(self, text: str) -> None:
+    async def send_to_user(self, text: str, kind: str | None = None) -> None:
         """A message from the orchestrator to me: recorded, then queued."""
-        row = self.core.record_message("orch_to_user", "telegram", text)
+        row = self.core.record_message("orch_to_user", "telegram", text, kind=kind)
         self.post(truncate(text, f"{self.base_url}/"), message_id=row.id)
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:

@@ -2049,6 +2049,8 @@ export interface components {
             direction: string;
             /** Id */
             id: string;
+            /** Kind */
+            kind?: string | null;
             /** Question Id */
             question_id: string | null;
             /** Text */
