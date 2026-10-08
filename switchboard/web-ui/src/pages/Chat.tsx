@@ -18,6 +18,7 @@ import { useHotkeys } from "../lib/hotkeys";
 import { ChatSearch } from "../components/chat/ChatSearch";
 import { Composer } from "../components/chat/Composer";
 import { type MessageView, MessageRow } from "../components/chat/MessageRow";
+import { NoticePill } from "../components/NoticePill"; // repolish Task 18
 import { useThreadScroll } from "../components/chat/useThreadScroll";
 import { type Entry, buildRows, foldProtected, openingTarget, shouldFold } from "../lib/chatModel";
 import { readSeen, writeSeen } from "../lib/chatSeen";
@@ -190,8 +191,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
 
   const views = new Map<string, MessageView>();
   const entries: Entry[] = [];
+  const notices = new Map<string, { text: string; at: string }>(); // repolish Task 18
   for (const m of shown) {
     const key = `m:${m.id}`;
+    // repolish Task 18: a notice is its own entry, never a reply.
+    if (m.kind === "notice") {
+      notices.set(key, { text: m.text, at: m.created_at });
+      entries.push({ key, at: m.created_at, sender: "notice", text: m.text });
+      continue;
+    }
+    // end repolish Task 18
     const mine = m.direction === "user_to_orch";
     views.set(key, { key, at: m.created_at, mine, text: m.text, channel: m.channel });
     entries.push({
@@ -355,6 +364,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
         </li>
       );
     }
+    // repolish Task 18
+    const notice = notices.get(row.key);
+    if (notice) {
+      return (
+        <li key={row.key} className="notice-row" data-key={row.key}>
+          <NoticePill text={notice.text} at={notice.at} />
+        </li>
+      );
+    }
+    // end repolish Task 18
     const view = views.get(row.key);
     if (view) {
       const foldable = shouldFold(view.text, keep.has(row.key));

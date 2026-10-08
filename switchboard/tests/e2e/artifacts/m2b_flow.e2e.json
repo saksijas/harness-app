@@ -9,17 +9,15 @@
       "email": "me@example.com"
     },
     "nav": [
-      "Inbox",
-      "Questions",
       "Chat",
-      "New task",
-      "Personas",
+      "Inbox",
+      "Agents",
       "Settings"
     ],
     "needs_you": [
       "Nothing waits on you."
     ],
-    "path": "/app/",
+    "path": "/app/inbox",
     "ready_to_inspect": [
       "Nothing to inspect."
     ],
@@ -162,11 +160,9 @@
     "hook": "Hook Stop: ./scripts/check-everything-before-the-agent-stopscheck-everything-before-the-agent-stopscheck-everything-before-the-agent-stopscheck-everything-before-the-agent-stops.sh (binary missing)",
     "inbox_on_screen_after_personas": true,
     "nav_on_screen": {
+      "Agents": true,
       "Chat": true,
       "Inbox": true,
-      "New task": true,
-      "Personas": true,
-      "Questions": true,
       "Settings": true
     },
     "overflow_px": {

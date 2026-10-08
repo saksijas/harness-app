@@ -148,13 +148,22 @@ test("the header + links to a new task (repolish Task 5)", async () => {
   expect(await screen.findByRole("link", { name: "New task" })).toHaveAttribute("href", "/tasks/new");
 });
 
-test("reorder buttons keep the 44px class (repolish Task 5)", async () => {
-  renderApp(<App />, {
+test("the queue sits in the page grid that cannot widen (repolish Task 5)", async () => {
+  // jsdom cannot measure: Task 12's Playwright pass measures 390px and 44px taps.
+  const { container } = renderApp(<App />, {
     route: "/agents",
-    overview: { queue: [task({ id: "t_a", title: "First" }), task({ id: "t_b", title: "Second" })] },
+    overview: { queue: [task({ id: "t_a" }), task({ id: "t_b" })] },
   });
-  const button = await screen.findByRole("button", { name: "Move Second up" });
+  const button = (await screen.findAllByRole("button", { name: /Move .* up/ }))[0]!;
   expect(button.closest("ol.queue")).not.toBeNull();
+  expect(container.querySelector(".agents-page ol.queue")).not.toBeNull();
+});
+
+test("a filter hiding every run says so (repolish Task 5)", async () => {
+  renderApp(<App />, { route: "/agents", overview: { runs: [activeRun({ id: "r_1" })] } });
+  await userEvent.type(await screen.findByLabelText("Filter runs"), "zzz");
+  expect(await screen.findByText("No agents match.")).toBeInTheDocument();
+  expect(screen.queryByText(/Nothing running/)).toBeNull();
 });
 
 test("Settings links to Agents and personas", async () => {

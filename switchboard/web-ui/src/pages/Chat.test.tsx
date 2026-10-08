@@ -204,3 +204,33 @@ test("Enter sends, Shift+Enter adds a line, IME Enter does not send", async () =
     text: "line one\nline two",
   });
 });
+
+// repolish Task 18: a notice is a centred pill, never an orchestrator bubble.
+test("a notice between two replies is one note, not a bubble, and its markup stays text", async () => {
+  mockApi({
+    "GET /api/conversation": () =>
+      json({
+        ...page,
+        messages: [
+          message({ id: "m_1", direction: "orch_to_user", text: "First reply." }),
+          message({
+            id: "m_2",
+            direction: "orch_to_user",
+            kind: "notice",
+            text: 'Account claude-a needs a login <img src=x onerror="alert(1)">',
+          }),
+          message({ id: "m_3", direction: "orch_to_user", text: "Second reply." }),
+        ],
+      }),
+  });
+  renderPage(<Chat />);
+  const note = await screen.findByRole("note");
+  expect(screen.getAllByRole("note")).toHaveLength(1);
+  expect(note).toHaveTextContent("needs a login");
+  expect(note.closest("li")).not.toHaveClass("theirs");
+  expect(document.querySelectorAll("li.msg.theirs")).toHaveLength(2);
+  expect(document.querySelector("img")).toBeNull();
+  // the two replies are not grouped across the notice
+  expect(document.querySelectorAll("li.msg.theirs.first")).toHaveLength(2);
+});
+// end repolish Task 18

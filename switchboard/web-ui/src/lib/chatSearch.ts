@@ -4,7 +4,7 @@
 export interface Searchable {
   key: string;
   at: string;
-  sender: "mine" | "theirs" | "card";
+  sender: "mine" | "theirs" | "card" | "notice";
   text?: string;
 }
 
