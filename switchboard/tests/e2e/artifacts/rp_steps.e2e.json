@@ -1,4 +1,18 @@
 {
+  "plan": [
+    {
+      "state": "done",
+      "text": "Audit docs vs code"
+    },
+    {
+      "state": "done",
+      "text": "Write failing test"
+    },
+    {
+      "state": "active",
+      "text": "Fix docs"
+    }
+  ],
   "steps": [
     [
       "run.created",
@@ -118,6 +132,15 @@
       null
     ],
     [
+      "run.plan",
+      null,
+      "plan",
+      "plan",
+      null,
+      "Updated its plan (1 of 3 done)",
+      null
+    ],
+    [
       "run.message",
       null,
       "narration",
@@ -223,6 +246,15 @@
       "dot",
       null,
       "",
+      null
+    ],
+    [
+      "run.plan",
+      null,
+      "plan",
+      "plan",
+      null,
+      "Updated its plan (2 of 3 done)",
       null
     ],
     [

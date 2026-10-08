@@ -131,6 +131,31 @@ def _plan(d: dict) -> Step:
     return Step("plan", "plan", f"Updated its plan ({done} of {len(items)} done)", None)
 
 
+# repolish Task 9
+PLAN_MAX = 20
+_STATES = {"completed": "done", "in_progress": "active", "pending": "pending"}
+
+
+def plan_items(tool_input: Any) -> list[dict[str, str]] | None:
+    """TodoWrite's todos as [{text, state}], or None when malformed."""
+    todos = tool_input.get("todos") if isinstance(tool_input, dict) else None
+    if not isinstance(todos, list):
+        return None
+    items = []
+    for t in todos[:PLAN_MAX]:
+        if not isinstance(t, dict):
+            continue
+        text = clean(t.get("content"))
+        if text:
+            items.append(
+                {"text": text, "state": _STATES.get(t.get("status"), "pending")}
+            )
+    return items or None
+
+
+# end repolish Task 9
+
+
 def step_for(event: Event) -> Step:
     """The step for one run event; never raises."""
     try:

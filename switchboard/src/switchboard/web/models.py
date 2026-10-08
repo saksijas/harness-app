@@ -192,6 +192,16 @@ class RunDetailOut(RunOut):
     # M4R Task 13: the run page's heartbeat line (None: no snapshot, no stall).
     heartbeat: "RunHeartbeatOut | None" = None
     # end M4R Task 13
+    plan: "list[PlanItemOut] | None" = None  # repolish Task 9
+
+
+# repolish Task 9
+class PlanItemOut(BaseModel):
+    text: str
+    state: Literal["pending", "active", "done"]
+
+
+# end repolish Task 9
 
 
 class SentOut(BaseModel):

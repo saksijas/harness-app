@@ -555,6 +555,23 @@ class Core:
             )
             self._event("run", run_id, "run.tool", tool=tool, summary=summary)
 
+    # repolish Task 9
+    def record_run_plan(self, run_id: str, items: list[dict[str, str]]) -> None:
+        """The run's latest plan (cleaned TodoWrite items, switchboard.steps)."""
+        with self.tx():
+            self._event("run", run_id, "run.plan", items=items)
+
+    def latest_run_plan(self, run_id: str) -> list[dict[str, str]] | None:
+        row = self.conn.execute(
+            "SELECT data_json FROM events "
+            "WHERE subject_type = 'run' AND subject_id = ? "
+            "AND kind = 'run.plan' ORDER BY id DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        return json.loads(row["data_json"])["items"] if row else None
+
+    # end repolish Task 9
+
     # --- execution reservations ------------------------------------------
 
     def held_reservation(self, task_id: str) -> Reservation | None:

@@ -25,6 +25,11 @@ def test_rp_steps(tmp_path, monkeypatch):
         w.mark()
         run = w.scripted_build()
         events = w.activity(run["id"])
+        # repolish Task 9
+        detail = w.api("GET", f"/api/runs/{run['id']}").json()
+        plans = [e for e in events if e["kind"] == "run.plan"]
+        assert len(plans) == 2, "two well-formed TodoWrites, one malformed"
+        # end repolish Task 9
         live = {e["id"]: e for e in w.live_events(after=events[0]["id"] - 1)}
     finally:
         w.stop()
@@ -54,7 +59,16 @@ def test_rp_steps(tmp_path, monkeypatch):
         if e["kind"] == "run.status" and e["data"].get("status") == "running":
             assert r[2] == "hidden", r
     assert CANARY not in json.dumps(rows)
-    rendered = json.dumps({"steps": rows}, indent=2, sort_keys=True) + "\n"
+    # repolish Task 9
+    assert detail["plan"] == [
+        {"text": "Audit docs vs code", "state": "done"},
+        {"text": "Write failing test", "state": "done"},
+        {"text": "Fix docs", "state": "active"},
+    ]
+    assert CANARY not in json.dumps(plans)
+    # end repolish Task 9
+    body = {"steps": rows, "plan": detail["plan"]}
+    rendered = json.dumps(body, indent=2, sort_keys=True) + "\n"
     path = ARTIFACTS / "rp_steps.e2e.json"
     if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
         path.write_text(rendered)
