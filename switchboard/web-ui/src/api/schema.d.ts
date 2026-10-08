@@ -1480,10 +1480,27 @@ export interface components {
             id: number;
             /** Kind */
             kind: string;
+            step?: components["schemas"]["EventStepOut"] | null;
             /** Subject Id */
             subject_id: string;
             /** Subject Type */
             subject_type: string;
+        };
+        /**
+         * EventStepOut
+         * @description The plain-English step of a run event (switchboard.steps).
+         */
+        EventStepOut: {
+            /** Group */
+            group: string | null;
+            /** Icon */
+            icon: string;
+            /** Kind */
+            kind: string;
+            /** Resets At */
+            resets_at?: number | null;
+            /** Text */
+            text: string;
         };
         /** ExecutorOut */
         ExecutorOut: {

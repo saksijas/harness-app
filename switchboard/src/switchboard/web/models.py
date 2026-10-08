@@ -88,6 +88,20 @@ class QuestionOut(BaseModel):
     workflow_kind: str | None = None
 
 
+# repolish Task 8
+class EventStepOut(BaseModel):
+    """The plain-English step of a run event (switchboard.steps)."""
+
+    kind: str
+    icon: str
+    text: str
+    group: str | None
+    resets_at: int | None = None
+
+
+# end repolish Task 8
+
+
 class EventOut(BaseModel):
     id: int
     at: str
@@ -95,6 +109,7 @@ class EventOut(BaseModel):
     subject_id: str
     kind: str
     data: dict[str, Any]
+    step: EventStepOut | None = None  # repolish Task 8: None for non-run subjects
 
 
 class MessageOut(BaseModel):

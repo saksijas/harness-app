@@ -36,6 +36,7 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
+from switchboard.steps import step_dict  # repolish Task 8
 from switchboard.web import executor_api as xapi  # M5 Task 9
 from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import linear_api  # M4L Task 11
@@ -176,7 +177,7 @@ async def start_or_409(manager: RunManager, task_id: str) -> Run | None:
 
 
 def event_out(event: Event) -> EventOut:
-    return EventOut(**asdict(event))
+    return EventOut(**asdict(event), step=step_dict(event))  # repolish Task 8
 
 
 def api_router(
