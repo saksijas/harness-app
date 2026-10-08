@@ -563,3 +563,32 @@ test("a hostile description stays inert text on one line", () => {
     screen.getByText("[x](http://evil.example) <b>hi</b> Allow"),
   ).toBeInTheDocument();
 });
+
+test("failed-run card: the reason is a pill, the log shows four lines until expanded, actions stay", async () => {
+  const log = ["l1", "l2", "l3", "l4", "l5", "l6"].join("\n");
+  const calls = mockApi({ [ANSWER]: () => json(question()) });
+  renderPage(
+    <QuestionCard
+      question={question({
+        kind: "failure",
+        body: { error_kind: "crash", detail: log, actions: ["retry", "stop"] },
+      })}
+    />,
+  );
+  expect(document.querySelector(".pill.err")).toHaveTextContent("crash");
+  expect(document.querySelectorAll("code")).toHaveLength(0); // no standalone reason line
+  const pre = document.querySelector("pre.log")!;
+  expect(pre).toHaveClass("clamped");
+  expect(pre.textContent).toBe(log); // clamped by CSS: nothing is dropped
+  const toggle = screen.getByRole("button", { name: "Show more" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(toggle);
+  expect(pre).not.toHaveClass("clamped");
+  expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(pre).toHaveClass("clamped");
+  // Retry and Stop keep their actions
+  await userEvent.click(screen.getByRole("button", { name: "retry" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(screen.getByRole("button", { name: "stop" })).toBeInTheDocument();
+});

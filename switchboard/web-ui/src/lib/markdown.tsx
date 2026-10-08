@@ -110,8 +110,10 @@ function blocks(text: string): ReactNode[] {
 
 // Inline spans, longest-first: code, strong, em, links. Unmatched markers
 // stay as text.
+// An underscore only opens or closes emphasis at a word edge, so
+// snake_case_words and remote_plugin stay plain text.
 const INLINE =
-  /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\([^)\s]+\))/g;
+  /(`[^`]+`)|(\*\*[^*]+\*\*|(?<![\p{L}\p{N}_])__[^_]+__(?![\p{L}\p{N}_]))|(\*[^*\s][^*]*\*|(?<![\p{L}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{N}_]))|(\[[^\]]+\]\([^)\s]+\))/gu;
 const LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
 
 function inline(text: string): ReactNode[] {

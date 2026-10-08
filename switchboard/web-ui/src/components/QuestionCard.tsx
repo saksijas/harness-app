@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useTask } from "../api/queries";
+import { AlertIcon, RefreshIcon } from "./icons";
 import type { Question } from "../api/types";
 import actionLabels from "../../../src/switchboard/channels/action_labels.json";
 import { useHotkeys } from "../lib/hotkeys";
@@ -173,13 +174,21 @@ export function QuestionCard({
 
   return (
     <article
-      className={`card question${focused ? " focused" : ""}`}
+      className={`card question${focused ? " focused" : ""}${question.kind === "failure" ? " failure" : ""}`}
       aria-label={`${title} question`}
       data-question-id={question.id}
       onClick={onSelect}
     >
       <header className="row">
-        <strong>{title}</strong>
+        {question.kind === "failure" && (
+          <span className="alert-circle">
+            <AlertIcon size={16} />
+          </span>
+        )}
+        <strong className="question-title">{title}</strong>
+        {question.kind === "failure" && !m4r && (
+          <span className="pill err">{str(body.error_kind) || "error"}</span>
+        )}
         {/* M4 Task 9: a workflow question has no run; it links its task. */}
         {showRunLink && question.run_id && (
           <Link className="muted small" to={`/runs/${question.run_id}`}>
@@ -365,11 +374,36 @@ function Failure({ body }: { body: Body }) {
   const limit = limitLine(body);
   return (
     <>
-      <p>
-        <code>{str(body.error_kind) || "error"}</code>
-      </p>
-      {str(body.detail) && <pre className="input">{str(body.detail)}</pre>}
+      {str(body.detail) && <FailureLog text={str(body.detail)} />}
       {limit && <p className="muted">{limit}</p>}
+    </>
+  );
+}
+
+const LOG_LINES = 4;
+
+/** The error log: at most four lines until expanded. Agent text, shown as
+ * React text only. */
+export function FailureLog({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const long = text.split("\n").length > LOG_LINES || text.length > 320;
+  return (
+    <>
+      <pre id={id} className={open || !long ? "log" : "log clamped"}>
+        {text}
+      </pre>
+      {long && (
+        <button
+          type="button"
+          className="log-toggle"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
     </>
   );
 }
@@ -443,7 +477,8 @@ function FailureActions({
               disabled={busy}
               onClick={() => onSend({ action })}
             >
-              {label(action)}
+              {action === "retry" && <RefreshIcon size={14} />}
+              <span className="cap">{label(action)}</span>
             </button>
           ),
         )}

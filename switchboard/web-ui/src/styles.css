@@ -47,6 +47,19 @@
   --sub: #5e5a50;
   --send-idle: #dcd7c9;
   --send-idle-icon: #6b665a;
+  --card: #fbfaf6;
+  --raised: #f1efe8;
+  --border-strong: #9a9484;
+  --input-border: #7d786a;
+  --input-bg: #f1efe8;
+  --code-bg: #ece9df;
+  --code-text: #3c3489;
+  --log-bg: #f1efe8;
+  --err-edge: #e0b3a4;
+  --err-chip-bg: #f9e3dc;
+  --err-chip-text: #8a2b17;
+  --ring: rgb(91 83 184 / 30%);
+  --glow: rgb(127 119 221 / 0%);
   --shadow: 0 2px 8px rgb(0 0 0 / 22%);
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light dark;
@@ -57,14 +70,19 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1b1a;
-    --panel: #232220;
-    --text: #eeebe2;
-    --muted: #aba699;
-    --border: #2c2a28;
-    --control-border: #8a857a;
+    --bg: #0a0a0f;
+    --panel: #0f0f15;
+    --card: #16161e;
+    --raised: #1e1e28;
+    --text: #f4f4f8;
+    --muted: #9a9aa8;
+    --border: #24242e;
+    --border-strong: #34343f;
+    --input-border: #24242e;
+    --input-bg: #16161e;
+    --control-border: #6a6a7c;
     --accent: #f0916d;
-    --on-accent: #1c1b1a;
+    --on-accent: #0a0a0f;
     --accent-soft: #3a2a22;
     --ok: #6fd0a9;
     --ok-soft: #1f3029;
@@ -74,7 +92,7 @@
     --focus: #f0916d;
     --notice-bg: #35290f;
     --alert-bg: #3b221d;
-    --mine: #168564;
+    --mine: #178665;
     --on-mine: #ffffff;
     --lav: #b4aef2;
     --lav-soft: #2d2a47;
@@ -88,13 +106,21 @@
     --nav-active-bg: #2c2c2e;
     --nav-active-text: #f2f2f7;
     --nav-underline: #1d9e75;
-    --chip-bg: #1c1c1e;
-    --chip-border: #3a3a3c;
+    --chip-bg: #16161e;
+    --chip-border: #34343f;
     --chip-name: #f2f2f7;
-    --faint: #89898c;
-    --sub: #8e8e93;
+    --faint: #888896;
+    --sub: #9a9aa8;
     --send-idle: #3a3a3c;
     --send-idle-icon: #8e8e93;
+    --code-bg: #1e1e28;
+    --code-text: #cecbf6;
+    --log-bg: #0a0a0f;
+    --err-edge: #4a1b0c;
+    --err-chip-bg: #4a1b0c;
+    --err-chip-text: #f5c4b3;
+    --ring: rgb(127 119 221 / 30%);
+    --glow: rgb(127 119 221 / 6%);
     --shadow: 0 2px 10px rgb(0 0 0 / 50%);
   }
 }
@@ -226,6 +252,93 @@ section,
 
 .card {
   margin: 8px 0;
+}
+
+/* Run failed: an error-styled card (chat polish 2). */
+.card.question.failure {
+  border: 1px solid var(--err-edge);
+  background: var(--card);
+}
+
+.card.failure > header.row {
+  gap: 10px;
+}
+
+.alert-circle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--err-chip-bg);
+  color: var(--err-chip-text);
+}
+
+.card.failure .question-title {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.pill.err {
+  background: var(--err-chip-bg);
+  color: var(--err-chip-text);
+}
+
+.card.failure header.row a {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--faint);
+  text-decoration: none;
+}
+
+.card.failure header.row a:hover {
+  text-decoration: underline;
+}
+
+pre.log {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--log-bg);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+pre.log.clamped {
+  max-height: calc(4 * 1.5 * 13px + 10px);
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+button.log-toggle {
+  min-height: 28px;
+  padding: 0 4px;
+  margin-bottom: 8px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.card.failure .actions button {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 13px;
+  background: transparent;
+}
+
+.cap {
+  display: inline-block;
+}
+
+.cap::first-letter {
+  text-transform: uppercase;
 }
 
 .card.focused {
@@ -373,6 +486,7 @@ pre.input {
 /* Chat UI: a full-height column (header, scrolling thread, docked composer).
    Only the thread scrolls; the page does not. */
 .chat {
+  background: radial-gradient(ellipse 60% 220px at 50% 0, var(--glow), transparent 100%), var(--panel);
   display: flex;
   flex-direction: column;
   height: calc(100dvh - var(--top-h, 96px) - 24px);
@@ -461,7 +575,8 @@ pre.input {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 12px 8px;
+  padding: 8px 12px 8px;
+  scroll-padding-top: 48px;
 }
 
 .chat-scroll > button {
@@ -488,19 +603,35 @@ pre.input {
 .messages li.day {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
-  justify-content: center;
+  align-items: center;
+  gap: 12px;
   margin: 12px 0 4px;
-  padding: 4px 0;
+  padding: 6px 0;
   background: var(--panel);
 }
 
+.messages li.day::before,
+.messages li.day::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
 .messages li.day button {
-  min-height: 44px;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  color: var(--muted);
+  min-height: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+@media (pointer: coarse) {
+  .messages li.day button {
+    min-height: 44px;
+  }
 }
 
 .messages li.unread-divider {
@@ -530,25 +661,36 @@ pre.input {
   margin-top: 12px;
 }
 
-/* Your messages: solid mint bubbles on the right. */
+/* Your messages: a solid mint bubble on the right; the time sits under it. */
 .messages li.mine {
   align-self: flex-end;
   max-width: 85%;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.messages li.mine .msg-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 100%;
+}
+
+.messages li.mine .msg-text {
   background: var(--mine);
   color: var(--on-mine);
-  border-radius: 20px;
+  padding: 8px 14px;
+  border-radius: 16px 16px 4px 16px;
 }
 
-.messages li.mine .msg-meta {
-  color: var(--on-mine);
-}
-
-.messages li.mine:not(.first) {
-  border-top-right-radius: 6px;
-}
-
-.messages li.mine:not(.last) {
-  border-bottom-right-radius: 6px;
+.msg-when {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--faint);
+  text-align: right;
 }
 
 /* The orchestrator's replies: plain text beside a round lavender avatar. */
@@ -628,14 +770,10 @@ button.ghost:hover {
   }
 }
 
-.messages li.mine.failed {
+.messages li.mine.failed .msg-text {
   background: var(--alert-bg);
   color: var(--text);
-  border-color: var(--danger);
-}
-
-.messages li.mine.failed .msg-meta {
-  color: var(--muted);
+  border: 1px solid var(--danger);
 }
 
 .messages li.hit {
@@ -711,6 +849,10 @@ button.ghost:hover {
 }
 
 .msg-text .markdown :not(pre) > code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--code-text);
   font-family: var(--mono);
   font-size: 0.9em;
 }
@@ -752,19 +894,30 @@ mark {
   outline: 1px solid var(--warn);
 }
 
-.jump {
+.jump-wrap {
   position: absolute;
-  right: 16px;
-  bottom: 12px;
+  inset: auto 0 12px;
   z-index: 2;
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  max-width: 780px;
+  margin-inline: auto;
+  pointer-events: none;
+}
+
+.jump {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   justify-content: center;
   border-radius: 50%;
-  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  background: var(--raised);
   box-shadow: var(--shadow);
+  pointer-events: auto;
 }
 
 .jump-count {
@@ -827,13 +980,14 @@ mark {
   margin: 8px auto;
   margin-bottom: max(8px, env(safe-area-inset-bottom));
   padding: 6px 6px 6px 18px;
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--input-border);
   border-radius: 28px;
-  background: var(--bg);
+  background: var(--input-bg);
 }
 
 .composer:focus-within {
-  border-color: var(--focus);
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--ring);
 }
 
 .composer textarea {

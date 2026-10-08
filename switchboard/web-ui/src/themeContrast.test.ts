@@ -124,8 +124,12 @@ const TEXT_PAIRS: [string, string[]][] = [
   ["--danger", SURFACES],
   ["--lav", ["--bg", "--panel", "--lav-soft"]],
   // chat polish: timestamps and the parent path (--faint), subtitles (--sub)
-  ["--faint", ["--bg", "--panel", "--chip-bg"]],
-  ["--sub", ["--bg", "--panel", "--chip-bg"]],
+  ["--faint", ["--bg", "--panel", "--chip-bg", "--card", "--raised"]],
+  ["--sub", ["--bg", "--panel", "--chip-bg", "--card", "--raised"]],
+  ["--text", ["--card", "--raised", "--log-bg", "--err-chip-bg"]],
+  ["--muted", ["--card", "--raised", "--log-bg"]],
+  ["--code-text", ["--code-bg"]],
+  ["--err-chip-text", ["--err-chip-bg"]],
   ["--chip-name", ["--chip-bg"]],
   ["--honey-text", ["--honey-bg", "--pill-bg"]],
   ["--nav-active-text", ["--nav-active-bg"]],
@@ -204,8 +208,8 @@ test("the light page is soft: neither stark white nor dark", () => {
   expect(hex(light["--panel"]!, light).toLowerCase()).not.toBe("#ffffff");
   expect(luminance(bg)).toBeGreaterThan(0.75);
   expect(luminance(bg)).toBeLessThan(0.95);
-  // The dark page is warm charcoal, not black.
-  expect(luminance(hex(dark["--bg"]!, dark))).toBeGreaterThan(0.01);
+  // The dark page is near-black with a blue tint (#0a0a0f), not pure black.
+  expect(luminance(hex(dark["--bg"]!, dark))).toBeGreaterThan(0.002);
 });
 
 test("no colour literal outside the fence; dark mode follows the device", () => {
@@ -215,7 +219,7 @@ test("no colour literal outside the fence; dark mode follows the device", () => 
 });
 
 test("your messages are solid mint; the orchestrator's replies have no bubble", () => {
-  const mine = /\.messages li\.mine[^{]*\{[^}]*background:\s*(var\(--[a-z-]+\))/.exec(css);
+  const mine = /\.messages li\.mine \.msg-text\s*\{[^}]*background:\s*(var\(--[a-z-]+\))/.exec(css);
   expect(mine?.[1]).toBe("var(--mine)");
   const theirs = /\.messages li\.theirs[^{]*\{[^}]*\}/.exec(css);
   expect(theirs?.[0]).not.toMatch(/background/);
@@ -246,15 +250,43 @@ test("chat polish: the dark tokens are the operator's hexes (spec values that pa
   expect(dark["--nav-active-bg"]).toBe("#2c2c2e");
   expect(dark["--nav-active-text"]).toBe("#f2f2f7");
   expect(dark["--nav-underline"]).toBe("#1d9e75");
-  expect(dark["--chip-bg"]).toBe("#1c1c1e");
-  expect(dark["--chip-border"]).toBe("#3a3a3c");
+  expect(dark["--chip-bg"]).toBe("#16161e");
+  expect(dark["--chip-border"]).toBe("#34343f");
   expect(dark["--chip-name"]).toBe("#f2f2f7");
-  expect(dark["--sub"]).toBe("#8e8e93");
+  expect(dark["--sub"]).toBe("#9a9aa8");
   expect(dark["--send-idle"]).toBe("#3a3a3c");
   expect(dark["--send"]).toBe("#d85a30");
-  // spec #636366 is 2.65:1 on the card; #89898c is the nearest grey that passes 4.5:1
-  expect(ratio("#636366", "#232220")).toBeLessThan(4.5);
-  expect(dark["--faint"]).toBe("#89898c");
+  // spec #5e5e6b is 2.8:1 on the card; #888896 is the nearest grey that passes 4.5:1 on every surface
+  expect(ratio("#5e5e6b", "#16161e")).toBeLessThan(4.5);
+  expect(dark["--faint"]).toBe("#888896");
+});
+
+test("chat polish 2: the deep-space dark palette (spec hexes kept where they pass)", () => {
+  const expected: Record<string, string> = {
+    "--bg": "#0a0a0f",
+    "--panel": "#0f0f15",
+    "--card": "#16161e",
+    "--raised": "#1e1e28",
+    "--border": "#24242e",
+    "--border-strong": "#34343f",
+    "--input-border": "#24242e",
+    "--text": "#f4f4f8",
+    "--muted": "#9a9aa8",
+    "--code-bg": "#1e1e28",
+    "--code-text": "#cecbf6",
+    "--log-bg": "#0a0a0f",
+    "--err-edge": "#4a1b0c",
+    "--err-chip-bg": "#4a1b0c",
+    "--err-chip-text": "#f5c4b3",
+  };
+  for (const [k, v] of Object.entries(expected)) expect(dark[k], k).toBe(v);
+  // spec #178a66 with white is 4.32:1; #178665 is the nearest deeper mint that passes
+  expect(ratio("#ffffff", "#178a66")).toBeLessThan(4.5);
+  expect(dark["--mine"]).toBe("#178665");
+  // accents are kept
+  expect(dark["--send"]).toBe("#d85a30");
+  expect(dark["--nav-underline"]).toBe("#1d9e75");
+  expect(dark["--honey"]).toBe("#ef9f27");
 });
 
 test("the nav: active tab is neutral with a mint underline; no coral in the nav", () => {

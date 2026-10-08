@@ -404,19 +404,21 @@ export function Chat() {
           </ol>
         </div>
         {!scroll.atBottom && (
-          <button
-            type="button"
-            className="jump"
-            aria-label={`Latest${unseen > 0 ? ` · ${unseen} new` : ""}`}
-            onClick={scroll.jumpToLatest}
-          >
-            <ArrowDownIcon />
-            {unseen > 0 && (
-              <span className="jump-count" aria-hidden="true">
-                {unseen}
-              </span>
-            )}
-          </button>
+          <div className="jump-wrap">
+            <button
+              type="button"
+              className="jump"
+              aria-label={`Latest${unseen > 0 ? ` · ${unseen} new` : ""}`}
+              onClick={scroll.jumpToLatest}
+            >
+              <ArrowDownIcon />
+              {unseen > 0 && (
+                <span className="jump-count" aria-hidden="true">
+                  {unseen}
+                </span>
+              )}
+            </button>
+          </div>
         )}
       </div>
       <div className="sr-only" aria-live="polite">
