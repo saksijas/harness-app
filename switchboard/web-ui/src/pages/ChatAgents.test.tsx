@@ -59,7 +59,7 @@ test("the panel is on /chat (redirected to /), not on /agents", async () => {
   chat.unmount();
   routes();
   renderPage(<App />, { path: "/agents", route: "/*" }); // repolish Task 4
-  expect(await screen.findByRole("heading", { name: "Inbox" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Agents" })).toBeInTheDocument();
   expect(screen.queryByRole("complementary")).toBeNull();
   expect(screen.queryByPlaceholderText("Message the orchestrator…")).toBeNull();
 });

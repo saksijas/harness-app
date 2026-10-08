@@ -23,7 +23,7 @@ import { stackReviewItem, stackSummary } from "../test/stackFixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { keysFor } from "../live/LiveEvents";
 import { NewTask } from "./NewTask";
-import { Overview } from "./Overview";
+import { Inbox } from "../components/Inbox"; // repolish Task 5: Agents no longer mounts it
 import { TaskDetail } from "./TaskDetail";
 
 test("Ready to inspect lists completed stack reviews linking to their page", async () => {
@@ -44,7 +44,7 @@ test("Ready to inspect lists completed stack reviews linking to their page", asy
         ],
       }),
   });
-  renderPage(<Overview />);
+  renderPage(<Inbox overview={overview()} />);
   const ready = await screen.findByRole("region", { name: "Ready to inspect" });
   const link = await within(ready).findByRole("link", { name: "Stack review: octo/app #11 → #12 → #13" });
   expect(link).toHaveAttribute("href", "/stack-reviews/sr_1");
@@ -59,7 +59,7 @@ test("an older inbox payload without stack_reviews still renders", async () => {
     "GET /api/overview": () => json(overview()),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
   });
-  renderPage(<Overview />);
+  renderPage(<Inbox overview={overview()} />);
   const ready = await screen.findByRole("region", { name: "Ready to inspect" });
   expect(within(ready).getByText("Nothing to inspect.")).toBeInTheDocument();
 });

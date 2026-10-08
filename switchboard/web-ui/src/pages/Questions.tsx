@@ -53,7 +53,7 @@ export function Questions() {
   if (inbox.isError) return <p role="alert">{inbox.error.message}</p>;
   return (
     <section aria-labelledby="questions-heading">
-      <h2 id="questions-heading">Waiting on you ({questions.length})</h2>
+      <h2 id="questions-heading">Inbox</h2>{/* repolish Task 5 */}
       {notices.length > 0 && (
         <section aria-label="Not answered" className="card">
           {notices.map((notice) => (
@@ -71,7 +71,7 @@ export function Questions() {
           ))}
         </section>
       )}
-      {questions.length === 0 && <p className="muted">Nothing waiting.</p>}
+      {questions.length === 0 && <p className="muted">You're all caught up.</p>}
       <p className="muted small hint">
         <kbd>j</kbd>/<kbd>k</kbd> select · <kbd>a</kbd> allow · <kbd>d</kbd> deny
       </p>

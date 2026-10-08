@@ -99,7 +99,8 @@ export const RefreshIcon = ({ size = 14 }: { size?: number }) => (
 // repolish Task 2: the status icons, looked up by name (StatusRing).
 export type IconName =
   | "dots" | "spinner" | "hand" | "moon" | "alert" | "eye" | "check" | "clock" | "pause"
-  | "chat" | "inbox" | "agents" | "settings"; // repolish Task 4
+  | "chat" | "inbox" | "agents" | "settings" // repolish Task 4
+  | "chevron"; // repolish Task 5
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -184,6 +185,14 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
         </Icon>
       );
     // end repolish Task 4
+    // repolish Task 5
+    case "chevron":
+      return (
+        <Icon size={size}>
+          <path d="M9 6l6 6-6 6" />
+        </Icon>
+      );
+    // end repolish Task 5
   }
 }
 // end repolish Task 2
