@@ -12,6 +12,10 @@ import { roleName, statusOf, type Status } from "../lib/status"; // repolish Tas
 import type { ActiveRun } from "../api/types"; // repolish Task 5
 import { step, useHotkeys } from "../lib/hotkeys";
 
+// repolish Task 5
+const NEEDS: Status[] = ["needs_you", "stuck"];
+// end repolish Task 5
+
 export function Agents() {
   const overview = useOverview();
   const client = useQueryClient();
@@ -49,7 +53,6 @@ export function Agents() {
     (run) => !needle || `${run.title} ${run.id} ${run.status}`.toLowerCase().includes(needle),
   );
   // repolish Task 5: each run once; Needs you first, then Working.
-  const NEEDS: Status[] = ["needs_you", "stuck"];
   const needs = runs.filter((r) => NEEDS.includes(statusOf(r)));
   const working = runs.filter((r) => !NEEDS.includes(statusOf(r)));
   const ordered = [...needs, ...working];
@@ -73,7 +76,8 @@ export function Agents() {
   const data = overview.data;
 
   // repolish Task 5
-  const empty = ordered.length === 0 && data.queue.length === 0 && data.drafts.length === 0;
+  const noMatch = needle !== "" && ordered.length === 0 && data.runs.length > 0;
+  const empty = !noMatch && ordered.length === 0 && data.queue.length === 0 && data.drafts.length === 0;
   const row = (run: ActiveRun) => {
     const name = run.title || run.id;
     return (
@@ -113,6 +117,7 @@ export function Agents() {
           if (event.key === "Escape") event.currentTarget.blur();
         }}
       />
+      {noMatch && <p className="muted">No agents match.</p>}
       {empty && <p className="muted">Nothing running. Start a task with +.</p>}
       {needs.length > 0 && (
         <section aria-labelledby="needs-heading">

@@ -2279,6 +2279,7 @@ table.accounts .fix-command {
 /* repolish Task 5: the Agents page, one column of status sections */
 .agents-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s4);
   max-width: 720px;
   margin-inline: auto;
@@ -2300,6 +2301,7 @@ table.accounts .fix-command {
   justify-content: center;
   font-size: var(--fs-lg);
 }
+.agents-page > section,
 .agents-page ul.runs li {
   min-width: 0;
 }
