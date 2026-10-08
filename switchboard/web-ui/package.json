@@ -23,11 +23,13 @@
     "e2e:m5": "pnpm run build && playwright test -c playwright.m5.config.ts"
   },
   "dependencies": {
+    "@radix-ui/react-dialog": "1.1.23",
     "@tanstack/react-query": "5.104.0",
     "openapi-fetch": "0.17.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-router": "8.4.0"
+    "react-router": "8.4.0",
+    "vaul": "1.1.2"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

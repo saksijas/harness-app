@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import { useOverview } from "../api/queries";
 import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
+import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
 
 // repolish Task 4: four places. Detail pages keep their parent tab active.
 const TABS: { to: string; label: string; icon: IconName; owns: (p: string) => boolean }[] = [
@@ -67,6 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop();
   const status = useLiveStatus();
   return (
+    <NewTaskProvider>
     <div className={desktop ? "shell shell-desktop" : "shell shell-phone"}>
       {/* a div, not <aside>: the Chat page's agents panel is the page's only "complementary" */}
       {desktop && (
@@ -89,6 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </footer>
       )}
     </div>
+    </NewTaskProvider>
   );
 }
 // end repolish Task 4

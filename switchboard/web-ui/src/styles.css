@@ -2275,3 +2275,25 @@ table.accounts .fix-command {
 .conn-banner { padding: var(--s2) var(--s4); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
 @keyframes pulse { 50% { opacity: .35; } }
 /* end repolish Task 4 */
+/* repolish Task 6 */
+.sheet-overlay { position: fixed; inset: 0; z-index: 40; background: var(--scrim); }
+.new-sheet {
+  position: fixed; z-index: 41; display: flex; flex-direction: column;
+  background: var(--surface-1); color: var(--text); border: 1px solid var(--border);
+  box-shadow: var(--shadow); outline: none;
+}
+.sheet-bottom {
+  left: 0; right: 0; bottom: 0; max-height: 96dvh;
+  border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: var(--safe-b);
+}
+.sheet-right { top: 0; right: 0; bottom: 0; width: min(520px, 100vw); }
+.sheet-title { margin: 0; padding: var(--s4) var(--s4) var(--s2); font-size: var(--fs-lg); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--s4) var(--s4); }
+.composer-plus {
+  flex: none; align-self: flex-end; width: var(--tap); height: var(--tap); padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-left: -12px; border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--text-2); font-size: var(--fs-lg); line-height: 1;
+}
+.composer-plus:hover { color: var(--text); background: var(--surface-3); }
+/* end repolish Task 6 */

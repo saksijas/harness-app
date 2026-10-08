@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, refusalOf, unwrap } from "../api/client";
 import { usePersonas, useRepoSetup, useRepos } from "../api/queries";
@@ -43,19 +43,45 @@ function skillHint(
     : `, but ${name} cannot see it, so the persona's own skills are used.`;
 }
 
-export function NewTask() {
+// repolish Task 6: the form's fields can live in the sheet's provider, so a
+// closed sheet keeps the half-written task.
+export interface NewTaskDraft {
+  title: string;
+  repo: string;
+  body: string;
+  mode: Mode | null; // null: the ?mode= link, else Code
+  personaId: string;
+}
+export const EMPTY_DRAFT: NewTaskDraft = { title: "", repo: "", body: "", mode: null, personaId: "" };
+// end repolish Task 6
+
+export function NewTask({
+  onDone,
+  draft: sharedDraft,
+  setDraft: setSharedDraft,
+}: {
+  onDone?: (taskId: string) => void; // repolish Task 6
+  draft?: NewTaskDraft;
+  setDraft?: Dispatch<SetStateAction<NewTaskDraft>>;
+} = {}) {
   const navigate = useNavigate();
   const repos = useRepos();
   const personas = usePersonas(false);
-  const [title, setTitle] = useState("");
-  const [repo, setRepo] = useState("");
-  const [body, setBody] = useState("");
+  // repolish Task 6
+  const local = useState<NewTaskDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = sharedDraft && setSharedDraft ? [sharedDraft, setSharedDraft] : local;
+  const { title, repo, body, personaId } = draft;
+  const setTitle = (title: string) => setDraft((d) => ({ ...d, title }));
+  const setRepo = (repo: string) => setDraft((d) => ({ ...d, repo }));
+  const setBody = (body: string) => setDraft((d) => ({ ...d, body }));
+  const setPersonaId = (personaId: string) => setDraft((d) => ({ ...d, personaId }));
+  const setMode = (mode: Mode) => setDraft((d) => ({ ...d, mode }));
+  // end repolish Task 6
   // M4b final fix 7: `?mode=review_stack&prs=...` opens a prefilled stack request.
   const [params] = useSearchParams();
-  const [mode, setMode] = useState<Mode>(() =>
-    MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code",
-  );
-  const [personaId, setPersonaId] = useState("");
+  const mode: Mode =
+    draft.mode ??
+    (MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code");
   const choices = personasForMode(personas.data ?? [], mode);
   // A persona that left the list (archived, or another mode) is never sent;
   // the form says so (`lost`) instead of falling back silently.
@@ -129,7 +155,8 @@ export function NewTask() {
         setRefused(task);
         return;
       }
-      void navigate(`/tasks/${task.id}`);
+      if (onDone) onDone(task.id); // repolish Task 6: only after the request resolved
+      else void navigate(`/tasks/${task.id}`);
     },
   });
   const ready = title.trim() !== "" && repoAlias !== "" && !noPersona;
@@ -137,7 +164,7 @@ export function NewTask() {
 
   return (
     <section aria-labelledby="new-heading">
-      <h2 id="new-heading">New task</h2>
+      <h2 id="new-heading" className={onDone ? "sr-only" : undefined}>New task</h2> {/* repolish Task 6: the sheet shows its own title */}
       <form
         onSubmit={(event) => {
           event.preventDefault();

@@ -2,7 +2,6 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AppShell } from "./components/AppShell"; // repolish Task 4
 import { ChatPage } from "./pages/ChatPage"; // chat-agents
 import { Overview } from "./pages/Overview";
-import { NewTask } from "./pages/NewTask";
 import { Personas } from "./pages/Personas";
 import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage, Questions } from "./pages/Questions";
@@ -27,7 +26,7 @@ export function App() {
         <Route path="/questions" element={<Redirect to="/inbox" />} />
         <Route path="/questions/:questionId" element={<QuestionPage />} />
         <Route path="/runs/:runId" element={<RunDetail />} />
-        <Route path="/tasks/new" element={<NewTask />} />
+        <Route path="/tasks/new" element={<ChatPage />} /> {/* repolish Task 6: the sheet opens over the chat */}
         <Route path="/tasks/:taskId" element={<TaskDetail />} />
         <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
         <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
