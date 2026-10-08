@@ -224,9 +224,21 @@ test("scrolled up, a new reply does not move the view; Latest brings it back", a
   expect(scroller().scrollTop).toBe(100); // not moved
   const latest = screen.getByRole("button", { name: /Latest/ });
   expect(latest).toHaveAccessibleName("Latest · 1 new");
-  await userEvent.click(latest);
+  // The button floats in the centred column and carries the unread count.
+  expect(latest.parentElement).toHaveClass("jump-wrap");
+  expect(latest.querySelector(".jump-count")).toHaveTextContent("1");
+  messages = [...messages, message({ id: "m_4", direction: "orch_to_user", text: "four", created_at: ago(0) })];
+  act(() =>
+    latestSource().emit(
+      event({ id: 71, subject_type: "message", subject_id: "m_4", kind: "message.recorded", data: {} }),
+    ),
+  );
+  expect(await screen.findByText("four")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Latest/ })).toHaveAccessibleName("Latest · 2 new");
+  expect(screen.getByRole("button", { name: /Latest/ }).querySelector(".jump-count")).toHaveTextContent("2");
+  await userEvent.click(screen.getByRole("button", { name: /Latest/ }));
   expect(scroller().scrollTop).toBe(1000);
-  expect(screen.queryByRole("button", { name: /Latest/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Latest/ })).toBeNull(); // back at the bottom: count resets
 });
 
 test("at the bottom, a new reply keeps the view pinned to the end", async () => {
@@ -363,15 +375,16 @@ test("a group shows its sender and time once; the channel is never the raw name"
   renderPage(<Chat />);
   await screen.findByText("from my phone");
   const list = screen.getByRole("list", { name: "Conversation" });
-  // "You" once for the group of two; the label of the second is for screen readers only.
-  expect(within(list).getAllByText("You")).toHaveLength(2); // group of two, then the phone message
+  // Your bubbles carry no "You" and no time inside them; the time sits under the group's last bubble.
+  expect(within(list).queryByText("You")).toBeNull();
   expect(within(list).getAllByText("Orchestrator")).toHaveLength(1);
-  // One time per group, on the name row: [first, second], [reply], [phone] = 3 times, not 4.
+  // One time per group: [first, second] (under the second), [reply], [phone] = 3 times, not 4.
   const times = list.querySelectorAll("time");
   expect(times).toHaveLength(3);
-  expect(times[0]).toHaveAttribute("datetime", t1);
-  expect(times[0]!.textContent).toBe(clock(t1));
-  expect(times[0]!.parentElement).toHaveTextContent("You");
+  expect(times[0]).toHaveAttribute("datetime", t2);
+  expect(times[0]!.textContent).toBe(clock(t2));
+  expect(times[0]).toHaveClass("msg-when");
+  expect(times[0]!.closest(".msg-text")).toBeNull();
   expect(times[0]).toHaveAttribute("title");
   // Telegram is a quiet tag; `api` and `web` never show.
   expect(within(list).getByText(/via Telegram/)).toBeInTheDocument();

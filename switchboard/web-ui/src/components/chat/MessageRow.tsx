@@ -84,7 +84,7 @@ export function MessageRow({
         <span className="avatar-slot">{first && <span className="avatar"><SparkleIcon size={18} /></span>}</span>
       )}
       <div className="msg-body">
-      {first ? (
+      {first && !message.mine ? (
         <p className="msg-meta who">
           <span className="who-name">{who}</span>
           <time className="when-inline" dateTime={message.at} title={fullStamp(message.at)}>
@@ -102,6 +102,12 @@ export function MessageRow({
         <button type="button" className="msg-fold" aria-expanded={!folded} onClick={onToggleFold}>
           {folded ? "Show more" : "Show less"}
         </button>
+      )}
+      {message.mine && last && (
+        <time className="msg-when" dateTime={message.at} title={fullStamp(message.at)}>
+          {clock(message.at)}
+          {via && ` ${via.replace(" · ", "· ")}`}
+        </time>
       )}
       {send && send.status !== "failed" && <p className="msg-state">Sending…</p>}
       {send?.status === "failed" && (

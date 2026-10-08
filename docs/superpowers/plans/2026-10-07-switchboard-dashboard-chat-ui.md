@@ -193,3 +193,26 @@ agent rows, no embedded chat and no Agents/Chat tabs; `Dashboard.tsx` and its te
 only on the Chat tab, so `a` / `d` are live only there and `j` / `k` / `/` / Enter still work on the Inbox.
 The Inbox is a 1100px centred grid with 14px cards, the same badge and tab tokens, and status chips:
 honey waiting, mint working, coral failed.
+
+## Chat polish 2 (2026-10-07)
+
+Dark mode only; light keeps its look (new tokens get light values equal to the old surfaces). Spec -> used:
+
+| Token | Spec | Used | Why |
+| --- | --- | --- | --- |
+| page `--bg` | #0A0A0F | #0a0a0f | kept |
+| chat panel `--panel` | #0F0F15 | #0f0f15 | kept |
+| cards, input, code `--card`/`--chip-bg` | #16161E | #16161e | kept |
+| raised/hover `--raised` | #1E1E28 | #1e1e28 | kept |
+| borders | #24242E / #34343F | #24242e / #34343f | kept |
+| text | #F4F4F8 | #f4f4f8 | kept |
+| secondary `--muted`/`--sub` | #9A9AA8 | #9a9aa8 | kept (6.5:1 on cards) |
+| muted `--faint` (timestamps, divider text) | #5E5E6B | #888896 | spec is 3.1:1 on the page and 2.8:1 on cards; #888896 is the nearest grey passing 4.5:1 on every surface incl. raised |
+| user bubble `--mine` | #178A66 | #178665 | white on spec is 4.32:1; #178665 is 4.53:1 |
+| `--control-border` (buttons, not the input) | n/a | #6a6a7c | old warm grey replaced by a cool one, still 3:1 |
+| input resting border `--input-border` | #24242E | #24242e | kept as specified; this is below 3:1 non-text contrast, a deliberate operator choice (the focus ring and placeholder carry the affordance) |
+| inline code `--code-bg`/`--code-text` | #1E1E28 / #CECBF6 | same | kept (10.6:1) |
+| error card edge/chip | #4A1B0C / #F5C4B3 | same | kept (9.2:1) |
+| accents mint/lavender/coral/honey | unchanged | unchanged | |
+
+Orchestrator prompt: one line asks for backticks around config keys, file names, commands and identifiers. Markdown: `_`/`__` only open or close emphasis at a word edge.

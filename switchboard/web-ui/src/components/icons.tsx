@@ -81,3 +81,17 @@ export const FileIcon = ({ size = 16 }: { size?: number }) => (
     <path d="M14 3v5h5" />
   </Icon>
 );
+
+export const AlertIcon = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M12 3l10 18H2z" />
+    <path d="M12 10v5M12 18.5v.01" />
+  </Icon>
+);
+
+export const RefreshIcon = ({ size = 14 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M20 11a8 8 0 0 0-14-4.5L4 9M4 4v5h5" />
+    <path d="M4 13a8 8 0 0 0 14 4.5L20 15M20 20v-5h-5" />
+  </Icon>
+);

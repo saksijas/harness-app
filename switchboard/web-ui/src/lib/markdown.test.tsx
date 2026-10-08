@@ -77,3 +77,24 @@ test("an unclosed fence and unclosed emphasis keep every character", () => {
   expect(container.textContent).toContain("a *b and `c");
   expect(container.querySelector("pre")?.textContent).toBe("last line");
 });
+
+test("intraword underscores never create italics", () => {
+  const { container } = render(
+    <Markdown text={"Set remote_plugin and browser_use, plus snake_case_word here. _real emphasis_ and __bold__ work."} />,
+  );
+  expect(container.querySelectorAll("em")).toHaveLength(1);
+  expect(container.querySelector("em")?.textContent).toBe("real emphasis");
+  expect(container.querySelector("strong")?.textContent).toBe("bold");
+  expect(container.textContent).toContain("remote_plugin and browser_use");
+  expect(container.textContent).toContain("snake_case_word");
+});
+
+test("backtick code renders as a code element and hostile input stays inert", () => {
+  const { container } = render(
+    <Markdown text={"Use `remote_plugin` ok. `<img src=x onerror=alert(1)>` _<script>x</script>_ [x](javascript:alert(1))"} />,
+  );
+  expect(container.querySelector("code")?.textContent).toBe("remote_plugin");
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("script")).toBeNull();
+  expect(container.querySelector("a")).toBeNull();
+});
