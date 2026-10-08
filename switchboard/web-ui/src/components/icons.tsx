@@ -99,7 +99,8 @@ export const RefreshIcon = ({ size = 14 }: { size?: number }) => (
 // repolish Task 2: the status icons, looked up by name (StatusRing).
 export type IconName =
   | "dots" | "spinner" | "hand" | "moon" | "alert" | "eye" | "check" | "clock" | "pause"
-  | "chat" | "inbox" | "agents" | "settings"; // repolish Task 4
+  | "chat" | "inbox" | "agents" | "settings" // repolish Task 4
+  | "chevron" | "say" | "read" | "search" | "edit" | "run" | "web" | "helper" | "play" | "question" | "plan" | "dot" | "tool"; // repolish Task 10
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -184,6 +185,86 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
         </Icon>
       );
     // end repolish Task 4
+    // repolish Task 10
+    case "chevron":
+      return (
+        <Icon size={size}>
+          <path d="M9 6l6 6-6 6" />
+        </Icon>
+      );
+    case "say":
+      return (
+        <Icon size={size}>
+          <path d="M4 5h16v11H9l-5 4z" />
+        </Icon>
+      );
+    case "read":
+      return (
+        <Icon size={size}>
+          <path d="M6 3h9l4 4v14H6zM14 3v5h5" />
+        </Icon>
+      );
+    case "search":
+      return (
+        <Icon size={size}>
+          <circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" />
+        </Icon>
+      );
+    case "edit":
+      return (
+        <Icon size={size}>
+          <path d="M4 20l4-1 11-11-3-3L5 16z" />
+        </Icon>
+      );
+    case "run":
+      return (
+        <Icon size={size}>
+          <path d="M5 7l5 5-5 5M12 18h7" />
+        </Icon>
+      );
+    case "web":
+      return (
+        <Icon size={size}>
+          <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+        </Icon>
+      );
+    case "helper":
+      return (
+        <Icon size={size}>
+          <circle cx="9" cy="8" r="3" /><path d="M3 20a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6M21 20a5 5 0 0 0-4-5" />
+        </Icon>
+      );
+    case "play":
+      return (
+        <Icon size={size}>
+          <path d="M8 5l11 7-11 7z" />
+        </Icon>
+      );
+    case "question":
+      return (
+        <Icon size={size}>
+          <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" />
+        </Icon>
+      );
+    case "plan":
+      return (
+        <Icon size={size}>
+          <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
+        </Icon>
+      );
+    case "dot":
+      return (
+        <Icon size={size}>
+          <circle cx="12" cy="12" r="2" />
+        </Icon>
+      );
+    case "tool":
+      return (
+        <Icon size={size}>
+          <path d="M14.5 6a4 4 0 0 0-4.5 5L4 17l3 3 6-6a4 4 0 0 0 5-4.5l-2.5 2.5-2.5-.5-.5-2.5z" />
+        </Icon>
+      );
+    // end repolish Task 10
   }
 }
 // end repolish Task 2
