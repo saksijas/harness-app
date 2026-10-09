@@ -4,6 +4,7 @@ import { useOverview } from "../api/queries";
 import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
 import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
+import { Toaster } from "sonner"; // repolish Task 15
 
 // repolish Task 4: four places. Detail pages keep their parent tab active.
 const TABS: { to: string; label: string; icon: IconName; owns: (p: string) => boolean }[] = [
@@ -36,7 +37,9 @@ export function useIsDesktop(): boolean {
 function Tabs() {
   const { pathname } = useLocation();
   const overview = useOverview();
-  const pending = overview.data?.pending_questions ?? 0;
+  // repolish Task 15: the badge is the Inbox's Needs you count (R5), not every pending question
+  const pending = overview.data?.needs_you ?? 0;
+  // end repolish Task 15
   const working = (overview.data?.runs ?? []).some((r) => r.status === "starting" || r.status === "running");
   return (
     <nav aria-label="Main">
@@ -67,6 +70,12 @@ const BANNER = {
 export function AppShell({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop();
   const status = useLiveStatus();
+  // repolish Task 15: the browser tab title shows the same count as the badge (R5)
+  const needsYou = useOverview().data?.needs_you ?? 0;
+  useEffect(() => {
+    document.title = needsYou > 0 ? `(${needsYou}) Switchboard` : "Switchboard";
+  }, [needsYou]);
+  // end repolish Task 15
   return (
     <NewTaskProvider>
     <div className={desktop ? "shell shell-desktop" : "shell shell-phone"}>
@@ -90,6 +99,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Tabs />
         </footer>
       )}
+      {/* repolish Task 15: one toaster (snooze and clear; errors stay in their row) */}
+      <Toaster position={desktop ? "bottom-right" : "top-center"} theme="dark" />
     </div>
     </NewTaskProvider>
   );

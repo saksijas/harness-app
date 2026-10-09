@@ -18,51 +18,46 @@ import { expect, test } from "vitest";
 import actionLabels from "../../../src/switchboard/channels/action_labels.json";
 import { keys, stackKeys } from "../api/queries";
 import { questionLabel } from "../components/QuestionCard";
-import { event, overview, persona, question, task } from "../test/fixtures";
-import { stackReviewItem, stackSummary } from "../test/stackFixtures";
+import { event, persona, question, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { keysFor } from "../live/LiveEvents";
 import { NewTask } from "./NewTask";
-import { Inbox } from "../components/Inbox"; // repolish Task 5: Agents no longer mounts it
+import { App } from "../App"; // repolish Task 15: the inbox is the one list at /inbox
+import { inboxItem } from "../test/fixtures"; // repolish Task 15
+import { renderApp } from "../test/utils"; // repolish Task 15
 import { TaskDetail } from "./TaskDetail";
 
-test("Ready to inspect lists completed stack reviews linking to their page", async () => {
-  mockApi({
-    "GET /api/overview": () => json(overview()),
-    "GET /api/inbox": () =>
-      json({
-        questions: [],
-        runs: [],
-        delivered: [],
-        stack_reviews: [
-          stackReviewItem(),
-          stackReviewItem({
-            id: "sr_2",
-            numbers: [7],
-            latest: stackSummary({ id: "ss_000000000009", freshness: "stale" }),
-          }),
-        ],
+// repolish Task 15: the one Inbox list (pages/Inbox.tsx) shows the server's
+// stack_review items (sb/inbox.py) under "Ready to review", findings and a
+// stale state in the detail (fix round 1). The old "payload
+// without stack_reviews" case has no counterpart (the items endpoint always
+// sends `items`).
+test("Ready to review lists completed stack reviews linking to their page", async () => {
+  renderApp(<App />, {
+    route: "/inbox",
+    inboxItems: [
+      inboxItem({
+        key: "stack_review:sr_1", kind: "stack_review", section: "ready", title: "Stack review finished",
+        detail: "octo/app #11, #12, #13 · 2 findings (1 critical)", role: "stack_review", href: "/stack-reviews/sr_1", primary: "Review",
+        run_id: null, question_id: null, task_id: null,
       }),
+      inboxItem({
+        key: "stack_review:sr_2", kind: "stack_review", section: "ready", title: "Stack review finished",
+        detail: "octo/app #7 · 0 findings · stale", role: "stack_review", href: "/stack-reviews/sr_2", primary: "Review",
+        run_id: null, question_id: null, task_id: null,
+      }),
+    ],
   });
-  renderPage(<Inbox overview={overview()} />);
-  const ready = await screen.findByRole("region", { name: "Ready to inspect" });
-  const link = await within(ready).findByRole("link", { name: "Stack review: octo/app #11 → #12 → #13" });
-  expect(link).toHaveAttribute("href", "/stack-reviews/sr_1");
-  expect(link.closest("li")).toHaveTextContent("2 findings (1 critical)");
-  const stale = within(ready).getByRole("link", { name: "Stack review: octo/app #7" });
-  expect(stale.closest("li")).toHaveTextContent("stale");
-  expect(within(ready).queryByText("Nothing to inspect.")).toBeNull();
+  const ready = await screen.findByRole("region", { name: "Ready to review" });
+  const rows = within(ready).getAllByRole("listitem");
+  expect(rows.map((r) => within(r).getByRole("link", { name: "Stack review finished" }).getAttribute("href"))).toEqual([
+    "/stack-reviews/sr_1",
+    "/stack-reviews/sr_2",
+  ]);
+  expect(rows[0]).toHaveTextContent("octo/app #11, #12, #13 · 2 findings (1 critical)"); // fix round 1: findings back
+  expect(rows[1]).toHaveTextContent("octo/app #7 · 0 findings · stale"); // fix round 1: stale back
 });
-
-test("an older inbox payload without stack_reviews still renders", async () => {
-  mockApi({
-    "GET /api/overview": () => json(overview()),
-    "GET /api/inbox": () => json({ questions: [], runs: [] }),
-  });
-  renderPage(<Inbox overview={overview()} />);
-  const ready = await screen.findByRole("region", { name: "Ready to inspect" });
-  expect(within(ready).getByText("Nothing to inspect.")).toBeInTheDocument();
-});
+// end repolish Task 15
 
 test("a stack task links its review, has no delivery timeline and no Queue", async () => {
   mockApi({

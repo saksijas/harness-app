@@ -185,7 +185,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     step: "3 Start admits the issue; plan v1 waits at the gate under Needs you",
     task_page: { ...started, url_is_task: taskUrl.startsWith("/app/tasks/") },
     after_finish: gateState,
-    needs_you: await needsYou.getByRole("listitem").getByRole("link").allInnerTexts(),
+    needs_you: await needsYou.locator(".inbox-title").allInnerTexts(), // repolish Task 15: row titles
     needs_you_detail: (await needsYou.getByRole("listitem").locator(".muted").allInnerTexts()).map(
       noAgo,
     ),
@@ -267,16 +267,22 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     delivery: await page.locator("#delivery-heading").innerText(),
   });
 
-  // 6. The inbox lists the PR under "Delivered"; nothing from Linear waits.
+  // 6. repolish Task 15: the inbox lists the delivery under "Ready to review"
+  //    (Review opens the task page and its PR link); nothing from Linear waits.
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
-  const delivered = page.getByRole("region", { name: "Delivered" });
-  await expect(delivered.getByRole("link", { name: "PR #1" })).toBeVisible();
-  await expect(needsYou.getByText("Nothing waits on you.")).toBeVisible();
+  const delivered = page.getByRole("region", { name: "Ready to review" });
+  const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
+  await expect(deliveryRow).toHaveCount(1);
+  await expect(needsYou).toHaveCount(0);
   await checkPage(page, "inbox delivered", pages);
+  const readyTitles = await delivered.locator(".inbox-title").allInnerTexts();
+  await deliveryRow.getByRole("link", { name: "Review" }).click();
+  await expect(page.getByRole("list", { name: "Delivery phases" }).getByRole("link", { name: "PR #1" })).toBeVisible();
   steps.push({
-    step: "6 the inbox lists the PR under Delivered",
-    delivered: await delivered.getByRole("listitem").getByRole("link").allInnerTexts(),
+    step: "6 the inbox lists the PR under Ready to review; Review opens it",
+    ready_to_review: readyTitles,
   });
+  // end repolish Task 15
 
   steps.push({ step: "7 every page fits the phone and kept Linear HTML as text", pages, dialogs });
   const result = await control(page.request, "/_test/finish", { steps });

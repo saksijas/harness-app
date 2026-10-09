@@ -163,6 +163,46 @@ def test_rp_inbox(tmp_path, monkeypatch):
         steps["routine_before_escalation"] = routine_row()
         w.call(escalate_routine, w.manager, routine, "over to you", by="core")
         steps["routine_after_escalation"] = routine_row()
+
+        # repolish Task 15 fix round 1 (Ruling C24): a workflow question says
+        # what waits (plan gate, stall, over budget); others stay generic. The
+        # questions are written straight into the delivered workflow's table:
+        # the list reads them as it reads any pending workflow question.
+        wf = w.workflow()["id"]
+        bodies = {
+            "q_wfplan": ("approval", {"gate": "plan", "actions": ["approve"]}),
+            "q_wfstall": ("failure", {"error_kind": "stalled", "actions": ["retry"]}),
+            "q_wfbudget": ("failure", {"error_kind": "budget", "actions": ["extend"]}),
+            "q_wfcycle": ("failure", {"error_kind": "cycle_cap", "actions": ["x"]}),
+        }
+
+        def write_question(qid: str, kind: str, body: dict) -> None:
+            w.core.conn.execute(
+                "INSERT INTO workflow_questions (id, workflow_id, step_id, kind,"
+                " body_json, status, created_at) VALUES (?, ?, NULL, ?, ?,"
+                " 'pending', ?)",
+                (qid, wf, kind, json.dumps(body), w.core.now()),
+            )
+
+        def cancel_question(qid: str) -> None:
+            w.core.conn.execute(
+                "UPDATE workflow_questions SET status = 'cancelled' WHERE id = ?",
+                (qid,),
+            )
+
+        titles = {}
+        for qid, (kind, body) in bodies.items():  # one pending per workflow
+            w.call(write_question, qid, kind, body)
+            got = [i for i in _items(w) if i["question_id"] == qid]
+            titles[qid] = [[i["kind"], i["title"]] for i in got]
+            w.call(cancel_question, qid)
+        steps["workflow_titles"] = titles
+        assert all(len(rows) == 1 for rows in titles.values()), titles
+        # the delivery row carries its PR's state (draft / not approved)
+        steps["delivery_detail"] = [
+            i["detail"] for i in _items(w) if i["kind"] == "delivery"
+        ]
+        # end repolish Task 15 fix round 1
     finally:
         if (hold := w.__dict__.get("brain_hold")) is not None:
             w.call(hold.set)

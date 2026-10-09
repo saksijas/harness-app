@@ -39,10 +39,10 @@
       "workflow": "waiting_operator"
     },
     "needs_you": [
-      "Plan approval"
+      "A plan is ready for your approval"
     ],
     "needs_you_detail": [
-      "approval \u00b7 Linear issue ENG-1"
+      "Queueing a locked task\u2026"
     ],
     "step": "3 Start admits the issue; plan v1 waits at the gate under Needs you",
     "task_page": {
@@ -149,11 +149,10 @@
     "step": "5 build, validation, review approved -> PR #1; the PR write-backs succeed"
   },
   {
-    "delivered": [
-      "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
-      "PR #1"
+    "ready_to_review": [
+      "PR ready: Queueing a locked task\u2026"
     ],
-    "step": "6 the inbox lists the PR under Delivered"
+    "step": "6 the inbox lists the PR under Ready to review; Review opens it"
   },
   {
     "dialogs": [],

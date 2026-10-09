@@ -564,3 +564,42 @@ export const useExecutorStatus = () =>
     retry: false,
   });
 // end M5 Task 11
+
+// repolish Task 15: the one Inbox. The key starts with `keys.inbox`, so every
+// event that refreshes the old inbox (questions, runs, workflows, Linear,
+// stack reviews) refreshes this list too.
+export const inboxItemsKey = (cleared: boolean) => [...keys.inbox, "items", cleared] as const;
+
+export const useInboxItems = (cleared = false) =>
+  useQuery({
+    queryKey: inboxItemsKey(cleared),
+    queryFn: () => unwrap(api.GET("/api/inbox/items", { params: { query: { cleared } } })),
+  });
+
+/** Snooze, clear and restore one item by key. Each resolves when the server
+ * answered and rejects with the ApiError (the page tells a 404, "the item went
+ * away", from the rest); either way the list and the badge refetch. */
+export function useInboxAction(): {
+  snooze: (key: string, until: Date) => Promise<{ until: string }>;
+  clear: (key: string) => Promise<unknown>;
+  restore: (key: string) => Promise<unknown>;
+} {
+  const client = useQueryClient();
+  const settle = <T,>(call: Promise<T>): Promise<T> =>
+    call.finally(() => {
+      void client.invalidateQueries({ queryKey: keys.inbox });
+      void client.invalidateQueries({ queryKey: keys.overview });
+    });
+  const path = (key: string) => ({ params: { path: { key } } });
+  return {
+    snooze: (key, until) =>
+      settle(
+        unwrap(
+          api.POST("/api/inbox/items/{key}/snooze", { ...path(key), body: { until: until.toISOString() } }),
+        ),
+      ),
+    clear: (key) => settle(unwrap(api.POST("/api/inbox/items/{key}/clear", path(key)))),
+    restore: (key) => settle(unwrap(api.POST("/api/inbox/items/{key}/restore", path(key)))),
+  };
+}
+// end repolish Task 15

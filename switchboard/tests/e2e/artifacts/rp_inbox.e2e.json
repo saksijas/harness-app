@@ -66,6 +66,9 @@
   "cleared_list": [
     "delivery"
   ],
+  "delivery_detail": [
+    "PR #1 \u00b7 ready for review"
+  ],
   "finished_after_new_turn": true,
   "finished_while_cleared": false,
   "inbox_events": [
@@ -112,7 +115,7 @@
       "ready",
       "delivery",
       "PR ready: Delivered thing",
-      "",
+      "PR #1 \u00b7 ready for review",
       "Review",
       "tasks"
     ],
@@ -147,5 +150,31 @@
   "routine_before_escalation": [
     3
   ],
-  "snooze": 200
+  "snooze": 200,
+  "workflow_titles": {
+    "q_wfbudget": [
+      [
+        "stuck",
+        "Over its budget"
+      ]
+    ],
+    "q_wfcycle": [
+      [
+        "stuck",
+        "An agent stopped after an error"
+      ]
+    ],
+    "q_wfplan": [
+      [
+        "question",
+        "A plan is ready for your approval"
+      ]
+    ],
+    "q_wfstall": [
+      [
+        "stuck",
+        "Delivery stalled"
+      ]
+    ]
+  }
 }
