@@ -1,13 +1,6 @@
 import { useState } from "react";
-import { Link } from "react-router"; // repolish Task 5
-import { NamedIcon } from "../components/icons"; // repolish Task 5
-import { useAccountChecks, useCheckAccount, useMe, useRepos } from "../api/queries";
+import { useAccountChecks, useCheckAccount } from "../api/queries";
 import type { Account, Repo } from "../api/types";
-import { AddRepo } from "../components/AddRepo";
-import { GithubLogin } from "../components/GithubLogin"; // M3c github login
-import { ExecutorSettings } from "../components/ExecutorSettings"; // M5 Task 11
-import { LinearCard } from "../components/LinearCard"; // M4L Task 12
-import { PermissionGrants } from "../components/PermissionGrants"; // yolo mode
 
 /** M2b label, for an account payload from before M3c (no `status`).
  * Cooldowns are stored, not cleared: one that has passed means ready. */
@@ -80,7 +73,7 @@ function FixRow({ a, columns }: { a: Account; columns: number }) {
 // M4 Task 19
 /** A repo's delivery settings from repos.yaml, read-only (they change in
  * the file, not here). Older payloads carry none of the fields. */
-function RepoDelivery({ repo }: { repo: Repo }) {
+export function RepoDelivery({ repo }: { repo: Repo }) {
   const commands = repo.validation ?? null;
   const id = `repo-delivery-${repo.alias}`;
   return (
@@ -131,6 +124,7 @@ function RepoDelivery({ repo }: { repo: Repo }) {
 }
 // end M4 Task 19
 
+// repolish Task 21: Settings is six pages (pages/settings/*); this file keeps the shared cards
 interface Props {
   /** The first wait before accounts are refetched while a check is still
    * running (it then backs off; see `CheckPoll`). */
@@ -164,160 +158,105 @@ function useChecks(restart: (alias: string) => void) {
   return { pending, errors, run };
 }
 
-/** Who is looking, run capacity and account health, repositories, this build.
- * Access is Tailscale only (no sign-in) and there is no Web Push. The only
- * actions are Check now (per account) and Add repo; enable, disable and
- * login stay CLI-only (they change what runs; login needs a terminal). Only
- * named fields are shown; nothing else the API might return (config paths,
- * fingerprints, ids) reaches the screen. */
-export function Settings({ checkPollMs }: Props = {}) {
-  const me = useMe();
+/** The Accounts card: run capacity and per-account health. Check now is the
+ * only action; enable, disable and login stay CLI-only. Only named fields
+ * are shown; nothing else the API returns (config paths, ids) reaches the
+ * screen. */
+export function AccountsCard({ checkPollMs }: Props = {}) {
   const { accounts, givenUp, restart } = useAccountChecks(
     checkPollMs === undefined ? {} : { baseMs: checkPollMs },
   );
-  const repos = useRepos();
   const checks = useChecks(restart);
   const now = new Date();
 
   return (
-    <div className="panes two settings">
-      {/* repolish Task 5 */}
-      <Link className="settings-row" to="/settings/agents">
-        Agents &amp; personas <NamedIcon name="chevron" />
-      </Link>
-      {/* end repolish Task 5 */}
-      <section aria-labelledby="access-heading">
-        <h2 id="access-heading">Access</h2>
-        {me.isError && <p role="alert">{me.error.message}</p>}
-        {me.data && <p>Signed in through Tailscale as {me.data.email}</p>}
-        {/* M3c github login */}
-        <GithubLogin />
-        {/* M4L Task 12 */}
-        <LinearCard />
-        {/* end M4L Task 12 */}
-        <h2 id="repos-heading">Repositories</h2>
-        {repos.isError && <p role="alert">{repos.error.message}</p>}
-        {repos.data &&
-          (repos.data.length === 0 ? (
-            <p className="muted">No repositories configured.</p>
-          ) : (
-            <table aria-labelledby="repos-heading">
-              <thead>
-                <tr>
-                  <th>Repository</th>
-                  <th>Default branch</th>
+  <section aria-labelledby="capacity-heading">
+    <h2 id="capacity-heading">Accounts</h2>
+    {accounts.isError && <p role="alert">{accounts.error.message}</p>}
+    {accounts.data && (
+      <>
+        <p className="muted">
+          {accounts.data.active_runs} of {accounts.data.max_concurrent_runs} run slots in use
+        </p>
+        {accounts.data.accounts.length === 0 ? (
+          <p className="muted">No accounts configured.</p>
+        ) : (
+          // Explicit roles: on a phone the rows are cards (display: block),
+          // which drops the implicit table semantics.
+          // Settings cards fit: a table wider than its card scrolls
+          // inside it instead of widening the page.
+          <div className="table-scroll">
+            <table role="table" className="accounts" aria-labelledby="capacity-heading">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader">Account</th>
+                  <th role="columnheader">Provider</th>
+                  <th role="columnheader">Runs</th>
+                  <th role="columnheader">State</th>
+                  <th role="columnheader">Usage</th>
+                  <th role="columnheader">Health</th>
                 </tr>
               </thead>
-              <tbody>
-                {repos.data.map((r) => (
-                  <tr key={r.alias}>
-                    <td>{r.alias}</td>
-                    <td>{r.default_branch}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ))}
-        {/* M4 Task 19 */}
-        {repos.data?.map((r) => <RepoDelivery key={r.alias} repo={r} />)}
-        {/* end M4 Task 19 */}
-        <AddRepo />
-        {/* M5 Task 11 */}
-        <ExecutorSettings />
-        {/* end M5 Task 11 */}
-        {/* yolo mode */}
-        <PermissionGrants />
-        {/* end yolo mode */}
-        <h2>App</h2>
-        <p className="muted small">Switchboard {__APP_VERSION__}</p>
-      </section>
-      <section aria-labelledby="capacity-heading">
-        <h2 id="capacity-heading">Accounts</h2>
-        {accounts.isError && <p role="alert">{accounts.error.message}</p>}
-        {accounts.data && (
-          <>
-            <p className="muted">
-              {accounts.data.active_runs} of {accounts.data.max_concurrent_runs} run slots in use
-            </p>
-            {accounts.data.accounts.length === 0 ? (
-              <p className="muted">No accounts configured.</p>
-            ) : (
-              // Explicit roles: on a phone the rows are cards (display: block),
-              // which drops the implicit table semantics.
-              // Settings cards fit: a table wider than its card scrolls
-              // inside it instead of widening the page.
-              <div className="table-scroll">
-                <table role="table" className="accounts" aria-labelledby="capacity-heading">
-                  <thead role="rowgroup">
+              {(accounts.data.accounts as Account[]).map((a) => {
+                // A server-side check polled past its limit is given up:
+                // the row can be checked again.
+                const stale = a.checking === true && givenUp(a.alias);
+                const busy = checks.pending.has(a.alias) || (a.checking === true && !stale);
+                return (
+                  // One row group per account: its row and its fix line.
+                  <tbody role="rowgroup" className="account" key={a.alias}>
                     <tr role="row">
-                      <th role="columnheader">Account</th>
-                      <th role="columnheader">Provider</th>
-                      <th role="columnheader">Runs</th>
-                      <th role="columnheader">State</th>
-                      <th role="columnheader">Usage</th>
-                      <th role="columnheader">Health</th>
+                      <td role="cell" data-label="Account">
+                        <span className="nowrap">{a.alias}</span>
+                      </td>
+                      <td role="cell" data-label="Provider">
+                        {a.provider}
+                      </td>
+                      <td role="cell" data-label="Runs">
+                        {a.active_runs}/{a.max_runs}
+                      </td>
+                      <td role="cell" data-label="State">
+                        <span>{a.status ? a.status : accountState(a, now)}</span>
+                      </td>
+                      <td role="cell" data-label="Usage">
+                        {usageText(a)}
+                      </td>
+                      <td role="cell" data-label="Health">
+                        {a.health_detail && (
+                          <div className="muted small health-detail">{a.health_detail}</div>
+                        )}
+                        {busy && <div className="muted small">checking…</div>}
+                        {stale && !busy && (
+                          <div className="muted small">
+                            still checking on the server; Check now to look again
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="nowrap"
+                          aria-label={`Check ${a.alias} now`}
+                          disabled={busy}
+                          onClick={() => checks.run(a.alias)}
+                        >
+                          Check now
+                        </button>
+                      </td>
                     </tr>
-                  </thead>
-                  {(accounts.data.accounts as Account[]).map((a) => {
-                    // A server-side check polled past its limit is given up:
-                    // the row can be checked again.
-                    const stale = a.checking === true && givenUp(a.alias);
-                    const busy = checks.pending.has(a.alias) || (a.checking === true && !stale);
-                    return (
-                      // One row group per account: its row and its fix line.
-                      <tbody role="rowgroup" className="account" key={a.alias}>
-                        <tr role="row">
-                          <td role="cell" data-label="Account">
-                            <span className="nowrap">{a.alias}</span>
-                          </td>
-                          <td role="cell" data-label="Provider">
-                            {a.provider}
-                          </td>
-                          <td role="cell" data-label="Runs">
-                            {a.active_runs}/{a.max_runs}
-                          </td>
-                          <td role="cell" data-label="State">
-                            <span>{a.status ? a.status : accountState(a, now)}</span>
-                          </td>
-                          <td role="cell" data-label="Usage">
-                            {usageText(a)}
-                          </td>
-                          <td role="cell" data-label="Health">
-                            {a.health_detail && (
-                              <div className="muted small health-detail">{a.health_detail}</div>
-                            )}
-                            {busy && <div className="muted small">checking…</div>}
-                            {stale && !busy && (
-                              <div className="muted small">
-                                still checking on the server; Check now to look again
-                              </div>
-                            )}
-                            <button
-                              type="button"
-                              className="nowrap"
-                              aria-label={`Check ${a.alias} now`}
-                              disabled={busy}
-                              onClick={() => checks.run(a.alias)}
-                            >
-                              Check now
-                            </button>
-                          </td>
-                        </tr>
-                        <FixRow a={a} columns={6} />
-                      </tbody>
-                    );
-                  })}
-                </table>
-              </div>
-            )}
-            {Object.entries(checks.errors).map(([alias, message]) => (
-              <p role="alert" key={alias}>
-                {alias}: {message}
-              </p>
-            ))}
-          </>
+                    <FixRow a={a} columns={6} />
+                  </tbody>
+                );
+              })}
+            </table>
+          </div>
         )}
-      </section>
-    </div>
+        {Object.entries(checks.errors).map(([alias, message]) => (
+          <p role="alert" key={alias}>
+            {alias}: {message}
+          </p>
+        ))}
+      </>
+    )}
+  </section>
   );
 }
+// end repolish Task 21

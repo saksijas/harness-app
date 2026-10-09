@@ -1206,6 +1206,8 @@ export interface components {
             /** Last Activity At */
             last_activity_at: string;
             latest: components["schemas"]["EventOut"] | null;
+            /** Minutes Since Output */
+            minutes_since_output?: number | null;
             /** Pending Question Id */
             pending_question_id: string | null;
             /** Role */

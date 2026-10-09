@@ -282,6 +282,13 @@ def api_router(
             stack_reviews=sapi.inbox_items(core),  # M4b Task 12
         )
 
+    # repolish Task 16: the run page's heartbeat, one number.
+    def quiet_minutes(run_id: str) -> int | None:
+        hb = hapi.run_heartbeat(core, manager.config.settings, run_id)
+        return hb.minutes_since_output if hb else None
+
+    # end repolish Task 16
+
     @router.get("/overview")
     async def overview() -> OverviewOut:
         last_event_id = core.last_event_id()  # before the reads: no gap
@@ -295,6 +302,9 @@ def api_router(
                     event_out(e) if (e := core.latest_run_activity(r.id)) else None
                 ),
                 pending_question_id=pending.get(r.id),
+                # repolish Task 16
+                minutes_since_output=quiet_minutes(r.id),
+                # end repolish Task 16
             )
             for r in core.list_runs(statuses=OPEN_RUN_STATUSES)[:50]
         ]

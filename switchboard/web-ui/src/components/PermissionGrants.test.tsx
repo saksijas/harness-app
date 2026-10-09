@@ -62,7 +62,7 @@ test("+ Grant sends * for nothing picked", async () => {
   renderPage(<PermissionGrants />);
   const form = await screen.findByRole("form", { name: /new grant/i });
   fireEvent.change(within(form).getByRole("combobox"), { target: { value: "app" } });
-  fireEvent.click(within(form).getByRole("checkbox", { name: "bash" }));
+  fireEvent.click(within(form).getByRole("checkbox", { name: "Run any command" }));
   fireEvent.click(within(form).getByRole("button", { name: /\+ grant/i }));
   await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
   const post = calls.find((c) => c.method === "POST");
