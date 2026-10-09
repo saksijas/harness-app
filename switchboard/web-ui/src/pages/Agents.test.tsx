@@ -140,7 +140,8 @@ test("sections by status, each run once (repolish Task 5)", async () => {
 test("all empty: one sentence (repolish Task 5)", async () => {
   renderApp(<App />, { route: "/agents", overview: { runs: [], queue: [], drafts: [] } });
   expect(await screen.findByText("Nothing running. Start a task with +.")).toBeInTheDocument();
-  expect(screen.queryByRole("region")).toBeNull();
+  // repolish Task 15: the shell's toaster is a "Notifications" region of its own
+  expect(within(screen.getByRole("main")).queryByRole("region")).toBeNull();
 });
 
 test("the header + links to a new task (repolish Task 5)", async () => {

@@ -131,6 +131,7 @@ export function renderPage(
 // repolish Task 4: render the whole app at a route with a fixture overview.
 import { overview as overviewFixture } from "./fixtures";
 import type { Overview } from "../api/types";
+import type { InboxItem } from "../api/types"; // repolish Task 15
 
 /** Stub `window.matchMedia`: every query answers `matches`. */
 export function mockMatchMedia(matches: boolean): void {
@@ -145,12 +146,29 @@ export function mockMatchMedia(matches: boolean): void {
 /** Render `ui` (the App) at `route`; `router.location` reads the live location. */
 export function renderApp(
   ui: ReactElement,
-  { route = "/", overview = {} }: { route?: string; overview?: Partial<Overview> } = {},
+  // repolish Task 15: `inboxItems` (a list, or a getter read per request)
+  // answers GET /api/inbox/items; `routes` add or replace handlers.
+  {
+    route = "/",
+    overview = {},
+    inboxItems = [],
+    routes = {},
+  }: {
+    route?: string;
+    overview?: Partial<Overview>;
+    inboxItems?: InboxItem[] | (() => InboxItem[]);
+    routes?: Record<string, RouteHandler>;
+  } = {},
 ) {
-  mockApi({
+  const items = () => (typeof inboxItems === "function" ? inboxItems() : inboxItems);
+  const calls = mockApi({
     "GET /api/overview": () => json(overviewFixture(overview)),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
+    "GET /api/inbox/items": () =>
+      json({ items: items(), needs_you: items().filter((i) => i.section === "needs_you").length }),
+    ...routes,
   });
+  // end repolish Task 15
   const rendered = renderPage(ui, { path: route, route: "/*" });
   const router = {
     get location() {
@@ -160,6 +178,6 @@ export function renderApp(
       };
     },
   };
-  return { ...rendered, router };
+  return { ...rendered, router, calls }; // repolish Task 15: calls
 }
 // end repolish Task 4

@@ -4,7 +4,8 @@ import { type APIRequestContext, type Page, chromium, expect, test } from "@play
 // M2b end to end against the real daemon (tests/e2e/m2b_server.py) serving the
 // built dashboard: open the inbox, start a task from the form, watch the agent
 // work live, answer its question from the keyboard, see the idle run under
-// "Ready to inspect", chat with the orchestrator, reorder the queue on a phone.
+// "Ready to review", chat with the orchestrator, reorder the queue on a phone.
+// (repolish Task 15: the inbox is one list; it links and never answers.)
 // No sign-in and no Web Push (user decisions): the Tailscale header is set in
 // playwright.config.ts. Facts go to tests/e2e/artifacts/m2b_flow.e2e.json
 // through the server (ids replaced by stable names); the flow waits on visible
@@ -31,12 +32,12 @@ async function feedLines(page: Page): Promise<string[]> {
   return page.getByRole("list", { name: "Activity" }).locator("li > :not(time)").allInnerTexts();
 }
 
-/** The muted "nothing here" line, or the entries' link texts, of one inbox group. */
+// repolish Task 15: one Inbox list; an empty section is not drawn.
+/** The row titles of one inbox section ([] when the section is not shown). */
 async function group(page: Page, name: string): Promise<string[]> {
-  const section = page.getByRole("region", { name });
-  const links = await section.getByRole("listitem").getByRole("link").allInnerTexts();
-  return links.length ? links : section.locator("p.muted").allInnerTexts();
+  return page.getByRole("region", { name }).locator(".inbox-title").allInnerTexts();
 }
+// end repolish Task 15
 
 test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, request }) => {
   const steps: Step[] = [];
@@ -50,7 +51,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // 1. The dashboard opens on the inbox; the API needs the Tailscale header.
   await page.goto("/app/inbox"); // repolish Task 5
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
-  await expect(page.getByText("Nothing waits on you.")).toBeVisible();
+  await expect(page.getByText("You're all caught up.")).toBeVisible(); // repolish Task 15
   const me = await (await page.request.get("/api/me")).json();
   const outsider = await request.get("/api/overview", {
     headers: { "Tailscale-User-Login": "someone@example.com" },
@@ -59,9 +60,11 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     step: "1 the dashboard opens on the inbox",
     path: new URL(page.url()).pathname,
     nav: await page.getByRole("navigation", { name: "Main" }).getByRole("link").allInnerTexts(),
+    // repolish Task 15: one list (Failures are "stuck" rows under Needs you)
+    zero_state: await page.locator(".inbox-empty").innerText(),
     needs_you: await group(page, "Needs you"),
-    ready_to_inspect: await group(page, "Ready to inspect"),
-    failures: await group(page, "Failures"),
+    ready_to_review: await group(page, "Ready to review"),
+    // end repolish Task 15
     me,
     api_as_someone_else: outsider.status(),
   });
@@ -106,7 +109,11 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const needsYou = page.getByRole("region", { name: "Needs you" });
-  await expect(needsYou.getByRole("link", { name: "Claude wants to run git push" })).toBeVisible();
+  // repolish Task 15: the row's title is the server's plain sentence, never the command
+  const askRow = needsYou.getByRole("listitem").filter({ hasText: "Builder wants to run a command" });
+  await expect(askRow.getByRole("link", { name: "Builder wants to run a command" })).toBeVisible();
+  await expect(askRow).toContainText("Fix the README");
+  await expect(needsYou).not.toContainText("git push");
   // The nav count comes from the overview, the group from the inbox query.
   const questionsLink = page
     .getByRole("navigation", { name: "Main" })
@@ -119,20 +126,26 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     pending_badge: await questionsLink.locator(".count").innerText(),
   });
 
-  // 5. On the Questions page `a` does nothing until a card is selected; j
-  //    selects it and `a` allows; the agent gets the answer.
-  await questionsLink.click();
-  const card = page.getByRole("article", { name: "Permission question" });
-  await expect(card.getByText("Claude wants to run git push")).toBeVisible();
+  // 5. repolish Task 15: the inbox never answers: `a` sends nothing, with
+  //    nothing selected or with the row selected by j; Enter opens the
+  //    question, where `a` allows; the agent gets the answer.
   await page.keyboard.press("a"); // nothing selected: must send nothing
   await page.keyboard.press("j");
+  await expect(askRow).toHaveClass(/selected/);
+  await page.keyboard.press("a"); // the list links, it never answers
+  await page.keyboard.press("Enter");
+  const card = page.getByRole("article", { name: "Permission question" });
+  await expect(card.getByText("Claude wants to run git push")).toBeVisible();
   await expect(card).toHaveClass(/focused/);
+  expect(answers, "the inbox sent an answer").toEqual([]);
   await page.keyboard.press("a");
   const received = await control(page.request, "/_test/agent/answer");
+  await questionsLink.click();
   await expect(page.getByText("You're all caught up.")).toBeVisible();
+  // end repolish Task 15
   const question = await (await page.request.get(`/api/questions/${asked.question_id}`)).json();
   steps.push({
-    step: "5 a with nothing selected sends nothing; j then a allows",
+    step: "5 a on the inbox sends nothing; Enter opens the question and a allows", // repolish Task 15
     answer_requests: answers.map((body) => JSON.parse(body)),
     agent_received: received,
     question: {
@@ -144,7 +157,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     },
   });
 
-  // 6. The run continues, edits a file and goes idle: Ready to inspect.
+  // 6. The run continues, edits a file and goes idle: Ready to review.
   await control(page.request, "/_test/agent/write", {
     path: "USAGE.md",
     text: "# Usage\n\nRun it.\n",
@@ -152,15 +165,17 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await control(page.request, "/_test/agent/say", { text: "Pushed; added USAGE.md." });
   await control(page.request, "/_test/agent/idle", { summary: "Added a Usage section." });
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click();
-  const ready = page.getByRole("region", { name: "Ready to inspect" });
-  await expect(ready.getByRole("link", { name: "Fix the README" })).toBeVisible();
-  await expect(page.getByText("Nothing waits on you.")).toBeVisible();
+  // repolish Task 15: the idle run is a "finished its turn" row naming its task
+  const ready = page.getByRole("region", { name: "Ready to review" });
+  const finished = ready.getByRole("listitem").filter({ hasText: "Fix the README" });
+  await expect(finished.getByRole("link", { name: "Builder finished its turn" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Needs you" })).toHaveCount(0);
   const inboxGroups = {
     needs_you: await group(page, "Needs you"),
-    ready_to_inspect: await group(page, "Ready to inspect"),
-    failures: await group(page, "Failures"),
+    ready_to_review: await group(page, "Ready to review"),
   };
-  await ready.getByRole("link", { name: "Fix the README" }).click();
+  await finished.getByRole("link", { name: "Builder finished its turn" }).click();
+  // end repolish Task 15
   await expect(page.locator("#run-heading + p .badge")).toHaveText("idle");
   // The badge (run query) and the feed (activity + stream) update separately.
   await expect(page.getByRole("list", { name: "Activity" }).getByText("status → idle")).toBeVisible();
@@ -234,8 +249,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   };
   await nav.getByRole("link", { name: /^Inbox/ }).click();
   await page
-    .getByRole("region", { name: "Ready to inspect" })
-    .getByRole("link", { name: "Fix the README" })
+    .getByRole("region", { name: "Ready to review" }) // repolish Task 15
+    .getByRole("link", { name: "Builder finished its turn" })
     .click();
   const setup = page.getByRole("region", { name: "Setup" });
   await expect(setup).toBeVisible();

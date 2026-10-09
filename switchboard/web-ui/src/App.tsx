@@ -4,7 +4,8 @@ import { ChatPage } from "./pages/ChatPage"; // chat-agents
 import { Agents } from "./pages/Agents"; // repolish Task 5
 import { Personas } from "./pages/Personas";
 import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
-import { QuestionPage, Questions } from "./pages/Questions";
+import { QuestionPage } from "./pages/Questions";
+import { Inbox } from "./pages/Inbox"; // repolish Task 15
 import { RunDetail } from "./pages/RunDetail";
 import { Settings } from "./pages/Settings";
 import { StackReviewPage } from "./pages/StackReviewPage"; // M4b Task 16
@@ -21,7 +22,7 @@ export function App() {
     <AppShell>
       <Routes>
         <Route path="/" element={<ChatPage />} />
-        <Route path="/inbox" element={<Questions />} />
+        <Route path="/inbox" element={<Inbox />} /> {/* repolish Task 15 */}
         <Route path="/agents" element={<Agents />} />
         <Route path="/questions" element={<Redirect to="/inbox" />} />
         <Route path="/questions/:questionId" element={<QuestionPage />} />

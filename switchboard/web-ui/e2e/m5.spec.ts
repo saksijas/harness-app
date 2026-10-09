@@ -13,7 +13,7 @@ import { type APIRequestContext, type Page, chromium, expect, test } from "@play
 // Back on the phone neither widens the page, and a long id or reason (the
 // API's real answers made longer) wraps. The review is approved: the chip
 // reads "finished", the panel keeps no live node, the PR is in the timeline
-// and in the inbox's "Delivered" group.
+// and in the inbox's "Ready to review" section.
 //
 // Failure modes, written first (the server's docstring has the daemon side):
 //  1. The delivery is not pinned to LangGraph: the chip says "Python", is
@@ -35,7 +35,7 @@ import { type APIRequestContext, type Page, chromium, expect, test } from "@play
 //     place to break.
 //  6. The finish does not show: the chip does not read "finished", the panel
 //     keeps a live node, the PR is missing from the timeline or from the
-//     inbox's "Delivered".
+//     inbox's "Ready to review".
 //  7. (M5 final fix C, product review) The page words the position in jargon
 //     or says the wait more than once: the chip reads "at await_outcome ·
 //     waiting: agent working" (it reads "waiting for an outcome"); "agent
@@ -149,12 +149,12 @@ async function shot(page: Page, name: string) {
 /** A line without its trailing relative time (" · 1h ago", " · just now"). */
 const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now)$/, "");
 
-/** The muted "nothing here" line, or the entries' link texts, of one inbox group. */
+// repolish Task 15: one Inbox list; an empty section is not drawn.
+/** The row titles of one inbox section ([] when the section is not shown). */
 async function group(page: Page, name: string): Promise<string[]> {
-  const section = page.getByRole("region", { name });
-  const links = await section.getByRole("listitem").getByRole("link").allInnerTexts();
-  return links.length ? links : section.locator("p.muted").allInnerTexts();
+  return page.getByRole("region", { name }).locator(".inbox-title").allInnerTexts();
 }
+// end repolish Task 15
 
 test("M5: chat -> approved plan -> the LangGraph position on the task page -> finished", async ({
   page,
@@ -205,7 +205,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   const needsYou = page.getByRole("region", { name: "Needs you" });
   const gateLink = needsYou.getByRole("listitem").getByRole("link").first();
   await expect(gateLink).toBeVisible();
-  await expect(needsYou.getByText(TITLE, { exact: false })).toBeVisible();
+  await expect(needsYou.getByText("Make queueing a locked…", { exact: false })).toBeVisible(); // repolish Task 15: the task's short title
   await checkPage(page, "inbox with the gate", pages);
   steps.push({
     step: "2 plan v1 is handed in and the gate waits under Needs you",
@@ -463,27 +463,30 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
     },
   });
 
-  // 9. The inbox: the PR is under "Delivered" (the code's group for it;
-  //    "Ready to inspect" lists idle runs and stack reviews, none here).
+  // 9. repolish Task 15: the inbox lists the delivery under "Ready to review"
+  //    (one row; no idle runs or stack reviews here); Review opens the task
+  //    page, which carries the PR link.
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
-  const delivered = page.getByRole("region", { name: "Delivered" });
-  const prLink = delivered.getByRole("link", { name: "PR #1" });
-  await expect(prLink).toBeVisible();
-  await expect(delivered.getByText(/ready for review/)).toBeVisible();
-  // The groups read only once the inbox has loaded (a "Loading…" line is not a fact).
-  await expect(page.getByRole("region", { name: "Needs you" })).toContainText(
-    "Nothing waits on you.",
-  );
+  const delivered = page.getByRole("region", { name: "Ready to review" });
+  const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
+  await expect(deliveryRow).toHaveCount(1);
+  // The sections read only once the inbox has loaded (a "Loading…" line is not a fact).
   await expect(page.getByText("Loading…")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Needs you" })).toHaveCount(0);
   await checkPage(page, "inbox delivered", pages);
+  const deliveryHref = await deliveryRow.getByRole("link", { name: "Review" }).getAttribute("href");
+  const readyTitles = await group(page, "Ready to review");
+  await deliveryRow.getByRole("link", { name: "Review" }).click();
+  const prLink = rail.getByRole("link", { name: "PR #1" });
+  await expect(prLink).toBeVisible();
   steps.push({
-    step: "9 the inbox lists the PR under Delivered, ready for review",
+    step: "9 the inbox lists the PR under Ready to review; Review opens it",
     needs_you: await group(page, "Needs you"),
-    ready_to_inspect: await group(page, "Ready to inspect"),
-    delivered: await group(page, "Delivered"),
+    ready_to_review: readyTitles,
+    delivery_href_is_task: (deliveryHref ?? "").startsWith("/app/tasks/"),
     pr_href: await prLink.getAttribute("href"),
-    pr_line: noAgo(await delivered.locator("li .muted").first().innerText()),
   });
+  // end repolish Task 15
 
   steps.push({
     step: "10 every page fits the screen and kept agent HTML as text",

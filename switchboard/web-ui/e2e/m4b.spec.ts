@@ -173,7 +173,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   });
 
   // 4. Export -> the sheet holds the Markdown; Copy. The inbox lists the
-  //    review under "Ready to inspect".
+  //    review under "Ready to review".
   await head.getByRole("button", { name: "Export" }).click();
   const exported = page.getByRole("textbox", { name: "Exported Markdown" });
   await expect(exported).toHaveValue(/^## Switchboard stack review: `octo\/app` \[#11\]/);
@@ -182,9 +182,15 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   await checkPage(page, "export", pages);
   const exportText = await exported.inputValue();
   await head.getByRole("button", { name: "Export" }).click();
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
-  const ready = page.getByRole("link", { name: "Stack review: octo/app #11 → #12 → #13" });
+  // repolish Task 15: the one Inbox list; the review is a row under "Ready to review"
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click();
+  const reviewRow = page
+    .getByRole("region", { name: "Ready to review" })
+    .getByRole("listitem")
+    .filter({ hasText: "octo/app #11, #12, #13" });
+  const ready = reviewRow.getByRole("link", { name: "Stack review finished" });
   await expect(ready).toBeVisible();
+  // end repolish Task 15
   await checkPage(page, "inbox", pages);
   const readyText = await ready.innerText();
   await ready.click();

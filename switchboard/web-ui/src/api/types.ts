@@ -109,3 +109,8 @@ export type ApprovalGroupData = Schemas["GroupOut"];
 export type ApprovalNotice = Schemas["NoticeOut"];
 export type Approvals = Schemas["ApprovalsOut"];
 // end chat approvals
+
+// repolish Task 15: the one Inbox (sb/inbox.py, GET /api/inbox/items).
+export type InboxItem = Schemas["InboxItemOut"];
+export type InboxItems = Schemas["InboxItemsOut"];
+// end repolish Task 15

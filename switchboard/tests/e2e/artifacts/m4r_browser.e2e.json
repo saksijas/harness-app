@@ -1,7 +1,7 @@
 [
   {
     "failures": [
-      "Delivery stalled"
+      "An agent stopped after an error"
     ],
     "step": "1 two stalls: the inbox lists one question",
     "world": {
