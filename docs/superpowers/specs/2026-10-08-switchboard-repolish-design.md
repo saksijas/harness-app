@@ -654,4 +654,76 @@ inline); a template overwrites typed text; "?" fires while typing a question mar
 
 ## As built
 
-(Filled in per phase as it merges: Phases 0–1 by p01 Task 13, Phases 2–5 by p25 Task 27.)
+What differs from the design above. The code wins. Paths are under `switchboard/`; `web/` in the design
+is `web-ui/src/`. Execution records: [Phases 0–1](../plans/2026-10-08-switchboard-repolish-p01-execution.md),
+[Phases 2–5](../plans/2026-10-08-switchboard-repolish-p25-execution.md). The spec's decision numbers
+(R1–R17) are separate from the controller rulings (C1–C33) in those records.
+
+### Phases 0–1
+
+- **Tokens (§3).** `web-ui/src/styles.css` holds the one dark fence. `--text-3` is `#8c8c98` (the design's
+  lighter grey failed AA as small text). Added: `--scrim`, `--control-border`, `--input-border`. Old token
+  names remain as aliases in the fence. `index.html` has one `theme-color`. `themeContrast.test.ts` also
+  fails on any colour literal outside the fence.
+- **Status (§2).** `quiet` is `running` with `heartbeat.minutes_since_output >= 10`
+  (`QUIET_AFTER_MINUTES` in `web/lib/status.ts`); `RunHeartbeatOut` has no freshness field. Task status
+  `active` reads as working and `proposed` as waiting. The icon component is `NamedIcon` (`components/icons.tsx`).
+  `sb/status.py` also carries `role_name`.
+- **Shell (§7.1–7.2).** `components/AppShell.tsx`: tabs are `Link`s with explicit `aria-current`, the rail is a
+  `div`, the tab bar a `footer`. Redirects: `/chat`, `/questions`, `/personas`, keeping search and hash.
+  `/agents` is `pages/Agents.tsx`; `/inbox` is the Phase 2 Inbox. The New task sheet (`NewTaskSheet.tsx`) opens
+  **full height on phones** (no snap points, ruling C18); the composer "+" lives in
+  `components/chat/Composer.tsx`; the sheet closes when its form navigates (C28).
+- **Short titles (§7.3).** `short_title()` in `sb/core/models.py`; `TaskOut.short_title`, `ActiveRunOut.short_title`
+  and (later) `DeliveredOut.short_title` are computed fields.
+- **Copy (§7.4, §4).** `web-ui/src/COPY.md` is the guide. No raw ids in primary text (C29); Telegram question heads
+  read role plus short title (C30). The New task field keeps its label "What should the agent do?" and the new
+  copy is the placeholder (C31). Runs under a minute read "Started just now." (C22).
+- **Steps (§8.1).** The API model is `EventStepOut` (not `StepOut`, which names workflow steps). Unknown tools
+  group as `tool`. `question.raised` is on the question subject, so the run page shows "Waiting for you"
+  instead. Live frames carry `step`. Code: `sb/steps.py`, `web/lib/steps.ts`, `components/Timeline.tsx`
+  (raw switch stored as `sb.rawLog`).
+- **Plan (§8.2).** `plan_items` in `sb/steps.py`, `Core.record_run_plan` and `latest_run_plan`,
+  `RunDetailOut.plan` (null when the run has none).
+- **Run page (§8.3).** `pages/RunDetail.tsx` (`statusSentence`), `PlanChecklist.tsx`, `FilesSummary.tsx`. The
+  header status needs the Inbox's pending question because `RunDetailOut` has no `pending_question_id`. Send always
+  queues; "Send now" is in the overflow. `ActivityFeed.tsx` is unused.
+
+### Phases 2–5
+
+- **Inbox server (§12).** `sb/inbox.py` and `sb/web/inbox_api.py`: `GET /api/inbox/items?cleared=` and `POST
+  /api/inbox/items/{key}/snooze|clear|restore`; `OverviewOut.needs_you` drives the badge while
+  `pending_questions` stays for older clients. Routine orchestrator questions are not listed until escalated.
+  A failed run with a failure question (pending or answered) is not a separate stuck row. A snooze ends at its
+  time or at newer activity (the later of a question's creation and its run's last activity). Snooze is capped at 7
+  days. Clearing is only for deliveries, stack reviews, finished and paused items; a clear ends on newer activity.
+  Events: `inbox.snoozed|cleared|restored`.
+- **Inbox page (§12.3).** `pages/Inbox.tsx`; sections Needs you, Ready to review, Heads up; `sonner` 2.0.8 for
+  toasts; `lib/useSwipe.ts`. PR links moved to the task page. `components/Inbox.tsx` is gone.
+- **Agents (§12.4).** Up next reorder by handle or long-press; "Done today"; `ActiveRunOut.minutes_since_output`
+  is new (C14). The queue menu has no "Start now" (C16).
+- **Crew (§13).** `components/CrewRow.tsx`; the old `ChatAgents` files are deleted.
+- **Notices (§13.2).** Migration 12 adds `messages.kind`; `MessageOut.kind`; `send_notice` in `app.py`; `NoticePill`.
+  Stall, "PR opened" and Linear core-to-user rows still have kind null.
+- **Cards (§13.3).** `ActionCard.tsx`, `ChatQuestionCard` in `QuestionCard.tsx`; `ActionCardProps` has an extra
+  `shortcut`; delivery cards read `DeliveredOut.task_status`; a done task keeps its delivery card live.
+- **Working indicator (§13.4).** `WorkingIndicator.tsx`, anchored on server event ids and timestamps (not the
+  browser clock); orchestrator tool lines use a fixed plain-sentence map (C19); the TL;DR rule has no headings (C20).
+- **Settings (§14, R16).** Six pages: General, Connections, Repositories, Agents & personas, Permissions, Advanced
+  (`pages/settings/`, `SETTINGS_PAGES` in `SettingsLayout.tsx`).
+- **Presets (§14.3, R13).** `lib/presets.ts`, `PresetPicker.tsx`, `GrantChips.tsx`. yolo is read from an active
+  grant with `source: "config"`, not a `RepoOut` field. "Edit freely" grants `read` and `edit_in_worktree` only (C23).
+  Presets never revoke an all-repo or config grant.
+- **Origin and templates (§15).** `TaskOut.origin` is one of `dashboard`, `orchestrator`, `workflow`, `linear`;
+  `telegram` is reserved and unused (C25). `lib/templates.ts`; `TaskDraftCard.tsx`; Edit makes a new task and cancels
+  the old draft if it is still a draft (C26).
+- **Palette (§15.1, R14).** `CommandPalette.tsx` on `cmdk` 1.1.1 and `KeyboardMap.tsx`, both fed by the registry in
+  `lib/hotkeys.ts`. The palette never stops, pauses or grants.
+- **Phone chat fit.** `.chat-page` is a flex column on phones (C21), so the crew row and the connection banner
+  never make the document scroll.
+- **Polish round (C33).** Tap targets of at least 44px everywhere, no empty notifications column, regular-size
+  checkboxes and radios, the phone Settings list, the crew note following status, wrapped Inbox titles, and
+  regenerated `m4b`, `m5` and `rp` artifacts. Screenshots go to `web-ui/screenshots/rp` (ignored by version control).
+- **Testing (§10, §16).** The Python scenarios are `test_rp_status`, `test_rp_short_titles`, `test_rp_steps`,
+  `test_rp_inbox`, `test_rp_notices`, `test_rp_origin` and `test_repolish_presets`, all with committed artifacts.
+  `e2e/rp.spec.ts` and `e2e/rp_server.py` are the browser flow (`pnpm e2e:rp`).
