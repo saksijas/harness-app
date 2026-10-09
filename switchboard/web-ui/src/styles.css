@@ -2747,3 +2747,33 @@ details.manual pre.command { white-space: pre-wrap; overflow-wrap: anywhere; }
 .keymap dd { margin: 0; display: flex; gap: var(--s1); }
 .palette-search-btn { background: transparent; border: 0; color: var(--text-2); min-width: var(--tap); min-height: var(--tap); }
 /* end repolish Task 25 */
+
+/* repolish C33: the polish wave (tap targets and the visual bugs the rp flow found) */
+/* B. every control is at least 44x44 */
+button,
+.button { min-height: var(--tap); }
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea { min-height: var(--tap); }
+.composer textarea { min-height: var(--tap); }
+/* the Agents rows: the title link is a full-height hit area */
+.agents-page .drafts li > a {
+  display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap);
+}
+.agents-page .agent-row > a { display: block; line-height: var(--tap); }
+.run-title a { display: inline-flex; align-items: center; min-height: var(--tap); }
+/* Chat header: the icon stays 32px visually, the button is 44px */
+.chat-head button.icon-button { width: var(--tap); height: var(--tap); min-height: var(--tap); }
+/* the pill is drawn by ::before; the button around it is 44px tall */
+.need-pill {
+  position: relative; isolation: isolate; min-height: var(--tap);
+  background: transparent;
+}
+.need-pill::before {
+  content: ""; position: absolute; inset: 8px 0; z-index: -1;
+  border-radius: 999px; background: var(--pill-bg);
+}
+.messages li.day { padding: 0; }
+.messages li.day button { min-height: var(--tap); }
+
+/* end repolish C33 */
