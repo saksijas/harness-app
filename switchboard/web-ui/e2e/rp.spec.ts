@@ -50,23 +50,40 @@ async function control(request: APIRequestContext, path: string, data?: unknown)
   return response.json();
 }
 
-/** Visible interactive elements under 44x44 CSS px, by name. A checkbox or
- * radio inside a label is measured by its label (the label is what a finger
- * taps). An empty list is the pass. */
+/** Visible interactive elements under 44x44 CSS px, by name. An empty list
+ * is the pass. What counts (fix round 1): links, buttons, fields, summaries,
+ * labels holding a control, and the roles button, switch, option (cmdk items),
+ * menuitem, tab, link, checkbox and radio. A checkbox or radio inside a label
+ * is measured by its label (the label is what a finger taps). Skipped: what
+ * is not rendered at all (no client rects: display none, a closed details),
+ * `visibility: hidden`, and the page behind an open modal (aria-hidden or
+ * inert while a dialog is open). A rendered control with a name at 0x0 is a
+ * failure ("zero-size"), never skipped. */
 async function tapTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const bad: string[] = [];
-    const selector = "a, button, input, select, textarea, summary, [role=button], [role=switch]";
+    const selector = [
+      "a", "button", "input", "select", "textarea", "summary",
+      "label:has(input, select, textarea)",
+      "[role=button]", "[role=switch]", "[role=option]", "[cmdk-item]", "[role=menuitem]",
+      "[role=tab]", "[role=link]", "[role=checkbox]", "[role=radio]",
+    ].join(", ");
+    const modal = document.querySelector("[role=dialog], [role=alertdialog]") !== null;
     for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+      if (el instanceof HTMLInputElement && el.type === "hidden") continue;
+      if (el.getClientRects().length === 0) continue; // not rendered
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden") continue;
+      if (modal && el.closest("[aria-hidden=true], [inert]")) continue;
       const input = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
       const target = (input && el.closest("label")) || el;
       const r = target.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) continue;
-      const style = getComputedStyle(el);
-      if (style.visibility === "hidden" || style.display === "none") continue;
-      if (el.closest("[aria-hidden=true], [inert]")) continue;
+      const name = (el.getAttribute("aria-label") ?? target.textContent ?? "").trim().replace(/\s+/g, " ");
+      if (r.width === 0 || r.height === 0) {
+        if (name || el.matches("input, select, textarea")) bad.push(`zero-size ${el.tagName.toLowerCase()}:${name.slice(0, 30)}`);
+        continue;
+      }
       if (r.width < 44 || r.height < 44) {
-        const name = (el.getAttribute("aria-label") ?? target.textContent ?? "").trim().replace(/\s+/g, " ");
         bad.push(`${el.tagName.toLowerCase()}:${name.slice(0, 30)} ${Math.round(r.width)}x${Math.round(r.height)}`);
       }
     }
@@ -99,18 +116,35 @@ async function clearOfTabBar(page: Page, el: Locator): Promise<number> {
   return Math.round(bar!.y - (box!.y + box!.height));
 }
 
-/** repolish C33: every recorded tap-target list, flattened (must be empty). */
+/** repolish C33 (fix round 1: every *TapFailures key): every recorded
+ * tap-target list, flattened (must be empty). */
 function allTapFailures(steps: Steps): string[] {
   const out: string[] = [];
   const add = (where: string, v: unknown) => {
     if (Array.isArray(v)) out.push(...v.map((x) => `${where}: ${String(x)}`));
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) add(`${where}/${k}`, x);
   };
-  for (const s of steps) {
-    add(String(s.step), s.tapFailures);
-    if (s.collapsed && typeof s.collapsed === "object") add(`${String(s.step)} collapsed`, (s.collapsed as Record<string, unknown>).tapFailures);
-  }
+  const walk = (where: string, o: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(o)) {
+      if (/tapFailures$/i.test(k)) add(`${where} ${k}`, v);
+      else if (v && typeof v === "object" && !Array.isArray(v)) walk(`${where} ${k}`, v as Record<string, unknown>);
+    }
+  };
+  for (const s of steps) walk(String(s.step), s);
   return out;
+}
+
+/** fix round 1: the facts that must hold, asserted directly (update mode
+ * rewrites the artifact; it never makes a regression pass). */
+function assertFlow(steps: Steps) {
+  expect(allTapFailures(steps)).toEqual([]);
+  for (const s of steps) {
+    if ("canaryElements" in s) expect(s.canaryElements, `${String(s.step)} canary`).toBe(0);
+    for (const k of ["composerClearOfTabBar", "lastRowClearOfTabBar"]) {
+      if (k in s && s[k] !== null) expect(s[k], `${String(s.step)} ${k}`).toBe(true);
+    }
+    if ("swipeScrolledSideways" in s && s.swipeScrolledSideways !== null) expect(s.swipeScrolledSideways).toBe(false);
+  }
 }
 
 async function finish(request: APIRequestContext, project: string, suite: string, steps: Steps) {
@@ -170,18 +204,30 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   await page.goto("/app/tasks/new");
   const sheet = page.getByRole("dialog", { name: "New task" });
   await expect(sheet).toBeVisible();
-  // vaul slides the sheet in: wait until no finite animation or transition runs
-  // (spinners loop forever), then measure
+  // vaul slides the sheet in: wait until no finite animation runs or is
+  // pending (spinners loop forever) and the sheet holds still across two
+  // animation frames, on two polls in a row; then measure
+  let still = 0;
   await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          document
-            .getAnimations()
-            .filter((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity).length,
-      ),
-    )
-    .toBe(0);
+    .poll(async () => {
+      const ok = await sheet.evaluate(
+        (el) =>
+          new Promise<boolean>((resolve) => {
+            const busy = () =>
+              document
+                .getAnimations()
+                .some((a) => (a.playState === "running" || a.pending) && a.effect?.getTiming().iterations !== Infinity) ||
+              el.getAnimations({ subtree: true }).some((a) => a.playState !== "finished" && a.effect?.getTiming().iterations !== Infinity);
+            const y0 = el.getBoundingClientRect().y;
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => resolve(!busy() && el.getBoundingClientRect().y === y0)),
+            );
+          }),
+      );
+      still = ok ? still + 1 : 0;
+      return still;
+    })
+    .toBeGreaterThanOrEqual(2);
   const sheetBox = await sheet.boundingBox();
   await page.screenshot({ path: `${SHOTS}/${project}-new-task.png` });
   const sheetTaps = await tapTargets(page);
@@ -229,6 +275,8 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   });
   await page.screenshot({ path: `${SHOTS}/${project}-run.png`, fullPage: true });
   await page.locator("details.run-details > summary").click();
+  await expect(page.locator("details.run-details")).toHaveAttribute("open", "");
+  const detailsTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-run-details.png`, fullPage: true });
   await page.getByRole("switch", { name: "Show raw log" }).check();
   await expect(page.locator(".raw-log li").first()).toBeVisible();
@@ -237,6 +285,9 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   const switchBox = (await page.getByRole("switch", { name: "Show raw log" }).boundingBox())!;
   record("raw", {
     project,
+    // fix round 1: measured with Details open and the raw log shown
+    detailsTapFailures: detailsTaps,
+    tapFailures: await tapTargets(page),
     rows: await page.locator(".raw-log li").count(),
     switchSize: [Math.round(switchBox.width), Math.round(switchBox.height)],
   });
@@ -262,7 +313,7 @@ test("repolish shell and run story", async ({ page, request }, info) => {
 
   await finish(request, project, "shell", steps);
   // repolish C33: every visible control is at least 44x44; the empty toaster takes no room
-  expect(allTapFailures(steps)).toEqual([]);
+  assertFlow(steps);
   for (const s of steps.filter((x) => x.step === "page")) expect(s.emptyToasterWidth).toBe(0);
 });
 
@@ -289,6 +340,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   const inboxTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-inbox.png`, fullPage: true });
   let swipeScrolled: boolean | null = null;
+  let menuTaps: string[] = [];
   if (phone) {
     // from the row's right half (on its detail line, not a link) leftwards
     const box = (await row.locator(".inbox-detail").boundingBox())!;
@@ -298,9 +350,19 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     await page.mouse.down();
     await page.mouse.move(x - 120, y, { steps: 6 });
     swipeScrolled = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(swipeScrolled).toBe(false);
     await page.mouse.up();
+    // the swipe revealed the row's actions (its menu): measured open
+    await expect(row.locator("details.inbox-menu")).toHaveAttribute("open", "");
+    menuTaps = await tapTargets(page);
     await row.getByRole("button", { name: "Snooze 1 hour" }).click();
   } else {
+    // the row's menu, measured open, then closed again
+    await row.locator("details.inbox-menu > summary").click();
+    await expect(row.getByRole("button", { name: "Snooze 1 hour" })).toBeVisible();
+    menuTaps = await tapTargets(page);
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: "Snooze 1 hour" })).toBeHidden();
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("j");
     await page.keyboard.press("j");
@@ -315,6 +377,25 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   else await page.keyboard.press("u");
   await expect(row).toHaveCount(1);
   await noHScroll(page);
+  // fix round 1: a snooze is the server's, not an optimistic hide: snooze
+  // again, reload, the row stays gone; then restore it through the API
+  if (phone) {
+    await row.locator("details.inbox-menu > summary").click();
+    await row.getByRole("button", { name: "Snooze 1 hour" }).click();
+  } else {
+    await page.keyboard.press("j");
+    await page.keyboard.press("j");
+    await expect(row).toHaveClass(/selected/);
+    await page.keyboard.press("h");
+  }
+  await expect(row).toHaveCount(0);
+  await page.reload();
+  await expect(needsYou.getByRole("listitem").first()).toBeVisible();
+  await expect(row).toHaveCount(0);
+  const restored = await request.post(`/api/inbox/items/${world.question_key}/restore`);
+  expect(restored.ok(), await restored.text()).toBe(true);
+  await page.reload();
+  await expect(row).toHaveCount(1);
   record("inbox", {
     project,
     sections,
@@ -324,6 +405,8 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     toast: toastText,
     rowGoneAfterSnooze: true,
     rowBackAfterUndo: true,
+    snoozeSurvivesReload: true,
+    menuTapFailures: menuTaps,
     cutTitles,
     tapFailures: inboxTaps,
   });
@@ -465,7 +548,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
 
   await finish(request, project, "phases", steps);
   // repolish C33: the polish wave's checks
-  expect(allTapFailures(steps)).toEqual([]);
+  assertFlow(steps);
   expect(cutTitles).toEqual([]);
   expect(needsYouNotes.length).toBeGreaterThan(0);
   for (const n of needsYouNotes) expect(n).not.toBe("Working");

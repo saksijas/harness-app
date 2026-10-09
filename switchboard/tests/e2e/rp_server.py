@@ -247,7 +247,7 @@ def server_facts(w: RPNoticeWorld, b: dict[str, Any], suite: str) -> dict[str, A
             "run_steps": [
                 [e["step"]["kind"], e["step"]["text"]] for e in events if e.get("step")
             ],
-            "secret_stored": any(SECRET in json.dumps(e) for e in secret),
+            "secret_in_activity": any(SECRET in json.dumps(e) for e in secret),
         }
     items = w.api("GET", "/api/inbox/items?cleared=false").json()["items"]
     grants = w.api("GET", "/api/grants").json()

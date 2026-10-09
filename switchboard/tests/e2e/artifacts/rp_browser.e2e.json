@@ -2,6 +2,7 @@
   "phases desktop": [
     {
       "cutTitles": [],
+      "menuTapFailures": [],
       "project": "desktop",
       "rowBackAfterUndo": true,
       "rowGoneAfterSnooze": true,
@@ -17,6 +18,7 @@
         "Ready to review",
         "Heads up"
       ],
+      "snoozeSurvivesReload": true,
       "snoozedBy": "j j h",
       "step": "inbox",
       "swipeScrolledSideways": null,
@@ -173,6 +175,7 @@
   "phases phone": [
     {
       "cutTitles": [],
+      "menuTapFailures": [],
       "project": "phone",
       "rowBackAfterUndo": true,
       "rowGoneAfterSnooze": true,
@@ -188,6 +191,7 @@
         "Ready to review",
         "Heads up"
       ],
+      "snoozeSurvivesReload": true,
       "snoozedBy": "swipe",
       "step": "inbox",
       "swipeScrolledSideways": false,
@@ -435,13 +439,15 @@
       "tapFailures": []
     },
     {
+      "detailsTapFailures": [],
       "project": "desktop",
       "rows": 28,
       "step": "raw",
       "switchSize": [
         18,
         18
-      ]
+      ],
+      "tapFailures": []
     },
     {
       "pageShowsSecret": false,
@@ -595,7 +601,7 @@
           ""
         ]
       ],
-      "secret_stored": false,
+      "secret_in_activity": false,
       "step": "server facts"
     }
   ],
@@ -694,13 +700,15 @@
       "tapFailures": []
     },
     {
+      "detailsTapFailures": [],
       "project": "phone",
       "rows": 28,
       "step": "raw",
       "switchSize": [
         18,
         18
-      ]
+      ],
+      "tapFailures": []
     },
     {
       "pageShowsSecret": false,
@@ -854,7 +862,7 @@
           ""
         ]
       ],
-      "secret_stored": false,
+      "secret_in_activity": false,
       "step": "server facts"
     }
   ]
