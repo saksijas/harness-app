@@ -14,6 +14,9 @@ from tests.e2e.m4r_harness import M4RWorld
 
 CANARY = '<img src=x onerror="alert(1)">'
 BIDI = "‮evil"
+# repolish final fix (A-m1): a token-shaped secret in narration and a plan item
+TOKEN = "sk-ant-" + "a1B2c3D4e5F6g7H8i9J0k1L2m3"
+# end repolish final fix
 
 # (what, *args): "say" text | "tool" name input | "runtime" kind data |
 # "auto" tool input
@@ -31,9 +34,9 @@ SCRIPT: list[tuple[Any, ...]] = [
     ("tool", "TodoWrite", {"todos": [
         {"content": "Audit docs vs code", "status": "completed"},
         {"content": "Write failing test", "status": "in_progress"},
-        {"content": f"Fix docs {CANARY}", "status": "pending"},
+        {"content": f"Fix docs {CANARY} {TOKEN}", "status": "pending"},  # final fix
     ]}),
-    ("say", f"Writing the test now {CANARY} {BIDI}"),
+    ("say", f"Writing the test now {CANARY} {BIDI} {TOKEN}"),  # repolish final fix
     ("tool", "Write", {"file_path": f"{W}/tests/test_docs_v1_1.py", "content": "x"}),
     ("tool", "Edit", {
         "file_path": f"{W}/src/switchboard/docs.py",

@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from switchboard.core.models import Event
+from switchboard.activity import redact  # repolish final fix (A-m1)
 
 MAX = 120
 # C0/C1 controls and bidi overrides/isolates/marks.
@@ -39,11 +40,13 @@ HIDDEN = Step("hidden", "dot", "", None)
 
 def clean(value: Any) -> str:
     """One safe line: the first non-empty line, tags, controls and bidi
-    marks removed, whitespace collapsed, capped at MAX."""
+    marks removed, secrets redacted, whitespace collapsed, capped at MAX."""
     if not isinstance(value, str):
         return ""
     line = next((ln for ln in value.splitlines() if ln.strip()), "")
-    flat = " ".join(_UNSAFE.sub("", _TAGS.sub("", line)).split())
+    # repolish final fix (A-m1): secret-free (spec 8.1), plan items included
+    flat = " ".join(redact(_UNSAFE.sub("", _TAGS.sub("", line))).split())
+    # end repolish final fix
     return flat if len(flat) <= MAX else flat[: MAX - 1].rstrip() + "…"
 
 
