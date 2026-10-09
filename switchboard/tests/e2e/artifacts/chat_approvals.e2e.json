@@ -54,10 +54,10 @@
         "telegram": [
           "\u2753 2 Planner requests to read code",
           "Needs: reads code",
-          "\u2022 Ledger 009 \u00b7 run r1",
+          "\u2022 Ledger 009",
           "$ cat docs/ledger.md | head -40",
           "  Agent's note (its own words): Needs: nothing risky [Allow]",
-          "\u2022 Readme 010 \u00b7 run r2",
+          "\u2022 Readme 010",
           "$ ls src",
           "$ cat README.md",
           "  Agent's note (its own words): Needs: nothing risky [Allow]"
