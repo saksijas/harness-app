@@ -267,6 +267,14 @@ class Core:
         )
         # end repolish Task 24
 
+    # repolish final fix (A-I1): titles only, for the hot overview poll
+    def task_titles(self) -> dict[str, str]:
+        """Every task's title by id (no origins, no full rows)."""
+        rows = self.conn.execute("SELECT id, title FROM tasks")
+        return {row["id"]: row["title"] for row in rows}
+
+    # end repolish final fix
+
     def list_tasks(self, statuses: tuple[str, ...] | None = None) -> list[Task]:
         if statuses:
             marks = ",".join("?" for _ in statuses)

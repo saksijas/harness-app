@@ -292,7 +292,7 @@ def api_router(
     @router.get("/overview")
     async def overview() -> OverviewOut:
         last_event_id = core.last_event_id()  # before the reads: no gap
-        titles = {t.id: t.title for t in core.list_tasks()}
+        titles = core.task_titles()  # repolish final fix (A-I1)
         pending = {q.run_id: q.id for q in core.pending_questions()}
         runs = [
             ActiveRunOut(
