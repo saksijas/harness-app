@@ -17,7 +17,7 @@ import { PRESET_KINDS, ROLES, isYolo, minutesLeft, planPreset, presetOf } from "
 type Grant = components["schemas"]["GrantOut"];
 const g = (id: string, kinds: string[], extra: Partial<Grant> = {}) =>
   ({ id, repo: "app", roles: ROLES, kinds, status: "active", expires_at: null, source: "db", ...extra }) as Grant;
-const EDIT = ["read", "bash_read", "edit_in_worktree"];
+const EDIT = ["read", "edit_in_worktree"];
 
 describe("presets (repolish Task 23)", () => {
   it("reads the preset in force", () => {
@@ -57,8 +57,14 @@ describe("presets (repolish Task 23)", () => {
   it("never names more than the sentence: edit has no bash, edit_run only adds bash", () => {
     expect(PRESET_KINDS.edit).toEqual(EDIT);
     expect(PRESET_KINDS.edit_run).toEqual([...EDIT, "bash"]);
+    // "commands still ask": the edit preset has no command kind at all
+    for (const k of PRESET_KINDS.edit) expect(k).not.toMatch(/bash/);
     for (const k of [...PRESET_KINDS.edit, ...PRESET_KINDS.edit_run]) expect(k).not.toBe("*");
     expect(ROLES).toEqual(["planner", "builder", "reviewer", "stack_reviewer", "manual"]);
+  });
+  it("revokes every stored grant of the repo whatever its expiry (skewed clock)", () => {
+    const grants = [g("old", EDIT, { expires_at: "2000-01-01T00:00:00Z" }), g("new", EDIT)];
+    expect(planPreset(grants, "app", "ask", null).revoke).toEqual(["old", "new"]);
   });
   it("applied twice leaves exactly one grant", () => {
     let store = [g("a", EDIT)];

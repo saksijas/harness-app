@@ -14,27 +14,22 @@
       {
         "covered": {
           "builder": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "manual": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "planner": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "reviewer": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "stack_reviewer": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ]
@@ -46,7 +41,7 @@
           "reviewer": [],
           "stack_reviewer": []
         },
-        "step": "1 edit freely: reads, read-only commands, edits; no bash",
+        "step": "1 edit freely: reads and edits; every command kind still asks",
         "writes": [
           "POST"
         ]
@@ -55,31 +50,26 @@
         "covered": {
           "builder": [
             "bash",
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "manual": [
             "bash",
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "planner": [
             "bash",
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "reviewer": [
             "bash",
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "stack_reviewer": [
             "bash",
-            "bash_read",
             "edit_in_worktree",
             "read"
           ]
@@ -97,27 +87,22 @@
       {
         "covered": {
           "builder": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "manual": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "planner": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "reviewer": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ],
           "stack_reviewer": [
-            "bash_read",
             "edit_in_worktree",
             "read"
           ]

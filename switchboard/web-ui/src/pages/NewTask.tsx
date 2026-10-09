@@ -163,8 +163,9 @@ export function NewTask({
   const refusal = refusalOf(create.error); // M4 Task 19
 
   return (
-    <section aria-labelledby="new-heading">
-      <h2 id="new-heading" className={onDone ? "sr-only" : undefined}>New task</h2> {/* repolish Task 6: the sheet shows its own title */}
+    <section aria-labelledby={onDone ? undefined : "new-heading"} aria-label={onDone ? "New task" : undefined}>
+      {/* repolish Task 6 follow-up: in the sheet the Drawer.Title is the one heading */}
+      {!onDone && <h2 id="new-heading">New task</h2>}
       <form
         onSubmit={(event) => {
           event.preventDefault();

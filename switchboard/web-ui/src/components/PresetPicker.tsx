@@ -107,7 +107,7 @@ export function PresetPicker({ repo }: { repo: string }) {
         <select
           aria-label={`How long for ${repo}`}
           value={duration}
-          disabled={yolo || busy}
+          disabled={yolo || busy || current === "custom"}
           onChange={(e) => {
             const next = e.target.value as Duration;
             setDuration(next);
@@ -121,6 +121,7 @@ export function PresetPicker({ repo }: { repo: string }) {
           ))}
         </select>
       </label>
+      {!yolo && current === "custom" && <p className="muted small">Pick a preset to set a duration</p>}
       <p className="muted small">Read-only investigation is the Plan mode when you start a task.</p>
       {error && <p role="alert">{error}</p>}
       <GrantChips grants={mine} now={now} />

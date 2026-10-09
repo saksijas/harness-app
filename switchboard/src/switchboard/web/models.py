@@ -214,6 +214,9 @@ class ActiveRunOut(RunOut):
     title: str
     latest: EventOut | None  # newest assistant text or tool call
     pending_question_id: str | None
+    # repolish Task 16: the heartbeat's silence, for "Quiet for N min".
+    minutes_since_output: int | None = None
+    # end repolish Task 16
 
     # repolish Task 3
     @computed_field

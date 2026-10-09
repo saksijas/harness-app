@@ -2582,6 +2582,88 @@ table.accounts .fix-command {
 .preset-picker { display: grid; gap: var(--s2); margin: 0 0 var(--s4); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); min-width: 0; }
 .preset-choice { display: block; min-height: var(--tap); overflow-wrap: anywhere; }
 .grant-chips { display: flex; flex-wrap: wrap; gap: var(--s2); list-style: none; padding: 0; margin: 0; }
-.grant-chip { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); border-radius: 999px; background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); }
+.grant-chip { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); }
+.preset-picker select { min-height: var(--tap); }
 .customize-grants > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; }
 /* end repolish Task 23 */
+
+/* repolish Task 16: queue handle, row menu, Done today */
+.queue li { position: relative; transition: transform 0.12s; flex-wrap: wrap; }
+.queue li.dragging { transition: none; z-index: 2; opacity: 0.9; }
+.queue li.selected { outline: 1px solid var(--accent); }
+.queue .drag-handle {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.queue .row-menu { position: relative; }
+.queue .row-menu > summary {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  list-style: none;
+}
+.queue .row-menu > summary::-webkit-details-marker { display: none; }
+.queue .row-menu-list {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+.queue .row-menu-list button { min-height: 44px; text-align: left; }
+@media (max-width: 1023px) {
+  .queue .move-btn { display: none; }
+}
+.done-today > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+/* end repolish Task 16 */
+
+/* repolish Task 20 */
+.working-row { list-style: none; padding: var(--s1) var(--s4); }
+.working-bubble {
+  display: inline-flex; align-items: center; min-height: var(--tap);
+  padding: 0 var(--s4); border-radius: var(--r-lg, 16px);
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.working-dots { display: inline-flex; gap: var(--s1); }
+.working-dots i {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--text-3);
+  animation: working-bounce 1.2s ease-in-out infinite;
+}
+.working-dots i:nth-child(2) { animation-delay: 0.15s; }
+.working-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes working-bounce {
+  0%, 60%, 100% { opacity: 0.35; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+.working-head {
+  display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap);
+  background: none; border: 0; padding: 0; color: var(--text-2); font-size: var(--fs-sm);
+}
+.working-steps.working .working-head > :first-child { animation: status-spin 1s linear infinite; }
+.working-head[aria-expanded="true"] > :last-child { transform: rotate(90deg); }
+.working-lines { margin: 0 0 0 var(--s5); padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-sm); }
+.working-lines li { padding: var(--s1) 0; overflow-wrap: anywhere; }
+.working-quiet { margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .working-dots i, .working-steps.working .working-head > :first-child { animation: none; }
+}
+/* end repolish Task 20 */

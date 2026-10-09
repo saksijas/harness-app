@@ -9,8 +9,10 @@ type GrantIn = components["schemas"]["GrantIn"];
 export type Preset = "ask" | "edit" | "edit_run";
 export const ROLES = ["planner", "builder", "reviewer", "stack_reviewer", "manual"];
 export const PRESET_KINDS = {
-  edit: ["read", "bash_read", "edit_in_worktree"],
-  edit_run: ["read", "bash_read", "edit_in_worktree", "bash"],
+  // "commands still ask": no bash kind at all (bash_read is a command kind).
+  edit: ["read", "edit_in_worktree"],
+  // bash covers read-only commands too (policy asks for ("bash_read", "bash")).
+  edit_run: ["read", "edit_in_worktree", "bash"],
 } as const satisfies Record<Exclude<Preset, "ask">, readonly string[]>;
 
 const live = (x: Grant, now: number) =>
@@ -45,10 +47,11 @@ export function planPreset(
   repo: string,
   target: Preset,
   expiresAt: string | null,
-  now = Date.now(),
 ): { revoke: string[]; add: GrantIn | null } {
   const revoke = grants
-    .filter((x) => stored(x) && x.repo === repo && x.status === "active" && live(x, now))
+    // Every active stored grant of the repo, whatever its expiry: a skewed
+    // browser clock must not leave one in force under "Ask me first".
+    .filter((x) => stored(x) && x.repo === repo && x.status === "active")
     .map((x) => x.id);
   if (target === "ask") return { revoke, add: null };
   return {

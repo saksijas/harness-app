@@ -14,7 +14,7 @@ import { json, mockApi, renderPage } from "../test/utils";
 import { PresetPicker } from "./PresetPicker";
 
 const ROLES = ["planner", "builder", "reviewer", "stack_reviewer", "manual"];
-const EDIT = ["read", "bash_read", "edit_in_worktree"];
+const EDIT = ["read", "edit_in_worktree"];
 function grant(over: Record<string, unknown>) {
   return {
     id: "gr_1", repo: "app", roles: ROLES, kinds: ["bash"], expires_at: null, status: "active",
@@ -78,6 +78,13 @@ test("Ask me first only revokes", async () => {
   fireEvent.click(screen.getByRole("radio", { name: /Ask me first/ }));
   await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
   expect(calls.filter((c) => c.method !== "GET").map((c) => c.method)).toEqual(["DELETE"]);
+});
+
+test("on Custom the duration select is disabled and says to pick a preset", async () => {
+  mockApi({ "GET /api/grants": () => json(list([grant({ id: "a", kinds: ["bash"] })])) });
+  renderPage(<PresetPicker repo="app" />);
+  expect(await screen.findByLabelText(/How long for app/)).toBeDisabled();
+  expect(screen.getByText("Pick a preset to set a duration")).toBeInTheDocument();
 });
 
 test("a yolo repo has a disabled picker that says it is set in repos.yaml", async () => {
@@ -168,7 +175,7 @@ test("the chip names the kinds in words and Revoke deletes the grant", async () 
   });
   renderPage(<PresetPicker repo="app" />);
   const revoke = await screen.findByRole("button", { name: /^Revoke/ });
-  expect(screen.getByText(/Read files, run read-only commands, edit files/)).toBeInTheDocument();
+  expect(screen.getByText(/Read files, edit files/)).toBeInTheDocument();
   fireEvent.click(revoke);
   await waitFor(() => expect(calls).toContainEqual({ method: "DELETE", path: "/api/grants/a", body: undefined }));
 });

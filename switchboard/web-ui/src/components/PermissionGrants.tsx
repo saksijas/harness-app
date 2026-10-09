@@ -25,9 +25,12 @@ export const KIND_WORDS: Record<string, string> = {
 };
 // end repolish Task 23
 
-export function useGrants() {
+function useGrants() {
   return useQuery({ queryKey: KEY, queryFn: () => unwrap(api.GET("/api/grants")), retry: false });
 }
+// repolish Task 23: the picker shares the grants query.
+export { useGrants };
+// end repolish Task 23
 
 function useGrantActions() {
   const client = useQueryClient();

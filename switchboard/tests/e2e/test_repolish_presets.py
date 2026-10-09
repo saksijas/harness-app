@@ -28,7 +28,7 @@ from tests.e2e.m4r_harness import M4RWorld as World
 
 ARTIFACT = "repolish_presets"
 ROLES = list(grants.ROLES)
-EDIT = ["read", "bash_read", "edit_in_worktree"]
+EDIT = ["read", "edit_in_worktree"]
 EDIT_RUN = [*EDIT, "bash"]
 HEADERS = {}
 
@@ -91,8 +91,9 @@ def test_presets_create_exactly_the_grants_they_name(tmp_path, monkeypatch):
 
         writes = apply(w, "edit")
         assert covered(w) == {r: sorted(EDIT) for r in ROLES}
+        assert not [k for r in ROLES for k in covered(w)[r] if "bash" in k]
         assert covered(w, "other") == {r: [] for r in ROLES}
-        w.record("1 edit freely: reads, read-only commands, edits; no bash",
+        w.record("1 edit freely: reads and edits; every command kind still asks",
                  writes=writes, covered=covered(w),
                  other_repo=covered(w, "other"))  # fmt: skip
 
