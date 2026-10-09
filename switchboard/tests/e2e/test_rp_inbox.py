@@ -271,3 +271,27 @@ def test_rp_inbox(tmp_path, monkeypatch):
     if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
         path.write_text(rendered)
     assert path.read_text() == rendered
+
+
+# repolish final fix (A-m3): a broken Inbox read never 500s the dashboard's
+# main poll; the badge reads 0 and the error is logged.
+def test_rp_inbox_error_keeps_overview_up(tmp_path, monkeypatch, caplog):
+    w = RPWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        w.ask(w.manual_run("Ask me"), "decision", {"question": "x?"})
+        assert w.api("GET", "/api/overview").json()["needs_you"] == 1
+
+        def broken(*_a, **_k):
+            raise RuntimeError("inbox boom")
+
+        monkeypatch.setattr(inbox, "_all", broken)
+        r = w.api("GET", "/api/overview")
+        assert r.status_code == 200, r.text
+        assert r.json()["needs_you"] == 0
+        assert "inbox boom" in caplog.text
+    finally:
+        w.stop()
+
+
+# end repolish final fix

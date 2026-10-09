@@ -9,8 +9,8 @@ import re
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from switchboard.core.models import Event
 from switchboard.activity import redact  # repolish final fix (A-m1)
+from switchboard.core.models import Event
 
 MAX = 120
 # C0/C1 controls and bidi overrides/isolates/marks.

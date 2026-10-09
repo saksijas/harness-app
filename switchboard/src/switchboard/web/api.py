@@ -1,4 +1,5 @@
 import asyncio
+import logging  # repolish final fix (A-m3)
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -289,6 +290,18 @@ def api_router(
 
     # end repolish Task 16
 
+    # repolish final fix (A-m3): an Inbox error never 500s the main poll
+    def badge() -> int:
+        try:
+            return needs_you_count(core, now=core.clock())
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "overview: the needs-you count failed; showing 0"
+            )
+            return 0
+
+    # end repolish final fix
+
     @router.get("/overview")
     async def overview() -> OverviewOut:
         last_event_id = core.last_event_id()  # before the reads: no gap
@@ -315,7 +328,7 @@ def api_router(
             pending_questions=len(pending),
             last_event_id=last_event_id,
             # repolish Task 14: the tab badge's count.
-            needs_you=needs_you_count(core, now=core.clock()),
+            needs_you=badge(),  # repolish final fix (A-m3)
             # end repolish Task 14
         )
 
