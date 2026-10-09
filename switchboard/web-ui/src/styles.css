@@ -73,9 +73,11 @@
 /* repolish Task 1 */
 html, body { background: var(--bg); color: var(--text); font: var(--fs-md)/var(--lh) var(--font); }
 input, textarea, select { font-size: max(16px, 1em); }
-button, a.button, [role="button"], input[type="checkbox"], input[type="radio"] {
+/* repolish C33: checkboxes and radios keep their natural size; their label is the hit area (C33 block) */
+button, a.button, [role="button"] {
   min-height: var(--tap); min-width: var(--tap);
 }
+/* end repolish C33 */
 /* end repolish Task 1 */
 
 :focus-visible {
@@ -2776,4 +2778,41 @@ textarea { min-height: var(--tap); }
 .messages li.day { padding: 0; }
 .messages li.day button { min-height: var(--tap); }
 
+/* C1. sonner's live region takes no layout room while empty (it was a 30px card column) */
+section[aria-label^="Notifications"] {
+  position: fixed; width: 0; height: 0; padding: 0; margin: 0;
+  border: 0; background: none; min-width: 0; overflow: visible;
+}
+
+/* C2. checkboxes and radios at their natural size, inside a 44px label */
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto; min-width: 0; min-height: 0; padding: 0; margin: 0 var(--s2) 0 0;
+  inline-size: 18px; block-size: 18px; flex: none; vertical-align: middle;
+  accent-color: var(--accent);
+}
+label:has(> input[type="checkbox"]):not(.preset-choice),
+label:has(> input[type="radio"]):not(.preset-choice) {
+  display: flex; align-items: center; min-height: var(--tap); min-width: var(--tap); margin: 0;
+}
+.raw-toggle { display: inline-flex; }
+label.preset-choice { display: block; padding-block: 11px; }
+
+/* C3. the phone Settings list: full-width grouped rows, no underline, chevron right.
+   main sat in a flex column with auto margins, so it shrank to its content. */
+.shell-main > main { width: 100%; }
+.settings-list {
+  display: flex; flex-direction: column; gap: 0; width: 100%;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden;
+}
+.settings-list .settings-row {
+  width: 100%; border: 0; border-radius: 0; color: var(--text); text-decoration: none;
+  padding: 0 var(--s4); min-height: 52px;
+}
+.settings-list .settings-row + .settings-row { border-top: 1px solid var(--border); }
+.settings-list .settings-row > :last-child { color: var(--text-3); }
+
+/* C5. an Inbox title wraps instead of being cut; the detail line may ellipsize */
+.inbox-title > strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.inbox-title { padding-block: var(--s1); }
 /* end repolish C33 */

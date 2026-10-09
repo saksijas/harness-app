@@ -99,6 +99,20 @@ async function clearOfTabBar(page: Page, el: Locator): Promise<number> {
   return Math.round(bar!.y - (box!.y + box!.height));
 }
 
+/** repolish C33: every recorded tap-target list, flattened (must be empty). */
+function allTapFailures(steps: Steps): string[] {
+  const out: string[] = [];
+  const add = (where: string, v: unknown) => {
+    if (Array.isArray(v)) out.push(...v.map((x) => `${where}: ${String(x)}`));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) add(`${where}/${k}`, x);
+  };
+  for (const s of steps) {
+    add(String(s.step), s.tapFailures);
+    if (s.collapsed && typeof s.collapsed === "object") add(`${String(s.step)} collapsed`, (s.collapsed as Record<string, unknown>).tapFailures);
+  }
+  return out;
+}
+
 async function finish(request: APIRequestContext, project: string, suite: string, steps: Steps) {
   const { match, rendered } = await control(request, "/_test/finish", { project, suite, steps });
   expect(match, rendered).toBe(true);
@@ -215,7 +229,14 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   await page.getByRole("switch", { name: "Show raw log" }).check();
   await expect(page.locator(".raw-log li").first()).toBeVisible();
   await expect(page.locator(".tl-list")).toHaveCount(0);
-  record("raw", { project, rows: await page.locator(".raw-log li").count() });
+  // repolish C33: the switch keeps its natural size; the label is the 44px hit area
+  const switchBox = (await page.getByRole("switch", { name: "Show raw log" }).boundingBox())!;
+  record("raw", {
+    project,
+    rows: await page.locator(".raw-log li").count(),
+    switchSize: [Math.round(switchBox.width), Math.round(switchBox.height)],
+  });
+  expect(Math.max(switchBox.width, switchBox.height)).toBeLessThanOrEqual(24);
 
   // the redaction check m2b lost: the raw log shows GITHUB_TOKEN=***, never the secret
   await page.goto(`/app/runs/${secret_run_id}`);
@@ -236,6 +257,9 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   });
 
   await finish(request, project, "shell", steps);
+  // repolish C33: every visible control is at least 44x44; the empty toaster takes no room
+  expect(allTapFailures(steps)).toEqual([]);
+  for (const s of steps.filter((x) => x.step === "page")) expect(s.emptyToasterWidth).toBe(0);
 });
 
 test("repolish phases 2-5", async ({ page, request }, info) => {
@@ -253,6 +277,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   await expect(row).toHaveCount(1);
   const sections = await page.locator(".inbox-section h3").allTextContents();
   const rows = await page.locator(".inbox-row .inbox-title").allTextContents();
+  // repolish C33: a title is never cut (it wraps); the detail line may ellipsize
+  const cutTitles = await page
+    .locator(".inbox-row .inbox-title strong")
+    .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent ?? ""));
   await noHScroll(page);
   const inboxTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-inbox.png`, fullPage: true });
@@ -292,6 +320,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     toast: toastText,
     rowGoneAfterSnooze: true,
     rowBackAfterUndo: true,
+    cutTitles,
     tapFailures: inboxTaps,
   });
 
@@ -308,6 +337,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     : page.getByRole("complementary", { name: "Crew" });
   await expect(crew).toBeVisible();
   const notes = await crew.locator(".crew-note").allTextContents();
+  // repolish C33: the note follows the status (a run that needs you never says "Working")
+  const needsYouNotes = await crew
+    .locator("a[aria-label$=', Needs you']")
+    .evaluateAll((els) => els.map((e) => e.querySelector(".crew-note")?.textContent ?? ""));
   await noHScroll(page);
   const chatTaps = await tapTargets(page);
   await page.screenshot({ path: `${SHOTS}/${project}-chat-crew.png`, fullPage: true });
@@ -325,6 +358,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     project,
     notes,
     longestNote: Math.max(...notes.map((n) => n.length)),
+    needsYouNotes,
     canaryElements: await canaries(page),
     composerClearOfTabBar: phone ? (await clearOfTabBar(page, page.locator("form.composer"))) >= 0 : null,
     collapsed,
@@ -344,8 +378,14 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   // --- Settings: six pages; phones list them with a way back, desktop a sub-nav
   await page.goto("/app/settings");
   let list: string[];
+  let settingsRows: { minWidth: number; underlined: number } | null = null;
   if (phone) {
     list = await page.locator(".settings-row").allTextContents();
+    // repolish C33: full-width grouped rows, no underline
+    const look = await page.locator(".settings-row").evaluateAll((els) =>
+      els.map((e) => ({ width: e.getBoundingClientRect().width, line: getComputedStyle(e).textDecorationLine })),
+    );
+    settingsRows = { minWidth: Math.round(Math.min(...look.map((l) => l.width))), underlined: look.filter((l) => l.line !== "none").length };
   } else {
     list = await page.getByRole("navigation", { name: "Settings" }).getByRole("link").allTextContents();
   }
@@ -377,7 +417,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   await ask.click();
   await expect(ask).toBeChecked();
   await expect(chip).toHaveCount(0);
-  record("settings", { project, pages: list, backLinks: phone ? backLinks : null, grantChip: chipText, tapFailures: settingsTaps });
+  record("settings", { project, pages: list, settingsRows, backLinks: phone ? backLinks : null, grantChip: chipText, tapFailures: settingsTaps });
 
   // --- the palette: open, list, jump to the run by its short title
   await page.goto("/app/");
@@ -420,4 +460,11 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   record("keymap", { project, sections: sectionsShown, inboxKeys, tapFailures: await tapTargets(page) });
 
   await finish(request, project, "phases", steps);
+  // repolish C33: the polish wave's checks
+  expect(allTapFailures(steps)).toEqual([]);
+  expect(cutTitles).toEqual([]);
+  expect(needsYouNotes.length).toBeGreaterThan(0);
+  for (const n of needsYouNotes) expect(n).not.toBe("Working");
+  if (phone) expect(settingsRows).toEqual({ minWidth: expect.any(Number), underlined: 0 });
+  if (phone) expect(settingsRows!.minWidth).toBeGreaterThanOrEqual(390 - 2 * 16 - 2 * 12);
 });
