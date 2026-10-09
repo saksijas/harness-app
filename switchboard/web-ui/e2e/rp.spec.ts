@@ -170,15 +170,19 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   await page.goto("/app/tasks/new");
   const sheet = page.getByRole("dialog", { name: "New task" });
   await expect(sheet).toBeVisible();
-  // vaul slides the sheet in: wait until it stops moving before measuring
-  let sheetBox = await sheet.boundingBox();
+  // vaul slides the sheet in: wait until no finite animation or transition runs
+  // (spinners loop forever), then measure
   await expect
-    .poll(async () => {
-      const before = sheetBox;
-      sheetBox = await sheet.boundingBox();
-      return before !== null && sheetBox !== null && before.x === sheetBox.x && before.y === sheetBox.y;
-    })
-    .toBe(true);
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity).length,
+      ),
+    )
+    .toBe(0);
+  const sheetBox = await sheet.boundingBox();
   await page.screenshot({ path: `${SHOTS}/${project}-new-task.png` });
   const sheetTaps = await tapTargets(page);
   await page.keyboard.press("Escape");
