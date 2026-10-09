@@ -33,7 +33,8 @@ async def test_question_is_sent_with_buttons_and_stamped(env) -> None:
     await env.channel.flush()
     [msg] = env.api.sent
     assert msg["chat_id"] == 42
-    assert "Fix readme" in msg["text"] and run.id in msg["text"]
+    # repolish Task 7 (C30): the head names the role, never the run id
+    assert "Fix readme" in msg["text"] and run.id not in msg["text"]
     assert "Colour?" in msg["text"] and f"{BASE}/q/{q.id}" in msg["text"]
     assert [[b["text"] for b in row] for row in msg["buttons"]] == [["red"], ["blue"]]
     row = env.core.question_message(q.id, "telegram")

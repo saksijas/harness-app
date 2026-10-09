@@ -7,7 +7,7 @@ import type { InboxItem } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { StatusRing } from "../components/StatusRing";
-import { ago } from "../lib/format";
+import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 import { roleName, type Status } from "../lib/status";
 import { useSwipe } from "../lib/useSwipe";
@@ -276,7 +276,8 @@ function Avatar({ item }: { item: InboxItem }) {
 function Second({ item }: { item: InboxItem }) {
   return (
     <span className="muted small inbox-detail">
-      {item.detail ? `${item.detail} · ${ago(item.at)}` : ago(item.at)}
+      {item.detail ? `${item.detail} · ` : ""}
+      <span title={fullStamp(item.at)}>{relativeTime(item.at)}</span>
     </span>
   );
 }

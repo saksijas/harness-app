@@ -211,7 +211,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   steps.push({ step: "4 the Health card: bars, stalls, hook runs", health: before });
 
   // 5. The continued run's heartbeat line.
-  await page.getByRole("list", { name: "Runs" }).getByRole("link", { name: restart.run_id }).click();
+  await page.getByRole("list", { name: "Runs" }).locator(`a[href$="/runs/${restart.run_id}"]`).click(); // repolish Task 7 (C29)
   // repolish Task 11: the heartbeat line lives under the run's Details.
   await page.locator(".run-details > summary").click();
   const beat = page.getByLabel("Heartbeat");

@@ -1,5 +1,5 @@
 import { linearOn, useLinearStatus, usePollLinear, useRepos } from "../api/queries";
-import { ago } from "../lib/format";
+import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 
 const at = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
@@ -129,7 +129,7 @@ export function LinearCard() {
           <dl className="facts">
             <div>
               <dt>Last poll</dt>
-              <dd>{s.last_poll_at ? ago(s.last_poll_at) : "not yet"}</dd>
+              <dd>{s.last_poll_at ? <span title={fullStamp(s.last_poll_at)}>{relativeTime(s.last_poll_at)}</span> : "not yet"}</dd>
             </div>
             <div>
               <dt>Deliveries</dt>

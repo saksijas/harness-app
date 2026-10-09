@@ -58,7 +58,7 @@ def test_permission_has_context_buttons_and_link() -> None:
         {"tool": "Bash", "input": {"command": "rm -rf build"}, "title": "Run rm"},
     )
     r = render_question(q, RUN, TASK, BASE)
-    assert r.text.startswith("❓ Fix readme · run r_0123456789ab · claude")
+    assert r.text.startswith("❓ Builder · Fix readme")
     assert "Agent wants to run a command" in r.text and "$ rm -rf build" in r.text
     assert '"command"' not in r.text
     assert r.text.endswith(f"Details: {BASE}/q/{QID}")
