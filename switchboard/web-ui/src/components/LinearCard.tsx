@@ -87,29 +87,45 @@ export function LinearCard() {
   return (
     <section aria-labelledby="linear-heading" className="linear-card">
       <h2 id="linear-heading">Linear</h2>
+      {/* repolish Task 22 */}
       {status.isError && (
         <p className="muted small">Linear status could not be read: {status.error.message}</p>
       )}
-      {s && !on && (
+      {!status.isError && s && !on && (
         <>
-          <p>{s.problem ?? "Linear is off"}</p>
-          {s.fix && (
-            <>
-              <p className="muted small">Run this in a terminal on the host:</p>
-              <Fix text={s.fix} />
-            </>
+          <p>Linear isn't connected. Connect it to start tasks from issues.</p>
+          {(s.fix || s.problem) && (
+            <details className="manual">
+              <summary>Set up manually</summary>
+              {s.problem && <p className="muted small">{s.problem}</p>}
+              {s.fix && (
+                <>
+                  <p className="muted small">Run this in a terminal on the host:</p>
+                  <Fix text={s.fix} />
+                </>
+              )}
+            </details>
           )}
         </>
       )}
-      {s && on && (
+      {/* end repolish Task 22 */}
+      {!status.isError && s && on && (
         <>
           <p>
             {s.signed_in
-              ? `Linear: signed in as ${s.viewer ?? "(unknown)"}${s.workspace ? ` (${s.workspace})` : ""}`
-              : "Linear: not signed in"}
+              ? `Connected as ${s.viewer ?? "(unknown)"}${s.workspace ? ` (${s.workspace})` : ""}`
+              : "Linear isn't connected. Connect it to start tasks from issues."}
           </p>
           {!s.signed_in && s.problem && <p className="warn small">{s.problem}</p>}
-          {!s.signed_in && s.fix && <Fix text={s.fix} />}
+          {/* repolish Task 22: the command is never primary text */}
+          {!s.signed_in && s.fix && (
+            <details className="manual">
+              <summary>Set up manually</summary>
+              <p className="muted small">Run this in a terminal on the host:</p>
+              <Fix text={s.fix} />
+            </details>
+          )}
+          {/* end repolish Task 22 */}
           <dl className="facts">
             <div>
               <dt>Last poll</dt>

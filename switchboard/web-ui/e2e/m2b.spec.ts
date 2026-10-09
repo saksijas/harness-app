@@ -39,6 +39,21 @@ async function group(page: Page, name: string): Promise<string[]> {
   return links.length ? links : section.locator("p.muted").allInnerTexts();
 }
 
+// repolish Task 22: the run's status badge and worker live inside the closed
+// Details disclosure; a closed one reads as "" (innerText), so open it first.
+async function runDetails(page: Page): Promise<{ status: string; worker: string }> {
+  const details = page.locator("details.run-details");
+  if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) {
+    await details.locator("> summary").click();
+  }
+  const status = await details.locator(".badge").innerText();
+  const worker = await details.getByLabel("Worker").innerText();
+  expect(status, "run status is empty").not.toBe("");
+  expect(worker, "worker is empty").not.toBe("");
+  return { status, worker };
+}
+// end repolish Task 22
+
 test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, request }) => {
   const steps: Step[] = [];
   const answers: string[] = [];
@@ -78,12 +93,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await runLink.click();
   await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
   // Wait for the literal values before recording them (no point-in-time reads).
-  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("running");
+  // repolish Task 22: read both from the opened Details disclosure.
+  await page.locator("details.run-details > summary").click();
+  await expect(page.locator(".run-details .badge")).toHaveText("running");
   await expect(page.getByLabel("Worker")).toHaveText(/^claude · claude-a · build · branch sb\//);
+  const started = await runDetails(page);
   steps.push({
     step: "2 a task is created and started from the form",
-    run_status: await page.locator(".run-details .badge") /* repolish Task 11 */.innerText(),
-    worker: await page.getByLabel("Worker").innerText(),
+    run_status: started.status,
+    worker: started.worker,
   });
 
   // 3. The agent works; the run page updates live (no reload), secrets redacted.
@@ -163,7 +181,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     failures: await group(page, "Failures"),
   };
   await ready.getByRole("link", { name: "Fix the README" }).click();
-  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("idle");
+  await page.locator("details.run-details > summary").click(); // repolish Task 22
+  await expect(page.locator(".run-details .badge")).toHaveText("idle");
   // The badge (run query) and the feed (activity + stream) update separately.
   await expect(page.getByRole("list", { name: "Activity" }).getByText("Finished its turn")).toBeVisible(); // repolish Task 11
   const files = page.getByRole("list", { name: "Files changed" });
@@ -174,9 +193,10 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   steps.push({
     step: "6 the run continues, goes idle and is ready to inspect",
     inbox: inboxGroups,
-    run_status: await page.locator(".run-details .badge") /* repolish Task 11 */.innerText(),
+    run_status: (await runDetails(page)).status, // repolish Task 22
     feed: await feedLines(page),
-    files_changed: await files.getByRole("listitem").allInnerTexts(),
+    // repolish Task 22: the files, not their folder row.
+    files_changed: await files.locator("details ul > li").allInnerTexts(),
   });
 
   // 7. Chat with the orchestrator; its reply streams in and "Working" clears.
@@ -294,30 +314,25 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // the picker's 409 message, with its fix, must wrap; so must a long slug).
   // repolish Task 21: Settings is six pages; each card is checked on its own.
   await page.goto("/app/settings/agents");
-  const accountsTable = page.getByRole("table", { name: "Accounts" });
-  // exact: the Health cell's name now includes "Check claude-a now".
-  await expect(accountsTable.getByRole("cell", { name: "claude-a", exact: true })).toBeVisible();
-  // Task 12 review: the cards keep their table semantics (explicit roles;
-  // the header row is visually hidden, not display: none).
+  // repolish Task 22: accounts are cards (health, running count, meters, Check now).
+  const accountCards = page.getByRole("region", { name: "claude-a", exact: true });
+  await expect(accountCards).toBeVisible();
   const accountRoles = {
-    rows: await accountsTable.getByRole("row").count(),
-    columnheaders: await accountsTable.getByRole("columnheader").allInnerTexts(),
-    first_row_cells: await accountsTable.getByRole("row").nth(1).getByRole("cell").count(),
+    cards: await page.locator("section.account-card").count(),
+    heading: await accountCards.getByRole("heading", { level: 3 }).innerText(),
+    has_check_now: await accountCards.getByRole("button", { name: "Check claude-a now" }).count(),
   };
-  expect(accountRoles.columnheaders).toEqual([
-    "Account",
-    "Provider",
-    "Runs",
-    "State",
-    "Usage",
-    "Health",
-  ]);
-  expect(accountRoles.first_row_cells).toBe(6);
-  await accountsTable.getByRole("button", { name: "Check claude-a now" }).click();
+  await accountCards.getByRole("button", { name: "Check claude-a now" }).click();
   const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
   await expect(checkAlert).toBeVisible();
   expect(await overflow(), "Agents & accounts is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
-  const accountRow = await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts();
+  const firstCard = page.locator("section.account-card").first();
+  const accountRow = {
+    name: await firstCard.getByRole("heading", { level: 3 }).innerText(),
+    health: await firstCard.locator(".health-dot").innerText(),
+    state: await firstCard.locator("p.muted").first().innerText(),
+    running: await firstCard.locator("p:not(.muted)").first().innerText(),
+  };
   const checkNowText = await checkAlert.innerText();
   await page.goto("/app/settings/repositories"); // repolish Task 21
   await page.getByRole("button", { name: "Add repo" }).click();
@@ -332,13 +347,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // M3c github login: GitHub is not set up here, so the section shows the
   // CLI command (with --config <dir>), which must wrap at phone width too.
   const githubSection = page.getByRole("region", { name: "GitHub" });
-  await expect(githubSection.getByText("GitHub: not set up")).toBeVisible();
+  await expect(githubSection.getByText(/^GitHub isn't set up yet\./)).toBeVisible(); // repolish Task 22
+  await githubSection.getByText("Set up manually").click(); // repolish Task 22
   const githubCommand = await githubSection.locator("pre.command").innerText();
   // end M3c github login
   // M4L Task 12: this daemon has no Linear intake, so Settings shows the
   // off card with its login command, which must wrap at phone width too.
   const linearCard = page.getByRole("region", { name: "Linear", exact: true });
-  await expect(linearCard.getByText(/^Linear is off/)).toBeVisible();
+  await expect(linearCard.getByText("Linear isn't connected. Connect it to start tasks from issues.")).toBeVisible(); // repolish Task 22
+  await linearCard.getByText("Set up manually").click(); // repolish Task 22
   await expect(linearCard.locator("pre.command")).toBeVisible();
   // end M4L Task 12
   const settingsOverflow = await overflow();

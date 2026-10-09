@@ -30,11 +30,9 @@
   },
   {
     "feed": [
-      "run created (claude, claude-a)",
-      "account claude-a chosen",
-      "status \u2192 running",
+      "Starting up",
       "Reading README.md",
-      "Bash: GITHUB_TOKEN=*** uv run pytest -q"
+      "Ran the tests"
     ],
     "step": "3 agent text and tool calls appear live, secrets redacted"
   },
@@ -73,15 +71,12 @@
   },
   {
     "feed": [
-      "run created (claude, claude-a)",
-      "account claude-a chosen",
-      "status \u2192 running",
+      "Starting up",
       "Reading README.md",
-      "Bash: GITHUB_TOKEN=*** uv run pytest -q",
-      "status \u2192 waiting",
-      "status \u2192 running",
+      "Ran the tests",
+      "Waiting for you",
       "Pushed; added USAGE.md.",
-      "status \u2192 idle"
+      "Finished its turn"
     ],
     "files_changed": [
       "USAGE.md new"
@@ -177,25 +172,16 @@
     },
     "settings": {
       "account_roles": {
-        "columnheaders": [
-          "Account",
-          "Provider",
-          "Runs",
-          "State",
-          "Usage",
-          "Health"
-        ],
-        "first_row_cells": 6,
-        "rows": 3
+        "cards": 1,
+        "has_check_now": 1,
+        "heading": "claude-a"
       },
-      "account_row": [
-        "claude-a",
-        "claude",
-        "1/1",
-        "not checked",
-        "-",
-        "Check now"
-      ],
+      "account_row": {
+        "health": "Not checked yet\nCheck now",
+        "name": "claude-a",
+        "running": "1 of 1 running",
+        "state": "claude \u00b7 not checked"
+      },
       "check_now": "claude-a: health checks are off in this build",
       "github_command": "switchboard github login, then restart the daemon",
       "picker": "GitHub is not set up: gh_config_dir is missing from switchboard.yaml. fix: run `switchboard github login` (on a server as the daemon user), then restart the daemon"

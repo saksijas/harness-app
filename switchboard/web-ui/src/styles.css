@@ -2130,24 +2130,16 @@ table.accounts.acceptance td[data-label="Detail"] {
   overflow-wrap: anywhere;
 }
 
-table.accounts .nowrap {
+table.accounts .nowrap,
+.account-card .nowrap {
   white-space: nowrap;
 }
 
-/* The row and its fix line read as one account. */
-table.accounts tr:has(+ tr.fix-row) td {
-  border-bottom: 0;
-}
-
-table.accounts tr.fix-row td {
-  padding-top: 0;
-}
-
-table.accounts .fix-line button {
+.account-card .fix-line button {
   margin: 0 0 0 6px;
 }
 
-table.accounts .fix-command {
+.account-card .fix-command {
   font-family: var(--mono);
   overflow-wrap: anywhere;
   background: var(--bg);
@@ -2155,21 +2147,6 @@ table.accounts .fix-command {
   border-radius: 4px;
 }
 
-@media (max-width: 600px) {
-  /* One card per account (its row and its fix line). */
-  table.accounts tbody.account {
-    display: block;
-    border-bottom: 1px solid var(--border);
-  }
-
-  table.accounts tbody.account tr {
-    border-bottom: 0;
-  }
-
-  table.accounts tr.fix-row td:first-child {
-    font-weight: normal;
-  }
-}
 /* end Fix: Settings cards fit */
 
 /* repolish Task 2 */
@@ -2586,6 +2563,26 @@ table.accounts .fix-command {
 .preset-picker select { min-height: var(--tap); }
 .customize-grants > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; }
 /* end repolish Task 23 */
+/* repolish Task 22 */
+.account-cards { display: flex; flex-direction: column; gap: var(--s3); }
+.account-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); }
+.account-card > * { max-width: 100%; margin: 0; }
+.account-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; }
+.account-head h3 { margin: 0; font-size: var(--fs-md); }
+.health-dot { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--text-2); }
+.health-dot-mark { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--text-3); }
+.health-dot[data-state="ok"] .health-dot-mark { background: var(--success); }
+.health-dot[data-state="bad"] .health-dot-mark { background: var(--danger); }
+.health-dot[data-state="checking"] .health-dot-mark { background: var(--attention); }
+.usage-meter { display: flex; flex-direction: column; gap: var(--s1); width: 100%; }
+.usage-track { height: 6px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.usage-fill { height: 100%; border-radius: var(--r-pill); background: var(--accent); }
+.usage-meter[data-level="high"] .usage-fill { background: var(--attention); }
+.account-card .fix-row { width: 100%; }
+details.manual { margin-top: var(--s2); }
+details.manual > summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
+details.manual pre.command { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* end repolish Task 22 */
 
 /* repolish Task 16: queue handle, row menu, Done today */
 .queue li { position: relative; transition: transform 0.12s; flex-wrap: wrap; }

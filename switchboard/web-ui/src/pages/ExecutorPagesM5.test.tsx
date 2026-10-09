@@ -65,7 +65,7 @@ test("Settings on an older server (no /api/executor) has no executor section and
       <Advanced />
     </>,
   );
-  await screen.findByText(/Signed in through Tailscale as me@example.com/);
+  await screen.findByText("You're signed in as me@example.com via Tailscale.");
   await new Promise((r) => setTimeout(r, 30));
   expect(screen.queryByRole("region", { name: /workflow executor/i })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();

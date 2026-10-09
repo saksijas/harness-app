@@ -32,7 +32,7 @@ test("signed in: the login name, no command and no controls", async () => {
       json({ configured: true, signed_in: true, login: "octo", fix: null, token: "gho_SECRET" }),
   });
   renderPage(<GithubLogin />);
-  expect(await screen.findByText("GitHub: signed in as octo")).toBeInTheDocument();
+  expect(await screen.findByText("Connected as @octo")).toBeInTheDocument();
   expect(section()).not.toHaveTextContent("github login");
   expect(section()).not.toHaveTextContent("gho_SECRET");
   expect(within(section()).queryByRole("button")).toBeNull();
@@ -45,11 +45,16 @@ test("not signed in: the exact CLI command, as wrapping copyable text", async ()
       json({ configured: true, signed_in: false, login: null, fix: FIX }),
   });
   renderPage(<GithubLogin />);
-  expect(await screen.findByText("GitHub: not signed in")).toBeInTheDocument();
+  expect(await screen.findByText("GitHub isn't connected. Connect it to add repositories and open pull requests.")).toBeInTheDocument();
   const command = within(section()).getByText(FIX);
   expect(command.tagName).toBe("CODE");
   expect(command.closest("pre")).toHaveClass("command");
   expect(section()).toHaveTextContent("in a terminal on the host");
+  // Set up manually: a closed disclosure (failure mode: command visible by default).
+  const details = command.closest("details");
+  expect(details).not.toBeNull();
+  expect(details).not.toHaveAttribute("open");
+  expect(details?.querySelector("summary")).toHaveTextContent("Set up manually");
   expect(within(section()).queryByRole("button")).toBeNull();
   expect(within(section()).queryByRole("link")).toBeNull();
 });
@@ -61,14 +66,15 @@ test("not configured: the command that also sets it up", async () => {
       json({ configured: false, signed_in: false, login: null, fix }),
   });
   renderPage(<GithubLogin />);
-  expect(await screen.findByText("GitHub: not set up")).toBeInTheDocument();
+  expect(await screen.findByText("GitHub isn't set up yet. Connect it to add repositories and open pull requests.")).toBeInTheDocument();
   expect(within(section()).getByText(fix)).toBeInTheDocument();
 });
 
-test("a failing endpoint is a quiet line, not an alert", async () => {
+test("a failing endpoint is a quiet line, not an alert, and never says Connected", async () => {
   mockApi({ "GET /api/github": () => json({ detail: "boom" }, 500) });
   renderPage(<GithubLogin />);
   expect(await screen.findByText(/GitHub status could not be read/)).toBeInTheDocument();
+  expect(section()).not.toHaveTextContent("Connected");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -78,6 +84,6 @@ test("text from the server is never HTML", async () => {
       json({ configured: true, signed_in: true, login: "<b>octo</b>", fix: null }),
   });
   renderPage(<GithubLogin />);
-  expect(await screen.findByText("GitHub: signed in as <b>octo</b>")).toBeInTheDocument();
+  expect(await screen.findByText("Connected as @<b>octo</b>")).toBeInTheDocument();
   expect(section().querySelector("b")).toBeNull();
 });

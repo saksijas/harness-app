@@ -118,7 +118,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   const card = page.getByRole("region", { name: "Linear", exact: true });
   await expect(card.getByRole("button", { name: "Poll now" })).toBeVisible();
   await card.getByRole("button", { name: "Poll now" }).click();
-  await expect(card.getByText("Linear: signed in as Mustafa (Acme)")).toBeVisible();
+  await expect(card.getByText("Connected as Mustafa (Acme)")).toBeVisible();
   await expect(card.getByText(/^0 of \d+ Linear deliveries open$/)).toBeVisible();
   await checkPage(page, "settings", pages);
   await shot(page, "m4l-settings");
