@@ -1,0 +1,174 @@
+{
+  "worlds": {
+    "presets": [
+      {
+        "covered": {
+          "builder": [],
+          "manual": [],
+          "planner": [],
+          "reviewer": [],
+          "stack_reviewer": []
+        },
+        "step": "0 ask me first: nothing is covered"
+      },
+      {
+        "covered": {
+          "builder": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "manual": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "planner": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "reviewer": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "stack_reviewer": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ]
+        },
+        "other_repo": {
+          "builder": [],
+          "manual": [],
+          "planner": [],
+          "reviewer": [],
+          "stack_reviewer": []
+        },
+        "step": "1 edit freely: reads, read-only commands, edits; no bash",
+        "writes": [
+          "POST"
+        ]
+      },
+      {
+        "covered": {
+          "builder": [
+            "bash",
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "manual": [
+            "bash",
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "planner": [
+            "bash",
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "reviewer": [
+            "bash",
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "stack_reviewer": [
+            "bash",
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ]
+        },
+        "step": "2 edit and run: adds bash only, the old grant revoked first",
+        "writes": [
+          "DELETE",
+          "POST"
+        ]
+      },
+      {
+        "grants_in_force": 1,
+        "step": "3 applied twice: exactly one grant"
+      },
+      {
+        "covered": {
+          "builder": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "manual": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "planner": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "reviewer": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ],
+          "stack_reviewer": [
+            "bash_read",
+            "edit_in_worktree",
+            "read"
+          ]
+        },
+        "step": "4 back to edit: bash is no longer allowed, no expiry",
+        "writes": [
+          "DELETE",
+          "POST"
+        ]
+      },
+      {
+        "covered": {
+          "builder": [],
+          "manual": [],
+          "planner": [],
+          "reviewer": [],
+          "stack_reviewer": []
+        },
+        "step": "5 ask me first revokes and creates nothing",
+        "writes": [
+          "DELETE"
+        ]
+      },
+      {
+        "proposed": 1,
+        "step": "6 the proposal is still pending"
+      },
+      {
+        "covered": {
+          "builder": [],
+          "manual": [],
+          "planner": [],
+          "reviewer": [],
+          "stack_reviewer": []
+        },
+        "step": "7 expired after a minute: nothing covered"
+      },
+      {
+        "grants_in_force": 0,
+        "status": 422,
+        "step": "8 an expiry in the past is refused (422); nothing changed"
+      }
+    ],
+    "yolo": [
+      {
+        "delete_status": 409,
+        "in_force": [
+          "yolo:app"
+        ],
+        "step": "1 yolo grant is config-only: ask writes nothing, DELETE refused"
+      }
+    ]
+  }
+}

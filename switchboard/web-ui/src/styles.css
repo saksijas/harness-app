@@ -2577,3 +2577,11 @@ table.accounts .fix-command {
 .run-more-menu button { white-space: nowrap; min-height: var(--tap); }
 .run-hint { margin: calc(-1 * var(--s3)) 0 0; text-align: center; }
 /* end repolish Task 11 */
+
+/* repolish Task 23: permission presets */
+.preset-picker { display: grid; gap: var(--s2); margin: 0 0 var(--s4); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); min-width: 0; }
+.preset-choice { display: block; min-height: var(--tap); overflow-wrap: anywhere; }
+.grant-chips { display: flex; flex-wrap: wrap; gap: var(--s2); list-style: none; padding: 0; margin: 0; }
+.grant-chip { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); border-radius: 999px; background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); }
+.customize-grants > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; }
+/* end repolish Task 23 */
