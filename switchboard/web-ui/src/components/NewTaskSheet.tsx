@@ -99,7 +99,12 @@ export function NewTaskProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (last.current === pathname) return;
     last.current = pathname;
-    if (pathname !== "/tasks/new") setOpened(false);
+    if (pathname !== "/tasks/new") {
+      setOpened(false);
+      // repolish final fix (B-M1): a close by leaving spends the edit, as a dismiss does
+      setDraft((d) => (d.draftId ? { ...d, draftId: undefined } : d));
+      // end repolish final fix
+    }
   }, [pathname]);
   // end repolish fix m4b-m5
   // repolish Task 24: open(prefill) replaces the draft with the prefill.
