@@ -15,19 +15,21 @@ export const PRESET_KINDS = {
   edit_run: ["read", "edit_in_worktree", "bash"],
 } as const satisfies Record<Exclude<Preset, "ask">, readonly string[]>;
 
-const live = (x: Grant, now: number) =>
-  x.status === "active" && (!x.expires_at || Date.parse(x.expires_at) > now);
+// repolish final fix (C-m1): GET /api/grants lists only grants live on the
+// daemon's clock; the browser clock never re-decides (it may be skewed).
+const live = (x: Grant) => x.status === "active";
+// end repolish final fix
 const stored = (x: Grant) => x.source !== "config";
 const same = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
 /** Stored grants in force that cover `repo` (its own, or every repo's). */
-function covering(grants: Grant[], repo: string, now: number): Grant[] {
-  return grants.filter((x) => stored(x) && live(x, now) && (x.repo === repo || x.repo === "*"));
+function covering(grants: Grant[], repo: string): Grant[] {
+  return grants.filter((x) => stored(x) && live(x) && (x.repo === repo || x.repo === "*"));
 }
 
-export function presetOf(grants: Grant[], repo: string, now = Date.now()): Preset | "custom" {
-  const inForce = covering(grants, repo, now);
+export function presetOf(grants: Grant[], repo: string): Preset | "custom" {
+  const inForce = covering(grants, repo); // repolish final fix (C-m1): no browser clock
   if (inForce.length === 0) return "ask";
   const [one] = inForce;
   if (inForce.length === 1 && one && one.repo === repo && same(one.roles, ROLES)) {

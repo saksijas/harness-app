@@ -49,7 +49,7 @@ export function PresetPicker({ repo }: { repo: string }) {
 
   if (!grants.data) return null;
   const yolo = isYolo(all, repo);
-  const current = presetOf(all, repo, now);
+  const current = presetOf(all, repo); // repolish final fix (C-m1)
   const mine = all.filter((g) => g.repo === repo || g.repo === "*");
 
   async function apply(target: Preset, how: Duration) {

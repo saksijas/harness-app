@@ -9,6 +9,8 @@
  * 6. a preset applied twice leaves two grants;
  * 7. a preset's grant names more kinds or roles than its sentence;
  * 8. a grant covering every repo hides behind "Ask me first".
+ * 9. (final fix C-m1) the browser clock re-decides expiry: a browser ahead of
+ *    the daemon shows "Ask me first" while the daemon still honours the grant.
  */
 import { describe, expect, it } from "vitest";
 import type { components } from "../api/schema";
@@ -26,7 +28,7 @@ describe("presets (repolish Task 23)", () => {
     expect(presetOf([g("1", [...EDIT, "bash"])], "app")).toBe("edit_run");
     expect(presetOf([g("1", ["bash"])], "app")).toBe("custom");
     expect(presetOf([g("1", EDIT, { status: "proposed" })], "app")).toBe("ask");
-    expect(presetOf([g("1", EDIT, { expires_at: "2000-01-01T00:00:00Z" })], "app")).toBe("ask");
+    expect(presetOf([g("1", EDIT, { status: "expired" })], "app")).toBe("ask"); // repolish final fix (C-m1)
   });
   it("is custom for anything that is not exactly one preset grant", () => {
     expect(presetOf([g("1", EDIT), g("2", ["bash"])], "app")).toBe("custom");
@@ -35,11 +37,13 @@ describe("presets (repolish Task 23)", () => {
     expect(presetOf([g("1", EDIT, { repo: "*" })], "app")).toBe("custom");
     expect(presetOf([g("1", EDIT, { repo: "other" })], "app")).toBe("ask");
   });
-  it("a grant that expires mid-view stops counting at its second", () => {
-    const grants = [g("1", EDIT, { expires_at: "2026-10-08T12:00:00Z" })];
-    expect(presetOf(grants, "app", Date.parse("2026-10-08T11:59:59Z"))).toBe("edit");
-    expect(presetOf(grants, "app", Date.parse("2026-10-08T12:00:00Z"))).toBe("ask");
+  // repolish final fix (C-m1): the server decides what is in force
+  it("an active grant counts whatever the browser clock says (the server decides)", () => {
+    const grants = [g("1", EDIT, { expires_at: "2000-01-01T00:00:00Z" })];
+    expect(presetOf(grants, "app")).toBe("edit");
+    expect(presetOf([g("1", EDIT, { status: "revoked" })], "app")).toBe("ask");
   });
+  // end repolish final fix
   it("revokes before it grants, and only active stored grants of this repo", () => {
     const grants = [
       g("a", ["bash"]),
