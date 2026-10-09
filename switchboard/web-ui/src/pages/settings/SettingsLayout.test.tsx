@@ -26,7 +26,7 @@ function api() {
     "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
     "GET /api/personas": () => json([]),
     "GET /api/executor": () => json(executorStatus()),
-    "GET /api/grants": () => json({ active: [], proposed: [] }),
+    "GET /api/grants": () => json({ active: [], proposed: [], repos: [], roles: [], kinds: [] }),
     "GET /api/github": () => json({ configured: true, signed_in: false, login: null, fix: "x" }),
     "GET /api/overview": () => json(overview()),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),

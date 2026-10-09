@@ -2130,24 +2130,16 @@ table.accounts.acceptance td[data-label="Detail"] {
   overflow-wrap: anywhere;
 }
 
-table.accounts .nowrap {
+table.accounts .nowrap,
+.account-card .nowrap {
   white-space: nowrap;
 }
 
-/* The row and its fix line read as one account. */
-table.accounts tr:has(+ tr.fix-row) td {
-  border-bottom: 0;
-}
-
-table.accounts tr.fix-row td {
-  padding-top: 0;
-}
-
-table.accounts .fix-line button {
+.account-card .fix-line button {
   margin: 0 0 0 6px;
 }
 
-table.accounts .fix-command {
+.account-card .fix-command {
   font-family: var(--mono);
   overflow-wrap: anywhere;
   background: var(--bg);
@@ -2155,21 +2147,6 @@ table.accounts .fix-command {
   border-radius: 4px;
 }
 
-@media (max-width: 600px) {
-  /* One card per account (its row and its fix line). */
-  table.accounts tbody.account {
-    display: block;
-    border-bottom: 1px solid var(--border);
-  }
-
-  table.accounts tbody.account tr {
-    border-bottom: 0;
-  }
-
-  table.accounts tr.fix-row td:first-child {
-    font-weight: normal;
-  }
-}
 /* end Fix: Settings cards fit */
 
 /* repolish Task 2 */
@@ -2584,7 +2561,7 @@ table.accounts .fix-command {
 .account-card > * { max-width: 100%; margin: 0; }
 .account-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; }
 .account-head h3 { margin: 0; font-size: var(--fs-md); }
-.health-dot { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--text-2); }
+.health-dot { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--text-2); }
 .health-dot-mark { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--text-3); }
 .health-dot[data-state="ok"] .health-dot-mark { background: var(--success); }
 .health-dot[data-state="bad"] .health-dot-mark { background: var(--danger); }

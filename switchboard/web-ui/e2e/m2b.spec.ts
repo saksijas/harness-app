@@ -39,6 +39,21 @@ async function group(page: Page, name: string): Promise<string[]> {
   return links.length ? links : section.locator("p.muted").allInnerTexts();
 }
 
+// repolish Task 22: the run's status badge and worker live inside the closed
+// Details disclosure; a closed one reads as "" (innerText), so open it first.
+async function runDetails(page: Page): Promise<{ status: string; worker: string }> {
+  const details = page.locator("details.run-details");
+  if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) {
+    await details.locator("> summary").click();
+  }
+  const status = await details.locator(".badge").innerText();
+  const worker = await details.getByLabel("Worker").innerText();
+  expect(status, "run status is empty").not.toBe("");
+  expect(worker, "worker is empty").not.toBe("");
+  return { status, worker };
+}
+// end repolish Task 22
+
 test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, request }) => {
   const steps: Step[] = [];
   const answers: string[] = [];
@@ -78,12 +93,15 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await runLink.click();
   await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
   // Wait for the literal values before recording them (no point-in-time reads).
-  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("running");
+  // repolish Task 22: read both from the opened Details disclosure.
+  await page.locator("details.run-details > summary").click();
+  await expect(page.locator(".run-details .badge")).toHaveText("running");
   await expect(page.getByLabel("Worker")).toHaveText(/^claude · claude-a · build · branch sb\//);
+  const started = await runDetails(page);
   steps.push({
     step: "2 a task is created and started from the form",
-    run_status: await page.locator(".run-details .badge") /* repolish Task 11 */.innerText(),
-    worker: await page.getByLabel("Worker").innerText(),
+    run_status: started.status,
+    worker: started.worker,
   });
 
   // 3. The agent works; the run page updates live (no reload), secrets redacted.
@@ -163,7 +181,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     failures: await group(page, "Failures"),
   };
   await ready.getByRole("link", { name: "Fix the README" }).click();
-  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("idle");
+  await page.locator("details.run-details > summary").click(); // repolish Task 22
+  await expect(page.locator(".run-details .badge")).toHaveText("idle");
   // The badge (run query) and the feed (activity + stream) update separately.
   await expect(page.getByRole("list", { name: "Activity" }).getByText("Finished its turn")).toBeVisible(); // repolish Task 11
   const files = page.getByRole("list", { name: "Files changed" });
@@ -174,9 +193,10 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   steps.push({
     step: "6 the run continues, goes idle and is ready to inspect",
     inbox: inboxGroups,
-    run_status: await page.locator(".run-details .badge") /* repolish Task 11 */.innerText(),
+    run_status: (await runDetails(page)).status, // repolish Task 22
     feed: await feedLines(page),
-    files_changed: await files.getByRole("listitem").allInnerTexts(),
+    // repolish Task 22: the files, not their folder row.
+    files_changed: await files.locator("details ul > li").allInnerTexts(),
   });
 
   // 7. Chat with the orchestrator; its reply streams in and "Working" clears.
@@ -266,7 +286,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   expect(inboxOnScreen, "Inbox scrolled out of the nav").toBe(true);
   await page.screenshot({ path: "test-results/m2b-phone-personas.png", fullPage: true });
   await page.goto("/app/tasks/new"); // repolish Task 4
-  await expect(page.locator("#new-heading")).toBeVisible(); // repolish Task 22: two "New task" h2s now (sheet + page)
+  await expect(page.getByRole("heading", { name: "New task", level: 2 })).toBeVisible();
   // One control per label: a select wrapped in its label once matched
   // getByLabel("Mode") twice ("Default for this mode" is a Persona option).
   await expect(page.getByLabel("Mode")).toHaveCount(1);
@@ -306,7 +326,13 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
   await expect(checkAlert).toBeVisible();
   expect(await overflow(), "Agents & accounts is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
-  const accountRow = (await page.locator("section.account-card").first().innerText()).split("\n");
+  const firstCard = page.locator("section.account-card").first();
+  const accountRow = {
+    name: await firstCard.getByRole("heading", { level: 3 }).innerText(),
+    health: await firstCard.locator(".health-dot").innerText(),
+    state: await firstCard.locator("p.muted").first().innerText(),
+    running: await firstCard.locator("p:not(.muted)").first().innerText(),
+  };
   const checkNowText = await checkAlert.innerText();
   await page.goto("/app/settings/repositories"); // repolish Task 21
   await page.getByRole("button", { name: "Add repo" }).click();

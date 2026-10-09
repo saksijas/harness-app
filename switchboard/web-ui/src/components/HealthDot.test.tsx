@@ -15,11 +15,19 @@ afterEach(cleanup);
 test.each([
   ["ok", "Healthy"],
   ["checking", "Checking…"],
-  ["unknown", "Checking…"],
+  ["unknown", "Not checked yet"],
   ["auth", "Can't reach account"],
   ["drift", "Can't reach account"],
   ["something new", "Can't reach account"],
 ])("%s reads %s", (health, label) => {
   render(<HealthDot health={health} />);
   expect(screen.getByText(label)).toBeInTheDocument();
+});
+
+test("unreachable reads with its action after a dash; the others do not", () => {
+  const { container } = render(<HealthDot health="auth" action={<button>Check now</button>} />);
+  expect(container.textContent).toBe("Can't reach account — Check now");
+  cleanup();
+  const ok = render(<HealthDot health="ok" action={<button>Check now</button>} />);
+  expect(ok.container.textContent).toBe("HealthyCheck now"); // no dash unless unreachable
 });

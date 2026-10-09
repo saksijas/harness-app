@@ -74,6 +74,10 @@ const ACCOUNTS = {
       active_runs: 0, status: "needs login", health: "auth", fix: "switchboard account login claude-b",
       usage: [],
     },
+    {
+      alias: "claude-c", provider: "claude", max_runs: 1, cooldown_until: null, usable: true,
+      active_runs: 0, status: "not checked", health: "unknown", fix: null, usage: [],
+    },
   ],
 };
 
@@ -91,6 +95,21 @@ test("Agents: each account card has health, running count, meter and Check now",
   expect(within(a).getByRole("button", { name: "Check claude-a now" })).toHaveTextContent("Check now");
   const b = screen.getByRole("region", { name: "claude-b" });
   expect(within(b).getByText("Can't reach account")).toBeInTheDocument();
+  // The action follows the dash, in the health line.
+  expect(b.querySelector(".health-dot")?.textContent).toBe("Can't reach account — Check now");
+  expect(within(b).getAllByRole("button", { name: "Check claude-b now" })).toHaveLength(1);
   expect(within(b).queryByRole("meter")).toBeNull();
   expect(b.textContent).not.toMatch(/NaN|undefined/);
+});
+
+test("an account never checked says so, not Checking…", async () => {
+  mockApi({
+    "GET /api/personas": () => json([]),
+    "GET /api/accounts": () => json(ACCOUNTS),
+  });
+  renderPage(<AgentsSettings />);
+  const c = await screen.findByRole("region", { name: "claude-c" });
+  expect(within(c).getByText("Not checked yet")).toBeInTheDocument();
+  expect(within(c).queryByText("Checking…")).toBeNull();
+  expect(within(c).getByRole("button", { name: "Check claude-c now" })).toBeEnabled();
 });

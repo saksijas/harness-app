@@ -199,13 +199,24 @@ export function AccountsCard({ checkPollMs }: Props = {}) {
               const busy = checks.pending.has(a.alias) || (a.checking === true && !stale);
               const health = busy ? "checking" : (a.health ?? (a.usable ? "ok" : "auth"));
               const id = `account-${a.alias}`;
+              const checkButton = (
+                <button
+                  type="button"
+                  className="nowrap"
+                  aria-label={`Check ${a.alias} now`}
+                  disabled={busy}
+                  onClick={() => checks.run(a.alias)}
+                >
+                  Check now
+                </button>
+              );
               return (
                 <section className="account-card" key={a.alias} aria-labelledby={id}>
                   <div className="account-head">
                     <h3 id={id}>
                       <span className="nowrap">{a.alias}</span>
                     </h3>
-                    <HealthDot health={health} />
+                    <HealthDot health={health} action={checkButton} />
                   </div>
                   <p className="muted small">
                     {a.provider} · {a.status ? a.status : accountState(a, now)}
@@ -232,15 +243,6 @@ export function AccountsCard({ checkPollMs }: Props = {}) {
                       still checking on the server; Check now to look again
                     </div>
                   )}
-                  <button
-                    type="button"
-                    className="nowrap"
-                    aria-label={`Check ${a.alias} now`}
-                    disabled={busy}
-                    onClick={() => checks.run(a.alias)}
-                  >
-                    Check now
-                  </button>
                   <FixLine a={a} />
                 </section>
               );

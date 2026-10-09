@@ -24,9 +24,9 @@
     "step": "1 the dashboard opens on the inbox"
   },
   {
-    "run_status": "",
+    "run_status": "running",
     "step": "2 a task is created and started from the form",
-    "worker": ""
+    "worker": "claude \u00b7 claude-a \u00b7 build \u00b7 branch sb/<task Fix the README>"
   },
   {
     "feed": [
@@ -79,7 +79,6 @@
       "Finished its turn"
     ],
     "files_changed": [
-      "top level\n1\n+0 \u22120\nUSAGE.md new",
       "USAGE.md new"
     ],
     "inbox": {
@@ -93,7 +92,7 @@
         "Fix the README"
       ]
     },
-    "run_status": "",
+    "run_status": "idle",
     "step": "6 the run continues, goes idle and is ready to inspect"
   },
   {
@@ -177,17 +176,12 @@
         "has_check_now": 1,
         "heading": "claude-a"
       },
-      "account_row": [
-        "claude-a",
-        "Checking\u2026",
-        "",
-        "claude \u00b7 not checked",
-        "",
-        "1 of 1 running",
-        "",
-        "Check now",
-        "fix: switchboard account check claude-a Copy"
-      ],
+      "account_row": {
+        "health": "Not checked yet\nCheck now",
+        "name": "claude-a",
+        "running": "1 of 1 running",
+        "state": "claude \u00b7 not checked"
+      },
       "check_now": "claude-a: health checks are off in this build",
       "github_command": "switchboard github login, then restart the daemon",
       "picker": "GitHub is not set up: gh_config_dir is missing from switchboard.yaml. fix: run `switchboard github login` (on a server as the daemon user), then restart the daemon"

@@ -42,11 +42,11 @@ test("no account cell wraps anywhere; only the fix command does", () => {
     }
   }
   expect(rule(block, "table.accounts td")).toMatch(/overflow-wrap:\s*break-word/);
-  expect(rule(block, "table.accounts .fix-command")).toMatch(/overflow-wrap:\s*anywhere/);
+  expect(rule(block, ".account-card .fix-command")).toMatch(/overflow-wrap:\s*anywhere/);
 });
 
 test("buttons and aliases in the accounts table never break mid-word", () => {
-  expect(rule(block, "table.accounts .nowrap")).toMatch(/white-space:\s*nowrap/);
+  expect(rule(block, "table.accounts .nowrap,\n.account-card .nowrap")).toMatch(/white-space:\s*nowrap/);
 });
 
 test("the table scrolls inside its own card", () => {

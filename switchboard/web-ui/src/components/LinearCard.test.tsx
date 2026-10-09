@@ -100,10 +100,15 @@ test("signed out: the problem and its fix command", async () => {
   renderPage(<LinearCard />);
   expect(await screen.findByText("Linear isn't connected. Connect it to start tasks from issues.")).toBeInTheDocument();
   expect(card()).toHaveTextContent("the Linear key was rejected");
-  expect(
-    within(card()).getByText("sudo -u switchboard switchboard linear login --config /etc/switchboard")
-      .tagName,
-  ).toBe("CODE");
+  const command = within(card()).getByText(
+    "sudo -u switchboard switchboard linear login --config /etc/switchboard",
+  );
+  expect(command.tagName).toBe("CODE");
+  // Never primary text: inside a closed "Set up manually" disclosure.
+  const manual = command.closest("details");
+  expect(manual).not.toBeNull();
+  expect(manual).not.toHaveAttribute("open");
+  expect(manual?.querySelector("summary")).toHaveTextContent("Set up manually");
 });
 
 test("errors, backoff, truncation and skipped issues render as text", async () => {

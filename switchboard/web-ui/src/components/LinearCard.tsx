@@ -117,7 +117,15 @@ export function LinearCard() {
               : "Linear isn't connected. Connect it to start tasks from issues."}
           </p>
           {!s.signed_in && s.problem && <p className="warn small">{s.problem}</p>}
-          {!s.signed_in && s.fix && <Fix text={s.fix} />}
+          {/* repolish Task 22: the command is never primary text */}
+          {!s.signed_in && s.fix && (
+            <details className="manual">
+              <summary>Set up manually</summary>
+              <p className="muted small">Run this in a terminal on the host:</p>
+              <Fix text={s.fix} />
+            </details>
+          )}
+          {/* end repolish Task 22 */}
           <dl className="facts">
             <div>
               <dt>Last poll</dt>
