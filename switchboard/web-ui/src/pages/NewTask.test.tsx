@@ -192,7 +192,7 @@ test("unavailable personas are disabled with the reason; the repo skill hint is 
   expect(option).toBeDisabled();
   expect(option).toHaveTextContent("unavailable");
   expect(option).toHaveTextContent("no account configured for runtime 'codex'");
-  expect(screen.getByText(/cannot change source/)).toBeInTheDocument();
+  expect(screen.getByText(/Reads a PR and comments/)).toBeInTheDocument();
   await userEvent.selectOptions(screen.getByLabelText("Mode"), "plan");
   expect(await screen.findByText(/maps the plan role to its own skill/)).toHaveTextContent("platform-spec");
 });

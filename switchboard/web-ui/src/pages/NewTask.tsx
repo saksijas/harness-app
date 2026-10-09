@@ -367,6 +367,7 @@ export function NewTask({
           What should the agent do?
           <textarea
             rows={8}
+            placeholder="Describe what you want done — the more context, the better" /* repolish Task 7 */
             maxLength={32000}
             value={body} onChange={(event) => setBody(event.target.value)} />
         </label>

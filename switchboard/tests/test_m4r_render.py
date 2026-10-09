@@ -463,7 +463,7 @@ def test_the_extend_label_never_shows_its_placeholder():
 def test_a_manual_stall_reads_the_stall_labels_and_its_sentence():
     q = run_question(manual_stall_body())
     r = render_question(q, RUN, TASK, BASE)
-    assert r.text.startswith("❓ Queue answers 409 · run r_0123456789ab · claude")
+    assert r.text.startswith("❓ Builder · Queue answers 409")
     assert "⛔ Run stalled again (tool_hung): a Bash call ran 31 min with no CPU" \
         " for 15 min." in r.text  # fmt: skip
     assert (
@@ -561,7 +561,7 @@ def test_no_agent_text_reaches_telegram():
         shown += [r.text, *labels(r)]
     for body in (manual_stall_body(), cap_body(workflow=False)):
         r = render_question(run_question(body), RUN, LINEAR_TASK, BASE)
-        assert r.text.startswith("❓ Linear issue ENG-7 · run r_0123456789ab")
+        assert r.text.startswith("❓ Builder · Linear issue ENG-7")
         shown += [r.text, *labels(r)]
     shown.append(
         stalls.notice_text(

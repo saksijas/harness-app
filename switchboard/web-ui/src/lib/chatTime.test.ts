@@ -9,7 +9,26 @@
  * 4. the clock is shown in UTC, or without the reader's 12/24 h locale.
  */
 import { expect, test } from "vitest";
-import { addDays, clock, dayKey, dayLabel, fullStamp } from "./chatTime";
+import { addDays, clock, dayKey, dayLabel, fullStamp, relativeTime } from "./chatTime"; // repolish Task 7
+
+// repolish Task 7: relative times for list rows. Failure modes written down
+// first: a future timestamp (clock skew) prints "-3 min ago"; an hour-old row
+// prints "60 min ago"; a week-old row prints a weekday that is ambiguous; an
+// unparsable string prints "NaN min ago".
+const NOW = new Date("2026-10-08T12:00:00Z"); // a Thursday
+const at = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+
+test("relativeTime reads just now, minutes, hours, weekday, then date", () => {
+  expect(relativeTime(at(20_000), NOW)).toBe("just now");
+  expect(relativeTime(at(-5_000), NOW)).toBe("just now");
+  expect(relativeTime(at(4 * 60_000), NOW)).toBe("4 min ago");
+  expect(relativeTime(at(60 * 60_000), NOW)).toBe("1 h ago");
+  expect(relativeTime(at(2 * 3_600_000 + 5 * 60_000), NOW)).toBe("2 h ago");
+  expect(relativeTime(at(3 * 86_400_000), NOW, "en", "UTC")).toBe("Mon");
+  expect(relativeTime(at(10 * 86_400_000), NOW, "en", "UTC")).toMatch(/^(28 Sep|Sep 28)/);
+  expect(relativeTime("nope", NOW)).toBe("");
+});
+// end repolish Task 7
 
 const SARAJEVO = "Europe/Sarajevo"; // UTC+2 in October, UTC+1 in winter
 const NEW_YORK = "America/New_York"; // DST ends 2026-11-01, starts 2026-03-08
