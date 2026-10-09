@@ -6,7 +6,10 @@ import { keys, useTask } from "../api/queries";
 import { AlertIcon, RefreshIcon } from "./icons";
 import type { Question } from "../api/types";
 import actionLabels from "../../../src/switchboard/channels/action_labels.json";
-import { useHotkeys } from "../lib/hotkeys";
+import { type HotkeyInfo, useHotkeys } from "../lib/hotkeys";
+// repolish final fix
+const QUESTION_KEYS: HotkeyInfo = { scope: "question", labels: { a: "Allow this question", d: "Deny this question" } };
+// end repolish final fix
 import { ActionCard, MAX_CHOICES, resolvedText } from "./ActionCard"; // repolish Task 19
 // M4R Task 13
 import {
@@ -171,7 +174,9 @@ export function QuestionCard({
   };
   const decide = (allow: boolean) =>
     send({ allow, message: reason.trim() || (allow ? "" : DENIED) });
-  useHotkeys({ a: () => decide(true), d: () => decide(false) }, focused && yesNo && pending);
+  // repolish final fix: on the registry, so one dispatch decides ("g a" never allows)
+  useHotkeys({ a: () => decide(true), d: () => decide(false) }, focused && yesNo && pending, QUESTION_KEYS);
+  // end repolish final fix
 
   return (
     <article

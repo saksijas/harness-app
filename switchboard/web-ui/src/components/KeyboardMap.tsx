@@ -9,6 +9,7 @@ const SCOPES: { scope: HotkeyScope; title: string }[] = [
   { scope: "inbox", title: "Inbox" },
   { scope: "agents", title: "Agents" },
   { scope: "chat", title: "Chat" },
+  { scope: "question", title: "Question" }, // repolish final fix
 ];
 
 let snapshot = "";

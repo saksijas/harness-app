@@ -10,7 +10,7 @@ type Handlers = Record<string, (event: KeyboardEvent) => void>;
 
 // repolish Task 25: one registry. The keyboard map reads it; the global
 // bindings (mod+k, ?, g then c/i/a/s) dispatch from it.
-export type HotkeyScope = "global" | "inbox" | "agents" | "chat";
+export type HotkeyScope = "global" | "inbox" | "agents" | "chat" | "question"; // repolish final fix: question
 export interface Hotkey {
   keys: string;
   label: string;
@@ -58,6 +58,12 @@ export function keyChips(keys: string): string[] {
 }
 
 let pendingG = 0;
+// repolish final fix: an open modal (the New task sheet, the palette, the
+// keyboard map) owns the keyboard; the page underneath gets no keys.
+const MODIFIERS = new Set(["Shift", "Alt", "Control", "Meta", "CapsLock"]);
+const MODAL = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [aria-modal="true"]';
+const modalOpen = () => document.querySelector(MODAL) !== null;
+// end repolish final fix
 const dispatch = (event: KeyboardEvent) => {
   const globals = [...registry.values()].filter((e) => e.scope === "global");
   // The palette chord opens even while typing; bare k never does.
@@ -70,29 +76,39 @@ const dispatch = (event: KeyboardEvent) => {
     return;
   }
   if (event.metaKey || event.ctrlKey || isTyping(event.target)) return;
+  // repolish final fix: the chord resolves before any page key, and nothing
+  // but the global keys runs while a modal is open (B-C1, B-I1).
+  if (MODIFIERS.has(event.key)) return; // Shift for "?" does not break a chord
+  const modal = modalOpen();
+  if (pendingG) {
+    const fresh = Date.now() - pendingG < 1200;
+    pendingG = 0;
+    if (fresh && !event.altKey) {
+      // The key after "g" belongs to the chord, never to the page: "g a"
+      // must not allow an approval, even when no "g a" is bound.
+      const hit = modal ? undefined : globals.find((e) => e.keys === `g ${event.key}`);
+      if (hit) {
+        event.preventDefault();
+        hit.handler();
+      }
+      return;
+    }
+  }
   // Page bindings (useHotkeys with `info`) run from here: the registered
   // handler is the one that runs. Alt keys are named "Alt+<key>".
   const name = event.altKey ? `Alt+${event.key}` : event.key;
-  const page = [...registry.values()].filter((e) => e.scope !== "global" && e.keys === name);
+  const page = modal ? [] : [...registry.values()].filter((e) => e.scope !== "global" && e.keys === name);
   if (page.length > 0 && !(event.key === "Enter" && event.target instanceof Element && event.target.closest("a, button"))) {
     event.preventDefault();
     page.forEach((e) => e.handler(event));
     return;
   }
   if (event.altKey) return;
-  if (pendingG && Date.now() - pendingG < 1200) {
-    pendingG = 0;
-    const hit = globals.find((e) => e.keys === `g ${event.key}`);
-    if (hit) {
-      event.preventDefault();
-      hit.handler();
-      return;
-    }
-  }
   if (event.key === "g") {
-    pendingG = Date.now();
+    if (!modal) pendingG = Date.now();
     return;
   }
+  // end repolish final fix
   const hit = globals.find((e) => e.keys === event.key);
   if (hit) {
     event.preventDefault();
