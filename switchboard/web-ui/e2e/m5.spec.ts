@@ -372,6 +372,10 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   // 7. The phone: the panel and Settings fit; a long id, version and wait
   //    reason (the API's real answers made longer) wrap.
   await page.setViewportSize(PHONE);
+  // The shell switches layout on a matchMedia change, a frame after the resize:
+  // measure the phone layout, not the desktop one at 390 px (Task 21 made
+  // Settings' layout depend on it). // repolish fix m4b-m5
+  await expect(page.locator(".shell-phone")).toBeVisible();
   await checkPage(page, "settings phone", pages);
   await page.goto(taskUrl);
   const phonePanel = page.getByRole("region", { name: "Graph" });
