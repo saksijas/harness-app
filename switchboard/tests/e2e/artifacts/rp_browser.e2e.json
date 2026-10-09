@@ -1,0 +1,977 @@
+{
+  "phases desktop": [
+    {
+      "project": "desktop",
+      "rowBackAfterUndo": true,
+      "rowGoneAfterSnooze": true,
+      "rows": [
+        "Builder wants to run a command",
+        "Builder has a question",
+        "Builder stopped after an error",
+        "PR ready: Fix the docs link",
+        "Builder is paused until its usage limit resets"
+      ],
+      "sections": [
+        "Needs you",
+        "Ready to review",
+        "Heads up"
+      ],
+      "snoozedBy": "j j h",
+      "step": "inbox",
+      "swipeScrolledSideways": null,
+      "tapFailures": [
+        "button:Cleared items 130x40"
+      ],
+      "toast": "Snoozed until 10:00 AM"
+    },
+    {
+      "canaryElements": 0,
+      "collapsed": {
+        "afterReload": true,
+        "tapFailures": [
+          "button:Search chat 44x32",
+          "button:3 questions need you 168x28",
+          "button:Today \u00b7 1 message \u25be 121x28",
+          "textarea:Message to the orchestrator 357x43"
+        ]
+      },
+      "composerClearOfTabBar": null,
+      "longestNote": 13,
+      "notes": [
+        "Working",
+        "Working",
+        "Working",
+        "Ran the tests",
+        "Working"
+      ],
+      "project": "desktop",
+      "step": "crew",
+      "tapFailures": [
+        "button:Search chat 44x32",
+        "button:3 questions need you 168x28",
+        "button:Today \u00b7 1 message \u25be 121x28",
+        "textarea:Message to the orchestrator 357x43"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "delivery": "PR ready: Fix the docs link",
+      "deliveryChoices": [
+        "Review",
+        "Open PR",
+        "Ask for changes"
+      ],
+      "draft": "Draft: Tidy the changelog",
+      "draftChoices": [
+        "Start",
+        "Edit",
+        "Later"
+      ],
+      "notice": "Account claude-a needs a login <img src=x onerror=\"alert(1)\">",
+      "project": "desktop",
+      "step": "cards"
+    },
+    {
+      "backLinks": null,
+      "grantChip": "Read files, edit files \u00b7 60 min left",
+      "pages": [
+        " General",
+        " Connections",
+        " Repositories",
+        " Agents & personas",
+        " Permissions",
+        " Advanced"
+      ],
+      "project": "desktop",
+      "step": "settings",
+      "tapFailures": {
+        "advanced": [],
+        "agents": [
+          "button:Edit Planner 58x40",
+          "button:Archive Planner 84x40",
+          "button:Edit Builder 58x40",
+          "button:Archive Builder 84x40",
+          "button:Edit Reviewer 58x40",
+          "button:Archive Reviewer 84x40",
+          "button:Edit Stack Reviewer 58x40",
+          "button:Archive Stack Reviewer 84x40",
+          "button:Check claude-a now 101x40",
+          "button:Copy the fix for claude-a 63x40",
+          "button:Check claude-b now 101x40",
+          "button:Copy the fix for claude-b 63x40",
+          "button:Check claude-c now 101x40",
+          "button:Copy the fix for claude-c 63x40",
+          "button:Check claude-d now 101x40",
+          "button:Copy the fix for claude-d 63x40",
+          "button:Check claude-e now 101x40",
+          "button:Copy the fix for claude-e 63x40",
+          "button:Check claude-f now 101x40",
+          "button:Copy the fix for claude-f 63x40",
+          "button:Check claude-g now 101x40",
+          "button:Copy the fix for claude-g 63x40",
+          "button:Check claude-h now 101x40",
+          "button:Copy the fix for claude-h 63x40",
+          "button:Check codex-a now 101x40",
+          "button:Copy the fix for codex-a 63x40"
+        ],
+        "connections": [],
+        "general": [],
+        "index": [],
+        "permissions": [
+          "select:every repoapp 687x38",
+          "button:+ Grant 84x40"
+        ],
+        "repositories": [
+          "button:Add repo 96x40"
+        ]
+      }
+    },
+    {
+      "actions": [
+        "New task\u2026",
+        "Keyboard shortcuts"
+      ],
+      "forbidden": [],
+      "jumpedTo": "/app/runs/r1",
+      "labels": [
+        "Chat",
+        "Inbox",
+        "Agents",
+        "GeneralSettings",
+        "ConnectionsSettings",
+        "RepositoriesSettings",
+        "Agents & personasSettings",
+        "PermissionsSettings",
+        "AdvancedSettings",
+        "Crash on start",
+        "Pick a name",
+        "Push the branch",
+        "Run the tests",
+        "Queue answers 409",
+        "Builder wants to run a commandPush the branch",
+        "Builder has a questionPick a name",
+        "Builder stopped after an errorCrash on start",
+        "New task\u2026",
+        "Keyboard shortcuts"
+      ],
+      "project": "desktop",
+      "step": "palette",
+      "tapFailures": []
+    },
+    {
+      "inboxKeys": [
+        "J",
+        "K",
+        "Enter",
+        "E",
+        "H",
+        "U"
+      ],
+      "project": "desktop",
+      "sections": [
+        "Everywhere",
+        "Inbox"
+      ],
+      "step": "keymap",
+      "tapFailures": []
+    },
+    {
+      "grants_in_force": [],
+      "inbox": [
+        [
+          "needs_you",
+          "approval",
+          "Builder wants to run a command"
+        ],
+        [
+          "needs_you",
+          "question",
+          "Builder has a question"
+        ],
+        [
+          "needs_you",
+          "stuck",
+          "Builder stopped after an error"
+        ],
+        [
+          "ready",
+          "delivery",
+          "PR ready: Fix the docs link"
+        ],
+        [
+          "heads_up",
+          "paused",
+          "Builder is paused until its usage limit resets"
+        ]
+      ],
+      "step": "server facts"
+    }
+  ],
+  "phases phone": [
+    {
+      "project": "phone",
+      "rowBackAfterUndo": true,
+      "rowGoneAfterSnooze": true,
+      "rows": [
+        "Builder wants to run a command",
+        "Builder has a question",
+        "Builder stopped after an error",
+        "PR ready: Fix the docs link",
+        "Builder is paused until its usage limit resets"
+      ],
+      "sections": [
+        "Needs you",
+        "Ready to review",
+        "Heads up"
+      ],
+      "snoozedBy": "swipe",
+      "step": "inbox",
+      "swipeScrolledSideways": false,
+      "tapFailures": [
+        "button:Cleared items 130x40"
+      ],
+      "toast": "Snoozed until 10:00 AM"
+    },
+    {
+      "canaryElements": 0,
+      "collapsed": null,
+      "composerClearOfTabBar": true,
+      "longestNote": 13,
+      "notes": [
+        "Working",
+        "Working",
+        "Working",
+        "Ran the tests",
+        "Working"
+      ],
+      "project": "phone",
+      "step": "crew",
+      "tapFailures": [
+        "button:Search chat 44x32",
+        "button:3 questions need you 168x28",
+        "button:Today \u00b7 1 message \u25be 121x28"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "delivery": "PR ready: Fix the docs link",
+      "deliveryChoices": [
+        "Review",
+        "Open PR",
+        "Ask for changes"
+      ],
+      "draft": "Draft: Tidy the changelog",
+      "draftChoices": [
+        "Start",
+        "Edit",
+        "Later"
+      ],
+      "notice": "Account claude-a needs a login <img src=x onerror=\"alert(1)\">",
+      "project": "phone",
+      "step": "cards"
+    },
+    {
+      "backLinks": {
+        "advanced": true,
+        "agents": true,
+        "connections": true,
+        "general": true,
+        "permissions": true,
+        "repositories": true
+      },
+      "grantChip": "Read files, edit files \u00b7 60 min left",
+      "pages": [
+        " General",
+        " Connections",
+        " Repositories",
+        " Agents & personas",
+        " Permissions",
+        " Advanced"
+      ],
+      "project": "phone",
+      "step": "settings",
+      "tapFailures": {
+        "advanced": [],
+        "agents": [
+          "button:Edit Planner 58x40",
+          "button:Archive Planner 84x40",
+          "button:Edit Builder 58x40",
+          "button:Archive Builder 84x40",
+          "button:Edit Reviewer 58x40",
+          "button:Archive Reviewer 84x40",
+          "button:Edit Stack Reviewer 58x40",
+          "button:Archive Stack Reviewer 84x40",
+          "button:Check claude-a now 101x40",
+          "button:Copy the fix for claude-a 63x40",
+          "button:Check claude-b now 101x40",
+          "button:Copy the fix for claude-b 63x40",
+          "button:Check claude-c now 101x40",
+          "button:Copy the fix for claude-c 63x40",
+          "button:Check claude-d now 101x40",
+          "button:Copy the fix for claude-d 63x40",
+          "button:Check claude-e now 101x40",
+          "button:Copy the fix for claude-e 63x40",
+          "button:Check claude-f now 101x40",
+          "button:Copy the fix for claude-f 63x40",
+          "button:Check claude-g now 101x40",
+          "button:Copy the fix for claude-g 63x40",
+          "button:Check claude-h now 101x40",
+          "button:Copy the fix for claude-h 63x40",
+          "button:Check codex-a now 101x40",
+          "button:Copy the fix for codex-a 63x40"
+        ],
+        "connections": [],
+        "general": [],
+        "index": [],
+        "permissions": [
+          "select:every repoapp 306x38",
+          "button:+ Grant 84x40"
+        ],
+        "repositories": [
+          "button:Add repo 96x40"
+        ]
+      }
+    },
+    {
+      "actions": [
+        "New task\u2026",
+        "Keyboard shortcuts"
+      ],
+      "forbidden": [],
+      "jumpedTo": "/app/runs/r1",
+      "labels": [
+        "Chat",
+        "Inbox",
+        "Agents",
+        "GeneralSettings",
+        "ConnectionsSettings",
+        "RepositoriesSettings",
+        "Agents & personasSettings",
+        "PermissionsSettings",
+        "AdvancedSettings",
+        "Crash on start",
+        "Pick a name",
+        "Push the branch",
+        "Run the tests",
+        "Queue answers 409",
+        "Builder wants to run a commandPush the branch",
+        "Builder has a questionPick a name",
+        "Builder stopped after an errorCrash on start",
+        "New task\u2026",
+        "Keyboard shortcuts"
+      ],
+      "project": "phone",
+      "step": "palette",
+      "tapFailures": []
+    },
+    {
+      "inboxKeys": [],
+      "project": "phone",
+      "sections": [
+        "Everywhere"
+      ],
+      "step": "keymap",
+      "tapFailures": []
+    },
+    {
+      "grants_in_force": [],
+      "inbox": [
+        [
+          "needs_you",
+          "approval",
+          "Builder wants to run a command"
+        ],
+        [
+          "needs_you",
+          "question",
+          "Builder has a question"
+        ],
+        [
+          "needs_you",
+          "stuck",
+          "Builder stopped after an error"
+        ],
+        [
+          "ready",
+          "delivery",
+          "PR ready: Fix the docs link"
+        ],
+        [
+          "heads_up",
+          "paused",
+          "Builder is paused until its usage limit resets"
+        ]
+      ],
+      "step": "server facts"
+    }
+  ],
+  "shell desktop": [
+    {
+      "canaryElements": 0,
+      "emptyToasterWidth": 30,
+      "path": "/app/",
+      "project": "desktop",
+      "step": "page",
+      "tapFailures": [
+        "button:Search chat 44x32",
+        "button:3 questions need you 168x28",
+        "button:Today \u00b7 1 message \u25be 121x28",
+        "textarea:Message to the orchestrator 357x43"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "emptyToasterWidth": 30,
+      "path": "/app/inbox",
+      "project": "desktop",
+      "step": "page",
+      "tapFailures": [
+        "button:Cleared items 130x40"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "emptyToasterWidth": 30,
+      "path": "/app/agents",
+      "project": "desktop",
+      "step": "page",
+      "tapFailures": [
+        "input:Filter runs 309x42",
+        "a:Crash on start 183x24",
+        "a:Pick a name 183x24",
+        "a:Push the branch 183x24",
+        "a:Run the tests 183x24",
+        "a:Queue answers 409 183x24",
+        "a:Planner 184x24",
+        "a:Reviewer 184x24",
+        "a:Builder 184x24",
+        "a:Planner 184x24",
+        "a:Tidy the changelog 139x24",
+        "button:Queue 78x40"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "emptyToasterWidth": 30,
+      "path": "/app/settings",
+      "project": "desktop",
+      "step": "page",
+      "tapFailures": []
+    },
+    {
+      "from": "/app/chat",
+      "step": "redirect",
+      "to": "/app/"
+    },
+    {
+      "from": "/app/questions",
+      "step": "redirect",
+      "to": "/app/inbox"
+    },
+    {
+      "from": "/app/personas",
+      "step": "redirect",
+      "to": "/app/settings/agents"
+    },
+    {
+      "path": "/app/questions/q1",
+      "project": "desktop",
+      "step": "question deep link",
+      "tab": "Inbox"
+    },
+    {
+      "box": {
+        "height": 800,
+        "left": 760,
+        "top": 0,
+        "width": 520
+      },
+      "coldOpen": true,
+      "project": "desktop",
+      "step": "sheet",
+      "tapFailures": [
+        "input: 456x42",
+        "select:app (main) 456x38",
+        "select:CodePlanReviewReview stackDeli 456x38",
+        "select:Default for this modeBuilder ( 456x38",
+        "button:Start now 99x40",
+        "button:Add to queue 127x40",
+        "button:Save as draft 125x40"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "composerClearOfTabBar": null,
+      "files": [
+        "4 files changed \u2014 mostly docs (3)",
+        "docs3+3 \u22120",
+        "src1+1 \u22120"
+      ],
+      "group": " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+      "groups": [
+        " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+        " Edited 2 files \u00b7 visited 1 page"
+      ],
+      "lastRowClearOfTabBar": null,
+      "narration": [
+        "Audit first.",
+        "Writing the test now evil"
+      ],
+      "plan": [
+        "\u2713Audit docs vs code",
+        "\u2713Write failing test",
+        "\u25cfFix docs"
+      ],
+      "project": "desktop",
+      "sentence": "Builder \u2014 Updated its plan (2 of 3 done). Started just now.",
+      "step": "run",
+      "tapFailures": [
+        "a:Queue answers 409 129x17"
+      ]
+    },
+    {
+      "project": "desktop",
+      "rows": 28,
+      "step": "raw"
+    },
+    {
+      "pageShowsSecret": false,
+      "project": "desktop",
+      "rawShowsRedacted": true,
+      "rawShowsSecret": false,
+      "step": "redaction"
+    },
+    {
+      "run_kinds": [
+        "run.created",
+        "run.account_chosen",
+        "run.status",
+        "run.step_prompt",
+        "run.session",
+        "run.message",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.plan",
+        "run.message",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "permission.auto_allowed",
+        "run.runtime.rate_limit",
+        "run.runtime.rate_limit",
+        "run.runtime.rate_limit",
+        "run.runtime.rate_limit",
+        "run.tool",
+        "run.plan",
+        "run.tool"
+      ],
+      "run_steps": [
+        [
+          "pill",
+          "Starting up"
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "narration",
+          "Audit first."
+        ],
+        [
+          "tool",
+          "Read docs.py"
+        ],
+        [
+          "tool",
+          "Read README.md"
+        ],
+        [
+          "tool",
+          "Searched the code"
+        ],
+        [
+          "tool",
+          "Read lines 395\u2013415 of docs.py"
+        ],
+        [
+          "tool",
+          "Ran the tests"
+        ],
+        [
+          "tool",
+          "Ran a command"
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "plan",
+          "Updated its plan (1 of 3 done)"
+        ],
+        [
+          "narration",
+          "Writing the test now evil"
+        ],
+        [
+          "tool",
+          "Created test_docs_v1_1.py"
+        ],
+        [
+          "tool",
+          "Edited docs.py"
+        ],
+        [
+          "tool",
+          "Searched the web"
+        ],
+        [
+          "tool",
+          "Handed part of the work to a helper"
+        ],
+        [
+          "tool",
+          "Used a tool"
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "pill",
+          "Getting close to its usage limit"
+        ],
+        [
+          "pill",
+          "Paused \u2014 its account hit its usage limit"
+        ],
+        [
+          "pill",
+          "Paused \u2014 its account hit its usage limit"
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "plan",
+          "Updated its plan (2 of 3 done)"
+        ],
+        [
+          "hidden",
+          ""
+        ]
+      ],
+      "secret_stored": false,
+      "step": "server facts"
+    }
+  ],
+  "shell phone": [
+    {
+      "canaryElements": 0,
+      "emptyToasterWidth": 30,
+      "path": "/app/",
+      "project": "phone",
+      "step": "page",
+      "tapFailures": [
+        "button:Search chat 44x32",
+        "button:3 questions need you 168x28",
+        "button:Today \u00b7 1 message \u25be 121x28"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "emptyToasterWidth": 30,
+      "path": "/app/inbox",
+      "project": "phone",
+      "step": "page",
+      "tapFailures": [
+        "button:Cleared items 130x40"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "emptyToasterWidth": 30,
+      "path": "/app/agents",
+      "project": "phone",
+      "step": "page",
+      "tapFailures": [
+        "input:Filter runs 309x42",
+        "a:Crash on start 183x24",
+        "a:Pick a name 183x24",
+        "a:Push the branch 183x24",
+        "a:Run the tests 183x24",
+        "a:Queue answers 409 183x24",
+        "a:Planner 184x24",
+        "a:Reviewer 184x24",
+        "a:Builder 184x24",
+        "a:Planner 184x24",
+        "a:Tidy the changelog 139x24",
+        "button:Queue 78x40"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "emptyToasterWidth": 30,
+      "path": "/app/settings",
+      "project": "phone",
+      "step": "page",
+      "tapFailures": []
+    },
+    {
+      "from": "/app/chat",
+      "step": "redirect",
+      "to": "/app/"
+    },
+    {
+      "from": "/app/questions",
+      "step": "redirect",
+      "to": "/app/inbox"
+    },
+    {
+      "from": "/app/personas",
+      "step": "redirect",
+      "to": "/app/settings/agents"
+    },
+    {
+      "path": "/app/questions/q1",
+      "project": "phone",
+      "step": "question deep link",
+      "tab": "Inbox"
+    },
+    {
+      "box": {
+        "height": 810,
+        "left": 0,
+        "top": 34,
+        "width": 390
+      },
+      "coldOpen": true,
+      "project": "phone",
+      "step": "sheet",
+      "tapFailures": [
+        "input: 326x42",
+        "select:app (main) 326x38",
+        "select:CodePlanReviewReview stackDeli 326x38",
+        "select:Default for this modeBuilder ( 326x38",
+        "button:Start now 99x40",
+        "button:Add to queue 127x40",
+        "button:Save as draft 125x40"
+      ]
+    },
+    {
+      "canaryElements": 0,
+      "composerClearOfTabBar": true,
+      "files": [
+        "4 files changed \u2014 mostly docs (3)",
+        "docs3+3 \u22120",
+        "src1+1 \u22120"
+      ],
+      "group": " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+      "groups": [
+        " Read 3 files \u00b7 searched 1 time \u00b7 ran 2 commands",
+        " Edited 2 files \u00b7 visited 1 page"
+      ],
+      "lastRowClearOfTabBar": true,
+      "narration": [
+        "Audit first.",
+        "Writing the test now evil"
+      ],
+      "plan": [
+        "\u2713Audit docs vs code",
+        "\u2713Write failing test",
+        "\u25cfFix docs"
+      ],
+      "project": "phone",
+      "sentence": "Builder \u2014 Updated its plan (2 of 3 done). Started just now.",
+      "step": "run",
+      "tapFailures": [
+        "a:Queue answers 409 129x17"
+      ]
+    },
+    {
+      "project": "phone",
+      "rows": 28,
+      "step": "raw"
+    },
+    {
+      "pageShowsSecret": false,
+      "project": "phone",
+      "rawShowsRedacted": true,
+      "rawShowsSecret": false,
+      "step": "redaction"
+    },
+    {
+      "run_kinds": [
+        "run.created",
+        "run.account_chosen",
+        "run.status",
+        "run.step_prompt",
+        "run.session",
+        "run.message",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.plan",
+        "run.message",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "run.tool",
+        "permission.auto_allowed",
+        "run.runtime.rate_limit",
+        "run.runtime.rate_limit",
+        "run.runtime.rate_limit",
+        "run.runtime.rate_limit",
+        "run.tool",
+        "run.plan",
+        "run.tool"
+      ],
+      "run_steps": [
+        [
+          "pill",
+          "Starting up"
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "narration",
+          "Audit first."
+        ],
+        [
+          "tool",
+          "Read docs.py"
+        ],
+        [
+          "tool",
+          "Read README.md"
+        ],
+        [
+          "tool",
+          "Searched the code"
+        ],
+        [
+          "tool",
+          "Read lines 395\u2013415 of docs.py"
+        ],
+        [
+          "tool",
+          "Ran the tests"
+        ],
+        [
+          "tool",
+          "Ran a command"
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "plan",
+          "Updated its plan (1 of 3 done)"
+        ],
+        [
+          "narration",
+          "Writing the test now evil"
+        ],
+        [
+          "tool",
+          "Created test_docs_v1_1.py"
+        ],
+        [
+          "tool",
+          "Edited docs.py"
+        ],
+        [
+          "tool",
+          "Searched the web"
+        ],
+        [
+          "tool",
+          "Handed part of the work to a helper"
+        ],
+        [
+          "tool",
+          "Used a tool"
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "pill",
+          "Getting close to its usage limit"
+        ],
+        [
+          "pill",
+          "Paused \u2014 its account hit its usage limit"
+        ],
+        [
+          "pill",
+          "Paused \u2014 its account hit its usage limit"
+        ],
+        [
+          "hidden",
+          ""
+        ],
+        [
+          "plan",
+          "Updated its plan (2 of 3 done)"
+        ],
+        [
+          "hidden",
+          ""
+        ]
+      ],
+      "secret_stored": false,
+      "step": "server facts"
+    }
+  ]
+}
