@@ -193,12 +193,12 @@ export function QuestionCard({
         {/* M4 Task 9: a workflow question has no run; it links its task. */}
         {showRunLink && question.run_id && (
           <Link className="muted small" to={`/runs/${question.run_id}`}>
-            run {question.run_id}
+            Open run
           </Link>
         )}
         {showRunLink && !question.run_id && question.task_id && (
           <Link className="muted small" to={`/tasks/${question.task_id}`}>
-            {question.task_title ?? question.task_id}
+            {question.task_title ?? "Open task"}
           </Link>
         )}
         {/* end M4 Task 9 */}

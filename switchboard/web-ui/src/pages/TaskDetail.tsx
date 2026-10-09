@@ -5,6 +5,7 @@ import { keys, useActivity, useStackReview, useTask } from "../api/queries";
 import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
 import type { Run } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
+import { roleName } from "../lib/status"; // repolish Task 7
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
@@ -64,17 +65,23 @@ export function TaskDetail() {
     <div className="panes two">
       <section aria-labelledby="task-heading">
         <h2 id="task-heading">{t.title}</h2>
+        {/* repolish Task 7 (C29): ids, phase and branch live under Details */}
         <p className="muted">
-          {t.id} · {t.repo} · <span className={`badge status-${t.status}`}>{t.status}</span>
-          {" · "}
-          <span>phase {t.phase}</span>
-          {t.branch && (
-            <>
-              {" · branch "}
-              <code>{t.branch}</code>
-            </>
-          )}
+          {t.repo} · <span className={`badge status-${t.status}`}>{t.status}</span>
         </p>
+        <details className="task-details">
+          <summary>Details</summary>
+          <p className="muted small">
+            task <code>{t.id}</code> · <span>phase {t.phase}</span>
+            {t.branch && (
+              <>
+                {" · branch "}
+                <code>{t.branch}</code>
+              </>
+            )}
+          </p>
+        </details>
+        {/* end repolish Task 7 */}
         {/* M4L Task 12 */}
         {t.linear && <LinearBadge link={t.linear} />}
         {/* end M4L Task 12 */}
@@ -161,10 +168,15 @@ export function TaskDetail() {
           {t.runs.map((run) => (
             <li key={run.id}>
               <div className="row">
-                <Link to={`/runs/${run.id}`}>{run.id}</Link>
+                <Link to={`/runs/${run.id}`}>{roleName(run.role)}</Link> {/* repolish Task 7 (C29) */}
                 <span className={`badge status-${run.status}`}>{run.status}</span>
               </div>
-              <div className="muted small">{worker(run)}</div>
+              <details className="run-worker">
+                <summary className="small">Details</summary>
+                <p className="muted small">
+                  run <code>{run.id}</code> · {worker(run)}
+                </p>
+              </details>
             </li>
           ))}
         </ul>
@@ -177,15 +189,20 @@ export function TaskDetail() {
         {delivery?.events_truncated && (
           <p className="muted small">Showing the newest {t.events.length} events; older ones are not shown.</p>
         )}
-        <ol className="feed">
-          {t.events.map((event, i) => (
-            // Task events have no id in this payload; the list only grows.
-            <li key={i}>
-              <time>{String(event.at).slice(0, 19).replace("T", " ")}</time>
-              <code>{describeTaskEvent(event)}</code>
-            </li>
-          ))}
-        </ol>
+        {/* repolish Task 7 (C29): event kinds are Details, not primary text */}
+        <details className="event-log">
+          <summary>Details</summary>
+          <ol className="feed">
+            {t.events.map((event, i) => (
+              // Task events have no id in this payload; the list only grows.
+              <li key={i}>
+                <time>{String(event.at).slice(0, 19).replace("T", " ")}</time>
+                <code>{describeTaskEvent(event)}</code>
+              </li>
+            ))}
+          </ol>
+        </details>
+        {/* end repolish Task 7 */}
       </section>
     </div>
   );
@@ -239,7 +256,7 @@ function RunningReview({ runId }: { runId: string }) {
   return (
     <>
       <h3>
-        Running review (<Link to={`/runs/${runId}`}>{runId}</Link>)
+        Running review (<Link to={`/runs/${runId}`}>Open run</Link>)
       </h3>
       {activity.isPending && <p className="muted">Loading…</p>}
       {activity.isError && <p role="alert">{activity.error.message}</p>}
@@ -253,7 +270,7 @@ function NewestActivity({ run }: { run: Run }) {
   const activity = useActivity(run.id);
   return (
     <>
-      <h3>Latest activity ({run.id})</h3>
+      <h3>Latest activity</h3>
       {activity.isPending && <p className="muted">Loading…</p>}
       {activity.isError && <p role="alert">{activity.error.message}</p>}
       {activity.data && <ActivityFeed events={activity.data.events} />}

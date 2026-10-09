@@ -91,7 +91,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await page.getByLabel("What should the agent do?").fill("Add a Usage section.");
   await page.getByRole("button", { name: "Start now" }).click();
   await expect(page.getByRole("heading", { name: "Fix the README" })).toBeVisible();
-  const runLink = page.getByRole("link", { name: /^r_/ });
+  const runLink = page.getByRole("list", { name: "Runs" }).locator(`a[href*="/runs/"]`); // repolish Task 7 (C29): the link reads as the role
   await expect(runLink).toHaveCount(1);
   await runLink.click();
   await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();

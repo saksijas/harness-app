@@ -106,11 +106,17 @@ export function WorkflowTimeline({ task, delivery }: { task: TaskDetail; deliver
       <h2 id="delivery-heading">
         Delivery <span className={`badge status-${delivery.status}`}>{delivery.status}</span>
       </h2>
+      {/* repolish Task 7 (C29): the branch is Details */}
       <p className="muted small">
         cycle {delivery.cycles_used} of {delivery.cycle_cap}
-        {" · "}
-        <code>{delivery.branch}</code> → <code>{delivery.repo_slug}</code> {delivery.base_ref}
       </p>
+      <details className="delivery-details">
+        <summary className="small">Details</summary>
+        <p className="muted small">
+          <code>{delivery.branch}</code> → <code>{delivery.repo_slug}</code> {delivery.base_ref}
+        </p>
+      </details>
+      {/* end repolish Task 7 */}
       {delivery.open_step && delivery.waiting_reason && (
         <p className="waiting">Waiting: {delivery.waiting_reason}</p>
       )}
@@ -411,8 +417,7 @@ function VerdictView({ verdict, delivery }: { verdict: Verdict; delivery: Delive
               <li key={str(p.id) || i}>
                 <p>{str(p.summary_plain)}</p>
                 <p className="muted small">
-                  {str(p.severity)} {str(p.id) && <code>{str(p.id)}</code>}{" "}
-                  {location(p) && <code>{location(p)}</code>}
+                  {str(p.severity)} {location(p) && <code>{location(p)}</code>}{/* repolish Task 7: the packet id is not primary text */}
                 </p>
                 <details>
                   <summary className="small">Technical detail</summary>
@@ -443,6 +448,17 @@ function VerdictView({ verdict, delivery }: { verdict: Verdict; delivery: Delive
   );
 }
 
+// repolish Task 7 (C29): publication operation kinds in plain words.
+const OP_WORDS: Record<string, string> = {
+  push: "Push the branch",
+  open_pr: "Open the pull request",
+  create_pr: "Open the pull request",
+  pr: "Open the pull request",
+  mark_ready: "Mark the pull request ready",
+  comment: "Post a comment",
+};
+// end repolish Task 7
+
 function PublishPhase({ step, delivery }: { step: Step; delivery: Delivery }) {
   // The receipt is on the rail as "PR #n"; until then, the operations.
   const ops = usePublication(delivery.id, delivery.pr === null);
@@ -455,7 +471,7 @@ function PublishPhase({ step, delivery }: { step: Step; delivery: Delivery }) {
     <ul className="small">
       {list.map((op) => (
         <li key={op.id}>
-          {op.kind} · {op.state}
+          {OP_WORDS[op.kind] ?? "Publishing step"} · {op.state}
           {op.attempts > 1 && ` · ${op.attempts} attempts`}
           {op.error && ` · ${op.error}`}
         </li>

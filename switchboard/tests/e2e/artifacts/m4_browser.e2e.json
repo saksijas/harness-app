@@ -81,15 +81,15 @@
       ],
       "workflow": "active"
     },
-    "cycle": "cycle 1 of 5 \u00b7 sb/t1 \u2192 octo/app main",
+    "cycle": "cycle 1 of 5",
     "packets": [
       [
         "An unlocked task must still answer 202.",
-        "Important p1 core/queue.py:3"
+        "Important core/queue.py:3"
       ],
       [
         "The test covers only one case. <script>window.sbPwned='packet'</script>",
-        "Important p2 tests/test_queue.py:4-6"
+        "Important tests/test_queue.py:4-6"
       ]
     ],
     "r1_badge": "succeeded",

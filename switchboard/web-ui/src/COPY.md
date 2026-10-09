@@ -40,14 +40,15 @@ A colour never carries a status alone: every ring has an icon, and the label is 
 
 | Before | After | Where | State |
 |---|---|---|---|
-| `{role} · {account} · {time}` run meta lines | `{roleName(role)} · {relative time}`; account under Details | `pages/Agents.tsx`, `components/CrewRow.tsx` (old `ChatAgents` panel removed in Task 17), `pages/RunDetail.tsx` header (status sentence; worker line is inside Details), `components/Inbox.tsx` run rows | Agents, CrewRow, RunDetail: already applied (Tasks 5, 11, 16, 17). Inbox run rows: applied here |
-| "Delivered PRs" | "Ready to review" | `components/Inbox.tsx` group heading (the group was titled "Delivered", not "Delivered PRs") | applied here; the status label itself already applied (Task 2) |
-| "Failures" | "Stuck" | `components/Inbox.tsx` group heading (empty text "Nothing is stuck.") | applied here; the status label already applied (Task 2) |
+| `{role} · {account} · {time}` run meta lines | `{roleName(role)} · {relative time}`; account under Details | `pages/Agents.tsx`, `components/CrewRow.tsx`, `pages/RunDetail.tsx`, `pages/TaskDetail.tsx` (run rows: role as link text, run id/runtime/account/branch under Details) | already applied (Tasks 5, 11, 16, 17); TaskDetail applied here. The old `components/Inbox.tsx` groups were replaced by Task 15's `pages/Inbox.tsx` |
+| "Delivered PRs" | "Ready to review" | `pages/Inbox.tsx` section label | already applied (Task 15); the status label (Task 2) |
+| "Failures" | "Stuck" | the unified Inbox has no Failures group; stuck items show the "Stuck" status | not applicable (Task 15 removed the group; status label already applied, Task 2) |
 | "egress" | "Internet access" | `components/EffectiveSetup.tsx` (inside the run's Details) | applied here |
 | "usage weekly {n}%" | "{n}% of weekly limit used · resets {weekday}" | `components/UsageMeter.tsx`, Settings account cards | already applied (Task 22) |
 | "health: ok" | "Healthy" / "Can't reach account — Check now" | `components/HealthDot.tsx` | already applied (Task 22) |
 | New task mode help | build: "Makes the change in its own copy of the repo and commits it"; plan: "Investigates and proposes, changes nothing"; review: "Reads a PR and comments" | `lib/modes.ts` (modes `code`, `plan`, `review`; `review_stack` and `deliver` keep their longer help) | applied here |
 | "What should the agent do?" | "Describe what you want done — the more context, the better" | `pages/NewTask.tsx` textarea placeholder | applied here as the placeholder; the label stays because unit tests and Playwright flows find the field by it |
 | "Interrupt and send" | "Send now (interrupts current step)" | `pages/RunDetail.tsx` | already applied (Task 11) |
-| UTC or absolute times in list rows | relative, absolute in `title` | `relativeTime` in `lib/chatTime.ts`; `pages/Agents.tsx`, `components/Inbox.tsx` | applied here (helper new). RunDetail already uses "just now" / "N min ago" (Task 11). `ago()` in `lib/format.ts` ("3m ago") remains for `LinearCard` and `NoticePill`: not list rows |
+| UTC or absolute times in list rows | relative, absolute in `title` | `relativeTime` in `lib/chatTime.ts`; `pages/Agents.tsx`, `pages/Inbox.tsx`, `components/LinearCard.tsx`, `components/NoticePill.tsx` | applied here (helper new). RunDetail already uses "just now" / "N min ago" (Task 11) |
 | Telegram one-line heads use `short_title` | not applicable | `sb/channels/render.py` heads | not applicable: no head repeats the full title in its body (the body is the plan, question or failure text and ends in a Details link), so each head keeps `agent_title(task)` |
+| Raw ids in primary text (rule 5) | role names and "Open run" / "Open task"; ids, phase, branch, event kinds under Details | `components/QuestionCard.tsx` links, `pages/TaskDetail.tsx` (header, run rows, event log, activity headings), `components/WorkflowTimeline.tsx` (branch, finding id, publication step words) | applied here (C29) |

@@ -16,7 +16,8 @@ test("runs, timeline and closing with confirmation", async () => {
     "POST /api/tasks/t_1/close": () => json(task({ status: "done" })),
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
-  expect(await screen.findByRole("link", { name: "r_1" })).toHaveAttribute("href", "/runs/r_1");
+  const links = await screen.findAllByRole("link");
+  expect(links.some((a) => a.getAttribute("href") === "/runs/r_1")).toBe(true);
   expect(screen.getByText("task.status → active")).toBeInTheDocument();
   vi.spyOn(window, "confirm").mockReturnValue(true);
   await userEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -24,6 +25,16 @@ test("runs, timeline and closing with confirmation", async () => {
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ status: "done" }),
   );
 });
+
+/** The text a person sees without opening a Details disclosure. */
+function visibleText(root: HTMLElement): string {
+  const copy = root.cloneNode(true) as HTMLElement;
+  for (const x of copy.querySelectorAll("[data-testid]")) x.remove(); // the test router's location probe
+  for (const d of copy.querySelectorAll("details")) {
+    for (const child of Array.from(d.children)) if (child.tagName !== "SUMMARY") child.remove();
+  }
+  return copy.textContent ?? "";
+}
 
 const detail = {
   ...task({ status: "active", phase: "build", branch: "sb/t_1" }),
@@ -45,13 +56,16 @@ test("each run shows its worker; the newest run's activity is shown", async () =
   });
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   const runs = await screen.findByRole("list", { name: "Runs" });
-  const review = within(runs).getByRole("link", { name: "r_2" }).closest("li") as HTMLElement;
-  for (const part of ["review", "claude", "claude-b", "sb/t_1-review", "running"]) {
+  const review = within(runs).getByRole("link", { name: "Reviewer" }).closest("li") as HTMLElement;
+  for (const part of ["Reviewer", "claude", "claude-b", "sb/t_1-review", "running"]) {
     expect(within(review).getByText(part, { exact: false })).toBeInTheDocument();
   }
   expect(screen.getByText("phase build")).toBeInTheDocument();
   expect(screen.getByText("task.phase (phase build)")).toBeInTheDocument();
   expect(await screen.findByText("Reviewing")).toBeInTheDocument();
+  // repolish Task 7 (C29): no raw id or event kind outside a Details disclosure.
+  expect(visibleText(document.body)).not.toMatch(/\b(r|t|q|wf)_[0-9a-f]+/);
+  expect(visibleText(document.body)).not.toMatch(/\btask\.(phase|status|created)/);
   // Nothing invented for what M4 adds.
   expect(screen.queryByText(/pull request|validation|review findings/i)).toBeNull();
 });
