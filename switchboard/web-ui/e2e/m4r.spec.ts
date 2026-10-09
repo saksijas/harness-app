@@ -154,7 +154,7 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   const world = await control(page.request, "/_test/second_stall", {});
   await page.goto("/app/");
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 11: Ruling C13, the groups live on /inbox
-  const failures = page.getByRole("region", { name: "Failures" });
+  const failures = page.getByRole("region", { name: "Stuck" });
   const stallLink = failures.getByRole("link", { name: "Delivery stalled" });
   await expect(stallLink).toBeVisible();
   await checkPage(page, "inbox with the stall question", pages);

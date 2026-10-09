@@ -77,7 +77,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     nav: await page.getByRole("navigation", { name: "Main" }).getByRole("link").allInnerTexts(),
     needs_you: await group(page, "Needs you"),
     ready_to_inspect: await group(page, "Ready to inspect"),
-    failures: await group(page, "Failures"),
+    failures: await group(page, "Stuck"),
     me,
     api_as_someone_else: outsider.status(),
   });
@@ -178,7 +178,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const inboxGroups = {
     needs_you: await group(page, "Needs you"),
     ready_to_inspect: await group(page, "Ready to inspect"),
-    failures: await group(page, "Failures"),
+    failures: await group(page, "Stuck"),
   };
   await ready.getByRole("link", { name: "Fix the README" }).click();
   await page.locator("details.run-details > summary").click(); // repolish Task 22

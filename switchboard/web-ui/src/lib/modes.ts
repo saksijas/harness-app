@@ -1,9 +1,9 @@
 import type { NewTask, Persona } from "../api/types";
 
 export const MODES = [
-  { value: "code", label: "Code", help: "A builder implements it in its own worktree and commits." },
-  { value: "plan", label: "Plan", help: "A planner writes a plan. It cannot change source; notes go under .switchboard/." },
-  { value: "review", label: "Review", help: "A reviewer reads the branch and writes findings. It cannot change source." },
+  { value: "code", label: "Code", help: "Makes the change in its own copy of the repo and commits it" }, // repolish Task 7
+  { value: "plan", label: "Plan", help: "Investigates and proposes, changes nothing" }, // repolish Task 7
+  { value: "review", label: "Review", help: "Reads a PR and comments" }, // repolish Task 7
   // M4b Task 16: the mode now opens the stack-review request.
   {
     value: "review_stack",

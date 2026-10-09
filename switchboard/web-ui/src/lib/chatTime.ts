@@ -71,3 +71,27 @@ export function dayLabel(key: string, today: string, locale?: string | string[])
     timeZone: "UTC", // the key is already a calendar date
   }).format(utcOf(key));
 }
+
+// repolish Task 7
+/** A list row's age: "just now", "4 min ago", "2 h ago", then the weekday
+ * ("Mon") within a week, then the date. "" for an unparsable stamp. The
+ * absolute time belongs in the row's `title` (use `fullStamp`). */
+export function relativeTime(
+  iso: string,
+  now: Date = new Date(),
+  locale?: string | string[],
+  tz?: string,
+): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const minutes = Math.floor((now.getTime() - t) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  const recent = minutes < 7 * 24 * 60;
+  const opts: Intl.DateTimeFormatOptions = recent
+    ? { weekday: "short", timeZone: tz }
+    : { day: "numeric", month: "short", timeZone: tz };
+  return new Intl.DateTimeFormat(locale, opts).format(new Date(t));
+}
+// end repolish Task 7

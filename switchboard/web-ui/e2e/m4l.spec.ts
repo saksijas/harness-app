@@ -269,7 +269,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
 
   // 6. The inbox lists the PR under "Delivered"; nothing from Linear waits.
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
-  const delivered = page.getByRole("region", { name: "Delivered" });
+  const delivered = page.getByRole("region", { name: "Ready to review" });
   await expect(delivered.getByRole("link", { name: "PR #1" })).toBeVisible();
   await expect(needsYou.getByText("Nothing waits on you.")).toBeVisible();
   await checkPage(page, "inbox delivered", pages);

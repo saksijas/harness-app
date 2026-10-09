@@ -7,7 +7,7 @@ import type { Overview as OverviewData } from "../api/types";
 import { useIsDesktop } from "../components/AppShell"; // repolish Task 16
 import { QueueList, move as moveIds } from "../components/QueueList"; // repolish Task 16
 import { StatusRing } from "../components/StatusRing"; // repolish Task 5
-import { ago } from "../lib/format"; // repolish Task 5
+import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { runActivity, sortAgents } from "../lib/plainActivity"; // agents-panel
 import { roleName, statusLabel, statusOf, type Status } from "../lib/status"; // repolish Task 5, 16
 import type { ActiveRun } from "../api/types"; // repolish Task 5
@@ -122,7 +122,7 @@ export function Agents() {
         </div>
         <div className="muted small agent-meta">
           {status === "quiet" && `${statusLabel(status, run.minutes_since_output ?? undefined)} · `}
-          {ago(run.last_activity_at)}
+          <span title={fullStamp(run.last_activity_at)}>{relativeTime(run.last_activity_at)}</span>
         </div>
       </li>
     );
@@ -191,7 +191,7 @@ export function Agents() {
                     <Link to={`/runs/${r.id}`} title={r.id}>
                       {roleName(r.role)}
                     </Link>
-                    <span className="muted small">{ago(r.last_activity_at)}</span>
+                    <span className="muted small" title={fullStamp(r.last_activity_at)}>{relativeTime(r.last_activity_at)}</span>
                   </div>
                 </li>
               ))}

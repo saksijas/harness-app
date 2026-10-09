@@ -468,7 +468,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
   // 9. The inbox: the PR is under "Delivered" (the code's group for it;
   //    "Ready to inspect" lists idle runs and stack reviews, none here).
   await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
-  const delivered = page.getByRole("region", { name: "Delivered" });
+  const delivered = page.getByRole("region", { name: "Ready to review" });
   const prLink = delivered.getByRole("link", { name: "PR #1" });
   await expect(prLink).toBeVisible();
   await expect(delivered.getByText(/ready for review/)).toBeVisible();
@@ -482,7 +482,7 @@ test("M5: chat -> approved plan -> the LangGraph position on the task page -> fi
     step: "9 the inbox lists the PR under Delivered, ready for review",
     needs_you: await group(page, "Needs you"),
     ready_to_inspect: await group(page, "Ready to inspect"),
-    delivered: await group(page, "Delivered"),
+    delivered: await group(page, "Ready to review"),
     pr_href: await prLink.getAttribute("href"),
     pr_line: noAgo(await delivered.locator("li .muted").first().innerText()),
   });

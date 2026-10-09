@@ -21,9 +21,9 @@ function toolsLine(setup: Setup): string {
  * 12 characters (the full one is on the API). */
 function egressLine(setup: Setup): string {
   const egress = setup.egress;
-  if (!egress) return "Egress: not recorded for this run.";
+  if (!egress) return "Internet access: not recorded for this run.";
   const ns = egress.ns ? ` (namespace ${egress.ns})` : "";
-  return `Egress: ${egress.mode}${ns} · allowed hosts sha256 ${egress.hosts_sha256.slice(0, 12)}`;
+  return `Internet access: ${egress.mode}${ns} · allowed hosts sha256 ${egress.hosts_sha256.slice(0, 12)}`;
 }
 // end M4R Task 13
 

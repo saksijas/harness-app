@@ -2,7 +2,8 @@ import { Link } from "react-router";
 import { useInbox } from "../api/queries";
 import type { ActiveRun, Overview, Question } from "../api/types";
 import type { StackReviewItem } from "../api/types"; // M4b Task 16
-import { ago } from "../lib/format";
+import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
+import { roleName } from "../lib/status"; // repolish Task 7
 import { LinearIssues, useLinearNeedsYou } from "./LinearIssues"; // M4L Task 12
 import { PrLink } from "./PrLink";
 import { questionLabel } from "./QuestionCard";
@@ -72,10 +73,10 @@ export function Inbox({ overview }: { overview: Overview }) {
       </section>
 
       <section aria-labelledby="failures-heading">
-        <h3 id="failures-heading">Failures</h3>
+        <h3 id="failures-heading">Stuck</h3> {/* repolish Task 7 */}
         {loading}
         {inbox.isSuccess && failureQuestions.length + failedRuns.length === 0 && (
-          <p className="muted">No failures.</p>
+          <p className="muted">Nothing is stuck.</p>
         )}
         <ul>
           {failureQuestions.map((q) => (
@@ -89,7 +90,7 @@ export function Inbox({ overview }: { overview: Overview }) {
 
       {/* M4 Task 19: delivered workflows and their pull requests. */}
       <section aria-labelledby="delivered-heading">
-        <h3 id="delivered-heading">Delivered</h3>
+        <h3 id="delivered-heading">Ready to review</h3> {/* repolish Task 7 */}
         {loading}
         {inbox.isSuccess && delivered.length === 0 && (
           <p className="muted">No pull requests yet.</p>
@@ -105,7 +106,7 @@ export function Inbox({ overview }: { overview: Overview }) {
                   : d.pr.draft
                     ? " · draft"
                     : " · ready for review"}
-                {d.delivered_at && ` · ${ago(d.delivered_at)}`}
+                {d.delivered_at && <> · <span title={fullStamp(d.delivered_at)}>{relativeTime(d.delivered_at)}</span></>}
               </div>
             </li>
           ))}
@@ -133,7 +134,7 @@ function QuestionItem({ question, title }: { question: Question; title?: string 
     <li>
       <Link to={`/questions/${question.id}`}>{questionLabel(question)}</Link>
       <div className="muted small">
-        {question.kind} · {title ?? question.run_id ?? question.workflow_id} · {ago(question.created_at)}
+        {question.kind} · {title ?? question.run_id ?? question.workflow_id} · <span title={fullStamp(question.created_at)}>{relativeTime(question.created_at)}</span>
       </div>
     </li>
   );
@@ -152,7 +153,7 @@ function StackReviewRow({ item }: { item: StackReviewItem }) {
       </Link>
       <div className="muted small">
         {findings}
-        {latest && ` · ${latest.freshness} · ${ago(latest.taken_at)}`}
+        {latest && <> · {latest.freshness} · <span title={fullStamp(latest.taken_at)}>{relativeTime(latest.taken_at)}</span></>}
       </div>
     </li>
   );
@@ -164,7 +165,7 @@ function RunItem({ run }: { run: ActiveRun }) {
     <li>
       <Link to={`/runs/${run.id}`}>{run.title || run.id}</Link>
       <div className="muted small">
-        {run.runtime} · {run.account ?? "no account"} · {run.status} · {ago(run.last_activity_at)}
+        {roleName(run.role)} · <span title={fullStamp(run.last_activity_at)}>{relativeTime(run.last_activity_at)}</span>
       </div>
     </li>
   );

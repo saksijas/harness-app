@@ -42,7 +42,7 @@ test("the inbox groups what needs the operator, beside the queue and drafts", as
   expect(within(ready).getByRole("link", { name: "Finished docs" })).toHaveAttribute("href", "/runs/r_i");
   expect(ready).not.toHaveTextContent("Still going");
 
-  const failures = screen.getByRole("region", { name: "Failures" });
+  const failures = screen.getByRole("region", { name: "Stuck" });
   // A failed run with a failure question appears once, as that question.
   expect(within(failures).getByRole("link", { name: /Run failed/ })).toHaveAttribute(
     "href",
@@ -65,7 +65,7 @@ test("empty groups say so", async () => {
   renderPage(<Questions />);
   expect(await screen.findByText("Nothing waits on you.")).toBeInTheDocument();
   expect(screen.getByText("Nothing to inspect.")).toBeInTheDocument();
-  expect(screen.getByText("No failures.")).toBeInTheDocument();
+  expect(screen.getByText("Nothing is stuck.")).toBeInTheDocument();
 });
 
 // With no card selected a and d do nothing (j would select a card, which is the Questions page's job).
@@ -141,9 +141,9 @@ test("workflow questions name their task; delivered PRs have their own section",
   renderPage(<Questions />);
   const needs = await screen.findByRole("region", { name: "Needs you" });
   expect(await within(needs).findByText(/Add health/)).toBeInTheDocument();
-  const failures = screen.getByRole("region", { name: "Failures" });
+  const failures = screen.getByRole("region", { name: "Stuck" });
   expect(within(failures).getByText(/Add metrics/)).toBeInTheDocument();
-  const delivered = screen.getByRole("region", { name: "Delivered" });
+  const delivered = screen.getByRole("region", { name: "Ready to review" });
   const pr = within(delivered).getByRole("link", { name: "PR #7" });
   expect(pr).toHaveAttribute("href", "https://github.com/octo/app/pull/7");
   expect(pr).toHaveAttribute("rel", "noreferrer noopener");
@@ -171,7 +171,7 @@ test("a delivered PR with a non-https url is text, not a link", async () => {
       }),
   });
   renderPage(<Questions />);
-  const delivered = await screen.findByRole("region", { name: "Delivered" });
+  const delivered = await screen.findByRole("region", { name: "Ready to review" });
   expect(await within(delivered).findByText("PR #7")).toBeInTheDocument();
   expect(within(delivered).queryByRole("link", { name: "PR #7" })).toBeNull();
 });
@@ -182,6 +182,6 @@ test("an inbox without delivered entries says so", async () => {
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
   });
   renderPage(<Questions />);
-  const delivered = await screen.findByRole("region", { name: "Delivered" });
+  const delivered = await screen.findByRole("region", { name: "Ready to review" });
   expect(await within(delivered).findByText("No pull requests yet.")).toBeInTheDocument();
 });
