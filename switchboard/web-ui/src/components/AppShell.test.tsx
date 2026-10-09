@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react"; // final fix: act
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { mockMatchMedia, renderApp } from "../test/utils";
+import { latestSource, mockMatchMedia, renderApp } from "../test/utils"; // final fix: latestSource
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -62,3 +62,36 @@ describe("AppShell (repolish Task 4)", () => {
   });
   // end repolish Task 15
 });
+
+// repolish final fix (T4): "Reconnecting…" is not the first load's copy.
+// Failure modes: the banner shows on every page load while the stream first
+// connects; or it never shows after a live stream drops; or a first connect
+// that hangs never says so.
+describe("connection banner (repolish final fix)", () => {
+  it("is quiet during the first connect, and shows once a live stream drops", async () => {
+    renderApp(<App />, { route: "/" });
+    await screen.findByRole("navigation", { name: "Main" });
+    expect(screen.queryByText("Reconnecting…")).toBeNull();
+    act(() => latestSource().open());
+    expect(screen.queryByText("Reconnecting…")).toBeNull();
+    act(() => latestSource().fail(false));
+    expect(await screen.findByText("Reconnecting…")).toBeInTheDocument();
+  });
+  it("shows when the first connect takes more than 3 seconds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      renderApp(<App />, { route: "/" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+      expect(screen.queryByText("Reconnecting…")).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(screen.getByText("Reconnecting…")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+// end repolish final fix
