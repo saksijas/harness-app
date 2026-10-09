@@ -2625,3 +2625,11 @@ table.accounts .fix-command {
 }
 .done-today > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 /* end repolish Task 16 */
+
+/* repolish fix-m4-scroll: on phones .chat-page owns the height (what the old
+   fixed .chat height was: 100dvh - 96px - 24px) and the chat fills what the
+   crew row leaves, so a late-arriving crew row cannot grow the document. */
+.chat-page[data-wide="false"] { display: flex; flex-direction: column; height: calc(100dvh - 120px); }
+.chat-page[data-wide="false"] .crew-wrap { flex: none; }
+.chat-page[data-wide="false"] .chat { flex: 1; height: auto; min-height: 0; }
+/* end repolish fix-m4-scroll */
