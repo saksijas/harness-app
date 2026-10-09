@@ -46,14 +46,19 @@ describe("AppShell (repolish Task 4)", () => {
     renderApp(<App />, { route: "/questions/q_1" });
     expect(await screen.findByRole("link", { name: /Inbox/ })).toHaveAttribute("aria-current", "page");
   });
+  // repolish Task 15: the badge and the tab title read `needs_you` (R5), not
+  // `pending_questions` (which counts snoozed and routine questions too).
   it("shows the Inbox count", async () => {
-    renderApp(<App />, { route: "/", overview: { pending_questions: 3 } });
+    renderApp(<App />, { route: "/", overview: { pending_questions: 5, needs_you: 3 } });
     const inbox = await screen.findByRole("link", { name: /Inbox/ });
     await waitFor(() => expect(inbox.querySelector(".count")).toHaveTextContent("3"));
+    await waitFor(() => expect(document.title).toBe("(3) Switchboard"));
   });
   it("hides a zero badge", async () => {
-    renderApp(<App />, { route: "/", overview: { pending_questions: 0 } });
+    renderApp(<App />, { route: "/", overview: { pending_questions: 2, needs_you: 0 } });
     const inbox = await screen.findByRole("link", { name: /Inbox/ });
+    await waitFor(() => expect(document.title).toBe("Switchboard"));
     expect(inbox.querySelector(".count")).toBeNull();
   });
+  // end repolish Task 15
 });

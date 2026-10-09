@@ -78,6 +78,10 @@ export function keysFor(event: ApiEvent): QueryKey[] {
     case "stack_review":
       return [stackKeys.all, keys.inbox];
     // end M4b Task 16
+    // repolish Task 15: a snooze, clear or restore (here or in another tab)
+    case "inbox":
+      return [keys.inbox, keys.overview];
+    // end repolish Task 15
     default:
       return [];
   }

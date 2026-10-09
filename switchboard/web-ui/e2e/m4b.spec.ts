@@ -173,7 +173,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   });
 
   // 4. Export -> the sheet holds the Markdown; Copy. The inbox lists the
-  //    review under "Ready to inspect".
+  //    review under "Ready to review".
   await head.getByRole("button", { name: "Export" }).click();
   const exported = page.getByRole("textbox", { name: "Exported Markdown" });
   await expect(exported).toHaveValue(/^## Switchboard stack review: `octo\/app` \[#11\]/);
@@ -182,11 +182,19 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   await checkPage(page, "export", pages);
   const exportText = await exported.inputValue();
   await head.getByRole("button", { name: "Export" }).click();
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 11: Ruling C13, the groups live on /inbox
-  const ready = page.getByRole("link", { name: "Stack review: octo/app #11 → #12 → #13" });
+  // repolish Task 15: the one Inbox list; the review is a row under "Ready to review"
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click();
+  const reviewRow = page
+    .getByRole("region", { name: "Ready to review" })
+    .getByRole("listitem")
+    .filter({ hasText: "octo/app #11, #12, #13" });
+  const ready = reviewRow.getByRole("link", { name: "Stack review finished" });
   await expect(ready).toBeVisible();
+  // end repolish Task 15
   await checkPage(page, "inbox", pages);
   const readyText = await ready.innerText();
+  // fix round 1: the row's detail names the PRs, the findings and a stale state
+  const readyDetail = noAgo(await reviewRow.locator(".inbox-detail").innerText());
   await ready.click();
   await expect(page).toHaveURL(new RegExp(`${reviewUrl}$`));
   await expect(page.getByText("Review complete.")).toBeVisible();
@@ -195,6 +203,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
     export: exportText.split("\n"),
     has_stale_block: exportText.includes("**Stale:**"),
     inbox: readyText,
+    inbox_detail: readyDetail, // repolish Task 15 fix round 1
   });
 
   // 5. #12 moves on GitHub; a minute later Check now asks GitHub once per

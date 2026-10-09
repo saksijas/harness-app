@@ -3,7 +3,8 @@ import { AppShell } from "./components/AppShell"; // repolish Task 4
 import { ChatPage } from "./pages/ChatPage"; // chat-agents
 import { Agents } from "./pages/Agents"; // repolish Task 5
 import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
-import { QuestionPage, Questions } from "./pages/Questions";
+import { QuestionPage } from "./pages/Questions";
+import { Inbox } from "./pages/Inbox"; // repolish Task 15
 import { RunDetail } from "./pages/RunDetail";
 // repolish Task 21
 import { Advanced } from "./pages/settings/Advanced";
@@ -28,7 +29,7 @@ export function App() {
     <AppShell>
       <Routes>
         <Route path="/" element={<ChatPage />} />
-        <Route path="/inbox" element={<Questions />} />
+        <Route path="/inbox" element={<Inbox />} /> {/* repolish Task 15 */}
         <Route path="/agents" element={<Agents />} />
         <Route path="/questions" element={<Redirect to="/inbox" />} />
         <Route path="/questions/:questionId" element={<QuestionPage />} />

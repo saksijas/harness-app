@@ -91,6 +91,38 @@ def _approval_title(role: str | None, body: Any) -> str:
     return f"{role_name(role)} wants to {what}"
 
 
+# repolish Task 15 fix round 1 (Ruling C24): a workflow question (no run, so no
+# role) says what waits; the kinds not named here keep the generic sentence.
+_GATE_TITLES = {"plan": "A plan is ready for your approval"}
+_FAILURE_TITLES = {"stalled": "Delivery stalled", "budget": "Over its budget"}
+
+
+def _workflow_title(q: Question) -> str | None:
+    """The fixed title of a workflow gate or failure, or None (generic)."""
+    if q.workflow_id is None:
+        return None
+    body = q.body if isinstance(q.body, dict) else {}
+    if q.kind == "approval":
+        return _GATE_TITLES.get(str(body.get("gate")))
+    if q.kind == "failure":
+        return _FAILURE_TITLES.get(str(body.get("error_kind")))
+    return None
+
+
+def _pr_detail(pr: Any) -> str:
+    """`PR #7 · draft, not approved` (fixed words and the number only)."""
+    if pr.not_approved:
+        state = "draft, not approved"
+    elif pr.draft:
+        state = "draft"
+    else:
+        state = "ready for review"
+    return f"PR #{int(pr.number)} · {state}"
+
+
+# end repolish Task 15 fix round 1
+
+
 def _guarded(
     what: str, build: Callable[[], InboxItem | None], out: list[InboxItem]
 ) -> None:
@@ -166,11 +198,13 @@ def _all(core: Core, now: datetime) -> list[InboxItem]:
             href=f"/questions/{q.id}", detail=detail_of(task_id), primary="Answer",
         )  # fmt: skip
         who = role_name(role)
+        named = _workflow_title(q) if run is None else None  # repolish Task 15
         if q.kind == "failure":
-            return _item("stuck", q.id, f"{who} stopped after an error", **base)
+            title = named or f"{who} stopped after an error"
+            return _item("stuck", q.id, title, **base)
         if q.kind == "permission":
             return _item("approval", q.id, _approval_title(role, q.body), **base)
-        return _item("question", q.id, f"{who} has a question", **base)
+        return _item("question", q.id, named or f"{who} has a question", **base)
 
     def run_item(r: Run) -> InboxItem | None:
         common: dict[str, Any] = dict(
@@ -198,7 +232,8 @@ def _all(core: Core, now: datetime) -> list[InboxItem]:
         _guarded(
             f"delivery {d.task_id}",
             lambda d=d: _item(
-                "delivery", d.task_id, f"PR ready: {short_title(d.title)}", detail="",
+                "delivery", d.task_id, f"PR ready: {short_title(d.title)}",
+                detail=_pr_detail(d.pr),  # repolish Task 15 fix round 1
                 at=_latest(d.delivered_at), role=None, href=f"/tasks/{d.task_id}",
                 primary="Review", run_id=None, question_id=None, task_id=d.task_id,
             ),
@@ -236,7 +271,20 @@ def _source(what: str, read: Callable[[Core], list[Any]], core: Core) -> list[An
 def _stack_detail(s: Any) -> str:
     """`octo/app #12, #13`: the repo and its PR numbers (no free text)."""
     numbers = ", ".join(f"#{n}" for n in s.numbers if isinstance(n, int))
-    return f"{s.repo_slug} {numbers}".strip()
+    # repolish Task 15 fix round 1: the findings and a stale state, as the
+    # old row had them (`octo/app #12, #13 · 2 findings (1 critical) · stale`)
+    parts = [f"{s.repo_slug} {numbers}".strip()]
+    latest = s.latest
+    if latest is not None:
+        n = int(latest.findings)
+        found = f"{n} finding{'' if n == 1 else 's'}"
+        if latest.critical:
+            found += f" ({int(latest.critical)} critical)"
+        parts.append(found)
+        if latest.freshness == "stale":
+            parts.append("stale")
+    return " · ".join(parts)
+    # end repolish Task 15 fix round 1
 
 
 def _paused(core: Core, run_id: str, now: datetime) -> bool:
