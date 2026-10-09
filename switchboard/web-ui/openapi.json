@@ -1010,6 +1010,17 @@
             ],
             "title": "Note"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -6839,6 +6850,17 @@
             "title": "Mode",
             "type": "string"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -7035,6 +7057,17 @@
           "mode": {
             "title": "Mode",
             "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
           },
           "parent_id": {
             "anyOf": [

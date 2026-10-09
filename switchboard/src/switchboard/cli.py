@@ -424,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
         mode=args.mode,
         persona_id=chosen.id if chosen else None,
         queued=args.queue,
+        origin="dashboard",  # repolish Task 24: operator-made, like the form
     )
     print(task_row.id)
     return 0

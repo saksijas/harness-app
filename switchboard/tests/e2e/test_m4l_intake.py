@@ -88,6 +88,10 @@ def _scenario(w: LinearWorld, monkeypatch) -> None:
         f"Linear {anas.identifier} (labelled by Ana) is waiting for you: "
         f"{BASE_URL}/app/",
     ]
+    # repolish Task 24: a Linear delivery records origin "linear".
+    (linear_task,) = w.tasks()
+    assert w.call(w.core.get_task, linear_task).origin == "linear"
+    # end repolish Task 24
     w.record("first poll", **_state(w))
 
     w.poll()  # (1)(6) replay: nothing new, no second notice

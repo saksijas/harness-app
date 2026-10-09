@@ -11,11 +11,25 @@ import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { runActivity, sortAgents } from "../lib/plainActivity"; // agents-panel
 import { roleName, statusLabel, statusOf, type Status } from "../lib/status"; // repolish Task 5, 16
 import type { ActiveRun } from "../api/types"; // repolish Task 5
-import { step, useHotkeys } from "../lib/hotkeys";
+import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 
 // repolish Task 5
 const NEEDS: Status[] = ["needs_you", "stuck"];
 // end repolish Task 5
+
+// repolish Task 25
+const AGENTS_KEYS: HotkeyInfo = {
+  scope: "agents",
+  labels: {
+    "/": "Search agents",
+    j: "Next agent",
+    k: "Previous agent",
+    Enter: "Open agent",
+    "Alt+ArrowUp": "Move up in the queue",
+    "Alt+ArrowDown": "Move down in the queue",
+  },
+};
+// end repolish Task 25
 
 export function Agents() {
   const overview = useOverview();
@@ -88,7 +102,7 @@ export function Agents() {
       const run = index === -1 ? undefined : ordered[index];
       if (run) void navigate(`/runs/${run.id}`);
     },
-  });
+  }, true, AGENTS_KEYS); // repolish Task 25
 
   if (overview.isPending) return <p className="muted">Loading…</p>;
   if (overview.isError) return <p role="alert">{overview.error.message}</p>;

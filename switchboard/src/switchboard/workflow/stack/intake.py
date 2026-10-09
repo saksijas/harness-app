@@ -441,6 +441,7 @@ def _new_task_and_workflow_tx(core: Core, adm: StackAdmission) -> tuple[str, str
         mode=MODE,
         persona_id=adm.personas["pr"],
         workflow=MODE,
+        origin="workflow",  # repolish Task 24
     )
     wf_id = transitions.create_workflow_tx(
         core,

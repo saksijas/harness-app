@@ -42,6 +42,7 @@ class TaskOut(BaseModel):
     created_at: str
     mode: str
     persona_id: str | None
+    origin: str | None = None  # repolish Task 24
 
     # repolish Task 3
     @computed_field

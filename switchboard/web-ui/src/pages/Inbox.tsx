@@ -8,9 +8,23 @@ import { useIsDesktop } from "../components/AppShell";
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
 import { StatusRing } from "../components/StatusRing";
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
-import { step, useHotkeys } from "../lib/hotkeys";
+import { step, useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
 import { roleName, type Status } from "../lib/status";
 import { useSwipe } from "../lib/useSwipe";
+
+// repolish Task 25: what the keyboard map says about this page's keys
+const INBOX_KEYS: HotkeyInfo = {
+  scope: "inbox",
+  labels: {
+    j: "Next item",
+    k: "Previous item",
+    Enter: "Open item",
+    e: "Clear item",
+    h: "Snooze for an hour",
+    u: "Undo",
+  },
+};
+// end repolish Task 25
 
 // repolish Task 15: the one Inbox (spec §12.1, §12.3; R5, R6, R17).
 //
@@ -159,6 +173,7 @@ export function Inbox() {
       u: () => last && undo(last),
     },
     desktop && !showCleared,
+    INBOX_KEYS, // repolish Task 25
   );
 
   const working = (overview.data?.runs ?? []).filter(

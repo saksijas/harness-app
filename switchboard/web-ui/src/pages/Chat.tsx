@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api, unwrap } from "../api/client";
-import { keys, useApprovals, useConversation, useInbox } from "../api/queries";
+import { keys, useApprovals, useConversation, useInbox, useOverview } from "../api/queries";
 import type {
   ApprovalCardData,
   ApprovalGroupData,
@@ -14,7 +14,10 @@ import type {
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
 import { ChatQuestionCard } from "../components/QuestionCard"; // repolish Task 19: the chat variant
 import { ArrowDownIcon, HelpCircleIcon, SearchIcon } from "../components/icons";
-import { useHotkeys } from "../lib/hotkeys";
+import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
+// repolish Task 25
+const CHAT_KEYS: HotkeyInfo = { scope: "chat", labels: { a: "Allow the newest approval", d: "Deny the newest approval" } };
+// end repolish Task 25
 // end chat approvals
 import { ChatSearch } from "../components/chat/ChatSearch";
 import { Composer } from "../components/chat/Composer";
@@ -38,6 +41,7 @@ import { useLiveEvents } from "../live/LiveEvents";
 // repolish Task 19
 import { useNavigate } from "react-router";
 import { ActionCard, deliveryCards } from "../components/ActionCard";
+import { TaskDraftCard } from "../components/TaskDraftCard"; // repolish Task 24
 // end repolish Task 19
 
 /** The orchestrator conversation (Telegram and dashboard messages alike).
@@ -71,6 +75,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   // chat approvals: the cards (Core's), other operator questions, notices
   const approvals = useApprovals();
   const inbox = useInbox();
+  const overview = useOverview(); // repolish Task 24
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const items = approvalItems(approvals.data, inbox.data?.questions ?? [], expanded);
   const newest = newestPending(items);
@@ -97,7 +102,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (newest && !hotkey.isPending) hotkey.mutate({ target: newest, allow });
   };
   // useHotkeys ignores keys typed into the composer (or any field).
-  useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && newest !== null);
+  useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && newest !== null, CHAT_KEYS); // repolish Task 25
   // end chat approvals
   const head = conversation.data?.messages;
   useEffect(() => {
@@ -304,6 +309,15 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     entries.push({ key: d.key, at: d.at, sender: "card", waiting: false });
   }
   // end repolish Task 19
+  // repolish Task 24: a card for each draft the orchestrator made, at its
+  // created_at; the operator's own dashboard drafts get none.
+  for (const t of overview.data?.drafts ?? []) {
+    if (t.origin !== "orchestrator") continue;
+    const key = `td:${t.id}`;
+    cards.set(key, { key, at: t.created_at, pending: null, waiting: 0, render: () => <TaskDraftCard task={t} /> });
+    entries.push({ key, at: t.created_at, sender: "card", waiting: false });
+  }
+  // end repolish Task 24
   const waiting = items.reduce((sum, item) => sum + item.waiting, 0);
 
   const [toggled, setToggled] = useState<Record<string, boolean>>({});

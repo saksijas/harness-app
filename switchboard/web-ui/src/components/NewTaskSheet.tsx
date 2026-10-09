@@ -8,16 +8,27 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Drawer } from "vaul";
+import type { Mode } from "../lib/modes"; // repolish Task 24
 import { EMPTY_DRAFT, NewTask, type NewTaskDraft } from "../pages/NewTask";
 import { useIsDesktop } from "./AppShell";
 
-/** Task 24 extends `open` with a prefill; callers always go through `open()`. */
+/** `open()` keeps the half-written task; `open(prefill)` replaces it (Task 24:
+ * a task-draft card's Edit passes the draft's fields and its id). */
+export interface NewTaskPrefill {
+  title?: string;
+  body?: string;
+  repo?: string;
+  mode?: Mode; // repolish Task 24
+  personaId?: string; // repolish Task 24
+  draftId?: string; // repolish Task 24: the draft this edit replaces
+}
 export interface NewTaskApi {
-  open: () => void;
+  open: (prefill?: NewTaskPrefill) => void;
 }
 const Ctx = createContext<NewTaskApi>({ open: () => {} });
 export const useNewTask = (): NewTaskApi => useContext(Ctx);
@@ -74,11 +85,34 @@ export function NewTaskProvider({ children }: { children: ReactNode }) {
   const change = useCallback(
     (next: boolean) => {
       setOpened(next);
+      // repolish Task 24: dismissing an edit spends it; a later save cancels nothing.
+      if (!next) setDraft((d) => (d.draftId ? { ...d, draftId: undefined } : d));
       if (!next && onRoute) void navigate("/", { replace: true });
     },
     [onRoute, navigate],
   );
-  const api = useMemo<NewTaskApi>(() => ({ open: () => setOpened(true) }), []);
+  // repolish fix m4b-m5: a form in the sheet that navigates by itself (Review
+  // stack -> the review page, From Linear -> the task) must not leave the
+  // sheet open over the page it went to. Leaving the page the sheet was
+  // opened on closes it. The draft stays, as when the sheet is dismissed.
+  const last = useRef(pathname);
+  useEffect(() => {
+    if (last.current === pathname) return;
+    last.current = pathname;
+    if (pathname !== "/tasks/new") setOpened(false);
+  }, [pathname]);
+  // end repolish fix m4b-m5
+  // repolish Task 24: open(prefill) replaces the draft with the prefill.
+  const api = useMemo<NewTaskApi>(
+    () => ({
+      open: (prefill) => {
+        if (prefill) setDraft({ ...EMPTY_DRAFT, ...prefill });
+        setOpened(true);
+      },
+    }),
+    [],
+  );
+  // end repolish Task 24
   return (
     <Ctx.Provider value={api}>
       {children}

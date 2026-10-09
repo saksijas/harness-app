@@ -1,5 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router"; // repolish Task 25
+import { CommandPalette } from "./CommandPalette"; // repolish Task 25
+import { KeyboardMap } from "./KeyboardMap"; // repolish Task 25
+import { registerHotkey, triggerHotkey } from "../lib/hotkeys"; // repolish Task 25
 import { useOverview } from "../api/queries";
 import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
@@ -67,6 +70,24 @@ const BANNER = {
   offline: "You're offline. Changes will show when the connection is back.",
 };
 
+// repolish Task 25: g then c / i / a / s (global, never while typing)
+function GoToKeys() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const offs = [
+      { keys: "g c", label: "Go to Chat", to: "/" },
+      { keys: "g i", label: "Go to Inbox", to: "/inbox" },
+      { keys: "g a", label: "Go to Agents", to: "/agents" },
+      { keys: "g s", label: "Go to Settings", to: "/settings" },
+    ].map(({ keys, label, to }) =>
+      registerHotkey({ keys, label, scope: "global", handler: () => void navigate(to) }),
+    );
+    return () => offs.forEach((off) => off());
+  }, [navigate]);
+  return null;
+}
+// end repolish Task 25
+
 export function AppShell({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop();
   const status = useLiveStatus();
@@ -78,6 +99,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   // end repolish Task 15
   return (
     <NewTaskProvider>
+    {/* repolish Task 25 */}
+    <GoToKeys />
+    <CommandPalette />
+    <KeyboardMap />
+    {/* end repolish Task 25 */}
     <div className={desktop ? "shell shell-desktop" : "shell shell-phone"}>
       {/* a div, not <aside>: the Chat page's agents panel is the page's only "complementary" */}
       {desktop && (
@@ -86,6 +112,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
       <div className="shell-main">
+        {/* repolish Task 25: phones have no keyboard; the header gets a search button */}
+        {!desktop && (
+          <button type="button" className="palette-search-btn" aria-label="Search" onClick={() => triggerHotkey("mod+k")}>
+            <NamedIcon name="search" size={20} />
+          </button>
+        )}
+        {/* end repolish Task 25 */}
         <span className={`conn-dot conn-${status}`} role="img" aria-label={`Live updates: ${status}`} />
         {status !== "live" && (
           <div className="conn-banner" role="status" aria-live="polite">

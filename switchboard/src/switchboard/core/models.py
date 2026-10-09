@@ -38,6 +38,9 @@ class Task:
     # M4 Task 1 (migration 4): 'manual' for every pre-M4 task.
     workflow: str = "manual"
     # end M4 Task 1
+    # repolish Task 24: from the task.created event, not a column.
+    origin: str | None = None
+    # end repolish Task 24
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
