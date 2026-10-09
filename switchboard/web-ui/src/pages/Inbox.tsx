@@ -367,6 +367,15 @@ function InboxRow({
           const open = e.currentTarget.open;
           if (open !== menuOpen) onMenu(open);
         }}
+        // repolish C33 fix round 1: Escape on the open menu closes it even
+        // before its toggle event reached the state (the document listener
+        // above is only added once the state says open)
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !e.currentTarget.open) return;
+          e.currentTarget.open = false;
+          onMenu(false);
+        }}
+        // end repolish C33 fix round 1
       >
         <summary>
           <span aria-hidden="true">⋯</span>

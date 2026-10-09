@@ -2,7 +2,7 @@
 // React text child: no Markdown, no HTML.
 import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 import { Link } from "react-router";
-import { useOverview } from "../api/queries";
+import { useInboxItems, useOverview } from "../api/queries";
 import { isTyping, step } from "../lib/hotkeys";
 import { roleName, statusLabel, statusOf, statusOfTask, type Status } from "../lib/status";
 import { StatusRing } from "./StatusRing";
@@ -29,6 +29,20 @@ export function noteOf(run: { latest?: { step?: { kind: string; text: string } |
   return s.text.length <= NOTE_MAX ? s.text : `${s.text.slice(0, NOTE_MAX - 1).trimEnd()}…`;
 }
 
+// repolish C33: the note follows the status. A run that needs you says what
+// it asks (its Inbox title), else "Needs you"; never its last step.
+export function noteFor(
+  status: Status,
+  run: Parameters<typeof noteOf>[0],
+  asks: string | null | undefined,
+): string {
+  if (status !== "needs_you") return noteOf(run);
+  const t = asks?.trim();
+  if (!t) return "Needs you";
+  return t.length <= NOTE_MAX ? t : `${t.slice(0, NOTE_MAX - 1).trimEnd()}…`;
+}
+// end repolish C33
+
 export function crewOrder(items: CrewItem[]): CrewItem[] {
   const rank = (s: Status) => {
     const i = ORDER.indexOf(s);
@@ -50,6 +64,9 @@ function useCrew(): { items: CrewItem[]; pending: boolean; error: string | null 
   const overview = useOverview();
   const runs = overview.data?.runs ?? [];
   const queued = (overview.data?.queue ?? []).filter((t) => t.status === "queued");
+  // repolish C33: what each waiting question is about, by question id
+  const inbox = useInboxItems();
+  const asks = new Map((inbox.data?.items ?? []).filter((i) => i.question_id).map((i) => [i.question_id, i.title]));
   const items: CrewItem[] = [
     // The overview's ActiveRunOut has no heartbeat, so a run here is never "quiet".
     ...runs.map((run): CrewItem => ({
@@ -58,7 +75,7 @@ function useCrew(): { items: CrewItem[]; pending: boolean; error: string | null 
       name: run.short_title || run.title || run.id,
       role: run.role,
       status: statusOf(run),
-      note: noteOf(run),
+      note: noteFor(statusOf(run), run, run.pending_question_id ? asks.get(run.pending_question_id) : null), // repolish C33
       at: run.last_activity_at,
       questionId: run.pending_question_id,
     })),
