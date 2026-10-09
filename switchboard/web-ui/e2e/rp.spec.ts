@@ -36,7 +36,7 @@ if (!existsSync(chromium.executablePath())) {
 // screenshots live outside test-results/ (other flows wipe it): kept for the operator
 const SHOTS = "screenshots/rp";
 const SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123";
-const SETTINGS = ["general", "connections", "repositories", "agents", "permissions", "advanced"];
+const SETTINGS = ["agents", "access", "repositories", "permissions", "connections", "advanced"];
 const FORBIDDEN = /stop|pause|grant|allow|deny/i;
 // An item names a place, an agent or an inbox item ("Builder stopped after an
 // error" is an item's title); a command starts with its verb.
@@ -462,30 +462,22 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
     canaryElements: await canaries(page),
   });
 
-  // --- Settings: six pages; phones list them with a way back, desktop a sub-nav
+  // --- Settings: six pages behind one tab bar at every width (it scrolls sideways on a phone)
   await page.goto("/app/settings");
-  let list: string[];
-  let settingsRows: { minWidth: number; underlined: number } | null = null;
-  if (phone) {
-    list = await page.locator(".settings-row").allTextContents();
-    // repolish C33: full-width grouped rows, no underline
-    const look = await page.locator(".settings-row").evaluateAll((els) =>
-      els.map((e) => ({ width: e.getBoundingClientRect().width, line: getComputedStyle(e).textDecorationLine })),
-    );
-    settingsRows = { minWidth: Math.round(Math.min(...look.map((l) => l.width))), underlined: look.filter((l) => l.line !== "none").length };
-  } else {
-    list = await page.getByRole("navigation", { name: "Settings" }).getByRole("link").allTextContents();
-  }
+  const list = await page.getByRole("navigation", { name: "Settings" }).getByRole("link").allTextContents();
+  const tabsUnderlined = await page.locator(".settings-tabs a").evaluateAll((els) =>
+    els.filter((e) => getComputedStyle(e).textDecorationLine !== "none").length,
+  );
   await noHScroll(page);
   const settingsTaps: Record<string, string[]> = { index: await tapTargets(page) };
   await page.screenshot({ path: `${SHOTS}/${project}-settings.png`, fullPage: true });
-  const backLinks: Record<string, boolean> = {};
+  const tabBar: Record<string, boolean> = {};
   for (const slug of SETTINGS) {
     await page.goto(`/app/settings/${slug}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByText("Not found.")).toHaveCount(0);
     await noHScroll(page);
-    if (phone) backLinks[slug] = await page.locator("a.back-link", { hasText: "Settings" }).isVisible();
+    tabBar[slug] = await page.getByRole("navigation", { name: "Settings" }).isVisible();
     settingsTaps[slug] = await tapTargets(page);
     await page.screenshot({ path: `${SHOTS}/${project}-settings-${slug}.png`, fullPage: true });
   }
@@ -504,7 +496,7 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   await ask.click();
   await expect(ask).toBeChecked();
   await expect(chip).toHaveCount(0);
-  record("settings", { project, pages: list, settingsRows, backLinks: phone ? backLinks : null, grantChip: chipText, tapFailures: settingsTaps });
+  record("settings", { project, pages: list, tabsUnderlined, tabBar, grantChip: chipText, tapFailures: settingsTaps });
 
   // --- the palette: open, list, jump to the run by its short title
   await page.goto("/app/");
@@ -552,6 +544,6 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   expect(cutTitles).toEqual([]);
   expect(needsYouNotes.length).toBeGreaterThan(0);
   for (const n of needsYouNotes) expect(n).not.toBe("Working");
-  if (phone) expect(settingsRows).toEqual({ minWidth: expect.any(Number), underlined: 0 });
-  if (phone) expect(settingsRows!.minWidth).toBeGreaterThanOrEqual(390 - 2 * 16 - 2 * 12);
+  expect(tabsUnderlined).toBe(0);
+  for (const slug of SETTINGS) expect(tabBar[slug]).toBe(true);
 });

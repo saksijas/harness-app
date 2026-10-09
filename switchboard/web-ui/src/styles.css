@@ -1343,6 +1343,8 @@ fieldset {
 .actions {
   display: flex;
   flex-wrap: wrap;
+  /* a tall sibling (a checkbox label) must not stretch the buttons */
+  align-items: center;
   gap: 8px;
   margin: 8px 0;
 }
@@ -2817,3 +2819,22 @@ label.preset-choice { display: block; padding-block: 11px; }
 .inbox-title > strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .inbox-title { padding-block: var(--s1); }
 /* end repolish C33 */
+
+/* repolish: Settings tabs (one horizontal bar at every width; scrolls on a phone) */
+.settings-layout { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.settings-tabs {
+  display: flex; gap: var(--s1); overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--border); margin-inline: calc(-1 * var(--s1));
+  padding-inline: var(--s1); scroll-snap-type: x proximity;
+}
+.settings-tabs::-webkit-scrollbar { display: none; }
+.settings-tabs a {
+  flex: none; display: inline-flex; align-items: center; gap: var(--s2);
+  min-height: var(--tap); padding: 0 var(--s3); white-space: nowrap;
+  color: var(--text-2); text-decoration: none; font-size: var(--fs-sm);
+  border-bottom: 2px solid transparent; margin-bottom: -1px; scroll-snap-align: start;
+}
+.settings-tabs a:hover { color: var(--text); }
+.settings-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.settings-page > h1 { font-size: var(--fs-lg); margin: 0 0 var(--s3); }
+/* end repolish: Settings tabs */

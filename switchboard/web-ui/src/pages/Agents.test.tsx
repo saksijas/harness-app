@@ -176,11 +176,11 @@ test("Settings links to Agents and personas", async () => {
   );
 });
 
-test("Personas shows a Settings back link on phones", async () => {
+test("Personas shows the Settings tab bar on phones", async () => {
   mockMatchMedia(false);
   renderApp(<App />, { route: "/settings/agents" });
   expect(await screen.findByRole("heading", { level: 1, name: /Agents . personas/ })).toBeInTheDocument();
-  expect(document.querySelector("a.back-link")).toHaveAttribute("href", "/settings");
+  expect(screen.getByRole("navigation", { name: "Settings" })).toBeInTheDocument();
 });
 // end repolish Task 5
 

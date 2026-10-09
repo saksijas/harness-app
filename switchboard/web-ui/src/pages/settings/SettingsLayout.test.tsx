@@ -4,8 +4,8 @@
  * Failure modes:
  * 1. a card loses its query invalidation after the move (covered by
  *    Settings.test.tsx, which runs every card on its new page);
- * 2. /settings/permissions cold on a phone has no way back;
- * 3. desktop /settings renders the grouped list instead of General;
+ * 2. /settings/permissions cold on a phone has no way to the other tabs;
+ * 3. /settings renders nothing instead of the first tab;
  * 4. an unknown /settings/x shows a blank page;
  * 5. two pages both render the same card (the Accounts card twice).
  */
@@ -17,7 +17,7 @@ import { executorStatus } from "../../test/m5Fixtures";
 import { json, mockApi, mockMatchMedia, renderPage } from "../../test/utils";
 import { SETTINGS_PAGES } from "./SettingsLayout";
 
-const ORDER = ["General", "Connections", "Repositories", "Agents & personas", "Permissions", "Advanced"];
+const ORDER = ["Agents & personas", "Access", "Repositories", "Permissions", "Connections", "Advanced"];
 
 function api() {
   mockApi({
@@ -44,32 +44,29 @@ test("the pages are the six, in order", () => {
   expect(SETTINGS_PAGES.map((p) => p.label)).toEqual(ORDER);
 });
 
-test("phone /settings is a grouped list of six rows", () => {
-  mockMatchMedia(false);
+test.each([false, true])("/settings shows Agents & personas under the tab bar (desktop: %s)", async (desktop) => {
+  mockMatchMedia(desktop);
   renderApp("/settings");
-  const rows = Array.from(document.querySelectorAll("a.settings-row"));
-  expect(rows.map((l) => l.textContent?.trim())).toEqual(ORDER);
-  expect(screen.queryByRole("navigation", { name: "Settings" })).toBeNull();
-});
-
-test("phone /settings/permissions has a way back", async () => {
-  mockMatchMedia(false);
-  renderApp("/settings/permissions");
-  await screen.findByRole("heading", { level: 1, name: "Permissions" });
-  const back = document.querySelector("a.back-link");
-  expect(back).toHaveTextContent("Settings");
-  expect(back).toHaveAttribute("href", "/settings");
-});
-
-test("desktop /settings shows General with a sub-nav", async () => {
-  mockMatchMedia(true);
-  renderApp("/settings");
-  expect(await screen.findByRole("heading", { level: 1, name: "General" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "Agents & personas" })).toBeInTheDocument();
   const nav = screen.getByRole("navigation", { name: "Settings" });
   const links = within(nav).getAllByRole("link");
   expect(links.map((l) => l.textContent?.trim())).toEqual(ORDER);
   expect(links[0]).toHaveAttribute("aria-current", "page");
   expect(links[1]).not.toHaveAttribute("aria-current");
+});
+
+test("phone /settings/permissions keeps the tab bar, with Permissions current", async () => {
+  mockMatchMedia(false);
+  renderApp("/settings/permissions");
+  await screen.findByRole("heading", { level: 1, name: "Permissions" });
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  expect(within(nav).getByRole("link", { name: /Permissions/ })).toHaveAttribute("aria-current", "page");
+});
+
+test("the old /settings/general opens Access", async () => {
+  mockMatchMedia(true);
+  renderApp("/settings/general");
+  expect(await screen.findByRole("heading", { level: 1, name: "Access" })).toBeInTheDocument();
 });
 
 test("an unknown settings page says Not found. inside the layout", async () => {
@@ -80,7 +77,7 @@ test("an unknown settings page says Not found. inside the layout", async () => {
 });
 
 const CARDS: Record<string, string[]> = {
-  general: ["Access", "App"],
+  access: ["App"],
   connections: ["GitHub", "Linear"],
   repositories: ["Configured repositories"],
   agents: ["Personas", "Accounts"],

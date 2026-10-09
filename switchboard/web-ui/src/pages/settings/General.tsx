@@ -5,8 +5,7 @@ import { useMe } from "../../api/queries";
 export function General() {
   const me = useMe();
   return (
-    <section aria-labelledby="access-heading">
-      <h2 id="access-heading">Access</h2>
+    <section aria-label="Access">
       {me.isError && <p role="alert">{me.error.message}</p>}
       {me.data && <p>You're signed in as {me.data.email} via Tailscale.</p>}
       <h2>App</h2>

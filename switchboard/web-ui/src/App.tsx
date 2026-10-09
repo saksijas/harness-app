@@ -42,8 +42,9 @@ export function App() {
         <Route path="/personas" element={<Redirect to="/settings/agents" />} />
         {/* repolish Task 21 */}
         <Route path="/settings" element={<SettingsLayout />}>
-          <Route index element={<General />} />
-          <Route path="general" element={<General />} />
+          <Route index element={<AgentsSettings />} />
+          <Route path="access" element={<General />} />
+          <Route path="general" element={<Redirect to="/settings/access" />} />
           <Route path="connections" element={<Connections />} />
           <Route path="repositories" element={<Repositories />} />
           <Route path="agents" element={<AgentsSettings />} />
