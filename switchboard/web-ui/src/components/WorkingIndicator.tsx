@@ -10,8 +10,9 @@ export interface WorkingView {
   seconds: number;
 }
 
-/** Where a turn stands. All times are epoch ms; `sentAt` is the operator's
- * send (never the page load), `toolEvents` counts only this turn's steps. */
+/** Where a turn stands. `sentAt`/`replyAt` are the SERVER's timestamps (epoch
+ * ms) and only give "Worked for"; `now`/`lastEventAt` are the browser's clock
+ * and only measure local quiet time. `toolEvents` counts this turn's steps. */
 export function workingState(
   sentAt: number,
   now: number,
@@ -23,7 +24,7 @@ export function workingState(
     return { phase: "done", steps: toolEvents, seconds: Math.max(0, Math.round((replyAt - sentAt) / 1000)) };
   }
   const seconds = Math.max(0, Math.round((now - sentAt) / 1000));
-  if (now - Math.max(sentAt, lastEventAt) > SILENT_AFTER_MS) {
+  if (now - lastEventAt > SILENT_AFTER_MS) { // browser clock vs browser clock only
     return { phase: "silent", steps: toolEvents, seconds };
   }
   if (toolEvents > 0) return { phase: "working", steps: toolEvents, seconds };

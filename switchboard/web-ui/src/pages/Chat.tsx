@@ -7,6 +7,7 @@ import type {
   ApprovalGroupData,
   Approvals,
   Message,
+  Overview, // repolish Task 20
   Question,
 } from "../api/types";
 // chat approvals
@@ -65,6 +66,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
   // repolish Task 20: the latest operator send and what the orchestrator did since.
   const [turn, setTurn] = useState<Turn | null>(null);
+  const markRef = useRef(0); // highest live event id seen
   // end repolish Task 20
   // chat approvals: the cards (Core's), other operator questions, notices
   const approvals = useApprovals();
@@ -108,18 +110,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   useLiveEvents((event) => {
     if (event.kind === "orchestrator.tool" && event.data.tool !== "reply_to_user") {
       const line = toolLine(event.data.tool); // ruling C19: fixed sentences, no ids
-      const at = Date.parse(event.at);
-      // only this turn's steps: an event stamped before the send is an earlier turn's
+      const id = event.id;
+      // only this turn's steps: ids above the high-water mark taken at the send
+      // (server ids, so a skewed browser clock cannot matter)
       setTurn((t) =>
-        t && t.replyAt === null && at >= t.sentAt
+        t && t.replyAt === null && id > t.mark
           ? { ...t, lines: [...t.lines, line], lastEventAt: Date.now() }
           : t,
       );
     }
-    if (event.kind === "message.recorded" && event.data.direction === "orch_to_user") {
-      const at = Date.parse(event.at);
-      setTurn((t) => (t && t.replyAt === null && at > t.sentAt ? { ...t, replyAt: at } : t));
-    }
+    markRef.current = Math.max(markRef.current, event.id);
   });
   // end repolish Task 20
 
@@ -142,13 +142,24 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
 
   // repolish Task 20: a refetch that shows a reply newer than the send ends the
   // turn even when the stream missed its message.recorded.
+  // Server data only: the operator's own message (not seen at send) gives the
+  // start; the reply is an orchestrator message not seen at send, created at or
+  // after it. "Worked for" is the difference of those two server timestamps.
   useEffect(() => {
     setTurn((t) => {
       if (!t || t.replyAt !== null) return t;
-      const reply = shown.find(
-        (m) => m.direction === "orch_to_user" && Date.parse(m.created_at) > t.sentAt,
+      const mine = shown.find(
+        (m) => m.direction === "user_to_orch" && !t.seen.has(m.id) && m.text === t.text,
       );
-      return reply ? { ...t, replyAt: Date.parse(reply.created_at) } : t;
+      const sentAt = mine ? Date.parse(mine.created_at) : t.serverSentAt;
+      const reply = shown.find(
+        (m) =>
+          m.direction === "orch_to_user" &&
+          !t.seen.has(m.id) &&
+          (sentAt === null || Date.parse(m.created_at) >= sentAt),
+      );
+      if (reply) return { ...t, serverSentAt: sentAt, replyAt: Date.parse(reply.created_at) };
+      return sentAt === t.serverSentAt ? t : { ...t, serverSentAt: sentAt };
     });
   }, [shown]);
   // end repolish Task 20
@@ -169,13 +180,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
       void client.invalidateQueries({ queryKey: keys.conversation });
     }
   };
+  // The newest event id the client knows: the live stream's, or the overview's.
+  const markNow = () =>
+    Math.max(markRef.current, client.getQueryData<Overview>(keys.overview)?.last_event_id ?? 0);
   const submit = () => {
     const body = text.trim();
     if (!body || !page?.orchestrator_on) return;
     counter.current += 1;
     const send = newSend(`s${counter.current}`, body, new Date().toISOString(), [...shown, ...sends]);
     setSends((cur) => [...cur, send]);
-    setTurn(newTurn(send.id)); // repolish Task 20: shows at once
+    setTurn(newTurn(send, shown, markNow())); // repolish Task 20: shows at once
     setText("");
     void dispatch(send);
   };
@@ -184,7 +198,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (!failed) return;
     const again = retrySend(failed);
     setSends((cur) => cur.map((s) => (s.id === id ? again : s)));
-    setTurn(newTurn(again.id)); // repolish Task 20
+    setTurn(newTurn(again, shown, markNow())); // repolish Task 20
     void dispatch(again);
   };
   useEffect(() => {
@@ -373,7 +387,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     turn && key === lastMine ? (
       <li key={`working:${key}`} className="working-row" data-key="working">
         <WorkingIndicator
-          sentAt={turn.sentAt}
+          sentAt={turn.serverSentAt ?? turn.replyAt ?? turn.startedAt}
           toolLines={turn.lines}
           replyAt={turn.replyAt}
           lastEventAt={turn.lastEventAt}
@@ -544,15 +558,29 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
 // repolish Task 20
 interface Turn {
   id: string; // the send it belongs to
-  sentAt: number;
+  text: string;
+  mark: number; // event-id high-water mark at the send
+  seen: Set<string>; // message ids shown at the send
+  serverSentAt: number | null; // the operator message's server created_at
+  replyAt: number | null; // the reply's server created_at
+  startedAt: number; // browser clock: only local elapsed time
+  lastEventAt: number; // browser clock
   lines: string[];
-  replyAt: number | null;
-  lastEventAt: number;
 }
 
-function newTurn(id: string): Turn {
+function newTurn(send: Send, shown: Message[], mark: number): Turn {
   const now = Date.now();
-  return { id, sentAt: now, lines: [], replyAt: null, lastEventAt: now };
+  return {
+    id: send.id,
+    text: send.text,
+    mark,
+    seen: new Set(shown.map((m) => m.id)),
+    serverSentAt: null,
+    replyAt: null,
+    startedAt: now,
+    lastEventAt: now,
+    lines: [],
+  };
 }
 // end repolish Task 20
 

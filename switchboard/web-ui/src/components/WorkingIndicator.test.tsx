@@ -65,7 +65,12 @@ describe("WorkingIndicator", () => {
       <WorkingIndicator sentAt={now - 61_000} toolLines={[]} replyAt={null} />,
     );
     expect(screen.getByText("No reply yet")).toBeInTheDocument();
-    expect(container.querySelector(".working-dots, .working-steps.working")).toBeNull();
+    // nothing animates and nothing expands: text, phase and aria state only
+    expect(container.querySelector("[data-phase]")).toHaveAttribute("data-phase", "silent");
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(container.querySelector(".working-dots")).toBeNull();
+    expect(container.querySelector(".working-steps.working")).toBeNull();
   });
 });
 // end repolish Task 20
