@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -78,6 +79,17 @@ export function NewTaskProvider({ children }: { children: ReactNode }) {
     },
     [onRoute, navigate],
   );
+  // repolish fix m4b-m5: a form in the sheet that navigates by itself (Review
+  // stack -> the review page, From Linear -> the task) must not leave the
+  // sheet open over the page it went to. Leaving the page the sheet was
+  // opened on closes it. The draft stays, as when the sheet is dismissed.
+  const last = useRef(pathname);
+  useEffect(() => {
+    if (last.current === pathname) return;
+    last.current = pathname;
+    if (pathname !== "/tasks/new") setOpened(false);
+  }, [pathname]);
+  // end repolish fix m4b-m5
   const api = useMemo<NewTaskApi>(() => ({ open: () => setOpened(true) }), []);
   return (
     <Ctx.Provider value={api}>
