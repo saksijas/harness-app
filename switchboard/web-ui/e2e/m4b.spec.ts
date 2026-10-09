@@ -73,7 +73,14 @@ async function shot(page: Page, name: string) {
 }
 
 /** A line without its relative times ("taken 3h ago", " · 5s ago"). */
-const noAgo = (text: string) => text.replace(/\b\d+[smhd] ago\b/g, "<ago>");
+const noAgo = (text: string) =>
+  text
+    .replace(/\b\d+[smhd] ago\b/g, "<ago>")
+    // repolish C33 fix round 1: Task 7's relativeTime ("just now", "5 min ago",
+    // "3 h ago", then a weekday or "Oct 5") as the line's last part; the world's
+    // clock is fixed but the browser's is the wall clock
+    .replace(/ · (?:just now|\d+ (?:min|h) ago|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)|[A-Z][a-z]{2} \d{1,2})$/, " · <ago>");
+// end repolish C33 fix round 1
 
 const lines = (text: string) => text.split("\n").map(noAgo).filter(Boolean);
 
