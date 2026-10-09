@@ -135,7 +135,7 @@ export function CrewRow() {
   );
 }
 
-function readCollapsed(): boolean {
+export function readCollapsed(): boolean { // repolish final fix: ChatPage reads the same one
   try {
     return localStorage.getItem(COLLAPSED_KEY) === "1";
   } catch {

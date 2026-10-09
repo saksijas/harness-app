@@ -1,16 +1,8 @@
 // repolish Task 17: the crew replaces the agents drawer (spec §13.1).
 import { useState } from "react";
 import { useIsDesktop } from "../components/AppShell";
-import { CrewPanel, CrewRow } from "../components/CrewRow";
+import { CrewPanel, CrewRow, readCollapsed } from "../components/CrewRow"; // repolish final fix: one readCollapsed
 import { Chat } from "./Chat";
-
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem("sb.crewCollapsed") === "1";
-  } catch {
-    return false;
-  }
-}
 
 /** /: phones get the crew row above the chat; desktop gets the chat with the
  * crew panel on the right. */

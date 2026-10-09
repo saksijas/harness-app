@@ -131,16 +131,16 @@ export interface HotkeyInfo {
 // end repolish Task 25
 
 /** Single-key shortcuts (`j`, `k`, `a`, `d`, `/`, `Enter`) for this page. */
-export function useHotkeys(handlers: Handlers, enabled = true, info?: HotkeyInfo /* repolish Task 25 */): void {
+export function useHotkeys(handlers: Handlers, enabled: boolean, info: HotkeyInfo /* repolish Task 25; required since the final fix */): void {
   const latest = useRef(handlers);
   useEffect(() => {
     latest.current = handlers;
   });
   // repolish Task 25: list this page's keys in the map while they are live
-  const scope = info?.scope;
-  const labels = useRef(info?.labels);
+  const scope = info.scope;
+  const labels = useRef(info.labels);
   useEffect(() => {
-    labels.current = info?.labels;
+    labels.current = info.labels;
   });
   useEffect(() => {
     if (!enabled || !scope || !labels.current) return;
@@ -150,25 +150,9 @@ export function useHotkeys(handlers: Handlers, enabled = true, info?: HotkeyInfo
     return () => offs.forEach((off) => off());
   }, [enabled, scope]);
   // end repolish Task 25
-  useEffect(() => {
-    if (!enabled || info) return; // with `info` the registry binds the keys
-    const onKey = (event: KeyboardEvent) => {
-      // repolish Task 16: "Alt+ArrowUp" handlers; other Alt keys stay free.
-      const name = event.altKey ? `Alt+${event.key}` : event.key;
-      if (event.metaKey || event.ctrlKey || (event.altKey && !latest.current[name]) || isTyping(event.target)) return;
-      // end repolish Task 16
-      // Enter on a focused button or link must activate it, not the shortcut.
-      if (event.key === "Enter" && event.target instanceof Element && event.target.closest("a, button")) {
-        return;
-      }
-      const handler = latest.current[name]; // repolish Task 16
-      if (!handler) return;
-      event.preventDefault();
-      handler(event);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [enabled, info]);
+  // repolish final fix: no per-page window listener any more; every page key
+  // goes through the one dispatch, so the "g" chord and the modal guard
+  // decide for all of them (B-C1, B-I1).
 }
 
 /** j/k selection over a list of `count` items; the index stays in range. */
