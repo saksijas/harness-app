@@ -57,7 +57,7 @@ test("each run shows its worker; the newest run's activity is shown", async () =
   renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
   const runs = await screen.findByRole("list", { name: "Runs" });
   const review = within(runs).getByRole("link", { name: "Reviewer" }).closest("li") as HTMLElement;
-  for (const part of ["Reviewer", "claude", "claude-b", "sb/t_1-review", "running"]) {
+  for (const part of ["Reviewer", "claude", "claude-b", "sb/t_1-review", "Working"]) {
     expect(within(review).getByText(part, { exact: false })).toBeInTheDocument();
   }
   expect(screen.getByText("phase build")).toBeInTheDocument();
@@ -204,3 +204,45 @@ test("no saved plan, no section", async () => {
   await screen.findByRole("list", { name: "Runs" });
   expect(screen.queryByText("Saved plan")).toBeNull();
 });
+
+// repolish Task 7 (fix round 1)
+test("a failed start shows its reason in plain words, with the log under Details", async () => {
+  mockApi({
+    "GET /api/tasks/t_1": () =>
+      json({
+        ...task({ status: "failed" }),
+        runs: [],
+        events: [
+          { at: "2026-10-01T12:00:00+00:00", kind: "task.created", title: "Fix the README" },
+          { at: "2026-10-01T12:01:00+00:00", kind: "task.start_failed", error: "no account has room" },
+        ],
+      }),
+  });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  expect(await screen.findByText("Couldn't start this task: no account has room")).toBeInTheDocument();
+  expect(visibleText(document.body)).not.toMatch(/task\.start_failed/);
+  expect(visibleText(document.body)).toMatch(/Stuck/);
+});
+
+test("run rows tell retries apart by relative time, absolute time in the title", async () => {
+  mockApi({
+    "GET /api/tasks/t_1": () =>
+      json({
+        ...task({ status: "active" }),
+        runs: [
+          run({ id: "r_2", role: "build", created_at: "2020-01-02T10:00:00+00:00" }),
+          run({ id: "r_1", role: "build", created_at: "2020-01-01T10:00:00+00:00" }),
+        ],
+        events: [],
+      }),
+    "GET /api/runs/r_2/activity": () => json({ events: [], next_before: null }),
+  });
+  renderPage(<TaskDetail />, { path: "/tasks/t_1", route: "/tasks/:taskId" });
+  const runs = await screen.findByRole("list", { name: "Runs" });
+  const rows = within(runs).getAllByRole("listitem");
+  const stamps = rows.map((r) => r.querySelector("span[title]")!);
+  expect(stamps).toHaveLength(2);
+  expect(stamps[0]!.textContent).not.toBe("");
+  expect(stamps[0]!.getAttribute("title")).not.toBe(stamps[1]!.getAttribute("title"));
+});
+// end repolish Task 7

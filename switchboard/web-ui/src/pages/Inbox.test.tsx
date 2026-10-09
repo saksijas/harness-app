@@ -74,7 +74,7 @@ describe("Inbox page (repolish Task 15)", () => {
     renderApp(<App />, { route: "/inbox", inboxItems: [question] });
     const row = (await screen.findByText("Builder has a question")).closest("li")!;
     expect(row).toHaveAttribute("data-key", "question:q_1");
-    expect(row).toHaveTextContent(/Fix the README · (just now|\d+ min ago|\d+ h ago|\S+)/);
+    expect(row).toHaveTextContent(/Fix the README · (just now|\d+ min ago|\d+ h ago|\d+ [A-Z][a-z]+|[A-Z][a-z]{2})/);
     expect(row.querySelector(".inbox-avatar")).toHaveTextContent("B");
     expect(row.textContent).not.toMatch(/\b(r|t|q|wf)_[0-9a-f]+/); // repolish Task 7 (C29)
   });

@@ -95,7 +95,7 @@ async function shot(page: Page, name: string) {
 }
 
 /** A line without its trailing relative time (" · 1h ago", " · just now"). */
-const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)|\d{1,2} [A-Z][a-z]{2,4}|[A-Z][a-z]{2,4} \d{1,2})$/, "");
+const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)|\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) \d{1,2})$/, "");
 
 /** The Linear write-back rows on the task page ("comment: plan approved · succeeded"). */
 const opRows = (page: Page) =>

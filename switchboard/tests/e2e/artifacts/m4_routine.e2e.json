@@ -128,7 +128,7 @@
     "step": "3 escalated by the orchestrator, answered by a Telegram reply",
     "telegram": [
       [
-        "\u2753 Queue 409 \u00b7 run r1 \u00b7 claude",
+        "\u2753 Builder \u00b7 Queue 409",
         "Routine question: may I rename the public queue_status function?",
         "Escalated: renaming a public function changes scope",
         "Reply to this message with your answer."
@@ -156,7 +156,7 @@
     "step": "4 unanswered -> auto-escalated after routine_answer_minutes",
     "telegram": [
       [
-        "\u2753 Queue 409 \u00b7 run r1 \u00b7 claude",
+        "\u2753 Builder \u00b7 Queue 409",
         "Routine question: what does 'runtime-locked' mean in the brief?",
         "Escalated: the orchestrator did not answer",
         "Reply to this message with your answer."
@@ -283,11 +283,11 @@
         "https://box.ts.net/q/q4"
       ],
       [
-        "\u2753 Queue 409 \u00b7 run r1 \u00b7 claude",
+        "\u2753 Builder \u00b7 Queue 409",
         "https://box.ts.net/q/q5"
       ],
       [
-        "\u2753 Queue 409 \u00b7 run r1 \u00b7 claude",
+        "\u2753 Builder \u00b7 Queue 409",
         "https://box.ts.net/q/q6"
       ],
       [
@@ -461,7 +461,7 @@
             "https://box.ts.net/app/tasks/t1/plan"
           ],
           [
-            "\u2753 Queue 409 \u00b7 run r1 \u00b7 codex",
+            "\u2753 Reviewer \u00b7 Queue 409",
             "https://box.ts.net/q/q1"
           ],
           [
@@ -470,7 +470,7 @@
           ]
         ],
         "telegram_question": [
-          "\u2753 Queue 409 \u00b7 run r1 \u00b7 codex",
+          "\u2753 Reviewer \u00b7 Queue 409",
           "Should the review also cover the README?",
           "\u2022 yes",
           "\u2022 no",
@@ -562,7 +562,7 @@
         "step": "orchestrator off: escalated at once",
         "telegram": [
           [
-            "\u2753 Queue 409 \u00b7 run r1 \u00b7 claude",
+            "\u2753 Builder \u00b7 Queue 409",
             "Routine question: where do the queue tests live?",
             "Escalated: the orchestrator did not answer",
             "Reply to this message with your answer."

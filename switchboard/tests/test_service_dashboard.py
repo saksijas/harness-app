@@ -120,8 +120,11 @@ def test_message_events_carry_no_text(core):
     )  # fmt: skip
     # repolish Task 18 follow-up: `kind` is the message kind (an enum word), never text.
     kind = event.data.get("kind")
-    assert kind is None or (isinstance(kind, str) and len(kind) <= 20 and "secret" not in kind)
-    assert {k: v for k, v in event.data.items() if k != "kind"} == {"direction": "orch_to_user", "channel": "web"}
+    assert kind is None or (
+        isinstance(kind, str) and len(kind) <= 20 and "secret" not in kind
+    )
+    rest = {k: v for k, v in event.data.items() if k != "kind"}
+    assert rest == {"direction": "orch_to_user", "channel": "web"}
     assert "secret plans" not in str(event.data)
 
 

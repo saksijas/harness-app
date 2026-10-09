@@ -5,7 +5,8 @@ import { keys, useActivity, useStackReview, useTask } from "../api/queries";
 import { pollMs, stepLabel } from "../lib/stack"; // M4b final fix 8
 import type { Run } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
-import { roleName } from "../lib/status"; // repolish Task 7
+import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
+import { roleName, statusLabel, statusOf, statusOfTask } from "../lib/status"; // repolish Task 7
 import { LinearBadge } from "../components/LinearBadge"; // M4L Task 12
 import { SavedPlan } from "../components/SavedPlan"; // keep-plans
 import { TaskHealthCard } from "../components/TaskHealthCard"; // M4R Task 13
@@ -67,7 +68,7 @@ export function TaskDetail() {
         <h2 id="task-heading">{t.title}</h2>
         {/* repolish Task 7 (C29): ids, phase and branch live under Details */}
         <p className="muted">
-          {t.repo} · <span className={`badge status-${t.status}`}>{t.status}</span>
+          {t.repo} · <span className={`badge status-${t.status}`}>{statusLabel(statusOfTask(t))}</span>
         </p>
         <details className="task-details">
           <summary>Details</summary>
@@ -169,7 +170,10 @@ export function TaskDetail() {
             <li key={run.id}>
               <div className="row">
                 <Link to={`/runs/${run.id}`}>{roleName(run.role)}</Link> {/* repolish Task 7 (C29) */}
-                <span className={`badge status-${run.status}`}>{run.status}</span>
+                <span className="muted small" title={fullStamp(run.created_at)}>
+                  {relativeTime(run.created_at)}
+                </span>
+                <span className={`badge status-${run.status}`}>{statusLabel(statusOf(run))}</span>
               </div>
               <details className="run-worker">
                 <summary className="small">Details</summary>
@@ -189,6 +193,8 @@ export function TaskDetail() {
         {delivery?.events_truncated && (
           <p className="muted small">Showing the newest {t.events.length} events; older ones are not shown.</p>
         )}
+        {/* repolish Task 7 (C29, fix round 1): the newest error in words; the kinds stay in Details */}
+        {newestError(t.events) && <p role="alert">{newestError(t.events)}</p>}
         {/* repolish Task 7 (C29): event kinds are Details, not primary text */}
         <details className="event-log">
           <summary>Details</summary>
@@ -207,6 +213,18 @@ export function TaskDetail() {
     </div>
   );
 }
+
+// repolish Task 7 (fix round 1): a failed start's reason is primary text.
+function newestError(events: Record<string, unknown>[]): string | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (!e.error) continue;
+    const text = String(e.error);
+    return e.kind === "task.start_failed" ? `Couldn't start this task: ${text}` : `Last error: ${text}`;
+  }
+  return null;
+}
+// end repolish Task 7
 
 /** Who did the work: role, runtime, account and branch. */
 function worker(run: Run): string {
@@ -255,9 +273,10 @@ function RunningReview({ runId }: { runId: string }) {
   const activity = useActivity(runId);
   return (
     <>
-      <h3>
-        Running review (<Link to={`/runs/${runId}`}>Open run</Link>)
-      </h3>
+      <h3>Running review</h3>
+      <p className="small">
+        <Link to={`/runs/${runId}`}>Open run</Link>
+      </p>
       {activity.isPending && <p className="muted">Loading…</p>}
       {activity.isError && <p role="alert">{activity.error.message}</p>}
       {activity.data && <ActivityFeed events={activity.data.events} />}
