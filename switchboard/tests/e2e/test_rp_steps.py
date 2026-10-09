@@ -10,7 +10,9 @@ Ways it can fail, written before the test:
 5. auto-allowed permissions, `running` statuses or `allowed` rate limits show;
 6. a malformed TodoWrite writes a plan event (Task 9);
 7. (final fix A-m1) a token in narration or a plan item reaches step or plan
-   text unredacted.
+   text unredacted;
+8. (final fix A-m4) the crew note (overview `latest`) goes blank after a
+   TodoWrite: it must be the latest non-hidden step.
 """
 
 import json
@@ -33,6 +35,10 @@ def test_rp_steps(tmp_path, monkeypatch):
         assert len(plans) == 2, "two well-formed TodoWrites, one malformed"
         # end repolish Task 9
         live = {e["id"]: e for e in w.live_events(after=events[0]["id"] - 1)}
+        # repolish final fix (A-m4)
+        crew = [r for r in w.api("GET", "/api/overview").json()["runs"]]
+        latest = next(r["latest"] for r in crew if r["id"] == run["id"])
+        # end repolish final fix
     finally:
         w.stop()
     rows = []
@@ -74,6 +80,10 @@ def test_rp_steps(tmp_path, monkeypatch):
     assert TOKEN not in json.dumps([p["data"] for p in plans])
     # end repolish final fix
     # end repolish Task 9
+    # repolish final fix (A-m4): the script ends in two TodoWrites (hidden)
+    assert latest is not None and latest["step"]["kind"] != "hidden", latest
+    assert latest["data"].get("tool") == "SomeNewTool", latest
+    # end repolish final fix
     body = {"steps": rows, "plan": detail["plan"]}
     rendered = json.dumps(body, indent=2, sort_keys=True) + "\n"
     path = ARTIFACTS / "rp_steps.e2e.json"

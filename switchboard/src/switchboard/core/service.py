@@ -908,13 +908,23 @@ class Core:
         return [Event.from_row(r) for r in reversed(rows)]
 
     def latest_run_activity(self, run_id: str) -> Event | None:
-        """The run's newest assistant text or tool call."""
-        row = self.conn.execute(
+        """The run's newest assistant text or tool call whose step shows (a
+        TodoWrite or an empty line is hidden, so it never blanks the note)."""
+        # repolish final fix (A-m4): the latest NON-hidden step (spec 13.1),
+        # looking back a bounded number of rows
+        from switchboard.steps import step_for
+
+        rows = self.conn.execute(
             "SELECT * FROM events WHERE subject_type = 'run' AND subject_id = ?"
-            " AND kind IN ('run.message', 'run.tool') ORDER BY id DESC LIMIT 1",
+            " AND kind IN ('run.message', 'run.tool') ORDER BY id DESC LIMIT 50",
             (run_id,),
-        ).fetchone()
-        return Event.from_row(row) if row else None
+        )
+        for row in rows:
+            event = Event.from_row(row)
+            if step_for(event).kind != "hidden":
+                return event
+        return None
+        # end repolish final fix
 
     def record_event(
         self, subject_type: str, subject_id: str, event_kind: str, **data: Any
