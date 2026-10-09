@@ -1,6 +1,7 @@
 {
   "phases desktop": [
     {
+      "cutTitles": [],
       "project": "desktop",
       "rowBackAfterUndo": true,
       "rowGoneAfterSnooze": true,
@@ -19,39 +20,32 @@
       "snoozedBy": "j j h",
       "step": "inbox",
       "swipeScrolledSideways": null,
-      "tapFailures": [
-        "button:Cleared items 130x40"
-      ],
+      "tapFailures": [],
       "toast": "Snoozed until 10:00 AM"
     },
     {
       "canaryElements": 0,
       "collapsed": {
         "afterReload": true,
-        "tapFailures": [
-          "button:Search chat 44x32",
-          "button:3 questions need you 168x28",
-          "button:Today \u00b7 1 message \u25be 121x28",
-          "textarea:Message to the orchestrator 357x43"
-        ]
+        "tapFailures": []
       },
       "composerClearOfTabBar": null,
-      "longestNote": 13,
+      "longestNote": 30,
+      "needsYouNotes": [
+        "Builder stopped after an error",
+        "Builder has a question",
+        "Builder wants to run a command"
+      ],
       "notes": [
-        "Working",
-        "Working",
-        "Working",
+        "Builder stopped after an error",
+        "Builder has a question",
+        "Builder wants to run a command",
         "Ran the tests",
         "Working"
       ],
       "project": "desktop",
       "step": "crew",
-      "tapFailures": [
-        "button:Search chat 44x32",
-        "button:3 questions need you 168x28",
-        "button:Today \u00b7 1 message \u25be 121x28",
-        "textarea:Message to the orchestrator 357x43"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
@@ -83,47 +77,16 @@
         " Advanced"
       ],
       "project": "desktop",
+      "settingsRows": null,
       "step": "settings",
       "tapFailures": {
         "advanced": [],
-        "agents": [
-          "button:Edit Planner 58x40",
-          "button:Archive Planner 84x40",
-          "button:Edit Builder 58x40",
-          "button:Archive Builder 84x40",
-          "button:Edit Reviewer 58x40",
-          "button:Archive Reviewer 84x40",
-          "button:Edit Stack Reviewer 58x40",
-          "button:Archive Stack Reviewer 84x40",
-          "button:Check claude-a now 101x40",
-          "button:Copy the fix for claude-a 63x40",
-          "button:Check claude-b now 101x40",
-          "button:Copy the fix for claude-b 63x40",
-          "button:Check claude-c now 101x40",
-          "button:Copy the fix for claude-c 63x40",
-          "button:Check claude-d now 101x40",
-          "button:Copy the fix for claude-d 63x40",
-          "button:Check claude-e now 101x40",
-          "button:Copy the fix for claude-e 63x40",
-          "button:Check claude-f now 101x40",
-          "button:Copy the fix for claude-f 63x40",
-          "button:Check claude-g now 101x40",
-          "button:Copy the fix for claude-g 63x40",
-          "button:Check claude-h now 101x40",
-          "button:Copy the fix for claude-h 63x40",
-          "button:Check codex-a now 101x40",
-          "button:Copy the fix for codex-a 63x40"
-        ],
+        "agents": [],
         "connections": [],
         "general": [],
         "index": [],
-        "permissions": [
-          "select:every repoapp 687x38",
-          "button:+ Grant 84x40"
-        ],
-        "repositories": [
-          "button:Add repo 96x40"
-        ]
+        "permissions": [],
+        "repositories": []
       }
     },
     {
@@ -209,6 +172,7 @@
   ],
   "phases phone": [
     {
+      "cutTitles": [],
       "project": "phone",
       "rowBackAfterUndo": true,
       "rowGoneAfterSnooze": true,
@@ -227,30 +191,29 @@
       "snoozedBy": "swipe",
       "step": "inbox",
       "swipeScrolledSideways": false,
-      "tapFailures": [
-        "button:Cleared items 130x40"
-      ],
+      "tapFailures": [],
       "toast": "Snoozed until 10:00 AM"
     },
     {
       "canaryElements": 0,
       "collapsed": null,
       "composerClearOfTabBar": true,
-      "longestNote": 13,
+      "longestNote": 30,
+      "needsYouNotes": [
+        "Builder stopped after an error",
+        "Builder has a question",
+        "Builder wants to run a command"
+      ],
       "notes": [
-        "Working",
-        "Working",
-        "Working",
+        "Builder stopped after an error",
+        "Builder has a question",
+        "Builder wants to run a command",
         "Ran the tests",
         "Working"
       ],
       "project": "phone",
       "step": "crew",
-      "tapFailures": [
-        "button:Search chat 44x32",
-        "button:3 questions need you 168x28",
-        "button:Today \u00b7 1 message \u25be 121x28"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
@@ -289,47 +252,19 @@
         " Advanced"
       ],
       "project": "phone",
+      "settingsRows": {
+        "minWidth": 364,
+        "underlined": 0
+      },
       "step": "settings",
       "tapFailures": {
         "advanced": [],
-        "agents": [
-          "button:Edit Planner 58x40",
-          "button:Archive Planner 84x40",
-          "button:Edit Builder 58x40",
-          "button:Archive Builder 84x40",
-          "button:Edit Reviewer 58x40",
-          "button:Archive Reviewer 84x40",
-          "button:Edit Stack Reviewer 58x40",
-          "button:Archive Stack Reviewer 84x40",
-          "button:Check claude-a now 101x40",
-          "button:Copy the fix for claude-a 63x40",
-          "button:Check claude-b now 101x40",
-          "button:Copy the fix for claude-b 63x40",
-          "button:Check claude-c now 101x40",
-          "button:Copy the fix for claude-c 63x40",
-          "button:Check claude-d now 101x40",
-          "button:Copy the fix for claude-d 63x40",
-          "button:Check claude-e now 101x40",
-          "button:Copy the fix for claude-e 63x40",
-          "button:Check claude-f now 101x40",
-          "button:Copy the fix for claude-f 63x40",
-          "button:Check claude-g now 101x40",
-          "button:Copy the fix for claude-g 63x40",
-          "button:Check claude-h now 101x40",
-          "button:Copy the fix for claude-h 63x40",
-          "button:Check codex-a now 101x40",
-          "button:Copy the fix for codex-a 63x40"
-        ],
+        "agents": [],
         "connections": [],
         "general": [],
         "index": [],
-        "permissions": [
-          "select:every repoapp 306x38",
-          "button:+ Grant 84x40"
-        ],
-        "repositories": [
-          "button:Add repo 96x40"
-        ]
+        "permissions": [],
+        "repositories": []
       }
     },
     {
@@ -408,51 +343,31 @@
   "shell desktop": [
     {
       "canaryElements": 0,
-      "emptyToasterWidth": 30,
+      "emptyToasterWidth": 0,
       "path": "/app/",
       "project": "desktop",
       "step": "page",
-      "tapFailures": [
-        "button:Search chat 44x32",
-        "button:3 questions need you 168x28",
-        "button:Today \u00b7 1 message \u25be 121x28",
-        "textarea:Message to the orchestrator 357x43"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
-      "emptyToasterWidth": 30,
+      "emptyToasterWidth": 0,
       "path": "/app/inbox",
       "project": "desktop",
       "step": "page",
-      "tapFailures": [
-        "button:Cleared items 130x40"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
-      "emptyToasterWidth": 30,
+      "emptyToasterWidth": 0,
       "path": "/app/agents",
       "project": "desktop",
       "step": "page",
-      "tapFailures": [
-        "input:Filter runs 309x42",
-        "a:Crash on start 183x24",
-        "a:Pick a name 183x24",
-        "a:Push the branch 183x24",
-        "a:Run the tests 183x24",
-        "a:Queue answers 409 183x24",
-        "a:Planner 184x24",
-        "a:Reviewer 184x24",
-        "a:Builder 184x24",
-        "a:Planner 184x24",
-        "a:Tidy the changelog 139x24",
-        "button:Queue 78x40"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
-      "emptyToasterWidth": 30,
+      "emptyToasterWidth": 0,
       "path": "/app/settings",
       "project": "desktop",
       "step": "page",
@@ -489,15 +404,7 @@
       "coldOpen": true,
       "project": "desktop",
       "step": "sheet",
-      "tapFailures": [
-        "input: 456x42",
-        "select:app (main) 456x38",
-        "select:CodePlanReviewReview stackDeli 456x38",
-        "select:Default for this modeBuilder ( 456x38",
-        "button:Start now 99x40",
-        "button:Add to queue 127x40",
-        "button:Save as draft 125x40"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
@@ -525,14 +432,16 @@
       "project": "desktop",
       "sentence": "Builder \u2014 Updated its plan (2 of 3 done). Started just now.",
       "step": "run",
-      "tapFailures": [
-        "a:Queue answers 409 129x17"
-      ]
+      "tapFailures": []
     },
     {
       "project": "desktop",
       "rows": 28,
-      "step": "raw"
+      "step": "raw",
+      "switchSize": [
+        18,
+        18
+      ]
     },
     {
       "pageShowsSecret": false,
@@ -693,50 +602,31 @@
   "shell phone": [
     {
       "canaryElements": 0,
-      "emptyToasterWidth": 30,
+      "emptyToasterWidth": 0,
       "path": "/app/",
       "project": "phone",
       "step": "page",
-      "tapFailures": [
-        "button:Search chat 44x32",
-        "button:3 questions need you 168x28",
-        "button:Today \u00b7 1 message \u25be 121x28"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
-      "emptyToasterWidth": 30,
+      "emptyToasterWidth": 0,
       "path": "/app/inbox",
       "project": "phone",
       "step": "page",
-      "tapFailures": [
-        "button:Cleared items 130x40"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
-      "emptyToasterWidth": 30,
+      "emptyToasterWidth": 0,
       "path": "/app/agents",
       "project": "phone",
       "step": "page",
-      "tapFailures": [
-        "input:Filter runs 309x42",
-        "a:Crash on start 183x24",
-        "a:Pick a name 183x24",
-        "a:Push the branch 183x24",
-        "a:Run the tests 183x24",
-        "a:Queue answers 409 183x24",
-        "a:Planner 184x24",
-        "a:Reviewer 184x24",
-        "a:Builder 184x24",
-        "a:Planner 184x24",
-        "a:Tidy the changelog 139x24",
-        "button:Queue 78x40"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
-      "emptyToasterWidth": 30,
+      "emptyToasterWidth": 0,
       "path": "/app/settings",
       "project": "phone",
       "step": "page",
@@ -773,15 +663,7 @@
       "coldOpen": true,
       "project": "phone",
       "step": "sheet",
-      "tapFailures": [
-        "input: 326x42",
-        "select:app (main) 326x38",
-        "select:CodePlanReviewReview stackDeli 326x38",
-        "select:Default for this modeBuilder ( 326x38",
-        "button:Start now 99x40",
-        "button:Add to queue 127x40",
-        "button:Save as draft 125x40"
-      ]
+      "tapFailures": []
     },
     {
       "canaryElements": 0,
@@ -809,14 +691,16 @@
       "project": "phone",
       "sentence": "Builder \u2014 Updated its plan (2 of 3 done). Started just now.",
       "step": "run",
-      "tapFailures": [
-        "a:Queue answers 409 129x17"
-      ]
+      "tapFailures": []
     },
     {
       "project": "phone",
       "rows": 28,
-      "step": "raw"
+      "step": "raw",
+      "switchSize": [
+        18,
+        18
+      ]
     },
     {
       "pageShowsSecret": false,

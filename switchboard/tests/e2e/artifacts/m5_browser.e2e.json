@@ -15,7 +15,7 @@
       "workflow": "waiting_operator"
     },
     "needs_you": [
-      "An agent has a question"
+      "A plan is ready for your approval"
     ],
     "needs_you_detail": [
       "Make queueing a locked\u2026"
@@ -159,6 +159,7 @@
     "delivery_href_is_task": true,
     "needs_you": [],
     "pr_href": "https://github.com/octo/app/pull/1",
+    "pr_line": "PR #1 \u00b7 ready for review",
     "ready_to_review": [
       "PR ready: Make queueing a locked\u2026"
     ],
