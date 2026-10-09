@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api, unwrap } from "../api/client";
 import { keys, useApprovals, useConversation, useInbox } from "../api/queries";
 import type {
@@ -324,19 +324,6 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     }
     lastReply.current = id;
   }, [shown, newestReply]);
-
-  // The chat takes the height under the top bar; the page itself never scrolls.
-  useLayoutEffect(() => {
-    const bar = document.querySelector<HTMLElement>(".top");
-    const set = () =>
-      document.documentElement.style.setProperty("--top-h", `${bar?.offsetHeight ?? 96}px`);
-    set();
-    window.addEventListener("resize", set);
-    return () => {
-      window.removeEventListener("resize", set);
-      document.documentElement.style.removeProperty("--top-h");
-    };
-  }, []);
 
   if (conversation.isPending) return <p className="muted">Loading…</p>;
   if (conversation.isError) return <p role="alert">{conversation.error.message}</p>;
