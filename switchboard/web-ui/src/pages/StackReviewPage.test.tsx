@@ -331,3 +331,16 @@ test("S6: the stack page sources never use the Markdown renderer", () => {
     expect(source.includes("<Markdown"), file).toBe(false);
   }
 });
+
+
+// repolish final fix (C-m2): the copy rule's relative time ("just now"),
+// never "0s ago", on the stack review page; the absolute time is the title.
+test("a snapshot taken a moment ago reads just now, not 0s ago", async () => {
+  const at = new Date().toISOString();
+  serve(stackReview({ snapshot: stackSnapshot({ taken_at: at, checked_at: at }) }));
+  open();
+  const header = await screen.findByRole("region", { name: "Stack review" });
+  expect(header).toHaveTextContent(/taken just now · checked just now/);
+  expect(document.body.textContent).not.toMatch(/\d+s ago/);
+});
+// end repolish final fix

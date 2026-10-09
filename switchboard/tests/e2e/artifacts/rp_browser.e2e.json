@@ -43,7 +43,7 @@
         "Builder has a question",
         "Builder wants to run a command",
         "Ran the tests",
-        "Working"
+        "Used a tool"
       ],
       "project": "desktop",
       "step": "crew",
@@ -213,7 +213,7 @@
         "Builder has a question",
         "Builder wants to run a command",
         "Ran the tests",
-        "Working"
+        "Used a tool"
       ],
       "project": "phone",
       "step": "crew",
@@ -426,7 +426,7 @@
       "lastRowClearOfTabBar": null,
       "narration": [
         "Audit first.",
-        "Writing the test now evil"
+        "Writing the test now evil ***"
       ],
       "plan": [
         "\u2713Audit docs vs code",
@@ -546,7 +546,7 @@
         ],
         [
           "narration",
-          "Writing the test now evil"
+          "Writing the test now evil ***"
         ],
         [
           "tool",
@@ -687,7 +687,7 @@
       "lastRowClearOfTabBar": true,
       "narration": [
         "Audit first.",
-        "Writing the test now evil"
+        "Writing the test now evil ***"
       ],
       "plan": [
         "\u2713Audit docs vs code",
@@ -807,7 +807,7 @@
         ],
         [
           "narration",
-          "Writing the test now evil"
+          "Writing the test now evil ***"
         ],
         [
           "tool",

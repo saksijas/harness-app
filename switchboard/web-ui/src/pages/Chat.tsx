@@ -55,7 +55,7 @@ import { TaskDraftCard } from "../components/TaskDraftCard"; // repolish Task 24
  * confirmations and the other questions waiting on the operator. `a` / `d`
  * answer the newest pending card while the composer is empty and not
  * focused. */
-export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
+export function Chat() { // repolish final fix: the unused headerExtra prop is gone
   const client = useQueryClient();
   const conversation = useConversation();
   const [text, setText] = useState("");
@@ -157,12 +157,20 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
         (m) => m.direction === "user_to_orch" && !t.seen.has(m.id) && m.text === t.text,
       );
       const sentAt = mine ? Date.parse(mine.created_at) : t.serverSentAt;
-      const reply = shown.find(
-        (m) =>
-          m.direction === "orch_to_user" &&
-          !t.seen.has(m.id) &&
-          (sentAt === null || Date.parse(m.created_at) >= sentAt),
-      );
+      // repolish final fix (B-I2): a notice is not a reply, and no reply is
+      // taken before the operator's own copy gives the start (the 60 s
+      // "No reply yet" exit covers a missed copy).
+      const reply =
+        sentAt === null
+          ? undefined
+          : shown.find(
+              (m) =>
+                m.direction === "orch_to_user" &&
+                m.kind !== "notice" &&
+                !t.seen.has(m.id) &&
+                Date.parse(m.created_at) >= sentAt,
+            );
+      // end repolish final fix
       if (reply) return { ...t, serverSentAt: sentAt, replyAt: Date.parse(reply.created_at) };
       return sentAt === t.serverSentAt ? t : { ...t, serverSentAt: sentAt };
     });
@@ -366,7 +374,9 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   // One polite announcement per new reply (the list itself is not live).
   const [announced, setAnnounced] = useState("");
   const lastReply = useRef<string | null | undefined>(undefined);
-  const newestReply = [...shown].reverse().find((m) => m.direction === "orch_to_user");
+  // repolish final fix (B-I2): a notice is not announced as a reply
+  const newestReply = [...shown].reverse().find((m) => m.direction === "orch_to_user" && m.kind !== "notice");
+  // end repolish final fix
   useEffect(() => {
     if (!shown.length) return;
     const id = newestReply?.id ?? null;
@@ -472,7 +482,6 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     <section className="chat" aria-labelledby="chat-heading" ref={chatRef} /* repolish Task 19 */>
       <div className="chat-head">
         <h2 id="chat-heading">Orchestrator</h2>
-        {headerExtra}
         <button
           type="button"
           className="icon-button"

@@ -6,7 +6,10 @@ import { keys, useTask } from "../api/queries";
 import { AlertIcon, RefreshIcon } from "./icons";
 import type { Question } from "../api/types";
 import actionLabels from "../../../src/switchboard/channels/action_labels.json";
-import { useHotkeys } from "../lib/hotkeys";
+import { type HotkeyInfo, useHotkeys } from "../lib/hotkeys";
+// repolish final fix
+const QUESTION_KEYS: HotkeyInfo = { scope: "question", labels: { a: "Allow this question", d: "Deny this question" } };
+// end repolish final fix
 import { ActionCard, MAX_CHOICES, resolvedText } from "./ActionCard"; // repolish Task 19
 // M4R Task 13
 import {
@@ -72,7 +75,7 @@ export function questionLabel(question: Question): string {
     workflowTitle(question) || // M4 Task 19
     runTitle(question) || // M4R Task 13
     TITLES[question.kind] ||
-    question.kind
+    "A question" // repolish final fix (B-M4): never the raw kind
   );
 }
 
@@ -157,7 +160,7 @@ export function QuestionCard({
   const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
   const yesNo = !workflow && (question.kind === "permission" || question.kind === "approval");
   const title =
-    workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? question.kind; // M4R Task 13: runTitle
+    workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? "A question"; // M4R Task 13: runTitle; repolish final fix (B-M4)
   // M4R Task 13: a stall or cap question's own lines (as Telegram's).
   const m4r = question.kind === "failure" ? failureLines(body, !workflow) : null;
   // end M4 Task 19
@@ -171,7 +174,9 @@ export function QuestionCard({
   };
   const decide = (allow: boolean) =>
     send({ allow, message: reason.trim() || (allow ? "" : DENIED) });
-  useHotkeys({ a: () => decide(true), d: () => decide(false) }, focused && yesNo && pending);
+  // repolish final fix: on the registry, so one dispatch decides ("g a" never allows)
+  useHotkeys({ a: () => decide(true), d: () => decide(false) }, focused && yesNo && pending, QUESTION_KEYS);
+  // end repolish final fix
 
   return (
     <article

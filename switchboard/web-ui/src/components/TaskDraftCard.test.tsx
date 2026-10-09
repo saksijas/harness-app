@@ -6,7 +6,7 @@
 // 3. Later deletes or queues the task instead of only collapsing the card;
 // 4. Edit loses the draft's repo or mode (or its id, so the old draft stays);
 // 5. an old task without origin breaks the chat.
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"; // final fix: fireEvent
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -180,6 +180,32 @@ describe("TaskDraftCard", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/tasks")).toBe(true));
     expect(calls.some((c) => c.path.startsWith("/api/tasks/t_d"))).toBe(false);
   });
+
+  // repolish final fix (B-M1): leaving the page closes the sheet like a
+  // dismiss does, so the edit's draft id goes too
+  it("leaving the page during an edit drops the draft id: a later save cancels nothing", async () => {
+    const user = userEvent.setup();
+    const calls = chat([draft()], {
+      "POST /api/tasks": () => json({ id: "t_new", refused: null }, 201),
+      "GET /api/tasks/t_d": () => json(draft()),
+      "POST /api/tasks/t_d/close": () => json(task({ id: "t_d", status: "cancelled" })),
+    });
+    const card = await screen.findByRole("article", { name: "Task draft" });
+    await user.click(within(card).getByRole("button", { name: "Edit" }));
+    await screen.findByRole("dialog", { name: "New task" });
+    // a route change with the sheet open (as a form in the sheet or Back does)
+    fireEvent.click(screen.getAllByRole("link", { name: /^Agents/, hidden: true })[0]!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getAllByRole("link", { name: /^Chat/ })[0]!);
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    const save = within(dialog).getByRole("button", { name: "Save as draft" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/tasks")).toBe(true));
+    expect(calls.some((c) => c.path.startsWith("/api/tasks/t_d"))).toBe(false);
+  });
+  // end repolish final fix
 
   it("after a refused start the edit is spent: saving again closes nothing twice", async () => {
     const user = userEvent.setup();

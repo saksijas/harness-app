@@ -153,14 +153,27 @@ def _item(kind: str, subject_id: str, title: str, **rest: Any) -> InboxItem:
     return InboxItem(key=key, kind=kind, section=_SECTION[kind], title=title, **rest)
 
 
-def _all(core: Core, now: datetime) -> list[InboxItem]:
-    """Every current item, before snoozes and clears."""
-    runs = {r.id: r for r in core.list_runs()}
-    titles = {t.id: t.title for t in core.list_tasks()}
+def _all(core: Core, now: datetime, *, needs_only: bool = False) -> list[InboxItem]:
+    """Every current item, before snoozes and clears. With `needs_only` (the
+    badge, on every overview poll) only what can be a Needs you item is read:
+    pending questions, their runs and failed runs."""
+    # repolish final fix (A-I1): titles only; the narrow path for the badge
+    titles = core.task_titles()
     items: list[InboxItem] = []
     # fix round 1 (review 1): a routine question is the orchestrator's until
     # it is escalated to the operator (workflow/routine.py).
     pending = [q for q in core.all_pending_questions() if not _orchestrators(q)]
+    if needs_only:
+        runs = {r.id: r for r in core.list_runs(statuses=("failed",))}
+        for q in pending:
+            if q.run_id and q.run_id not in runs:
+                try:
+                    runs[q.run_id] = core.get_run(q.run_id)
+                except Exception:  # a dangling run id: the row reads roleless
+                    log.exception("inbox: run %s of %s unreadable", q.run_id, q.id)
+    else:
+        runs = {r.id: r for r in core.list_runs()}
+    # end repolish final fix
     # a failed run is explained by its failure question, pending or answered
     explained = {q.run_id for q in pending if q.kind == "failure" and q.run_id}
     explained |= {
@@ -227,7 +240,11 @@ def _all(core: Core, now: datetime) -> list[InboxItem]:
     for q in pending:
         _guarded(f"question {q.id}", lambda q=q: question_item(q), items)
     for r in runs.values():
+        if needs_only and r.status != "failed":  # repolish final fix (A-I1)
+            continue
         _guarded(f"run {r.id}", lambda r=r: run_item(r), items)
+    if needs_only:  # repolish final fix (A-I1): deliveries and reviews are Ready
+        return items
     for d in _source("deliveries", _delivered, core):
         _guarded(
             f"delivery {d.task_id}",
@@ -291,11 +308,15 @@ def _paused(core: Core, run_id: str, now: datetime) -> bool:
     """The run's latest rate-limit event is a rejection whose `resets_at`
     (epoch seconds) is still in the future, or not a usable number (paused,
     time unknown)."""
-    latest = None
-    for e in core.events_for("run", run_id):
-        if e["kind"] == RATE_LIMIT:
-            latest = e
-    if latest is None or latest.get("status") != "rejected":
+    # repolish final fix (A-I1): the latest rate-limit event only (indexed)
+    row = core.conn.execute(
+        "SELECT data_json FROM events WHERE subject_type = 'run'"
+        " AND subject_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
+        (run_id, RATE_LIMIT),
+    ).fetchone()
+    latest = json.loads(row["data_json"] or "{}") if row is not None else None
+    # end repolish final fix
+    if not isinstance(latest, dict) or latest.get("status") != "rejected":
         return False
     at = latest.get("resets_at")
     if not isinstance(at, int) or isinstance(at, bool):
@@ -315,13 +336,28 @@ def _stack_reviews(core: Core) -> list[Any]:
     return stack_items(core)
 
 
-def _state(core: Core) -> dict[str, dict[str, Any]]:
-    """Per key: its latest inbox.* event (kind, at, until)."""
+def _state(core: Core, keys: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    """Per key: its latest inbox.* event (kind, at, until); with `keys`, for
+    those keys only (repolish final fix, A-I1)."""
     out: dict[str, dict[str, Any]] = {}
-    rows = core.conn.execute(
-        "SELECT subject_id, kind, at, data_json FROM events"
-        " WHERE subject_type = 'inbox' ORDER BY id"
-    )
+    if keys is None:
+        rows = list(
+            core.conn.execute(
+                "SELECT subject_id, kind, at, data_json FROM events"
+                " WHERE subject_type = 'inbox' ORDER BY id"
+            )
+        )
+    else:
+        rows = []
+        for i in range(0, len(keys), 500):  # old SQLite caps bound variables
+            chunk = keys[i : i + 500]
+            marks = ",".join("?" for _ in chunk)
+            rows += core.conn.execute(
+                "SELECT id, subject_id, kind, at, data_json FROM events"
+                f" WHERE subject_type = 'inbox' AND subject_id IN ({marks})",
+                chunk,
+            ).fetchall()
+        rows.sort(key=lambda r: r["id"])
     for row in rows:
         data = json.loads(row["data_json"] or "{}")
         out[row["subject_id"]] = {
@@ -370,7 +406,12 @@ def inbox_items(core: Core, *, now: datetime, cleared: bool = False) -> list[Inb
 
 def needs_you_count(core: Core, *, now: datetime) -> int:
     """Needs-you items not snoozed: the tab badge."""
-    return sum(1 for i in inbox_items(core, now=now) if i.section == "needs_you")
+    # repolish final fix (A-I1): the same rule as inbox_items, over the narrow
+    # read (no deliveries, reviews, idle or active runs; inbox state by key)
+    items = [i for i in _all(core, now, needs_only=True) if i.section == "needs_you"]
+    st = _state(core, [i.key for i in items])
+    return sum(1 for i in items if _visible(i, st.get(i.key), now, cleared=False))
+    # end repolish final fix
 
 
 def _find(core: Core, key: str, now: datetime) -> InboxItem:

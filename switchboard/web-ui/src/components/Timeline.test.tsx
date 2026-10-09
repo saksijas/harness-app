@@ -24,6 +24,17 @@ describe("Timeline (repolish Task 10)", () => {
     expect(screen.getByText("Read a.py")).toBeInTheDocument();
     expect(screen.getByText("2 routine events hidden")).toBeInTheDocument();
   });
+  // repolish final fix (B-M3): the copy rule: no raw event kind in the plain view
+  it("an event without a step reads as plain text, its kind only in the raw log", () => {
+    const bare: ApiEvent = { ...ev("tool", null), kind: "run.weird_internal", step: null };
+    const { container } = render(<Timeline events={[bare]} live={false} />);
+    expect(container.textContent).not.toContain("run.weird_internal");
+    expect(container.querySelector("code")).toBeNull();
+    expect(screen.getByText("An update (details in the raw log)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: /Show raw log/ }));
+    expect(container.textContent).toContain("run.weird_internal");
+  });
+  // end repolish final fix
   it("raw switch shows raw rows and persists", () => {
     const list = [ev("narration", null, "Hello")];
     const { unmount } = render(<Timeline events={list} live={false} />);

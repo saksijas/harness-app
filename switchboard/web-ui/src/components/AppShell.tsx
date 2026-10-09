@@ -70,6 +70,25 @@ const BANNER = {
   offline: "You're offline. Changes will show when the connection is back.",
 };
 
+// repolish final fix (T4): "Reconnecting…" only after the stream has been
+// live, or when the first connect takes more than 3 s; offline always shows.
+const FIRST_CONNECT_MS = 3000;
+function useBanner(status: "connecting" | "live" | "offline"): boolean {
+  const [wasLive, setWasLive] = useState(false);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (status === "live") setWasLive(true);
+  }, [status]);
+  useEffect(() => {
+    if (status !== "connecting" || wasLive) return;
+    const timer = setTimeout(() => setSlow(true), FIRST_CONNECT_MS);
+    return () => clearTimeout(timer);
+  }, [status, wasLive]);
+  if (status === "offline") return true;
+  return status === "connecting" && (wasLive || slow);
+}
+// end repolish final fix
+
 // repolish Task 25: g then c / i / a / s (global, never while typing)
 function GoToKeys() {
   const navigate = useNavigate();
@@ -91,6 +110,7 @@ function GoToKeys() {
 export function AppShell({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop();
   const status = useLiveStatus();
+  const banner = useBanner(status); // repolish final fix (T4)
   // repolish Task 15: the browser tab title shows the same count as the badge (R5)
   const needsYou = useOverview().data?.needs_you ?? 0;
   useEffect(() => {
@@ -120,7 +140,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         {/* end repolish Task 25 */}
         <span className={`conn-dot conn-${status}`} role="img" aria-label={`Live updates: ${status}`} />
-        {status !== "live" && (
+        {banner && status !== "live" && ( // repolish final fix (T4)
           <div className="conn-banner" role="status" aria-live="polite">
             {BANNER[status]}
           </div>

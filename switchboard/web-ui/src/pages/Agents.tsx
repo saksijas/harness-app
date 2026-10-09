@@ -6,6 +6,7 @@ import { keys, useInbox, useOverview } from "../api/queries"; // repolish Task 1
 import type { Overview as OverviewData } from "../api/types";
 import { useIsDesktop } from "../components/AppShell"; // repolish Task 16
 import { QueueList, move as moveIds } from "../components/QueueList"; // repolish Task 16
+import { useNewTask } from "../components/NewTaskSheet"; // repolish final fix (B-M2)
 import { StatusRing } from "../components/StatusRing"; // repolish Task 5
 import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish Task 7
 import { runActivity, sortAgents } from "../lib/plainActivity"; // agents-panel
@@ -35,6 +36,7 @@ export function Agents() {
   const overview = useOverview();
   const client = useQueryClient();
   const navigate = useNavigate();
+  const newTask = useNewTask(); // repolish final fix (B-M2)
   const search = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState("");
   // -1: nothing selected until j/k (like Questions), so Enter opens nothing.
@@ -120,7 +122,7 @@ export function Agents() {
   const noMatch = needle !== "" && ordered.length === 0 && data.runs.length > 0;
   const empty = !noMatch && ordered.length === 0 && data.queue.length === 0 && data.drafts.length === 0;
   const row = (run: ActiveRun) => {
-    const name = run.title || run.id;
+    const name = run.title || roleName(run.role); // repolish final fix (B-M5): never the id
     const status = statusOf(run); // repolish Task 16
     return (
       <li key={run.id} className={ordered[index] === run ? "selected" : undefined}>
@@ -146,9 +148,11 @@ export function Agents() {
     <div className="agents-page">
       <div className="agents-head">
         <h1>Agents</h1>
-        <Link to="/tasks/new" className="button agents-add" aria-label="New task">
+        {/* repolish final fix (B-M2): the sheet opens in place, over Agents */}
+        <button type="button" className="button agents-add" aria-label="New task" onClick={() => newTask.open()}>
           +
-        </Link>
+        </button>
+        {/* end repolish final fix */}
       </div>
       <input
         ref={search}

@@ -14,7 +14,7 @@ import { ExecutorChip } from "../components/ExecutorChip"; // M5 Task 11
 import { QuestionCard } from "../components/QuestionCard";
 import { GhLink, StackFinding } from "../components/StackFinding";
 import { stackRefusalOf } from "../components/StackRequestForm";
-import { ago } from "../lib/format";
+import { fullStamp, relativeTime } from "../lib/chatTime"; // repolish final fix (C-m2): "just now", never "0s ago"
 import {
   changedPrs,
   freshnessLabel,
@@ -114,8 +114,15 @@ function StackHeader({
         <p className="small">
           <span className={`badge freshness-${s.freshness}`}>{freshnessLabel(s)}</span>{" "}
           <span className="muted">
-            Snapshot {s.seq} · taken {ago(s.taken_at)}
-            {s.checked_at && ` · checked ${ago(s.checked_at)}`}
+            {/* repolish final fix (C-m2) */}
+            Snapshot {s.seq} · taken <span title={fullStamp(s.taken_at)}>{relativeTime(s.taken_at)}</span>
+            {s.checked_at && (
+              <>
+                {" · checked "}
+                <span title={fullStamp(s.checked_at)}>{relativeTime(s.checked_at)}</span>
+              </>
+            )}
+            {/* end repolish final fix */}
           </span>
         </p>
       )}
@@ -525,7 +532,7 @@ function History({ review, current }: { review: StackReview; current: string | u
       <h3>History</h3>
       <ul>
         {review.history.map((h, i) => {
-          const text = `Snapshot ${h.seq} · ${h.workflow_status} · ${h.freshness} · ${h.findings} finding${h.findings === 1 ? "" : "s"}${h.critical ? ` (${h.critical} critical)` : ""} · ${ago(h.taken_at)}`;
+          const text = `Snapshot ${h.seq} · ${h.workflow_status} · ${h.freshness} · ${h.findings} finding${h.findings === 1 ? "" : "s"}${h.critical ? ` (${h.critical} critical)` : ""} · ${relativeTime(h.taken_at)}`; // repolish final fix (C-m2)
           const to = i === 0 ? `/stack-reviews/${review.id}` : `/stack-reviews/${review.id}?snapshot=${h.id}`;
           return (
             <li key={h.id}>

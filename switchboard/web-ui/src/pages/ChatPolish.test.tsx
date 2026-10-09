@@ -165,7 +165,7 @@ test("the Agents page has no chat and no Agents/Chat tabs, and a / d answer noth
   expect(await screen.findByRole("heading", { name: "Agents" })).toBeInTheDocument();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.queryByPlaceholderText("Message the orchestrator…")).toBeNull();
-  expect(screen.getByRole("link", { name: "New task" })).toBeInTheDocument(); // repolish Task 5
+  expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument(); // repolish Task 5; final fix (B-M2): a button
   await act(async () => {
     await userEvent.keyboard("ad");
   });

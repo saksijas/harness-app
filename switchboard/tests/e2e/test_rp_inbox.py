@@ -11,6 +11,9 @@ Ways it can fail, written before the test:
 8. a title that carries a question body, a command or a path;
 9. (fix round 1) a routine question the orchestrator still owns listed for
    the operator, or a clear that hides the same key's later activity.
+10. (final fix A-I1) the badge differs from the Needs you section, or the
+    badge's count reads every task, every run's whole event history, the
+    deliveries or the stack reviews on each overview poll.
 """
 
 import asyncio
@@ -18,6 +21,8 @@ import json
 import os
 from datetime import timedelta
 
+from switchboard import inbox  # repolish final fix (A-I1)
+from switchboard.core.service import Core  # repolish final fix (A-I1)
 from switchboard.workflow.routine import escalate_routine
 from tests.e2e.m4_harness import ARTIFACTS
 from tests.e2e.rp_harness import RPWorld
@@ -46,6 +51,50 @@ def _row(i: dict) -> list:
         i["primary"],
         i["href"].split("/")[1],
     ]
+
+
+# repolish final fix (A-I1)
+def _badge_is_needs_you(w: RPWorld) -> int:
+    """The overview's badge equals the Needs you section's length."""
+    badge = w.api("GET", "/api/overview").json()["needs_you"]
+    section = [i for i in _items(w) if i["section"] == "needs_you"]
+    assert badge == len(section), (badge, [i["key"] for i in section])
+    return badge
+
+
+def _badge_cost(w: RPWorld, monkeypatch) -> dict[str, int]:
+    """What one overview poll reads: no unfiltered task list, no run's whole
+    event history, no deliveries and no stack reviews."""
+    seen = {"all_tasks": 0, "run_history": 0, "deliveries": 0, "stack": 0}
+    list_tasks, events_for = Core.list_tasks, Core.events_for
+
+    def spy_tasks(self, statuses=None):
+        if not statuses:
+            seen["all_tasks"] += 1
+        return list_tasks(self, statuses)
+
+    def spy_events(self, subject_type, subject_id):
+        if subject_type == "run":
+            seen["run_history"] += 1
+        return events_for(self, subject_type, subject_id)
+
+    def count(name, real):
+        def spy(core):
+            seen[name] += 1
+            return real(core)
+
+        return spy
+
+    with monkeypatch.context() as m:
+        m.setattr(Core, "list_tasks", spy_tasks)
+        m.setattr(Core, "events_for", spy_events)
+        m.setattr(inbox, "_delivered", count("deliveries", inbox._delivered))
+        m.setattr(inbox, "_stack_reviews", count("stack", inbox._stack_reviews))
+        assert w.api("GET", "/api/overview").status_code == 200
+    return seen
+
+
+# end repolish final fix
 
 
 def _post(w: RPWorld, key: str, action: str, until=None) -> int:
@@ -85,6 +134,13 @@ def test_rp_inbox(tmp_path, monkeypatch):
         items = _items(w)
         steps["initial"] = [_row(i) for i in items]
         steps["needs_you"] = w.api("GET", "/api/overview").json()["needs_you"]
+        # repolish final fix (A-I1): same count, narrow reads
+        _badge_is_needs_you(w)
+        cost = _badge_cost(w, monkeypatch)
+        none = {"all_tasks": 0, "run_history": 0, "deliveries": 0, "stack": 0}
+        assert cost == none, cost
+        assert "paused" in [i["kind"] for i in items]  # the narrow read still pauses
+        # end repolish final fix
         assert all(SECRETISH not in json.dumps(i) for i in items)  # (8)
         assert all("/Users/" not in i["title"] + i["detail"] for i in items)
         keys = {i["kind"]: i["key"] for i in items}
@@ -99,9 +155,11 @@ def test_rp_inbox(tmp_path, monkeypatch):
         steps["snooze"] = _post(w, keys["question"], "snooze", until)
         steps["after_snooze"] = _kinds(w)
         steps["needs_you_snoozed"] = w.api("GET", "/api/overview").json()["needs_you"]
+        _badge_is_needs_you(w)  # repolish final fix (A-I1)
         w.clock.advance(timedelta(minutes=1))
         w.agents.say(asker, "Still waiting on you.")
         steps["after_activity"] = _kinds(w)
+        _badge_is_needs_you(w)  # repolish final fix (A-I1)
 
         # snooze the delivery: hidden until the scripted clock passes `until`
         _post(w, keys["delivery"], "snooze", until)
@@ -163,6 +221,7 @@ def test_rp_inbox(tmp_path, monkeypatch):
         steps["routine_before_escalation"] = routine_row()
         w.call(escalate_routine, w.manager, routine, "over to you", by="core")
         steps["routine_after_escalation"] = routine_row()
+        _badge_is_needs_you(w)  # repolish final fix (A-I1)
 
         # repolish Task 15 fix round 1 (Ruling C24): a workflow question says
         # what waits (plan gate, stall, over budget); others stay generic. The
@@ -212,3 +271,27 @@ def test_rp_inbox(tmp_path, monkeypatch):
     if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
         path.write_text(rendered)
     assert path.read_text() == rendered
+
+
+# repolish final fix (A-m3): a broken Inbox read never 500s the dashboard's
+# main poll; the badge reads 0 and the error is logged.
+def test_rp_inbox_error_keeps_overview_up(tmp_path, monkeypatch, caplog):
+    w = RPWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        w.ask(w.manual_run("Ask me"), "decision", {"question": "x?"})
+        assert w.api("GET", "/api/overview").json()["needs_you"] == 1
+
+        def broken(*_a, **_k):
+            raise RuntimeError("inbox boom")
+
+        monkeypatch.setattr(inbox, "_all", broken)
+        r = w.api("GET", "/api/overview")
+        assert r.status_code == 200, r.text
+        assert r.json()["needs_you"] == 0
+        assert "inbox boom" in caplog.text
+    finally:
+        w.stop()
+
+
+# end repolish final fix

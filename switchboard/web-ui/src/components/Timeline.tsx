@@ -32,9 +32,12 @@ function text(e: ApiEvent): string {
 function Single({ e, live }: { e: ApiEvent; live: boolean }) {
   if (!e.step) {
     return (
+      // repolish final fix (B-M3): plain words; the kind stays in the raw log
       <li className="tl tl-raw">
-        <code>{e.kind}</code>
+        <NamedIcon name="dot" />
+        <span>An update (details in the raw log)</span>
       </li>
+      // end repolish final fix
     );
   }
   const k = e.step.kind;

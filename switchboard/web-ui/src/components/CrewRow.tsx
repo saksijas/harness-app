@@ -72,7 +72,7 @@ function useCrew(): { items: CrewItem[]; pending: boolean; error: string | null 
     ...runs.map((run): CrewItem => ({
       id: run.id,
       href: `/runs/${run.id}`,
-      name: run.short_title || run.title || run.id,
+      name: run.short_title || run.title || roleName(run.role), // repolish final fix (B-M5): never the id
       role: run.role,
       status: statusOf(run),
       note: noteFor(statusOf(run), run, run.pending_question_id ? asks.get(run.pending_question_id) : null), // repolish C33
@@ -135,7 +135,7 @@ export function CrewRow() {
   );
 }
 
-function readCollapsed(): boolean {
+export function readCollapsed(): boolean { // repolish final fix: ChatPage reads the same one
   try {
     return localStorage.getItem(COLLAPSED_KEY) === "1";
   } catch {

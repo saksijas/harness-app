@@ -150,10 +150,14 @@ test("a failed POST after the revokes says so and re-reads the grants", async ()
 test("a grant that expires mid-view falls back to Ask me first and its chip goes", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
   vi.setSystemTime(new Date("2026-10-08T12:00:00Z"));
+  // repolish final fix (C-m1): the server drops the grant at its expiry; the
+  // picker refetches and follows the server, never its own clock
+  const ends = Date.parse("2026-10-08T12:01:30Z");
   mockApi({
     "GET /api/grants": () =>
-      json(list([grant({ id: "a", kinds: EDIT, expires_at: "2026-10-08T12:01:30Z" })])),
+      json(list(Date.now() < ends ? [grant({ id: "a", kinds: EDIT, expires_at: "2026-10-08T12:01:30Z" })] : [])),
   });
+  // end repolish final fix
   renderPage(<PresetPicker repo="app" />);
   expect(await screen.findByText(/1 min left/)).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: /Edit freely/ })).toBeChecked();
@@ -164,7 +168,7 @@ test("a grant that expires mid-view falls back to Ask me first and its chip goes
   await act(async () => {
     vi.advanceTimersByTime(60_000);
   });
-  expect(screen.queryByText(/expiring|min left/)).toBeNull();
+  await waitFor(() => expect(screen.queryByText(/expiring|min left/)).toBeNull()); // repolish final fix (C-m1)
   expect(screen.getByRole("radio", { name: /Ask me first/ })).toBeChecked();
 });
 
