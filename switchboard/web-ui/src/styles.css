@@ -2762,7 +2762,8 @@ textarea { min-height: var(--tap); }
 .agents-page .drafts li > a {
   display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap);
 }
-.agents-page .agent-row > a { display: block; line-height: var(--tap); }
+/* fix round 1: min-height, not line-height (a wrapped title is not 44px per line) */
+.agents-page .agent-row > a { display: block; min-height: var(--tap); padding-block: 10px; }
 .run-title a { display: inline-flex; align-items: center; min-height: var(--tap); }
 /* Chat header: the icon stays 32px visually, the button is 44px */
 .chat-head button.icon-button { width: var(--tap); height: var(--tap); min-height: var(--tap); }
