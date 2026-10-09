@@ -368,7 +368,7 @@ pre.input {
   background: radial-gradient(ellipse 60% 220px at 50% 0, var(--glow), transparent 100%), var(--panel);
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--top-h, 96px) - 24px);
+  height: calc(100dvh - 120px);
   min-height: 320px;
   padding: 0;
   overflow: hidden;
@@ -2657,3 +2657,14 @@ table.accounts .fix-command {
   .working-dots i, .working-steps.working .working-head > :first-child { animation: none; }
 }
 /* end repolish Task 20 */
+/* repolish fix-m4-scroll: on phones the Chat page is a flex column that is
+   exactly one screen tall: [banner] then main, whose chat-page fills what is
+   left. The conn banner, the crew row and the composer share the screen; only
+   the message list scrolls. No hardcoded heights. */
+.shell-phone .shell-main:has(.chat-page) { height: 100dvh; }
+.shell-phone .shell-main:has(.chat-page) > main { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+.chat-page[data-wide="false"] { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-page[data-wide="false"] .crew-wrap { flex: none; }
+/* a floor for the list on short screens that never exceeds a share of them */
+.chat-page[data-wide="false"] .chat { flex: 1; height: auto; min-height: min(320px, 40dvh); }
+/* end repolish fix-m4-scroll */
