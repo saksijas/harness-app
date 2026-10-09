@@ -68,24 +68,31 @@
       "step": "cards"
     },
     {
-      "backLinks": null,
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " General",
-        " Connections",
-        " Repositories",
         " Agents & personas",
+        " Access",
+        " Repositories",
         " Permissions",
+        " Connections",
         " Advanced"
       ],
       "project": "desktop",
-      "settingsRows": null,
       "step": "settings",
+      "tabBar": {
+        "access": true,
+        "advanced": true,
+        "agents": true,
+        "connections": true,
+        "permissions": true,
+        "repositories": true
+      },
+      "tabsUnderlined": 0,
       "tapFailures": {
+        "access": [],
         "advanced": [],
         "agents": [],
         "connections": [],
-        "general": [],
         "index": [],
         "permissions": [],
         "repositories": []
@@ -102,11 +109,11 @@
         "Chat",
         "Inbox",
         "Agents",
-        "GeneralSettings",
-        "ConnectionsSettings",
-        "RepositoriesSettings",
         "Agents & personasSettings",
+        "AccessSettings",
+        "RepositoriesSettings",
         "PermissionsSettings",
+        "ConnectionsSettings",
         "AdvancedSettings",
         "Crash on start",
         "Pick a name",
@@ -238,34 +245,31 @@
       "step": "cards"
     },
     {
-      "backLinks": {
-        "advanced": true,
-        "agents": true,
-        "connections": true,
-        "general": true,
-        "permissions": true,
-        "repositories": true
-      },
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " General",
-        " Connections",
-        " Repositories",
         " Agents & personas",
+        " Access",
+        " Repositories",
         " Permissions",
+        " Connections",
         " Advanced"
       ],
       "project": "phone",
-      "settingsRows": {
-        "minWidth": 364,
-        "underlined": 0
-      },
       "step": "settings",
+      "tabBar": {
+        "access": true,
+        "advanced": true,
+        "agents": true,
+        "connections": true,
+        "permissions": true,
+        "repositories": true
+      },
+      "tabsUnderlined": 0,
       "tapFailures": {
+        "access": [],
         "advanced": [],
         "agents": [],
         "connections": [],
-        "general": [],
         "index": [],
         "permissions": [],
         "repositories": []
@@ -282,11 +286,11 @@
         "Chat",
         "Inbox",
         "Agents",
-        "GeneralSettings",
-        "ConnectionsSettings",
-        "RepositoriesSettings",
         "Agents & personasSettings",
+        "AccessSettings",
+        "RepositoriesSettings",
         "PermissionsSettings",
+        "ConnectionsSettings",
         "AdvancedSettings",
         "Crash on start",
         "Pick a name",
