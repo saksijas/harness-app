@@ -147,7 +147,10 @@ async function shot(page: Page, name: string) {
 }
 
 /** A line without its trailing relative time (" · 1h ago", " · just now"). */
-const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now)$/, "");
+// repolish C33 fix round 1: also Task 7's relativeTime past a day (a weekday, or "Oct 5")
+const noAgo = (text: string) =>
+  text.replace(/ · (?:[^·]* ago|just now|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)|[A-Z][a-z]{2} \d{1,2})$/, "");
+// end repolish C33 fix round 1
 
 // repolish Task 15: one Inbox list; an empty section is not drawn.
 /** The row titles of one inbox section ([] when the section is not shown). */
