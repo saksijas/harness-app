@@ -47,6 +47,7 @@ export function task(overrides: Partial<Task> = {}): Task {
   return {
     id: "t_1",
     title: "Fix the README",
+    short_title: "Fix the README", // repolish Task 3
     body: "",
     repo: "app",
     linear_id: null,
@@ -94,7 +95,7 @@ export function event(overrides: Partial<ApiEvent> = {}): ApiEvent {
 }
 
 export function activeRun(overrides: Partial<ActiveRun> = {}): ActiveRun {
-  return { ...run(), title: "Fix the README", latest: null, pending_question_id: null, ...overrides };
+  return { ...run(), title: "Fix the README", short_title: "Fix the README", /* repolish Task 3 */ latest: null, pending_question_id: null, ...overrides };
 }
 
 export function question(overrides: Partial<Question> = {}): Question {
@@ -132,6 +133,7 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
     runs: [],
     pending_questions: 0,
     last_event_id: 10,
+    needs_you: 0, // repolish Task 14
     ...overrides,
   };
 }
@@ -425,3 +427,25 @@ export function linearLink(overrides: Partial<LinearLink> = {}): LinearLink {
   };
 }
 // end M4L Task 12
+
+// repolish Task 15: one Inbox item as GET /api/inbox/items sends it.
+import type { InboxItem } from "../api/types";
+
+export function inboxItem(overrides: Partial<InboxItem> = {}): InboxItem {
+  return {
+    key: "question:q_1",
+    kind: "question",
+    section: "needs_you",
+    title: "Builder has a question",
+    detail: "Fix the README",
+    at: AT,
+    role: "build",
+    href: "/questions/q_1",
+    primary: "Answer",
+    run_id: "r_1",
+    question_id: "q_1",
+    task_id: "t_1",
+    ...overrides,
+  };
+}
+// end repolish Task 15

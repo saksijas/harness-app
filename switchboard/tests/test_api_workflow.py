@@ -324,6 +324,8 @@ async def test_manual_task_detail_has_null_delivery(api, world):
         "id", "title", "body", "repo", "linear_id", "parent_id", "status",
         "queue_pos", "phase", "default_runtime", "worktree", "branch",
         "created_at", "mode", "persona_id", "runs", "events", "delivery",
+        "short_title",  # repolish Task 3
+        "origin",  # repolish Task 24
     }  # fmt: skip
     assert d["events"] == world.core.events_for("task", t.id)
 
@@ -477,6 +479,12 @@ async def test_inbox_lists_delivered_with_pr(api, world):
     assert [
         (x["task_id"], x["title"], x["pr"]["number"]) for x in inbox["delivered"]
     ] == [(d.task_id, "Shipped", 7)]
+    # repolish Task 19: the chat's delivery card reads the short title and
+    # whether the task is closed.
+    (item,) = inbox["delivered"]
+    assert item["short_title"] == "Shipped"
+    assert item["task_status"] == world.core.get_task(d.task_id).status
+    # end repolish Task 19
 
 
 # --- (7) guards -----------------------------------------------------------------

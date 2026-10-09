@@ -126,6 +126,10 @@ async def test_resume_after_a_cursor_in_order(core):
     assert json.loads(got[1]["data"]) == {
         "id": 3, "at": json.loads(got[1]["data"])["at"], "subject_type": "run",
         "subject_id": "r_1", "kind": "run.message", "data": {"text": "m2"},
+        # repolish Task 8: live frames carry the step the paged activity has
+        "step": {"kind": "narration", "icon": "say", "text": "m2", "group": None,
+                 "resets_at": None},
+        # end repolish Task 8
     }  # fmt: skip
 
 

@@ -9,7 +9,7 @@ import { type APIRequestContext, type Page, chromium, expect, test } from "@play
 // the plan gate appears, the operator edits and approves the plan; build,
 // freeze, validation, review r1 (two packets), the correction, review r2
 // (approved) and publication run; the task page shows the timeline and the
-// PR, the inbox lists the PR under "Delivered". Every page is checked for
+// PR, the inbox lists the PR under "Ready to review". Every page is checked for
 // horizontal overflow and for elements injected from agent text. Facts go to
 // tests/e2e/artifacts/m4_browser.e2e.json through the server; screenshots
 // and the trace stay in test-results/m4/ (never compared). The flow waits
@@ -98,14 +98,14 @@ async function shot(page: Page, name: string) {
 }
 
 /** A line without its trailing relative time (" · 1h ago", " · just now"). */
-const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now)$/, "");
+const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)|\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) \d{1,2})$/, "");
 
-/** The muted "nothing here" line, or the entries' link texts, of one inbox group. */
+// repolish Task 15: one Inbox list; an empty section is not drawn.
+/** The row titles of one inbox section ([] when the section is not shown). */
 async function group(page: Page, name: string): Promise<string[]> {
-  const section = page.getByRole("region", { name });
-  const links = await section.getByRole("listitem").getByRole("link").allInnerTexts();
-  return links.length ? links : section.locator("p.muted").allInnerTexts();
+  return page.getByRole("region", { name }).locator(".inbox-title").allInnerTexts();
 }
+// end repolish Task 15
 
 test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) => {
   const steps: Step[] = [];
@@ -119,7 +119,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
 
   // 1. The operator asks for the work in the dashboard chat; the scripted
   //    model calls create_delivery and answers; the plan step starts.
-  await page.goto("/app/chat");
+  await page.goto("/app/");
   await expect(page.getByRole("heading", { name: "Orchestrator" })).toBeVisible();
   await page.getByLabel("Message to the orchestrator").fill(REQUEST);
   await page.getByRole("button", { name: "Send" }).click();
@@ -130,6 +130,17 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   await expect(conversation.getByText(/^Started the delivery\./)).toBeInViewport();
   await expect(page.getByLabel("Message to the orchestrator")).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
+  // repolish fix-m4-scroll: the offline banner and the crew row together must
+  // not scroll the document either (the stream is down, a run is working).
+  await page.route("**/api/events/stream", (route) => route.abort());
+  await page.reload();
+  await expect(page.locator(".conn-banner")).toBeVisible();
+  await expect(page.locator(".crew-row")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+  await page.unroute("**/api/events/stream");
+  await page.reload();
+  await expect(page.locator(".conn-banner")).toHaveCount(0);
+  // end repolish fix-m4-scroll
   await checkPage(page, "chat", pages);
   steps.push({
     step: "1 the chat request starts a delivery and the orchestrator answers",
@@ -137,7 +148,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   });
 
   // 2. The planner hands in plan v1; the gate shows under "Needs you" live.
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
   await control(page.request, "/_test/agent/plan", {
     md: PLAN_MD,
@@ -148,7 +159,7 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
   const needsYou = page.getByRole("region", { name: "Needs you" });
   const gateLink = needsYou.getByRole("listitem").getByRole("link").first();
   await expect(gateLink).toBeVisible();
-  await expect(needsYou.getByText(TITLE, { exact: false })).toBeVisible();
+  await expect(needsYou.getByText("Make queueing a locked…", { exact: false })).toBeVisible(); // repolish Task 15: the task's short title
   await checkPage(page, "inbox with the gate", pages);
   await shot(page, "m4-plan-gate");
   steps.push({
@@ -324,21 +335,33 @@ test("M4: chat -> plan gate -> edit + approve -> reviewed PR", async ({ page }) 
     delivery: await page.locator("#delivery-heading").innerText(),
   });
 
-  // 7. The inbox lists the PR under "Delivered", ready for review.
-  await nav.getByRole("link", { name: "Inbox" }).click();
-  const delivered = page.getByRole("region", { name: "Delivered" });
-  const prLink = delivered.getByRole("link", { name: "PR #1" });
-  await expect(prLink).toBeVisible();
-  await expect(delivered.getByText(/ready for review/)).toBeVisible();
+  // 7. repolish Task 15: the inbox lists the delivery under "Ready to review";
+  //    its Review button opens the task page, which carries the PR link.
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
+  const delivered = page.getByRole("region", { name: "Ready to review" });
+  const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
+  await expect(deliveryRow).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Needs you" })).toHaveCount(0);
   await checkPage(page, "inbox delivered", pages);
   await shot(page, "m4-pr");
+  // fix round 1: the row's detail carries the PR's state again
+  await expect(deliveryRow.getByText(/ready for review/)).toBeVisible();
+  const deliveryHref = await deliveryRow.getByRole("link", { name: "Review" }).getAttribute("href");
+  const deliveryTitles = await group(page, "Ready to review");
+  const needsYouOnInbox = await group(page, "Needs you"); // fix round 1: read on the inbox
+  const prLine = noAgo(await deliveryRow.locator(".inbox-detail").innerText());
+  await deliveryRow.getByRole("link", { name: "Review" }).click();
+  const prLink = rail.getByRole("link", { name: "PR #1" });
+  await expect(prLink).toBeVisible();
   steps.push({
-    step: "7 the inbox lists the PR under Delivered, ready for review",
-    needs_you: await group(page, "Needs you"),
-    delivered: await group(page, "Delivered"),
+    step: "7 the inbox lists the PR under Ready to review; Review opens it",
+    needs_you: needsYouOnInbox,
+    ready_to_review: deliveryTitles,
+    delivery_href_is_task: (deliveryHref ?? "").startsWith("/app/tasks/"),
     pr_href: await prLink.getAttribute("href"),
-    pr_line: noAgo(await delivered.locator("li .muted").first().innerText()),
+    pr_line: prLine,
   });
+  // end repolish Task 15
 
   steps.push({ step: "8 every page fits the phone and kept agent HTML as text", pages, dialogs });
   const result = await control(page.request, "/_test/finish", { steps });

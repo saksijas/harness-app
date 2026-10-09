@@ -22,10 +22,10 @@ caps and hooks (see [Stalls, caps and hooks](#stalls-caps-and-hooks-m4r)) and M5
 LangGraph executor (see [Workflow executor](#workflow-executor-m5); the default stays
 Python) sit on top of those.
 
-- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md); M4L: [Linear intake design](../docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md); M4b: [stack review design](../docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md); M4S: [security design](../docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md); M5: [LangGraph design](../docs/superpowers/specs/2026-10-04-switchboard-m5-langgraph-design.md)
-- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md), [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security.md), [M5](../docs/superpowers/plans/2026-10-04-switchboard-m5-langgraph.md)
+- Design: [docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md](../docs/superpowers/specs/2026-09-30-phone-first-agent-workload-design.md); M4: [delivery design](../docs/superpowers/specs/2026-10-04-switchboard-m4-delivery-design.md); M4L: [Linear intake design](../docs/superpowers/specs/2026-10-04-switchboard-m4l-linear-intake-design.md); M4b: [stack review design](../docs/superpowers/specs/2026-10-04-switchboard-m4b-stack-review-design.md); M4S: [security design](../docs/superpowers/specs/2026-10-05-switchboard-m4s-security-design.md); M5: [LangGraph design](../docs/superpowers/specs/2026-10-04-switchboard-m5-langgraph-design.md); repolish: [design](../docs/superpowers/specs/2026-10-08-switchboard-repolish-design.md)
+- Plans: [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review.md), [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security.md), [M5](../docs/superpowers/plans/2026-10-04-switchboard-m5-langgraph.md), repolish [Phases 0-1](../docs/superpowers/plans/2026-10-08-switchboard-repolish-p01.md) and [Phases 2-5](../docs/superpowers/plans/2026-10-08-switchboard-repolish-p25.md)
 - Roadmap: [docs/superpowers/specs/2026-10-01-switchboard-roadmap.md](../docs/superpowers/specs/2026-10-01-switchboard-roadmap.md)
-- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md), [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security-execution.md) and [M5](../docs/superpowers/plans/2026-10-04-switchboard-m5-langgraph-execution.md)
+- What was built, decisions and open issues: execution records for [M1](../docs/superpowers/plans/2026-09-30-switchboard-m1-core-execution.md), [M2](../docs/superpowers/plans/2026-09-30-switchboard-m2-telegram-orchestrator-execution.md), [M2b](../docs/superpowers/plans/2026-10-01-switchboard-m2b-dashboard-execution.md), [M3a](../docs/superpowers/plans/2026-10-01-switchboard-m3a-runtime-foundation-execution.md), [M3b](../docs/superpowers/plans/2026-10-02-switchboard-m3b-personas-execution.md), [M3c](../docs/superpowers/plans/2026-10-02-switchboard-m3c-accounts-repos-execution.md), [M4](../docs/superpowers/plans/2026-10-04-switchboard-m4-delivery-execution.md), [M4L](../docs/superpowers/plans/2026-10-04-switchboard-m4l-linear-intake-execution.md), [M4b](../docs/superpowers/plans/2026-10-04-switchboard-m4b-stack-review-execution.md), [M4S](../docs/superpowers/plans/2026-10-05-switchboard-m4s-security-execution.md) and [M5](../docs/superpowers/plans/2026-10-04-switchboard-m5-langgraph-execution.md); repolish [Phases 0-1](../docs/superpowers/plans/2026-10-08-switchboard-repolish-p01-execution.md) and [Phases 2-5](../docs/superpowers/plans/2026-10-08-switchboard-repolish-p25-execution.md)
 - Deploying on a server: [deploy/README.md](deploy/README.md)
 
 ## How it works
@@ -1011,60 +1011,133 @@ reaches Telegram"). M4b adds one message when a stack review finishes ("ready" o
 
 ## Dashboard
 
-What it shows (`/app/`, `/` redirects there once it is built):
+The dashboard (`/app/`; `/` redirects there once it is built) is dark only: one near-black
+palette, no light mode and no theme switch. It has **four tabs**: Chat, Inbox, Agents and
+Settings (a tab bar on phones, a rail on a laptop). The old links still work: `/chat` goes to
+Chat (`/`), `/questions` to Inbox (`/inbox`), `/personas` to Settings > Agents & personas
+(`/settings/agents`), and a redirect keeps the query string and the hash. Everything shows a
+task by its **short title** (at most 28 characters, made from the full title; the task and run
+pages keep the full one) and one status vocabulary: Up next, Starting, Working, Waiting, Needs you, Quiet (no output for 10
+minutes), Stuck, Ready to review and Done. Nothing puts a
+raw id in primary text; ids live under **Details**.
 
-- **Inbox** (the start page): what waits on you, in three groups. *Needs you*: pending
-  questions (permission, approval, decision); *Ready to inspect*: runs that finished
-  their turn (idle) with nothing pending; *Failures*: failure questions and failed runs.
-  Next to it: every agent (filter with `/`, move with `j`/`k`, open with `Enter`), the
-  queue (drag to reorder on a laptop, up/down buttons on a phone) and drafts. The inbox
-  only links; nothing on it answers a question.
-- **Run detail** (`/app/runs/<id>`): the agent's activity live (assistant text, tool
-  calls with redacted, shortened arguments, status changes), its pending question, the
-  files the run changed in its worktree, and steering: send a message, interrupt and
-  send, interrupt, stop. Answering a question records the run's move back to running,
-  so the feed shows "status → running" right after "status → waiting".
-- **Questions** (`/app/questions`): every pending question as a card. `j`/`k` select a
-  card, `a`/`d` allow or deny the selected permission or approval question. Nothing is
-  selected until you press `j`/`k` or click a card: a question that arrives is never
-  pre-selected, and when the selected question goes away (answered on Telegram,
-  cancelled) the selection is cleared rather than moving to the next card, so `a`/`d`
-  only ever answer a question you chose. An answer that no longer counts (409) leaves a
-  notice naming the question until you dismiss it.
-- **Chat** (`/app/chat`): the orchestrator conversation, Telegram and dashboard
-  messages alike; "Load older" pages back.
-- **New task** (`/app/tasks/new`): repository, mode, persona, title and description;
-  start now, queue, or save as a draft.
-- **Task detail** (`/app/tasks/<id>`): the task's runs with the worker behind each
-  (role, runtime, account, branch), the newest run's activity, and its phase and status
-  history.
-- **Personas** (`/app/personas`): list, create, edit, archive and restore personas (see
-  [Personas](#personas-modes-and-repo-native-setup)).
-- **Settings** (`/app/settings`): your login, repositories, the build version, and each
-  account's health: status, usage, fix line and a **Check now** button that probes that
-  account (a press within 30 seconds of the last probe answers from it). **Add repo**
-  registers a GitHub repo (a picker of what the daemon's gh login sees, or a typed
-  `owner/name`), follows the clone, and shows the root `chattr +i` lines when the server
-  needs them. Enable, disable and login stay on the CLI.
+- **Chat** (`/app/`): the orchestrator conversation, Telegram and dashboard messages alike;
+  "Load older" pages back.
+  - A **crew row** (phones) or **crew panel** (laptop) shows every agent as an avatar with a
+    status ring and a one-line note; tapping an agent opens its run, or the question it waits on.
+  - **Notices** (health and orchestrator warnings) are small pills, not chat bubbles. They are stored as
+    their own message kind (`messages.kind = "notice"`, schema version 12); replies and your
+    messages have no kind. Stall and Linear messages still have no kind, so they show as chat
+    bubbles.
+  - Questions, approvals, a delivered PR ("PR ready") and task drafts the orchestrator wrote are
+    **action cards**: one frame, at most three choices, and once answered the card collapses to
+    one line ("You allowed this - 3:41 PM"). A PR card offers Review, Open PR and Ask for changes;
+    a draft card offers Start, Edit and Later (Edit opens the sheet with the draft filled in and
+    cancels the old draft only if it is still a draft).
+  - A **working indicator** shows typing, "Working... n steps" (a fixed plain sentence for each
+    tool, never a command) and "Worked for ..." once the orchestrator replies. Replies open with a
+    one-sentence summary.
+  - The composer's **+** opens **New task** as a sheet (full height on phones, a side sheet on a
+    laptop). `/app/tasks/new` shows Chat with the sheet open. New task has template chips
+    (while title and description are empty), a Mode select, a Persona select and the repository;
+    start now, queue, or save as a draft.
+- **Inbox** (`/app/inbox`): the one list of what waits on you, from the server
+  (`GET /api/inbox/items`), in three sections: *Needs you* (approvals, questions, failures,
+  stuck runs, issues From Linear), *Ready to review* (deliveries, finished runs, stack
+  reviews) and *Heads up* (paused runs: rate limits). The tab badge and the page title count
+  *Needs you*. The inbox only links and opens; a row's primary button opens the page where you
+  answer.
+  - **Snooze** an item for an hour, until this evening or until tomorrow morning (a snooze lasts
+    at most 7 days and ends early when the item has new activity). **Clear** removes a delivery, a
+    stack review, a finished run or a paused run (a question or a failure cannot be cleared; a
+    clear also ends on new activity). Both show a toast with **Undo**; the *Cleared items*
+    toggle lists what you cleared in the last 7 days with Restore.
+  - By touch, swipe a row right to open it and left to open its menu. By keyboard, `j` and `k`
+    select, `Enter` opens, `e` clears, `h` snoozes and `u` undoes. Nothing is selected until you
+    press a key, and when the selected item goes away the selection is cleared.
+- **Agents** (`/app/agents`): every agent by status: *Needs you*, *Working* (including Quiet for
+  N min), *Up next* (the queue: drag the handle on a laptop, long-press on a phone, a row menu
+  for the rest), *Done today* and *Drafts*. Filter with `/`.
+- **Run page** (`/app/runs/<id>`) reads as a story: a header with a status sentence ("Builder needs
+  you.", "Builder - editing the config. Started 4 min ago."), then the **Plan** (a checklist from the agent's
+  own to-do list, with "Step k of n"), then the **Work** (a grouped plain-English timeline, newest
+  last; the *Show raw log* switch shows every event, redacted), then the **Result** (files
+  changed, grouped by folder), and a composer at the bottom: Send queues your message, and
+  *Send now (interrupts current step)* in the menu interrupts. **Pause** interrupts; **Stop**
+  asks first. **Details** holds the repo, run id, worker (role, runtime, account, branch),
+  heartbeat and effective setup. Answering a question records the run's move back to running,
+  so the timeline shows "Waiting for you" and then the run carrying on.
+- **Question page** (`/app/questions/<id>`): one pending question as a card. `a` and `d` allow or
+  deny the open permission or approval; an answer that no longer counts (409) leaves a notice
+  naming the question until you dismiss it.
+- **Task detail** (`/app/tasks/<id>`): the task's runs with the worker behind each, the newest
+  run's activity, and its phase and status history.
+- **Settings** (`/app/settings`) is six pages: a grouped list on a phone, a sub-nav on a laptop.
+  - *General*: who you are signed in as (via Tailscale) and the build version.
+  - *Connections*: GitHub and Linear.
+  - *Repositories*: **Add repo** registers a GitHub repo (a picker of what the daemon's gh login
+    sees, or a typed `owner/name`), follows the clone, and shows the root `chattr +i` lines when
+    the server needs them; each repo's delivery settings.
+  - *Agents & personas*: the accounts (health in plain words, a usage meter ("72% of weekly
+    limit used, resets Mon"), the fix line and **Check now**; a press within 30 seconds of the
+    last probe answers from it; enable, disable and login stay on the CLI), and list, create,
+    edit, archive and restore personas (see [Personas](#personas-modes-and-repo-native-setup)).
+  - *Permissions*: a **preset** per repository over the grants below it: *Ask me first* (no
+    standing grants), *Edit freely* (read and edit in the worktree; commands still ask), *Edit
+    and run* (adds commands) and *Custom*, each for a duration you pick. A preset only revokes and
+    creates ordinary grants, shown as chips with "n min left" and Revoke; it never touches an
+    all-repo grant or a yolo repo. A yolo repo reads *Auto (set in repos.yaml)* and its picker is
+    disabled; an all-repo grant makes the repo read *Custom*. "Customize by role" keeps the
+    per-role grant editor.
+  - *Advanced*: the workflow executor settings (python or LangGraph, see [Workflow executor](#workflow-executor-m5)).
+- **Command palette and keyboard map.** `Cmd-K` (`Ctrl-K`) opens a palette to jump to a page,
+  an agent or an Inbox item, or to run an action such as starting a task. It never stops, pauses or
+  grants anything. `?` opens the keyboard map; both read one registry, so the map always lists
+  the keys that work.
 - **Failure questions** offer "Retry on another account" after a rate limit or a login
   failure: the button opens one button per account that can take the run.
 - **Deliveries** (M4): the delivery timeline on the task page, the plan page
-  (`/app/tasks/<id>/plan`: approve, request changes, edit), the inbox's Delivered
-  section with PR links, workflow question cards, New task's Deliver mode and each
+  (`/app/tasks/<id>/plan`: approve, request changes, edit), delivery cards in the
+  chat and the Inbox's *Ready to review* (a delivery links to its task page, which has the PR link), workflow question cards, New task's Deliver mode and each
   repo's delivery settings under Settings (see [Deliveries](#deliveries-m4)).
-- **Linear** (M4L): the Linear card under Settings, *From Linear* in the inbox's *Needs
+- **Linear** (M4L): the Linear card under Settings, *From Linear* in the Inbox's *Needs
   you* (Start), the Linear badge, banners and write-back rows on a Linear task's page
   and plan page, and New task's From Linear (see [Linear intake](#linear-intake-m4l)).
 - **Stack reviews** (M4b): New task's **Review stack** mode (the PR-link request), the
   review page (`/app/stack-reviews/<id>`: per-PR and whole-stack findings, freshness,
-  Check now, Rerun, Export, History), completed reviews under *Ready to inspect*, and
+  Check now, Rerun, Export, History), completed reviews under *Ready to review*, and
   "Open stack review" on a stack task's page (see [Stack review](#stack-review-m4b)).
 - **Installable** (PWA): add it to the home screen or install it from the browser. The
   service worker caches the app shell only and never answers `/api` requests. There is
   no Web Push: Telegram is the notification channel.
 
-The header badge says "live" while the event stream is connected; pages update without
+A dot in the header shows whether the event stream is live (green), connecting (amber) or
+offline (red); a banner appears under the header when it is not live. Pages update without
 a reload.
+
+**API additions** (the repolish; the typed client is regenerated, see below):
+
+- `EventOut.step`: each activity event carries a plain-English `step` (`EventStepOut`: `kind`,
+  `icon`, `text`, `group`, and `resets_at` for rate limits; null on events that are not on a run),
+  also on live frames. The raw `kind` and
+  `data` stay for the raw log.
+- `RunDetailOut.plan`: the agent's to-do list (`[{text, state: pending|active|done}]`), or null.
+- `TaskOut.short_title`, `ActiveRunOut.short_title` and `DeliveredOut.short_title` (computed, at
+  most 28 characters); `DeliveredOut.task_status`.
+- `TaskOut.origin`: `dashboard`, `orchestrator`, `workflow` or `linear` (null on tasks made
+  before it existed; `telegram` is reserved and unused).
+- `ActiveRunOut.minutes_since_output`: the heartbeat's quiet minutes, on `/api/overview`.
+- `GET /api/inbox/items?cleared=` returns `{items}`: each has `key` (`kind:subject`), `kind`
+  (`approval`, `question`, `stuck`, `delivery`, `stack_review`, `finished`, `paused`), `section`,
+  `title`, `detail`, `at`, `role`, `href`, `primary` (the button text) and the ids it points
+  at (`run_id`, `question_id`, `task_id`). `POST /api/inbox/items/{key}/snooze`
+  (`{until}`, an aware time; capped at 7 days), `.../clear` and `.../restore` return 200; a bad
+  key or time is 422, an unknown key 404 and clearing an item that cannot be cleared 409. They
+  write `inbox.snoozed`, `inbox.cleared` and `inbox.restored` events.
+- `OverviewOut.needs_you`: the count behind the badge. `pending_questions` stays for older
+  clients.
+- `MessageOut.kind`: `notice` for health and warning messages, null for chat. Schema
+  version 12 adds the `messages.kind` column; older rows read null.
 
 Build it (Node.js 22.12 or later; Node is needed only to build, not at runtime):
 
@@ -1574,7 +1647,7 @@ pnpm run e2e                        # build, then the browser flow against the r
 `pnpm run e2e` starts `tests/e2e/m2b_server.py` (the real app; fakes only for the agent
 runtime and the orchestrator's model) and drives the dashboard in Chromium: the inbox,
 a new task, the agent's live activity, a question answered from the keyboard, the idle
-run under Ready to inspect, the chat, and queue reordering on a phone-sized screen. It
+run under Ready to review, the chat, and queue reordering on a phone-sized screen. It
 compares the transcript with `tests/e2e/artifacts/m2b_flow.e2e.json`
 (`SWITCHBOARD_UPDATE_ARTIFACTS=1` rewrites it); screenshots land in
 `web-ui/test-results/` and are not compared. Without Chromium the flow is skipped with

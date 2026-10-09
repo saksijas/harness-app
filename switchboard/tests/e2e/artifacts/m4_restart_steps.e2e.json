@@ -706,7 +706,7 @@
         "gate_answer": 200,
         "resent": [
           "PR opened: Delivered before the restart https://github.com/octo/app/pull/1",
-          "\u2753 Routine question escalated \u00b7 run r1 \u00b7 claude",
+          "\u2753 Planner \u00b7 Routine question escalated",
           "\ud83e\udded Gate pending at the restart \u00b7 delivery"
         ],
         "step": "after the restart",

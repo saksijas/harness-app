@@ -31,7 +31,10 @@ export function Personas() {
 
   return (
     <section aria-labelledby="personas-heading">
+      {/* repolish Task 5 */}
+      {/* repolish Task 21: the back link lives in SettingsLayout */}
       <h2 id="personas-heading">Personas</h2>
+      {/* end repolish Task 5 */}
       <p className="muted small">
         A persona is a role (plan, build, review) with its own runtime, model and instructions.
         Edits apply to runs that start afterwards.

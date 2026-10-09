@@ -423,3 +423,21 @@ def test_the_feed_is_json(env) -> None:
         "groups": [],
         "notices": [],
     }
+
+
+# repolish final fix (A-m2, Ruling C30): the Telegram card heads read role
+# and short title, never a run id or a runtime (C29: no raw ids).
+async def test_card_and_batch_heads_carry_no_run_id_or_runtime(env) -> None:
+    run, q1, _ = await ask(env, "Bash", {"command": "ls && pwd"})
+    _, q2, _ = await ask(env, "Bash", {"command": "ls && pwd"})
+    c1, c2 = approvals.card(env.manager, q1), approvals.card(env.manager, q2)
+    head = approval_cards.render_card(c1, "https://box").text.splitlines()[0]
+    assert head == "❓ Queue 409", head
+    batch = approval_cards.render_batch([c1, c2], "b1", "https://box").text
+    assert run.id not in batch and f"run {run.id}" not in batch
+    assert "\n• Queue 409\n" in batch
+    for text in (head, batch):
+        assert "claude" not in text and "codex" not in text, text
+
+
+# end repolish final fix

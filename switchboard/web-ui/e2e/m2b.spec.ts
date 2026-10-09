@@ -4,7 +4,8 @@ import { type APIRequestContext, type Page, chromium, expect, test } from "@play
 // M2b end to end against the real daemon (tests/e2e/m2b_server.py) serving the
 // built dashboard: open the inbox, start a task from the form, watch the agent
 // work live, answer its question from the keyboard, see the idle run under
-// "Ready to inspect", chat with the orchestrator, reorder the queue on a phone.
+// "Ready to review", chat with the orchestrator, reorder the queue on a phone.
+// (repolish Task 15: the inbox is one list; it links and never answers.)
 // No sign-in and no Web Push (user decisions): the Tailscale header is set in
 // playwright.config.ts. Facts go to tests/e2e/artifacts/m2b_flow.e2e.json
 // through the server (ids replaced by stable names); the flow waits on visible
@@ -28,15 +29,31 @@ async function control(request: APIRequestContext, path: string, data?: unknown)
 }
 
 async function feedLines(page: Page): Promise<string[]> {
-  return page.getByRole("list", { name: "Activity" }).locator("li > :not(time)").allInnerTexts();
+  // repolish Task 11: the run page's timeline: one line per step or group.
+  return page.getByRole("list", { name: "Activity" }).locator(":scope > li").allInnerTexts();
 }
 
-/** The muted "nothing here" line, or the entries' link texts, of one inbox group. */
+// repolish Task 15: one Inbox list; an empty section is not drawn.
+/** The row titles of one inbox section ([] when the section is not shown). */
 async function group(page: Page, name: string): Promise<string[]> {
-  const section = page.getByRole("region", { name });
-  const links = await section.getByRole("listitem").getByRole("link").allInnerTexts();
-  return links.length ? links : section.locator("p.muted").allInnerTexts();
+  return page.getByRole("region", { name }).locator(".inbox-title").allInnerTexts();
 }
+// end repolish Task 15
+
+// repolish Task 22: the run's status badge and worker live inside the closed
+// Details disclosure; a closed one reads as "" (innerText), so open it first.
+async function runDetails(page: Page): Promise<{ status: string; worker: string }> {
+  const details = page.locator("details.run-details");
+  if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) {
+    await details.locator("> summary").click();
+  }
+  const status = await details.locator(".badge").innerText();
+  const worker = await details.getByLabel("Worker").innerText();
+  expect(status, "run status is empty").not.toBe("");
+  expect(worker, "worker is empty").not.toBe("");
+  return { status, worker };
+}
+// end repolish Task 22
 
 test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, request }) => {
   const steps: Step[] = [];
@@ -48,9 +65,9 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
 
   // 1. The dashboard opens on the inbox; the API needs the Tailscale header.
-  await page.goto("/app/");
+  await page.goto("/app/inbox"); // repolish Task 5
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
-  await expect(page.getByText("Nothing waits on you.")).toBeVisible();
+  await expect(page.getByText("You're all caught up.")).toBeVisible(); // repolish Task 15
   const me = await (await page.request.get("/api/me")).json();
   const outsider = await request.get("/api/overview", {
     headers: { "Tailscale-User-Login": "someone@example.com" },
@@ -59,30 +76,35 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     step: "1 the dashboard opens on the inbox",
     path: new URL(page.url()).pathname,
     nav: await page.getByRole("navigation", { name: "Main" }).getByRole("link").allInnerTexts(),
+    // repolish Task 15: one list (Failures are "stuck" rows under Needs you)
+    zero_state: await page.locator(".inbox-empty").innerText(),
     needs_you: await group(page, "Needs you"),
-    ready_to_inspect: await group(page, "Ready to inspect"),
-    failures: await group(page, "Failures"),
+    ready_to_review: await group(page, "Ready to review"),
+    // end repolish Task 15
     me,
     api_as_someone_else: outsider.status(),
   });
 
   // 2. A task is created and started from the New task form.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New task" }).click();
+  await page.goto("/app/tasks/new"); // repolish Task 4
   await page.getByLabel("Title").fill("Fix the README");
   await page.getByLabel("What should the agent do?").fill("Add a Usage section.");
   await page.getByRole("button", { name: "Start now" }).click();
   await expect(page.getByRole("heading", { name: "Fix the README" })).toBeVisible();
-  const runLink = page.getByRole("link", { name: /^r_/ });
+  const runLink = page.getByRole("list", { name: "Runs" }).locator(`a[href*="/runs/"]`); // repolish Task 7 (C29): the link reads as the role
   await expect(runLink).toHaveCount(1);
   await runLink.click();
   await expect(page.getByRole("list", { name: "Activity" })).toBeVisible();
   // Wait for the literal values before recording them (no point-in-time reads).
-  await expect(page.locator("#run-heading + p .badge")).toHaveText("running");
+  // repolish Task 22: read both from the opened Details disclosure.
+  await page.locator("details.run-details > summary").click();
+  await expect(page.locator(".run-details .badge")).toHaveText("running");
   await expect(page.getByLabel("Worker")).toHaveText(/^claude · claude-a · build · branch sb\//);
+  const started = await runDetails(page);
   steps.push({
     step: "2 a task is created and started from the form",
-    run_status: await page.locator("#run-heading + p .badge").innerText(),
-    worker: await page.getByLabel("Worker").innerText(),
+    run_status: started.status,
+    worker: started.worker,
   });
 
   // 3. The agent works; the run page updates live (no reload), secrets redacted.
@@ -91,7 +113,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     tool: "Bash",
     input: { command: "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123 uv run pytest -q" },
   });
-  await expect(page.getByText("Bash: GITHUB_TOKEN=*** uv run pytest -q")).toBeVisible();
+  // repolish Task 11: the timeline says the step; the command is in the raw log.
+  await expect(page.getByRole("list", { name: "Activity" }).getByText("Ran the tests")).toBeVisible();
   await expect(page.getByText("ghp_abcdefghijklmnopqrstuvwxyz0123")).toHaveCount(0);
   await page.screenshot({ path: "test-results/m2b-run.png", fullPage: true });
   steps.push({
@@ -104,14 +127,18 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     kind: "permission",
     body: { tool: "Bash", input: { command: "git push" }, title: "Claude wants to run git push" },
   });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const needsYou = page.getByRole("region", { name: "Needs you" });
-  await expect(needsYou.getByRole("link", { name: "Claude wants to run git push" })).toBeVisible();
+  // repolish Task 15: the row's title is the server's plain sentence, never the command
+  const askRow = needsYou.getByRole("listitem").filter({ hasText: "Builder wants to run a command" });
+  await expect(askRow.getByRole("link", { name: "Builder wants to run a command" })).toBeVisible();
+  await expect(askRow).toContainText("Fix the README");
+  await expect(needsYou).not.toContainText("git push");
   // The nav count comes from the overview, the group from the inbox query.
   const questionsLink = page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: /^Questions/ });
-  await expect(questionsLink).toHaveText("Questions1");
+    .getByRole("link", { name: /^Inbox/ });
+  await expect(questionsLink).toHaveText("Inbox1");
   steps.push({
     step: "4 the agent's question waits under Needs you",
     question_id: asked.question_id,
@@ -119,20 +146,26 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     pending_badge: await questionsLink.locator(".count").innerText(),
   });
 
-  // 5. On the Questions page `a` does nothing until a card is selected; j
-  //    selects it and `a` allows; the agent gets the answer.
-  await questionsLink.click();
-  const card = page.getByRole("article", { name: "Permission question" });
-  await expect(card.getByText("Claude wants to run git push")).toBeVisible();
+  // 5. repolish Task 15: the inbox never answers: `a` sends nothing, with
+  //    nothing selected or with the row selected by j; Enter opens the
+  //    question, where `a` allows; the agent gets the answer.
   await page.keyboard.press("a"); // nothing selected: must send nothing
   await page.keyboard.press("j");
+  await expect(askRow).toHaveClass(/selected/);
+  await page.keyboard.press("a"); // the list links, it never answers
+  await page.keyboard.press("Enter");
+  const card = page.getByRole("article", { name: "Permission question" });
+  await expect(card.getByText("Claude wants to run git push")).toBeVisible();
   await expect(card).toHaveClass(/focused/);
+  expect(answers, "the inbox sent an answer").toEqual([]);
   await page.keyboard.press("a");
   const received = await control(page.request, "/_test/agent/answer");
-  await expect(page.getByText("Nothing waiting.")).toBeVisible();
+  await questionsLink.click();
+  await expect(page.getByText("You're all caught up.")).toBeVisible();
+  // end repolish Task 15
   const question = await (await page.request.get(`/api/questions/${asked.question_id}`)).json();
   steps.push({
-    step: "5 a with nothing selected sends nothing; j then a allows",
+    step: "5 a on the inbox sends nothing; Enter opens the question and a allows", // repolish Task 15
     answer_requests: answers.map((body) => JSON.parse(body)),
     agent_received: received,
     question: {
@@ -144,26 +177,29 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     },
   });
 
-  // 6. The run continues, edits a file and goes idle: Ready to inspect.
+  // 6. The run continues, edits a file and goes idle: Ready to review.
   await control(page.request, "/_test/agent/write", {
     path: "USAGE.md",
     text: "# Usage\n\nRun it.\n",
   });
   await control(page.request, "/_test/agent/say", { text: "Pushed; added USAGE.md." });
   await control(page.request, "/_test/agent/idle", { summary: "Added a Usage section." });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
-  const ready = page.getByRole("region", { name: "Ready to inspect" });
-  await expect(ready.getByRole("link", { name: "Fix the README" })).toBeVisible();
-  await expect(page.getByText("Nothing waits on you.")).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).click();
+  // repolish Task 15: the idle run is a "finished its turn" row naming its task
+  const ready = page.getByRole("region", { name: "Ready to review" });
+  const finished = ready.getByRole("listitem").filter({ hasText: "Fix the README" });
+  await expect(finished.getByRole("link", { name: "Builder finished its turn" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Needs you" })).toHaveCount(0);
   const inboxGroups = {
     needs_you: await group(page, "Needs you"),
-    ready_to_inspect: await group(page, "Ready to inspect"),
-    failures: await group(page, "Failures"),
+    ready_to_review: await group(page, "Ready to review"),
   };
-  await ready.getByRole("link", { name: "Fix the README" }).click();
-  await expect(page.locator("#run-heading + p .badge")).toHaveText("idle");
+  await finished.getByRole("link", { name: "Builder finished its turn" }).click();
+  // end repolish Task 15
+  await page.locator("details.run-details > summary").click(); // repolish Task 22
+  await expect(page.locator(".run-details .badge") /* repolish Task 11 */).toHaveText("idle");
   // The badge (run query) and the feed (activity + stream) update separately.
-  await expect(page.getByRole("list", { name: "Activity" }).getByText("status → idle")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Activity" }).getByText("Finished its turn")).toBeVisible(); // repolish Task 11
   const files = page.getByRole("list", { name: "Files changed" });
   await expect(files.getByText("USAGE.md")).toBeVisible();
   // Answering moves the run waiting -> running with its own run.status event
@@ -172,9 +208,10 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   steps.push({
     step: "6 the run continues, goes idle and is ready to inspect",
     inbox: inboxGroups,
-    run_status: await page.locator("#run-heading + p .badge").innerText(),
+    run_status: (await runDetails(page)).status, // repolish Task 22
     feed: await feedLines(page),
-    files_changed: await files.getByRole("listitem").allInnerTexts(),
+    // repolish Task 22: the files, not their folder row.
+    files_changed: await files.locator("details ul > li").allInnerTexts(),
   });
 
   // 7. Chat with the orchestrator; its reply streams in and "Working" clears.
@@ -198,17 +235,22 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     });
     expect(created.status()).toBe(201);
   }
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Inbox" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agents" }).click();
   const queue = page.getByRole("list", { name: "Queue" });
   await expect(queue.getByRole("link")).toHaveText(["Bump the version", "Tag the release"]);
   // The list moves at once (optimistic); the server's answer is awaited too.
   const reordered = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/api/queue/reorder"),
   );
-  await page.getByRole("button", { name: "Move Tag the release up" }).click();
+  // repolish Task 16: on a phone the ↑↓ buttons are gone; the ⋯ menu moves it.
+  await page.getByLabel("Actions for Tag the release").click();
+  await page.getByRole("button", { name: "Move to top" }).click();
   expect((await reordered).status()).toBe(200);
   await expect(queue.getByRole("link")).toHaveText(["Tag the release", "Bump the version"]);
-  await expect(page.getByRole("button", { name: "Move Tag the release up" })).toBeDisabled();
+  await page.getByLabel("Actions for Tag the release").click();
+  await expect(page.getByRole("button", { name: "Move to top" })).toBeDisabled();
+  await page.getByLabel("Actions for Tag the release").click();
+  // end repolish Task 16
   const overview = await (await page.request.get("/api/overview")).json();
   await page.screenshot({ path: "test-results/m2b-phone-inbox.png", fullPage: true });
   steps.push({
@@ -232,11 +274,13 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     const width = page.viewportSize()?.width ?? 0;
     return box !== null && box.x >= 0 && box.x + box.width <= width;
   };
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click();
   await page
-    .getByRole("region", { name: "Ready to inspect" })
-    .getByRole("link", { name: "Fix the README" })
+    .getByRole("region", { name: "Ready to review" }) // repolish Task 15
+    .getByRole("link", { name: "Builder finished its turn" })
     .click();
+  // repolish Task 11: the run's setup lives under its Details disclosure.
+  await page.locator(".run-details > summary").click();
   const setup = page.getByRole("region", { name: "Setup" });
   await expect(setup).toBeVisible();
   for (const summary of ["What the repository ships", "Instructions sent"]) {
@@ -249,14 +293,14 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   const runOverflow = await overflow();
   expect(runOverflow, "the run page is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m2b-phone-run.png", fullPage: true });
-  await nav.getByRole("link", { name: "Personas" }).click();
+  await page.goto("/app/settings/agents"); // repolish Task 4
   await expect(page.getByRole("list", { name: "Personas" }).getByRole("listitem").first()).toBeVisible();
   const personasOverflow = await overflow();
   expect(personasOverflow, "the Personas page is wider than the phone").toBeLessThanOrEqual(0);
   const inboxOnScreen = await onScreen("Inbox");
   expect(inboxOnScreen, "Inbox scrolled out of the nav").toBe(true);
   await page.screenshot({ path: "test-results/m2b-phone-personas.png", fullPage: true });
-  await nav.getByRole("link", { name: "New task" }).click();
+  await page.goto("/app/tasks/new"); // repolish Task 4
   await expect(page.getByRole("heading", { name: "New task", level: 2 })).toBeVisible();
   // One control per label: a select wrapped in its label once matched
   // getByLabel("Mode") twice ("Default for this mode" is a Persona option).
@@ -279,48 +323,54 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   expect(stackRequestOverflow, "the stack request is wider than the phone").toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/m4b-phone-stack-request.png", fullPage: true });
   // end M4b Task 16
+  await page.keyboard.press("Escape"); // repolish Task 16: /tasks/new is a modal sheet; close it to reach the tabs
   // M3c: Settings with the account list (Check now answers 409 here: this
   // build has no health checks) and the Add repo form (GitHub is not set up:
   // the picker's 409 message, with its fix, must wrap; so must a long slug).
-  await nav.getByRole("link", { name: "Settings" }).click();
-  const accountsTable = page.getByRole("table", { name: "Accounts" });
-  // exact: the Health cell's name now includes "Check claude-a now".
-  await expect(accountsTable.getByRole("cell", { name: "claude-a", exact: true })).toBeVisible();
-  // Task 12 review: the cards keep their table semantics (explicit roles;
-  // the header row is visually hidden, not display: none).
+  // repolish Task 21: Settings is six pages; each card is checked on its own.
+  await page.goto("/app/settings/agents");
+  // repolish Task 22: accounts are cards (health, running count, meters, Check now).
+  const accountCards = page.getByRole("region", { name: "claude-a", exact: true });
+  await expect(accountCards).toBeVisible();
   const accountRoles = {
-    rows: await accountsTable.getByRole("row").count(),
-    columnheaders: await accountsTable.getByRole("columnheader").allInnerTexts(),
-    first_row_cells: await accountsTable.getByRole("row").nth(1).getByRole("cell").count(),
+    cards: await page.locator("section.account-card").count(),
+    heading: await accountCards.getByRole("heading", { level: 3 }).innerText(),
+    has_check_now: await accountCards.getByRole("button", { name: "Check claude-a now" }).count(),
   };
-  expect(accountRoles.columnheaders).toEqual([
-    "Account",
-    "Provider",
-    "Runs",
-    "State",
-    "Usage",
-    "Health",
-  ]);
-  expect(accountRoles.first_row_cells).toBe(6);
-  await accountsTable.getByRole("button", { name: "Check claude-a now" }).click();
+  await accountCards.getByRole("button", { name: "Check claude-a now" }).click();
   const checkAlert = page.getByRole("alert").filter({ hasText: "claude-a:" });
   await expect(checkAlert).toBeVisible();
+  expect(await overflow(), "Agents & accounts is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
+  const firstCard = page.locator("section.account-card").first();
+  const accountRow = {
+    name: await firstCard.getByRole("heading", { level: 3 }).innerText(),
+    health: await firstCard.locator(".health-dot").innerText(),
+    state: await firstCard.locator("p.muted").first().innerText(),
+    running: await firstCard.locator("p:not(.muted)").first().innerText(),
+  };
+  const checkNowText = await checkAlert.innerText();
+  await page.goto("/app/settings/repositories"); // repolish Task 21
   await page.getByRole("button", { name: "Add repo" }).click();
   const pickerAlert = page.getByRole("alert").filter({ hasText: "GitHub is not set up" });
   await expect(pickerAlert).toBeVisible();
   const longSlug = `octo/${"a-very-long-repository-name-without-breaks".repeat(3)}`;
   await page.getByLabel("Repository (owner/name)").fill(longSlug);
   await expect(page.getByRole("button", { name: `Add ${longSlug}` })).toBeEnabled();
+  const pickerText = await pickerAlert.innerText(); // repolish Task 21
+  expect(await overflow(), "Repositories is wider than the phone").toBeLessThanOrEqual(0); // repolish Task 21
+  await page.goto("/app/settings/connections"); // repolish Task 21
   // M3c github login: GitHub is not set up here, so the section shows the
   // CLI command (with --config <dir>), which must wrap at phone width too.
   const githubSection = page.getByRole("region", { name: "GitHub" });
-  await expect(githubSection.getByText("GitHub: not set up")).toBeVisible();
+  await expect(githubSection.getByText(/^GitHub isn't set up yet\./)).toBeVisible(); // repolish Task 22
+  await githubSection.getByText("Set up manually").click(); // repolish Task 22
   const githubCommand = await githubSection.locator("pre.command").innerText();
   // end M3c github login
   // M4L Task 12: this daemon has no Linear intake, so Settings shows the
   // off card with its login command, which must wrap at phone width too.
   const linearCard = page.getByRole("region", { name: "Linear", exact: true });
-  await expect(linearCard.getByText(/^Linear is off/)).toBeVisible();
+  await expect(linearCard.getByText("Linear isn't connected. Connect it to start tasks from issues.")).toBeVisible(); // repolish Task 22
+  await linearCard.getByText("Set up manually").click(); // repolish Task 22
   await expect(linearCard.locator("pre.command")).toBeVisible();
   // end M4L Task 12
   const settingsOverflow = await overflow();
@@ -329,10 +379,10 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // Read before leaving Settings (M4 Task 19 visits the delivery pages next).
   const settingsFacts = {
     // By DOM: at phone width the rows are cards (display: block).
-    account_row: await accountsTable.locator("tbody tr").first().locator("td").allInnerTexts(),
+    account_row: accountRow,
     account_roles: accountRoles,
-    check_now: await checkAlert.innerText(),
-    picker: await pickerAlert.innerText(),
+    check_now: checkNowText,
+    picker: pickerText,
     github_command: githubCommand, // M3c github login
   };
   // M4 Task 19: a delivered workflow's timeline (long SHAs, paths, slug,
@@ -402,7 +452,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(
       await Promise.all(
-        ["Inbox", "Questions", "Chat", "New task", "Personas", "Settings"].map(
+        ["Chat", "Inbox", "Agents", "Settings"].map(
           async (name) => [name, await onScreen(new RegExp(`^${name}`))],
         ),
       ),

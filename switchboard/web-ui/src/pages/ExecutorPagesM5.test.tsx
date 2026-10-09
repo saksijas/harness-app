@@ -11,7 +11,8 @@ import { expect, test } from "vitest";
 import { executor, executorStatus } from "../test/m5Fixtures";
 import { stackReview, stackSnapshot } from "../test/stackFixtures";
 import { json, mockApi, renderPage } from "../test/utils";
-import { Settings } from "./Settings";
+import { Advanced } from "./settings/Advanced";
+import { General } from "./settings/General";
 import { StackReviewPage } from "./StackReviewPage";
 
 const openStack = (snapshot: ReturnType<typeof stackSnapshot>) => {
@@ -48,7 +49,7 @@ test("Settings has the executor section", async () => {
     "GET /api/accounts": () => json({ max_concurrent_runs: 1, active_runs: 0, accounts: [] }),
     "GET /api/executor": () => json(executorStatus()),
   });
-  renderPage(<Settings />);
+  renderPage(<Advanced />);
   expect(await screen.findByRole("region", { name: /workflow executor/i })).toBeInTheDocument();
 });
 
@@ -58,8 +59,13 @@ test("Settings on an older server (no /api/executor) has no executor section and
     "GET /api/repos": () => json([]),
     "GET /api/accounts": () => json({ max_concurrent_runs: 1, active_runs: 0, accounts: [] }),
   });
-  renderPage(<Settings />);
-  await screen.findByText(/Signed in through Tailscale as me@example.com/);
+  renderPage(
+    <>
+      <General />
+      <Advanced />
+    </>,
+  );
+  await screen.findByText("You're signed in as me@example.com via Tailscale.");
   await new Promise((r) => setTimeout(r, 30));
   expect(screen.queryByRole("region", { name: /workflow executor/i })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();

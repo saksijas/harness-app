@@ -1,8 +1,9 @@
-import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, refusalOf, unwrap } from "../api/client";
-import { usePersonas, useRepoSetup, useRepos } from "../api/queries";
+import { TEMPLATES } from "../lib/templates"; // repolish Task 24
+import { keys, usePersonas, useRepoSetup, useRepos } from "../api/queries";
 import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; // M4L Task 12
 import type { CreatedTask, Persona } from "../api/types";
 import { StackRequestForm } from "../components/StackRequestForm"; // M4b Task 16
@@ -43,19 +44,47 @@ function skillHint(
     : `, but ${name} cannot see it, so the persona's own skills are used.`;
 }
 
-export function NewTask() {
+// repolish Task 6: the form's fields can live in the sheet's provider, so a
+// closed sheet keeps the half-written task.
+export interface NewTaskDraft {
+  title: string;
+  repo: string;
+  body: string;
+  mode: Mode | null; // null: the ?mode= link, else Code
+  personaId: string;
+  draftId?: string; // repolish Task 24: an orchestrator draft this task replaces
+}
+export const EMPTY_DRAFT: NewTaskDraft = { title: "", repo: "", body: "", mode: null, personaId: "" };
+// end repolish Task 6
+
+export function NewTask({
+  onDone,
+  draft: sharedDraft,
+  setDraft: setSharedDraft,
+}: {
+  onDone?: (taskId: string) => void; // repolish Task 6
+  draft?: NewTaskDraft;
+  setDraft?: Dispatch<SetStateAction<NewTaskDraft>>;
+} = {}) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient(); // repolish Task 24
   const repos = useRepos();
   const personas = usePersonas(false);
-  const [title, setTitle] = useState("");
-  const [repo, setRepo] = useState("");
-  const [body, setBody] = useState("");
+  // repolish Task 6
+  const local = useState<NewTaskDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = sharedDraft && setSharedDraft ? [sharedDraft, setSharedDraft] : local;
+  const { title, repo, body, personaId } = draft;
+  const setTitle = (title: string) => setDraft((d) => ({ ...d, title }));
+  const setRepo = (repo: string) => setDraft((d) => ({ ...d, repo }));
+  const setBody = (body: string) => setDraft((d) => ({ ...d, body }));
+  const setPersonaId = (personaId: string) => setDraft((d) => ({ ...d, personaId }));
+  const setMode = (mode: Mode) => setDraft((d) => ({ ...d, mode }));
+  // end repolish Task 6
   // M4b final fix 7: `?mode=review_stack&prs=...` opens a prefilled stack request.
   const [params] = useSearchParams();
-  const [mode, setMode] = useState<Mode>(() =>
-    MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code",
-  );
-  const [personaId, setPersonaId] = useState("");
+  const mode: Mode =
+    draft.mode ??
+    (MODES.some((m) => m.value === params.get("mode")) ? (params.get("mode") as Mode) : "code");
   const choices = personasForMode(personas.data ?? [], mode);
   // A persona that left the list (archived, or another mode) is never sent;
   // the form says so (`lost`) instead of falling back silently.
@@ -98,9 +127,13 @@ export function NewTask() {
   );
   const [refused, setRefused] = useState<CreatedTask | null>(null);
   // end M4 Task 19
+  // repolish Task 24
+  const keptNote = useRef<string | null>(null);
+  const [draftNote, setDraftNote] = useState<{ text: string; taskId: string } | null>(null);
+  // end repolish Task 24
   const create = useMutation({
-    mutationFn: (then: Then) =>
-      unwrap(
+    mutationFn: async (then: Then) => {
+      const made = await unwrap(
         api.POST("/api/tasks", {
           body: {
             title: title.trim(),
@@ -121,7 +154,38 @@ export function NewTask() {
             queue: !deliver && then === "queue",
           },
         }),
-      ),
+      );
+      // repolish Task 24: there is no update endpoint, so editing an
+      // orchestrator's draft creates the edited task and closes the old one.
+      // It closes the original only if it is still a draft (it may have been
+      // started since), and the edit is spent either way: the id is dropped,
+      // so a later save can never cancel anything.
+      const original = draft.draftId;
+      if (original) {
+        setDraft((d) => ({ ...d, draftId: undefined }));
+        keptNote.current = null;
+        try {
+          const old = await unwrap(
+            api.GET("/api/tasks/{task_id}", { params: { path: { task_id: original } } }),
+          );
+          if (old.status === "draft") {
+            await unwrap(
+              api.POST("/api/tasks/{task_id}/close", {
+                params: { path: { task_id: original } },
+                body: { status: "cancelled" },
+              }),
+            );
+          } else {
+            keptNote.current = "The original draft was already started, so it was kept.";
+          }
+        } catch (error) {
+          keptNote.current = `The edited task was created, but the original draft could not be cancelled (${error instanceof Error ? error.message : "error"}).`;
+        }
+        void queryClient.invalidateQueries({ queryKey: keys.overview });
+      }
+      return made;
+      // end repolish Task 24
+    },
     onSuccess: (task: CreatedTask) => {
       // M4 Task 19: created, but its start was refused: say so here, with
       // the task's link (creating it again would duplicate it).
@@ -129,21 +193,51 @@ export function NewTask() {
         setRefused(task);
         return;
       }
-      void navigate(`/tasks/${task.id}`);
+      // repolish Task 24: say what happened to the original, without closing the sheet.
+      if (keptNote.current) {
+        setDraftNote({ text: keptNote.current, taskId: task.id });
+        setDraft(EMPTY_DRAFT);
+        return;
+      }
+      if (onDone) onDone(task.id); // repolish Task 6: only after the request resolved
+      else void navigate(`/tasks/${task.id}`);
     },
   });
   const ready = title.trim() !== "" && repoAlias !== "" && !noPersona;
   const refusal = refusalOf(create.error); // M4 Task 19
 
   return (
-    <section aria-labelledby="new-heading">
-      <h2 id="new-heading">New task</h2>
+    <section aria-labelledby={onDone ? undefined : "new-heading"} aria-label={onDone ? "New task" : undefined}>
+      {/* repolish Task 6 follow-up: in the sheet the Drawer.Title is the one heading */}
+      {!onDone && <h2 id="new-heading">New task</h2>}
       <form
         onSubmit={(event) => {
           event.preventDefault();
           if (ready) create.mutate("start");
         }}
       >
+        {/* repolish Task 24: templates, only while nothing is typed (R15). */}
+        {!stack && title === "" && body === "" && (
+          <div className="templates" role="group" aria-label="Templates">
+            {TEMPLATES.map((t) => (
+              <button
+                key={t.label}
+                type="button"
+                className="template-chip"
+                onClick={() => setDraft((d) => ({ ...d, title: t.title, body: t.body }))}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {draft.draftId && (
+          <p className="muted small">
+            Saving replaces the orchestrator's draft: it is closed as cancelled and this one is
+            created.
+          </p>
+        )}
+        {/* end repolish Task 24 */}
         {/* M4b Task 16: Review stack takes PR links instead (below). */}
         {!stack && (
           <>
@@ -273,6 +367,7 @@ export function NewTask() {
           What should the agent do?
           <textarea
             rows={8}
+            placeholder="Describe what you want done — the more context, the better" /* repolish Task 7 */
             maxLength={32000}
             value={body} onChange={(event) => setBody(event.target.value)} />
         </label>
@@ -312,6 +407,11 @@ export function NewTask() {
                 Fix: {refusal.fix}
               </>
             )}
+          </p>
+        )}
+        {draftNote && (
+          <p role="status">
+            {draftNote.text} <Link to={`/tasks/${draftNote.taskId}`}>Open the new task</Link>
           </p>
         )}
         {refused?.refused && (

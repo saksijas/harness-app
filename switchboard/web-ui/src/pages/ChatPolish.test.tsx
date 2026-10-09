@@ -154,18 +154,18 @@ test("the pill scrolls to the oldest pending card; a reply has a copy icon besid
   expect(document.querySelector(".hint")).toBeNull();
 });
 
-test("the Inbox at / has no chat and no Agents/Chat tabs, and a / d answer nothing", async () => {
+test("the Agents page has no chat and no Agents/Chat tabs, and a / d answer nothing", async () => {
   const calls = mockApi({
     "GET /api/overview": () => json(overview({})),
     "GET /api/inbox": () => json({ questions: [], runs: [] }),
     "GET /api/conversation": () => conversation([]),
     "GET /api/approvals": () => json({ cards: [approvalCard()], groups: [], notices: [] }),
   });
-  renderPage(<App />, { route: "/*" });
-  expect(await screen.findByRole("heading", { name: "Inbox" })).toBeInTheDocument();
+  renderPage(<App />, { path: "/agents", route: "/*" }); // repolish Task 4
+  expect(await screen.findByRole("heading", { name: "Agents" })).toBeInTheDocument();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.queryByPlaceholderText("Message the orchestrator…")).toBeNull();
-  expect(screen.getByRole("heading", { name: "Queue" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "New task" })).toBeInTheDocument(); // repolish Task 5; final fix (B-M2): a button
   await act(async () => {
     await userEvent.keyboard("ad");
   });

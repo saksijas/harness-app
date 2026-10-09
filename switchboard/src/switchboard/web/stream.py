@@ -32,6 +32,7 @@ from typing import Any
 from starlette.responses import StreamingResponse
 
 from switchboard.core.service import Core
+from switchboard.steps import step_dict  # repolish Task 8
 
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -99,7 +100,11 @@ class EventStreams:
                 events = self.core.events_after(after, self.batch)
                 for event in events:
                     after = event.id
-                    data = json.dumps(asdict(event), sort_keys=True)
+                    # repolish Task 8: the same step as the paged activity
+                    data = json.dumps(
+                        {**asdict(event), "step": step_dict(event)}, sort_keys=True
+                    )
+                    # end repolish Task 8
                     yield f"id: {event.id}\ndata: {data}\n\n"
                 now = self._monotonic()
                 if events:

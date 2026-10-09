@@ -431,6 +431,12 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end yolo mode
+    # repolish Task 18: notices (spec §13.2, R10). Null = chat.
+    (
+        12,
+        ("ALTER TABLE messages ADD COLUMN kind TEXT",),
+    ),
+    # end repolish Task 18
 ]
 
 

@@ -1,0 +1,460 @@
+"""The one Inbox (repolish spec §12.2, R6, R7).
+
+`inbox_items` is pure over Core reads plus `now`. Snooze, clear and restore
+are events on subject type "inbox" whose subject id is the item key; no table.
+Titles are plain sentences from fixed words, the role name and the task's
+short title: never a question body, a command or a path."""
+
+import json
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from switchboard.core.models import (
+    ACTIVE_RUN_STATUSES,
+    ROUTINE_KIND,
+    Question,
+    Run,
+    short_title,
+)
+from switchboard.core.service import Core
+from switchboard.status import role_name
+
+log = logging.getLogger(__name__)
+
+KEY_RE = re.compile(r"^[a-z_]+:[A-Za-z0-9_]+$")
+SNOOZE_MAX = timedelta(days=7)
+CLEARED_DAYS = timedelta(days=7)  # the Cleared filter's window
+UNCLEARABLE = frozenset({"approval", "question", "stuck"})
+SECTIONS = ("needs_you", "ready", "heads_up")
+KIND_ORDER = (
+    "approval", "question", "stuck", "delivery", "stack_review", "finished", "paused",
+)  # fmt: skip
+_EDIT_TOOLS = frozenset({"Edit", "MultiEdit", "Write", "NotebookEdit"})
+RATE_LIMIT = "run.runtime.rate_limit"
+
+
+class InboxKeyError(ValueError):
+    """A malformed key or an unusable snooze time (422)."""
+
+
+class InboxNotFound(LookupError):
+    """No current item has this key (404)."""
+
+
+class InboxNotClearable(ValueError):
+    """Approvals, questions and stuck runs are answered, never cleared (409)."""
+
+
+@dataclass(frozen=True)
+class InboxItem:
+    key: str
+    kind: str
+    section: str
+    title: str
+    detail: str
+    at: str
+    role: str | None
+    href: str
+    primary: str | None
+    run_id: str | None
+    question_id: str | None
+    task_id: str | None
+
+
+def _when(text: str) -> datetime:
+    """An ISO time as Core writes it (a zoneless one is UTC); raises on
+    anything else."""
+    at = datetime.fromisoformat(text)
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+def _latest(*times: str | None) -> str:
+    """The newest of `times`, normalised (raises when there is none)."""
+    got = [_when(t) for t in times if t]
+    if not got:
+        raise ValueError("no time")
+    return max(got).isoformat()
+
+
+def _approval_title(role: str | None, body: Any) -> str:
+    tool = body.get("tool") if isinstance(body, dict) else None
+    if tool == "Bash":
+        what = "run a command"
+    elif tool in _EDIT_TOOLS:
+        what = "edit files"
+    else:
+        what = "use a tool"
+    return f"{role_name(role)} wants to {what}"
+
+
+# repolish Task 15 fix round 1 (Ruling C24): a workflow question (no run, so no
+# role) says what waits; the kinds not named here keep the generic sentence.
+_GATE_TITLES = {"plan": "A plan is ready for your approval"}
+_FAILURE_TITLES = {"stalled": "Delivery stalled", "budget": "Over its budget"}
+
+
+def _workflow_title(q: Question) -> str | None:
+    """The fixed title of a workflow gate or failure, or None (generic)."""
+    if q.workflow_id is None:
+        return None
+    body = q.body if isinstance(q.body, dict) else {}
+    if q.kind == "approval":
+        return _GATE_TITLES.get(str(body.get("gate")))
+    if q.kind == "failure":
+        return _FAILURE_TITLES.get(str(body.get("error_kind")))
+    return None
+
+
+def _pr_detail(pr: Any) -> str:
+    """`PR #7 · draft, not approved` (fixed words and the number only)."""
+    if pr.not_approved:
+        state = "draft, not approved"
+    elif pr.draft:
+        state = "draft"
+    else:
+        state = "ready for review"
+    return f"PR #{int(pr.number)} · {state}"
+
+
+# end repolish Task 15 fix round 1
+
+
+def _guarded(
+    what: str, build: Callable[[], InboxItem | None], out: list[InboxItem]
+) -> None:
+    """One row: built and appended, or logged and skipped (never raised)."""
+    try:
+        item = build()
+    except Exception:
+        log.exception("inbox: %s skipped", what)
+        return
+    if item is not None:
+        out.append(item)
+
+
+_SECTION = {
+    "approval": "needs_you",
+    "question": "needs_you",
+    "stuck": "needs_you",
+    "delivery": "ready",
+    "stack_review": "ready",
+    "finished": "ready",
+    "paused": "heads_up",
+}
+
+
+def _item(kind: str, subject_id: str, title: str, **rest: Any) -> InboxItem:
+    """An item of `kind` keyed "<kind>:<subject id>", in its kind's section."""
+    key = f"{kind}:{subject_id}"
+    return InboxItem(key=key, kind=kind, section=_SECTION[kind], title=title, **rest)
+
+
+def _all(core: Core, now: datetime, *, needs_only: bool = False) -> list[InboxItem]:
+    """Every current item, before snoozes and clears. With `needs_only` (the
+    badge, on every overview poll) only what can be a Needs you item is read:
+    pending questions, their runs and failed runs."""
+    # repolish final fix (A-I1): titles only; the narrow path for the badge
+    titles = core.task_titles()
+    items: list[InboxItem] = []
+    # fix round 1 (review 1): a routine question is the orchestrator's until
+    # it is escalated to the operator (workflow/routine.py).
+    pending = [q for q in core.all_pending_questions() if not _orchestrators(q)]
+    if needs_only:
+        runs = {r.id: r for r in core.list_runs(statuses=("failed",))}
+        for q in pending:
+            if q.run_id and q.run_id not in runs:
+                try:
+                    runs[q.run_id] = core.get_run(q.run_id)
+                except Exception:  # a dangling run id: the row reads roleless
+                    log.exception("inbox: run %s of %s unreadable", q.run_id, q.id)
+    else:
+        runs = {r.id: r for r in core.list_runs()}
+    # end repolish final fix
+    # a failed run is explained by its failure question, pending or answered
+    explained = {q.run_id for q in pending if q.kind == "failure" and q.run_id}
+    explained |= {
+        row["run_id"]
+        for row in core.conn.execute(
+            "SELECT DISTINCT run_id FROM questions"
+            " WHERE kind = 'failure' AND status = 'answered'"
+        )
+    }
+    asking = {q.run_id for q in pending if q.run_id}
+
+    def detail_of(task_id: str | None) -> str:
+        return short_title(titles.get(task_id or "", "")) if task_id else ""
+
+    def question_item(q: Question) -> InboxItem:
+        run = runs.get(q.run_id) if q.run_id else None
+        role: str | None = run.role if run else None
+        task_id: str | None = run.task_id if run else None
+        if run is None and q.workflow_id is not None:
+            from switchboard.workflow import questions as wq
+
+            task_id = wq.task_of(core, q).id  # role stays None (spec §12.2)
+        escalated = None
+        if q.kind == ROUTINE_KIND:  # handed over: that is its newest activity
+            got = core.events_for("question", q.id)
+            escalated = max(
+                (e["at"] for e in got if e["kind"] == "question.escalated"),
+                default=None,
+            )
+        base: dict[str, Any] = dict(
+            at=_latest(
+                q.created_at, run.last_activity_at if run else None, escalated
+            ),
+            role=role, run_id=q.run_id, question_id=q.id, task_id=task_id,
+            href=f"/questions/{q.id}", detail=detail_of(task_id), primary="Answer",
+        )  # fmt: skip
+        who = role_name(role)
+        named = _workflow_title(q) if run is None else None  # repolish Task 15
+        if q.kind == "failure":
+            title = named or f"{who} stopped after an error"
+            return _item("stuck", q.id, title, **base)
+        if q.kind == "permission":
+            return _item("approval", q.id, _approval_title(role, q.body), **base)
+        return _item("question", q.id, named or f"{who} has a question", **base)
+
+    def run_item(r: Run) -> InboxItem | None:
+        common: dict[str, Any] = dict(
+            at=_latest(r.last_activity_at, r.created_at), role=r.role, run_id=r.id,
+            question_id=None, task_id=r.task_id, href=f"/runs/{r.id}",
+            detail=detail_of(r.task_id),
+        )  # fmt: skip
+        who = role_name(r.role)
+        if r.status == "failed" and r.id not in explained:
+            title = f"{who} stopped after an error"
+            return _item("stuck", r.id, title, primary=None, **common)
+        if r.status == "idle" and r.id not in asking:
+            title = f"{who} finished its turn"
+            return _item("finished", r.id, title, primary="Review", **common)
+        if r.status in ACTIVE_RUN_STATUSES and _paused(core, r.id, now):
+            title = f"{who} is paused until its usage limit resets"
+            return _item("paused", r.id, title, primary=None, **common)
+        return None
+
+    for q in pending:
+        _guarded(f"question {q.id}", lambda q=q: question_item(q), items)
+    for r in runs.values():
+        if needs_only and r.status != "failed":  # repolish final fix (A-I1)
+            continue
+        _guarded(f"run {r.id}", lambda r=r: run_item(r), items)
+    if needs_only:  # repolish final fix (A-I1): deliveries and reviews are Ready
+        return items
+    for d in _source("deliveries", _delivered, core):
+        _guarded(
+            f"delivery {d.task_id}",
+            lambda d=d: _item(
+                "delivery", d.task_id, f"PR ready: {short_title(d.title)}",
+                detail=_pr_detail(d.pr),  # repolish Task 15 fix round 1
+                at=_latest(d.delivered_at), role=None, href=f"/tasks/{d.task_id}",
+                primary="Review", run_id=None, question_id=None, task_id=d.task_id,
+            ),
+            items,
+        )  # fmt: skip
+    for s in _source("stack reviews", _stack_reviews, core):
+        _guarded(
+            f"stack review {s.id}",
+            lambda s=s: _item(
+                "stack_review", s.id, "Stack review finished", detail=_stack_detail(s),
+                at=_latest(s.latest.taken_at if s.latest else s.created_at),
+                role="stack_review", href=f"/stack-reviews/{s.id}", primary="Review",
+                run_id=None, question_id=None, task_id=None,
+            ),
+            items,
+        )  # fmt: skip
+    return items
+
+
+def _orchestrators(q: Question) -> bool:
+    """A pending routine question the orchestrator still owns."""
+    body = q.body if isinstance(q.body, dict) else {}
+    return q.kind == ROUTINE_KIND and body.get("escalated") is not True
+
+
+def _source(what: str, read: Callable[[Core], list[Any]], core: Core) -> list[Any]:
+    """One source of items; a failing one is logged and left out."""
+    try:
+        return read(core)
+    except Exception:
+        log.exception("inbox: %s skipped", what)
+        return []
+
+
+def _stack_detail(s: Any) -> str:
+    """`octo/app #12, #13`: the repo and its PR numbers (no free text)."""
+    numbers = ", ".join(f"#{n}" for n in s.numbers if isinstance(n, int))
+    # repolish Task 15 fix round 1: the findings and a stale state, as the
+    # old row had them (`octo/app #12, #13 · 2 findings (1 critical) · stale`)
+    parts = [f"{s.repo_slug} {numbers}".strip()]
+    latest = s.latest
+    if latest is not None:
+        n = int(latest.findings)
+        found = f"{n} finding{'' if n == 1 else 's'}"
+        if latest.critical:
+            found += f" ({int(latest.critical)} critical)"
+        parts.append(found)
+        if latest.freshness == "stale":
+            parts.append("stale")
+    return " · ".join(parts)
+    # end repolish Task 15 fix round 1
+
+
+def _paused(core: Core, run_id: str, now: datetime) -> bool:
+    """The run's latest rate-limit event is a rejection whose `resets_at`
+    (epoch seconds) is still in the future, or not a usable number (paused,
+    time unknown)."""
+    # repolish final fix (A-I1): the latest rate-limit event only (indexed)
+    row = core.conn.execute(
+        "SELECT data_json FROM events WHERE subject_type = 'run'"
+        " AND subject_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
+        (run_id, RATE_LIMIT),
+    ).fetchone()
+    latest = json.loads(row["data_json"] or "{}") if row is not None else None
+    # end repolish final fix
+    if not isinstance(latest, dict) or latest.get("status") != "rejected":
+        return False
+    at = latest.get("resets_at")
+    if not isinstance(at, int) or isinstance(at, bool):
+        return True
+    return at > now.timestamp()
+
+
+def _delivered(core: Core) -> list[Any]:
+    from switchboard.web.workflow_api import delivered
+
+    return delivered(core)
+
+
+def _stack_reviews(core: Core) -> list[Any]:
+    from switchboard.web.stack_api import inbox_items as stack_items
+
+    return stack_items(core)
+
+
+def _state(core: Core, keys: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    """Per key: its latest inbox.* event (kind, at, until); with `keys`, for
+    those keys only (repolish final fix, A-I1)."""
+    out: dict[str, dict[str, Any]] = {}
+    if keys is None:
+        rows = list(
+            core.conn.execute(
+                "SELECT subject_id, kind, at, data_json FROM events"
+                " WHERE subject_type = 'inbox' ORDER BY id"
+            )
+        )
+    else:
+        rows = []
+        for i in range(0, len(keys), 500):  # old SQLite caps bound variables
+            chunk = keys[i : i + 500]
+            marks = ",".join("?" for _ in chunk)
+            rows += core.conn.execute(
+                "SELECT id, subject_id, kind, at, data_json FROM events"
+                f" WHERE subject_type = 'inbox' AND subject_id IN ({marks})",
+                chunk,
+            ).fetchall()
+        rows.sort(key=lambda r: r["id"])
+    for row in rows:
+        data = json.loads(row["data_json"] or "{}")
+        out[row["subject_id"]] = {
+            "kind": row["kind"],
+            "at": row["at"],
+            "until": data.get("until"),
+        }
+    return out
+
+
+def _visible(
+    item: InboxItem, st: dict[str, Any] | None, now: datetime, cleared: bool
+) -> bool:
+    try:
+        if st is None or st["kind"] == "inbox.restored":
+            return not cleared
+        # a clear or a snooze ends at the item's newer activity (fix round 1)
+        fresh = _when(item.at) > _when(st["at"])
+        if st["kind"] == "inbox.cleared":
+            if fresh:
+                return not cleared
+            return cleared and _when(st["at"]) > now - CLEARED_DAYS
+        # snoozed: in force until `until`, or until newer activity
+        in_force = _when(st["until"]) > now and not fresh
+        return not in_force and not cleared
+    except (TypeError, ValueError, KeyError):
+        log.exception("inbox: bad state for %s ignored", item.key)
+        return not cleared
+
+
+def _sorted(items: list[InboxItem]) -> list[InboxItem]:
+    items = sorted(items, key=lambda i: _when(i.at), reverse=True)
+    return sorted(
+        items, key=lambda i: (SECTIONS.index(i.section), KIND_ORDER.index(i.kind))
+    )
+
+
+def inbox_items(core: Core, *, now: datetime, cleared: bool = False) -> list[InboxItem]:
+    """The visible items (or, with `cleared`, the items cleared in the last
+    7 days): section, then kind, then newest first."""
+    st = _state(core)
+    return _sorted(
+        [i for i in _all(core, now) if _visible(i, st.get(i.key), now, cleared)]
+    )
+
+
+def needs_you_count(core: Core, *, now: datetime) -> int:
+    """Needs-you items not snoozed: the tab badge."""
+    # repolish final fix (A-I1): the same rule as inbox_items, over the narrow
+    # read (no deliveries, reviews, idle or active runs; inbox state by key)
+    items = [i for i in _all(core, now, needs_only=True) if i.section == "needs_you"]
+    st = _state(core, [i.key for i in items])
+    return sum(1 for i in items if _visible(i, st.get(i.key), now, cleared=False))
+    # end repolish final fix
+
+
+def _find(core: Core, key: str, now: datetime) -> InboxItem:
+    if not KEY_RE.match(key):
+        raise InboxKeyError("That is not an inbox item key.")
+    for i in _all(core, now):
+        if i.key == key:
+            return i
+    raise InboxNotFound(key)
+
+
+def snooze(core: Core, key: str, until: datetime, *, now: datetime) -> datetime:
+    """Hide the item until `until` (at most 7 days ahead) or its next
+    activity; the effective `until`."""
+    _find(core, key, now)
+    if until.tzinfo is None:
+        raise InboxKeyError("until needs a time zone")
+    if until <= now:
+        raise InboxKeyError("until is in the past")
+    until = min(until, now + SNOOZE_MAX)
+    core.record_event("inbox", key, "inbox.snoozed", until=until.isoformat())
+    return until
+
+
+def clear(core: Core, key: str, *, now: datetime) -> None:
+    """Done with it: hidden until restored or until newer activity. A clear
+    of an item still cleared is a no-op."""
+    item = _find(core, key, now)
+    if item.kind in UNCLEARABLE:
+        raise InboxNotClearable(key)
+    st = _state(core).get(key)
+    if (
+        st is not None
+        and st["kind"] == "inbox.cleared"
+        and not _visible(item, st, now, cleared=False)
+    ):
+        return  # still cleared
+    core.record_event("inbox", key, "inbox.cleared")
+
+
+def restore(core: Core, key: str, *, now: datetime) -> None:
+    """Undo a snooze or a clear; a no-op when there is none."""
+    _find(core, key, now)
+    if (_state(core).get(key) or {}).get("kind") in (None, "inbox.restored"):
+        return
+    core.record_event("inbox", key, "inbox.restored")

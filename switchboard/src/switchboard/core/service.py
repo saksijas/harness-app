@@ -5,6 +5,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace  # repolish Task 24
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -141,6 +142,7 @@ class Core:
         mode: str = "code",
         persona_id: str | None = None,
         workflow: str = "manual",  # M4 Task 1
+        origin: str | None = None,  # repolish Task 24
     ) -> Task:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}; one of {list(MODES)}")
@@ -159,6 +161,7 @@ class Core:
                 mode=mode,
                 persona_id=persona_id,
                 workflow=workflow,
+                origin=origin,  # repolish Task 24
             )
         # end M4 Task 1
         return self.get_task(task_id)
@@ -177,6 +180,7 @@ class Core:
         mode: str,
         persona_id: str | None,
         workflow: str,
+        origin: str | None = None,  # repolish Task 24
     ) -> None:
         """Inside a transaction (intake writes the task, its workflow and its
         brief in one). Same row and event as create_task always wrote."""
@@ -221,7 +225,33 @@ class Core:
             mode=mode,
             persona_id=persona_id,
             workflow=workflow,
+            # repolish Task 24: who made the task; older events carry none.
+            **({"origin": origin} if origin else {}),
+            # end repolish Task 24
         )
+
+    # repolish Task 24 (Ruling C25): origins are "orchestrator", "dashboard",
+    # "linear", "workflow" and "telegram". "telegram" is valid but unused
+    # today: Telegram messages go through the orchestrator, so the tasks it
+    # makes read "orchestrator".
+    def task_origins(self, ids: list[str]) -> dict[str, str | None]:
+        """The `origin` each task's `task.created` event recorded (None for
+        tasks created before origins existed), one query for all `ids`."""
+        out: dict[str, str | None] = {}
+        for i in range(0, len(ids), 500):  # old SQLite caps bound variables
+            chunk = ids[i : i + 500]
+            marks = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                "SELECT subject_id, data_json FROM events "
+                f"WHERE subject_type = 'task' AND kind = 'task.created' "
+                f"AND subject_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for r in rows:
+                out[r["subject_id"]] = json.loads(r["data_json"]).get("origin")
+        return out
+
+    # end repolish Task 24
 
     # end M4 Task 1
 
@@ -231,7 +261,19 @@ class Core:
         ).fetchone()
         if row is None:
             raise NotFound(task_id)
-        return Task.from_row(row)
+        # repolish Task 24
+        return replace(
+            Task.from_row(row), origin=self.task_origins([task_id]).get(task_id)
+        )
+        # end repolish Task 24
+
+    # repolish final fix (A-I1): titles only, for the hot overview poll
+    def task_titles(self) -> dict[str, str]:
+        """Every task's title by id (no origins, no full rows)."""
+        rows = self.conn.execute("SELECT id, title FROM tasks")
+        return {row["id"]: row["title"] for row in rows}
+
+    # end repolish final fix
 
     def list_tasks(self, statuses: tuple[str, ...] | None = None) -> list[Task]:
         if statuses:
@@ -243,7 +285,11 @@ class Core:
             )
         else:
             rows = self.conn.execute("SELECT * FROM tasks ORDER BY created_at DESC")
-        return [Task.from_row(row) for row in rows]
+        # repolish Task 24: one query for every task's origin.
+        tasks = [Task.from_row(row) for row in rows]
+        origins = self.task_origins([t.id for t in tasks])
+        return [replace(t, origin=origins.get(t.id)) for t in tasks]
+        # end repolish Task 24
 
     def queue_task(self, task_id: str) -> Task:
         _refuse_closed(self.get_task(task_id))  # M4 Task 11a fixes
@@ -555,6 +601,23 @@ class Core:
             )
             self._event("run", run_id, "run.tool", tool=tool, summary=summary)
 
+    # repolish Task 9
+    def record_run_plan(self, run_id: str, items: list[dict[str, str]]) -> None:
+        """The run's latest plan (cleaned TodoWrite items, switchboard.steps)."""
+        with self.tx():
+            self._event("run", run_id, "run.plan", items=items)
+
+    def latest_run_plan(self, run_id: str) -> list[dict[str, str]] | None:
+        row = self.conn.execute(
+            "SELECT data_json FROM events "
+            "WHERE subject_type = 'run' AND subject_id = ? "
+            "AND kind = 'run.plan' ORDER BY id DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        return json.loads(row["data_json"])["items"] if row else None
+
+    # end repolish Task 9
+
     # --- execution reservations ------------------------------------------
 
     def held_reservation(self, task_id: str) -> Reservation | None:
@@ -845,13 +908,23 @@ class Core:
         return [Event.from_row(r) for r in reversed(rows)]
 
     def latest_run_activity(self, run_id: str) -> Event | None:
-        """The run's newest assistant text or tool call."""
-        row = self.conn.execute(
+        """The run's newest assistant text or tool call whose step shows (a
+        TodoWrite or an empty line is hidden, so it never blanks the note)."""
+        # repolish final fix (A-m4): the latest NON-hidden step (spec 13.1),
+        # looking back a bounded number of rows
+        from switchboard.steps import step_for
+
+        rows = self.conn.execute(
             "SELECT * FROM events WHERE subject_type = 'run' AND subject_id = ?"
-            " AND kind IN ('run.message', 'run.tool') ORDER BY id DESC LIMIT 1",
+            " AND kind IN ('run.message', 'run.tool') ORDER BY id DESC LIMIT 50",
             (run_id,),
-        ).fetchone()
-        return Event.from_row(row) if row else None
+        )
+        for row in rows:
+            event = Event.from_row(row)
+            if step_for(event).kind != "hidden":
+                return event
+        return None
+        # end repolish final fix
 
     def record_event(
         self, subject_type: str, subject_id: str, event_kind: str, **data: Any
@@ -868,10 +941,11 @@ class Core:
         text: str,
         *,
         question_id: str | None = None,
+        kind: str | None = None,  # repolish Task 18
     ) -> Message:
         with self.tx():
             message_id = self._record_message_tx(  # M4 Task 1
-                direction, channel, text, question_id=question_id
+                direction, channel, text, question_id=question_id, kind=kind
             )
         return self.get_message(message_id)
 
@@ -883,6 +957,7 @@ class Core:
         text: str,
         *,
         question_id: str | None = None,
+        kind: str | None = None,  # repolish Task 18
     ) -> str:
         """Inside a transaction: the same insert and event record_message
         always wrote. Returns the message id."""
@@ -895,8 +970,8 @@ class Core:
         message_id = new_id("m")
         self.conn.execute(
             "INSERT INTO messages (id, direction, channel, text, question_id,"
-            " created_at) VALUES (?,?,?,?,?,?)",
-            (message_id, direction, channel, text, question_id, self.now()),
+            " created_at, kind) VALUES (?,?,?,?,?,?,?)",  # repolish Task 18
+            (message_id, direction, channel, text, question_id, self.now(), kind),
         )
         # Not a state transition: this row only tells the live stream that
         # the conversation changed (the text stays in messages).
@@ -906,6 +981,7 @@ class Core:
             "message.recorded",
             direction=direction,
             channel=channel,
+            kind=kind,  # repolish Task 18
         )
         return message_id
 

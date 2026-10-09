@@ -1,4 +1,5 @@
 import asyncio
+import logging  # repolish final fix (A-m3)
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -35,7 +36,9 @@ from switchboard.core.service import (  # M4 Task 11b fixes: TaskClosedError
     TaskClosedError,
 )
 from switchboard.core.snapshot import OPEN_RUN_STATUSES
+from switchboard.inbox import needs_you_count  # repolish Task 14
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
+from switchboard.steps import step_dict  # repolish Task 8
 from switchboard.web import executor_api as xapi  # M5 Task 9
 from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import linear_api  # M4L Task 11
@@ -176,7 +179,7 @@ async def start_or_409(manager: RunManager, task_id: str) -> Run | None:
 
 
 def event_out(event: Event) -> EventOut:
-    return EventOut(**asdict(event))
+    return EventOut(**asdict(event), step=step_dict(event))  # repolish Task 8
 
 
 def api_router(
@@ -280,10 +283,29 @@ def api_router(
             stack_reviews=sapi.inbox_items(core),  # M4b Task 12
         )
 
+    # repolish Task 16: the run page's heartbeat, one number.
+    def quiet_minutes(run_id: str) -> int | None:
+        hb = hapi.run_heartbeat(core, manager.config.settings, run_id)
+        return hb.minutes_since_output if hb else None
+
+    # end repolish Task 16
+
+    # repolish final fix (A-m3): an Inbox error never 500s the main poll
+    def badge() -> int:
+        try:
+            return needs_you_count(core, now=core.clock())
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "overview: the needs-you count failed; showing 0"
+            )
+            return 0
+
+    # end repolish final fix
+
     @router.get("/overview")
     async def overview() -> OverviewOut:
         last_event_id = core.last_event_id()  # before the reads: no gap
-        titles = {t.id: t.title for t in core.list_tasks()}
+        titles = core.task_titles()  # repolish final fix (A-I1)
         pending = {q.run_id: q.id for q in core.pending_questions()}
         runs = [
             ActiveRunOut(
@@ -293,6 +315,9 @@ def api_router(
                     event_out(e) if (e := core.latest_run_activity(r.id)) else None
                 ),
                 pending_question_id=pending.get(r.id),
+                # repolish Task 16
+                minutes_since_output=quiet_minutes(r.id),
+                # end repolish Task 16
             )
             for r in core.list_runs(statuses=OPEN_RUN_STATUSES)[:50]
         ]
@@ -302,6 +327,9 @@ def api_router(
             runs=runs,
             pending_questions=len(pending),
             last_event_id=last_event_id,
+            # repolish Task 14: the tab badge's count.
+            needs_you=badge(),  # repolish final fix (A-m3)
+            # end repolish Task 14
         )
 
     @router.get("/tasks")
@@ -343,6 +371,7 @@ def api_router(
             mode=body.mode,
             persona_id=persona.id if persona else None,
             queued=body.queue and not body.start,
+            origin="dashboard",  # repolish Task 24
         )
         note = None
         if body.start:
@@ -570,6 +599,7 @@ def api_router(
             # M4R Task 13: the heartbeat line (Task 5's snapshot).
             heartbeat=hapi.run_heartbeat(core, manager.config.settings, run_id),
             # end M4R Task 13
+            plan=core.latest_run_plan(run_id),  # repolish Task 9
         )
 
     @router.get("/runs/{run_id}/activity")
@@ -825,6 +855,11 @@ def api_router(
 
     router.include_router(approvals_router(manager))
     # end chat approvals
+    # repolish Task 14: the one Inbox's items, snooze, clear and restore.
+    from switchboard.web.inbox_api import inbox_router
+
+    router.include_router(inbox_router(core))
+    # end repolish Task 14
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)

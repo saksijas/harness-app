@@ -6,7 +6,11 @@ import { keys, useTask } from "../api/queries";
 import { AlertIcon, RefreshIcon } from "./icons";
 import type { Question } from "../api/types";
 import actionLabels from "../../../src/switchboard/channels/action_labels.json";
-import { useHotkeys } from "../lib/hotkeys";
+import { type HotkeyInfo, useHotkeys } from "../lib/hotkeys";
+// repolish final fix
+const QUESTION_KEYS: HotkeyInfo = { scope: "question", labels: { a: "Allow this question", d: "Deny this question" } };
+// end repolish final fix
+import { ActionCard, MAX_CHOICES, resolvedText } from "./ActionCard"; // repolish Task 19
 // M4R Task 13
 import {
   CAP_KINDS,
@@ -71,7 +75,7 @@ export function questionLabel(question: Question): string {
     workflowTitle(question) || // M4 Task 19
     runTitle(question) || // M4R Task 13
     TITLES[question.kind] ||
-    question.kind
+    "A question" // repolish final fix (B-M4): never the raw kind
   );
 }
 
@@ -156,7 +160,7 @@ export function QuestionCard({
   const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
   const yesNo = !workflow && (question.kind === "permission" || question.kind === "approval");
   const title =
-    workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? question.kind; // M4R Task 13: runTitle
+    workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? "A question"; // M4R Task 13: runTitle; repolish final fix (B-M4)
   // M4R Task 13: a stall or cap question's own lines (as Telegram's).
   const m4r = question.kind === "failure" ? failureLines(body, !workflow) : null;
   // end M4 Task 19
@@ -170,7 +174,9 @@ export function QuestionCard({
   };
   const decide = (allow: boolean) =>
     send({ allow, message: reason.trim() || (allow ? "" : DENIED) });
-  useHotkeys({ a: () => decide(true), d: () => decide(false) }, focused && yesNo && pending);
+  // repolish final fix: on the registry, so one dispatch decides ("g a" never allows)
+  useHotkeys({ a: () => decide(true), d: () => decide(false) }, focused && yesNo && pending, QUESTION_KEYS);
+  // end repolish final fix
 
   return (
     <article
@@ -192,12 +198,12 @@ export function QuestionCard({
         {/* M4 Task 9: a workflow question has no run; it links its task. */}
         {showRunLink && question.run_id && (
           <Link className="muted small" to={`/runs/${question.run_id}`}>
-            run {question.run_id}
+            Open run
           </Link>
         )}
         {showRunLink && !question.run_id && question.task_id && (
           <Link className="muted small" to={`/tasks/${question.task_id}`}>
-            {question.task_title ?? question.task_id}
+            {question.task_title ?? "Open task"}
           </Link>
         )}
         {/* end M4 Task 9 */}
@@ -1057,3 +1063,130 @@ function HookFacts({ body }: { body: Body }) {
   );
 }
 // end M4R Task 13
+
+// repolish Task 19: the chat variant through the one card frame (spec
+// §13.3). The answers are the page card's own (same shapes, the same
+// confirmations, the same 409 line); only what fits in one tap is a choice.
+// A question with more than three choices shows the first two plus "More…",
+// which opens the question page; one that needs typing (a routine answer, a
+// multi-part decision) links there too. Answered, it is one line.
+
+interface ChatChoice {
+  label: string;
+  answer: Answer;
+  tone?: "primary" | "danger";
+  confirm?: string;
+}
+
+/** Every answer the chat card could offer, and whether all of them fit in
+ * one tap (an account pick, free text or a multi-part form do not). */
+function chatChoices(question: Question): { choices: ChatChoice[]; complete: boolean } {
+  const body = question.body;
+  const workflow = !question.run_id && Boolean(question.workflow_id);
+  const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
+  if (!workflow && (question.kind === "permission" || question.kind === "approval")) {
+    return {
+      choices: [
+        { label: "Allow", tone: "primary", answer: { allow: true, message: "" } },
+        { label: "Deny", tone: "danger", answer: { allow: false, message: DENIED } },
+      ],
+      complete: true,
+    };
+  }
+  if (question.kind === "failure" && !workflow) {
+    const own = labelSet(body) !== undefined;
+    const all = failureActions(body).filter((a) => a !== RETRY_OTHER || otherAccounts(body).length > 0);
+    const tappable = all.filter((a) => a !== RETRY_OTHER);
+    return {
+      choices: tappable.map((action) => ({
+        label: own ? labelFor(action, { body }) : actionLabel(action),
+        tone: own && action === str(body.recommended) ? "primary" : undefined,
+        answer: { action },
+      })),
+      complete: tappable.length === all.length,
+    };
+  }
+  if (workflow && (question.kind === "failure" || gate === "agent_config" || gate === "stack_config")) {
+    const stack = isStackQuestion(question) || gate === "stack_config";
+    const confirm = stack ? STACK_CONFIRM : CONFIRM;
+    const kind = stack ? "review_stack" : undefined;
+    return {
+      choices: failureActions(body).map((action) => ({
+        label: actionLabel(action, kind, body),
+        tone: action === "cancel" ? "danger" : recommendedClass(body, action) === "primary" ? "primary" : undefined,
+        answer: { action },
+        confirm: confirm[action],
+      })),
+      complete: true,
+    };
+  }
+  if (question.kind === "decision") {
+    const qs = decisionQuestions(body);
+    const one = qs.length === 1 && !qs[0]!.multiSelect ? qs[0]! : null;
+    if (!one || !one.options?.length) return { choices: [], complete: false };
+    return {
+      choices: one.options.map((o) => ({ label: o.label, answer: { answers: { [one.question]: o.label } } })),
+      complete: true,
+    };
+  }
+  return { choices: [], complete: gate === "plan" };
+}
+
+function ChatQuestionBody({ question }: { question: Question }) {
+  const body = question.body;
+  const workflow = !question.run_id && Boolean(question.workflow_id);
+  const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
+  const m4r = question.kind === "failure" ? failureLines(body, !workflow) : null;
+  return (
+    <>
+      {question.task_id && question.task_title && <p className="muted small">{question.task_title}</p>}
+      {!workflow && (question.kind === "permission" || question.kind === "approval") && <ToolRequest body={body} />}
+      {question.kind === "failure" && m4r && <FailureFacts facts={m4r} />}
+      {question.kind === "failure" && !m4r && !workflow && <Failure body={body} />}
+      {question.kind === "failure" && workflow && str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
+      {gate === "plan" && <PlanGate question={question} />}
+      {(gate === "agent_config" || gate === "stack_config") && <AgentConfig body={body} />}
+      {question.kind === "routine" && <Routine body={body} />}
+      {question.kind === "decision" &&
+        decisionQuestions(body).map((q, i) => <p key={i}>{q.question}</p>)}
+    </>
+  );
+}
+
+export function ChatQuestionCard({ question }: { question: Question }) {
+  const answer = useAnswer(question.id);
+  const pending = question.status === "pending";
+  const busy = answer.isPending || answer.isSuccess;
+  const title = workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? question.kind;
+  const { choices, complete } = chatChoices(question);
+  const page = `/questions/${question.id}`;
+  const fits = complete && choices.length <= MAX_CHOICES;
+  const shown = fits ? choices : choices.slice(0, MAX_CHOICES - 1);
+  const more = fits ? [] : [{ label: shown.length ? "More…" : "Answer…", href: page }];
+  const choose = (c: ChatChoice) => {
+    if (!pending || busy) return;
+    if (c.confirm && !window.confirm(c.confirm)) return;
+    answer.mutate(c.answer);
+  };
+  return (
+    <div className="question-wrap" data-question-id={question.id}>
+      <ActionCard
+        kind="question"
+        avatar={{ role: null, status: pending ? "needs_you" : "done" }}
+        title={title}
+        body={<ChatQuestionBody question={question} />}
+        choices={shown.map((c) => ({ label: c.label, tone: c.tone, onChoose: () => choose(c) }))}
+        more={more}
+        resolved={
+          pending ? undefined : { text: resolvedText(question), at: question.answered_at ?? question.created_at }
+        }
+      />
+      {answer.error && (
+        <p role="alert" className="error">
+          {answerErrorMessage(answer.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+// end repolish Task 19

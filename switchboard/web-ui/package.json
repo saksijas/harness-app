@@ -20,14 +20,19 @@
     "e2e:m4l": "pnpm run build && playwright test -c playwright.m4l.config.ts",
     "e2e:m4b": "pnpm run build && playwright test -c playwright.m4b.config.ts",
     "e2e:m4r": "pnpm run build && playwright test -c playwright.m4r.config.ts",
-    "e2e:m5": "pnpm run build && playwright test -c playwright.m5.config.ts"
+    "e2e:m5": "pnpm run build && playwright test -c playwright.m5.config.ts",
+    "e2e:rp": "pnpm run build && playwright test -c playwright.rp.config.ts"
   },
   "dependencies": {
+    "@radix-ui/react-dialog": "1.1.23",
     "@tanstack/react-query": "5.104.0",
+    "cmdk": "1.1.1",
     "openapi-fetch": "0.17.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-router": "8.4.0"
+    "react-router": "8.4.0",
+    "sonner": "2.0.8",
+    "vaul": "1.1.2"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

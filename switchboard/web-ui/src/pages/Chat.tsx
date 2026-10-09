@@ -1,23 +1,30 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api, unwrap } from "../api/client";
-import { keys, useApprovals, useConversation, useInbox } from "../api/queries";
+import { keys, useApprovals, useConversation, useInbox, useOverview } from "../api/queries";
 import type {
   ApprovalCardData,
   ApprovalGroupData,
   Approvals,
   Message,
+  Overview, // repolish Task 20
   Question,
 } from "../api/types";
 // chat approvals
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
-import { QuestionCard } from "../components/QuestionCard";
+import { ChatQuestionCard } from "../components/QuestionCard"; // repolish Task 19: the chat variant
 import { ArrowDownIcon, HelpCircleIcon, SearchIcon } from "../components/icons";
-import { useHotkeys } from "../lib/hotkeys";
+import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys"; // repolish Task 25
+// repolish Task 25
+const CHAT_KEYS: HotkeyInfo = { scope: "chat", labels: { a: "Allow the newest approval", d: "Deny the newest approval" } };
+// end repolish Task 25
 // end chat approvals
 import { ChatSearch } from "../components/chat/ChatSearch";
 import { Composer } from "../components/chat/Composer";
 import { type MessageView, MessageRow } from "../components/chat/MessageRow";
+import { NoticePill } from "../components/NoticePill"; // repolish Task 18
+import { WorkingIndicator } from "../components/WorkingIndicator"; // repolish Task 20
+import { toolLine } from "../components/orchestratorTools"; // repolish Task 20
 import { useThreadScroll } from "../components/chat/useThreadScroll";
 import { type Entry, buildRows, foldProtected, openingTarget, shouldFold } from "../lib/chatModel";
 import { readSeen, writeSeen } from "../lib/chatSeen";
@@ -30,8 +37,12 @@ import {
   sendPosted,
 } from "../lib/chatSend";
 import { dayKey } from "../lib/chatTime";
-import { describeEvent } from "../lib/format";
 import { useLiveEvents } from "../live/LiveEvents";
+// repolish Task 19
+import { useNavigate } from "react-router";
+import { ActionCard, deliveryCards } from "../components/ActionCard";
+import { TaskDraftCard } from "../components/TaskDraftCard"; // repolish Task 24
+// end repolish Task 19
 
 /** The orchestrator conversation (Telegram and dashboard messages alike).
  * Message text is untrusted: your own is React text; the orchestrator's goes
@@ -44,19 +55,27 @@ import { useLiveEvents } from "../live/LiveEvents";
  * confirmations and the other questions waiting on the operator. `a` / `d`
  * answer the newest pending card while the composer is empty and not
  * focused. */
-export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
+export function Chat() { // repolish final fix: the unused headerExtra prop is gone
   const client = useQueryClient();
   const conversation = useConversation();
   const [text, setText] = useState("");
+  // repolish Task 19: delivery cards open a task and fill the composer.
+  const navigate = useNavigate();
+  const chatRef = useRef<HTMLElement>(null);
+  // end repolish Task 19
   // Every message seen, by id, in conversation order: each latest-page
   // refetch and each older page is merged in, so a message that slides out
   // of the latest page (the boundary after "Load older") stays on screen.
   const [thread, setThread] = useState<Thread>(EMPTY);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
-  const [working, setWorking] = useState<string | null>(null);
+  // repolish Task 20: the latest operator send and what the orchestrator did since.
+  const [turn, setTurn] = useState<Turn | null>(null);
+  const markRef = useRef(0); // highest live event id seen
+  // end repolish Task 20
   // chat approvals: the cards (Core's), other operator questions, notices
   const approvals = useApprovals();
   const inbox = useInbox();
+  const overview = useOverview(); // repolish Task 24
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const items = approvalItems(approvals.data, inbox.data?.questions ?? [], expanded);
   const newest = newestPending(items);
@@ -83,29 +102,31 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (newest && !hotkey.isPending) hotkey.mutate({ target: newest, allow });
   };
   // useHotkeys ignores keys typed into the composer (or any field).
-  useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && newest !== null);
+  useHotkeys({ a: () => press(true), d: () => press(false) }, text === "" && newest !== null, CHAT_KEYS); // repolish Task 25
   // end chat approvals
   const head = conversation.data?.messages;
   useEffect(() => {
     if (head) setThread((current) => merge(current, head, "newer"));
   }, [head]);
 
-  // "Working: <tool>" while the orchestrator acts. Its reply ends the turn;
-  // the reply_to_user tool event lands after the reply's message, so it must
-  // clear the line too, and a silent turn clears it after a minute.
+  // repolish Task 20: this turn's steps are the orchestrator.tool events since
+  // the send. Its reply ends the turn; the reply_to_user tool event lands
+  // after the reply's message and is not a step.
   useLiveEvents((event) => {
-    if (event.kind === "orchestrator.tool") {
-      setWorking(event.data.tool === "reply_to_user" ? null : describeEvent(event));
+    if (event.kind === "orchestrator.tool" && event.data.tool !== "reply_to_user") {
+      const line = toolLine(event.data.tool); // ruling C19: fixed sentences, no ids
+      const id = event.id;
+      // only this turn's steps: ids above the high-water mark taken at the send
+      // (server ids, so a skewed browser clock cannot matter)
+      setTurn((t) =>
+        t && t.replyAt === null && id > t.mark
+          ? { ...t, lines: [...t.lines, line], lastEventAt: Date.now() }
+          : t,
+      );
     }
-    if (event.kind === "message.recorded" && event.data.direction === "orch_to_user") {
-      setWorking(null);
-    }
+    markRef.current = Math.max(markRef.current, event.id);
   });
-  useEffect(() => {
-    if (working === null) return;
-    const timer = setTimeout(() => setWorking(null), 60_000);
-    return () => clearTimeout(timer);
-  }, [working]);
+  // end repolish Task 20
 
   const loadOlder = useMutation({
     mutationFn: (before: string) =>
@@ -124,6 +145,38 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     [thread, page?.messages],
   );
 
+  // repolish Task 20: a refetch that shows a reply newer than the send ends the
+  // turn even when the stream missed its message.recorded.
+  // Server data only: the operator's own message (not seen at send) gives the
+  // start; the reply is an orchestrator message not seen at send, created at or
+  // after it. "Worked for" is the difference of those two server timestamps.
+  useEffect(() => {
+    setTurn((t) => {
+      if (!t || t.replyAt !== null) return t;
+      const mine = shown.find(
+        (m) => m.direction === "user_to_orch" && !t.seen.has(m.id) && m.text === t.text,
+      );
+      const sentAt = mine ? Date.parse(mine.created_at) : t.serverSentAt;
+      // repolish final fix (B-I2): a notice is not a reply, and no reply is
+      // taken before the operator's own copy gives the start (the 60 s
+      // "No reply yet" exit covers a missed copy).
+      const reply =
+        sentAt === null
+          ? undefined
+          : shown.find(
+              (m) =>
+                m.direction === "orch_to_user" &&
+                m.kind !== "notice" &&
+                !t.seen.has(m.id) &&
+                Date.parse(m.created_at) >= sentAt,
+            );
+      // end repolish final fix
+      if (reply) return { ...t, serverSentAt: sentAt, replyAt: Date.parse(reply.created_at) };
+      return sentAt === t.serverSentAt ? t : { ...t, serverSentAt: sentAt };
+    });
+  }, [shown]);
+  // end repolish Task 20
+
   // Optimistic sends: a message shows the moment it is sent, with Retry if it
   // fails, and goes when the server's own copy arrives.
   const [sends, setSends] = useState<Send[]>([]);
@@ -134,17 +187,22 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
     } catch (error) {
       const reason = error instanceof Error ? error.message : "the message was not sent";
+      setTurn((t) => (t?.id === send.id ? null : t)); // repolish Task 20: only its own turn
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendFailed(s, reason) : s)));
     } finally {
       void client.invalidateQueries({ queryKey: keys.conversation });
     }
   };
+  // The newest event id the client knows: the live stream's, or the overview's.
+  const markNow = () =>
+    Math.max(markRef.current, client.getQueryData<Overview>(keys.overview)?.last_event_id ?? 0);
   const submit = () => {
     const body = text.trim();
     if (!body || !page?.orchestrator_on) return;
     counter.current += 1;
     const send = newSend(`s${counter.current}`, body, new Date().toISOString(), [...shown, ...sends]);
     setSends((cur) => [...cur, send]);
+    setTurn(newTurn(send, shown, markNow())); // repolish Task 20: shows at once
     setText("");
     void dispatch(send);
   };
@@ -153,6 +211,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     if (!failed) return;
     const again = retrySend(failed);
     setSends((cur) => cur.map((s) => (s.id === id ? again : s)));
+    setTurn(newTurn(again, shown, markNow())); // repolish Task 20
     void dispatch(again);
   };
   useEffect(() => {
@@ -182,8 +241,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
 
   const views = new Map<string, MessageView>();
   const entries: Entry[] = [];
+  const notices = new Map<string, { text: string; at: string }>(); // repolish Task 18
   for (const m of shown) {
     const key = `m:${m.id}`;
+    // repolish Task 18: a notice is its own entry, never a reply.
+    if (m.kind === "notice") {
+      notices.set(key, { text: m.text, at: m.created_at });
+      entries.push({ key, at: m.created_at, sender: "notice", text: m.text });
+      continue;
+    }
+    // end repolish Task 18
     const mine = m.direction === "user_to_orch";
     views.set(key, { key, at: m.created_at, mine, text: m.text, channel: m.channel });
     entries.push({
@@ -210,6 +277,55 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     cards.set(item.key, item);
     entries.push({ key: item.key, at: item.at, sender: "card", waiting: item.waiting > 0 });
   }
+  // repolish Task 19: one delivery card per delivered task, at delivered_at.
+  const delivered = inbox.data?.delivered ?? [];
+  // Core closes every delivered task `done` itself (engine.finish_delivered),
+  // so `done` is the delivered state: only a cancelled task reads "Closed".
+  const closed = new Set(
+    delivered
+      .filter((d) => d.task_status === "cancelled")
+      .map((d) => d.task_id),
+  );
+  for (const d of deliveryCards(delivered, closed)) {
+    cards.set(d.key, {
+      key: d.key,
+      at: d.at,
+      pending: null,
+      waiting: 0,
+      render: () => (
+        <ActionCard
+          kind="delivery"
+          avatar={{ role: null, status: d.resolved ? "done" : "ready" }}
+          title={d.title}
+          resolved={d.resolved}
+          choices={[
+            { label: "Review", tone: "primary", onChoose: () => navigate(`/tasks/${d.taskId}`) },
+            { label: "Open PR", onChoose: () => window.open(d.url, "_blank", "noopener") },
+            {
+              label: "Ask for changes",
+              onChoose: () => {
+                setText(`About ${d.shortTitle}: `);
+                chatRef.current
+                  ?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message to the orchestrator"]')
+                  ?.focus();
+              },
+            },
+          ]}
+        />
+      ),
+    });
+    entries.push({ key: d.key, at: d.at, sender: "card", waiting: false });
+  }
+  // end repolish Task 19
+  // repolish Task 24: a card for each draft the orchestrator made, at its
+  // created_at; the operator's own dashboard drafts get none.
+  for (const t of overview.data?.drafts ?? []) {
+    if (t.origin !== "orchestrator") continue;
+    const key = `td:${t.id}`;
+    cards.set(key, { key, at: t.created_at, pending: null, waiting: 0, render: () => <TaskDraftCard task={t} /> });
+    entries.push({ key, at: t.created_at, sender: "card", waiting: false });
+  }
+  // end repolish Task 24
   const waiting = items.reduce((sum, item) => sum + item.waiting, 0);
 
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -258,7 +374,9 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   // One polite announcement per new reply (the list itself is not live).
   const [announced, setAnnounced] = useState("");
   const lastReply = useRef<string | null | undefined>(undefined);
-  const newestReply = [...shown].reverse().find((m) => m.direction === "orch_to_user");
+  // repolish final fix (B-I2): a notice is not announced as a reply
+  const newestReply = [...shown].reverse().find((m) => m.direction === "orch_to_user" && m.kind !== "notice");
+  // end repolish final fix
   useEffect(() => {
     if (!shown.length) return;
     const id = newestReply?.id ?? null;
@@ -268,23 +386,26 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
     lastReply.current = id;
   }, [shown, newestReply]);
 
-  // The chat takes the height under the top bar; the page itself never scrolls.
-  useLayoutEffect(() => {
-    const bar = document.querySelector<HTMLElement>(".top");
-    const set = () =>
-      document.documentElement.style.setProperty("--top-h", `${bar?.offsetHeight ?? 96}px`);
-    set();
-    window.addEventListener("resize", set);
-    return () => {
-      window.removeEventListener("resize", set);
-      document.documentElement.style.removeProperty("--top-h");
-    };
-  }, []);
-
   if (conversation.isPending) return <p className="muted">Loading…</p>;
   if (conversation.isError) return <p role="alert">{conversation.error.message}</p>;
   const cursor = olderCursor === undefined ? page!.next_before : olderCursor;
   const off = !page!.orchestrator_on;
+
+  // repolish Task 20: the indicator sits right after the newest operator message.
+  const mineKeys = new Set(entries.filter((e) => e.sender === "mine").map((e) => e.key));
+  const lastMine = [...rows].reverse().find((r) => "key" in r && mineKeys.has(r.key))?.key;
+  const indicator = (key: string): ReactNode =>
+    turn && key === lastMine ? (
+      <li key={`working:${key}`} className="working-row" data-key="working">
+        <WorkingIndicator
+          sentAt={turn.serverSentAt ?? turn.replyAt ?? turn.startedAt}
+          toolLines={turn.lines}
+          replyAt={turn.replyAt}
+          lastEventAt={turn.lastEventAt}
+        />
+      </li>
+    ) : null;
+  // end repolish Task 20
 
   const renderRow = (row: (typeof rows)[number]): ReactNode => {
     if (row.type === "day") {
@@ -309,6 +430,16 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
         </li>
       );
     }
+    // repolish Task 18
+    const notice = notices.get(row.key);
+    if (notice) {
+      return (
+        <li key={row.key} className="notice-row" data-key={row.key}>
+          <NoticePill text={notice.text} at={notice.at} />
+        </li>
+      );
+    }
+    // end repolish Task 18
     const view = views.get(row.key);
     if (view) {
       const foldable = shouldFold(view.text, keep.has(row.key));
@@ -348,10 +479,9 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
   };
 
   return (
-    <section className="chat" aria-labelledby="chat-heading">
+    <section className="chat" aria-labelledby="chat-heading" ref={chatRef} /* repolish Task 19 */>
       <div className="chat-head">
         <h2 id="chat-heading">Orchestrator</h2>
-        {headerExtra}
         <button
           type="button"
           className="icon-button"
@@ -401,7 +531,7 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
           )}
           {loadOlder.error && <p role="alert">{loadOlder.error.message}</p>}
           <ol className="messages" aria-label="Conversation">
-            {rows.map(renderRow)}
+            {rows.map((row) => [renderRow(row), indicator(row.key)] /* repolish Task 20 */)}
           </ol>
         </div>
         {!scroll.atBottom && (
@@ -429,16 +559,40 @@ export function Chat({ headerExtra }: { headerExtra?: ReactNode } = {}) {
         {/* chat approvals */}
         {hotkey.error && <p role="alert">{hotkey.error.message}</p>}
         {/* end chat approvals */}
-        {working && (
-          <p className="muted small" role="status">
-            Working: {working}
-          </p>
-        )}
       </div>
       <Composer value={text} onChange={setText} onSend={submit} off={off} />
     </section>
   );
 }
+
+// repolish Task 20
+interface Turn {
+  id: string; // the send it belongs to
+  text: string;
+  mark: number; // event-id high-water mark at the send
+  seen: Set<string>; // message ids shown at the send
+  serverSentAt: number | null; // the operator message's server created_at
+  replyAt: number | null; // the reply's server created_at
+  startedAt: number; // browser clock: only local elapsed time
+  lastEventAt: number; // browser clock
+  lines: string[];
+}
+
+function newTurn(send: Send, shown: Message[], mark: number): Turn {
+  const now = Date.now();
+  return {
+    id: send.id,
+    text: send.text,
+    mark,
+    seen: new Set(shown.map((m) => m.id)),
+    serverSentAt: null,
+    replyAt: null,
+    startedAt: now,
+    lastEventAt: now,
+    lines: [],
+  };
+}
+// end repolish Task 20
 
 interface Thread {
   order: string[]; // message ids, oldest first
@@ -537,7 +691,7 @@ export function approvalItems(
       at: q.created_at,
       pending: null,
       waiting: 1,
-      render: () => <QuestionCard question={q} />,
+      render: () => <ChatQuestionCard question={q} />, // repolish Task 19
     });
   }
   return items;

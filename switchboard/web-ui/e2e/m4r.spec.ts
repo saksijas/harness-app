@@ -150,19 +150,23 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   const nav = page.getByRole("navigation", { name: "Main" });
 
   // 1. The build stalls twice on the server: restarted once (a notice), then
-  //    the one question. It waits in the inbox under Failures.
+  //    the one question. repolish Task 15: it waits in the inbox under
+  //    Needs you as one "stuck" row (failures are stuck rows there).
   const world = await control(page.request, "/_test/second_stall", {});
   await page.goto("/app/");
-  await nav.getByRole("link", { name: "Inbox" }).click();
-  const failures = page.getByRole("region", { name: "Failures" });
-  const stallLink = failures.getByRole("link", { name: "Delivery stalled" });
+  await nav.getByRole("link", { name: /^Inbox/ }).click();
+  const failures = page.getByRole("region", { name: "Needs you" });
+  const stuckRows = failures.locator('li[data-key^="stuck:"]');
+  await expect(stuckRows).toHaveCount(1);
+  const stallLink = stuckRows.getByRole("link", { name: "Delivery stalled" }); // fix round 1: named again
   await expect(stallLink).toBeVisible();
   await checkPage(page, "inbox with the stall question", pages);
   steps.push({
     step: "1 two stalls: the inbox lists one question",
     world,
-    failures: await failures.getByRole("listitem").getByRole("link").allInnerTexts(),
+    failures: await stuckRows.locator(".inbox-title").allInnerTexts(),
   });
+  // end repolish Task 15
 
   // 2. The second-stall card: cause, the fix first, the stall labels, the
   //    same buttons as Telegram's.
@@ -207,7 +211,9 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
   steps.push({ step: "4 the Health card: bars, stalls, hook runs", health: before });
 
   // 5. The continued run's heartbeat line.
-  await page.getByRole("list", { name: "Runs" }).getByRole("link", { name: restart.run_id }).click();
+  await page.getByRole("list", { name: "Runs" }).locator(`a[href$="/runs/${restart.run_id}"]`).click(); // repolish Task 7 (C29)
+  // repolish Task 11: the heartbeat line lives under the run's Details.
+  await page.locator(".run-details > summary").click();
   const beat = page.getByLabel("Heartbeat");
   await expect(beat).toBeVisible();
   await checkPage(page, "run page with the heartbeat", pages);
@@ -215,9 +221,12 @@ test("M4R: second stall -> Continue with a note -> Health -> cap -> Extend, on a
 
   // 6. The token cap: the cap card, Extend by 50%.
   const capped = await control(page.request, "/_test/cap", {});
-  await nav.getByRole("link", { name: "Inbox" }).click();
-  const capLink = failures.getByRole("link", { name: "Budget cap reached" });
+  // repolish Task 15: the cap question is the one stuck row in Needs you
+  await nav.getByRole("link", { name: /^Inbox/ }).click();
+  await expect(stuckRows).toHaveCount(1);
+  const capLink = stuckRows.getByRole("link", { name: "Over its budget" }); // fix round 1: named again
   await expect(capLink).toBeVisible();
+  // end repolish Task 15
   await capLink.click();
   const capCard = page.getByRole("article", { name: "Budget cap reached question" });
   await expect(capCard.getByRole("button", { name: EXTEND })).toBeVisible();

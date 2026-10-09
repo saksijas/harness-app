@@ -297,6 +297,15 @@ def build(
         else:
             core.record_message("orch_to_user", "web", text)
 
+    # repolish Task 18: notices are not replies (spec §13.2).
+    async def send_notice(text: str) -> None:
+        if telegram is not None:
+            await telegram.send_to_user(text, kind="notice")
+        else:
+            core.record_message("orch_to_user", "web", text, kind="notice")
+
+    # end repolish Task 18
+
     # M3c Task 3: account health. Notices go where the orchestrator's go
     # (Telegram, else the web messages); a recovery pumps the queue.
     # M3c Task 6 fixes: fix lines name this config dir (--config); M3c Task
@@ -309,7 +318,7 @@ def build(
             config.accounts,
             prober or AccountProber(config),
             interval=timedelta(minutes=settings.health_interval_minutes),
-            notify=send_to_user,
+            notify=send_notice,  # repolish Task 18
             on_recovered=manager.pump_queue,
             config_hint=config_hint,
         )
@@ -361,7 +370,7 @@ def build(
         orch = orchestrator = Orchestrator(
             core,
             brain,
-            warn_user=send_to_user,
+            warn_user=send_notice,  # repolish Task 18
             repos=lambda: config.repos,  # M3c Task 10: repos added mid-session
             wake=wake,
             accounts=OrchestratorAccounts(core, config, use_account),
@@ -571,4 +580,6 @@ def build(
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)
     app.state.event_hooks = event_hooks  # M4R Task 7
+    app.state.send_to_user = send_to_user  # repolish Task 18
+    app.state.send_notice = send_notice  # repolish Task 18
     return app, manager

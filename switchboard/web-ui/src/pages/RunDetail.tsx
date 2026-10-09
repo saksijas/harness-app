@@ -1,13 +1,76 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError, api, unwrap } from "../api/client";
 import { keys, useActivity, useFiles, useInbox, useRun, useTask } from "../api/queries";
-import type { ActivityPage, ApiEvent, Files, Question } from "../api/types";
+import type { ActivityPage, ApiEvent, Question } from "../api/types";
 import type { RunHeartbeat } from "../api/types"; // M4R Task 13
-import { ActivityFeed } from "../components/ActivityFeed";
 import { EffectiveSetup } from "../components/EffectiveSetup";
 import { QuestionCard, answerErrorMessage, questionLabel } from "../components/QuestionCard";
+// repolish Task 11
+import { FilesSummary } from "../components/FilesSummary";
+import { PlanChecklist } from "../components/PlanChecklist";
+import { StatusRing } from "../components/StatusRing";
+import { Timeline } from "../components/Timeline";
+import { roleName, statusOf } from "../lib/status";
+
+/** Typing in the composer re-renders the page, never the timeline. */
+const WorkTimeline = memo(Timeline);
+
+type SentenceRun = {
+  status: string;
+  role: string;
+  created_at: string;
+  last_activity_at: string;
+  pending_question_id?: string | null;
+  heartbeat?: { minutes_since_output?: number | null } | null;
+};
+
+function minutesSince(at: string, now: number): number {
+  const t = Date.parse(at);
+  return Number.isNaN(t) ? 0 : Math.max(0, Math.floor((now - t) / 60_000));
+}
+
+function ago(at: string, now: number): string {
+  const n = minutesSince(at, now);
+  return n < 1 ? "just now" : `${n} min ago`;
+}
+
+/** The run's headline, one sentence by status (spec: run page). `latest` is
+ * the newest non-hidden step's text, or null before the first. */
+export function statusSentence(run: SentenceRun, latest: string | null, now: number): string {
+  const who = roleName(run.role);
+  const started = `Started ${ago(run.created_at, now)}.`;
+  switch (statusOf(run)) {
+    case "needs_you":
+      return `${who} needs you.`;
+    case "quiet":
+      return `${who} has been quiet for ${run.heartbeat?.minutes_since_output ?? 0} min.`;
+    case "stuck":
+      return `${who} stopped after an error.`;
+    case "done":
+      return `${who} finished ${ago(run.last_activity_at, now)}.`;
+    case "starting":
+    case "working": {
+      const t = latest?.trim();
+      if (!t) return `${who} is starting. ${started}`;
+      return `${who} — ${t}${/[.!?…]$/.test(t) ? "" : "."} ${started}`;
+    }
+    default:
+      return `${who} finished its turn ${ago(run.last_activity_at, now)}.`;
+  }
+}
+
+/** The clock for "N min ago": re-read every minute. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+// end repolish Task 11
 
 type Mode = "queue" | "interrupt";
 
@@ -164,6 +227,18 @@ function RunView({ runId }: { runId: string }) {
     }
   };
 
+  // repolish Task 11: the newest step that is not routine noise.
+  const latest = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const step = events[i]!.step;
+      if (step && step.kind !== "hidden" && step.text) return step.text;
+    }
+    return null;
+  }, [events]);
+  const now = useNow();
+  const more = useRef<HTMLDetailsElement>(null);
+  // end repolish Task 11
+
   if (run.isPending) return <p className="muted">Loading…</p>;
   if (run.isError) return <p role="alert">{run.error.message}</p>;
   const r = run.data;
@@ -175,112 +250,33 @@ function RunView({ runId }: { runId: string }) {
     if (!closed && message && !busy) send.mutate({ message: text, mode });
   };
 
+  // repolish Task 11: Task → Plan → Work → Result.
+  const sentenceRun = { ...r, pending_question_id: pending?.id ?? null };
+  const status = statusOf(sentenceRun);
+  const role = roleName(r.role);
+  const live = r.status === "starting" || r.status === "running";
+  const elapsed = minutesSince(r.created_at, live ? now : Date.parse(r.last_activity_at) || now);
+  const elapsedText = elapsed < 1 ? "less than a minute" : `${elapsed} min`;
+
   return (
-    <div className="panes two">
-      <section aria-labelledby="run-heading">
-        <h2 id="run-heading">
-          {task.data ? <Link to={`/tasks/${task.data.id}`}>{task.data.title}</Link> : r.task_id}
-        </h2>
-        <p className="muted small">
-          {r.id} · <span className={`badge status-${r.status}`}>{r.status}</span>
+    <article className="run" data-run-id={r.id}>
+      <header className="run-head">
+        <StatusRing
+          status={status}
+          quietMinutes={r.heartbeat?.minutes_since_output ?? undefined}
+          size="md"
+        />
+        <h1>{statusSentence(sentenceRun, latest, now)}</h1>
+        <p className="run-title">
+          {task.data ? <Link to={`/tasks/${task.data.id}`}>{task.data.title}</Link> : "Loading…" /* repolish final fix (B-M5) */}
         </p>
-        <p className="muted small" aria-label="Worker">
-          {r.runtime} · {r.account} · {r.role} · branch <code>{r.branch ?? "—"}</code>
-        </p>
-        {/* M4R Task 13: the heartbeat line (Core's clock, spec §12). */}
-        {r.heartbeat && (
-          <p className="muted small" aria-label="Heartbeat">
-            {heartbeatLine(r.heartbeat, r.status)}
-          </p>
-        )}
-        {/* end M4R Task 13 */}
-
-        {notice && (
-          <div className="card row">
-            <p role="alert">{notice}</p>
-            <button type="button" onClick={() => setNotice(null)}>
-              Dismiss
-            </button>
-          </div>
-        )}
-        {pending && (
-          <>
-            <QuestionCard
-              key={pending.id}
-              question={pending}
-              focused={selectedQuestion === pending.id}
-              showRunLink={false}
-              onSelect={() => setSelectedQuestion(pending.id)}
-              onAnswerError={onAnswerError}
-            />
-            {selectedQuestion !== pending.id && (
-              <p className="muted small hint">
-                Click the question to answer it with <kbd>a</kbd> / <kbd>d</kbd>.
-              </p>
-            )}
-          </>
-        )}
-
-        <h3>Activity</h3>
-        {cursor != null && (
-          <button
-            type="button"
-            disabled={loadOlder.isPending}
-            onClick={() => loadOlder.mutate({ before: cursor, anchor: headCursor ?? cursor })}
-          >
-            Load older
-          </button>
-        )}
-        {loadOlder.error && <p role="alert">Older activity: {reason(loadOlder.error)}</p>}
-        {activity.isPending && <p className="muted">Loading activity…</p>}
-        {activity.isError && <p role="alert">Activity: {reason(activity.error)}</p>}
-        {activity.data && <ActivityFeed events={events} />}
-      </section>
-
-      <section aria-labelledby="steer-heading">
-        <h2 id="steer-heading">Steer</h2>
-        {closed && (
-          <p className="muted">
-            This run is {r.status}; it no longer takes messages or commands.
-          </p>
-        )}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit("queue");
-          }}
-        >
-          <textarea
-            aria-label="Message to the agent"
-            value={text}
-            rows={4}
-            maxLength={32000}
-            disabled={closed}
-            onChange={(event) => {
-              setText(event.target.value);
-              setSent(null);
-            }}
-          />
-          <div className="actions">
-            <button type="submit" className="primary" disabled={closed || busy || !message}>
-              Send
-            </button>
-            <button
-              type="button"
-              disabled={closed || busy || !message}
-              onClick={() => submit("interrupt")}
-            >
-              Interrupt and send
-            </button>
-          </div>
-        </form>
-        <div className="actions">
+        <div className="run-actions">
           <button
             type="button"
             disabled={busy || r.status !== "running"}
             onClick={() => interrupt.mutate()}
           >
-            Interrupt
+            Pause
           </button>
           <button
             type="button"
@@ -295,56 +291,145 @@ function RunView({ runId }: { runId: string }) {
             Stop
           </button>
         </div>
-        {!closed && r.status !== "running" && (
-          <p className="muted small">Interrupt works while the agent is running.</p>
-        )}
-        {steerError && <p role="alert">{steerError}</p>}
-        {sent && (
-          <p className="muted small" role="status">
-            {sent}
+        <details className="run-details">
+          <summary>Details</summary>
+          <p className="muted small" aria-label="Repo">
+            repo <code>{task.data?.repo ?? "—"}</code>
           </p>
+          <p className="muted small">
+            run <code>{r.id}</code> · <span className={`badge status-${r.status}`}>{r.status}</span>
+          </p>
+          <p className="muted small" aria-label="Worker">
+            {r.runtime} · {r.account} · {r.role} · branch <code>{r.branch ?? "—"}</code>
+          </p>
+          {/* M4R Task 13: the heartbeat line (Core's clock, spec §12). */}
+          {r.heartbeat && (
+            <p className="muted small" aria-label="Heartbeat">
+              {heartbeatLine(r.heartbeat, r.status)}
+            </p>
+          )}
+          {/* end M4R Task 13 */}
+          {/* Older payloads (and fixtures) carry no persona. */}
+          {r.persona && <EffectiveSetup persona={r.persona} setup={r.setup ?? null} />}
+        </details>
+      </header>
+
+      {notice && (
+        <div className="card row">
+          <p role="alert">{notice}</p>
+          <button type="button" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {pending && (
+        <>
+          <QuestionCard
+            key={pending.id}
+            question={pending}
+            focused={selectedQuestion === pending.id}
+            showRunLink={false}
+            onSelect={() => setSelectedQuestion(pending.id)}
+            onAnswerError={onAnswerError}
+          />
+          {selectedQuestion !== pending.id && (
+            <p className="muted small hint">
+              Click the question to answer it with <kbd>a</kbd> / <kbd>d</kbd>.
+            </p>
+          )}
+        </>
+      )}
+
+      {r.plan?.length ? (
+        <PlanChecklist items={r.plan} />
+      ) : (
+        <p className="muted run-elapsed">
+          {live ? "Running" : "Ran"} for {elapsedText}
+        </p>
+      )}
+
+      <section className="run-work" aria-labelledby="work-h">
+        <h2 id="work-h">Work</h2>
+        {cursor != null && (
+          <button
+            type="button"
+            disabled={loadOlder.isPending}
+            onClick={() => loadOlder.mutate({ before: cursor, anchor: headCursor ?? cursor })}
+          >
+            Load older
+          </button>
         )}
-
-        {/* Older payloads (and fixtures) carry no persona. */}
-        {r.persona && <EffectiveSetup persona={r.persona} setup={r.setup ?? null} />}
-
-        <h2>Files changed</h2>
-        {files.isError && <p className="muted">Files unavailable: {reason(files.error)}</p>}
-        {files.data && <FileList files={files.data} />}
+        {loadOlder.error && <p role="alert">Older activity: {reason(loadOlder.error)}</p>}
+        {activity.isPending && <p className="muted">Loading activity…</p>}
+        {activity.isError && <p role="alert">Activity: {reason(activity.error)}</p>}
+        {/* Older and newer pages merged, so a group never splits at a page edge. */}
+        {activity.data && <WorkTimeline events={events} live={status === "working"} label="Activity" />}
       </section>
-    </div>
-  );
-}
 
-function FileList({ files }: { files: Files }) {
-  if (files.error) return <p className="muted">Files unavailable: {files.error}</p>;
-  if (files.files.length === 0) return <p className="muted">No changes yet.</p>;
-  const added = files.files.reduce((sum, f) => sum + (f.added ?? 0), 0);
-  const deleted = files.files.reduce((sum, f) => sum + (f.deleted ?? 0), 0);
-  const hidden = files.total - files.files.length;
-  return (
-    <>
-      <p className="muted small">
-        {files.total} file{files.total === 1 ? "" : "s"} · +{added} −{deleted}
-        {hidden > 0 && ` in the ${files.files.length} shown`}
-      </p>
-      <ul className="files" aria-label="Files changed">
-        {files.files.map((file) => (
-          <li key={file.path}>
-            <code>{file.path}</code>{" "}
-            <span className="muted">
-              {file.untracked
-                ? "new"
-                : file.added === null || file.deleted === null
-                  ? "binary"
-                  : `+${file.added} −${file.deleted}`}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {hidden > 0 && <p className="muted">and {hidden} more</p>}
-    </>
+      <section className="run-result" aria-labelledby="result-h">
+        <h2 id="result-h">Result</h2>
+        {files.isError && <p className="muted">Files unavailable: {reason(files.error)}</p>}
+        {files.data && <FilesSummary files={files.data} />}
+      </section>
+
+      {closed && (
+        <p className="muted">This run is {r.status}; it no longer takes messages or commands.</p>
+      )}
+      {!closed && r.status !== "running" && (
+        <p className="muted small">Pause works while the agent is running.</p>
+      )}
+      <form
+        className="composer run-composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit("queue");
+        }}
+      >
+        <textarea
+          aria-label="Message to the agent"
+          placeholder={`Message ${role}…`}
+          value={text}
+          rows={2}
+          maxLength={32000}
+          disabled={closed}
+          onChange={(event) => {
+            setText(event.target.value);
+            setSent(null);
+          }}
+        />
+        {/* Interrupting takes its own tap here; Send never interrupts. */}
+        <details className="run-more" ref={more}>
+          <summary>
+            <span aria-hidden="true">⋯</span>
+            <span className="sr-only">More send options</span>
+          </summary>
+          <div className="run-more-menu">
+            <button
+              type="button"
+              disabled={closed || busy || !message}
+              onClick={() => {
+                if (more.current) more.current.open = false;
+                submit("interrupt");
+              }}
+            >
+              Send now (interrupts current step)
+            </button>
+          </div>
+        </details>
+        <button type="submit" className="primary" disabled={closed || busy || !message}>
+          Send
+        </button>
+      </form>
+      <p className="muted small run-hint">Send waits for the current step to finish.</p>
+      {steerError && <p role="alert">{steerError}</p>}
+      {sent && (
+        <p className="muted small" role="status">
+          {sent}
+        </p>
+      )}
+    </article>
   );
+  // end repolish Task 11
 }
 
 // M4R Task 13: "last output 9 min ago · last tool 2 min ago · last change

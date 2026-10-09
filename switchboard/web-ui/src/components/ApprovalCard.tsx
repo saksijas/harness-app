@@ -8,6 +8,7 @@ import { headingPath, wantsTo } from "../lib/path";
 import { ShieldIcon } from "./icons";
 import { PathChip } from "./PathChip";
 import { answerErrorMessage, useAnswer } from "./QuestionCard";
+import { ActionCard, type ActionCardProps } from "./ActionCard"; // repolish Task 19
 
 /** chat approvals: a permission question as an approval card, from Core's
  * data only (core/approvals.py). The kind label, the command lines and the
@@ -86,14 +87,6 @@ function Shield() {
   );
 }
 
-function Key({ letter }: { letter: string }) {
-  return (
-    <kbd className="keycap" aria-hidden="true">
-      {letter}
-    </kbd>
-  );
-}
-
 function Always({ questionId, label }: { questionId: string; label: string }) {
   const always = useAlwaysAllow(questionId);
   return (
@@ -115,70 +108,82 @@ function Always({ questionId, label }: { questionId: string; label: string }) {
   );
 }
 
+// repolish Task 19: the approval card renders through the one card frame.
+// Its data, its answers (the same ids and shapes) and its 409 line are as
+// before; the choices are Deny / Allow / Core's "Always allow" offer.
+
+/** The collapsed line: Core's outcome, in the operator's words. */
+export function approvalResolvedText(card: ApprovalCardData): string {
+  if (card.outcome === "cancelled" || card.status === "cancelled") return "Cancelled";
+  if (card.outcome === "auto") return card.outcome_line;
+  // Core's line is "Allowed by you · 14:02": the frame adds the time.
+  const line = card.outcome_line.replace(/ · [^·]*$/, "");
+  if (line === "Allowed by you") return "You allowed this";
+  if (line === "Denied by you") return "You denied this";
+  return line || (card.outcome === "denied" ? "Denied" : "Answered");
+}
+
 export function ApprovalCard({ card }: { card: ApprovalCardData }) {
   const answer = useAnswer(card.question_id);
+  const always = useAlwaysAllow(card.question_id);
   const pending = card.status === "pending";
-  if (!pending) {
-    return (
-      <div className="approval collapsed muted small" data-question-id={card.question_id}>
-        <span className="tile" aria-hidden="true">
-          <ShieldIcon size={16} />
-        </span>
-        <span className="grow">
-          {who(card)} — {card.heading}: {card.outcome_line}
-        </span>
-        <span className={`chip ${card.outcome === "denied" || card.outcome === "cancelled" ? "failed" : "done"}`}>
-          {card.outcome === "denied" ? "Denied" : card.outcome === "cancelled" ? "Cancelled" : "Done"}
-        </span>
-      </div>
-    );
-  }
-  const busy = answer.isPending || answer.isSuccess;
+  const actor = card.role === "manual" ? "Manual run" : card.role_label;
+  const title = `${actor} wants to ${wantsTo(card.kind, card.tool)}`;
+  const avatar = { role: card.role === "manual" ? null : card.role, status: pending ? "needs_you" : "done" } as const;
+  // After a tap nothing more is sent until the refetch shows the answer.
+  const busy = answer.isPending || answer.isSuccess || always.isPending || always.isSuccess;
+  const send = (allow: boolean) => {
+    if (!busy) answer.mutate(allowAnswer(allow));
+  };
   const path = headingPath(card.heading);
+  const choices: ActionCardProps["choices"] = [
+    { label: "Deny", tone: "danger", shortcut: "D", onChoose: () => send(false) },
+    { label: "Allow", tone: "primary", shortcut: "A", onChoose: () => send(true) },
+  ];
+  if (card.offer) {
+    choices.push({ label: card.offer.label, onChoose: () => (busy ? undefined : always.mutate()) });
+  }
+  const error = answer.error ?? always.error;
   return (
-    <article
-      className="card question approval"
-      aria-label="Approval request"
-      data-question-id={card.question_id}
-    >
-      <Note text={card.note} />
-      <header className="approval-head">
-        <Shield />
-        <div className="grow">
-          <h3 className="approval-title">
-            {card.role === "manual" ? "Manual run" : card.role_label} wants to{" "}
-            {wantsTo(card.kind, card.tool)}
-          </h3>
-          <p className="approval-sub">
-            {card.task_title} · {card.repo} · {clock(card.created_at)}
-          </p>
-        </div>
-        <KindPill kind={card.kind} label={card.kind_label} />
-      </header>
-      {path ? <PathChip path={path} /> : <p className="small approval-heading">{card.heading}</p>}
-      {card.description && (
-        <p className="muted small">Agent&apos;s note (its own words): {card.description}</p>
-      )}
-      {card.lines.length > 0 && <pre className="input">{card.lines.join("\n")}</pre>}
-      <div className="actions">
-        <button type="button" className="danger" disabled={busy} onClick={() => answer.mutate(allowAnswer(false))}>
-          Deny
-          <Key letter="D" />
-        </button>
-        <button type="button" className="primary" disabled={busy} onClick={() => answer.mutate(allowAnswer(true))}>
-          Allow
-          <Key letter="A" />
-        </button>
-        {card.offer && <Always questionId={card.question_id} label={card.offer.label} />}
-      </div>
-      {answer.error && (
-        <p role="alert" className="error">
-          {answerErrorMessage(answer.error)}
+    <div className="approval-wrap" data-question-id={card.question_id}>
+      <ActionCard
+        kind="approval"
+        avatar={avatar}
+        title={title}
+        resolved={
+          pending ? undefined : { text: approvalResolvedText(card), at: card.answered_at ?? card.created_at }
+        }
+        body={
+          <>
+            <Note text={card.note} />
+            <p className="approval-sub">
+              {card.task_title} · {card.repo} · {clock(card.created_at)}
+            </p>
+            <KindPill kind={card.kind} label={card.kind_label} />
+            {path ? <PathChip path={path} /> : <p className="small approval-heading">{card.heading}</p>}
+            {card.description && (
+              <p className="muted small">Agent&apos;s note (its own words): {card.description}</p>
+            )}
+            {/* every line of the exact command, Core's `lines` only */}
+            {card.lines.length > 0 && <pre className="input">{card.lines.join("\n")}</pre>}
+          </>
+        }
+        choices={choices}
+      />
+      {always.data && (
+        <p role="status" className="muted small">
+          {always.data.text}
         </p>
       )}
-    </article>
+      {error && (
+        <p role="alert" className="error">
+          {answerErrorMessage(error)}
+        </p>
+      )}
+    </div>
   );
 }
+// end repolish Task 19
 
 /** Two or more pending cards sharing a kind, a role and a repo. */
 export function ApprovalGroup({

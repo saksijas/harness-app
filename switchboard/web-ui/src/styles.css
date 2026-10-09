@@ -1,135 +1,89 @@
-/* Theme: warm palette. The dashboard's only colour literals live in this
-   fence; every other rule uses these tokens (src/themeContrast.test.ts
-   checks each text pair for WCAG AA in light and dark mode). Mint is the
-   operator's own bubble and "ok", lavender the orchestrator (avatar and
-   tints), coral the accent (send, primary actions, links), honey pending,
-   waiting and questions, cream the light page. Fills that carry text are
-   darkened just enough to pass; the originals are in the chat UI plan.
-   Dark mode follows the device.
-   One meaning per colour (chat polish): honey is waiting and questions, mint
-   is running, done and the active tab, coral is the send button and errors. */
+/* Tokens (repolish Task 1): dark only, near-black. The dashboard's only colour
+   literals live in this fence; src/themeContrast.test.ts checks every text pair
+   at WCAG AA. Names follow the repolish spec §3. */
 :root {
-  --bg: #f1efe8;
-  --panel: #fbfaf6;
-  --text: #2a2823;
-  --muted: #5e5a50;
-  --border: #ddd8ca;
-  --control-border: #7d786a;
-  --accent: #a9431f;
-  --on-accent: #ffffff;
-  --accent-soft: #fbece5;
-  --ok: #12684d;
-  --ok-soft: #ddf1e9;
-  --ok-edge: #a5d4c2;
-  --warn: #7a4c00;
-  --danger: #a93421;
-  --focus: #a9431f;
-  --notice-bg: #faefd6;
-  --alert-bg: #f9e3dc;
-  --mine: #168564;
-  --on-mine: #ffffff;
-  --lav: #5b53b8;
-  --lav-soft: #e9e7fa;
-  --honey: #ef9f27;
-  --send: #d85a30;
-  --on-send: #ffffff;
-  --honey-bg: #f6dfae;
-  --honey-text: #5c3500;
-  --pill-bg: #f9ebc9;
-  --card-edge: #d2a455;
-  --nav-active-bg: #e8e4d8;
-  --nav-active-text: #2a2823;
-  --nav-underline: #168564;
-  --chip-bg: #f1efe8;
-  --chip-border: #cfc9b8;
-  --chip-name: #2a2823;
-  --faint: #6c675b;
-  --sub: #5e5a50;
-  --send-idle: #dcd7c9;
-  --send-idle-icon: #6b665a;
-  --card: #fbfaf6;
-  --raised: #f1efe8;
-  --border-strong: #9a9484;
-  --input-border: #7d786a;
-  --input-bg: #f1efe8;
-  --code-bg: #ece9df;
-  --code-text: #3c3489;
-  --log-bg: #f1efe8;
-  --err-edge: #e0b3a4;
-  --err-chip-bg: #f9e3dc;
-  --err-chip-text: #8a2b17;
-  --ring: rgb(91 83 184 / 30%);
-  --glow: rgb(127 119 221 / 0%);
-  --shadow: 0 2px 8px rgb(0 0 0 / 22%);
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  color-scheme: light dark;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 16px;
-  line-height: 1.45;
+  color-scheme: dark;
+  --bg: #0b0b0d; --surface-1: #141418; --surface-2: #1c1c22; --surface-3: #26262e;
+  --border: rgb(255 255 255 / .08);
+  --text: #f2f2f5; --text-2: #a8a8b3; --text-3: #8c8c98;
+  --accent: #7c8cff; --accent-bubble: #2a2f5a; --on-accent: #0b0b0d;
+  --working: #5aa9ff; --attention: #ffb547; --success: #4fd18b; --danger: #ff6b6b;
+  --on-danger: #0b0b0d;
+  --scrim: rgb(0 0 0 / .5);
+  --highlight: inset 0 1px 0 rgb(255 255 255 / .06);
+  --font: ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+  --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 28px; --lh: 1.5;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --r-sm: 8px; --r-md: 14px; --r-lg: 20px; --r-pill: 999px;
+  --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 220ms;
+  --tap: 44px;
+  --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
+  /* aliases for names the components already use (removed as phases touch them) */
+  --panel: var(--surface-1);
+  --card: var(--surface-2);
+  --raised: var(--surface-2);
+  --muted: var(--text-2);
+  --sub: var(--text-2);
+  --faint: var(--text-3);
+  --border-strong: color-mix(in srgb, var(--text) 24%, transparent);
+  --control-border: color-mix(in srgb, var(--text) 40%, transparent);
+  --input-border: var(--control-border);
+  --input-bg: var(--surface-2);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --focus: var(--accent);
+  --ring: color-mix(in srgb, var(--accent) 30%, transparent);
+  --glow: transparent;
+  --shadow: 0 2px 10px var(--scrim);
+  --ok: var(--success);
+  --ok-soft: color-mix(in srgb, var(--success) 14%, transparent);
+  --ok-edge: color-mix(in srgb, var(--success) 40%, transparent);
+  --warn: var(--attention);
+  --notice-bg: color-mix(in srgb, var(--attention) 14%, transparent);
+  --alert-bg: color-mix(in srgb, var(--danger) 14%, transparent);
+  --mine: var(--accent-bubble);
+  --on-mine: var(--text);
+  --lav: var(--accent);
+  --lav-soft: var(--accent-bubble);
+  --honey: var(--attention);
+  --honey-bg: color-mix(in srgb, var(--attention) 22%, transparent);
+  --honey-text: var(--attention);
+  --pill-bg: color-mix(in srgb, var(--attention) 18%, transparent);
+  --card-edge: color-mix(in srgb, var(--attention) 40%, transparent);
+  --send: var(--accent);
+  --on-send: var(--on-accent);
+  --send-idle: var(--surface-3);
+  --send-idle-icon: var(--text-3);
+  --nav-active-bg: var(--surface-3);
+  --nav-active-text: var(--text);
+  --nav-underline: var(--accent);
+  --chip-bg: var(--surface-2);
+  --chip-border: var(--border);
+  --chip-name: var(--text);
+  --code-bg: var(--surface-2);
+  --code-text: var(--accent);
+  --log-bg: var(--bg);
+  --err-edge: color-mix(in srgb, var(--danger) 40%, transparent);
+  --err-chip-bg: color-mix(in srgb, var(--danger) 16%, transparent);
+  --err-chip-text: var(--danger);
 }
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; } }
+/* end tokens */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0a0f;
-    --panel: #0f0f15;
-    --card: #16161e;
-    --raised: #1e1e28;
-    --text: #f4f4f8;
-    --muted: #9a9aa8;
-    --border: #24242e;
-    --border-strong: #34343f;
-    --input-border: #24242e;
-    --input-bg: #16161e;
-    --control-border: #6a6a7c;
-    --accent: #f0916d;
-    --on-accent: #0a0a0f;
-    --accent-soft: #3a2a22;
-    --ok: #6fd0a9;
-    --ok-soft: #1f3029;
-    --ok-edge: #2f6a55;
-    --warn: #f0b85a;
-    --danger: #f2988a;
-    --focus: #f0916d;
-    --notice-bg: #35290f;
-    --alert-bg: #3b221d;
-    --mine: #178665;
-    --on-mine: #ffffff;
-    --lav: #b4aef2;
-    --lav-soft: #2d2a47;
-    --honey: #ef9f27;
-    --send: #d85a30;
-    --on-send: #ffffff;
-    --honey-bg: #633806;
-    --honey-text: #fac775;
-    --pill-bg: #3a2a0e;
-    --card-edge: #6b4a1a;
-    --nav-active-bg: #2c2c2e;
-    --nav-active-text: #f2f2f7;
-    --nav-underline: #1d9e75;
-    --chip-bg: #16161e;
-    --chip-border: #34343f;
-    --chip-name: #f2f2f7;
-    --faint: #888896;
-    --sub: #9a9aa8;
-    --send-idle: #3a3a3c;
-    --send-idle-icon: #8e8e93;
-    --code-bg: #1e1e28;
-    --code-text: #cecbf6;
-    --log-bg: #0a0a0f;
-    --err-edge: #4a1b0c;
-    --err-chip-bg: #4a1b0c;
-    --err-chip-text: #f5c4b3;
-    --ring: rgb(127 119 221 / 30%);
-    --glow: rgb(127 119 221 / 6%);
-    --shadow: 0 2px 10px rgb(0 0 0 / 50%);
-  }
+/* repolish Task 1 */
+html, body { background: var(--bg); color: var(--text); font: var(--fs-md)/var(--lh) var(--font); }
+input, textarea, select { font-size: max(16px, 1em); }
+/* repolish C33: checkboxes and radios keep their natural size; their label is the hit area (C33 block) */
+button, a.button, [role="button"] {
+  min-height: var(--tap); min-width: var(--tap);
 }
+/* end repolish C33 */
+/* end repolish Task 1 */
 
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-/* end Theme: warm palette */
 
 * {
   box-sizing: border-box;
@@ -149,79 +103,6 @@ main {
   padding: 12px;
   max-width: 1400px;
   margin: 0 auto;
-}
-
-.top {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  padding-top: max(8px, env(safe-area-inset-top));
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
-}
-
-.top nav {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  flex: 1;
-}
-
-.top nav a {
-  padding: 8px 10px;
-  border-radius: 8px;
-  text-decoration: none;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-/* On a phone the six links wrap to a second row instead of scrolling, so
-   Inbox (and the Questions count) never scroll out of reach. */
-@media (max-width: 480px) {
-  .top nav {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-
-  .top nav a {
-    padding: 6px 8px;
-  }
-}
-
-.top nav a.active {
-  background: var(--nav-active-bg);
-  color: var(--nav-active-text);
-  font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--nav-underline);
-}
-
-.count {
-  margin-left: 6px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--honey-bg);
-  color: var(--honey-text);
-  font-size: 0.8rem;
-}
-
-.live {
-  font-size: 0.8rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.live-live::before {
-  content: "● ";
-  color: var(--ok);
-}
-
-.live-offline::before {
-  content: "● ";
-  color: var(--danger);
 }
 
 .panes {
@@ -489,7 +370,7 @@ pre.input {
   background: radial-gradient(ellipse 60% 220px at 50% 0, var(--glow), transparent 100%), var(--panel);
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--top-h, 96px) - 24px);
+  height: calc(100dvh - 120px);
   min-height: 320px;
   padding: 0;
   overflow: hidden;
@@ -1299,96 +1180,6 @@ mark {
 }
 /* end Chat UI */
 
-/* Inbox polish: a centred column, 14px cards with muted borders, and the
-   same colour meanings as the chat (honey waiting, mint running and done,
-   coral only failed and errors). */
-.panes.overview {
-  grid-template-columns: 1fr;
-  align-items: start;
-}
-
-/* Fluid Inbox: the full width, wrapping 3 -> 2 -> 1 columns. */
-@media (min-width: 700px) {
-  .panes.overview {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1200px) {
-  .panes.overview {
-    grid-template-columns: minmax(260px, 1fr) minmax(360px, 2fr) minmax(260px, 1fr);
-  }
-}
-
-/* No width cap and 24px / 16px gutters on the Inbox page only. */
-main:has(> .panes.overview) {
-  max-width: none;
-  padding-inline: 16px;
-}
-
-@media (min-width: 700px) {
-  main:has(> .panes.overview) {
-    padding-inline: 24px;
-  }
-}
-
-.panes.overview > section {
-  border-radius: 14px;
-  padding: 14px 16px;
-}
-
-.panes.overview .agents li,
-.panes.overview .queue li {
-  border-radius: 14px;
-  padding: 10px 12px;
-  background: var(--bg);
-}
-
-.panes.overview .agents li.needs-you {
-  border-color: var(--card-edge);
-  background: var(--notice-bg);
-}
-
-.panes.overview .badge {
-  padding: 2px 10px;
-  border-color: transparent;
-  background: var(--chip-bg);
-  color: var(--sub);
-  font-size: 12px;
-}
-
-.panes.overview .badge.state-waiting-on-you {
-  background: var(--honey-bg);
-  color: var(--honey-text);
-}
-
-.panes.overview .badge.state-running {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-
-.panes.overview .badge.state-failed {
-  background: var(--alert-bg);
-  color: var(--danger);
-}
-
-.panes.overview .agents .review {
-  border-color: var(--card-edge);
-  color: var(--honey-text);
-  background: var(--pill-bg);
-}
-
-/* Links in the Inbox are plain text colour: coral is not a link colour here. */
-.panes.overview a:not(.button) {
-  color: var(--text);
-}
-
-.panes.overview h2 {
-  font-size: 1rem;
-  font-weight: 600;
-}
-/* end Inbox polish */
-
 button,
 .button,
 input,
@@ -1462,6 +1253,8 @@ fieldset {
 .actions {
   display: flex;
   flex-wrap: wrap;
+  /* a tall sibling (a checkbox label) must not stretch the buttons */
+  align-items: center;
   gap: 8px;
   margin: 8px 0;
 }
@@ -1498,23 +1291,8 @@ td {
   }
 }
 
-/* The inbox's groups sit inside its panel, not as panels of their own. */
-.inbox section {
-  background: none;
-  border: 0;
-  padding: 0;
-  margin-top: 12px;
-}
-
-.inbox ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.inbox li + li {
-  margin-top: 8px;
-}
+/* repolish Task 15 fix round 1: the old Inbox groups' .inbox rules were
+   removed with the component (pages/Inbox.tsx uses .inbox-* classes). */
 
 /* personas (Task 9): cards, not a table, so the page fits a phone. */
 .personas {
@@ -2229,19 +2007,6 @@ ul.hooks code {
    aliases never break; the fix command is its own full-width row and is the
    only text that wraps anywhere (a long --config path has no space); a
    table still too wide scrolls inside its card, never widening the page. */
-@media (min-width: 900px) {
-  .panes.settings {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  }
-}
-
-/* A grid item's automatic minimum is its content's min-content: without
-   this, the table (no longer squeezable letter by letter) would stretch
-   its card past the phone instead of scrolling inside it. */
-.panes.settings > section {
-  min-width: 0;
-}
-
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -2264,24 +2029,16 @@ table.accounts.acceptance td[data-label="Detail"] {
   overflow-wrap: anywhere;
 }
 
-table.accounts .nowrap {
+table.accounts .nowrap,
+.account-card .nowrap {
   white-space: nowrap;
 }
 
-/* The row and its fix line read as one account. */
-table.accounts tr:has(+ tr.fix-row) td {
-  border-bottom: 0;
-}
-
-table.accounts tr.fix-row td {
-  padding-top: 0;
-}
-
-table.accounts .fix-line button {
+.account-card .fix-line button {
   margin: 0 0 0 6px;
 }
 
-table.accounts .fix-command {
+.account-card .fix-command {
   font-family: var(--mono);
   overflow-wrap: anywhere;
   background: var(--bg);
@@ -2289,19 +2046,710 @@ table.accounts .fix-command {
   border-radius: 4px;
 }
 
-@media (max-width: 600px) {
-  /* One card per account (its row and its fix line). */
-  table.accounts tbody.account {
-    display: block;
-    border-bottom: 1px solid var(--border);
-  }
-
-  table.accounts tbody.account tr {
-    border-bottom: 0;
-  }
-
-  table.accounts tr.fix-row td:first-child {
-    font-weight: normal;
-  }
-}
 /* end Fix: Settings cards fit */
+
+/* repolish Task 2 */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+
+.status-ring {
+  --status-tone: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--status-tone);
+  color: var(--status-tone);
+  box-sizing: border-box;
+}
+
+.status-md .status-ring {
+  width: 24px;
+  height: 24px;
+}
+
+.status-working .status-ring { --status-tone: var(--working); }
+.status-attention .status-ring { --status-tone: var(--attention); }
+.status-success .status-ring { --status-tone: var(--success); }
+.status-danger .status-ring { --status-tone: var(--danger); }
+.status-neutral .status-ring { --status-tone: var(--border); color: var(--text-2); }
+
+/* The ring border spins (a pseudo-element); the icon stays still inside it. */
+.status-spin .status-ring {
+  position: relative;
+  border-color: var(--border);
+}
+
+.status-spin .status-ring::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--status-tone);
+  animation: status-spin 1.2s linear infinite;
+}
+
+.status-pulse .status-ring {
+  animation: status-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes status-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes status-pulse {
+  50% { opacity: 0.4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-ring,
+  .status-spin .status-ring::after { animation: none; }
+}
+/* end repolish Task 2 */
+
+/* repolish Task 4 */
+.shell { min-height: 100dvh; display: flex; background: var(--bg); }
+.shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.shell-phone .shell-main main { padding-bottom: calc(56px + var(--safe-b) + var(--s4)); }
+.tabbar { position: fixed; inset: auto 0 0 0; z-index: 20; padding-bottom: var(--safe-b);
+  background: color-mix(in srgb, var(--surface-1) 80%, transparent); backdrop-filter: blur(20px);
+  border-top: 1px solid var(--border); }
+.tabbar nav { display: grid; grid-template-columns: repeat(4, 1fr); height: 56px; }
+.tabbar a, .rail a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; min-height: var(--tap); color: var(--text-2); font-size: var(--fs-xs); text-decoration: none; }
+.tabbar a.active, .rail a.active { color: var(--text); }
+.rail { width: 88px; border-right: 1px solid var(--border); padding-top: calc(var(--safe-t) + var(--s4)); }
+.rail nav { display: flex; flex-direction: column; gap: var(--s2); position: sticky; top: var(--s4); }
+.count { margin-left: 6px; padding: 0 7px; border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: 0.8rem; }
+.tabbar .count, .rail .count { margin: 0; position: absolute; top: 4px; right: calc(50% - 22px); min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: var(--r-pill); background: var(--danger); color: var(--on-danger); font-size: 11px; line-height: 18px; }
+.pulse-dot { position: absolute; top: 8px; right: calc(50% - 16px); width: 8px; height: 8px; border-radius: 50%;
+  background: var(--working); animation: pulse calc(var(--dur) * 6) var(--ease) infinite; }
+.conn-dot { position: fixed; top: calc(var(--safe-t) + 10px); right: 12px; width: 8px; height: 8px; border-radius: 50%; z-index: 30; }
+.conn-live { background: var(--success); } .conn-connecting { background: var(--attention); } .conn-offline { background: var(--danger); }
+.conn-banner { padding: var(--s2) var(--s4); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
+@keyframes pulse { 50% { opacity: .35; } }
+/* end repolish Task 4 */
+/* repolish Task 10 */
+.timeline { display: flex; flex-direction: column; gap: var(--s3); }
+.raw-toggle { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--text-2); min-height: var(--tap); }
+.tl-list, .raw-log, .tl-group ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.tl { display: flex; align-items: flex-start; gap: var(--s2); color: var(--text-2); font-size: var(--fs-sm); }
+.tl-group { flex-direction: column; }
+.tl-group ol { padding-left: var(--s5); }
+.tl-group button { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); background: none; border: 0; color: var(--text-2); font: inherit; cursor: pointer; text-align: left; }
+.tl-group button[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.tl-narration strong { font-weight: 600; color: var(--text); }
+.tl-pill span { padding: var(--s1) var(--s3); border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-xs); }
+.tl-error { color: var(--danger); }
+.tl-live .icon { color: var(--working); }
+.raw-log code { font: var(--fs-sm)/1.4 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.tl-hidden { font-size: var(--fs-xs); margin: 0; }
+/* end repolish Task 10 */
+/* repolish Task 6 */
+.sheet-overlay { position: fixed; inset: 0; z-index: 40; background: var(--scrim); }
+.new-sheet {
+  position: fixed; z-index: 41; display: flex; flex-direction: column;
+  background: var(--surface-1); color: var(--text); border: 1px solid var(--border);
+  box-shadow: var(--shadow); outline: none;
+}
+.sheet-bottom {
+  left: 0; right: 0; bottom: 0; max-height: 96dvh;
+  border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: var(--safe-b);
+}
+.sheet-right { top: 0; right: 0; bottom: 0; width: min(520px, 100vw); }
+.sheet-title { margin: 0; padding: var(--s4) var(--s4) var(--s2); font-size: var(--fs-lg); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--s4) var(--s4); }
+.composer-plus {
+  flex: none; align-self: flex-end; width: var(--tap); height: var(--tap); padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-left: -12px; border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--text-2); font-size: var(--fs-lg); line-height: 1;
+}
+.composer-plus:hover { color: var(--text); background: var(--surface-3); }
+/* end repolish Task 6 */
+
+/* repolish Task 5: the Agents page, one column of status sections */
+.agents-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  max-width: 720px;
+  margin-inline: auto;
+}
+.agents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.agents-head h1 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.agents-add {
+  min-width: var(--tap);
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-lg);
+}
+.agents-page > section,
+.agents-page ul.runs li {
+  min-width: 0;
+}
+.agents-page .agent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.agents-page .agent-row > a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agents-page .agent-activity {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* end repolish Task 5 */
+
+/* repolish Task 5: the Settings link row and the phone back link */
+.settings-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  padding: 0 var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+/* end repolish Task 5 */
+
+/* repolish Task 5: the full-screen plan editor sits above the phone tab bar (z 20), or Save/Close are unreachable */
+.editor { z-index: 30; }
+/* end repolish Task 5 */
+/* repolish Task 17: the crew row (phones) and crew panel (desktop). */
+.chat-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; max-width: 100vw; }
+.chat-page[data-wide="true"] { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+.chat-page[data-wide="true"][data-crew-collapsed="true"] { grid-template-columns: minmax(0, 1fr) 72px; }
+
+.crew-wrap { min-width: 0; max-width: 100vw; }
+.crew-row { display: flex; gap: var(--s3); overflow-x: auto; scroll-snap-type: x proximity;
+  padding: var(--s2) var(--s4); overscroll-behavior-x: contain; }
+.crew-item { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center;
+  gap: 2px; scroll-snap-align: start; color: var(--text); text-decoration: none; min-height: var(--tap); }
+.crew-item .crew-name, .crew-item .crew-note { width: 100%; text-align: center; }
+
+.crew-avatar { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--surface-3); color: var(--text); }
+.crew-avatar[data-role="build"] { background: color-mix(in srgb, var(--accent) 24%, var(--surface-2)); }
+.crew-avatar[data-role="plan"] { background: color-mix(in srgb, var(--working) 24%, var(--surface-2)); }
+.crew-avatar[data-role="review"] { background: color-mix(in srgb, var(--success) 24%, var(--surface-2)); }
+.crew-initial { font-size: var(--fs-md); font-weight: 600; }
+.crew-ring { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center;
+  background: var(--bg); border-radius: 50%; }
+
+.crew-name, .crew-note, .crew-state { display: block; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.crew-name { font-size: var(--fs-xs); color: var(--text); }
+.crew-note { font-size: var(--fs-xs); color: var(--text-3); }
+
+.crew-panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md);
+  padding: var(--s3); min-width: 0; overflow-y: auto; overscroll-behavior: contain;
+  position: sticky; top: var(--s3); max-height: calc(100dvh - var(--s5)); }
+.crew-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s2); }
+.crew-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.crew-toggle { min-height: var(--tap); }
+.crew-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.crew-list > li { border: 1px solid transparent; border-radius: var(--r-md); background: var(--surface-2); }
+.crew-list > li.selected { border-color: var(--control-border); }
+.crew-list > li[data-status="needs_you"] { border-color: color-mix(in srgb, var(--attention) 40%, transparent); }
+.crew-card { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3);
+  min-height: var(--tap); color: var(--text); text-decoration: none; }
+.crew-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.crew-state { font-size: var(--fs-xs); color: var(--text-2); }
+.crew-panel[data-collapsed="true"] { padding: var(--s2); }
+.crew-panel[data-collapsed="true"] .crew-head { justify-content: center; }
+.crew-panel[data-collapsed="true"] .crew-card { justify-content: center; padding: var(--s2) 0; }
+.crew-panel[data-collapsed="true"] .crew-toggle { font-size: var(--fs-xs); padding-inline: var(--s1); }
+/* end repolish Task 17 */
+/* repolish Task 15: the one Inbox (rows, swipe, ⋯ menu, zero state) */
+.inbox-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); max-width: 720px; margin-inline: auto; }
+.inbox-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.inbox-head h2 { margin: 0; font-size: var(--fs-lg); }
+.inbox-filter[aria-pressed="true"] { background: var(--surface-3); }
+.inbox-section { min-width: 0; }
+.inbox-section > h3 { margin: 0 0 var(--s2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.inbox-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.inbox-row { position: relative; display: flex; align-items: center; gap: var(--s3); min-width: 0;
+  padding: var(--s2) var(--s3); border: 1px solid transparent; border-radius: var(--r-md);
+  background: var(--surface-1); touch-action: pan-y; }
+.inbox-row.selected { border-color: var(--control-border); background: var(--surface-2); }
+.inbox-row.swiping { transform: translateX(var(--dx)); transition: none; }
+.inbox-row:not(.swiping) { transition: transform 150ms ease-out; }
+.inbox-avatar { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--surface-3); color: var(--text); }
+.inbox-avatar[data-role="build"] { background: color-mix(in srgb, var(--accent) 24%, var(--surface-2)); }
+.inbox-avatar[data-role="plan"] { background: color-mix(in srgb, var(--working) 24%, var(--surface-2)); }
+.inbox-avatar[data-role="review"] { background: color-mix(in srgb, var(--success) 24%, var(--surface-2)); }
+.inbox-initial { font-weight: 600; }
+.inbox-ring { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; background: var(--bg); border-radius: 50%; }
+.inbox-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+/* fix round 1: the title link is a 44px-tall tap target (rows without a primary button open through it) */
+/* (it stretches across .inbox-text, a column, so its width is the row's text width) */
+.inbox-title { display: flex; align-items: center; min-height: var(--tap); min-width: 0;
+  color: var(--text); text-decoration: none; }
+.inbox-title > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-note { margin: var(--s1) 0 0; }
+.inbox-note:empty { margin: 0; }
+.inbox-primary { flex: none; }
+.inbox-menu { position: relative; flex: none; }
+.inbox-menu > summary { list-style: none; display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap);
+  border-radius: var(--r-sm); cursor: pointer; color: var(--text-2); }
+.inbox-menu > summary::-webkit-details-marker { display: none; }
+.inbox-menu-list { position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column;
+  min-width: 220px; padding: var(--s1); gap: var(--s1); background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--r-md); }
+.inbox-menu-list > a, .inbox-menu-list > button { justify-content: flex-start; min-height: var(--tap); padding: 0 var(--s3);
+  border: 0; background: transparent; color: var(--text); text-decoration: none; display: flex; align-items: center;
+  border-radius: var(--r-sm); }
+.inbox-menu-list > a:hover, .inbox-menu-list > button:hover { background: var(--surface-3); }
+.inbox-empty { padding: var(--s6) 0; text-align: center; }
+.inbox-empty p { margin: var(--s1) 0; }
+@media (prefers-reduced-motion: reduce) { .inbox-row:not(.swiping) { transition: none; } }
+/* end repolish Task 15 */
+
+/* repolish Task 21: Settings layout */
+.settings-list { display: grid; gap: var(--s2); }
+.settings-row-label { display: inline-flex; align-items: center; gap: var(--s3); }
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
+.settings-layout[data-wide="true"] { grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
+.settings-page { min-width: 0; }
+.settings-subnav { display: flex; flex-direction: column; gap: 2px; }
+.settings-subnav a { display: flex; align-items: center; gap: var(--s3); min-height: var(--tap);
+  padding: 0 var(--s3); border-radius: var(--r-md); color: var(--text-2); text-decoration: none; }
+.settings-subnav a[aria-current="page"] { background: var(--surface-3); color: var(--text); }
+/* end repolish Task 21 */
+
+/* repolish Task 18 */
+.messages li.notice-row {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+}
+.notice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 90%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.notice-pill .notice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notice-pill time {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.notice-pill svg {
+  flex: none;
+  color: var(--text-2);
+}
+/* end repolish Task 18 */
+/* repolish Task 19: the one action-card frame (spec §13.3) */
+.action-card {
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-lg);
+  padding: var(--s3) var(--s4);
+  background: var(--panel);
+  min-width: 0;
+}
+.action-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.action-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.action-avatar::before { content: attr(data-initial); }
+.action-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.action-body { margin-top: var(--s2); min-width: 0; overflow-wrap: anywhere; }
+.action-body > :first-child { margin-top: 0; }
+.action-body .input { margin: 0 0 var(--s2); }
+.action-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.action-choices button {
+  min-height: var(--tap);
+  flex: 0 1 auto;
+  justify-content: center;
+  border-radius: var(--r-md);
+}
+.action-choices button.danger {
+  background: transparent;
+  border-color: var(--control-border);
+  color: var(--text);
+}
+.action-choices button.primary {
+  background: var(--mine);
+  border-color: var(--mine);
+  color: var(--on-mine);
+}
+.action-more {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s3);
+  margin-top: var(--s2);
+  font-size: var(--fs-sm);
+}
+.action-more a, .action-more button { min-height: var(--tap); display: inline-flex; align-items: center; }
+.action-card.resolved { padding: var(--s2) var(--s4); border-color: var(--border); }
+.action-card.resolved .action-head { gap: var(--s2); }
+.action-resolved { margin: var(--s1) 0 0; }
+.approval-wrap > p[role], .question-wrap > p[role] { margin: var(--s2) 0 0; }
+/* end repolish Task 19 */
+
+/* repolish Task 24 */
+.templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0 0 var(--s3);
+}
+.template-chip {
+  min-height: var(--tap);
+  padding: 0 var(--s3);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+}
+.action-task_draft .action-error { margin: var(--s2) 0 0; }
+/* end repolish Task 24 */
+
+/* repolish Task 11 */
+.run { display: flex; flex-direction: column; gap: var(--s5); max-width: 780px; margin-inline: auto; padding: var(--s4); }
+.run-head { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s3); align-items: start; }
+.run-head > .status { grid-row: span 2; margin-top: var(--s1); }
+.run-head h1 { margin: 0; font-size: var(--fs-lg); line-height: 1.3; font-weight: 600; color: var(--text); }
+.run-title { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.run-actions, .run-details { grid-column: 1 / -1; }
+.run-actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.run-actions button { min-height: var(--tap); }
+.run-details summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--text-2); font-size: var(--fs-sm); }
+.run-details[open] { padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); }
+.run-details p { margin: var(--s1) 0; overflow-wrap: anywhere; }
+.run h2 { margin: 0 0 var(--s3); font-size: var(--fs-md); color: var(--text); }
+.run-elapsed { margin: 0; font-size: var(--fs-sm); }
+.plan-checklist ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.plan-item { display: flex; gap: var(--s2); align-items: baseline; font-size: var(--fs-sm); color: var(--text-2); }
+.plan-mark { width: 1.2em; text-align: center; flex: none; }
+.plan-done .plan-mark { color: var(--success); }
+.plan-active { color: var(--text); font-weight: 600; }
+.plan-active .plan-mark { color: var(--working); }
+.plan-pending .plan-mark { color: var(--text-3); }
+.plan-checklist p { margin: var(--s2) 0 0; }
+.files-summary > p { margin: 0 0 var(--s2); color: var(--text); }
+.files-summary ul { list-style: none; margin: 0; padding: 0; }
+.files-summary summary { display: flex; gap: var(--s2); align-items: center; min-height: var(--tap); cursor: pointer; font-size: var(--fs-sm); }
+.files-folder { font-weight: 600; color: var(--text); }
+.files-count { padding: 0 var(--s2); border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-xs); color: var(--text-2); }
+.files-summary details ul { padding-left: var(--s4); display: flex; flex-direction: column; gap: var(--s1); }
+.files-summary details li { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.run-composer { position: sticky; bottom: var(--s2); width: 100%; margin: 0; align-items: center; }
+.run-composer button[type="submit"] { flex: none; min-height: var(--tap); border-radius: var(--r-pill); }
+.run-more { position: relative; flex: none; }
+.run-more summary { list-style: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: var(--r-pill); cursor: pointer; color: var(--text-2); }
+.run-more summary::-webkit-details-marker { display: none; }
+.run-more summary:hover { background: var(--surface-3); color: var(--text); }
+.run-more-menu { position: absolute; right: 0; bottom: calc(100% + var(--s2)); z-index: 10; padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--shadow); }
+.run-more-menu button { white-space: nowrap; min-height: var(--tap); }
+.run-hint { margin: calc(-1 * var(--s3)) 0 0; text-align: center; }
+/* end repolish Task 11 */
+
+/* repolish Task 23: permission presets */
+.preset-picker { display: grid; gap: var(--s2); margin: 0 0 var(--s4); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); min-width: 0; }
+.preset-choice { display: block; min-height: var(--tap); overflow-wrap: anywhere; }
+.grant-chips { display: flex; flex-wrap: wrap; gap: var(--s2); list-style: none; padding: 0; margin: 0; }
+.grant-chip { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); }
+.preset-picker select { min-height: var(--tap); }
+.customize-grants > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; }
+/* end repolish Task 23 */
+/* repolish Task 22 */
+.account-cards { display: flex; flex-direction: column; gap: var(--s3); }
+.account-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); }
+.account-card > * { max-width: 100%; margin: 0; }
+.account-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; }
+.account-head h3 { margin: 0; font-size: var(--fs-md); }
+.health-dot { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--text-2); }
+.health-dot-mark { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--text-3); }
+.health-dot[data-state="ok"] .health-dot-mark { background: var(--success); }
+.health-dot[data-state="bad"] .health-dot-mark { background: var(--danger); }
+.health-dot[data-state="checking"] .health-dot-mark { background: var(--attention); }
+.usage-meter { display: flex; flex-direction: column; gap: var(--s1); width: 100%; }
+.usage-track { height: 6px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.usage-fill { height: 100%; border-radius: var(--r-pill); background: var(--accent); }
+.usage-meter[data-level="high"] .usage-fill { background: var(--attention); }
+.account-card .fix-row { width: 100%; }
+details.manual { margin-top: var(--s2); }
+details.manual > summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
+details.manual pre.command { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* end repolish Task 22 */
+
+/* repolish Task 16: queue handle, row menu, Done today */
+.queue li { position: relative; transition: transform 0.12s; flex-wrap: wrap; }
+.queue li.dragging { transition: none; z-index: 2; opacity: 0.9; }
+.queue li.selected { outline: 1px solid var(--accent); }
+.queue .drag-handle {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.queue .row-menu { position: relative; }
+.queue .row-menu > summary {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  list-style: none;
+}
+.queue .row-menu > summary::-webkit-details-marker { display: none; }
+.queue .row-menu-list {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+.queue .row-menu-list button { min-height: 44px; text-align: left; }
+@media (max-width: 1023px) {
+  .queue .move-btn { display: none; }
+}
+.done-today > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+/* end repolish Task 16 */
+
+/* repolish Task 20 */
+.working-row { list-style: none; padding: var(--s1) var(--s4); }
+.working-bubble {
+  display: inline-flex; align-items: center; min-height: var(--tap);
+  padding: 0 var(--s4); border-radius: var(--r-lg, 16px);
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.working-dots { display: inline-flex; gap: var(--s1); }
+.working-dots i {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--text-3);
+  animation: working-bounce 1.2s ease-in-out infinite;
+}
+.working-dots i:nth-child(2) { animation-delay: 0.15s; }
+.working-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes working-bounce {
+  0%, 60%, 100% { opacity: 0.35; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+.working-head {
+  display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap);
+  background: none; border: 0; padding: 0; color: var(--text-2); font-size: var(--fs-sm);
+}
+.working-steps.working .working-head > :first-child { animation: status-spin 1s linear infinite; }
+.working-head[aria-expanded="true"] > :last-child { transform: rotate(90deg); }
+.working-lines { margin: 0 0 0 var(--s5); padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-sm); }
+.working-lines li { padding: var(--s1) 0; overflow-wrap: anywhere; }
+.working-quiet { margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .working-dots i, .working-steps.working .working-head > :first-child { animation: none; }
+}
+/* end repolish Task 20 */
+/* repolish fix-m4-scroll: on phones the Chat page is a flex column that is
+   exactly one screen tall: [banner] then main, whose chat-page fills what is
+   left. The conn banner, the crew row and the composer share the screen; only
+   the message list scrolls. No hardcoded heights. */
+.shell-phone .shell-main:has(.chat-page) { height: 100dvh; }
+.shell-phone .shell-main:has(.chat-page) > main { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+.chat-page[data-wide="false"] { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-page[data-wide="false"] .crew-wrap { flex: none; }
+/* a floor for the list on short screens that never exceeds a share of them */
+.chat-page[data-wide="false"] .chat { flex: 1; height: auto; min-height: min(320px, 40dvh); }
+/* end repolish fix-m4-scroll */
+
+/* repolish Task 25: command palette and keyboard map */
+.palette-overlay { position: fixed; inset: 0; background: var(--scrim); z-index: 60; }
+.palette {
+  position: fixed; z-index: 61; top: 12vh; left: 50%; transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px)); max-height: 70dvh; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--control-border); border-radius: var(--r-md);
+  padding: var(--s2);
+}
+.palette-input { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); color: var(--text-2); }
+.palette-input input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font-size: var(--fs-md); min-height: var(--tap); }
+.palette [cmdk-group-heading] { font-size: var(--fs-xs); color: var(--text-3); padding: var(--s2) var(--s3) var(--s1); }
+.palette [cmdk-item] { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-sm); cursor: pointer; color: var(--text); min-height: var(--tap); align-items: center; }
+.palette [cmdk-item][data-selected="true"] { background: var(--surface-3); }
+.palette [cmdk-empty] { padding: var(--s3); color: var(--text-3); }
+.palette-hint { color: var(--text-3); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keymap { padding: var(--s4); }
+.keymap h2 { margin: 0 0 var(--s3); font-size: var(--fs-lg); }
+.keymap h3 { margin: var(--s3) 0 var(--s1); font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; }
+.keymap dl { margin: 0; }
+.keymap dl > div { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0; }
+.keymap dd { margin: 0; display: flex; gap: var(--s1); }
+.palette-search-btn { background: transparent; border: 0; color: var(--text-2); min-width: var(--tap); min-height: var(--tap); }
+/* end repolish Task 25 */
+
+/* repolish C33: the polish wave (tap targets and the visual bugs the rp flow found) */
+/* B. every control is at least 44x44 */
+button,
+.button { min-height: var(--tap); }
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea { min-height: var(--tap); }
+.composer textarea { min-height: var(--tap); }
+/* the Agents rows: the title link is a full-height hit area */
+.agents-page .drafts li > a {
+  display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap);
+}
+/* fix round 1: min-height, not line-height (a wrapped title is not 44px per line) */
+.agents-page .agent-row > a { display: block; min-height: var(--tap); padding-block: 10px; }
+.run-title a { display: inline-flex; align-items: center; min-height: var(--tap); }
+/* Chat header: the icon stays 32px visually, the button is 44px */
+.chat-head button.icon-button { width: var(--tap); height: var(--tap); min-height: var(--tap); }
+/* the pill is drawn by ::before; the button around it is 44px tall */
+.need-pill {
+  position: relative; isolation: isolate; min-height: var(--tap);
+  background: transparent;
+}
+.need-pill::before {
+  content: ""; position: absolute; inset: 8px 0; z-index: -1;
+  border-radius: 999px; background: var(--pill-bg);
+}
+.messages li.day { padding: 0; }
+.messages li.day button { min-height: var(--tap); }
+
+/* C1. sonner's live region takes no layout room while empty (it was a 30px card column) */
+section[aria-label^="Notifications"] {
+  position: fixed; width: 0; height: 0; padding: 0; margin: 0;
+  border: 0; background: none; min-width: 0; overflow: visible;
+}
+
+/* C2. checkboxes and radios at their natural size, inside a 44px label */
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto; min-width: 0; min-height: 0; padding: 0; margin: 0 var(--s2) 0 0;
+  inline-size: 18px; block-size: 18px; flex: none; vertical-align: middle;
+  accent-color: var(--accent);
+}
+label:has(> input[type="checkbox"]):not(.preset-choice),
+label:has(> input[type="radio"]):not(.preset-choice) {
+  display: flex; align-items: center; min-height: var(--tap); min-width: var(--tap); margin: 0;
+}
+.raw-toggle { display: inline-flex; }
+label.preset-choice { display: block; padding-block: 11px; }
+
+/* C3. the phone Settings list: full-width grouped rows, no underline, chevron right.
+   main sat in a flex column with auto margins, so it shrank to its content. */
+.shell-main > main { width: 100%; }
+.settings-list {
+  display: flex; flex-direction: column; gap: 0; width: 100%;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden;
+}
+.settings-list .settings-row {
+  width: 100%; border: 0; border-radius: 0; color: var(--text); text-decoration: none;
+  padding: 0 var(--s4); min-height: 52px;
+}
+.settings-list .settings-row + .settings-row { border-top: 1px solid var(--border); }
+.settings-list .settings-row > :last-child { color: var(--text-3); }
+
+/* C5. an Inbox title wraps instead of being cut; the detail line may ellipsize */
+.inbox-title > strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.inbox-title { padding-block: var(--s1); }
+/* end repolish C33 */
+
+/* repolish: Settings tabs (one horizontal bar at every width; scrolls on a phone) */
+.settings-layout { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.settings-tabs {
+  display: flex; gap: var(--s1); overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--border); margin-inline: calc(-1 * var(--s1));
+  padding-inline: var(--s1); scroll-snap-type: x proximity;
+}
+.settings-tabs::-webkit-scrollbar { display: none; }
+.settings-tabs a {
+  flex: none; display: inline-flex; align-items: center; gap: var(--s2);
+  min-height: var(--tap); padding: 0 var(--s3); white-space: nowrap;
+  color: var(--text-2); text-decoration: none; font-size: var(--fs-sm);
+  border-bottom: 2px solid transparent; margin-bottom: -1px; scroll-snap-align: start;
+}
+.settings-tabs a:hover { color: var(--text); }
+.settings-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.settings-page > h1 { font-size: var(--fs-lg); margin: 0 0 var(--s3); }
+/* end repolish: Settings tabs */
+/* repolish final fix: toast buttons (B-I3) — Undo is the only undo on phones: at least 44px, above sonner's 24px rule */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
+  height: auto; min-height: var(--tap); min-width: var(--tap); font-size: var(--fs-sm);
+}
+/* end repolish final fix: toast buttons */

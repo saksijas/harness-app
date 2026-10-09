@@ -177,7 +177,7 @@ test("8: a stack task shows its step timeline and the running run's activity", a
     "PR #12 reviewing",
     "Whole stack waiting",
   ]);
-  expect(screen.getByRole("link", { name: "r_9" })).toHaveAttribute("href", "/runs/r_9");
+  expect(screen.getByRole("link", { name: "Open run" })).toHaveAttribute("href", "/runs/r_9");
   expect(await screen.findByText("Reading core/lock.py")).toBeInTheDocument();
 });
 

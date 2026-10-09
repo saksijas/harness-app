@@ -6,12 +6,19 @@ of the M1 endpoints is unchanged by typing them.
 
 from typing import Any, Literal
 
+# repolish Task 3
 from pydantic import (  # M4 Task 17: Field; Wave 3 review B: field_validator
+    AwareDatetime,  # repolish Task 14
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     field_validator,
 )
+
+from switchboard.core.models import short_title as _short_title
+
+# end repolish Task 3
 
 
 class MeOut(BaseModel):
@@ -35,6 +42,15 @@ class TaskOut(BaseModel):
     created_at: str
     mode: str
     persona_id: str | None
+    origin: str | None = None  # repolish Task 24
+
+    # repolish Task 3
+    @computed_field
+    @property
+    def short_title(self) -> str:
+        return _short_title(self.title)
+
+    # end repolish Task 3
 
 
 class RunOut(BaseModel):
@@ -74,6 +90,20 @@ class QuestionOut(BaseModel):
     workflow_kind: str | None = None
 
 
+# repolish Task 8
+class EventStepOut(BaseModel):
+    """The plain-English step of a run event (switchboard.steps)."""
+
+    kind: str
+    icon: str
+    text: str
+    group: str | None
+    resets_at: int | None = None
+
+
+# end repolish Task 8
+
+
 class EventOut(BaseModel):
     id: int
     at: str
@@ -81,6 +111,7 @@ class EventOut(BaseModel):
     subject_id: str
     kind: str
     data: dict[str, Any]
+    step: EventStepOut | None = None  # repolish Task 8: None for non-run subjects
 
 
 class MessageOut(BaseModel):
@@ -90,6 +121,7 @@ class MessageOut(BaseModel):
     text: str
     question_id: str | None
     created_at: str
+    kind: str | None = None  # repolish Task 18: "notice" or null (chat)
 
 
 class InboxOut(BaseModel):
@@ -163,6 +195,16 @@ class RunDetailOut(RunOut):
     # M4R Task 13: the run page's heartbeat line (None: no snapshot, no stall).
     heartbeat: "RunHeartbeatOut | None" = None
     # end M4R Task 13
+    plan: "list[PlanItemOut] | None" = None  # repolish Task 9
+
+
+# repolish Task 9
+class PlanItemOut(BaseModel):
+    text: str
+    state: Literal["pending", "active", "done"]
+
+
+# end repolish Task 9
 
 
 class SentOut(BaseModel):
@@ -173,6 +215,17 @@ class ActiveRunOut(RunOut):
     title: str
     latest: EventOut | None  # newest assistant text or tool call
     pending_question_id: str | None
+    # repolish Task 16: the heartbeat's silence, for "Quiet for N min".
+    minutes_since_output: int | None = None
+    # end repolish Task 16
+
+    # repolish Task 3
+    @computed_field
+    @property
+    def short_title(self) -> str:
+        return _short_title(self.title)
+
+    # end repolish Task 3
 
 
 class OverviewOut(BaseModel):
@@ -181,6 +234,9 @@ class OverviewOut(BaseModel):
     runs: list[ActiveRunOut]
     pending_questions: int
     last_event_id: int  # the live stream continues after this id
+    # repolish Task 14: Needs-you inbox items not snoozed (the tab badge).
+    needs_you: int = 0
+    # end repolish Task 14
 
 
 class ActivityPage(BaseModel):
@@ -613,6 +669,16 @@ class DeliveredOut(BaseModel):
     pr: PrOut
     workflow_id: str | None = None
     delivered_at: str | None = None
+    # repolish Task 19: the chat's delivery card ("PR ready: {short title}",
+    # "Closed" once the task is done or cancelled).
+    task_status: str | None = None
+
+    @computed_field
+    @property
+    def short_title(self) -> str:
+        return _short_title(self.title)
+
+    # end repolish Task 19
 
 
 class RefusedStartOut(BaseModel):
@@ -924,3 +990,48 @@ CreatedTaskOut.model_rebuild()
 TaskDetailOut.model_rebuild()
 RepoOut.model_rebuild()
 # end M4 Task 17
+
+
+# repolish Task 14: the one Inbox (spec §12.2).
+class InboxItemOut(BaseModel):
+    key: str
+    kind: Literal[
+        "approval",
+        "question",
+        "stuck",
+        "delivery",
+        "stack_review",
+        "finished",
+        "paused",
+    ]
+    section: Literal["needs_you", "ready", "heads_up"]
+    title: str
+    detail: str
+    at: str
+    role: str | None
+    href: str
+    primary: str | None
+    run_id: str | None
+    question_id: str | None
+    task_id: str | None
+
+
+class InboxItemsOut(BaseModel):
+    items: list[InboxItemOut]
+    needs_you: int
+
+
+class SnoozeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    until: AwareDatetime  # a zoneless time is 422
+
+
+class SnoozedOut(BaseModel):
+    until: str
+
+
+class InboxOkOut(BaseModel):
+    ok: bool
+
+
+# end repolish Task 14

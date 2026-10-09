@@ -94,7 +94,12 @@ export function latestSource(): FakeEventSource {
 
 function Where() {
   const location = useLocation();
-  return <div data-testid="location">{location.pathname}</div>;
+  return (
+    <>
+      <div data-testid="location">{location.pathname}</div>
+      <div data-testid="search" hidden>{location.search}</div> {/* repolish Task 4 */}
+    </>
+  );
 }
 
 /** Render `ui` at `path` (matched by `route`) with query client, live
@@ -122,3 +127,57 @@ export function renderPage(
   );
   return { client, ...result };
 }
+
+// repolish Task 4: render the whole app at a route with a fixture overview.
+import { overview as overviewFixture } from "./fixtures";
+import type { Overview } from "../api/types";
+import type { InboxItem } from "../api/types"; // repolish Task 15
+
+/** Stub `window.matchMedia`: every query answers `matches`. */
+export function mockMatchMedia(matches: boolean): void {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+/** Render `ui` (the App) at `route`; `router.location` reads the live location. */
+export function renderApp(
+  ui: ReactElement,
+  // repolish Task 15: `inboxItems` (a list, or a getter read per request)
+  // answers GET /api/inbox/items; `routes` add or replace handlers.
+  {
+    route = "/",
+    overview = {},
+    inboxItems = [],
+    routes = {},
+  }: {
+    route?: string;
+    overview?: Partial<Overview>;
+    inboxItems?: InboxItem[] | (() => InboxItem[]);
+    routes?: Record<string, RouteHandler>;
+  } = {},
+) {
+  const items = () => (typeof inboxItems === "function" ? inboxItems() : inboxItems);
+  const calls = mockApi({
+    "GET /api/overview": () => json(overviewFixture(overview)),
+    "GET /api/inbox": () => json({ questions: [], runs: [] }),
+    "GET /api/inbox/items": () =>
+      json({ items: items(), needs_you: items().filter((i) => i.section === "needs_you").length }),
+    ...routes,
+  });
+  // end repolish Task 15
+  const rendered = renderPage(ui, { path: route, route: "/*" });
+  const router = {
+    get location() {
+      return {
+        pathname: rendered.getByTestId("location").textContent ?? "",
+        search: rendered.getByTestId("search").textContent ?? "",
+      };
+    },
+  };
+  return { ...rendered, router, calls }; // repolish Task 15: calls
+}
+// end repolish Task 4

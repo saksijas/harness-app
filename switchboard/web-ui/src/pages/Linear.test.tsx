@@ -19,7 +19,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { keys, linearKeys } from "../api/queries";
-import { Inbox } from "../components/Inbox";
+import { App } from "../App"; // repolish Task 15
 import { keysFor } from "../live/LiveEvents";
 import {
   delivery,
@@ -30,39 +30,38 @@ import {
   linearOp,
   linearStatus,
   output,
-  overview,
   question,
   task,
 } from "../test/fixtures";
-import { json, mockApi, renderPage } from "../test/utils";
+import { json, mockApi, renderApp, renderPage } from "../test/utils"; // repolish Task 15: renderApp
 import { NewTask } from "./NewTask";
 import { PlanPage } from "./PlanPage";
 import { TaskDetail } from "./TaskDetail";
 
-const EMPTY_INBOX = { questions: [], runs: [], delivered: [] };
 
+// repolish Task 15: the inbox is the one list at /inbox (pages/Inbox.tsx);
+// "Nothing waits on you." became its zero state "You're all caught up.".
 test("inbox: a Linear issue waiting for Start is in Needs you", async () => {
-  mockApi({
-    "GET /api/inbox": () => json(EMPTY_INBOX),
-    "GET /api/linear/issues": () => json([linearIssue()]),
+  renderApp(<App />, {
+    route: "/inbox",
+    routes: { "GET /api/linear/issues": () => json([linearIssue()]) },
   });
-  renderPage(<Inbox overview={overview()} />);
-  const needs = screen.getByRole("region", { name: "Needs you" });
+  const needs = await screen.findByRole("region", { name: "Needs you" });
   const linear = await within(needs).findByRole("region", { name: "From Linear" });
   expect(within(linear).getByRole("button", { name: "Start ENG-1" })).toBeInTheDocument();
-  await waitFor(() => expect(needs).not.toHaveTextContent("Nothing waits on you."));
+  await waitFor(() => expect(screen.queryByText("You're all caught up.")).toBeNull());
 });
 
 test("inbox: Linear off, the inbox is as before", async () => {
-  mockApi({
-    "GET /api/inbox": () => json(EMPTY_INBOX),
-    "GET /api/linear/issues": () => json({ detail: "Linear is off" }, 409),
+  renderApp(<App />, {
+    route: "/inbox",
+    routes: { "GET /api/linear/issues": () => json({ detail: "Linear is off" }, 409) },
   });
-  renderPage(<Inbox overview={overview()} />);
-  expect(await screen.findByText("Nothing waits on you.")).toBeInTheDocument();
+  expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "From Linear" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+// end repolish Task 15
 
 const detail = (over: Record<string, unknown> = {}) =>
   json({ ...task({ id: "t_1", linear_id: "uuid-1" }), runs: [], events: [], ...over });

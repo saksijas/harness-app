@@ -28,7 +28,7 @@ test("a Claude run lists its tools and the egress it opened with", () => {
   );
   expect(screen.getByText("Tools: Read, Grep, Bash")).toBeInTheDocument();
   expect(
-    screen.getByText("Egress: netns (namespace sb-ro<b>x</b>) · allowed hosts sha256 aaaaaaaaaaaa"),
+    screen.getByText("Internet access: netns (namespace sb-ro<b>x</b>) · allowed hosts sha256 aaaaaaaaaaaa"),
   ).toBeInTheDocument();
   expect(document.querySelector("b")).toBeNull();
 });
@@ -43,12 +43,12 @@ test("a Codex run has no per-tool list; egress not recorded", () => {
   expect(
     screen.getByText("Tools: Codex has no per-tool list (its sandbox decides; web search is off)."),
   ).toBeInTheDocument();
-  expect(screen.getByText("Egress: not recorded for this run.")).toBeInTheDocument();
+  expect(screen.getByText("Internet access: not recorded for this run.")).toBeInTheDocument();
 });
 
 test("an older server without the fields says nothing about them", () => {
   const { container } = render(<EffectiveSetup persona={personaSnapshot()} setup={setupOut()} />);
   expect(screen.queryByText(/^Tools:/)).toBeNull();
-  expect(screen.queryByText(/^Egress:/)).toBeNull();
+  expect(screen.queryByText(/^Internet access:/)).toBeNull();
   expect(container.textContent).not.toMatch(/null|undefined/);
 });

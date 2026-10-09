@@ -106,8 +106,8 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | | |
 | --- | --- |
 | **estimate** (2026-10-05 ~09:30 EDT) | 21 tasks, ~6 waves, **5–7h** wall-clock including final review, no stalls |
-| actual | |
-| gap and cause | |
+| actual (2026-10-08) | **~5.0h wall-clock** from the spec commit (`6db4486`, 17:29 EDT) to the final gate (`e8c260a`, 22:31 EDT), one sitting. Build itself ~4.7h. 130 commits, 210 files, +21.1k/−3.4k. **27 planned tasks + 4 unplanned fix tasks** (m4 chat scroll C21, m4b/m5 C28, polish wave C33, final fix wave) + 3-way final review. Fix rounds: 14 tasks needed at least one (T1, T2, T5×2, T14, T15, T16, T20×2, T21, T22, T23, T24, T25, T7, T26). Stalls: one network outage (ENOTFOUND) stalled 4–5 agents ~1–1.5h. Tokens: not measured this run. |
+| gap and cause | **About 2h under the 6.5–7.5h estimate.** Causes: (1) maximum parallelism, up to 6 agents in separate worktrees, with merges and reviews overlapping the next wave; (2) Sonnet for most tasks, Opus only for the engine, security-sensitive and large pages; (3) the controller ran the browser gates mid-build and caught 4 regressions early (sheet animation, chat scroll, stale nav, missing redaction check), so the final review found no structural issues, only 1 Critical (a hotkey chord could allow a permission) fixed in one wave. Cost: many fix rounds (14 tasks), because the briefs were written before the code they depended on existed. |
 
 ### M4S security hardening
 
@@ -142,6 +142,15 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | weight (2026-10-06) | 19 of ~205 tasks (≈ 9%) |
 | actual | **~4.1h wall-clock** for the whole build, both final reviews and the fix round: 2026-10-06 12:54 EDT (pins, `3a5e7fb`) → ~17:00 (fix round merged, `95a335c`). One sitting, no gap over 90 min, with one usage-limit pause inside it. The final gate (~45 min) and the PR come on top. Per stretch: wave 0 (T0–T2, controller ran `uv lock` online once) 12:55–13:25; waves 1–2 (T3–T7, T18) to ~14:25; wave 3 (T8) and the engine wave review with its fix (5 findings) to ~15:15; wave 4 (T9–T11) and wave 5 (T12–T16) to ~16:20 (with the pause); T17 docs, the security and product reviews and fix groups A/B/C in parallel to ~17:00. **Tokens: ~325M across 29 agents**, the planning agents included (re-plan 27M, drift audit 22M). The biggest agent was 27M; build agents averaged ~11M. |
 | gap and cause | **About half the estimate in time, and about half to two thirds of it in tokens.** Causes: (1) **slim briefs.** Each agent got the 79-line shared context, its own task section and the as-built notes, never the 2,800-line plan; per-agent tokens fell from ~30M (M4S) to ~11M. (2) **Sonnet** for 12 of 29 agents: docs, E2E-only, dashboard and mechanical work. (3) **Waves merged on a side branch** (`m5-w1`) while the gate ran on the integration branch, so no wave waited on a gate. (4) **Bugs found early:** the wave review after T8 and the controller's single fix agent kept the E2E tasks free of engine edits, and no E2E task found an engine bug. (5) **Fewer stalls:** one usage-limit pause, resumed cleanly. The estimate's 3h stall buffer and the second fix round were not needed. |
+
+### Repolish (phone-first, chat-first dashboard; PR #49)
+| | |
+| --- | --- |
+| **estimate** (2026-10-08 ~21:50 UTC, before any build) | Phases 0–1: **13 tasks**, 5 waves (plan `2026-10-08-switchboard-repolish-p01.md`). Phases 2–5: **~14 tasks (not planned yet)**, ~4 waves. Total **~27 tasks, ~9 waves**. At the M5 rate (~13 min and ~11M tokens per task, waves in parallel worktrees): **~5–6h active** including one final review and one fix round (~1.5–2h); **+1.5h stall buffer** → **6.5–7.5h wall-clock**; **~0.3–0.4B tokens**. Phases 2–5 spec+plan by a fork in parallel with wave 1 (~45 min, off the critical path). |
+| basis | critical path T1/T2 → T4 → T5/T6 → T7 → T12 (browser flow over every old Playwright suite) → Phases 2–5 waves → final review → fixes. Front-end heavy: more Sonnet. |
+| weight | ~27 of ~232 tasks (≈ 12%) |
+| actual | |
+| gap and cause | |
 
 ## Rates (update as data comes in)
 

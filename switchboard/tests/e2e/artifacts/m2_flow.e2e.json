@@ -71,7 +71,7 @@
             ]
           ]
         },
-        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich section should I add?\n\u2022 Install\n\u2022 Usage\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q1"
+        "text": "\u2753 Builder \u00b7 Fix the README\n\nWhich section should I add?\n\u2022 Install\n\u2022 Usage\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q1"
       }
     ]
   },
@@ -109,7 +109,7 @@
         },
         "message_id": 100,
         "method": "editMessageText",
-        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich section should I add?\n\u2022 Install\n\u2022 Usage\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q1\n\n\u2713 Usage"
+        "text": "\u2753 Builder \u00b7 Fix the README\n\nWhich section should I add?\n\u2022 Install\n\u2022 Usage\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q1\n\n\u2713 Usage"
       },
       {
         "callback_query_id": "cb-1",
@@ -235,7 +235,7 @@
             ]
           ]
         },
-        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2"
+        "text": "\u2753 Builder \u00b7 Fix the README\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2"
       }
     ],
     "worker_sent": [
@@ -334,7 +334,7 @@
             ]
           ]
         },
-        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2"
+        "text": "\u2753 Builder \u00b7 Fix the README\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2"
       },
       {
         "chat_id": 42,
@@ -367,7 +367,7 @@
         },
         "message_id": 102,
         "method": "editMessageText",
-        "text": "\u2753 Fix the README \u00b7 run r1 \u00b7 claude\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2\n\n\u2713 Keep a Changelog"
+        "text": "\u2753 Builder \u00b7 Fix the README\n\nWhich changelog format?\n\u2022 Keep a Changelog\n\u2022 Plain\n\nTap an option, or reply to this message to answer in your own words.\n\nDetails: https://box.example.ts.net/q/q2\n\n\u2713 Keep a Changelog"
       },
       {
         "callback_query_id": "cb-3",

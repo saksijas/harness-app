@@ -10,17 +10,23 @@ export function GithubLogin() {
   return (
     <section aria-labelledby="github-heading" className="github-login">
       <h2 id="github-heading">GitHub</h2>
+      {/* repolish Task 22 */}
       {gh.isError && (
         <p className="muted small">GitHub status could not be read: {gh.error.message}</p>
       )}
-      {data &&
+      {!gh.isError &&
+        data &&
         (data.signed_in ? (
-          <p>GitHub: signed in as {data.login ?? "(unknown login)"}</p>
+          <p>Connected as @{data.login ?? "(unknown login)"}</p>
         ) : (
           <>
-            <p>GitHub: {data.configured ? "not signed in" : "not set up"}</p>
+            <p>
+              {data.configured ? "GitHub isn't connected." : "GitHub isn't set up yet."} Connect it
+              to add repositories and open pull requests.
+            </p>
             {data.fix && (
-              <>
+              <details className="manual">
+                <summary>Set up manually</summary>
                 <p className="muted small">
                   Run this in a terminal on the host (the login never goes through the
                   dashboard):
@@ -28,10 +34,11 @@ export function GithubLogin() {
                 <pre className="command">
                   <code>{data.fix}</code>
                 </pre>
-              </>
+              </details>
             )}
           </>
         ))}
+      {/* end repolish Task 22 */}
     </section>
   );
 }

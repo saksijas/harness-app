@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { ArrowUpIcon } from "../icons";
+import { useNewTask } from "../NewTaskSheet"; // repolish Task 6
 
 /** The docked composer. It grows with the text up to six lines (the CSS caps
  * the height), then scrolls inside itself. Enter sends; Shift+Enter is a new
@@ -16,6 +17,7 @@ export function Composer({
   onSend: () => void;
   off: boolean;
 }) {
+  const newTask = useNewTask(); // repolish Task 6
   const box = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
@@ -31,6 +33,11 @@ export function Composer({
         onSend();
       }}
     >
+      {/* repolish Task 6 */}
+      <button type="button" className="composer-plus" aria-label="New task" onClick={() => newTask.open()}> {/* repolish Task 24: open takes a prefill */}
+        +
+      </button>
+      {/* end repolish Task 6 */}
       <textarea
         ref={box}
         aria-label="Message to the orchestrator"

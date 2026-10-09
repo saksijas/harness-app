@@ -1,0 +1,180 @@
+{
+  "after_activity": [
+    "approval",
+    "question",
+    "stuck",
+    "stuck",
+    "delivery",
+    "finished",
+    "paused"
+  ],
+  "after_clear": [
+    "approval",
+    "question",
+    "stuck",
+    "stuck",
+    "finished",
+    "paused"
+  ],
+  "after_expiry": [
+    "approval",
+    "question",
+    "stuck",
+    "stuck",
+    "delivery",
+    "finished",
+    "paused"
+  ],
+  "after_restore": [
+    "approval",
+    "question",
+    "stuck",
+    "stuck",
+    "delivery",
+    "finished",
+    "paused"
+  ],
+  "after_snooze": [
+    "approval",
+    "stuck",
+    "stuck",
+    "delivery",
+    "finished",
+    "paused"
+  ],
+  "bad_keys": [
+    422,
+    404,
+    422,
+    422
+  ],
+  "before_expiry": [
+    "approval",
+    "question",
+    "stuck",
+    "stuck",
+    "finished",
+    "paused"
+  ],
+  "clamped_days": 7,
+  "clear_again": 200,
+  "clear_delivery": 200,
+  "clear_finished": 200,
+  "clear_question": 409,
+  "clear_stuck": 409,
+  "cleared_after_restore": [],
+  "cleared_list": [
+    "delivery"
+  ],
+  "delivery_detail": [
+    "PR #1 \u00b7 ready for review"
+  ],
+  "finished_after_new_turn": true,
+  "finished_while_cleared": false,
+  "inbox_events": [
+    "inbox.snoozed",
+    "inbox.snoozed",
+    "inbox.cleared",
+    "inbox.restored",
+    "inbox.snoozed"
+  ],
+  "initial": [
+    [
+      "needs_you",
+      "approval",
+      "Builder wants to run a command",
+      "Queue answers 409",
+      "Answer",
+      "questions"
+    ],
+    [
+      "needs_you",
+      "question",
+      "Builder has a question",
+      "Ask me",
+      "Answer",
+      "questions"
+    ],
+    [
+      "needs_you",
+      "stuck",
+      "Builder stopped after an error",
+      "Crash with a question",
+      "Answer",
+      "questions"
+    ],
+    [
+      "needs_you",
+      "stuck",
+      "Builder stopped after an error",
+      "Crash alone",
+      null,
+      "runs"
+    ],
+    [
+      "ready",
+      "delivery",
+      "PR ready: Delivered thing",
+      "PR #1 \u00b7 ready for review",
+      "Review",
+      "tasks"
+    ],
+    [
+      "ready",
+      "finished",
+      "Builder finished its turn",
+      "Finish a turn",
+      "Review",
+      "runs"
+    ],
+    [
+      "heads_up",
+      "paused",
+      "Builder is paused until its usage limit resets",
+      "Queue answers 409",
+      null,
+      "runs"
+    ]
+  ],
+  "needs_you": 4,
+  "needs_you_snoozed": 3,
+  "restore": 200,
+  "routine_after_escalation": [
+    [
+      "question",
+      "Builder has a question",
+      "Answer"
+    ],
+    4
+  ],
+  "routine_before_escalation": [
+    3
+  ],
+  "snooze": 200,
+  "workflow_titles": {
+    "q_wfbudget": [
+      [
+        "stuck",
+        "Over its budget"
+      ]
+    ],
+    "q_wfcycle": [
+      [
+        "stuck",
+        "An agent stopped after an error"
+      ]
+    ],
+    "q_wfplan": [
+      [
+        "question",
+        "A plan is ready for your approval"
+      ]
+    ],
+    "q_wfstall": [
+      [
+        "stuck",
+        "Delivery stalled"
+      ]
+    ]
+  }
+}

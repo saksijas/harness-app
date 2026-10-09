@@ -95,7 +95,7 @@ async function shot(page: Page, name: string) {
 }
 
 /** A line without its trailing relative time (" · 1h ago", " · just now"). */
-const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now)$/, "");
+const noAgo = (text: string) => text.replace(/ · (?:[^·]* ago|just now|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)|\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) \d{1,2})$/, "");
 
 /** The Linear write-back rows on the task page ("comment: plan approved · succeeded"). */
 const opRows = (page: Page) =>
@@ -114,11 +114,11 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
   const nav = page.getByRole("navigation", { name: "Main" });
 
   // 1. Settings -> Linear: Poll now signs in with the key's user.
-  await page.goto("/app/settings");
+  await page.goto("/app/settings/connections");
   const card = page.getByRole("region", { name: "Linear", exact: true });
   await expect(card.getByRole("button", { name: "Poll now" })).toBeVisible();
   await card.getByRole("button", { name: "Poll now" }).click();
-  await expect(card.getByText("Linear: signed in as Mustafa (Acme)")).toBeVisible();
+  await expect(card.getByText("Connected as Mustafa (Acme)")).toBeVisible();
   await expect(card.getByText(/^0 of \d+ Linear deliveries open$/)).toBeVisible();
   await checkPage(page, "settings", pages);
   await shot(page, "m4l-settings");
@@ -130,7 +130,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
 
   // 2. Ana labels an issue assigned to the operator; a poll puts it under
   //    "Needs you" live (no reload), waiting for Start.
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
   const issue = await control(page.request, "/_test/linear/issue", {
     title: TITLE,
@@ -175,7 +175,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     criteria: ["POST /queue answers 409 for a locked task"],
   });
   const gateState = await control(page.request, "/_test/agent/finish", {});
-  await nav.getByRole("link", { name: "Inbox" }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
   const gateLink = needsYou.getByRole("listitem").getByRole("link").first();
   await expect(gateLink).toBeVisible();
   // Started: the issue left the Linear list.
@@ -185,7 +185,7 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     step: "3 Start admits the issue; plan v1 waits at the gate under Needs you",
     task_page: { ...started, url_is_task: taskUrl.startsWith("/app/tasks/") },
     after_finish: gateState,
-    needs_you: await needsYou.getByRole("listitem").getByRole("link").allInnerTexts(),
+    needs_you: await needsYou.locator(".inbox-title").allInnerTexts(), // repolish Task 15: row titles
     needs_you_detail: (await needsYou.getByRole("listitem").locator(".muted").allInnerTexts()).map(
       noAgo,
     ),
@@ -267,16 +267,22 @@ test("M4L: a teammate's Linear issue -> Start -> plan gate -> PR with write-back
     delivery: await page.locator("#delivery-heading").innerText(),
   });
 
-  // 6. The inbox lists the PR under "Delivered"; nothing from Linear waits.
-  await nav.getByRole("link", { name: "Inbox" }).click();
-  const delivered = page.getByRole("region", { name: "Delivered" });
-  await expect(delivered.getByRole("link", { name: "PR #1" })).toBeVisible();
-  await expect(needsYou.getByText("Nothing waits on you.")).toBeVisible();
+  // 6. repolish Task 15: the inbox lists the delivery under "Ready to review"
+  //    (Review opens the task page and its PR link); nothing from Linear waits.
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // repolish Task 5
+  const delivered = page.getByRole("region", { name: "Ready to review" });
+  const deliveryRow = delivered.getByRole("listitem").filter({ hasText: "PR ready: " });
+  await expect(deliveryRow).toHaveCount(1);
+  await expect(needsYou).toHaveCount(0);
   await checkPage(page, "inbox delivered", pages);
+  const readyTitles = await delivered.locator(".inbox-title").allInnerTexts();
+  await deliveryRow.getByRole("link", { name: "Review" }).click();
+  await expect(page.getByRole("list", { name: "Delivery phases" }).getByRole("link", { name: "PR #1" })).toBeVisible();
   steps.push({
-    step: "6 the inbox lists the PR under Delivered",
-    delivered: await delivered.getByRole("listitem").getByRole("link").allInnerTexts(),
+    step: "6 the inbox lists the PR under Ready to review; Review opens it",
+    ready_to_review: readyTitles,
   });
+  // end repolish Task 15
 
   steps.push({ step: "7 every page fits the phone and kept Linear HTML as text", pages, dialogs });
   const result = await control(page.request, "/_test/finish", { steps });

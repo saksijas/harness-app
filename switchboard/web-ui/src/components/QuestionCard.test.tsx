@@ -26,7 +26,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { delivery, question, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
-import { QuestionCard } from "./QuestionCard";
+import { QuestionCard, questionLabel } from "./QuestionCard"; // final fix: questionLabel
 
 const ANSWER = "POST /api/questions/q_1/answer";
 const DENIED = "Denied by the operator.";
@@ -592,3 +592,31 @@ test("failed-run card: the reason is a pill, the log shows four lines until expa
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(screen.getByRole("button", { name: "stop" })).toBeInTheDocument();
 });
+
+// repolish Task 7 (C29): links never print a run or task id.
+test("the run and task links read in words, never an id", () => {
+  const first = renderPage(
+    <QuestionCard question={question({ kind: "decision", run_id: "r_1", body: { questions: [] } })} />,
+  );
+  expect(screen.getByRole("link", { name: "Open run" })).toHaveAttribute("href", "/runs/r_1");
+  expect(first.container.textContent).not.toMatch(/\b(r|t|q|wf)_[0-9a-f]+/);
+  first.unmount();
+  const second = renderPage(
+    <QuestionCard
+      question={question({ kind: "decision", run_id: null, task_id: "t_9", task_title: null, body: { questions: [] } })}
+    />,
+  );
+  expect(screen.getByRole("link", { name: "Open task" })).toHaveAttribute("href", "/tasks/t_9");
+  expect(second.container.textContent).not.toMatch(/\b(r|t|q|wf)_[0-9a-f]+/);
+});
+// end repolish Task 7
+
+// repolish final fix (B-M4): an unknown kind never shows as the title
+test("an unknown question kind reads A question, never the raw kind", () => {
+  const q = question({ kind: "weird_internal_kind" as never, body: {} });
+  renderPage(<QuestionCard question={q} />);
+  expect(screen.getByText("A question")).toBeInTheDocument();
+  expect(document.body.textContent).not.toContain("weird_internal_kind");
+  expect(questionLabel(q)).toBe("A question");
+});
+// end repolish final fix

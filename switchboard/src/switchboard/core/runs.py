@@ -52,6 +52,7 @@ from switchboard.runtimes.base import (
     WorkerRuntime,
 )
 from switchboard.runtimes.egress import EGRESS_EVENT  # M4S Task 11
+from switchboard.steps import plan_items  # repolish Task 9
 from switchboard.workflow.records import REVIEW_KINDS  # M4b Task 2 (ruling S4)
 
 if TYPE_CHECKING:
@@ -1257,6 +1258,16 @@ class RunManager:
         self.core.record_run_tool(run_id, tool[:100], summary)
         self.heartbeat.observe_tool_call(run_id, tool[:100], summary, self.core.clock())
         # end M4R Task 5
+        # repolish Task 9: TodoWrite's list is the run's plan; best effort.
+        if tool == "TodoWrite":
+            try:
+                if (items := plan_items(tool_input)) is not None:
+                    self.core.record_run_plan(run_id, items)
+                else:
+                    log.warning("run %s: TodoWrite input not a plan", run_id)
+            except Exception:
+                log.exception("plan of run %s not recorded", run_id)
+        # end repolish Task 9
 
     # M4R Task 1 (a no-op until Task 5); M4R Task 5: the heartbeat's open
     # tools. Memory only: nothing is written here.

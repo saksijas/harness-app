@@ -8,7 +8,14 @@ from typing import Any
 from switchboard.channels import action_labels
 from switchboard.channels.telegram_api import Buttons
 from switchboard.channels.tool_text import MAX_VALUE, one_line, summarize
-from switchboard.core.models import Question, Run, Task, agent_title  # M4L Task 6
+from switchboard.core.models import (  # M4L Task 6; repolish Task 7
+    Question,
+    Run,
+    Task,
+    agent_title,
+    short_title,
+)
+from switchboard.status import role_name  # repolish Task 7
 from switchboard.text import MAX_UNITS as MAX_UNITS  # re-exported
 from switchboard.text import truncate as truncate
 from switchboard.text import utf16_len as utf16_len
@@ -461,7 +468,9 @@ def render_question(q: Question, run: Run, task: Task, base_url: str) -> Rendere
     link = question_link(base_url, q.id)
     # M4R Task 13: `agent_title`, never a Linear title (spec §6.4); the
     # same text as before for every other task.
-    head = f"❓ {agent_title(task)} · run {run.id} · {run.runtime}"
+    # repolish Task 7 (Ruling C30): the role and the short title, never a run id.
+    head = f"❓ {role_name(run.role)} · {short_title(agent_title(task))}"
+    # end repolish Task 7
     # end M4R Task 13
     buttons: Buttons | None = None
     hint = ""

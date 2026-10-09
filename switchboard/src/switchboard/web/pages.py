@@ -182,7 +182,9 @@ def pages_router(manager: RunManager, *, dashboard: bool = False) -> APIRouter:
             raise HTTPException(422, "unknown repo") from exc
         if reason := manager.unavailable_reason("claude"):
             raise HTTPException(422, reason)
-        task = core.create_task(title, repo, body=body, runtime="claude")
+        task = core.create_task(
+            title, repo, body=body, runtime="claude", origin="dashboard"
+        )  # repolish Task 24
         if start:
             await start_or_409(manager, task.id)
         return RedirectResponse(f"/task/{task.id}", status_code=303)

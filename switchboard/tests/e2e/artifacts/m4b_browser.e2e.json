@@ -210,7 +210,8 @@
       ""
     ],
     "has_stale_block": false,
-    "inbox": "Stack review: octo/app #11 \u2192 #12 \u2192 #13",
+    "inbox": "Stack review finished",
+    "inbox_detail": "octo/app #11, #12, #13 \u00b7 1 finding \u00b7 <ago>",
     "step": "4 Export shows the Markdown and copies it; the inbox lists the review"
   },
   {

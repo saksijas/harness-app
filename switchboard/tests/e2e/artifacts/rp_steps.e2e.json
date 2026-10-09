@@ -1,0 +1,270 @@
+{
+  "plan": [
+    {
+      "state": "done",
+      "text": "Audit docs vs code"
+    },
+    {
+      "state": "done",
+      "text": "Write failing test"
+    },
+    {
+      "state": "active",
+      "text": "Fix docs"
+    }
+  ],
+  "steps": [
+    [
+      "run.created",
+      null,
+      "pill",
+      "play",
+      null,
+      "Starting up",
+      null
+    ],
+    [
+      "run.account_chosen",
+      null,
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ],
+    [
+      "run.status",
+      null,
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ],
+    [
+      "run.step_prompt",
+      null,
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ],
+    [
+      "run.session",
+      null,
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ],
+    [
+      "run.message",
+      null,
+      "narration",
+      "say",
+      null,
+      "Audit first.",
+      null
+    ],
+    [
+      "run.tool",
+      "Read",
+      "tool",
+      "read",
+      "read",
+      "Read docs.py",
+      null
+    ],
+    [
+      "run.tool",
+      "Read",
+      "tool",
+      "read",
+      "read",
+      "Read README.md",
+      null
+    ],
+    [
+      "run.tool",
+      "Grep",
+      "tool",
+      "search",
+      "search",
+      "Searched the code",
+      null
+    ],
+    [
+      "run.tool",
+      "Bash",
+      "tool",
+      "read",
+      "read",
+      "Read lines 395\u2013415 of docs.py",
+      null
+    ],
+    [
+      "run.tool",
+      "Bash",
+      "tool",
+      "run",
+      "run",
+      "Ran the tests",
+      null
+    ],
+    [
+      "run.tool",
+      "Bash",
+      "tool",
+      "run",
+      "run",
+      "Ran a command",
+      null
+    ],
+    [
+      "run.tool",
+      "TodoWrite",
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ],
+    [
+      "run.plan",
+      null,
+      "plan",
+      "plan",
+      null,
+      "Updated its plan (1 of 3 done)",
+      null
+    ],
+    [
+      "run.message",
+      null,
+      "narration",
+      "say",
+      null,
+      "Writing the test now evil ***",
+      null
+    ],
+    [
+      "run.tool",
+      "Write",
+      "tool",
+      "edit",
+      "edit",
+      "Created test_docs_v1_1.py",
+      null
+    ],
+    [
+      "run.tool",
+      "Edit",
+      "tool",
+      "edit",
+      "edit",
+      "Edited docs.py",
+      null
+    ],
+    [
+      "run.tool",
+      "WebSearch",
+      "tool",
+      "web",
+      "web",
+      "Searched the web",
+      null
+    ],
+    [
+      "run.tool",
+      "Agent",
+      "tool",
+      "helper",
+      null,
+      "Handed part of the work to a helper",
+      null
+    ],
+    [
+      "run.tool",
+      "SomeNewTool",
+      "tool",
+      "tool",
+      "tool",
+      "Used a tool",
+      null
+    ],
+    [
+      "permission.auto_allowed",
+      "Bash",
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ],
+    [
+      "run.runtime.rate_limit",
+      null,
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ],
+    [
+      "run.runtime.rate_limit",
+      null,
+      "pill",
+      "alert",
+      null,
+      "Getting close to its usage limit",
+      null
+    ],
+    [
+      "run.runtime.rate_limit",
+      null,
+      "pill",
+      "pause",
+      null,
+      "Paused \u2014 its account hit its usage limit",
+      1791500400
+    ],
+    [
+      "run.runtime.rate_limit",
+      null,
+      "pill",
+      "pause",
+      null,
+      "Paused \u2014 its account hit its usage limit",
+      null
+    ],
+    [
+      "run.tool",
+      "TodoWrite",
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ],
+    [
+      "run.plan",
+      null,
+      "plan",
+      "plan",
+      null,
+      "Updated its plan (2 of 3 done)",
+      null
+    ],
+    [
+      "run.tool",
+      "TodoWrite",
+      "hidden",
+      "dot",
+      null,
+      "",
+      null
+    ]
+  ]
+}

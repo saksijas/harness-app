@@ -17,6 +17,7 @@ All text is plain (never a parse_mode); agent text is data.
 from switchboard.channels.render import Rendered, question_link, truncate
 from switchboard.channels.telegram_api import Buttons
 from switchboard.core.approvals import Card, Offer, group_title
+from switchboard.core.models import short_title  # repolish final fix (A-m2)
 
 MAX_BLOCK = 1500
 MAX_BATCH_LINES = 40
@@ -27,7 +28,9 @@ BATCH_ACTIONS = ("a", "r", "w")
 
 def head(c: Card) -> str:
     who = "" if c.role == "manual" else f"{c.role_label} · "
-    return f"❓ {who}{c.task_title} · run {c.run_id} · {c.runtime}"
+    # repolish final fix (A-m2, Ruling C30): role and short title, no raw ids
+    return f"❓ {who}{short_title(c.task_title)}"
+    # end repolish final fix
 
 
 def body(c: Card) -> str:
@@ -81,7 +84,7 @@ def render_batch(cards: list[Card], batch_id: str, base_url: str) -> Rendered:
     first = cards[0]
     lines = [f"❓ {group_title(cards)}", f"Needs: {first.kind_label}"]
     for c in cards:
-        lines.append(f"\n• {c.task_title} · run {c.run_id}")
+        lines.append(f"\n• {short_title(c.task_title)}")  # repolish final fix (A-m2)
         lines += c.lines[:5] or [c.heading]
         if c.description:
             lines.append(f"  Agent's note (its own words): {c.description}")
