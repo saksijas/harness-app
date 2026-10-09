@@ -35,8 +35,8 @@ export function KeyboardMap() {
               <section key={scope}>
                 <h3>{title}</h3>
                 <dl>
-                  {rows.map((k) => (
-                    <div key={k.keys}>
+                  {rows.map((k, n) => (
+                    <div key={`${k.scope}:${k.keys}:${n}`}>
                       <dt>{k.label}</dt>
                       <dd>
                         {keyChips(k.keys).map((c, i) => (

@@ -13,7 +13,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { activeRun, inboxItem } from "../test/fixtures";
+import { activeRun, inboxItem, overview as overviewFixture, task } from "../test/fixtures";
 import { json, mockMatchMedia, renderApp } from "../test/utils";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -88,6 +88,42 @@ describe("command palette", () => {
     dialog = await open(user);
     await user.click(within(dialog).getByText("New task…"));
     expect(await screen.findByRole("dialog", { name: /new task/i })).toBeInTheDocument();
+  });
+
+  it("Agents also lists queued tasks (Up next) and opens the task page", async () => {
+    mockMatchMedia(true);
+    const user = userEvent.setup();
+    const { router } = renderApp(<App />, {
+      route: "/agents",
+      overview: { queue: [task({ id: "t_7", short_title: "Queued cleanup" })] },
+    });
+    await screen.findByRole("navigation", { name: "Main" });
+    const dialog = await open(user);
+    await user.click(await within(dialog).findByText("Queued cleanup"));
+    await waitFor(() => expect(router.location.pathname).toBe("/tasks/t_7"));
+  });
+
+  it("an ended run is gone when the palette is reopened", async () => {
+    mockMatchMedia(true);
+    const user = userEvent.setup();
+    let runs = [activeRun({ id: "r_9", short_title: "Tidy the docs" })];
+    renderApp(<App />, { route: "/agents", routes: { "GET /api/overview": () => json(overviewFixture({ runs })) } });
+    await screen.findByRole("navigation", { name: "Main" });
+    let dialog = await open(user);
+    expect(await within(dialog).findByText("Tidy the docs")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull());
+    runs = [];
+    dialog = await open(user);
+    await waitFor(() => expect(within(dialog).queryByText("Tidy the docs")).toBeNull());
+  });
+
+  it("the phone's search button opens it", async () => {
+    mockMatchMedia(false);
+    const user = userEvent.setup();
+    renderApp(<App />, { route: "/agents" });
+    await user.click(await screen.findByRole("button", { name: "Search" }));
+    expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
   });
 
   it("g then i goes to the Inbox", async () => {

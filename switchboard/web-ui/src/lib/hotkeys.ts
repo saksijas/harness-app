@@ -15,7 +15,7 @@ export interface Hotkey {
   keys: string;
   label: string;
   scope: HotkeyScope;
-  handler: () => void;
+  handler: (event?: KeyboardEvent) => void;
 }
 
 const registry = new Map<symbol, Hotkey>();
@@ -69,7 +69,17 @@ const dispatch = (event: KeyboardEvent) => {
     }
     return;
   }
-  if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+  if (event.metaKey || event.ctrlKey || isTyping(event.target)) return;
+  // Page bindings (useHotkeys with `info`) run from here: the registered
+  // handler is the one that runs. Alt keys are named "Alt+<key>".
+  const name = event.altKey ? `Alt+${event.key}` : event.key;
+  const page = [...registry.values()].filter((e) => e.scope !== "global" && e.keys === name);
+  if (page.length > 0 && !(event.key === "Enter" && event.target instanceof Element && event.target.closest("a, button"))) {
+    event.preventDefault();
+    page.forEach((e) => e.handler(event));
+    return;
+  }
+  if (event.altKey) return;
   if (pendingG && Date.now() - pendingG < 1200) {
     pendingG = 0;
     const hit = globals.find((e) => e.keys === `g ${event.key}`);
@@ -91,7 +101,7 @@ const dispatch = (event: KeyboardEvent) => {
 };
 let attached = false;
 function syncListener() {
-  const want = [...registry.values()].some((e) => e.scope === "global");
+  const want = registry.size > 0;
   if (want && !attached) window.addEventListener("keydown", dispatch);
   if (!want && attached) window.removeEventListener("keydown", dispatch);
   attached = want;
@@ -119,13 +129,13 @@ export function useHotkeys(handlers: Handlers, enabled = true, info?: HotkeyInfo
   useEffect(() => {
     if (!enabled || !scope || !labels.current) return;
     const offs = Object.entries(labels.current).map(([keys, label]) =>
-      registerHotkey({ keys, label, scope, handler: () => {} }),
+      registerHotkey({ keys, label, scope, handler: (event) => latest.current[keys]?.(event ?? new KeyboardEvent("keydown")) }),
     );
     return () => offs.forEach((off) => off());
   }, [enabled, scope]);
   // end repolish Task 25
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || info) return; // with `info` the registry binds the keys
     const onKey = (event: KeyboardEvent) => {
       // repolish Task 16: "Alt+ArrowUp" handlers; other Alt keys stay free.
       const name = event.altKey ? `Alt+${event.key}` : event.key;
@@ -142,7 +152,7 @@ export function useHotkeys(handlers: Handlers, enabled = true, info?: HotkeyInfo
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [enabled]);
+  }, [enabled, info]);
 }
 
 /** j/k selection over a list of `count` items; the index stays in range. */

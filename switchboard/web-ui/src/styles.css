@@ -2716,9 +2716,9 @@ details.manual pre.command { white-space: pre-wrap; overflow-wrap: anywhere; }
   padding: var(--s2);
 }
 .palette-input { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); color: var(--text-2); }
-.palette-input input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font-size: var(--fs-md); min-height: 36px; }
+.palette-input input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font-size: var(--fs-md); min-height: var(--tap); }
 .palette [cmdk-group-heading] { font-size: var(--fs-xs); color: var(--text-3); padding: var(--s2) var(--s3) var(--s1); }
-.palette [cmdk-item] { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-sm); cursor: pointer; color: var(--text); min-height: 40px; align-items: center; }
+.palette [cmdk-item] { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-sm); cursor: pointer; color: var(--text); min-height: var(--tap); align-items: center; }
 .palette [cmdk-item][data-selected="true"] { background: var(--surface-3); }
 .palette [cmdk-empty] { padding: var(--s3); color: var(--text-3); }
 .palette-hint { color: var(--text-3); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

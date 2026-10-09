@@ -36,6 +36,7 @@ function Items({ close }: { close: () => void }) {
     void navigate(to);
   };
   const runs = overview.data?.runs ?? [];
+  const queued = overview.data?.queue ?? []; // "Up next"
   const needs = (inbox.data?.items ?? []).filter((i) => i.section === "needs_you");
 
   return (
@@ -54,11 +55,17 @@ function Items({ close }: { close: () => void }) {
           </Command.Item>
         ))}
       </Command.Group>
-      {runs.length > 0 && (
+      {runs.length + queued.length > 0 && (
         <Command.Group heading="Agents">
           {runs.map((r) => (
             <Command.Item key={r.id} value={`agent ${r.short_title} ${r.id}`} onSelect={go(`/runs/${r.id}`)}>
               {r.short_title}
+            </Command.Item>
+          ))}
+          {queued.map((t) => (
+            <Command.Item key={t.id} value={`agent up next ${t.short_title} ${t.id}`} onSelect={go(`/tasks/${t.id}`)}>
+              {t.short_title}
+              <span className="palette-hint">Up next</span>
             </Command.Item>
           ))}
         </Command.Group>
